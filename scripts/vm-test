@@ -45,6 +45,8 @@ COVERS = {
     # The boot splash's hand-over to SDDM and its timer, the pipe the desktop
     # lets it go through, and the unit that lets logins start.
     'splash-handoff': ('nix/modules/desktop.nix', 'desktop/bin/cybexos-session-start'),
+    # The boot splash's own drawing: the passphrase, the bar, its last frame.
+    'plymouth-unlock': ('desktop/plymouth/**',),
 }
 
 
