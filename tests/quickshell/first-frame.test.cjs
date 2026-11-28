@@ -111,8 +111,10 @@ test("each icon name is searched once; names without an icon again once the appl
         "a plugin's refresh request finds icons again");
     assert.match(source, /target:\s*DesktopEntries\.applications\s+function onValuesChanged\(\) \{ settle\.restart\(\); \}/,
         "a newly installed application's icon is found once the entries settle");
-    // The entries the shell starts with settle first; the answers so far saw them.
-    assert.match(source, /id:\s*settle\s+interval:\s*2000\s+onTriggered:\s*\{\s*if \(root\.started\)\s*root\.recheck\(\);\s*root\.started = true;/);
+    // The entries the shell starts with settle before the first frame has
+    // passed; the answers so far saw them.
+    assert.match(source, /id:\s*settle\s+interval:\s*2000\s+onTriggered:\s*if \(FirstFrame\.passed\) root\.recheck\(\)/);
+    assert.doesNotMatch(source, /property bool started/);
 });
 
 test("the launcher's hidden rows wait for the desktop's first frame", () => {
@@ -123,7 +125,8 @@ test("the launcher's hidden rows wait for the desktop's first frame", () => {
     assert.match(functionBody(launcher, "prepareOpen"), /FirstFrame\.passed = true;/);
     const gate = read("Common/FirstFrame.qml");
     assert.match(gate, /readonly property bool drawn:\s*Welcome\.wallpaperDrawn/);
-    assert.match(gate, /onDrawnChanged:\s*if \(drawn\) settle\.start\(\)/);
+    // Once passed (the launcher opened first), a late wallpaper starts nothing.
+    assert.match(gate, /onDrawnChanged:\s*if \(drawn && !passed\) settle\.start\(\)/);
     assert.match(gate, /Component\.onCompleted:\s*if \(drawn\) settle\.start\(\)/);
     // A shell whose wallpaper never draws still fills the launcher.
     assert.match(gate, /running:\s*!root\.passed\s+interval:\s*5000\s+onTriggered:\s*root\.passed = true/);

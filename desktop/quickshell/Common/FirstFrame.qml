@@ -12,7 +12,7 @@ Singleton {
     readonly property bool drawn: Welcome.wallpaperDrawn
     property bool passed: false
 
-    onDrawnChanged: if (drawn) settle.start()
+    onDrawnChanged: if (drawn && !passed) settle.start()
     Component.onCompleted: if (drawn) settle.start()
 
     Timer {

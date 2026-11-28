@@ -68,11 +68,11 @@ Singleton {
     }
 
     // A newly installed application can bring an icon a name lacked before.
-    // Entries arrive one at a time, so wait until they stop changing. The
-    // first time they settle, they are the ones the shell started with,
-    // which the answers so far already saw.
-    property bool started: false
-
+    // Entries arrive one at a time, so wait until they stop changing. Until
+    // the first frame has passed, they are the ones the shell starts with,
+    // which the answers so far already saw. (Qt keeps its own last hundred
+    // or so answers, misses too, and nothing here can clear them: a name it
+    // missed lately can stay missing until newer names push it out.)
     Connections {
         target: DesktopEntries.applications
         function onValuesChanged() { settle.restart(); }
@@ -81,10 +81,6 @@ Singleton {
     Timer {
         id: settle
         interval: 2000
-        onTriggered: {
-            if (root.started)
-                root.recheck();
-            root.started = true;
-        }
+        onTriggered: if (FirstFrame.passed) root.recheck()
     }
 }
