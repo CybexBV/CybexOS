@@ -31,8 +31,13 @@ class Audit:
         environ = Path('/proc', pid, 'environ').read_bytes().split(b'\0')
         self.prefix += [value.decode() for value in environ if value.split(b'=', 1)[0] in
                        (b'PATH', b'XKB_CONFIG_ROOT', b'QML_IMPORT_PATH', b'QT_PLUGIN_PATH', b'HYPRLAND_INSTANCE_SIGNATURE', b'WAYLAND_DISPLAY')]
+        # Just after its first frame the shell looks up the hidden launcher's
+        # icons; in a VM one missing icon keeps it from answering for longer
+        # than the interactive 2 s IPC limit, although nothing is wrong. Harness
+        # reads allow it longer (as scripts/qualify-installations does); a
+        # shell that does not answer at all still fails them.
         self.prefix += ['HOME=/home/cybexqa', 'XDG_RUNTIME_DIR=/run/user/1000',
-                        'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus']
+                        'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus', 'CYBEXOS_IPC_TIMEOUT=20']
         self.shell_identity = (pid, self.user(['systemctl', '--user', 'show', 'quickshell.service',
                                               '-p', 'InvocationID', '--value']))
 
