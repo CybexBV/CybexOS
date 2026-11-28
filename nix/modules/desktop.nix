@@ -223,14 +223,17 @@ in {
     };
     system.build.cybexosPointerDownloads = lib.unique (lib.attrValues pointerDownloads);
     environment.pathsToLink = [ "/share/icons" ];
-    # Icon caches for the system's icon themes, which NixOS builds only with
-    # X11 on. Without one, Qt and GTK check every subfolder of a theme for each
-    # icon name they look up, and the shell's first frame waited for it.
-    gtk.iconCache.enable = lib.mkDefault true;
+    # No icon cache for the system's own icon folders (gtk.iconCache, which
+    # NixOS builds only with X11 on): Qt reads a folder's cache once per
+    # process and never again, so the shell, which keeps running while apps
+    # are installed, would miss every icon an installed app brings until the
+    # next login. The desktop's fixed folders have caches instead
+    # (nix/packages/desktop.nix), and the shell remembers its lookups
+    # (Common/Icons.qml).
     # The desktop package's icon cache lists only its own icons. In the
     # system's hicolor folder, which every application adds icons to, it
-    # would hide all the others when NixOS writes no cache of its own there
-    # (gtk.iconCache off): better none than that one.
+    # would hide all the others when NixOS writes no cache of its own there:
+    # better none than that one.
     environment.extraSetup = ''
       cache=$out/share/icons/hicolor/icon-theme.cache
       if [ -L "$cache" ] && [ "$(readlink -f "$cache")" = "$(readlink -f ${cfg.desktopPackage}/share/icons/hicolor/icon-theme.cache)" ]; then

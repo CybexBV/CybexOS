@@ -420,10 +420,11 @@ assert lib.any (package: lib.hasInfix "X-RestartIfChanged=false" (package.overri
     inherit system;
     modules = [ module ./machine.nix { systemd.services.systemd-user-sessions.environment.CYBEXOS_PERSONAL = "kept"; } ];
   }).config.systemd.packages;
-# The shell's icon lookups use the themes' caches, and the desktop's own
-# never stands in for the system hicolor folder's.
-assert generic.gtk.iconCache.enable;
-assert lib.hasInfix "${generic.cybexos.desktopPackage}/share/icons/hicolor/icon-theme.cache" generic.environment.extraSetup;
+# The system's icon folders have no cache, which the shell would read once
+# and never again, and the desktop's own never stands in for the hicolor one.
+assert !generic.gtk.iconCache.enable;
+assert lib.hasInfix (builtins.unsafeDiscardStringContext
+  "${generic.cybexos.desktopPackage}/share/icons/hicolor/icon-theme.cache") generic.environment.extraSetup;
 assert encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.control == "requisite";
 assert builtins.any (lib.hasSuffix "-cybexos-encryption-check-1/bin/cybexos-verify-encryption")
   encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.args;
