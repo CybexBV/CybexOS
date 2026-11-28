@@ -43,6 +43,8 @@ let cfg = config.cybexos;
     splashHandOff = config.boot.plymouth.enable && config.services.displayManager.sddm.enable
       && config.services.displayManager.autoLogin.enable;
     splashStop = pkgs.writeShellScript "cybexos-splash-stop" ''
+      # Nothing to do when no splash runs (plymouth.enable=0, text boots).
+      ${plymouth} --ping || exit 0
       # SDDM's start waits for this unit on a boot to the desktop.
       if ${systemctl} list-jobs --no-legend display-manager.service \
           | ${pkgs.gawk}/bin/awk '$2 == "display-manager.service" && $3 == "start" { found = 1 } END { exit !found }'; then
@@ -182,9 +184,9 @@ in {
         SocketUser = config.services.displayManager.autoLogin.user;
         SocketMode = "0200";
         RemoveOnStop = true;
-        # A quit that fails is tried again a few times, not in a loop.
-        TriggerLimitIntervalSec = "10s";
-        TriggerLimitBurst = 3;
+        # Nothing reads the word: once the quit has run, it is dropped, so
+        # one word starts the quit once, even should the quit fail.
+        FlushPending = true;
       };
     };
     environment.etc."cybexos/runtime".source = "${cfg.desktopPackage}/share/cybexos/runtime";

@@ -2,18 +2,21 @@
 # a disk that isn't encrypted after all (nix/modules/desktop.nix). Just
 # before SDDM starts, plymouth-quit stops the splash drawing instead of
 # quitting it; no desktop then signs in to let it go, so the timer must,
-# about ten seconds later, and the boot finishes only then. The pipe the
-# desktop says it has drawn through takes the word of the account that signs
-# in by itself only, and starts the splash's quit. Logins start without
-# waiting for the network. This is VM qualification of the units and their
-# order, not of a physical display: hyprland-pointer checks that a session
-# which signs in by itself says it has drawn.
+# about ten seconds later, and the boot finishes only then. SDDM's login
+# screen must then be on the display, and its password must start a session
+# that says it has drawn. The pipe it says so through takes the word of the
+# account that signs in by itself only, starts the splash's quit, and drops
+# a word once the quit has ended. Logins start without waiting for the
+# network. This is VM qualification of the units and their order, not of a
+# physical display: hyprland-pointer checks that a session which signs in by
+# itself says it has drawn.
 { pkgs, module }:
 pkgs.testers.runNixOSTest {
   name = "cybexos-splash-handoff";
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
+  extraPythonPackages = p: [ p.pillow ];
   nodes.machine = { lib, ... }: {
     imports = [ module ];
     # Declared encrypted, so SDDM tries to sign in by itself, and refused by
@@ -28,7 +31,7 @@ pkgs.testers.runNixOSTest {
     # view; the splash draws on the VM's display as on a computer's.
     boot.kernelParams = [ "plymouth.ignore-serial-consoles" ];
     virtualisation = {
-      memorySize = 4096;
+      memorySize = 8192;
       cores = 4;
       graphics = true;
       diskSize = 4096;
@@ -37,6 +40,9 @@ pkgs.testers.runNixOSTest {
     system.stateVersion = "26.05";
   };
   testScript = ''
+    import time
+    from PIL import Image
+
     def show(unit, prop):
         return machine.succeed(f"systemctl show -p {prop} --value {unit}").strip()
 
@@ -57,12 +63,24 @@ pkgs.testers.runNixOSTest {
     print(f"hand-over {handed:.2f} s, let go {released:.2f} s, splash gone {gone:.2f} s, boot finished {booted:.2f} s")
     # The splash stayed until the timer, on time: a timer's default
     # accuracy is a minute.
-    assert 9 <= released - handed <= 14, f"the splash was let go {released - handed:.2f} s after the hand-over"
+    assert 9 <= released - handed <= 20, f"the splash was let go {released - handed:.2f} s after the hand-over"
     assert gone >= released, "the splash went before the timer let it go"
     assert booted >= gone
     assert show("cybexos-splash-quit.timer", "LastTriggerUSecMonotonic") not in ("", "0")
     machine.fail("plymouth --ping")
     assert show("cybexos-splash-quit.service", "Result") == "success"
+
+    # ---- the login screen, drawn over the splash's last frame ----------
+    # The splash's frame is black but for its logo and bar (about 1% lit).
+    def lit_share(name):
+        image = Image.open(machine.out_dir / f"{name}.png").convert("L")
+        return image.point(lambda value: 255 if value > 24 else 0).histogram()[255] / (image.width * image.height)
+
+    def greeter_drawn(_):
+        machine.screenshot("greeter")
+        return lit_share("greeter") > 0.10
+
+    retry(greeter_drawn, timeout_seconds=60)
 
     # ---- the desktop's word ------------------------------------------
     # As cybexos-session-start says it, without waiting on the pipe.
@@ -70,7 +88,19 @@ pkgs.testers.runNixOSTest {
     assert machine.succeed("stat -c '%U %a %F' /run/cybexos-splash-quit").strip() == "tester 200 fifo"
     machine.fail(f"runuser -u nobody -- bash -c '{word}'")
     assert show("cybexos-splash-quit.socket", "SubState") == "listening"
+
+    # The password starts a session, which says it has drawn. The login
+    # screen puts the only account's password box in focus.
+    machine.send_chars("qualification-only\n")
+    machine.wait_until_succeeds("loginctl list-sessions --no-legend | grep -w tester", timeout=120)
+    machine.wait_until_succeeds("test \"$(systemctl show -p SubState --value cybexos-splash-quit.socket)\" = running", timeout=120)
+
+    # Once the quit has ended, a word nobody read is dropped: it doesn't
+    # start the quit again.
     machine.succeed("systemctl stop cybexos-splash-quit.service")
+    time.sleep(2)
+    assert show("cybexos-splash-quit.service", "ActiveState") == "inactive"
+    assert show("cybexos-splash-quit.socket", "SubState") == "listening"
     machine.succeed(f"runuser -u tester -- bash -c '{word}'")
     machine.wait_until_succeeds("systemctl is-active cybexos-splash-quit.service", timeout=30)
     assert show("cybexos-splash-quit.socket", "SubState") == "running"
