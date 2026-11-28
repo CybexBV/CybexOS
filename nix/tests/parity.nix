@@ -153,6 +153,9 @@ let
     loginScreen = toString c.environment.etc."sddm.conf.d/00-nixos.conf".source;
     displayManager = toString c.systemd.units."display-manager.service".unit;
     sessions = toString c.services.displayManager.sessionData.desktops;
+    logins = map toString (builtins.filter (package: (package.name or "") == "cybexos-user-sessions") c.systemd.packages);
+    splash = map (name: toString c.systemd.units.${name}.unit) [ "plymouth-quit.service"
+      "cybexos-splash-quit.service" "cybexos-splash-quit.timer" "cybexos-splash-quit.socket" ];
   };
   health = c: builtins.fromJSON c.environment.etc."cybexos/health-services.json".text;
   lib = nixpkgs.lib;
@@ -393,10 +396,19 @@ assert !encrypted.services.displayManager.sddm.autoLogin.relogin;
 # screen, and a timer lets it go if none does (nix/modules/desktop.nix). A
 # machine that asks for a password at SDDM keeps NixOS's own hand-over.
 assert lib.any (lib.hasInfix "cybexos-splash-stop") encrypted.systemd.services.plymouth-quit.serviceConfig.ExecStart;
-assert encrypted.systemd.services ? cybexos-splash-quit
-  && encrypted.systemd.timers.cybexos-splash-quit.wantedBy == [ "display-manager.service" ];
-assert lib.hasInfix "cybexos-splash-quit.service" encrypted.security.polkit.extraConfig;
-assert !(generic.systemd.services ? cybexos-splash-quit) && !(generic.systemd.timers ? cybexos-splash-quit);
+assert !encrypted.systemd.services.plymouth-quit.restartIfChanged;
+assert lib.hasInfix "cybexos-splash-quit" encrypted.systemd.services.cybexos-splash-quit.serviceConfig.ExecStart;
+# The fallback comes with the hand-over itself, not with SDDM's start, and
+# fires on time (a timer's default accuracy is a minute).
+assert encrypted.systemd.timers.cybexos-splash-quit.wantedBy == [ "plymouth-quit.service" ]
+  && encrypted.systemd.timers.cybexos-splash-quit.timerConfig.AccuracySec == "1s";
+# Only the account that signs in by itself can say the desktop has drawn,
+# and saying it can start nothing but the splash's quit; no polkit rule.
+assert encrypted.systemd.sockets.cybexos-splash-quit.socketConfig.SocketUser == encrypted.services.displayManager.autoLogin.user
+  && encrypted.systemd.sockets.cybexos-splash-quit.socketConfig.SocketMode == "0200";
+assert !(lib.hasInfix "cybexos-splash-quit" encrypted.security.polkit.extraConfig);
+assert !(generic.systemd.services ? cybexos-splash-quit) && !(generic.systemd.timers ? cybexos-splash-quit)
+  && !(generic.systemd.sockets ? cybexos-splash-quit);
 # Logins do not wait for network.target; upstream's unit is replaced, and
 # still started with multi-user.target. NixOS's settings for the unit, and
 # personal ones, stay with it as its drop-in.

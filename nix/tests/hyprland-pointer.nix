@@ -236,6 +236,10 @@ in pkgs.testers.runNixOSTest {
     # ---- the session ------------------------------------------------------
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} systemctl --user is-active quickshell.service", timeout=600)
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} cybexos-runtime ipc assistant status | grep -q available", timeout=300)
+    # The session said it has drawn, which lets the boot splash go
+    # (cybexos-session-start, nix/tests/splash-handoff.nix).
+    assert machine.succeed("systemctl show -p SubState --value cybexos-splash-quit.socket").strip() == "running"
+    machine.succeed("systemctl is-active cybexos-splash-quit.service")
     monitor = hypr("monitors")[0]
     width, height = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
     assert (width, height) == (1280, 800), monitor

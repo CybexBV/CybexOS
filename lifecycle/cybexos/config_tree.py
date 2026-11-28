@@ -31,6 +31,8 @@ LOGIN_SCREEN = (
     'etc/systemd/system/systemd-user-sessions.service.d',
     'etc/systemd/system/plymouth-quit.service.d',
     'etc/systemd/system/cybexos-splash-quit.service',
+    'etc/systemd/system/cybexos-splash-quit.timer',
+    'etc/systemd/system/cybexos-splash-quit.socket',
 )
 
 

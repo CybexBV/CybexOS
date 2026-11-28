@@ -37,15 +37,28 @@ let cfg = config.cybexos;
       size = if pointerDefaultSize.success then pointerDefaultSize.value else 24;
     };
     plymouth = lib.getExe' config.boot.plymouth.package "plymouth";
-    # The boot splash hands the screen straight to a desktop that signs in by
-    # itself (plymouth-quit below).
-    splashHandOff = config.boot.plymouth.enable && config.services.displayManager.autoLogin.enable;
+    systemctl = "${config.systemd.package}/bin/systemctl";
+    # The boot splash hands the screen straight to a desktop that SDDM signs
+    # in by itself (plymouth-quit below).
+    splashHandOff = config.boot.plymouth.enable && config.services.displayManager.sddm.enable
+      && config.services.displayManager.autoLogin.enable;
     splashStop = pkgs.writeShellScript "cybexos-splash-stop" ''
       # SDDM's start waits for this unit on a boot to the desktop.
-      if ${config.systemd.package}/bin/systemctl list-jobs --no-legend display-manager.service | ${pkgs.gnugrep}/bin/grep -q .; then
+      if ${systemctl} list-jobs --no-legend display-manager.service \
+          | ${pkgs.gawk}/bin/awk '$2 == "display-manager.service" && $3 == "start" { found = 1 } END { exit !found }'; then
         ${plymouth} update --status=cybexos-desktop-ready || true
         ${pkgs.coreutils}/bin/sleep 0.15
         exec ${plymouth} deactivate
+      fi
+      exec ${plymouth} quit
+    '';
+    splashQuit = pkgs.writeShellScript "cybexos-splash-quit" ''
+      # Nothing to do once the splash has gone.
+      ${plymouth} --ping || exit 0
+      # A login screen or desktop draws over the splash's last frame. Without
+      # one, the console comes back instead of a picture that never changes.
+      if ${systemctl} is-active --quiet display-manager.service; then
+        exec ${plymouth} quit --retain-splash
       fi
       exec ${plymouth} quit
     '';
@@ -125,29 +138,45 @@ in {
     # showed a black screen in between. multi-user.target waits until the
     # splash has gone (plymouth-quit-wait), so a timer lets it go if no
     # desktop does, as when SDDM refuses automatic login and asks for a
-    # password. A boot without SDDM quits it as before.
-    systemd.services.plymouth-quit.serviceConfig.ExecStart = lib.mkIf splashHandOff [ "" "-${splashStop}" ];
+    # password, or fails to start. A boot without SDDM quits it as before.
+    systemd.services.plymouth-quit = lib.mkIf splashHandOff {
+      serviceConfig.ExecStart = [ "" "-${splashStop}" ];
+      # Once per boot: a switch must not hand the screen over again.
+      restartIfChanged = false;
+    };
     systemd.services.cybexos-splash-quit = lib.mkIf splashHandOff {
       description = "Let the boot splash go behind the desktop";
       after = [ "plymouth-quit.service" ];
       restartIfChanged = false;
-      serviceConfig = { Type = "oneshot"; RemainAfterExit = true; ExecStart = "-${plymouth} quit --retain-splash"; };
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = splashQuit;
+        TimeoutStartSec = "15s";
+      };
     };
     systemd.timers.cybexos-splash-quit = lib.mkIf splashHandOff {
       description = "Let the boot splash go if no desktop did";
-      wantedBy = [ "display-manager.service" ];
-      after = [ "display-manager.service" ];
-      timerConfig.OnActiveSec = "20s";
+      wantedBy = [ "plymouth-quit.service" ];
+      after = [ "plymouth-quit.service" ];
+      timerConfig = { OnActiveSec = "10s"; AccuracySec = "1s"; };
     };
-    security.polkit.extraConfig = lib.mkIf splashHandOff ''
-      // The signed-in desktop lets the boot splash go (cybexos-session-start).
-      polkit.addRule(function (action, subject) {
-        if (action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("verb") == "start"
-            && action.lookup("unit") == "cybexos-splash-quit.service" && subject.local && subject.active) {
-          return polkit.Result.YES;
-        }
-      });
-    '';
+    # The desktop's word that it has the screen: the session's first command
+    # writes to this pipe, which starts cybexos-splash-quit. Writing can do
+    # nothing else, and only the account that signs in by itself may write.
+    systemd.sockets.cybexos-splash-quit = lib.mkIf splashHandOff {
+      description = "The desktop's word that the boot splash may go";
+      wantedBy = [ "sockets.target" ];
+      socketConfig = {
+        ListenFIFO = "/run/cybexos-splash-quit";
+        SocketUser = config.services.displayManager.autoLogin.user;
+        SocketMode = "0200";
+        RemoveOnStop = true;
+        # A quit that fails is tried again a few times, not in a loop.
+        TriggerLimitIntervalSec = "10s";
+        TriggerLimitBurst = 3;
+      };
+    };
     environment.etc."cybexos/runtime".source = "${cfg.desktopPackage}/share/cybexos/runtime";
     environment.etc."cybexos/titlebars.so".source = "${titlebars}/lib/omarchy-hyprland-titlebars/titlebars.so";
     # Cybex OS's own builds (nix/modules/prebuilt.nix), including Voxtype's

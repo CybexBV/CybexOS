@@ -587,6 +587,8 @@ class UnchangedBoot(unittest.TestCase):
             'the splash handing over': ({'etc/systemd/system/plymouth-quit.service.d/overrides.conf': '[Service]\nExecStart=quit'}, False),
             'the splash letting go': ({'etc/systemd/system/cybexos-splash-quit.service': '[Service]\nExecStart=quit'}, False),
             'the settings logins start with': ({'etc/systemd/system/systemd-user-sessions.service.d/overrides.conf': '[Service]\nX-RestartIfChanged=false'}, False),
+            'when the splash goes by itself': ({'etc/systemd/system/cybexos-splash-quit.timer': '[Timer]\nOnActiveSec=10s'}, False),
+            'how the desktop lets the splash go': ({'etc/systemd/system/cybexos-splash-quit.socket': '[Socket]\nListenFIFO=/run/x'}, False),
             'session script': ({'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland --verbose'}, False),
             'kernel modules': ({'@modules': 'other-modules'}, False),
         }
