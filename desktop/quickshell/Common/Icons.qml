@@ -47,16 +47,21 @@ Singleton {
         root.memo = { names: Object.create(null), count: 0 };
     }
 
-    // Names that had no icon are asked again; the lists showing them update
-    // only if one has one now.
+    // Names that had no icon and that an application's entry uses are asked
+    // again: a new application brings its own. Each costs a search of every
+    // folder, so other names (a notification's, say) wait for forget(). The
+    // lists showing them update only if one has an icon now.
     function recheck(): void {
+        const wanted = Object.create(null);
+        for (const entry of DesktopEntries.applications.values)
+            wanted[String(entry.icon || "")] = true;
         const old = root.memo.names;
         const names = Object.create(null);
         let count = 0;
         let found = false;
         for (const key in old) {
             let url = old[key];
-            if (url === "") {
+            if (url === "" && key in wanted) {
                 url = Quickshell.iconPath(key, true);
                 found = found || url !== "";
             }
@@ -75,12 +80,12 @@ Singleton {
     // missed lately can stay missing until newer names push it out.)
     Connections {
         target: DesktopEntries.applications
-        function onValuesChanged() { settle.restart(); }
+        function onValuesChanged() { if (FirstFrame.passed) settle.restart(); }
     }
 
     Timer {
         id: settle
         interval: 2000
-        onTriggered: if (FirstFrame.passed) root.recheck()
+        onTriggered: root.recheck()
     }
 }

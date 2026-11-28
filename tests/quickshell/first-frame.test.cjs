@@ -50,11 +50,14 @@ test("each icon name is searched once; names without an icon again once the appl
     const searched = [];
     const icons = new Set(["firefox"]);
     let replaced = 0;
+    // The installed applications' entries and the icon names they use.
+    const entries = [{ icon: "firefox" }, { icon: "not-an-icon" }, { icon: "__proto__" }, { icon: undefined }];
     const context = {
         Quickshell: { iconPath: (name, check) => {
             searched.push([name, check]);
             return icons.has(name) ? `image://icon/${name}` : "";
-        } }
+        } },
+        DesktopEntries: { applications: { values: entries } }
     };
     // `root.memo` as QML has it: replacing it is what bindings notice.
     let memo = { names: Object.create(null), count: 0 };
@@ -81,10 +84,12 @@ test("each icon name is searched once; names without an icon again once the appl
     assert.equal(searched.length, 3);
     assert.equal(replaced, 0, "lookups replace nothing");
 
-    // Rechecking asks only the names that had no icon, and replaces the
-    // memory only when one has one now.
+    // Rechecking asks only the names that had no icon and that an entry
+    // uses, and replaces the memory only when one has one now.
+    context.path("notification-only");
+    assert.equal(searched.length, 4);
     context.recheck();
-    assert.deepEqual(searched.slice(3).map(([name]) => name).sort(), ["__proto__", "not-an-icon"]);
+    assert.deepEqual(searched.slice(4).map(([name]) => name).sort(), ["__proto__", "not-an-icon"]);
     assert.equal(replaced, 0, "nothing new, so nothing to update");
     icons.add("not-an-icon");
     context.recheck();
@@ -109,11 +114,11 @@ test("each icon name is searched once; names without an icon again once the appl
     assert.match(read("Common/OmarchyApplications.qml"),
         /function refreshIcons\(\) \{ Icons\.forget\(\); appsChanged\(\); \}/,
         "a plugin's refresh request finds icons again");
-    assert.match(source, /target:\s*DesktopEntries\.applications\s+function onValuesChanged\(\) \{ settle\.restart\(\); \}/,
+    assert.match(source, /target:\s*DesktopEntries\.applications\s+function onValuesChanged\(\) \{ if \(FirstFrame\.passed\) settle\.restart\(\); \}/,
         "a newly installed application's icon is found once the entries settle");
-    // The entries the shell starts with settle before the first frame has
+    // The entries the shell starts with arrive before the first frame has
     // passed; the answers so far saw them.
-    assert.match(source, /id:\s*settle\s+interval:\s*2000\s+onTriggered:\s*if \(FirstFrame\.passed\) root\.recheck\(\)/);
+    assert.match(source, /id:\s*settle\s+interval:\s*2000\s+onTriggered:\s*root\.recheck\(\)/);
     assert.doesNotMatch(source, /property bool started/);
 });
 
