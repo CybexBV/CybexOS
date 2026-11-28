@@ -2,8 +2,9 @@
 set -euo pipefail
 # The boot splash's last frame stayed on screen until Hyprland took it over;
 # now let the splash go (cybexos-splash-quit.socket, nix/modules/desktop.nix).
-# Only a boot that signed in by itself has the pipe, and only its account may
-# write to it. Opened without waiting, should nothing be reading it.
+# The pipe is there when the computer is set to sign in by itself (also when
+# SDDM asked for the password instead), and only that account may write to
+# it. Opened without waiting, should nothing be reading it.
 if [[ -p /run/cybexos-splash-quit ]]; then
   dd of=/run/cybexos-splash-quit oflag=nonblock conv=nocreat,notrunc status=none <<<desktop 2>/dev/null || true
 fi

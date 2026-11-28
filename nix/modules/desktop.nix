@@ -188,8 +188,8 @@ in {
         SocketUser = config.services.displayManager.autoLogin.user;
         SocketMode = "0200";
         RemoveOnStop = true;
-        # Nothing reads the word: once the quit has run, it is dropped, so
-        # one word starts the quit once, even should the quit fail.
+        # Nothing reads the word: when the quit stops or fails, what the
+        # pipe holds is dropped, so a word starts the quit at most once.
         FlushPending = true;
       };
     };
