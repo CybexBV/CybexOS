@@ -583,6 +583,9 @@ class UnchangedBoot(unittest.TestCase):
             'login screen configuration': ({'etc/sddm.conf.d/00-nixos.conf': '[General]\nSessionDir=/nix/store/other'}, False),
             'another configuration file': ({'etc/sddm.conf.d/10-theme.conf': '[Theme]'}, False),
             'login screen unit': ({'etc/systemd/system/display-manager.service': '[Service]\nExecStart=other'}, False),
+            'when logins may start': ({'etc/systemd/system/systemd-user-sessions.service': '[Unit]\nAfter=network.target'}, False),
+            'the splash handing over': ({'etc/systemd/system/plymouth-quit.service.d/overrides.conf': '[Service]\nExecStart=quit'}, False),
+            'the splash letting go': ({'etc/systemd/system/cybexos-splash-quit.service': '[Service]\nExecStart=quit'}, False),
             'session script': ({'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland --verbose'}, False),
             'kernel modules': ({'@modules': 'other-modules'}, False),
         }

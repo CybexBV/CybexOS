@@ -17,8 +17,9 @@ def _syncdir(path):
     return (getattr(engine, 'syncdir', syncdir) if engine is not None else syncdir)(path)
 
 # The login screen: its unit, configuration and authentication (including the
-# encryption-gated automatic login). Activation does not restart it, so only a
-# boot shows that a changed one still works.
+# encryption-gated automatic login), the unit that lets logins start, and the
+# boot splash's hand-over to the desktop (nix/modules/desktop.nix). Activation
+# does not restart them, so only a boot shows that a changed one still works.
 LOGIN_SCREEN = (
     'etc/systemd/system/display-manager.service',
     'etc/sddm.conf.d',
@@ -26,6 +27,9 @@ LOGIN_SCREEN = (
     'etc/pam.d/sddm',
     'etc/pam.d/sddm-autologin',
     'etc/pam.d/sddm-greeter',
+    'etc/systemd/system/systemd-user-sessions.service',
+    'etc/systemd/system/plymouth-quit.service.d',
+    'etc/systemd/system/cybexos-splash-quit.service',
 )
 
 
