@@ -66,6 +66,8 @@ Surface {
     }
 
     function prepareOpen(): void {
+        // Rows once shown stay, also while the launcher fades out (model).
+        FirstFrame.passed = true;
         LauncherProviders.selectedProviderId = Launcher.openRequest.tab;
         LauncherProviders.resetPending();
         search.text = Launcher.openRequest.query;

@@ -20,7 +20,7 @@ Singleton {
         const value = String(icon || "");
         return /^(file:|image:|\/)/.test(value) ? value : Icons.path(value || "application-x-executable");
     }
-    function refreshIcons() { appsChanged(); }
+    function refreshIcons() { Icons.forget(); appsChanged(); }
     function launch(desktopId, name) {
         const id = String(desktopId).replace(/\.desktop$/, "");
         const entry = entries.find(item => String(item.id).replace(/\.desktop$/, "") === id);

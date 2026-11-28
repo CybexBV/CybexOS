@@ -14,8 +14,10 @@ Singleton {
     id: root
 
     // Name -> image URL, "" when the theme has no such icon. Bindings that
-    // look an icon up read this property, so forgetting updates them.
-    property var known: ({})
+    // look an icon up read this property, so forgetting updates them. No
+    // prototype, so a name such as "__proto__" is just another name.
+    property var known: Object.create(null)
+    property int count: 0
 
     // Like Quickshell.iconPath(name, true): the icon's URL, or "". Names may
     // be missing (undefined), so the parameter has no type to coerce it.
@@ -24,15 +26,24 @@ Singleton {
         if (key === "")
             return "";
         const answers = root.known;
-        if (Object.prototype.hasOwnProperty.call(answers, key))
+        if (key in answers)
             return answers[key];
         const url = Quickshell.iconPath(key, true);
-        answers[key] = url;
+        // Notifications bring names of their own; start afresh rather
+        // than grow without end.
+        if (root.count >= 2000) {
+            root.forget();
+            root.known[key] = url;
+        } else {
+            answers[key] = url;
+        }
+        root.count++;
         return url;
     }
 
     function forget(): void {
-        root.known = ({});
+        root.known = Object.create(null);
+        root.count = 0;
     }
 
     // A newly installed application can bring an icon a name lacked before.

@@ -53,7 +53,8 @@ test("each icon name is searched once until the installed applications change", 
             searched.push([name, check]);
             return name === "firefox" ? "image://icon/firefox" : "";
         } },
-        known: {}
+        known: Object.create(null),
+        count: 0
     };
     context.root = context;
     vm.createContext(context);
@@ -68,17 +69,37 @@ test("each icon name is searched once until the installed applications change", 
     assert.equal(context.path(undefined), "");
     assert.deepEqual(searched, [["firefox", true], ["not-an-icon", true]]);
 
+    // A name like "__proto__" is remembered like any other.
+    context.path("__proto__");
+    context.path("__proto__");
+    assert.equal(searched.length, 3);
+
     context.forget();
     context.path("not-an-icon");
-    assert.equal(searched.length, 3, "forgetting searches again");
+    assert.equal(searched.length, 4, "forgetting searches again");
+    assert.equal(context.count, 1);
+
+    // The memory starts afresh instead of growing without end.
+    for (let index = 0; index < 2100; index++)
+        context.path(`notification-icon-${index}`);
+    assert.ok(context.count <= 2000, `${context.count} names remembered`);
+    assert.equal(context.path("notification-icon-2099"), "");
+    assert.equal(searched.length, 4 + 2100, "the newest names are still remembered");
+
+    assert.match(read("Common/OmarchyApplications.qml"),
+        /function refreshIcons\(\) \{ Icons\.forget\(\); appsChanged\(\); \}/,
+        "a plugin's refresh request finds icons again");
     assert.match(source, /target:\s*DesktopEntries\.applications\s+function onValuesChanged\(\) \{ settle\.restart\(\); \}/,
         "a newly installed application's icon is found once the entries settle");
     assert.match(source, /id:\s*settle\s+interval:\s*2000\s+onTriggered:\s*root\.forget\(\)/);
 });
 
 test("the launcher's hidden rows wait for the desktop's first frame", () => {
-    assert.match(read("LauncherView.qml"),
-        /model:\s*FirstFrame\.passed \|\| Launcher\.open \? root\.rows : \[\]/);
+    const launcher = read("LauncherView.qml");
+    assert.match(launcher, /model:\s*FirstFrame\.passed \|\| Launcher\.open \? root\.rows : \[\]/);
+    // Opening the launcher keeps its rows, so they don't vanish while it
+    // fades out before the first frame has passed.
+    assert.match(functionBody(launcher, "prepareOpen"), /FirstFrame\.passed = true;/);
     const gate = read("Common/FirstFrame.qml");
     assert.match(gate, /readonly property bool drawn:\s*Welcome\.wallpaperDrawn/);
     assert.match(gate, /onDrawnChanged:\s*if \(drawn\) settle\.start\(\)/);
