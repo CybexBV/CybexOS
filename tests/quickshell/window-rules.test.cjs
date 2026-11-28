@@ -13,3 +13,10 @@ test("window sizes are expressions, never percentage strings Hyprland ignores", 
     // size its client asked for.
     assert.doesNotMatch(rules, /size\s*=\s*\{\s*"[^"]*%"/);
 });
+
+test("Hyprland opens no window of its own and waits on black", () => {
+    assert.match(rules, /ecosystem = \{ no_update_news = true, no_donation_nag = true \}/,
+        "no \"what's new\" window after an update, no donation window twice a year");
+    // Between the boot splash's last frame and the wallpaper.
+    assert.match(rules, /misc = \{[^}]*background_color = "rgb\(000000\)"/);
+});

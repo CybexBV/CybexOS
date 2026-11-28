@@ -180,7 +180,7 @@ Singleton {
         if (value.startsWith("file://") || value.startsWith("data:")
                 || value.startsWith("qrc:") || value.startsWith("image://"))
             return value;
-        return Quickshell.iconPath(value, true);
+        return Icons.path(value);
     }
 
     function resolvePlayerIcon(target) {

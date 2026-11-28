@@ -493,8 +493,12 @@ generations: the kernel and its modules, early-boot image (initrd) and boot
 options, and the login screen. Modules count because the running kernel keeps
 the ones it loaded: a new NVIDIA driver's libraries need its new module. The login screen check covers SDDM's unit and configuration, the
 PAM files for password login, the greeter and the encryption-gated automatic
-login, and the `cybexos-session` script it starts (not that script's
-desktop-environment wrapper, which names each release's packages). Activation
+login, the unit that lets logins start and multi-user.target's drop-in that
+starts it, the boot splash's hand-over to the desktop (plymouth-quit's change,
+the splash's quit, its timer and the pipe the desktop lets it go through, with
+the links that start them), and the `cybexos-session` script it starts and
+the session's first command, `cybexos-session-start` (not their
+desktop-environment wrappers, which name each release's packages). Activation
 does not restart the login screen, so only a boot shows that a changed one still
 works. Every other change keeps the trial boot.
 

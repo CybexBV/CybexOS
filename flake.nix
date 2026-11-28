@@ -161,6 +161,8 @@
         boot = import ./nix/tests/boot.nix { inherit pkgs module; };
         firmware = import ./nix/tests/firmware.nix { inherit pkgs module; };
         hyprland-pointer = import ./nix/tests/hyprland-pointer.nix { inherit pkgs module; };
+        # The boot splash's hand-over when SDDM asks for a password, and logins not waiting for the network.
+        splash-handoff = import ./nix/tests/splash-handoff.nix { inherit pkgs module; };
         # Print, Shift+Print and Alt+Print through Omasnap in a real Hyprland session.
         screenshots = import ./nix/tests/screenshots.nix { inherit pkgs module; };
         # Omasnap's, Omawrite's and Folio's own headless suites, which machines skip when they build them.

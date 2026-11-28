@@ -36,6 +36,61 @@ let cfg = config.cybexos;
       theme = toString (config.environment.sessionVariables.XCURSOR_THEME or "Bibata-Modern-Classic");
       size = if pointerDefaultSize.success then pointerDefaultSize.value else 24;
     };
+    plymouth = lib.getExe' config.boot.plymouth.package "plymouth";
+    systemctl = "${config.systemd.package}/bin/systemctl";
+    # The boot splash hands the screen straight to a desktop that SDDM signs
+    # in by itself (plymouth-quit below).
+    splashHandOff = config.boot.plymouth.enable && config.services.displayManager.sddm.enable
+      && config.services.displayManager.autoLogin.enable;
+    splashStop = pkgs.writeShellScript "cybexos-splash-stop" ''
+      # Nothing to do when no splash runs (plymouth.enable=0, text boots).
+      ${plymouth} --ping || exit 0
+      # SDDM's start waits for this unit on a boot to the desktop.
+      if ${systemctl} list-jobs --no-legend display-manager.service \
+          | ${pkgs.gawk}/bin/awk '$2 == "display-manager.service" && $3 == "start" { found = 1 } END { exit !found }'; then
+        ${plymouth} update --status=cybexos-desktop-ready || true
+        ${pkgs.coreutils}/bin/sleep 0.15
+        exec ${plymouth} deactivate
+      fi
+      exec ${plymouth} quit
+    '';
+    splashQuit = pkgs.writeShellScript "cybexos-splash-quit" ''
+      # Nothing to do once the splash has gone.
+      ${plymouth} --ping || exit 0
+      # A login screen or desktop draws over the splash's last frame. Without
+      # one, the console comes back instead of a picture that never changes;
+      # a splash stopped for SDDM gives it back as text by itself
+      # (nix/tests/splash-handoff.nix).
+      if ${systemctl} is-active --quiet display-manager.service; then
+        exec ${plymouth} quit --retain-splash
+      fi
+      exec ${plymouth} quit
+    '';
+    # systemd's own unit without network.target, which made every login wait
+    # for NetworkManager to start (Omarchy drops it too). It matters only for
+    # logins that need the network: home folders on a server, which
+    # remote-fs.target still covers, and network accounts, whose services
+    # order themselves before nss-user-lookup.target or the unit itself. On
+    # shutdown, sessions may now end after the network instead of before it.
+    # A drop-in can't remove an After=, and a suppressed unit loses the
+    # settings NixOS and personal modules give it, so they come along as the
+    # drop-in NixOS would have written: among them that a switch never
+    # restarts the unit (systemd/user.nix), which would end every session.
+    # Settings a drop-in can't carry are refused below.
+    userSessionsUnit = config.systemd.units."systemd-user-sessions.service" or { };
+    userSessions = pkgs.runCommand "cybexos-user-sessions" {
+      overrides = userSessionsUnit.text or "";
+      passAsFile = [ "overrides" ];
+    } ''
+      unit=$out/lib/systemd/system/systemd-user-sessions.service
+      mkdir -p $unit.d
+      sed -e '/^After=/s/ network\.target//' \
+        ${config.systemd.package}/example/systemd/system/systemd-user-sessions.service > $unit
+      grep -q '^After=.*remote-fs\.target' $unit
+      if grep -q 'network\.target' $unit; then echo "$unit still waits for the network"; exit 1; fi
+      cp "$overridesPath" $unit.d/overrides.conf
+      grep -qx 'X-RestartIfChanged=false' $unit.d/overrides.conf
+    '';
 in {
   config = lib.mkIf cfg.enable {
     # Cybex OS starts Hyprland itself (cybexos-session), never through UWSM.
@@ -79,6 +134,64 @@ in {
     # pam_systemd_loadkey reads root's user keyring, which systemd-cryptsetup
     # filled at unlock; SDDM's own session keyring must be linked to it.
     systemd.services.display-manager.serviceConfig.KeyringMode = lib.mkIf cfg.autoLogin "shared";
+    systemd.suppressedSystemUnits = [ "systemd-user-sessions.service" ];
+    assertions = [{
+      assertion = (userSessionsUnit.enable or true) && (userSessionsUnit.aliases or [ ]) == [ ]
+        && (userSessionsUnit.wantedBy or [ ]) == [ ] && (userSessionsUnit.requiredBy or [ ]) == [ ]
+        && (userSessionsUnit.upheldBy or [ ]) == [ ] && (config.systemd.services.systemd-user-sessions.restartIfChanged or false) == false
+        && (config.systemd.services.systemd-user-sessions.reloadIfChanged or false) == false;
+      message = "Cybex OS replaces systemd-user-sessions.service so that logins don't wait for the network, and keeps only what a drop-in can carry: it can't be disabled, given aliases or links of its own (set them on the other unit), or restarted or reloaded on a switch, which would end every session.";
+    }];
+    systemd.packages = [ userSessions ];
+    # Upstream's unit came with its place in multi-user.target.
+    systemd.targets.multi-user.wants = [ "systemd-user-sessions.service" ];
+    # The splash stays on screen until the desktop draws over it, as GDM does
+    # it. Just before SDDM starts, plymouth-quit fills the splash's bar and
+    # stops it drawing (`plymouth deactivate`), which leaves its last frame
+    # on screen; the session's first command lets it go once Hyprland owns
+    # the screen (cybexos-session-start). NixOS quits it before SDDM, which
+    # showed a black screen in between. multi-user.target waits until the
+    # splash has gone (plymouth-quit-wait), so a timer lets it go if no
+    # desktop does, as when SDDM refuses automatic login and asks for a
+    # password, or fails to start. A boot without SDDM quits it as before.
+    systemd.services.plymouth-quit = lib.mkIf splashHandOff {
+      serviceConfig.ExecStart = [ "" "-${splashStop}" ];
+      # Once per boot: a switch must not hand the screen over again.
+      restartIfChanged = false;
+    };
+    systemd.services.cybexos-splash-quit = lib.mkIf splashHandOff {
+      description = "Let the boot splash go behind the desktop";
+      after = [ "plymouth-quit.service" ];
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = splashQuit;
+        TimeoutStartSec = "15s";
+      };
+    };
+    systemd.timers.cybexos-splash-quit = lib.mkIf splashHandOff {
+      description = "Let the boot splash go if no desktop did";
+      wantedBy = [ "plymouth-quit.service" ];
+      after = [ "plymouth-quit.service" ];
+      timerConfig = { OnActiveSec = "10s"; AccuracySec = "1s"; };
+    };
+    # The desktop's word that it has the screen: the session's first command
+    # writes to this pipe, which starts cybexos-splash-quit. Writing can do
+    # nothing else, and only the account that signs in by itself may write.
+    systemd.sockets.cybexos-splash-quit = lib.mkIf splashHandOff {
+      description = "The desktop's word that the boot splash may go";
+      wantedBy = [ "sockets.target" ];
+      socketConfig = {
+        ListenFIFO = "/run/cybexos-splash-quit";
+        SocketUser = config.services.displayManager.autoLogin.user;
+        SocketMode = "0200";
+        RemoveOnStop = true;
+        # Nothing reads the word: when the quit stops or fails, what the
+        # pipe holds is dropped, so a word starts the quit at most once.
+        FlushPending = true;
+      };
+    };
     environment.etc."cybexos/runtime".source = "${cfg.desktopPackage}/share/cybexos/runtime";
     environment.etc."cybexos/titlebars.so".source = "${titlebars}/lib/omarchy-hyprland-titlebars/titlebars.so";
     # Cybex OS's own builds (nix/modules/prebuilt.nix), including Voxtype's
@@ -125,6 +238,23 @@ in {
     };
     system.build.cybexosPointerDownloads = lib.unique (lib.attrValues pointerDownloads);
     environment.pathsToLink = [ "/share/icons" ];
+    # No icon cache for the system's own icon folders (gtk.iconCache, which
+    # NixOS builds only with X11 on): Qt reads a folder's cache once per
+    # process and never again, so the shell, which keeps running while apps
+    # are installed, would miss every icon an installed app brings until the
+    # next login. The desktop's fixed folders have caches instead
+    # (nix/packages/desktop.nix), and the shell remembers its lookups
+    # (Common/Icons.qml).
+    # The desktop package's icon cache lists only its own icons. In the
+    # system's hicolor folder, which every application adds icons to, it
+    # would hide all the others when NixOS writes no cache of its own there:
+    # better none than that one.
+    environment.extraSetup = ''
+      cache=$out/share/icons/hicolor/icon-theme.cache
+      if [ -L "$cache" ] && [ "$(readlink -f "$cache")" = "$(readlink -f ${cfg.desktopPackage}/share/icons/hicolor/icon-theme.cache)" ]; then
+        rm "$cache"
+      fi
+    '';
     # The installation's pointer, personal modules included. The person's own
     # choice reaches GTK through gsettings (Wayland) and XSETTINGS (X11,
     # cybexos-xsettings below), which both take precedence over these files.

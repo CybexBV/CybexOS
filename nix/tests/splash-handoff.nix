@@ -1,0 +1,149 @@
+# The boot splash's hand-over to SDDM when automatic login is refused, as on
+# a disk that isn't encrypted after all (nix/modules/desktop.nix). Just
+# before SDDM starts, plymouth-quit stops the splash drawing instead of
+# quitting it; no desktop then signs in to let it go, so the timer must,
+# about ten seconds later, and the boot finishes only then. SDDM's login
+# screen must then be on the display, and its password must start a session
+# that says it has drawn. The pipe it says so through takes the word of the
+# account that signs in by itself only, starts the splash's quit, and drops
+# a word once the quit has ended. Without a login screen, a splash stopped
+# for one gives the console back in text mode. Logins start without waiting
+# for the network. This is VM qualification of the units and their order, not of a
+# physical display: hyprland-pointer checks that a session which signs in by
+# itself says it has drawn.
+{ pkgs, module }:
+let
+  # tty1's mode: 0 text, 1 graphics (KDGETMODE).
+  consoleMode = pkgs.writeText "cybexos-console-mode.py" ''
+    import fcntl, os, struct
+    fd = os.open("/dev/tty1", os.O_RDONLY | os.O_NOCTTY)
+    print(struct.unpack("i", fcntl.ioctl(fd, 0x4B3B, bytes(4)))[0])
+  '';
+in
+pkgs.testers.runNixOSTest {
+  name = "cybexos-splash-handoff";
+  # A hang fails here, not after the driver's hour (and its retry): about
+  # three times this test's run in the full check, at least 10 minutes.
+  globalTimeout = 600;
+  extraPythonPackages = p: [ p.pillow ];
+  nodes.machine = { lib, ... }: {
+    imports = [ module ];
+    # Declared encrypted, so SDDM tries to sign in by itself, and refused by
+    # the runtime check of the VM's plain disk, so it asks for a password.
+    cybexos = {
+      enable = true; primaryUser = "tester"; encrypted = true; autoLogin = true;
+      features = { proprietary = false; steam = false; docker = false; };
+    };
+    networking.hostName = "machine";
+    users.users.tester.initialPassword = "qualification-only";
+    # The instrumentation's serial console would switch Plymouth to its text
+    # view; the splash draws on the VM's display as on a computer's.
+    boot.kernelParams = [ "plymouth.ignore-serial-consoles" ];
+    virtualisation = {
+      memorySize = 8192;
+      cores = 4;
+      graphics = true;
+      diskSize = 4096;
+      qemu.options = [ "-no-user-config" "-device virtio-vga,xres=1280,yres=800" ];
+    };
+    system.stateVersion = "26.05";
+  };
+  testScript = ''
+    import time
+    from PIL import Image
+
+    def show(unit, prop):
+        return machine.succeed(f"systemctl show -p {prop} --value {unit}").strip()
+
+    def seconds(unit, prop):
+        return int(show(unit, prop)) / 1e6
+
+    machine.start()
+    machine.wait_for_unit("multi-user.target")
+    machine.wait_for_unit("display-manager.service")
+    machine.wait_until_succeeds("pgrep -f 'sddm-greete[r]'", timeout=120)
+    machine.fail("loginctl list-sessions --no-legend | grep -w tester")
+
+    # ---- the timer lets the splash go ----------------------------------
+    handed = seconds("plymouth-quit.service", "ExecMainExitTimestampMonotonic")
+    released = seconds("cybexos-splash-quit.service", "ExecMainStartTimestampMonotonic")
+    gone = seconds("plymouth-quit-wait.service", "ExecMainExitTimestampMonotonic")
+    booted = seconds("multi-user.target", "ActiveEnterTimestampMonotonic")
+    print(f"hand-over {handed:.2f} s, let go {released:.2f} s, splash gone {gone:.2f} s, boot finished {booted:.2f} s")
+    # The splash stayed until the timer, on time: a timer's default
+    # accuracy is a minute.
+    assert 9 <= released - handed <= 20, f"the splash was let go {released - handed:.2f} s after the hand-over"
+    assert gone >= released, "the splash went before the timer let it go"
+    assert booted >= gone
+    assert show("cybexos-splash-quit.timer", "LastTriggerUSecMonotonic") not in ("", "0")
+    machine.fail("plymouth --ping")
+    assert show("cybexos-splash-quit.service", "Result") == "success"
+
+    # ---- the login screen, drawn over the splash's last frame ----------
+    # The splash's frame is black but for its logo and bar (about 1% lit).
+    def lit_share(name):
+        image = Image.open(machine.out_dir / f"{name}.png").convert("L")
+        return image.point(lambda value: 255 if value > 24 else 0).histogram()[255] / (image.width * image.height)
+
+    def greeter_drawn(_):
+        machine.screenshot("greeter")
+        return lit_share("greeter") > 0.10
+
+    retry(greeter_drawn, timeout_seconds=60)
+
+    # ---- the desktop's word ------------------------------------------
+    # As cybexos-session-start says it, without waiting on the pipe.
+    word = "dd of=/run/cybexos-splash-quit oflag=nonblock conv=nocreat,notrunc status=none <<<desktop"
+    assert machine.succeed("stat -c '%U %a %F' /run/cybexos-splash-quit").strip() == "tester 200 fifo"
+    machine.fail(f"runuser -u nobody -- bash -c '{word}'")
+    assert show("cybexos-splash-quit.socket", "SubState") == "listening"
+
+    # The password starts a session, which says it has drawn. The login
+    # screen puts the only account's password box in focus.
+    machine.send_chars("qualification-only\n")
+    machine.wait_until_succeeds("loginctl list-sessions --no-legend | grep -w tester", timeout=120)
+    machine.wait_until_succeeds("test \"$(systemctl show -p SubState --value cybexos-splash-quit.socket)\" = running", timeout=120)
+
+    # Once the quit has ended, a word nobody read is dropped: it doesn't
+    # start the quit again.
+    machine.succeed("systemctl stop cybexos-splash-quit.service")
+    time.sleep(2)
+    assert show("cybexos-splash-quit.service", "ActiveState") == "inactive"
+    assert show("cybexos-splash-quit.socket", "SubState") == "listening"
+    machine.succeed(f"runuser -u tester -- bash -c '{word}'")
+    machine.wait_until_succeeds("systemctl is-active cybexos-splash-quit.service", timeout=30)
+    assert show("cybexos-splash-quit.socket", "SubState") == "running"
+    # Saying it again does nothing and never waits.
+    machine.succeed(f"timeout 5 runuser -u tester -- bash -c '{word}'")
+    assert show("cybexos-splash-quit.service", "Result") == "success"
+
+    # ---- logins don't wait for the network ------------------------------
+    after = show("systemd-user-sessions.service", "After").split()
+    assert "network.target" not in after, after
+    assert "remote-fs.target" in after, after
+    # NixOS's own settings for the unit came along: a switch never restarts it.
+    machine.succeed("systemctl cat systemd-user-sessions.service | grep -qx 'X-RestartIfChanged=false'")
+    assert show("systemd-user-sessions.service", "ActiveState") == "active"
+
+    # ---- no login screen: the console comes back as text ----------------
+    # A splash stopped for SDDM, as plymouth-quit stops it, and then no SDDM
+    # (it failed to start): the quit must give tty1 back in text mode, not
+    # leave a picture that never changes. Plymouth does that itself; a
+    # stopped splash has closed the console, so this keeps it proven.
+    def console_mode():
+        return int(machine.succeed("${pkgs.python3.interpreter} ${consoleMode}").strip())
+
+    machine.succeed("systemctl stop display-manager.service")
+    machine.succeed("chvt 1")
+    machine.succeed("systemd-run --unit=cybexos-splash-test --service-type=exec -- $(command -v plymouthd) --no-daemon --mode=boot --tty=/dev/tty1 --kernel-command-line='quiet splash plymouth.ignore-serial-consoles'")
+    machine.wait_until_succeeds("plymouth --ping", timeout=30)
+    machine.succeed("plymouth --show-splash")
+    machine.wait_until_succeeds("test \"$(${pkgs.python3.interpreter} ${consoleMode})\" = 1", timeout=30)
+    machine.succeed("plymouth deactivate")
+    assert console_mode() == 1, "the stopped splash already gave the console back"
+    machine.succeed("systemctl restart cybexos-splash-quit.service")
+    machine.wait_until_fails("plymouth --ping", timeout=30)
+    assert show("cybexos-splash-quit.service", "Result") == "success"
+    assert console_mode() == 0, "the console stayed in graphics mode"
+  '';
+}

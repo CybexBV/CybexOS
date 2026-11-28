@@ -17,8 +17,11 @@ def _syncdir(path):
     return (getattr(engine, 'syncdir', syncdir) if engine is not None else syncdir)(path)
 
 # The login screen: its unit, configuration and authentication (including the
-# encryption-gated automatic login). Activation does not restart it, so only a
-# boot shows that a changed one still works.
+# encryption-gated automatic login), the unit that lets logins start, and the
+# boot splash's hand-over to the desktop (nix/modules/desktop.nix), with what
+# starts them: the login unit through multi-user.target's drop-in (NixOS
+# drops upstream's link along with the unit it replaces). Activation does not
+# restart them, so only a boot shows that a changed one still works.
 LOGIN_SCREEN = (
     'etc/systemd/system/display-manager.service',
     'etc/sddm.conf.d',
@@ -26,6 +29,15 @@ LOGIN_SCREEN = (
     'etc/pam.d/sddm',
     'etc/pam.d/sddm-autologin',
     'etc/pam.d/sddm-greeter',
+    'etc/systemd/system/systemd-user-sessions.service',
+    'etc/systemd/system/systemd-user-sessions.service.d',
+    'etc/systemd/system/plymouth-quit.service.d',
+    'etc/systemd/system/cybexos-splash-quit.service',
+    'etc/systemd/system/cybexos-splash-quit.timer',
+    'etc/systemd/system/cybexos-splash-quit.socket',
+    'etc/systemd/system/multi-user.target.d',
+    'etc/systemd/system/plymouth-quit.service.wants/cybexos-splash-quit.timer',
+    'etc/systemd/system/sockets.target.wants/cybexos-splash-quit.socket',
 )
 
 
@@ -85,9 +97,10 @@ def boot_path(system):
     """What starting the computer and logging in use beyond activation and health.
 
     The kernel, its modules, early-boot image and boot options, the login
-    screen, and the session script it starts, compared by content: its
-    desktop-environment wrapper names each release's packages, the script
-    itself does not. Modules count because the running kernel keeps the ones
+    screen, the session script it starts and the session's first command
+    (which lets the boot splash go), compared by content: their
+    desktop-environment wrappers name each release's packages, the scripts
+    themselves do not. Modules count because the running kernel keeps the ones
     it loaded: a new NVIDIA driver's libraries need its new module, which only
     a boot loads.
     """
@@ -99,15 +112,19 @@ def boot_path(system):
             return {child.name: content(child) for child in sorted(path.iterdir())}
         return path.read_bytes() if path.exists() else None
 
-    session = Path(os.path.realpath(system / 'sw/bin/cybexos-session'))
-    script = session.with_name('.cybexos-session-wrapped')
+    def script(name):
+        wrapper = Path(os.path.realpath(system / 'sw/bin' / name))
+        wrapped = wrapper.with_name(f'.{name}-wrapped')
+        return content(wrapped if wrapped.exists() else wrapper)
+
     return [
         os.path.realpath(system / 'kernel'),
         os.path.realpath(system / 'initrd'),
         os.path.realpath(modules) if modules.exists() else None,
         content(system / 'kernel-params'),
         *(content(system / name) for name in LOGIN_SCREEN),
-        content(script if script.exists() else session),
+        script('cybexos-session'),
+        script('cybexos-session-start'),
     ]
 
 

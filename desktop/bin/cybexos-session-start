@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The boot splash's last frame stayed on screen until Hyprland took it over;
+# now let the splash go (cybexos-splash-quit.socket, nix/modules/desktop.nix).
+# The pipe is there when the computer is set to sign in by itself (also when
+# SDDM asked for the password instead), and only that account may write to
+# it. Opened without waiting, should nothing be reading it.
+if [[ -p /run/cybexos-splash-quit ]]; then
+  dd of=/run/cybexos-splash-quit oflag=nonblock conv=nocreat,notrunc status=none <<<desktop 2>/dev/null || true
+fi
 hyprctl setcursor "${XCURSOR_THEME:-Bibata-Modern-Classic}" "${XCURSOR_SIZE:-24}"
 systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH

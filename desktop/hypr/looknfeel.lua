@@ -70,9 +70,13 @@ hl.config({
   -- SDDM owns crash recovery: a new desktop requires a new authenticated login.
   -- Hyprland's random splash line (one reads "Segmentation fault (core
   -- dumped)") shows wherever no wallpaper covers the background, as in the
-  -- image's installation-only session.
+  -- image's installation-only session. The background is black, like the
+  -- boot splash before it, until the shell draws the wallpaper.
   misc = { force_default_wallpaper = 0, disable_hyprland_logo = true, disable_splash_rendering = true,
-           focus_on_activate = false, disable_watchdog_warning = true },
+           focus_on_activate = false, disable_watchdog_warning = true, background_color = "rgb(000000)" },
+  -- Cybex OS brings Hyprland's updates with its own release notes: no
+  -- "what's new" window after an update and no donation window twice a year.
+  ecosystem = { no_update_news = true, no_donation_nag = true },
   xwayland = {
     force_zero_scaling = false,
   },

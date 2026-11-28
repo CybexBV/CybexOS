@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import "../Common"
 
 // An online-account provider's mark. Brand marks come from the icon theme:
@@ -36,7 +35,7 @@ Item {
         id: mark
         anchors.fill: parent
         visible: root.branded
-        source: root.iconName !== "" ? Quickshell.iconPath(root.iconName, true) : ""
+        source: root.iconName !== "" ? Icons.path(root.iconName) : ""
         sourceSize.width: Math.ceil(root.size * 2)
         sourceSize.height: Math.ceil(root.size * 2)
         fillMode: Image.PreserveAspectFit
