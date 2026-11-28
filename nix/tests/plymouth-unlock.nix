@@ -59,6 +59,9 @@ pkgs.testers.runNixOSTest {
     # y 348 and the field spans 354..926 x 428..524.
     GAP, FIELD, BELOW = (480, 330, 800, 362), (497, 366, 783, 414), (300, 330, 980, 800)
     GAP2, FIELD2, BELOW2 = (340, 352, 940, 424), (354, 428, 926, 524), (300, 352, 980, 800)
+    # The progress bar's last tenth at double scale: the bar (300x10) takes
+    # the field's place, 340..940 x 466..486.
+    BAR_END2 = (880, 468, 936, 484)
 
     def crop(name, box):
         return Image.open(machine.out_dir / f"{name}.png").convert("RGB").crop(box).tobytes()
@@ -134,10 +137,18 @@ pkgs.testers.runNixOSTest {
     machine.succeed("plymouth update --status=systemd-cryptsetup@check.service")
     time.sleep(0.5)
     machine.screenshot("11-double-scale-unlocked")
+    # What plymouth-quit sends just before the login manager signs in by
+    # itself (nix/modules/desktop.nix): the bar fills before the splash stops
+    # drawing and leaves its last frame to the desktop.
+    machine.succeed("plymouth update --status=cybexos-desktop-ready")
+    time.sleep(0.5)
+    machine.screenshot("12-double-scale-desktop-ready")
     machine.succeed("plymouth quit")
     for name in ("09-double-scale-empty", "10-double-scale-typing"):
         plain_field(name, GAP2, FIELD2, BELOW2)
     assert lit(crop("11-double-scale-unlocked", GAP2)) == 0, "something appeared under the logo after the unlock"
+    assert changed(crop("11-double-scale-unlocked", BAR_END2), crop("12-double-scale-desktop-ready", BAR_END2)) > 300, \
+        "the bar does not fill when the desktop takes over"
     assert changed(crop("09-double-scale-empty", FIELD2), crop("10-double-scale-typing", FIELD2)) > 100, \
         "typing shows no bullets at double scale"
     debug_log = machine.succeed("cat /run/cybexos-plymouth.log")

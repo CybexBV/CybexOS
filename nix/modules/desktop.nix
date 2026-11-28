@@ -36,6 +36,19 @@ let cfg = config.cybexos;
       theme = toString (config.environment.sessionVariables.XCURSOR_THEME or "Bibata-Modern-Classic");
       size = if pointerDefaultSize.success then pointerDefaultSize.value else 24;
     };
+    plymouth = lib.getExe' config.boot.plymouth.package "plymouth";
+    # The boot splash hands the screen straight to a desktop that signs in by
+    # itself (plymouth-quit below).
+    splashHandOff = config.boot.plymouth.enable && config.services.displayManager.autoLogin.enable;
+    splashStop = pkgs.writeShellScript "cybexos-splash-stop" ''
+      # SDDM's start waits for this unit on a boot to the desktop.
+      if ${config.systemd.package}/bin/systemctl list-jobs --no-legend display-manager.service | ${pkgs.gnugrep}/bin/grep -q .; then
+        ${plymouth} update --status=cybexos-desktop-ready || true
+        ${pkgs.coreutils}/bin/sleep 0.15
+        exec ${plymouth} deactivate
+      fi
+      exec ${plymouth} quit
+    '';
 in {
   config = lib.mkIf cfg.enable {
     # Cybex OS starts Hyprland itself (cybexos-session), never through UWSM.
@@ -79,6 +92,37 @@ in {
     # pam_systemd_loadkey reads root's user keyring, which systemd-cryptsetup
     # filled at unlock; SDDM's own session keyring must be linked to it.
     systemd.services.display-manager.serviceConfig.KeyringMode = lib.mkIf cfg.autoLogin "shared";
+    # The splash stays on screen until the desktop draws over it, as GDM does
+    # it. Just before SDDM starts, plymouth-quit fills the splash's bar and
+    # stops it drawing (`plymouth deactivate`), which leaves its last frame
+    # on screen; the session's first command lets it go once Hyprland owns
+    # the screen (cybexos-session-start). NixOS quits it before SDDM, which
+    # showed a black screen in between. multi-user.target waits until the
+    # splash has gone (plymouth-quit-wait), so a timer lets it go if no
+    # desktop does, as when SDDM refuses automatic login and asks for a
+    # password. A boot without SDDM quits it as before.
+    systemd.services.plymouth-quit.serviceConfig.ExecStart = lib.mkIf splashHandOff [ "" "-${splashStop}" ];
+    systemd.services.cybexos-splash-quit = lib.mkIf splashHandOff {
+      description = "Let the boot splash go behind the desktop";
+      after = [ "plymouth-quit.service" ];
+      restartIfChanged = false;
+      serviceConfig = { Type = "oneshot"; RemainAfterExit = true; ExecStart = "-${plymouth} quit --retain-splash"; };
+    };
+    systemd.timers.cybexos-splash-quit = lib.mkIf splashHandOff {
+      description = "Let the boot splash go if no desktop did";
+      wantedBy = [ "display-manager.service" ];
+      after = [ "display-manager.service" ];
+      timerConfig.OnActiveSec = "20s";
+    };
+    security.polkit.extraConfig = lib.mkIf splashHandOff ''
+      // The signed-in desktop lets the boot splash go (cybexos-session-start).
+      polkit.addRule(function (action, subject) {
+        if (action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("verb") == "start"
+            && action.lookup("unit") == "cybexos-splash-quit.service" && subject.local && subject.active) {
+          return polkit.Result.YES;
+        }
+      });
+    '';
     environment.etc."cybexos/runtime".source = "${cfg.desktopPackage}/share/cybexos/runtime";
     environment.etc."cybexos/titlebars.so".source = "${titlebars}/lib/omarchy-hyprland-titlebars/titlebars.so";
     # Cybex OS's own builds (nix/modules/prebuilt.nix), including Voxtype's

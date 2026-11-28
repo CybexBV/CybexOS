@@ -389,6 +389,14 @@ assert machine.config.systemd.user.services.quickshell.serviceConfig.ExecStopPos
 assert builtins.isString encrypted.system.build.toplevel.drvPath;
 assert encrypted.services.displayManager.autoLogin.enable;
 assert !encrypted.services.displayManager.sddm.autoLogin.relogin;
+# The boot splash stays until the desktop that signs in by itself has the
+# screen, and a timer lets it go if none does (nix/modules/desktop.nix). A
+# machine that asks for a password at SDDM keeps NixOS's own hand-over.
+assert lib.any (lib.hasInfix "cybexos-splash-stop") encrypted.systemd.services.plymouth-quit.serviceConfig.ExecStart;
+assert encrypted.systemd.services ? cybexos-splash-quit
+  && encrypted.systemd.timers.cybexos-splash-quit.wantedBy == [ "display-manager.service" ];
+assert lib.hasInfix "cybexos-splash-quit.service" encrypted.security.polkit.extraConfig;
+assert !(generic.systemd.services ? cybexos-splash-quit) && !(generic.systemd.timers ? cybexos-splash-quit);
 # The shell's icon lookups use the themes' caches.
 assert generic.gtk.iconCache.enable;
 assert encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.control == "requisite";

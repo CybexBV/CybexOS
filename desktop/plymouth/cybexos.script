@@ -30,6 +30,7 @@ global.password_shown = 0;  # Track if password dialog has been shown
 global.max_progress = 0.0;  # Track the maximum progress reached to prevent backwards movement
 global.layout_width = 0;
 global.layout_height = 0;
+global.desktop_ready = 0;  # the desktop is taking over the screen
 
 fun refresh_callback ()
   {
@@ -38,6 +39,9 @@ fun refresh_callback ()
 
     if (global.medium_active == 1)
       medium_refresh();
+
+    if (global.desktop_ready == 1)
+      desktop_refresh();
 
     # Animate fake progress to limit over time with easing
     if (global.fake_progress_active == 1)
@@ -198,6 +202,11 @@ fun update_status_callback (status)
   {
     if (global.medium_active == 1)
       medium_status(status);
+    else if (status == "cybexos-desktop-ready")
+      {
+        global.desktop_ready = 1;
+        stop_fake_progress();
+      }
   }
 
 #----------------------------------------- Progress Bar --------------------------------
@@ -334,6 +343,25 @@ fun medium_refresh ()
     if (global.medium_shown > 0.99)
       global.medium_shown = 1;
     update_progress_bar(global.medium_shown);
+  }
+
+#----------------------------------------- Desktop --------------------------------
+
+# An installed system that signs in by itself hands the screen to the desktop:
+# just before the login manager starts, plymouth-quit reports
+# cybexos-desktop-ready and stops the splash drawing, which leaves its last
+# frame on screen until the desktop draws over it (nix/modules/desktop.nix).
+# The bar fills first, in four or five frames (a tenth of a second at 50 a
+# second), so that frame shows a finished bar.
+fun desktop_refresh ()
+  {
+    if (global.max_progress < 1)
+      {
+        filled = global.max_progress + (1 - global.max_progress) * 2 / 3;
+        if (filled > 0.98)
+          filled = 1;
+        update_progress_bar(filled);
+      }
   }
 
 #----------------------------------------- Quit --------------------------------
