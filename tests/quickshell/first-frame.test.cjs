@@ -124,10 +124,14 @@ test("each icon name is searched once; names without an icon again once the appl
 
 test("the launcher's hidden rows wait for the desktop's first frame", () => {
     const launcher = read("LauncherView.qml");
-    assert.match(launcher, /model:\s*FirstFrame\.passed \|\| Launcher\.open \? root\.rows : \[\]/);
+    assert.match(launcher, /model:\s*root\.warmRows >= root\.warmTarget \|\| Launcher\.open\s*\? root\.rows : root\.rows\.slice\(0, root\.warmRows\)/);
+    // After the first frame, two rows at a time, so the shell keeps
+    // answering between them; past a screenful and the list's cache.
+    assert.match(launcher, /readonly property int warmTarget:\s*maxResults \+ 8\s+property int warmRows:\s*0/);
+    assert.match(launcher, /running:\s*FirstFrame\.passed && root\.warmRows < root\.warmTarget\s+interval:\s*100\s+repeat:\s*true\s+onTriggered:\s*root\.warmRows \+= 2/);
     // Opening the launcher keeps its rows, so they don't vanish while it
-    // fades out before the first frame has passed.
-    assert.match(functionBody(launcher, "prepareOpen"), /FirstFrame\.passed = true;/);
+    // fades out before they were all made.
+    assert.match(functionBody(launcher, "prepareOpen"), /warmRows = warmTarget;\s*FirstFrame\.passed = true;/);
     const gate = read("Common/FirstFrame.qml");
     assert.match(gate, /readonly property bool drawn:\s*Welcome\.wallpaperDrawn/);
     // Once passed (the launcher opened first), a late wallpaper starts nothing.
