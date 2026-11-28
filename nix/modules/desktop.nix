@@ -58,10 +58,13 @@ let cfg = config.cybexos;
       # Nothing to do once the splash has gone.
       ${plymouth} --ping || exit 0
       # A login screen or desktop draws over the splash's last frame. Without
-      # one, the console comes back instead of a picture that never changes.
+      # one, the console comes back instead of a picture that never changes:
+      # a splash stopped for SDDM has let go of the console, so it takes it
+      # back first, or the console would stay in graphics mode.
       if ${systemctl} is-active --quiet display-manager.service; then
         exec ${plymouth} quit --retain-splash
       fi
+      ${plymouth} reactivate || true
       exec ${plymouth} quit
     '';
     # systemd's own unit without network.target, which made every login wait

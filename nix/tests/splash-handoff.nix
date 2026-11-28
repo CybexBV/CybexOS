@@ -6,11 +6,20 @@
 # screen must then be on the display, and its password must start a session
 # that says it has drawn. The pipe it says so through takes the word of the
 # account that signs in by itself only, starts the splash's quit, and drops
-# a word once the quit has ended. Logins start without waiting for the
-# network. This is VM qualification of the units and their order, not of a
+# a word once the quit has ended. Without a login screen, a splash stopped
+# for one gives the console back in text mode. Logins start without waiting
+# for the network. This is VM qualification of the units and their order, not of a
 # physical display: hyprland-pointer checks that a session which signs in by
 # itself says it has drawn.
 { pkgs, module }:
+let
+  # tty1's mode: 0 text, 1 graphics (KDGETMODE).
+  consoleMode = pkgs.writeText "cybexos-console-mode.py" ''
+    import fcntl, os, struct
+    fd = os.open("/dev/tty1", os.O_RDONLY | os.O_NOCTTY)
+    print(struct.unpack("i", fcntl.ioctl(fd, 0x4B3B, bytes(4)))[0])
+  '';
+in
 pkgs.testers.runNixOSTest {
   name = "cybexos-splash-handoff";
   # A hang fails here, not after the driver's hour (and its retry): about
@@ -115,5 +124,25 @@ pkgs.testers.runNixOSTest {
     # NixOS's own settings for the unit came along: a switch never restarts it.
     machine.succeed("systemctl cat systemd-user-sessions.service | grep -qx 'X-RestartIfChanged=false'")
     assert show("systemd-user-sessions.service", "ActiveState") == "active"
+
+    # ---- no login screen: the console comes back as text ----------------
+    # A splash stopped for SDDM, as plymouth-quit stops it, and then no SDDM
+    # (it failed to start): the quit must give tty1 back in text mode, not
+    # leave a picture that never changes.
+    def console_mode():
+        return int(machine.succeed("${pkgs.python3.interpreter} ${consoleMode}").strip())
+
+    machine.succeed("systemctl stop display-manager.service")
+    machine.succeed("chvt 1")
+    machine.succeed("systemd-run --unit=cybexos-splash-test --service-type=exec -- $(command -v plymouthd) --no-daemon --mode=boot --tty=/dev/tty1 --kernel-command-line='quiet splash plymouth.ignore-serial-consoles'")
+    machine.wait_until_succeeds("plymouth --ping", timeout=30)
+    machine.succeed("plymouth --show-splash")
+    machine.wait_until_succeeds("test \"$(${pkgs.python3.interpreter} ${consoleMode})\" = 1", timeout=30)
+    machine.succeed("plymouth deactivate")
+    assert console_mode() == 1, "the stopped splash already gave the console back"
+    machine.succeed("systemctl restart cybexos-splash-quit.service")
+    machine.wait_until_fails("plymouth --ping", timeout=30)
+    assert show("cybexos-splash-quit.service", "Result") == "success"
+    assert console_mode() == 0, "the console stayed in graphics mode"
   '';
 }
