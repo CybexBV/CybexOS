@@ -204,10 +204,11 @@ assert_theme("dark")
 assert(type(__cybexos_system_theme.error) == "string", ${JSON.stringify(label)} .. " was not reported")`,
         { [THEME]: text });
     }
-    // Keys a newer renderer adds are ignored rather than rejecting the file.
+    // Keys a newer renderer adds are ignored rather than rejecting the file:
+    // the background stays looknfeel's own black.
     runLook(t, `dofile(look)
 assert_theme("light")
-assert(hl.get_config("misc.background_color") == nil)`,
+assert(hl.get_config("misc.background_color") == "rgb(000000)")`,
     { [THEME]: light.replace("return {", 'return {\n  misc = { background_color = "rgb(ffffff)" },') });
 });
 
