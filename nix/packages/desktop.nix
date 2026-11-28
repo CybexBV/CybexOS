@@ -163,9 +163,10 @@ in stdenv.mkDerivation {
     done
     test -r $out/share/cybexos/software/catalogue.json
     test -r $out/share/cybexos/software/icons/firefox.png
-    test -s $out/share/icons/hicolor/icon-theme.cache
-    test -s ${iconData}/share/icons/hicolor/icon-theme.cache
-    test -s ${iconData}/share/icons/Adwaita/icon-theme.cache
+    # Each cache indexes the icons its folder holds.
+    grep -aq cybexos $out/share/icons/hicolor/icon-theme.cache
+    grep -aq goa-account-google-symbolic ${iconData}/share/icons/hicolor/icon-theme.cache
+    grep -aq folder-documents-symbolic ${iconData}/share/icons/Adwaita/icon-theme.cache
     for module in system_settings_keybindings system_settings_keymap; do
       test -r "$out/share/cybexos/runtime/quickshell/scripts/$module.py"
     done
