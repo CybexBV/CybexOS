@@ -240,6 +240,11 @@ in pkgs.testers.runNixOSTest {
     # (cybexos-session-start, nix/tests/splash-handoff.nix).
     assert machine.succeed("systemctl show -p SubState --value cybexos-splash-quit.socket").strip() == "running"
     machine.succeed("systemctl is-active cybexos-splash-quit.service")
+    # The session's word did it, not the timer ten seconds after the hand-over.
+    handed, released = (int(machine.succeed(f"systemctl show -p {prop} --value {unit}")) / 1e6 for unit, prop in (
+        ("plymouth-quit.service", "ExecMainExitTimestampMonotonic"),
+        ("cybexos-splash-quit.service", "ExecMainStartTimestampMonotonic")))
+    assert 0 < released - handed < 9.5, f"the splash was let go {released - handed:.2f} s after the hand-over"
     monitor = hypr("monitors")[0]
     width, height = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
     assert (width, height) == (1280, 800), monitor
