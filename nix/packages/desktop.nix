@@ -2,7 +2,7 @@
   quickshell, hyprland, hyprlock, hypridle, systemd, dbus, glib, openssl, git,
   gobject-introspection, wrapGAppsNoGuiHook, networkmanager, libsecret,
   gnome-online-accounts, evolution-data-server, libical, fwupd, glib-networking,
-  gsettings-desktop-schemas, adwaita-icon-theme,
+  gsettings-desktop-schemas, adwaita-icon-theme, gtk3,
   callPackage, runCommand, wayfreeze, tesseract, zbar, qrencode, hyprpicker, hyprsunset, imagemagick, matugen,
   libnotify, wtype, pulseaudio, pipewire, wireplumber, wl-clipboard, cliphist, grim, slurp,
   wf-recorder, ffmpeg, libva-utils, jq, procps, findutils, gnugrep, gnused, gawk,
@@ -40,10 +40,25 @@ let
   # would let those copies hide the system's indexed ones: through Hyprland
   # this list reaches the whole session and xdg-desktop-portal, and Google's
   # sign-in in Online Accounts then found no app for its return link.
-  iconData = map (package: runCommand "${package.pname}-icons" {} ''
-    mkdir -p $out/share
-    ln -s ${package}/share/icons $out/share/icons
-  '') [ adwaita-icon-theme gnome-online-accounts evolution-data-server ];
+  # They share one folder with an icon cache. Qt looks a name up in every
+  # icon folder on that list, and without a cache it checks each of a theme's
+  # few hundred subfolders for each name it can't find: about 1,000 file
+  # checks per folder for each missing icon, which kept the shell from drawing
+  # for seconds after login.
+  # Folders are copied and files linked; some packages' hicolor folder is
+  # itself a link.
+  iconCache = "${gtk3.out}/bin/gtk-update-icon-cache --force --ignore-theme-index --quiet";
+  iconData = runCommand "cybexos-desktop-icons" { } ''
+    mkdir -p $out/share/icons
+    for package in ${adwaita-icon-theme} ${gnome-online-accounts} ${evolution-data-server}; do
+      cp -rsL --remove-destination $package/share/icons/. $out/share/icons/
+      chmod -R u+w $out/share/icons
+    done
+    for theme in $out/share/icons/*; do
+      rm -f "$theme/icon-theme.cache"
+      ${iconCache} "$theme"
+    done
+  '';
   images = stdenv.mkDerivation {
     pname = "cybexos-notification-images";
     version = "1";
@@ -118,6 +133,11 @@ in stdenv.mkDerivation {
     export PATH=${lib.makeBinPath [ python ]}:$PATH
     patchShebangs $out
   '';
+  # The desktop's own icons get a cache too, for the same reason as the icons
+  # above: after fixup, whose GTK hook drops icon caches from packages.
+  postFixup = ''
+    ${iconCache} $out/share/icons/hicolor
+  '';
   preFixup = ''
     # Share the GI, GSettings and GIO environment with every helper and the
     # Quickshell process it launches, including source-development runtimes.
@@ -127,7 +147,7 @@ in stdenv.mkDerivation {
         --prefix PATH : "$out/bin" \
         --prefix PATH : /run/wrappers/bin \
         --set-default XKB_CONFIG_ROOT ${xkeyboard-config}/etc/X11/xkb \
-        --prefix XDG_DATA_DIRS : ${lib.makeSearchPath "share" iconData} \
+        --prefix XDG_DATA_DIRS : ${iconData}/share \
         --prefix QML_IMPORT_PATH : ${lib.makeSearchPath "lib/qt-6/qml" [ images qt6.qtwebsockets qt6.qtmultimedia qt6.qt5compat ]}
     done
   '';
@@ -142,6 +162,8 @@ in stdenv.mkDerivation {
     done
     test -r $out/share/cybexos/software/catalogue.json
     test -r $out/share/cybexos/software/icons/firefox.png
+    test -s $out/share/icons/hicolor/icon-theme.cache
+    test -s ${iconData}/share/icons/hicolor/icon-theme.cache
     for module in system_settings_keybindings system_settings_keymap; do
       test -r "$out/share/cybexos/runtime/quickshell/scripts/$module.py"
     done

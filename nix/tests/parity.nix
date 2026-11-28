@@ -389,6 +389,8 @@ assert machine.config.systemd.user.services.quickshell.serviceConfig.ExecStopPos
 assert builtins.isString encrypted.system.build.toplevel.drvPath;
 assert encrypted.services.displayManager.autoLogin.enable;
 assert !encrypted.services.displayManager.sddm.autoLogin.relogin;
+# The shell's icon lookups use the themes' caches.
+assert generic.gtk.iconCache.enable;
 assert encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.control == "requisite";
 assert builtins.any (lib.hasSuffix "-cybexos-encryption-check-1/bin/cybexos-verify-encryption")
   encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.args;

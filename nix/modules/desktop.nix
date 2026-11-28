@@ -125,6 +125,10 @@ in {
     };
     system.build.cybexosPointerDownloads = lib.unique (lib.attrValues pointerDownloads);
     environment.pathsToLink = [ "/share/icons" ];
+    # Icon caches for the system's icon themes, which NixOS builds only with
+    # X11 on. Without one, Qt and GTK check every subfolder of a theme for each
+    # icon name they look up, and the shell's first frame waited for it.
+    gtk.iconCache.enable = lib.mkDefault true;
     # The installation's pointer, personal modules included. The person's own
     # choice reaches GTK through gsettings (Wayland) and XSETTINGS (X11,
     # cybexos-xsettings below), which both take precedence over these files.
