@@ -66,8 +66,6 @@ Surface {
     }
 
     function prepareOpen(): void {
-        // Rows once shown stay, also while the launcher fades out (model).
-        FirstFrame.passed = true;
         LauncherProviders.selectedProviderId = Launcher.openRequest.tab;
         LauncherProviders.resetPending();
         search.text = Launcher.openRequest.query;
@@ -78,6 +76,8 @@ Surface {
             if (Launcher.open)
                 root.focusInput();
         });
+        // Rows once shown stay, also while the launcher fades out (model).
+        FirstFrame.passed = true;
     }
 
     // A closed launcher shows nothing, but its query and tab still drive

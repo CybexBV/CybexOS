@@ -7,17 +7,19 @@ import Quickshell
 // folder: for a name it can't find, hundreds of file checks a folder. Qt
 // keeps only its last hundred or so answers, and lists rebuild their rows
 // many times while the shell starts, so the same names were searched again
-// and again before the first frame. Answers are kept here until the
-// installed applications change. (iconPath(name, fallback) checks nothing
-// until its image loads, so its callers need no memory.)
+// and again before the first frame. Answers are kept here; names without an
+// icon are asked again once the installed applications change. (iconPath(name,
+// fallback) checks nothing until its image loads, so its callers need no
+// memory.)
 Singleton {
     id: root
 
-    // Name -> image URL, "" when the theme has no such icon. Bindings that
-    // look an icon up read this property, so forgetting updates them. No
-    // prototype, so a name such as "__proto__" is just another name.
-    property var known: Object.create(null)
-    property int count: 0
+    // Name -> image URL ("" when the theme has no such icon), and how many
+    // names it holds. No prototype, so a name such as "__proto__" is just
+    // another name. Lookups only add to it, which notifies nothing: bindings
+    // that look an icon up read this property, and only replacing it
+    // updates them.
+    property var memo: ({ names: Object.create(null), count: 0 })
 
     // Like Quickshell.iconPath(name, true): the icon's URL, or "". Names may
     // be missing (undefined), so the parameter has no type to coerce it.
@@ -25,30 +27,52 @@ Singleton {
         const key = String(name || "");
         if (key === "")
             return "";
-        const answers = root.known;
-        if (key in answers)
-            return answers[key];
+        const memo = root.memo;
+        if (key in memo.names)
+            return memo.names[key];
         const url = Quickshell.iconPath(key, true);
-        // Notifications bring names of their own; start afresh rather
-        // than grow without end.
-        if (root.count >= 2000) {
-            root.forget();
-            root.known[key] = url;
-        } else {
-            answers[key] = url;
+        // Notifications bring names of their own: start afresh rather than
+        // grow without end. Answers already shown stay correct.
+        if (memo.count >= 2000) {
+            memo.names = Object.create(null);
+            memo.count = 0;
         }
-        root.count++;
+        memo.names[key] = url;
+        memo.count++;
         return url;
     }
 
+    // Everything is asked again (a plugin's refreshIcons()).
     function forget(): void {
-        root.known = Object.create(null);
-        root.count = 0;
+        root.memo = { names: Object.create(null), count: 0 };
+    }
+
+    // Names that had no icon are asked again; the lists showing them update
+    // only if one has one now.
+    function recheck(): void {
+        const old = root.memo.names;
+        const names = Object.create(null);
+        let count = 0;
+        let found = false;
+        for (const key in old) {
+            let url = old[key];
+            if (url === "") {
+                url = Quickshell.iconPath(key, true);
+                found = found || url !== "";
+            }
+            names[key] = url;
+            count++;
+        }
+        if (found)
+            root.memo = { names: names, count: count };
     }
 
     // A newly installed application can bring an icon a name lacked before.
-    // Entries arrive one at a time while the shell starts, so wait until
-    // they stop changing.
+    // Entries arrive one at a time, so wait until they stop changing. The
+    // first time they settle, they are the ones the shell started with,
+    // which the answers so far already saw.
+    property bool started: false
+
     Connections {
         target: DesktopEntries.applications
         function onValuesChanged() { settle.restart(); }
@@ -57,6 +81,10 @@ Singleton {
     Timer {
         id: settle
         interval: 2000
-        onTriggered: root.forget()
+        onTriggered: {
+            if (root.started)
+                root.recheck();
+            root.started = true;
+        }
     }
 }
