@@ -401,8 +401,10 @@ assert !(generic.systemd.services ? cybexos-splash-quit) && !(generic.systemd.ti
 # still started with multi-user.target.
 assert builtins.elem "systemd-user-sessions.service" generic.systemd.suppressedSystemUnits;
 assert builtins.elem "systemd-user-sessions.service" generic.systemd.targets.multi-user.wants;
-# The shell's icon lookups use the themes' caches.
+# The shell's icon lookups use the themes' caches, and the desktop's own
+# never stands in for the system hicolor folder's.
 assert generic.gtk.iconCache.enable;
+assert lib.hasInfix "${generic.cybexos.desktopPackage}/share/icons/hicolor/icon-theme.cache" generic.environment.extraSetup;
 assert encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.control == "requisite";
 assert builtins.any (lib.hasSuffix "-cybexos-encryption-check-1/bin/cybexos-verify-encryption")
   encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.args;

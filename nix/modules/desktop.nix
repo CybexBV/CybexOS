@@ -192,6 +192,16 @@ in {
     # X11 on. Without one, Qt and GTK check every subfolder of a theme for each
     # icon name they look up, and the shell's first frame waited for it.
     gtk.iconCache.enable = lib.mkDefault true;
+    # The desktop package's icon cache lists only its own icons. In the
+    # system's hicolor folder, which every application adds icons to, it
+    # would hide all the others when NixOS writes no cache of its own there
+    # (gtk.iconCache off): better none than that one.
+    environment.extraSetup = ''
+      cache=$out/share/icons/hicolor/icon-theme.cache
+      if [ -L "$cache" ] && [ "$(readlink -f "$cache")" = "$(readlink -f ${cfg.desktopPackage}/share/icons/hicolor/icon-theme.cache)" ]; then
+        rm "$cache"
+      fi
+    '';
     # The installation's pointer, personal modules included. The person's own
     # choice reaches GTK through gsettings (Wayland) and XSETTINGS (X11,
     # cybexos-xsettings below), which both take precedence over these files.

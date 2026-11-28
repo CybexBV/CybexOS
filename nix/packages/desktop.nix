@@ -55,6 +55,7 @@ let
       chmod -R u+w $out/share/icons
     done
     for theme in $out/share/icons/*; do
+      [ -d "$theme" ] || continue
       rm -f "$theme/icon-theme.cache"
       ${iconCache} "$theme"
     done
@@ -164,6 +165,7 @@ in stdenv.mkDerivation {
     test -r $out/share/cybexos/software/icons/firefox.png
     test -s $out/share/icons/hicolor/icon-theme.cache
     test -s ${iconData}/share/icons/hicolor/icon-theme.cache
+    test -s ${iconData}/share/icons/Adwaita/icon-theme.cache
     for module in system_settings_keybindings system_settings_keymap; do
       test -r "$out/share/cybexos/runtime/quickshell/scripts/$module.py"
     done
