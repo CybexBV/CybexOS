@@ -49,6 +49,21 @@ let cfg = config.cybexos;
       fi
       exec ${plymouth} quit
     '';
+    # systemd's own unit without network.target, which made every login wait
+    # for NetworkManager to start (Omarchy drops it too). It matters only for
+    # logins that need the network, such as home folders on a server, which
+    # remote-fs.target still covers. A drop-in can't remove an After=. NixOS
+    # never restarts the unit on a switch (systemd/user.nix): that would end
+    # every session.
+    userSessions = pkgs.runCommand "cybexos-user-sessions" { } ''
+      unit=$out/lib/systemd/system/systemd-user-sessions.service
+      mkdir -p $out/lib/systemd/system
+      sed -e 's/^After=remote-fs.target nss-user-lookup.target network.target home.mount$/After=remote-fs.target nss-user-lookup.target home.mount/' \
+        -e 's/^\[Service\]$/[Service]\nX-RestartIfChanged=false/' \
+        ${config.systemd.package}/example/systemd/system/systemd-user-sessions.service > $unit
+      grep -qx 'After=remote-fs.target nss-user-lookup.target home.mount' $unit
+      grep -qx 'X-RestartIfChanged=false' $unit
+    '';
 in {
   config = lib.mkIf cfg.enable {
     # Cybex OS starts Hyprland itself (cybexos-session), never through UWSM.
@@ -92,6 +107,10 @@ in {
     # pam_systemd_loadkey reads root's user keyring, which systemd-cryptsetup
     # filled at unlock; SDDM's own session keyring must be linked to it.
     systemd.services.display-manager.serviceConfig.KeyringMode = lib.mkIf cfg.autoLogin "shared";
+    systemd.suppressedSystemUnits = [ "systemd-user-sessions.service" ];
+    systemd.packages = [ userSessions ];
+    # Upstream's unit came with its place in multi-user.target.
+    systemd.targets.multi-user.wants = [ "systemd-user-sessions.service" ];
     # The splash stays on screen until the desktop draws over it, as GDM does
     # it. Just before SDDM starts, plymouth-quit fills the splash's bar and
     # stops it drawing (`plymouth deactivate`), which leaves its last frame

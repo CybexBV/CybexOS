@@ -397,6 +397,10 @@ assert encrypted.systemd.services ? cybexos-splash-quit
   && encrypted.systemd.timers.cybexos-splash-quit.wantedBy == [ "display-manager.service" ];
 assert lib.hasInfix "cybexos-splash-quit.service" encrypted.security.polkit.extraConfig;
 assert !(generic.systemd.services ? cybexos-splash-quit) && !(generic.systemd.timers ? cybexos-splash-quit);
+# Logins do not wait for network.target; upstream's unit is replaced, and
+# still started with multi-user.target.
+assert builtins.elem "systemd-user-sessions.service" generic.systemd.suppressedSystemUnits;
+assert builtins.elem "systemd-user-sessions.service" generic.systemd.targets.multi-user.wants;
 # The shell's icon lookups use the themes' caches.
 assert generic.gtk.iconCache.enable;
 assert encrypted.security.pam.services.sddm-autologin.rules.auth.cybexos-encryption.control == "requisite";
