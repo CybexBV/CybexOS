@@ -398,9 +398,16 @@ assert encrypted.systemd.services ? cybexos-splash-quit
 assert lib.hasInfix "cybexos-splash-quit.service" encrypted.security.polkit.extraConfig;
 assert !(generic.systemd.services ? cybexos-splash-quit) && !(generic.systemd.timers ? cybexos-splash-quit);
 # Logins do not wait for network.target; upstream's unit is replaced, and
-# still started with multi-user.target.
+# still started with multi-user.target. NixOS's settings for the unit, and
+# personal ones, stay with it as its drop-in.
 assert builtins.elem "systemd-user-sessions.service" generic.systemd.suppressedSystemUnits;
 assert builtins.elem "systemd-user-sessions.service" generic.systemd.targets.multi-user.wants;
+assert lib.any (package: lib.hasInfix "X-RestartIfChanged=false" (package.overrides or "")
+    && lib.hasInfix "CYBEXOS_PERSONAL=kept" (package.overrides or ""))
+  (nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [ module ./machine.nix { systemd.services.systemd-user-sessions.environment.CYBEXOS_PERSONAL = "kept"; } ];
+  }).config.systemd.packages;
 # The shell's icon lookups use the themes' caches, and the desktop's own
 # never stands in for the system hicolor folder's.
 assert generic.gtk.iconCache.enable;

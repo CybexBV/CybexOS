@@ -28,6 +28,7 @@ LOGIN_SCREEN = (
     'etc/pam.d/sddm-autologin',
     'etc/pam.d/sddm-greeter',
     'etc/systemd/system/systemd-user-sessions.service',
+    'etc/systemd/system/systemd-user-sessions.service.d',
     'etc/systemd/system/plymouth-quit.service.d',
     'etc/systemd/system/cybexos-splash-quit.service',
 )

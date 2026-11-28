@@ -586,6 +586,7 @@ class UnchangedBoot(unittest.TestCase):
             'when logins may start': ({'etc/systemd/system/systemd-user-sessions.service': '[Unit]\nAfter=network.target'}, False),
             'the splash handing over': ({'etc/systemd/system/plymouth-quit.service.d/overrides.conf': '[Service]\nExecStart=quit'}, False),
             'the splash letting go': ({'etc/systemd/system/cybexos-splash-quit.service': '[Service]\nExecStart=quit'}, False),
+            'the settings logins start with': ({'etc/systemd/system/systemd-user-sessions.service.d/overrides.conf': '[Service]\nX-RestartIfChanged=false'}, False),
             'session script': ({'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland --verbose'}, False),
             'kernel modules': ({'@modules': 'other-modules'}, False),
         }
