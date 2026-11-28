@@ -963,7 +963,7 @@ Singleton {
             return local;
         if (!/^[a-zA-Z0-9_.-]{1,256}$/.test(value))
             return "";
-        return Quickshell.iconPath(value, true);
+        return Icons.path(value);
     }
 
     // Image source for the non-brand half of an entry's icon slot; NotifIcon

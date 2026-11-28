@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Widgets
 import "../Common"
 import "../Common/Monogram.js" as Monogram
@@ -23,7 +22,7 @@ Item {
     readonly property string shipped: Software.iconSource(root.app)
     // A desktop entry's themed icon, only when the theme really has it.
     readonly property string themed: shipped === "" && root.icon !== ""
-        ? (/^\//.test(root.icon) ? "file://" + root.icon : Quickshell.iconPath(root.icon, true)) : ""
+        ? (/^\//.test(root.icon) ? "file://" + root.icon : Icons.path(root.icon)) : ""
     readonly property string remote: shipped === "" && themed === "" ? Helpers.flathubMedia(root.url) : ""
     readonly property bool ready: shipped !== "" ? image.status === Image.Ready
         : themed !== "" ? true : remote !== "" && image.status === Image.Ready

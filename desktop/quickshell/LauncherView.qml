@@ -470,7 +470,10 @@ Surface {
         ListView {
             id: resultList
             anchors.fill: parent
-            model: root.rows
+            // The rows wait for the desktop's first frame unless the launcher
+            // opens before it: while the shell starts, the app list changes
+            // once per desktop entry, and each change rebuilt every row.
+            model: FirstFrame.passed || Launcher.open ? root.rows : []
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick

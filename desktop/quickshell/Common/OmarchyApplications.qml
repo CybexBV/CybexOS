@@ -18,7 +18,7 @@ Singleton {
     }
     function iconSource(icon) {
         const value = String(icon || "");
-        return /^(file:|image:|\/)/.test(value) ? value : Quickshell.iconPath(value || "application-x-executable", true);
+        return /^(file:|image:|\/)/.test(value) ? value : Icons.path(value || "application-x-executable");
     }
     function refreshIcons() { appsChanged(); }
     function launch(desktopId, name) {

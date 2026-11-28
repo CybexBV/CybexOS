@@ -479,7 +479,7 @@ Singleton {
         const value = String(icon || "");
         if (value === "")
             return "";
-        return ProviderHelpers.directIconUrl(value) || Quickshell.iconPath(value, true);
+        return ProviderHelpers.directIconUrl(value) || Icons.path(value);
     }
 
     function refreshWebApps(): void {
