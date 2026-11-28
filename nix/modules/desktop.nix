@@ -139,8 +139,9 @@ in {
     assertions = [{
       assertion = (userSessionsUnit.enable or true) && (userSessionsUnit.aliases or [ ]) == [ ]
         && (userSessionsUnit.wantedBy or [ ]) == [ ] && (userSessionsUnit.requiredBy or [ ]) == [ ]
-        && (userSessionsUnit.upheldBy or [ ]) == [ ] && (config.systemd.services.systemd-user-sessions.restartIfChanged or false) == false;
-      message = "Cybex OS replaces systemd-user-sessions.service so that logins don't wait for the network, and keeps only what a drop-in can carry: it can't be disabled, given aliases or links of its own (set them on the other unit), or restarted on a switch, which would end every session.";
+        && (userSessionsUnit.upheldBy or [ ]) == [ ] && (config.systemd.services.systemd-user-sessions.restartIfChanged or false) == false
+        && (config.systemd.services.systemd-user-sessions.reloadIfChanged or false) == false;
+      message = "Cybex OS replaces systemd-user-sessions.service so that logins don't wait for the network, and keeps only what a drop-in can carry: it can't be disabled, given aliases or links of its own (set them on the other unit), or restarted or reloaded on a switch, which would end every session.";
     }];
     systemd.packages = [ userSessions ];
     # Upstream's unit came with its place in multi-user.target.
