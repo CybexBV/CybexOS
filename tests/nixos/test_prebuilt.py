@@ -557,7 +557,9 @@ class UnchangedBoot(unittest.TestCase):
                  'etc/sddm.conf.d/00-nixos.conf': '[General]\nSessionDir=/nix/store/sessions',
                  'etc/pam.d/login': 'auth unix', 'etc/pam.d/sddm': 'auth unix', 'etc/pam.d/sddm-greeter': 'auth permit',
                  'etc/pam.d/sddm-autologin': 'auth requisite pam_exec.so quiet /nix/store/check/bin/check',
-                 'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland', 'desktop/bin/cybexos-session': 'wrapper ' + name}
+                 'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland', 'desktop/bin/cybexos-session': 'wrapper ' + name,
+                 'desktop/bin/.cybexos-session-start-wrapped': 'dd of=/run/cybexos-splash-quit',
+                 'desktop/bin/cybexos-session-start': 'wrapper ' + name}
         files.update(changes or {})
         for relative, value in files.items():
             if value is None:
@@ -571,11 +573,13 @@ class UnchangedBoot(unittest.TestCase):
             (system / link).symlink_to(target)
         (system / 'sw/bin').mkdir(parents=True)
         (system / 'sw/bin/cybexos-session').symlink_to(system / 'desktop/bin/cybexos-session')
+        (system / 'sw/bin/cybexos-session-start').symlink_to(system / 'desktop/bin/cybexos-session-start')
         return str(system)
 
     def test_only_an_unchanged_kernel_image_options_login_screen_and_session_qualify(self):
         cases = {
             'the session wrapper alone': ({'desktop/bin/cybexos-session': 'another release wrapper'}, True),
+            'the session start wrapper alone': ({'desktop/bin/cybexos-session-start': 'another release wrapper'}, True),
             'boot options': ({'kernel-params': 'quiet video=DP-2:d'}, False),
             'early-boot image': ({'@initrd': 'other-initrd-image'}, False),
             'automatic-login check': ({'etc/pam.d/sddm-autologin': 'auth requisite pam_exec.so quiet /nix/store/new/bin/check'}, False),
@@ -589,6 +593,10 @@ class UnchangedBoot(unittest.TestCase):
             'the settings logins start with': ({'etc/systemd/system/systemd-user-sessions.service.d/overrides.conf': '[Service]\nX-RestartIfChanged=false'}, False),
             'when the splash goes by itself': ({'etc/systemd/system/cybexos-splash-quit.timer': '[Timer]\nOnActiveSec=10s'}, False),
             'how the desktop lets the splash go': ({'etc/systemd/system/cybexos-splash-quit.socket': '[Socket]\nListenFIFO=/run/x'}, False),
+            'what starts the splash timer': ({'etc/systemd/system/plymouth-quit.service.wants/cybexos-splash-quit.timer': '[Timer]'}, False),
+            'what starts the desktop\'s pipe': ({'etc/systemd/system/sockets.target.wants/cybexos-splash-quit.socket': '[Socket]'}, False),
+            'what starts logins': ({'etc/systemd/system/multi-user.target.wants/systemd-user-sessions.service': '[Unit]'}, False),
+            'the session\'s first command': ({'desktop/bin/.cybexos-session-start-wrapped': 'systemctl start x'}, False),
             'session script': ({'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland --verbose'}, False),
             'kernel modules': ({'@modules': 'other-modules'}, False),
         }
