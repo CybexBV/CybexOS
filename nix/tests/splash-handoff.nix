@@ -128,7 +128,8 @@ pkgs.testers.runNixOSTest {
     # ---- no login screen: the console comes back as text ----------------
     # A splash stopped for SDDM, as plymouth-quit stops it, and then no SDDM
     # (it failed to start): the quit must give tty1 back in text mode, not
-    # leave a picture that never changes.
+    # leave a picture that never changes. Plymouth does that itself; a
+    # stopped splash has closed the console, so this keeps it proven.
     def console_mode():
         return int(machine.succeed("${pkgs.python3.interpreter} ${consoleMode}").strip())
 
