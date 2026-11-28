@@ -18,9 +18,10 @@ def _syncdir(path):
 
 # The login screen: its unit, configuration and authentication (including the
 # encryption-gated automatic login), the unit that lets logins start, and the
-# boot splash's hand-over to the desktop (nix/modules/desktop.nix), with the
-# links that start them. Activation does not restart them, so only a boot
-# shows that a changed one still works.
+# boot splash's hand-over to the desktop (nix/modules/desktop.nix), with what
+# starts them: the login unit through multi-user.target's drop-in (NixOS
+# drops upstream's link along with the unit it replaces). Activation does not
+# restart them, so only a boot shows that a changed one still works.
 LOGIN_SCREEN = (
     'etc/systemd/system/display-manager.service',
     'etc/sddm.conf.d',
@@ -34,7 +35,7 @@ LOGIN_SCREEN = (
     'etc/systemd/system/cybexos-splash-quit.service',
     'etc/systemd/system/cybexos-splash-quit.timer',
     'etc/systemd/system/cybexos-splash-quit.socket',
-    'etc/systemd/system/multi-user.target.wants/systemd-user-sessions.service',
+    'etc/systemd/system/multi-user.target.d',
     'etc/systemd/system/plymouth-quit.service.wants/cybexos-splash-quit.timer',
     'etc/systemd/system/sockets.target.wants/cybexos-splash-quit.socket',
 )

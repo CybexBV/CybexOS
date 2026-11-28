@@ -153,7 +153,8 @@ let
     loginScreen = toString c.environment.etc."sddm.conf.d/00-nixos.conf".source;
     displayManager = toString c.systemd.units."display-manager.service".unit;
     sessions = toString c.services.displayManager.sessionData.desktops;
-    logins = map toString (builtins.filter (package: (package.name or "") == "cybexos-user-sessions") c.systemd.packages);
+    logins = map toString (builtins.filter (package: (package.name or "") == "cybexos-user-sessions") c.systemd.packages)
+      ++ [ (toString c.systemd.units."multi-user.target".unit) ];
     splash = map (name: toString c.systemd.units.${name}.unit) [ "plymouth-quit.service"
       "cybexos-splash-quit.service" "cybexos-splash-quit.timer" "cybexos-splash-quit.socket" ];
   };

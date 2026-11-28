@@ -595,7 +595,7 @@ class UnchangedBoot(unittest.TestCase):
             'how the desktop lets the splash go': ({'etc/systemd/system/cybexos-splash-quit.socket': '[Socket]\nListenFIFO=/run/x'}, False),
             'what starts the splash timer': ({'etc/systemd/system/plymouth-quit.service.wants/cybexos-splash-quit.timer': '[Timer]'}, False),
             'what starts the desktop\'s pipe': ({'etc/systemd/system/sockets.target.wants/cybexos-splash-quit.socket': '[Socket]'}, False),
-            'what starts logins': ({'etc/systemd/system/multi-user.target.wants/systemd-user-sessions.service': '[Unit]'}, False),
+            'what starts logins': ({'etc/systemd/system/multi-user.target.d/overrides.conf': '[Unit]\nWants=machines.target'}, False),
             'the session\'s first command': ({'desktop/bin/.cybexos-session-start-wrapped': 'systemctl start x'}, False),
             'session script': ({'desktop/bin/.cybexos-session-wrapped': 'exec Hyprland --verbose'}, False),
             'kernel modules': ({'@modules': 'other-modules'}, False),
