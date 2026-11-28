@@ -64,22 +64,26 @@ let cfg = config.cybexos;
     '';
     # systemd's own unit without network.target, which made every login wait
     # for NetworkManager to start (Omarchy drops it too). It matters only for
-    # logins that need the network, such as home folders on a server, which
-    # remote-fs.target still covers. On shutdown, sessions may now end after
-    # the network instead of before it. A drop-in can't remove an After=,
-    # and a suppressed unit loses the settings NixOS and personal modules
-    # give it, so they come along as the drop-in NixOS would have written:
-    # among them that a switch never restarts the unit (systemd/user.nix),
-    # which would end every session.
+    # logins that need the network: home folders on a server, which
+    # remote-fs.target still covers, and network accounts, whose services
+    # order themselves before nss-user-lookup.target or the unit itself. On
+    # shutdown, sessions may now end after the network instead of before it.
+    # A drop-in can't remove an After=, and a suppressed unit loses the
+    # settings NixOS and personal modules give it, so they come along as the
+    # drop-in NixOS would have written: among them that a switch never
+    # restarts the unit (systemd/user.nix), which would end every session.
+    # Settings a drop-in can't carry are refused below.
+    userSessionsUnit = config.systemd.units."systemd-user-sessions.service" or { };
     userSessions = pkgs.runCommand "cybexos-user-sessions" {
-      overrides = config.systemd.units."systemd-user-sessions.service".text or "";
+      overrides = userSessionsUnit.text or "";
       passAsFile = [ "overrides" ];
     } ''
       unit=$out/lib/systemd/system/systemd-user-sessions.service
       mkdir -p $unit.d
-      sed -e 's/^After=remote-fs.target nss-user-lookup.target network.target home.mount$/After=remote-fs.target nss-user-lookup.target home.mount/' \
+      sed -e '/^After=/s/ network\.target//' \
         ${config.systemd.package}/example/systemd/system/systemd-user-sessions.service > $unit
-      grep -qx 'After=remote-fs.target nss-user-lookup.target home.mount' $unit
+      grep -q '^After=.*remote-fs\.target' $unit
+      if grep -q 'network\.target' $unit; then echo "$unit still waits for the network"; exit 1; fi
       cp "$overridesPath" $unit.d/overrides.conf
       grep -qx 'X-RestartIfChanged=false' $unit.d/overrides.conf
     '';
@@ -127,6 +131,12 @@ in {
     # filled at unlock; SDDM's own session keyring must be linked to it.
     systemd.services.display-manager.serviceConfig.KeyringMode = lib.mkIf cfg.autoLogin "shared";
     systemd.suppressedSystemUnits = [ "systemd-user-sessions.service" ];
+    assertions = [{
+      assertion = (userSessionsUnit.enable or true) && (userSessionsUnit.aliases or [ ]) == [ ]
+        && (userSessionsUnit.wantedBy or [ ]) == [ ] && (userSessionsUnit.requiredBy or [ ]) == [ ]
+        && (userSessionsUnit.upheldBy or [ ]) == [ ] && (config.systemd.services.systemd-user-sessions.restartIfChanged or false) == false;
+      message = "Cybex OS replaces systemd-user-sessions.service so that logins don't wait for the network, and keeps only what a drop-in can carry: it can't be disabled, given aliases or links of its own (set them on the other unit), or restarted on a switch, which would end every session.";
+    }];
     systemd.packages = [ userSessions ];
     # Upstream's unit came with its place in multi-user.target.
     systemd.targets.multi-user.wants = [ "systemd-user-sessions.service" ];
