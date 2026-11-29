@@ -92,17 +92,42 @@ AssistantSurface {
             : I18n.format("%1 minutes ago", [minutes]);
     }
 
+    // The newest notification of the last hour that is not Wiz's own, for
+    // "Explain the latest notification".
+    readonly property var lastNotification: {
+        const entry = (Notifs.entries || [])[0];
+        if (!entry || entry.appName === "Wiz" || (entry.displaySummary || entry.summary || "") === "")
+            return null;
+        return Assistant.now - (entry.lastArrived || entry.arrived || 0) < AssistantHelpers.SITUATION_MS
+            ? entry : null;
+    }
+
+    // First questions that show what Wiz does on this desktop: point at a
+    // setting, explain what just happened, check the computer, find an app.
+    // None of them changes anything until the person says so.
     readonly property var suggestions: {
-        const list = [
-            { text: I18n.tr("Check this computer"), check: true },
-            { text: I18n.tr("What can you do?"), screen: false },
-            { text: I18n.tr("Make the menubar transparent"), screen: false },
-            { text: I18n.tr("Create a CPU temperature widget"), screen: false }
-        ];
+        const list = [{ text: I18n.tr("Show me where to change the wallpaper") }];
+        if (root.lastNotification)
+            list.push({ text: I18n.tr("Explain the latest notification"), notification: true });
+        list.push({ text: I18n.tr("Check this computer"), check: true },
+            { text: I18n.tr("Find an app for editing photos") });
         if (Settings.assistantScreenContext)
             list.push({ text: I18n.tr("Explain what is on my screen"), screen: true });
         // Only three fixed ones after the moment's own.
         return root.situational ? [root.situational].concat(list.slice(0, 3)) : list;
+    }
+
+    // The latest notification goes with the question, as its own Ask Wiz
+    // button sends it (Notifs.qml).
+    function explainNotification() {
+        const entry = root.lastNotification;
+        if (!entry)
+            return;
+        const app = entry.displayAppName || entry.appName || "";
+        Assistant.attach({ kind: "text", label: I18n.format("Notification · %1", [app]),
+            text: [app, entry.displaySummary || entry.summary || "", entry.displayBody || entry.body || ""]
+                .filter(line => line !== "").join("\n") });
+        Assistant.send(I18n.tr("Explain this notification: what happened, and do I need to do anything?"));
     }
 
     function focusInput() {
@@ -1035,6 +1060,8 @@ AssistantSurface {
                             Assistant.useSituation();
                         if (chip.modelData.check)
                             Assistant.checkSystem();
+                        else if (chip.modelData.notification)
+                            root.explainNotification();
                         else if (chip.modelData.update)
                             Assistant.askAboutUpdate();
                         else if (chip.modelData.screen)

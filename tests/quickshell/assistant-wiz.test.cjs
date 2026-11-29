@@ -187,6 +187,25 @@ test("one suggestion fits the moment: a failure, then a kept update, then a repe
     assert.equal(A.looksLikeFailure("Meeting", "in 5 minutes", true), true, "critical counts");
 });
 
+test("the first suggestions show what Wiz does here, and change nothing until asked", () => {
+    const composer = read("Assistant/AssistantComposer.qml");
+    const block = /readonly property var suggestions: \{[\s\S]*?\n    \}/.exec(composer)[0];
+    const texts = [...block.matchAll(/I18n\.tr\("([^"]+)"\)/g)].map(match => match[1]);
+    assert.deepEqual(texts, ["Show me where to change the wallpaper", "Explain the latest notification",
+        "Check this computer", "Find an app for editing photos", "Explain what is on my screen"]);
+    assert.ok(!texts.includes("What can you do?"));
+    // Each is something his tools do (desktop.py): settings_show, doctor_run, software_search.
+    const tools = repo("desktop/assistant/cybexos_assistant/desktop.py");
+    for (const tool of ["settings_show", "doctor_run", "software_search"])
+        assert.match(tools, new RegExp(`"${tool}": \\{`), tool);
+    // The notification one only when there is one, sent with it attached.
+    assert.match(block, /if \(root\.lastNotification\)\s*list\.push\(\{ text: I18n\.tr\("Explain the latest notification"\), notification: true \}\)/);
+    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?entry\.appName === "Wiz"[\s\S]*?AssistantHelpers\.SITUATION_MS/);
+    assert.match(composer, /function explainNotification\(\) \{[\s\S]*?Assistant\.attach\(\{ kind: "text"[\s\S]*?Assistant\.send\(/);
+    assert.match(composer, /else if \(chip\.modelData\.notification\)\s*root\.explainNotification\(\);/);
+    assert.match(block, /return root\.situational \? \[root\.situational\]\.concat\(list\.slice\(0, 3\)\) : list;/);
+});
+
 test("a drop near a corner or a side lands there; past a side edge he tucks away", () => {
     const zones = A.snapZones({ width: 1920, height: 1080 }, 88, 40);
     assert.deepEqual(zones.map(zone => zone.id),
