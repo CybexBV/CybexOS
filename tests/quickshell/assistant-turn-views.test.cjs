@@ -256,7 +256,7 @@ test("chips, the screenshot and copies stay with the draft they were added to", 
     assert.match(source, /if \(code === 0 && capture\.owner !== root\.draftKey\) \{[^]*?parkExtras\(root\.parkedExtras, capture\.owner, extras\)/);
     assert.match(source, /imagePaste\.owner = draftKey;/);
     // A refused question's chips go back to the draft it was asked from.
-    assert.match(source, /const owner = gone \? "" : continued;[^]*?if \(sent\.length > 0\) \{\s*const back = AssistantTurnViews\.returnAttachments\(root\.attachmentsOf\(owner\), sent,/);
+    assert.match(source, /const owner = gone \? "" : continued;[^]*?if \(carries && sent\.length > 0\) \{\s*const back = AssistantTurnViews\.returnAttachments\(root\.attachmentsOf\(owner\), sent,/);
     assert.match(source, /root\.setAttachmentsOf\(owner, back\.attachments\);/);
     assert.doesNotMatch(source, /root\.attachments = sent;/, "never into whichever draft is in view");
     // A deleted conversation's chips go with it.
@@ -266,7 +266,8 @@ test("chips, the screenshot and copies stay with the draft they were added to", 
 test("only the draft's own question carries what is attached", () => {
     const source = read("Common/Assistant.qml");
     assert.match(source, /const carries = !aside && !again && !standalone;/);
-    assert.match(source, /const sent = carries \? attachments : \[\];/);
+    // Besides the focused window's chip, taken afresh for a standalone one.
+    assert.match(source, /const sent = carries \? attachments : fresh !== null \? \[fresh\] : \[\];/);
     assert.match(source, /if \(carries\) \{\s*screenAttached = false;\s*screenPath = "";\s*attachments = \[\];\s*\}/);
     // Dropped on him while he works: it waits for the next question there,
     // and says so only when it took the drop.
@@ -353,11 +354,20 @@ test("a refused question gives back only what its draft lacks now", () => {
     const source = read("Common/Assistant.qml");
     const start = /function startTurn\(prompt, how\) \{[^]*?\n    \}\n/.exec(source)[0];
     // Newer words in that draft stay, also for a conversation gone meanwhile.
-    assert.match(start, /if \(!again\) \{\s*const present = owner === root\.draftKey \? root\.draft\s*: AssistantTurnViews\.draftFor\(root\.drafts, owner\);\s*if \(present\.trim\(\) === ""\)\s*root\.setDraftFor\(owner, prompt\);/);
+    assert.match(start, /if \(!again && root\.draftOf\(owner\)\.trim\(\) === ""\)\s*root\.setDraftFor\(owner, prompt\);/);
     assert.doesNotMatch(start, /fromDraft \|\| present\.trim\(\)/);
     // The screenshot goes back to its draft unless the service turned it
-    // down itself; never deleted for a refusal of something else.
-    assert.match(start, /const badShot = error\.code === -32602 && \/screenshot\/i\.test\(error\.message \|\| ""\);\s*if \(shot !== "" && badShot\)\s*Quickshell\.execDetached\(\["rm", "-f", "--", shot\]\);\s*else if \(shot !== ""\)\s*root\.giveScreenBack\(owner, shot, shotOutput\);/);
+    // down itself, or its conversation is gone and the new question's draft
+    // holds something else (lost); never deleted for a refusal of something else.
+    assert.match(start, /const lost = gone && root\.draftHolds\(""\);/);
+    assert.match(start, /const badShot = error\.code === -32602 && \/screenshot\/i\.test\(error\.message \|\| ""\);\s*if \(shot !== "" && \(badShot \|\| lost\)\)\s*Quickshell\.execDetached\(\["rm", "-f", "--", shot\]\);\s*else if \(shot !== ""\)\s*root\.giveScreenBack\(owner, shot, shotOutput\);/);
+    // Lost, its images go; else only a draft's own chips come back.
+    assert.match(start, /if \(lost\) \{[^]*?\} else if \(carries && sent\.length > 0\) \{/);
+    // The focused window's chip never counts as the person's own.
+    const holds = /function draftHolds\(id\) \{[^]*?\n    \}\n/.exec(source)[0];
+    assert.match(holds, /attachmentsOf\(key\)\.some\(item => item\.kind !== "window"\)/);
+    // A standalone question takes that window's chip afresh, nothing else.
+    assert.match(start, /const fresh = standalone && Settings\.assistantWindowContext \? windowChip\(\) : null;\s*const sent = carries \? attachments : fresh !== null \? \[fresh\] : \[\];/);
     const back = /function giveScreenBack\(key, path, output\) \{[^]*?\n    \}\n/.exec(source)[0];
     // One taken there meanwhile wins; the returned one goes.
     assert.match(back, /if \(key === draftKey\) \{\s*if \(screenAttached && screenPath !== ""\) \{\s*Quickshell\.execDetached\(\["rm", "-f", "--", path\]\);\s*return;\s*\}\s*screenPath = path;\s*screenOutput = output;\s*screenAttached = true;/);

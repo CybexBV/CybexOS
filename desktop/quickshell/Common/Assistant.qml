@@ -714,7 +714,8 @@ Singleton {
         const key = id || "";
         const shot = key === draftKey ? (screenAttached ? screenPath : "")
             : AssistantTurnViews.extrasFor(parkedExtras, key).screenPath;
-        return draftOf(key).trim() !== "" || attachmentsOf(key).length > 0 || shot !== "";
+        // The focused window's chip comes by itself; it is not the person's.
+        return draftOf(key).trim() !== "" || attachmentsOf(key).some(item => item.kind !== "window") || shot !== "";
     }
 
     // Words for conversation `id`'s field, in view or not.
@@ -997,8 +998,8 @@ Singleton {
             // one (ask(), the system check) takes the field only when it is
             // empty or holds the last such question: typed words, chips and a
             // screenshot are the person's own, for another question.
-            if (standalone && (draft !== setupQuestion || attachments.length > 0 || screenAttached)
-                    && draftHolds(draftKey))
+            if (standalone && draftHolds(draftKey) && (draft !== setupQuestion
+                    || attachments.some(item => item.kind !== "window") || screenAttached))
                 notice = I18n.tr("Sign in first, then ask again.");
             else if (!again) {
                 draft = prompt;
@@ -1030,7 +1031,10 @@ Singleton {
         // A question of its own (alongside, up next, or from elsewhere)
         // starts a new conversation; the one in view stays in view.
         const continued = aside || standalone ? "" : continuing;
-        const sent = carries ? attachments : [];
+        // A standalone question takes the focused window's chip afresh, as a
+        // new question's draft does (Settings.assistantWindowContext).
+        const fresh = standalone && Settings.assistantWindowContext ? windowChip() : null;
+        const sent = carries ? attachments : fresh !== null ? [fresh] : [];
         const shot = carries && screenAttached ? screenPath : "";
         const shotOutput = screenOutput;
         const asked = again ? { agent: agentId, model: again.model || "", effort: again.effort || "",
@@ -1088,8 +1092,9 @@ Singleton {
                 // meanwhile, are not replaced.
                 const owner = gone ? "" : continued;
                 // Its conversation gone, a new question's draft that holds
-                // something else meanwhile keeps only its own: what this one
-                // carried goes, rather than join a question it wasn't for.
+                // something else meanwhile keeps its own: the words come back
+                // only to an empty field, and the images and screenshot this
+                // one carried go, rather than join a question they weren't for.
                 const lost = gone && root.draftHolds("");
                 // One the service turned down itself (gone, or not its own)
                 // goes: sent again, it would only be refused again.
@@ -1103,7 +1108,7 @@ Singleton {
                         if (item.kind === "image" && item.path)
                             Quickshell.execDetached(["rm", "-f", "--", item.path]);
                     }
-                } else if (sent.length > 0) {
+                } else if (carries && sent.length > 0) {
                     const back = AssistantTurnViews.returnAttachments(root.attachmentsOf(owner), sent,
                         AssistantHelpers.MAX_ATTACHMENTS);
                     for (const item of back.dropped) {
@@ -1112,7 +1117,7 @@ Singleton {
                     }
                     root.setAttachmentsOf(owner, back.attachments);
                 }
-                if (!again && !lost && root.draftOf(owner).trim() === "")
+                if (!again && root.draftOf(owner).trim() === "")
                     root.setDraftFor(owner, prompt);
                 root.composing = true;
                 if (error.code === -32004)
@@ -1720,13 +1725,20 @@ Singleton {
     // The focused window's app and title, as Whiz's box opens over it. The box
     // is a layer, not a window, so the focus is still the person's window.
     function attachWindow() {
+        const chip = windowChip();
+        if (chip !== null)
+            attach(chip);
+    }
+
+    // That window's chip, or null without a titled window.
+    function windowChip() {
         const window = Hyprland.activeToplevel;
         if (!window || (window.title || "") === "")
-            return;
+            return null;
         const ipc = window.lastIpcObject || {};
         const app = String(ipc.class || "").replace(/^.*\./, "");
         const label = (app !== "" ? app.charAt(0).toUpperCase() + app.slice(1) + " · " : "") + window.title;
-        attach({ kind: "window", label: label.length > 160 ? label.slice(0, 159) + "…" : label });
+        return { kind: "window", label: label.length > 160 ? label.slice(0, 159) + "…" : label };
     }
 
     // Super+Shift+I: the box, with the selected text attached.
