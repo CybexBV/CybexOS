@@ -95,8 +95,9 @@ AssistantSurface {
     // The newest notification of the last hour that is not Whiz's own, for
     // "Explain the latest notification".
     readonly property var lastNotification: {
-        const entry = (Notifs.entries || [])[0];
-        if (!entry || AssistantHelpers.ownNotification(entry.appName) || (entry.displaySummary || entry.summary || "") === "")
+        const entry = (Notifs.entries || []).find(item => !AssistantHelpers.ownNotification(item.appName)
+            && (item.displaySummary || item.summary || "") !== "");
+        if (!entry)
             return null;
         return Assistant.now - (entry.lastArrived || entry.arrived || 0) < AssistantHelpers.SITUATION_MS
             ? entry : null;
@@ -124,9 +125,11 @@ AssistantSurface {
         if (!entry)
             return;
         const app = entry.displayAppName || entry.appName || "";
-        Assistant.attach({ kind: "text", label: I18n.format("Notification · %1", [app]),
+        const attached = Assistant.attach({ kind: "text", label: I18n.format("Notification · %1", [app]),
             text: [app, entry.displaySummary || entry.summary || "", entry.displayBody || entry.body || ""]
                 .filter(line => line !== "").join("\n") });
+        if (attached === "")
+            return;
         Assistant.send(I18n.tr("Explain this notification: what happened, and do I need to do anything?"));
     }
 
