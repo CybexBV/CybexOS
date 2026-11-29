@@ -632,12 +632,20 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot(f"{name}-back")
     sweep["boxClosed"] = box_closed()
     sweep["journal"] = shell_journal(journal_start).splitlines()
+    # What the character's request to Hyprland answers, for the record.
+    sweep["cursorMove"] = machine.execute(f"runuser -u tester -- env {session} hyprctl -i 0 eval"
+                                          f" 'hl.cursor.move({{ x = {round(centre[0])}, y = {round(centre[1])} }})' 2>&1")
+    sweep["cursorAfterMove"] = cursor()
     sweep["passed"] = (sweep["faded"] and sweep["probeGotClickWhileFaded"] and not sweep["composingWhileFaded"]
                        and sweep["back"] and sweep["clickAfterReturnOpens"] and not sweep["clickAfterReturnReachedProbe"])
     approaches[name] = sweep
     machine.log(f"{name}: " + ("passed" if sweep["passed"] else "FAILED") + " " + json.dumps(
         {key: sweep[key] for key in ("stepMs", "faded", "probeGotClickWhileFaded", "composingWhileFaded", "back",
-                                     "clickAfterReturnOpens", "clickAfterReturnReachedProbe")}))
+                                     "clickAfterReturnOpens", "clickAfterReturnReachedProbe", "cursorMove",
+                                     "cursorAfterMove")}))
+    for line in sweep["journal"]:
+        if "assistant" in line.lower() or "hyprctl" in line:
+            machine.log("g journal: " + line)
 
     # ---- default apps -------------------------------------------------------
     # Every job Software offers, with Cybex OS's picks from the machine's

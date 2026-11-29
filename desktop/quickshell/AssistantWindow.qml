@@ -358,8 +358,8 @@ PanelWindow {
 
     // Back under a still pointer, the compositor does not tell this surface
     // the pointer is on it until the pointer moves, so the next click would
-    // still reach the window underneath. Putting the pointer where it
-    // already is makes Hyprland look again.
+    // still reach the window underneath. A pixel's move and back, where the
+    // pointer already is, makes Hyprland look again.
     Timer {
         id: refocus
         interval: 120
@@ -367,7 +367,8 @@ PanelWindow {
             const at = cursorProbe.lastGlobal;
             if (!characterHover.hovered && at !== null && !refocusCommand.running) {
                 refocusCommand.command = ["hyprctl", "eval",
-                    "hl.cursor.move({ x = " + at.x + ", y = " + at.y + " })"];
+                    "hl.cursor.move({ x = " + (at.x + 1) + ", y = " + at.y + " }) "
+                    + "hl.cursor.move({ x = " + at.x + ", y = " + at.y + " })"];
                 refocusCommand.running = true;
             }
         }
@@ -375,6 +376,15 @@ PanelWindow {
 
     Process {
         id: refocusCommand
+        stderr: SplitParser {
+            onRead: line => console.warn("assistant: hyprctl eval:", line)
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                if (line.trim() !== "" && line.trim() !== "ok")
+                    console.warn("assistant: hyprctl eval:", line);
+            }
+        }
     }
 
     // ---- where the pointer is while he is faded --------------------------------------

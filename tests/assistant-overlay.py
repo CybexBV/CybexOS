@@ -198,8 +198,10 @@ FRAME_COUNTER = '''
             for (let i = 0; i < kids.length; i++)
                 walk(kids[i]);
         };
+        // From the window's own root: popups (the character's menu) live in
+        // its overlay, beside the shell's content item.
         if (window)
-            walk(window.contentItem);
+            walk(window.contentItem.parent || window.contentItem);
         if (!found)
             return "{}";
         const at = found.mapToItem(null, 0, 0);
@@ -681,7 +683,7 @@ def main():
             # does with a motion to the same place.
             asked = session.wait(lambda: session.cursor_moves.exists() and session.cursor_moves.read_text(),
                                  'the request to put the pointer where it is', timeout=2)
-            assert f"x = {round(centre[0])}, y = {round(centre[1])}" in asked, asked
+            assert f"x = {round(centre[0])}, y = {round(centre[1])} }})" in asked, asked
             session.pointer.move(*centre)
             time.sleep(0.2)
             session.pointer.button(True)
