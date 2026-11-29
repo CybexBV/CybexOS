@@ -93,6 +93,30 @@
       "source": "assets/brand/source/cybex_white.svg",
       "sha256": "84259bbe3b5597bb65f4546d170c851e59a0f70577979cdc3334d9c1ea6617c9"
     },
+    "desktop/plymouth/glitch-1.png": {
+      "source": "assets/brand/source/cybex_white.svg",
+      "sha256": "4588836d76a6629b15415509b2a26bce199e6d587234ff9bdd01171b33330af1"
+    },
+    "desktop/plymouth/glitch-2.png": {
+      "source": "assets/brand/source/cybex_white.svg",
+      "sha256": "89b478db3eb7e952799e05c0d966a63eb1035db4ebd476c065de831fbfae7e0d"
+    },
+    "desktop/plymouth/glitch-3.png": {
+      "source": "assets/brand/source/cybex_white.svg",
+      "sha256": "b976352d885b46bda152ef2b7736b99a959322e5299b6f8119ed69d569281d0f"
+    },
+    "desktop/plymouth/glitch-4.png": {
+      "source": "assets/brand/source/cybex_white.svg",
+      "sha256": "bb4db14eaed968d130311411e92b7f2e99a685d85243c0330a6ed22410dbd08a"
+    },
+    "desktop/plymouth/glitch-5.png": {
+      "source": "assets/brand/source/cybex_white.svg",
+      "sha256": "05cd65d48530bacac6b02fbcbb8158e80e026bbdf49466b9b8de9a4b4c454d0c"
+    },
+    "desktop/plymouth/glitch-6.png": {
+      "source": "assets/brand/source/cybex_white.svg",
+      "sha256": "1b60d995f113a939253c9657e35de528dfdc62bb86e135de7d460ef7f70784c7"
+    },
     "assets/brand/favicon/favicon-16x16.png": {
       "source": "assets/brand/source/cybex_white.svg",
       "sha256": "e95f26fc42bc7fcf8bba8c9a62a052c02382db4ec89c0c2231d0ae49ca414152"
