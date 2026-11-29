@@ -260,6 +260,8 @@ var ASSISTANT_HISTORY = ["month", "forever", "session"];
 var ASSISTANT_NOTIFY = ["closed", "always", "never"];
 // What resting the pointer on Wiz does: a status line, the box, or nothing.
 var ASSISTANT_HOVER = ["status", "open", "nothing"];
+// How big Wiz stands on the desktop (Assistant.characterSize).
+var ASSISTANT_SIZE = ["small", "medium", "large"];
 // The screen edge Wiz is tucked behind; "" when he stands free.
 var ASSISTANT_TUCK = ["", "left", "right"];
 
@@ -528,6 +530,8 @@ function defaults() {
         // chip the person can remove.
         assistantWindowContext: true,
         assistantTuck: "",
+        // His size: small, medium (the 88 points he always had) or large.
+        assistantSize: "medium",
         // Where the character was left. Runtime state, persisted so a shell
         // reload or a new session finds it there; -1 is the default corner.
         assistantShown: false,
@@ -1194,6 +1198,7 @@ function merge(raw) {
         assistantFade: boolIn(parsed.assistantFade, d.assistantFade),
         assistantWindowContext: boolIn(parsed.assistantWindowContext, d.assistantWindowContext),
         assistantTuck: enumIn(parsed.assistantTuck, ASSISTANT_TUCK, d.assistantTuck),
+        assistantSize: enumIn(parsed.assistantSize, ASSISTANT_SIZE, d.assistantSize),
         assistantShown: boolIn(parsed.assistantShown, d.assistantShown),
         assistantScreen: textIn(parsed.assistantScreen, 64, d.assistantScreen),
         assistantX: intIn(parsed.assistantX, -1, 32768, 1, d.assistantX),
