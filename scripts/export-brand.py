@@ -8,12 +8,13 @@ The compact X uses the two X paths from the same wordmark.
 import hashlib
 import io
 import json
+import random
 from pathlib import Path
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'assets/brand/source/cybex_white.svg'
@@ -103,6 +104,76 @@ alpha = progress.getchannel('A')
 progress = Image.new('RGBA', progress.size, UI_ACCENT)
 progress.putalpha(alpha)
 write('desktop/plymouth/progress_bar.png', png(progress))
+
+
+# Now and then the boot splash's logo glitches for a moment, like a corrupted
+# video signal (desktop/plymouth/cybexos.script plays these frames): slices
+# tear sideways, red and blue ghosts split apart, scanlines show and a few
+# blocks flash. Adapted from logo-glitch.py in DanielTallon/nix-packages (MIT,
+# desktop/plymouth/THIRD_PARTY_LICENSES.md) in the brand's red and blue, a
+# little gentler. Drawn at double size from the same wordmark and reduced to
+# the splash logo's size; the frames are as tall as the logo, so nothing is
+# ever drawn under it, and wider by GLITCH_PAD on each side so torn slices
+# have room. Each frame flattens onto the splash's black.
+GLITCH_TEAR = 0.10       # the furthest a slice moves, as a share of the logo's width
+GLITCH_SPLIT = 0.02      # the furthest the ghosts split, likewise
+GLITCH_SCANLINES = 0.4   # how dark the scanlines get at full strength
+# A burst hits hard, stutters and fades (glitch-1 to glitch-5); glitch-6 is a
+# lone, weaker flicker.
+GLITCH_STRENGTHS = [0.9, 0.4, 0.75, 0.25, 0.1, 0.45]
+GLITCH_PAD = round(logo_width * (GLITCH_TEAR + GLITCH_SPLIT)) + 2
+
+
+def glitch_frame(number, strength):
+    rng = random.Random(number)  # the same frames on every export
+    logo = Image.open(io.BytesIO(raster(wordmark, logo_width * 2, logo_height * 2))).convert('RGBA')
+    pad, logo_w = GLITCH_PAD * 2, logo.width
+    width, height = logo_w + 2 * pad, logo.height
+    alpha = Image.new('L', (width, height))
+    alpha.paste(logo.getchannel('A'), (pad, 0))
+
+    # Ghosts: the logo's shape in red one way and in blue the other, the logo
+    # itself on top.
+    shift = max(1, round(logo_w * GLITCH_SPLIT * strength))
+    frame = Image.new('RGB', (width, height))
+    for colour, dx in ((LOGO_ACCENT, shift), (UI_ACCENT, -shift)):
+        ghost = Image.new('RGB', (width, height), colour)
+        frame = ImageChops.lighter(frame, Image.composite(ghost, Image.new('RGB', (width, height)),
+                                                          ImageChops.offset(alpha, dx, 0)))
+    frame.paste(logo, (pad, 0), logo)
+
+    # Tearing: uneven horizontal bands, some moved sideways.
+    y = 0
+    while y < height:
+        band = rng.randint(4, 28)
+        if rng.random() < 0.45 * strength:
+            dx = round((rng.random() * 2 - 1) * logo_w * GLITCH_TEAR * strength)
+            slice_ = frame.crop((0, y, width, min(y + band, height)))
+            frame.paste(ImageChops.offset(slice_, dx, 0), (0, y))
+        y += band
+
+    # Corrupted blocks over the logo.
+    draw = ImageDraw.Draw(frame)
+    for _ in range(rng.randint(0, round(5 * strength))):
+        block_w, block_h = rng.randint(20, 70), rng.randint(6, 16)
+        x0 = rng.randint(pad, pad + logo_w - block_w)
+        y0 = rng.randint(0, height - block_h)
+        draw.rectangle((x0, y0, x0 + block_w, y0 + block_h), fill=rng.choice((LOGO_ACCENT, UI_ACCENT)))
+
+    # Scanlines: two dark rows in every four.
+    dark = frame.point(lambda value: int(value * (1 - GLITCH_SCANLINES * strength)))
+    rows = Image.new('L', (width, height))
+    rows_draw = ImageDraw.Draw(rows)
+    for row in range(0, height, 4):
+        rows_draw.rectangle((0, row, width, row + 1), fill=255)
+    frame = Image.composite(dark, frame, rows)
+    return frame.resize((width // 2, height // 2), Image.Resampling.LANCZOS)
+
+
+for number, strength in enumerate(GLITCH_STRENGTHS, start=1):
+    output = io.BytesIO()
+    glitch_frame(number, strength).save(output, format='PNG', optimize=True)
+    write(f'desktop/plymouth/glitch-{number}.png', output.getvalue())
 
 for name, size in [('favicon-16x16.png', 16), ('favicon-32x32.png', 32), ('favicon-48x48.png', 48),
                    ('apple-touch-icon.png', 180), ('icon-192.png', 192), ('icon-512.png', 512),

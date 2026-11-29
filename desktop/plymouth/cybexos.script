@@ -16,6 +16,17 @@ logo.sprite.SetX (Window.GetWidth()  / 2 - logo.image.GetWidth()  / 2);
 logo.sprite.SetY (Window.GetHeight() * 0.38 - logo.image.GetHeight() / 2);
 logo.sprite.SetOpacity (1);
 
+# Now and then the logo glitches for a moment, like a corrupted video signal
+# (see "Glitch" below). The frames are as tall as the logo and centred on it,
+# wider so torn slices have room.
+glitch.images = [];
+for (index = 0; index < 6; index++)
+  glitch.images[index] = Image("glitch-" + (index + 1) + ".png");
+glitch.sprite = Sprite(glitch.images[0]);
+glitch.sprite.SetX (Window.GetWidth() / 2 - glitch.images[0].GetWidth() / 2);
+glitch.sprite.SetY (logo.sprite.GetY());
+glitch.sprite.SetOpacity (0);
+
 # Use these to adjust the progress bar timing
 global.fake_progress_limit = 0.7;  # Target percentage for fake progress (0.0 to 1.0)
 global.fake_progress_duration = 15.0;  # Duration in seconds to reach limit
@@ -36,6 +47,7 @@ fun refresh_callback ()
   {
     update_layout();
     global.animation_frame++;
+    glitch_refresh();
 
     if (global.medium_active == 1)
       medium_refresh();
@@ -200,6 +212,8 @@ fun display_password_callback (prompt, bullets)
 # systemd sends the name of each unit that has started.
 fun update_status_callback (status)
   {
+    if (status == "cybexos-desktop-ready" || status == "cybexos-installer-ready")
+      glitch_settle();
     if (global.medium_active == 1)
       medium_status(status);
     else if (status == "cybexos-desktop-ready")
@@ -250,6 +264,8 @@ fun update_layout ()
     logo.y = new_height * 0.38 - logo.image.GetHeight() / 2;
     logo.sprite.SetX(logo.x);
     logo.sprite.SetY(logo.y);
+    glitch.sprite.SetX(new_width / 2 - glitch.images[0].GetWidth() / 2);
+    glitch.sprite.SetY(logo.y);
 
     entry.x = new_width / 2 - entry.image.GetWidth() / 2;
     entry.y = logo.y + logo.image.GetHeight() + global.entry_gap;
@@ -364,11 +380,81 @@ fun desktop_refresh ()
       }
   }
 
+#----------------------------------------- Glitch --------------------------------
+
+# glitch-1 to glitch-5 are a burst, glitch-6 a lone, weaker flicker
+# (scripts/export-brand.py draws them). The first burst comes a second or two
+# into the splash; after a burst, either the next comes 7 to 12 seconds later,
+# or, about every other time, a flicker 3 to 5 seconds later and the burst 4
+# to 7 seconds after that. A boot only: shutdown and restart keep the logo
+# still. It settles for good when the desktop or the installer takes the
+# screen over, so the splash's last frame shows the plain logo.
+global.glitch_settled = 1;   # no glitches (yet, or any more)
+global.glitch_tick = 0;      # refreshes since the glitches started, 50 a second
+global.glitch_ticks = 4;     # refreshes a frame lasts: 12.5 frames a second
+global.glitch_at = 0;        # the refresh the next glitch starts
+global.glitch_first = 0;     # its first frame
+global.glitch_frames = 0;    # and how many it shows
+
+fun glitch_show (index)
+  {
+    glitch.sprite.SetImage(glitch.images[index]);
+    glitch.sprite.SetOpacity(1);
+    logo.sprite.SetOpacity(0);
+  }
+
+fun glitch_clear ()
+  {
+    glitch.sprite.SetOpacity(0);
+    logo.sprite.SetOpacity(1);
+  }
+
+fun glitch_after (seconds, first, frames)
+  {
+    global.glitch_at = global.glitch_tick + Math.Int(seconds * 50);
+    global.glitch_first = first;
+    global.glitch_frames = frames;
+  }
+
+fun glitch_start ()
+  {
+    global.glitch_settled = 0;
+    glitch_after(1 + Math.Random() * 1.5, 0, 5);
+  }
+
+fun glitch_refresh ()
+  {
+    if (global.glitch_settled == 1)
+      return;
+    global.glitch_tick++;
+    if (global.glitch_tick < global.glitch_at)
+      return;
+    step = Math.Int((global.glitch_tick - global.glitch_at) / global.glitch_ticks);
+    if (step < global.glitch_frames)
+      {
+        glitch_show(global.glitch_first + step);
+        return;
+      }
+    glitch_clear();
+    if (global.glitch_frames == 1)
+      glitch_after(4 + Math.Random() * 3, 0, 5);
+    else if (Math.Random() < 0.5)
+      glitch_after(3 + Math.Random() * 2, 5, 1);
+    else
+      glitch_after(7 + Math.Random() * 5, 0, 5);
+  }
+
+fun glitch_settle ()
+  {
+    global.glitch_settled = 1;
+    glitch_clear();
+  }
+
 #----------------------------------------- Quit --------------------------------
 
 fun quit_callback ()
 {
-  logo.sprite.SetOpacity (1);
+  glitch_settle();
 }
 
 #----------------------------------------- Message --------------------------------
@@ -388,7 +474,9 @@ fun hide_message_callback (text)
 }
 
 update_layout();
-# Shutdown and restart show only the logo.
+# Shutdown and restart show only the logo, and it stays still.
+if (Plymouth.GetMode() == "boot")
+  glitch_start();
 if (global.installation_medium && Plymouth.GetMode() == "boot")
   {
     global.medium_active = 1;

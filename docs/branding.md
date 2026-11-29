@@ -32,6 +32,23 @@ pictures with one line prepended (`nix/packages/plymouth.nix`). It shows the bar
 from its first frame, where the passphrase field would be
 ([installation](installation.md)).
 
+While a system boots, the splash's logo glitches now and then, like a
+corrupted video signal: slices tear sideways, red and blue ghosts split
+apart, scanlines show and a few blocks flash, for under half a second. The
+first burst comes a second or two in, the next ones 7 to 12 seconds apart,
+sometimes with a single-frame flicker between them. The six frames
+(`desktop/plymouth/glitch-*.png`, 239×44, about 75 KB together) are drawn by
+`scripts/export-brand.py` from the same wordmark, in the brand red and the
+interface blue, with a method adapted from DanielTallon/nix-packages' NixOS
+"chase" splash (MIT, `desktop/plymouth/THIRD_PARTY_LICENSES.md`; its NixOS
+logo and its chasing light are not used). They are exactly as tall as the
+logo, so nothing is ever drawn between the logo and the passphrase field.
+Only the logo moves: shutdown and restart keep it still, and it settles to
+the plain logo for good when the desktop or the installer takes the screen
+over, so the frame Plymouth leaves on screen then is never a glitch. The
+glitching band is small: about an eighth of the 341×256 area (on a
+1024×768 screen) that WCAG 2.3.1 lets flash freely.
+
 The boot menus share that wordmark and keep its centre 38% from the top, where
 Plymouth draws it too, so the logo does not move from menu to splash. Both
 use a black background, as firmware logo screens do: GRUB's plain terminal,
