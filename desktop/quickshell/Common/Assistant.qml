@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Notifications
 import "AssistantHelpers.js" as AssistantHelpers
+import "AssistantTurnViews.js" as AssistantTurnViews
 
 // The shell's side of the Cybex OS Assistant (docs/assistant.md). The
 // cybexos-assistant user service owns the agent processes and every turn, so
@@ -145,7 +146,13 @@ Singleton {
     property bool composing: false
     // The box was opened by the keyboard or a click, so it takes the keyboard.
     property bool focusRequested: false
+    // What the field of the conversation in view holds: the composer's and
+    // the reply's, which continue the same one. Each conversation keeps its
+    // own (AssistantTurnViews.storeDraft), "" a new one's, until it is sent.
     property string draft: ""
+    property var drafts: ({})
+    // The conversation `draft` belongs to.
+    property string draftKey: ""
     // Clicking the character while it works tucks the box away.
     property bool tucked: false
     property bool replyOpen: false
@@ -287,6 +294,8 @@ Singleton {
         I18n.tr("Check this computer for missing drivers and other problems.")
 
     signal focusComposer()
+    // A question asked alongside that could not go: back to its field.
+    signal asideReturned(string text)
 
     // ---- presence ------------------------------------------------------------
     function show(outputName) {
@@ -532,6 +541,28 @@ Singleton {
         send(text);
     }
 
+    // "Try again" on a failed or stopped answer: the same question, in the
+    // same conversation, which keeps its agent, model and effort. A first
+    // question without a conversation is asked of the agent it went to.
+    function retry() {
+        const last = turn;
+        if (busy || !AssistantTurnViews.retryable(last))
+            return;
+        if ((last.conversation || "") !== "")
+            followReply();
+        else if (continuing === "")
+            agentOverride = last.agent || "";
+        send(last.prompt);
+    }
+
+    // "Edit": the answer's question back in its field, to change and send.
+    function editQuestion() {
+        if (!turn || (turn.prompt || "") === "")
+            return;
+        followReply();
+        draft = turn.prompt;
+    }
+
     // A failed answer's heading in its red block; the agent's own message
     // follows it.
     function failureTitle(kind, agentId) {
@@ -556,6 +587,25 @@ Singleton {
         case "max": return I18n.tr("Max");
         default: return value;
         }
+    }
+
+    // ---- drafts ------------------------------------------------------------------
+    // Another conversation in view: the field leaves its words with the one
+    // it was in and shows the new one's.
+    onContinuingChanged: {
+        if (continuing === draftKey)
+            return;
+        drafts = AssistantTurnViews.storeDraft(drafts, draftKey, draft);
+        draftKey = continuing;
+        draft = AssistantTurnViews.draftFor(drafts, continuing);
+    }
+
+    // Words for conversation `id`'s field, in view or not.
+    function setDraftFor(id, text) {
+        if ((id || "") === draftKey)
+            draft = text;
+        else
+            drafts = AssistantTurnViews.storeDraft(drafts, id, text);
     }
 
     // ---- the history -------------------------------------------------------------
@@ -756,9 +806,13 @@ Singleton {
     }
 
     // ---- asking ----------------------------------------------------------------
-    function send(text) {
+    // `aside`: asked in the working box, alongside the question at work.
+    function send(text, aside) {
         stir();
         const prompt = String(text === undefined ? draft : text).trim();
+        // Sending empties the field it came from: the draft, unless the words
+        // came from elsewhere (asked alongside, Try again, Ask Wiz).
+        const fromDraft = !aside && (text === undefined || prompt === draft.trim());
         if (prompt === "" || (busy && queue !== null && sideBusy))
             return;
         if (!connected) {
@@ -766,6 +820,11 @@ Singleton {
             return;
         }
         if (!askReady) {
+            if (aside) {
+                asideReturned(prompt);
+                refreshAuth();
+                return;
+            }
             draft = prompt;
             openComposer(true);
             refreshAuth();
@@ -780,6 +839,11 @@ Singleton {
             return;
         }
         stopSpeaking();
+        // A question of its own: alongside, or up next.
+        if (aside) {
+            continuing = "";
+            thread = null;
+        }
         const context = { output: screenName, speak: Settings.assistantSpeak, language: I18n.language };
         if (prompt === systemCheckQuestion)
             context.purpose = "system-check";
@@ -806,7 +870,8 @@ Singleton {
         attachments = [];
         // Asking anything ends the moment's suggestion.
         situationDismissedAt = Date.now();
-        draft = "";
+        if (fromDraft)
+            draft = "";
         notice = "";
         composing = false;
         focusRequested = false;
@@ -823,15 +888,26 @@ Singleton {
                     Quickshell.execDetached(["rm", "-f", "--", shot]);
                 // The chips come back with the words, images and all.
                 root.attachments = sent;
-                root.draft = prompt;
                 root.notice = error.code === -32001
                     ? I18n.tr("Wiz is still working on another question.")
                     : error.message || I18n.tr("The assistant could not start.");
                 // A conversation deleted meanwhile: the question starts a new one.
-                if (error.code === -32002 && root.continuing === continued) {
+                const gone = error.code === -32002;
+                if (gone && root.continuing === continued) {
                     root.continuing = "";
                     root.thread = null;
                 }
+                if (aside) {
+                    root.asideReturned(prompt);
+                    return;
+                }
+                // The words go back to the field they came from, and to an
+                // empty one; typed words are not replaced.
+                const owner = gone ? "" : continued;
+                const present = owner === root.draftKey ? root.draft
+                    : AssistantTurnViews.draftFor(root.drafts, owner);
+                if (fromDraft || present.trim() === "")
+                    root.setDraftFor(owner, prompt);
                 root.composing = true;
                 if (error.code === -32004)
                     root.refreshAuth();
@@ -1818,7 +1894,7 @@ Singleton {
         if (next.conversation === continuing)
             thread = null;
         if (next.status === "stopped") {
-            draft = next.prompt || "";
+            setDraftFor(next.conversation || "", next.prompt || "");
             notice = next.undo && next.undo.length > 0
                 ? I18n.tr("Stopped. Undo reverts what it had changed.")
                 : I18n.tr("Stopped. Nothing was changed.");

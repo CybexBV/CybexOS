@@ -2,16 +2,19 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
+import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 
 // The pill while the agent works: what it is doing right now, how long it
-// has taken and Stop. Anything it needs a decision on stacks underneath;
-// the turn does not continue until it is answered.
+// has taken and Stop, and under it the latest lines of the answer as it
+// streams in. Anything it needs a decision on stacks underneath; the turn
+// does not continue until it is answered.
 //
 // Under it, another question can be asked meanwhile (docs/assistant.md): it
 // is answered alongside, looking only, and one that needs a change waits as
 // "Up next" until the current one is done.
 AssistantSurface {
     id: root
+    objectName: "assistantWorking"
 
     readonly property var turn: Assistant.turn
     readonly property var side: Assistant.side
@@ -33,11 +36,9 @@ AssistantSurface {
         }
 
         // A question the service refused comes back to the field.
-        function onDraftChanged() {
-            if (Assistant.busy && asideInput.text === "" && Assistant.draft !== "") {
-                asideInput.text = Assistant.draft;
-                Assistant.draft = "";
-            }
+        function onAsideReturned(text) {
+            if (asideInput.text === "")
+                asideInput.text = text;
         }
     }
 
@@ -127,6 +128,62 @@ AssistantSurface {
             danger: true
             controlHeight: Theme.scaled(28)
             onTriggered: Assistant.stop()
+        }
+    }
+
+    // ---- what he is writing --------------------------------------------------
+    // The answer as it streams in, under the step and lined up with it: plain
+    // text (AssistantTurnViews.streamTail), its newest line at the foot and
+    // older ones fading out at the top. It grows a line at a time up to a
+    // few lines, a share of the box's room, so the pill never jumps far.
+    Item {
+        id: stream
+        objectName: "assistantStream"
+        readonly property string tail: root.turn && !Assistant.waiting
+            ? AssistantTurnViews.streamTail(root.turn.text || "") : ""
+        readonly property real lineHeight: Math.ceil(streamText.font.pixelSize * 1.35)
+        readonly property real cap: Math.max(lineHeight * 2, Math.min(lineHeight * 5, root.room * 0.3))
+        readonly property real inset: Theme.scaled(4) + Theme.iconMedium + Theme.scaled(10)
+        width: parent.width
+        visible: tail !== ""
+        height: visible ? Math.min(streamText.implicitHeight, cap) : 0
+        clip: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: tail
+
+        Behavior on height {
+            enabled: !Theme.reducedMotion
+            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+        }
+
+        Text {
+            id: streamText
+            x: stream.inset
+            y: stream.height - implicitHeight
+            width: stream.width - stream.inset - Theme.scaled(8)
+            text: stream.tail
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            lineHeight: 1.1
+            color: Theme.textMid
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+        }
+
+        // Cut lines fade into the card's colour at this height.
+        Rectangle {
+            id: streamFade
+            readonly property real along: Math.min(1, (root.padding + stream.y) / Math.max(1, root.height))
+            readonly property color ink: Qt.rgba(root.topFill.r + (root.fill.r - root.topFill.r) * along,
+                root.topFill.g + (root.fill.g - root.topFill.g) * along,
+                root.topFill.b + (root.fill.b - root.topFill.b) * along, 1)
+            width: parent.width
+            height: stream.lineHeight
+            visible: streamText.implicitHeight > stream.height + 1
+            gradient: Gradient {
+                GradientStop { position: 0; color: streamFade.ink }
+                GradientStop { position: 1; color: Qt.rgba(streamFade.ink.r, streamFade.ink.g, streamFade.ink.b, 0) }
+            }
         }
     }
 
@@ -388,8 +445,6 @@ AssistantSurface {
             return;
         asideInput.text = "";
         // A new question of its own: alongside, or up next.
-        Assistant.continuing = "";
-        Assistant.thread = null;
-        Assistant.send(text);
+        Assistant.send(text, true);
     }
 }
