@@ -365,11 +365,76 @@ test("the toast overlay applies the guide rule and draws an edge over dark windo
     // Never drawn, then retired into history with an unread mark.
     assert.match(toasts, /entry\.screenName === root\.modelData\.screen\.name\s*&& !toasts\.underGuide\(entry\)/);
     assert.match(toasts, /Notifs\.hideToast\(entry, false\);\s*Notifs\.unreadKeys = NotifPolicy\.markKey\(Notifs\.unreadKeys, entry\.key\);/);
-    assert.match(toasts, /margins\.top: root\.onTop\s*\? \(root\.guideCovers \? root\.guideInset/);
+    assert.match(toasts, /readonly property int edgeInset: root\.guideCovers \? root\.guideInset\s*: root\.barSameEdge \? Theme\.barTopMargin \+ Theme\.barHeight : 0/);
+    assert.match(toasts, /start: root\.edgeInset \+ root\.listPad,/);
+    assert.match(toasts, /margins\.top: root\.onTop \? root\.band\.start - root\.listPad : 0/);
+    assert.match(toasts, /margins\.bottom: !root\.onTop \? root\.band\.start - root\.listPad : 0/);
     assert.match(toasts, /NotifPolicy\.guideInset\([\s\S]*?Guide\.Kiosk\.zoom, root\.onTop\)/);
     // A hairline at least, and the person's panel border when they set one.
     assert.match(toasts, /border\.width: Math\.max\(1, Theme\.surfaceBorderWidth\)/);
     assert.match(toasts, /Theme\.surfaceBorderWidth > 0 \? Theme\.surfaceBorderColor : Theme\.stroke/);
+});
+
+// ---- the assistant's character ---------------------------------------------
+
+// A 1920×1080 output "one"; the toast surface top-right, 414 wide, its list
+// starting 58 px down (a 46 px bar and 12 of padding) and allowed to run to
+// 1060; 20 px of padding and shadow room around the list.
+const column = (over = {}) => Object.assign({ screen: "one", left: 1506, right: 1920, start: 58, end: 1060,
+    height: 1080, atTop: true }, over);
+const him = (area, over = {}) => Object.assign({ shown: true, screen: "one", area }, over);
+const clear = (assistant, over) => P.assistantClearance(assistant, column(over), 20, 120);
+
+test("toasts keep off the assistant's character on his output", () => {
+    const corner = { x: 1790, y: 64, width: 100, height: 100 };   // his default top-right place
+    const middle = { x: 1790, y: 500, width: 100, height: 100 };
+    const rows = [
+        // what, assistant, column changes, band
+        ["no assistant", null, {}, { start: 58, end: 1060 }],
+        ["hidden", him(corner, { shown: false }), {}, { start: 58, end: 1060 }],
+        ["no place yet", him(null), {}, { start: 58, end: 1060 }],
+        ["on another output", him(corner, { screen: "two" }), {}, { start: 58, end: 1060 }],
+        ["toasts on the left", him(corner), { left: 0, right: 414 }, { start: 58, end: 1060 }],
+        // In the corner: no room above him, so the stack starts below him.
+        ["in the toasts' corner", him(corner), {}, { start: 184, end: 1060 }],
+        // Faded he is still there and back in seconds: nothing moves.
+        ["faded", him(corner, { faded: true }), {}, { start: 184, end: 1060 }],
+        // Further down: the stack stays at the top and ends above him.
+        ["lower down the column", him(middle), {}, { start: 58, end: 480 }],
+        // Tucked behind the right edge, his strip at x 1880: the same rule.
+        ["tucked right, near the top", him({ x: 1880, y: 70, width: 40, height: 122 }), {}, { start: 212, end: 1060 }],
+        ["tucked right, lower", him({ x: 1880, y: 700, width: 40, height: 122 }), {}, { start: 58, end: 680 }],
+        ["tucked left", him({ x: 0, y: 70, width: 40, height: 122 }), {}, { start: 58, end: 1060 }],
+        // Below the stack's whole band, or just left of the surface.
+        ["beside the surface", him({ x: 1400, y: 64, width: 100, height: 100 }), {}, { start: 58, end: 1060 }],
+        // Bottom corners measure from the bottom edge.
+        ["bottom corner", him({ x: 1790, y: 956, width: 100, height: 100 }),
+            { atTop: false, start: 12, end: 1060 }, { start: 144, end: 1060 }],
+        ["bottom stack, him near the top", him(corner), { atTop: false, start: 12, end: 1060 },
+            { start: 12, end: 896 }],
+        // No room for a card on either side of him: a readable toast wins.
+        ["no room either side", him({ x: 1790, y: 100, width: 100, height: 900 }), {}, { start: 58, end: 1060 }],
+    ];
+    for (const [what, assistant, over, band] of rows)
+        assert.deepEqual(clear(assistant, over), band, what);
+});
+
+test("the toast surface takes its band from the assistant rule", () => {
+    const toasts = read("NotificationToasts.qml");
+    assert.match(toasts, /shown: Assistant\.shown && !Welcome\.coversAssistant,\s*screen: Assistant\.screenName,\s*area: Assistant\.restingArea/);
+    assert.match(toasts, /NotifPolicy\.assistantClearance\(toasts\.assistant, \{[\s\S]*?\}, root\.listPad \+ root\.shadowRoom, Theme\.scaled\(NotifPolicy\.ASSISTANT_MIN_ROOM\)\)/);
+    assert.match(toasts, /left: root\.onLeft \? 0 : root\.outputWidth - root\.implicitWidth,\s*right: root\.onLeft \? root\.implicitWidth : root\.outputWidth,/);
+    assert.match(toasts, /band\.end - band\.start \+ listPad \* 2 \+ shadowRoom\)/, "the surface ends where the band does");
+    // His rectangle at rest is the one his window takes the pointer in.
+    const A = load("AssistantHelpers.js");
+    const place = { x: 1808, y: 70 };
+    assert.deepEqual(A.restingHitArea(place, 88, "", 1920, 6, 40), A.hitArea(place, 88, "", 1920, 6, 40));
+    assert.deepEqual(A.restingHitArea(place, 88, "right", 1920, 6, 40),
+        A.hitArea({ x: A.tuckedX("right", 88, 1920), y: 70 }, 88, "right", 1920, 6, 40));
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /readonly property var restingArea: screen \? AssistantHelpers\.restingHitArea\(\s*restingPlace\(screen\.width, screen\.height\), characterSize, Settings\.assistantTuck, screen\.width,\s*Theme\.scaled\(AssistantHelpers\.HIT_PAD\), Theme\.scaled\(AssistantHelpers\.TUCK_MIN_TARGET\)\) : null/);
+    const window = read("AssistantWindow.qml");
+    assert.match(window, /AssistantHelpers\.hitArea\(\{ x: character\.x, y: character\.y \}, root\.size, root\.tuck,\s*root\.width, Theme\.scaled\(AssistantHelpers\.HIT_PAD\), Theme\.scaled\(AssistantHelpers\.TUCK_MIN_TARGET\)\)/);
 });
 
 test("notification close and group buttons answer to a 32 px target", () => {

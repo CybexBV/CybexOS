@@ -135,6 +135,14 @@ function hitArea(bubble, size, tuck, outputWidth, pad, minimum) {
     };
 }
 
+// The same rectangle where he rests on an output, tucked or not: `place`
+// is Assistant.restingPlace's. Not where a drag holds him, so what keeps
+// clear of him (NotifPolicy.assistantClearance) moves once he lands.
+function restingHitArea(place, size, tuck, outputWidth, pad, minimum) {
+    var x = tuck === "left" || tuck === "right" ? tuckedX(tuck, size, outputWidth) : place.x;
+    return hitArea({ x: x, y: place.y }, size, tuck, outputWidth, pad, minimum);
+}
+
 function within(point, area, margin) {
     var m = margin || 0;
     return !!point && !!area && point.x >= area.x - m && point.x < area.x + area.width + m
@@ -1239,6 +1247,7 @@ var exported = {
     TUCK_TILT: TUCK_TILT,
     TUCK_MIN_TARGET: TUCK_MIN_TARGET,
     hitArea: hitArea,
+    restingHitArea: restingHitArea,
     within: within,
     PASS_MIN_MS: PASS_MIN_MS,
     PASS_MAX_MS: PASS_MAX_MS,
