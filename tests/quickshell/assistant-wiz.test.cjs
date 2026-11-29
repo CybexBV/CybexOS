@@ -281,6 +281,21 @@ test("a drop near a corner or a side lands there; past a side edge he tucks away
     assert.match(window, /zone \? zone\.x : AssistantHelpers\.clamp\(root\.dragX/);
 });
 
+test("the first tuck's hint shows once per person, kept in settings, not once per window", () => {
+    const H = load("SettingsHelpers.js");
+    assert.equal(H.defaults().assistantTuckHintSeen, false, "nobody needs a migration: unseen by default");
+    assert.equal(H.merge({ assistantTuckHintSeen: true }).assistantTuckHintSeen, true);
+    assert.equal(H.merge({ assistantTuckHintSeen: "yes" }).assistantTuckHintSeen, false);
+    assert.match(read("Common/Settings.qml"),
+        /property bool assistantTuckHintSeen: defaults\.assistantTuckHintSeen/);
+    const window = read("AssistantWindow.qml");
+    assert.match(window, /onTuckChanged: \{\s*if \(tuck !== "" && settled && !Settings\.assistantTuckHintSeen\) \{\s*Settings\.set\("assistantTuckHintSeen", true\);\s*tuckHintTimer\.restart\(\);/);
+    assert.doesNotMatch(window, /property bool tuckHintSeen/, "a window's own flag returned with the window");
+    // Bookkeeping, not a change the assistant would offer to undo.
+    assert.match(repo("desktop/assistant/cybexos_assistant/changes.py"),
+        /RUNTIME_KEYS = frozenset\(\{[^}]*"assistantTuckHintSeen"/);
+});
+
 test("his size is a setting: Small, Medium (the 88 he always had) or Large, and all of him follows it", () => {
     const H = load("SettingsHelpers.js");
     assert.equal(H.defaults().assistantSize, "medium");

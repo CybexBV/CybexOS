@@ -923,10 +923,11 @@ PanelWindow {
         }
 
         // ---- the first tuck: where he went -------------------------------------
-        // Shown once a session, the first time he is tucked away, beside what
-        // still shows of him.
+        // Shown once ever (Settings.assistantTuckHintSeen), the first time he
+        // is tucked away, beside what still shows of him.
         AssistantSurface {
             id: tuckHint
+            objectName: "assistantTuckHint"
             readonly property bool shown: tuckHintTimer.running && root.tuck !== "" && !root.dragging && !root.covered
             readonly property real strip: Math.round(root.size * AssistantHelpers.TUCK_VISIBLE)
             width: Math.min(Theme.scaled(230), root.width - strip - AssistantHelpers.EDGE * 3)
@@ -963,14 +964,13 @@ PanelWindow {
         }
     }
 
-    property bool tuckHintSeen: false
     Timer {
         id: tuckHintTimer
         interval: 6000
     }
     onTuckChanged: {
-        if (tuck !== "" && settled && !tuckHintSeen) {
-            tuckHintSeen = true;
+        if (tuck !== "" && settled && !Settings.assistantTuckHintSeen) {
+            Settings.set("assistantTuckHintSeen", true);
             tuckHintTimer.restart();
         } else if (tuck === "") {
             tuckHintTimer.stop();

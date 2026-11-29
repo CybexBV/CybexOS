@@ -138,6 +138,7 @@ Singleton {
     property bool assistantFade: defaults.assistantFade
     property bool assistantWindowContext: defaults.assistantWindowContext
     property string assistantTuck: defaults.assistantTuck
+    property bool assistantTuckHintSeen: defaults.assistantTuckHintSeen
     property string assistantSize: defaults.assistantSize
     property bool assistantShown: defaults.assistantShown
     property string assistantScreen: defaults.assistantScreen
