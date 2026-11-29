@@ -254,7 +254,8 @@ test("Whiz gets drowsy after ten quiet minutes, on one timer, and wakes when use
     assert.equal((shared.match(/id: dozing/g) || []).length, 1, "one timer");
     // Every way of using him stirs him: a click, a question, the box, typing.
     assert.match(shared, /function characterClicked\(\) \{\s*stir\(\);/);
-    assert.match(shared, /function send\(text, aside\) \{\s*stir\(\);/);
+    assert.match(shared, /function send\(text, aside\) \{[^}]*?startTurn\(prompt, /);
+    assert.match(shared, /function startTurn\(prompt, how\) \{\s*stir\(\);/);
     for (const change of ["onReplyOpenChanged: stir()", "onHistoryOpenChanged: stir()", "onDraftChanged: stir()"])
         assert.ok(shared.includes(change), change);
     assert.match(shared, /onComposingChanged: \{\s*stir\(\);/);

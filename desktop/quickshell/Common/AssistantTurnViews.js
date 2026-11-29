@@ -78,6 +78,89 @@ function draftFor(drafts, id) {
     return String((drafts || {})[String(id || "")] || "");
 }
 
+// What a draft carries besides its words: its chips and the screenshot taken
+// for it. The drafts not in view keep theirs in `parked`, under the same key
+// as their words ("" a new conversation's); a draft with nothing attached
+// leaves no entry. Copies, never the stored lists themselves.
+function extrasFor(parked, key) {
+    var entry = (parked || {})[String(key || "")];
+    if (!entry)
+        return { attachments: [], screenPath: "", screenOutput: "" };
+    return { attachments: (entry.attachments || []).slice(), screenPath: String(entry.screenPath || ""),
+        screenOutput: String(entry.screenOutput || "") };
+}
+
+// `parked` with draft `key`'s extras set to `extras` (null or empty: none).
+function parkExtras(parked, key, extras) {
+    var next = {};
+    var name = String(key || "");
+    Object.keys(parked || {}).forEach(function(other) {
+        if (other !== name)
+            next[other] = parked[other];
+    });
+    if (extras && ((extras.attachments || []).length > 0 || String(extras.screenPath || "") !== ""))
+        next[name] = extrasFor({ entry: extras }, "entry");
+    return next;
+}
+
+// The chips a refused question brings back to the draft it came from: its
+// own first, then any added there meanwhile, one window and one selection at
+// most (the question's own), and never more than `max`. `dropped` are the
+// ones that no longer fit, whose copied images are to be deleted.
+function returnAttachments(present, sent, max) {
+    var kept = (sent || []).slice();
+    var dropped = [];
+    var ids = kept.map(function(item) { return item.id; });
+    (present || []).forEach(function(item) {
+        if (ids.indexOf(item.id) !== -1)
+            return;
+        var single = item.kind === "window" || item.kind === "selection";
+        if ((single && kept.some(function(entry) { return entry.kind === item.kind; })) || kept.length >= max)
+            dropped.push(item);
+        else
+            kept.push(item);
+    });
+    return { attachments: kept, dropped: dropped };
+}
+
+// What Try again asks with: the answer's own agent, model, effort and Fast
+// as the service reports them, else as the shell recorded when it asked
+// (`recorded`), else `fallback` (the picker's) for an answer from before.
+function askedWith(turn, recorded, fallback) {
+    var own = turn || {};
+    var noted = recorded || {};
+    var base = fallback || {};
+    function pick(name) {
+        if (own[name] !== undefined && own[name] !== null)
+            return own[name];
+        if (noted[name] !== undefined && noted[name] !== null)
+            return noted[name];
+        return base[name];
+    }
+    return { agent: String(own.agent || noted.agent || base.agent || ""), model: String(pick("model") || ""),
+        effort: String(pick("effort") || ""), fast: pick("fast") === true };
+}
+
+// How many questions the shell remembers what they were asked with.
+var MAX_ASKED = 20;
+
+// `asked` with turn `id`'s agent, model, effort and Fast noted, the newest
+// MAX_ASKED kept.
+function noteAsked(asked, id, how) {
+    var next = {};
+    Object.keys(asked || {}).forEach(function(name) {
+        if (name !== String(id))
+            next[name] = asked[name];
+    });
+    if (String(id || "") !== "")
+        next[String(id)] = { agent: String(how.agent || ""), model: String(how.model || ""),
+            effort: String(how.effort || ""), fast: how.fast === true };
+    var names = Object.keys(next);
+    for (var i = 0; i < names.length - MAX_ASKED; i++)
+        delete next[names[i]];
+    return next;
+}
+
 // A finished main answer that can be asked again as it was: it failed or was
 // stopped, and its question is known.
 function retryable(turn) {
@@ -103,6 +186,12 @@ var exported = {
     streamTail: streamTail,
     storeDraft: storeDraft,
     draftFor: draftFor,
+    extrasFor: extrasFor,
+    parkExtras: parkExtras,
+    returnAttachments: returnAttachments,
+    askedWith: askedWith,
+    MAX_ASKED: MAX_ASKED,
+    noteAsked: noteAsked,
     retryable: retryable,
     contextLost: contextLost,
     widgetOnBar: widgetOnBar
