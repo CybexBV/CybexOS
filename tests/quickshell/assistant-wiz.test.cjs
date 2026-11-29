@@ -340,15 +340,14 @@ test("one model list: the picker, Settings and Notes read AgentModels.js, and a 
     assert.deepEqual(values(A.effortChoices("codex")).slice(1), values(M.efforts("codex")));
     assert.deepEqual(values(H.NOTE_CLAUDE_EFFORT_CHOICES), values(M.efforts("claude")));
     assert.deepEqual(H.ASSISTANT_CLAUDE_MODELS, ["default"].concat(values(M.models("claude"))));
-    for (const agent of ["claude", "codex"])
-        assert.ok(M.listed(agent, M.QUICK_MODELS[agent]), `${agent}'s quick model is listed`);
-    assert.deepEqual([H.defaultModOpts().notes.claudeModel, H.defaultModOpts().notes.codexModel],
-        [M.QUICK_MODELS.claude, M.QUICK_MODELS.codex]);
+    // Notes' default models are listed ones.
+    assert.ok(M.listed("claude", H.defaultModOpts().notes.claudeModel));
+    assert.ok(M.listed("codex", H.defaultModOpts().notes.codexModel));
     for (const file of ["Common/AssistantHelpers.js", "Common/SettingsHelpers.js"]) {
         const source = read(file);
         assert.match(source, /^\.import "AgentModels\.js" as AgentModels$/m, file);
-        for (const model of ["gpt-5.6-luna", "\"fable\"", "\"opus\""])
-            assert.ok(!source.includes(model), `${file} names ${model} itself`);
+        for (const model of ["gpt-5.6-terra", "gpt-5.6-sol", "\"sonnet\"", "\"opus\""])
+            assert.ok(!source.includes(model), `${file} lists ${model} itself`);
     }
     // A name the list does not have (a vendor renamed a model) is kept and
     // offered as itself, not silently reset to the default.

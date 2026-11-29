@@ -327,9 +327,9 @@ function defaultModOpts() {
         weather: { place: "", lat: 0, lon: 0, pollMins: 20 },
         notes: {
             titleProvider: "off",
-            codexModel: AgentModels.QUICK_MODELS.codex,
+            codexModel: "gpt-5.6-luna",
             codexEffort: "none",
-            claudeModel: AgentModels.QUICK_MODELS.claude,
+            claudeModel: "fable",
             claudeEffort: "low"
         },
         updates: { pollMins: 30, flatpak: true, notify: true },

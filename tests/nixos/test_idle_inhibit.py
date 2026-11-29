@@ -29,7 +29,7 @@ class IdleInhibitTests(unittest.TestCase):
         common.mkdir(parents=True)
         for name in ('SysInfo.qml', 'ProcHelpers.js', 'SettingsHelpers.js',
                      'SettingsColorHelpers.js', 'SettingsDictationHelpers.js',
-                     'SettingsDocumentHelpers.js', 'SysInfoHelpers.js'):
+                     'SettingsDocumentHelpers.js', 'AgentModels.js', 'SysInfoHelpers.js'):
             shutil.copy2(ROOT / 'desktop/quickshell/Common' / name, common / name)
         (common / 'qmldir').write_text(''.join(
             f'singleton {name} {name}.qml\n' for name in ('SysInfo', 'Settings', 'Startup', 'Battery')))

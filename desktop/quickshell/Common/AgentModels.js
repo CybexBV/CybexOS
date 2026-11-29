@@ -18,9 +18,6 @@ var CODEX_MODELS = [
     { value: "gpt-5.6-sol", label: "Sol" }
 ];
 
-// Each agent's quickest model, for small jobs such as a note's title.
-var QUICK_MODELS = { claude: "fable", codex: "gpt-5.6-luna" };
-
 // How hard the agent thinks. Codex alone has "none". `short` fits the
 // picker's narrow segments.
 var EFFORTS = [
@@ -79,7 +76,6 @@ function choices(agent, current) {
 var exported = {
     CLAUDE_MODELS: CLAUDE_MODELS,
     CODEX_MODELS: CODEX_MODELS,
-    QUICK_MODELS: QUICK_MODELS,
     EFFORTS: EFFORTS,
     MODEL_PATTERN: MODEL_PATTERN,
     models: models,
