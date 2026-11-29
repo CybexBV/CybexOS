@@ -182,3 +182,18 @@ class OwnBranchTests(unittest.TestCase):
         branch = inputs.pin(lock)['ref']
         listed = json.loads((root / 'release/compatibility.json').read_text())['nixos']
         self.assertIn(inputs.release_name(branch), listed)
+
+
+class UpdaterApiTests(unittest.TestCase):
+    def test_release_json_names_the_updater_api_this_source_has(self):
+        # nix/modules/default.nix types updaterApi beside configurationApi and
+        # pluginApi, which come from release/compatibility.json; it must stay
+        # the API this source's updater speaks (trust.API), and that updater
+        # must meet the release's own minUpdater.
+        import re
+        from cybexos import trust
+        root = Path(__file__).resolve().parents[2]
+        declared = re.findall(r'^\s*updaterApi = (\d+);', (root / 'nix/modules/default.nix').read_text(), re.M)
+        self.assertEqual(declared, [str(trust.API)])
+        listed = json.loads((root / 'release/compatibility.json').read_text())
+        self.assertLessEqual(listed['minUpdater'], trust.API)
