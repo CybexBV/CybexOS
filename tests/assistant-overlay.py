@@ -653,12 +653,12 @@ def main():
             session.wait(lambda: not session.shell_state().get('statusShown'), 'the status line to go')
 
             # A toast on his output keeps off him (NotifPolicy.assistantClearance):
-            # in his top-right corner it shows below him, and a click on him
-            # still reaches him, not the toast.
+            # near the top-right corner it shows below him, and a click on his
+            # hat, where the toast used to lie, reaches him, not the toast.
             session.ipc('toast', 'Backup finished')
             session.wait(lambda: session.ipc('toasts') == '1', 'the toast')
             session.screenshot('assistant-toast.png')
-            session.pointer.move(state['x'] + state['size'] / 2, state['y'] + state['size'] / 2)
+            session.pointer.move(state['x'] + state['size'] / 2, state['y'] + 8)
             time.sleep(0.3)
             session.pointer.button(True)
             session.pointer.button(False)
