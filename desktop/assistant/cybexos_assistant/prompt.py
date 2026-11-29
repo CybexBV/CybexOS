@@ -149,7 +149,8 @@ def attachment_notes(attachments):
         what = "Text the person selected" if kind == "selection" else f"Attached: {label}"
         marks = fence(text)
         notes.append(f"{what}:\n{marks}\n{text}\n{marks}")
-    images = sum(1 for item in attachments or [] if item.get("kind") == "image")
+    # Desktop screenshots have their own note (turn_text's `screenshot`).
+    images = sum(1 for item in attachments or [] if item.get("kind") == "image" and item.get("screenshot") is not True)
     if images:
         notes.append("1 image the person attached is included." if images == 1
                      else f"{images} images the person attached are included.")

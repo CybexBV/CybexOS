@@ -52,7 +52,7 @@ from .protocol import (
 )
 from .transport import (
     ATTACHMENT_KINDS, IMAGE_SUFFIXES, MAX_ATTACHMENTS, MAX_FILE, Client, Lane,
-    collect_attachments, turn_context, unit_identity, validate_screenshot,
+    collect_attachments, has_screenshot, turn_context, unit_identity, validate_screenshot,
 )
 from .turn import FINAL, Turn
 
@@ -406,6 +406,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         context = turn_context(params.get("context"))
         shot = self.screenshot(params.get("screenshot"))
         notes, images = self.attachments(params.get("attachments"))
+        screenshot = has_screenshot(shot, notes)
         if shot is not None:
             images.insert(0, shot)
         main, side = self.lanes["main"], self.lanes["side"]
@@ -417,17 +418,20 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                 raise RpcFault(BUSY, "The assistant is still working on the previous question.")
             self.queue = {"id": "q-" + secrets.token_hex(6), "text": text, "agent": requested, "model": model,
                           "effort": effort, "fast": fast, "conversation": continued, "context": context, "notes": notes,
-                          "images": [str(path) for path in images], "createdAt": now_ms(), "reason": "busy"}
+                          "images": [str(path) for path in images], "screenshot": screenshot,
+                          "createdAt": now_ms(), "reason": "busy"}
             self.publish_queue()
             return {"queued": self.queue_summary()}
         else:
             lane = side
         turn = await self._begin(lane, text, requested, continued, model, context, notes, images,
-                                 effort=effort, fast=fast)
+                                 effort=effort, fast=fast, screenshot=screenshot)
         return {"turn": self.snapshot(turn)}
 
     async def _begin(self, lane, text, requested, continued, model, context, notes, images, routine=None,
-                     queued=False, effort=None, fast=None):
+                     queued=False, effort=None, fast=None, screenshot=False):
+        """Starts a question in `lane`. `screenshot` says whether a desktop
+        screenshot is among `images`; the others are images the person attached."""
         statuses = await self.agent_status()
         # Auth probing yields to other clients; a second start may have won.
         if lane.busy():
@@ -447,9 +451,13 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         approval_policy = "ask" if settings.get("assistantApprovalPolicy") == "ask" else "always"
         turn = Turn("t-" + secrets.token_hex(8), agent, text, self.home,
                     self.memories.setdefault(record["id"], set()), self._turn_event,
-                    screenshot=bool(images), approval_policy=approval_policy, conversation=record["id"],
+                    screenshot=bool(screenshot), approval_policy=approval_policy, conversation=record["id"],
                     lane=lane.name, look_only=lane.name == "side",
                     routine={"id": routine["id"], "title": routine["title"]} if routine else None, queued=queued)
+        # What the question was asked with, so a side question that needs a
+        # change runs again with all of it (_settle).
+        turn.options = {"model": model, "effort": effort, "fast": fast, "context": dict(context or {}),
+                        "notes": list(notes or [])}
         look_only = turn.look_only
         if not look_only:
             turn.snapshots.begin()
@@ -480,7 +488,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                         for path in images]
             adapter = self.adapter(lane, turn.agent, executable)
             await adapter.use(record["session"])
-            question = prompt.turn_text(text, context, bool(images), notes, look_only=lane.name == "side",
+            question = prompt.turn_text(text, context, turn.screenshot, notes, look_only=lane.name == "side",
                                         routine=(turn.routine or {}).get("title"), queued=turn.queued)
             # A conversation keeps its agent, so an effort only the other
             # one knows ("none" is Codex's) is left to the agent's default.
@@ -506,15 +514,29 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             LOG.exception("turn failed")
             turn.finish("failed", error=str(error) or "The assistant could not finish.", kind="crashed")
         finally:
-            for path in images:
-                with contextlib.suppress(OSError):
-                    path.unlink()
             if not turn.finished:
                 turn.finish("failed", error="The assistant could not finish.", kind="crashed")
-            self._settle(lane, turn, record, plugins, status)
+            self._settle(lane, turn, record, plugins, status, images)
 
-    def _settle(self, lane, turn, record, plugins, status):
-        """What a finished turn left behind, and what runs next."""
+    def _settle(self, lane, turn, record, plugins, status, images=()):
+        """What a finished turn left behind, and what runs next. Its images
+        are deleted, unless the question waits to run again with them."""
+        kept = False
+        try:
+            kept = self._settle_turn(lane, turn, record, plugins, status, images)
+        finally:
+            if not kept:
+                for path in images:
+                    with contextlib.suppress(OSError):
+                        Path(path).unlink()
+        if turn.routine:
+            self._routine_finished(turn, record)
+        if not self.closing:
+            self._spawn(self._next())
+
+    def _settle_turn(self, lane, turn, record, plugins, status, images):
+        """Records the finished turn; True when it waits in the queue to run
+        again in the main lane, which then owns its images."""
         self.quiet_since = time.monotonic()
         recorded = []
         if not turn.look_only:
@@ -539,14 +561,18 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             self.publish("changes.updated", {"count": len(self.changes.entries)})
         if lane.name == "side" and turn.needs_change and turn.status == "completed" and self.queue is None \
                 and self.history.get(record["id"]) is not None:
+            # Asked again as the person asked it: their model, effort and
+            # speed, the context, attachments and screenshots.
+            options = getattr(turn, "options", None) or {}
             self.queue = {"id": "q-" + secrets.token_hex(6), "text": turn.prompt, "agent": record["agent"],
-                          "model": None, "conversation": record["id"], "context": {}, "notes": [], "images": [],
+                          "model": options.get("model"), "effort": options.get("effort"),
+                          "fast": options.get("fast"), "conversation": record["id"],
+                          "context": dict(options.get("context") or {}), "notes": list(options.get("notes") or []),
+                          "images": [str(path) for path in images], "screenshot": turn.screenshot,
                           "createdAt": now_ms(), "reason": "change"}
             self.publish_queue()
-        if turn.routine:
-            self._routine_finished(turn, record)
-        if not self.closing:
-            self._spawn(self._next())
+            return True
+        return False
 
     async def _next(self):
         """Starts what waits for the main lane: the queued question first, then routines."""
@@ -563,7 +589,8 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             try:
                 await self._begin(main, item["text"], item["agent"], continued, item["model"], item["context"],
                                   item["notes"], [Path(path) for path in item["images"]], queued=True,
-                                  effort=item.get("effort"), fast=item.get("fast"))
+                                  effort=item.get("effort"), fast=item.get("fast"),
+                                  screenshot=bool(item.get("screenshot")))
             except RpcFault as fault:
                 for path in item["images"]:
                     with contextlib.suppress(OSError):

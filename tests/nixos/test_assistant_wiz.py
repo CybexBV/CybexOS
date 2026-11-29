@@ -383,6 +383,50 @@ class LaneTest(ServiceTest):
                          "transparent")
         self.assertEqual([change["key"] for change in ran["changes"]], ["bar"])
 
+    async def test_a_question_asked_again_keeps_what_it_was_asked_with(self):
+        shots = self.harness.runtime / "cybexos" / "assistant"
+        shots.mkdir(parents=True, exist_ok=True)
+        shot, pasted = shots / "shot-1.png", shots / "paste-1.png"
+        for picture in (shot, pasted):
+            picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+        main = await self.ask("hang")
+        await self.client.until(lambda m: m["method"] == "turn.delta")
+        side = await self.ask("edit the bar", model="opus", effort="low", screenshot=str(shot),
+                              context={"output": "DP-1"},
+                              attachments=[{"kind": "image", "path": str(pasted), "label": "paste.png"}])
+        self.assertTrue(side["screenshot"])
+        await self.client.finished(lane="side")
+        await self.client.until(lambda m: m["method"] == "queue.updated" and m["params"]["queue"])
+        item = self.harness.server.queue
+        self.assertEqual((item["model"], item["effort"], item["context"], item["screenshot"]),
+                         ("opus", "low", {"output": "DP-1"}, True))
+        self.assertEqual(item["images"], [str(shot.resolve()), str(pasted.resolve())])
+        self.assertEqual([note["kind"] for note in item["notes"]], ["image"])
+        # The waiting question owns its images until it runs.
+        self.assertTrue(shot.exists() and pasted.exists())
+        self.client.notifications.clear()
+        await self.client.result("turn.stop", {"lane": "main"})
+        ran = await self.client.turn(lambda turn: turn["id"] != main["id"] and turn["status"] == "completed")
+        self.assertEqual((ran["queued"], ran["screenshot"]), (True, True))
+        argv = [entry["argv"] for entry in self.harness.entries() if entry.get("agent") == "claude"][-1]
+        self.assertEqual((argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1]), ("opus", "low"))
+        self.assertFalse(shot.exists() or pasted.exists())
+
+    async def test_a_side_question_that_needs_no_change_deletes_its_images(self):
+        shots = self.harness.runtime / "cybexos" / "assistant"
+        shots.mkdir(parents=True, exist_ok=True)
+        picture = shots / "paste-2.png"
+        picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+        await self.ask("hang")
+        await self.client.until(lambda m: m["method"] == "turn.delta")
+        # The fake answers "hang" to the look-only note's "change"; this one echoes.
+        await self.ask("look at it and echo me", attachments=[{"kind": "image", "path": str(picture)}])
+        done = await self.client.finished(lane="side")
+        self.assertEqual((done["status"], done["needsChange"]), ("completed", False))
+        self.assertIn("1 image the person attached", done["text"])
+        self.assertIsNone(self.harness.server.queue)
+        self.assertFalse(picture.exists())
+
     async def test_claude_gets_the_tool_server_and_a_side_question_cannot_edit(self):
         await self.ask("hang")
         await self.client.until(lambda m: m["method"] == "turn.delta")
@@ -436,6 +480,37 @@ class AttachmentTest(ServiceTest):
         await self.ask("image please", attachments=[{"kind": "image", "path": str(picture), "label": "paste.png"}])
         self.assertEqual((await self.client.finished())["text"], "image:image/png")
         self.assertFalse(picture.exists())
+
+    async def test_only_desktop_screenshots_are_called_screenshots(self):
+        shots = self.harness.runtime / "cybexos" / "assistant"
+        shots.mkdir(parents=True, exist_ok=True)
+        screenshot_note = "A screenshot of the display the person is looking at"
+        cases = (
+            # A dropped or pasted image, also from a shell that sends no flag.
+            ({"attachments": [{"kind": "image", "label": "paste.png"}]}, False, "1 image the person attached"),
+            ({"attachments": [{"kind": "image", "label": "drop.png", "screenshot": False}]}, False,
+             "1 image the person attached"),
+            # A desktop screenshot attached as an image.
+            ({"attachments": [{"kind": "image", "label": "Screenshot", "screenshot": True}]}, True, None),
+            # The screenshot button's own screenshot.
+            ({"screenshot": True}, True, None),
+        )
+        for number, (params, expected, attached) in enumerate(cases):
+            with self.subTest(params=params):
+                picture = shots / f"image-{number}.png"
+                picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+                if "attachments" in params:
+                    params = {"attachments": [dict(item, path=str(picture)) for item in params["attachments"]]}
+                else:
+                    params = {"screenshot": str(picture)}
+                self.client.notifications.clear()
+                started = await self.ask("echo me", context={"output": "DP-1"}, **params)
+                done = await self.client.finished()
+                self.assertEqual((started["screenshot"], screenshot_note in done["text"]), (expected, expected))
+                if attached:
+                    self.assertIn(attached, done["text"])
+                else:
+                    self.assertNotIn("the person attached", done["text"])
 
 
 class RefusalTest(ServiceTest):
