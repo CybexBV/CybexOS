@@ -70,7 +70,9 @@ class EngineHold(unittest.TestCase):
             args = tuple(map(str, args))
             if args[:3] == ('nix', 'flake', 'archive'):
                 return json.dumps(ARCHIVE)
-            if args[:3] == ('nix', 'eval', '--raw') and any(a.endswith('.toplevel.drvPath') for a in args):
+            # The prebuilt check evaluates the candidate first (--json --apply), the probe after.
+            if ((args[:3] == ('nix', 'eval', '--raw') and any(a.endswith('.toplevel.drvPath') for a in args))
+                    or (args[:3] == ('nix', 'eval', '--json') and '--apply' in args)):
                 flake = next(a for a in args if a.startswith('path:'))
                 if 'nixpkgs-probe' in flake:
                     probe = Path(flake.removeprefix('path:').split('#')[0])
