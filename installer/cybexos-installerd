@@ -311,7 +311,7 @@ class Daemon:
         for key, value in (saved.get('draft') or {}).items():
             self.apply_draft_value(key, value)
         self.state = {'phase': 'loading', 'message': 'Checking this installation medium…', 'error': '',
-                      'stage': 0, 'stages': STAGES, 'elapsed': 0, 'release': '', 'development': False,
+                      'stage': 0, 'stages': STAGES, 'elapsed': 0, 'release': '', 'unreleased': False,
                       'disks': [], 'hardware': detect(), 'network': {'busy': False, 'error': '', 'message': ''},
                       'region': {'busy': False, 'message': '', 'detected': ''},
                       'firmware': firmware_facts(), 'memory': memory_bytes(), 'graphics': graphics_names(),
@@ -454,7 +454,8 @@ class Daemon:
             self.other_installer = False  # This worker acquired the exclusive lock.
             disks = [self.disk_view(disk) for disk in value.get('disks', []) if isinstance(disk, dict)]
             self.state.update(disks=disks, hardware=value.get('hardware') or {}, release=str(value.get('release', ''))[:300],
-                              development=bool(value.get('development')))
+                              # An unreleased test source rather than the medium's own verified release.
+                              unreleased=bool(value.get('unreleased')))
             recommended = self.state['hardware'].get('nvidiaOpen')
             if not self.nvidia_edited and type(recommended) is bool:
                 self.draft['nvidiaOpen'] = recommended

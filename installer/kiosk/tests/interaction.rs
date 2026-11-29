@@ -383,6 +383,38 @@ fn hardware_preflight_distinguishes_detection_and_blocks_unsupported_graphics() 
 }
 
 #[test]
+fn an_accepted_test_build_never_reads_as_a_verified_release() {
+    let (ui, app, surface) = setup();
+    let store = ui.global::<Store>();
+    let release = |unreleased: bool, phase: &str| {
+        let fixture = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": phase,
+            "unreleased": unreleased, "network": {"connected": true}, "firmware": {"uefi": true}, "memory": 17179869184u64,
+            "draft": {"screen": "software", "disk": "/dev/vda", "username": "ada"},
+            "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA"}]});
+        app.borrow_mut().apply_state(state_from(fixture));
+        draw(&surface);
+        let check = store.get_checks().iter().find(|c| c.label == "Release").unwrap();
+        let rows = store.get_summary_right();
+        let row = (0..rows.row_count()).map(|i| rows.row_data(i).unwrap()).find(|r| r.label == "Release").unwrap();
+        (check, row)
+    };
+    // The medium's own release: verified, and green.
+    let (check, row) = release(false, "setup");
+    assert_eq!((check.value.as_str(), check.detail.as_str(), check.state), ("Cybex OS ", "Bundled installation source, verified", 0));
+    assert!(!row.warn && row.detail == "bundled installation source, verified");
+    assert_eq!(store.get_check_pose(), "happy");
+    // An unreleased build after consent keeps its warning on the welcome
+    // check and on the review, but Whiz does not ask again.
+    let (check, row) = release(true, "setup");
+    assert!(check.value.starts_with("Test build"));
+    assert_eq!(check.state, 3);
+    assert_eq!(store.get_check_pose(), "happy");
+    assert!(row.warn && row.value.starts_with("Test build") && row.detail.contains("unreleased"));
+    let (_, row) = release(true, "review");
+    assert!(row.warn);
+}
+
+#[test]
 fn wiz_moves_only_while_he_checks_or_works_and_never_under_a_sheet() {
     use cybexos_installer::protocol::Disk;
     let (ui, app, surface) = setup();
