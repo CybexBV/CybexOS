@@ -217,6 +217,8 @@ class RefusedImageTest(unittest.TestCase):
                 self.assertEqual(raised.exception.code, -32602)
                 self.assertIn("image", raised.exception.message)
                 self.assertNotIn("screenshot", raised.exception.message.lower())
+                # It names every kind of image the service takes.
+                self.assertIn("WebP", raised.exception.message)
 
 
 class PromptTest(unittest.TestCase):
