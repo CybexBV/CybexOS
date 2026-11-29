@@ -156,6 +156,18 @@ class UpdaterPathTests(unittest.TestCase):
                          before['rev'])
         self.assertEqual(upgrade.expected_nixpkgs('1.0.33', 'both', before, before, newer, stable, unstable),
                          before['rev'])
+        # From 1.0.38 a machine on nixos-unstable moves to a stable branch only
+        # from a revision no later than where that branch left unstable.
+        cut = upgrade.BRANCH_OFF[stable]['lastModified']
+        early, late = {'rev': 'a' * 40, 'lastModified': cut}, {'rev': 'c' * 40, 'lastModified': cut + 1}
+        self.assertEqual(upgrade.expected_nixpkgs('1.0.38', 'both', early, older, older, unstable, stable),
+                         older['rev'])
+        self.assertEqual(upgrade.expected_nixpkgs('1.0.38', 'both', late, late, older, unstable, stable), late['rev'])
+        self.assertEqual(upgrade.expected_nixpkgs('1.0.37', 'both', late, older, older, unstable, stable),
+                         older['rev'])
+        # A branch the updater has no record of holds it too.
+        self.assertEqual(upgrade.expected_nixpkgs('1.0.38', 'both', early, early, older, unstable, next_stable),
+                         early['rev'])
         # 1.0.32's updater took any other branch.
         self.assertEqual(upgrade.expected_nixpkgs('1.0.32', 'both', before, newer, newer, stable, unstable),
                          newer['rev'])
