@@ -120,7 +120,11 @@ class Ssip:
             remaining = deadline - loop.time()
             if remaining <= 0:
                 return "timeout"
-            code, body = await asyncio.wait_for(self.events.get(), remaining)
+            try:
+                code, body = await asyncio.wait_for(self.events.get(), remaining)
+            except TimeoutError:
+                # A sentence without its end event: the reply goes on with the next.
+                return "timeout"
             if code == 0:
                 raise SsipError("speech-dispatcher closed the connection")
             if message and body and body[0] != message:

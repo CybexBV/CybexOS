@@ -1665,6 +1665,19 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
             await client.close()
             await self.speechd.stop()
 
+    async def test_a_sentence_without_its_end_event_times_out(self):
+        from cybexos_assistant import speech
+        self.speechd.hold = True
+        await self.speechd.start()
+        client = speech.Ssip()
+        try:
+            await client.connect(self.speechd.path)
+            message = await client.speak("No end event comes.")
+            self.assertEqual(await client.wait_end(message, 0.05), "timeout")
+        finally:
+            await client.close()
+            await self.speechd.stop()
+
     async def test_stop_cancels_only_this_client(self):
         self.speechd.hold = True
         await self.speechd.start()
