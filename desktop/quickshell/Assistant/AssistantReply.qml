@@ -55,7 +55,7 @@ AssistantSurface {
     readonly property bool canHandoff: turn !== null && turn.resumable === true
     readonly property bool canRetry: AssistantTurnViews.retryable(turn)
     readonly property bool hasExtras: failed || staged || routinesMade.length > 0 || changes.length > 0
-        || plugins.length > 0 || Assistant.notice !== ""
+        || plugins.length > 0
     // Everything but the answer and its blocks, which take what is left of
     // the room, and never less than a few lines.
     readonly property real chromeHeight: padding * 2 + header.height
@@ -64,6 +64,7 @@ AssistantSurface {
         + (actions.visible ? actions.height + spacing : 0)
         + (speechBar.visible ? speechBar.height + spacing : 0)
         + (attached.visible ? attached.height + spacing : 0)
+        + (replyNotice.visible ? replyNotice.height + spacing : 0)
         + field.height + spacing
     // Everything above the field but the open picker's room, and where the
     // picker's top may reach: under the header, which keeps its Close, unless
@@ -74,6 +75,7 @@ AssistantSurface {
         + (actions.visible ? actions.height + spacing : 0)
         + (speechBar.visible ? speechBar.height + spacing : 0)
         + (attached.visible ? attached.height + spacing : 0)
+        + (replyNotice.visible ? replyNotice.height + spacing : 0)
     readonly property real pickerGap: Theme.scaled(8)
     readonly property real pickerTop: room - padding * 2 - header.height - spacing - pickerGap - field.height
         >= picker.naturalHeight ? header.height + spacing : 0
@@ -299,14 +301,6 @@ AssistantSurface {
                     lead: true
                     text: root.answerText
                     color: Theme.textHi
-                }
-
-                // What he did, folded until asked for.
-                AssistantSteps {
-                    width: parent.width
-                    blockRadius: root.innerRadius
-                    steps: root.steps
-                    turnId: root.turnId
                 }
 
                 // What the turn left behind, under the answer.
@@ -606,15 +600,15 @@ AssistantSurface {
                         }
                     }
 
-                    Text {
-                        width: parent.width
-                        visible: Assistant.notice !== ""
-                        text: Assistant.notice
-                        wrapMode: Text.WordWrap
-                        color: Theme.textMid
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                    }
+                }
+
+                // What he did, folded until asked for, under what the turn
+                // left to act on, which stays in view above the fade.
+                AssistantSteps {
+                    width: parent.width
+                    blockRadius: root.innerRadius
+                    steps: root.steps
+                    turnId: root.turnId
                 }
             }
         }
@@ -662,15 +656,16 @@ AssistantSurface {
         spacing: Theme.scaled(2)
 
         // A failed or stopped answer: the same question again, in this
-        // conversation with its agent, model and effort; or back in the
-        // field to change first.
+        // conversation with the agent, model and effort it first went with
+        // and without its images (Assistant.retry); or back in the field to
+        // change first.
         AssistantButton {
             objectName: "assistantRetry"
             visible: root.canRetry
             glyph: "refresh"
             label: I18n.tr("Try again")
             accessibleName: I18n.tr("Ask the same question again")
-            tip: I18n.tr("Ask the same question again")
+            tip: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
             controlHeight: Theme.scaled(28)
             color: "transparent"
             enabled: Assistant.connected && !Assistant.busy
@@ -785,6 +780,21 @@ AssistantSurface {
         id: attached
         width: parent.width
         blockRadius: root.innerRadius
+    }
+
+    // What just happened to the reply ("Wait a moment…", why it could not
+    // go), by the field it is about, where the answer's scrolling never
+    // takes it out of view.
+    Text {
+        id: replyNotice
+        objectName: "assistantReplyNotice"
+        width: parent.width
+        visible: Assistant.notice !== ""
+        text: Assistant.notice
+        wrapMode: Text.WordWrap
+        color: Theme.textMid
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.metadata
     }
 
     // ---- the reply field ---------------------------------------------------------------
@@ -915,6 +925,7 @@ AssistantSurface {
                 primary: true
                 accessibleName: I18n.tr("Send")
                 enabled: replyInput.text.trim() !== "" && Assistant.connected && !Assistant.busy
+                    && Assistant.attachmentsReady
                 onTriggered: root.sendReply()
             }
         }
