@@ -51,8 +51,9 @@ people or agents.
   person before applying. Adding or removing apps restarts neither.
 - `cybex update apply [ID TOKEN] [-y] [--json]` *(admin)*: supervised
   activation of the reviewed build.
-- `cybex update log [ID] [--json]`: the build log of a deployment (default:
-  the current one). No password in the administrator's own session.
+- `cybex update log [ID]`: the build log of a deployment (default: the
+  current one), as plain text. No password in the administrator's own
+  session.
 - `cybex update history [--json]`: retained deployment identities and recovery
   state.
 - `cybex update confirm [--json]` *(admin)*: after an explicit reboot and
@@ -61,7 +62,7 @@ people or agents.
   itself.
 - `cybex update automatic [prepare|confirm on|off] [--json]`: show or configure
   background preparation and automatic trial-boot confirmation (machine policy;
-  both default on).
+  both default on; changing it asks for authorization).
 - `cybex update channel [stable|beta] [--json]`: show or choose the Cybex OS release
   channel (machine policy; changing it asks for authorization). Beta gets new
   Cybex OS releases first, and NixOS packages come with the release. A
@@ -101,8 +102,10 @@ people or agents.
 - `cybex cleanup run [-y] [--json]` *(admin)*: preview, then remove old
   generations. Never run `nix-collect-garbage` instead.
 - `cybex cleanup pin DEPLOYMENT [on|off]`, `cybex cleanup policy [--automatic
-  on|off] [--keep-confirmed N] [--keep-days N] [-y]`, `cybex cleanup resume`:
-  keep a recovery deployment, change retention, resume an interrupted cleanup.
+  on|off] [--keep-confirmed N] [--keep-days N] [-y]`, `cybex cleanup resume`
+  *(admin; `policy` without options only shows it)*: keep a recovery
+  deployment, change retention (staged and reviewed like an app install),
+  resume an interrupted cleanup.
 - `cybex backup status [--json]`, `cybex backup snapshots [--json]`: the last
   and next backup, and the list of backups.
 - `cybex backup setup local|sftp TARGET [PATH] [--existing] [--json]`: choose
@@ -129,10 +132,11 @@ people or agents.
   personal widgets and plugins ([User widgets](user-widgets.md)).
   `cybex plugin reload` rescans plugin folders at once.
 - `cybex theme …`: list and apply named themes (`cybex theme apply ID`).
-- `cybex agent [--window] [--pick]`: launch the person's coding agent (Claude
-  Code, Codex or opencode) in a terminal; `cybex agent get|set
-  [opencode|claude|codex]|unset|list` shows or chooses the default, and
-  `cybex agent prompt TEXT` starts it with a prompt.
+- `cybex agent [--window] [--pick]`: launch the person's coding agent in a
+  terminal: Codex, Claude Code (with the proprietary applications feature)
+  or an OpenCode the person installed, which Cybex OS no longer bundles; `cybex agent
+  get|set [opencode|claude|codex]|unset|list` shows or chooses the default,
+  and `cybex agent prompt TEXT` starts it with a prompt.
 - `cybex ask [--agent auto|claude|codex] QUESTION`: ask Whiz from the terminal
   and print his reply (the same as `cybex assistant ask`).
 - `cybex assistant status [--json]`, `cybex assistant show|hide|toggle`:
