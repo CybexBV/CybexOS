@@ -2263,6 +2263,7 @@ var MESSAGES = {
     "Shut down…": "Uitschakelen…",
     "Shutdown required": "Uitschakelen vereist",
     "Sign in": "Inloggen",
+    "Sign in first, then ask again.": "Meld je eerst aan en vraag het dan opnieuw.",
     "Sign in to %1": "Inloggen bij %1",
     "Sign in to Chrome": "Inloggen bij Chrome",
     "Sign in to Chrome with your Google account. Your bookmarks, passwords and history come along and stay in sync.": "Log in bij Chrome met je Google-account. Je bladwijzers, wachtwoorden en geschiedenis komen mee en blijven gesynchroniseerd.",

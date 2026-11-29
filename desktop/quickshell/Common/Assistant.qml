@@ -159,6 +159,8 @@ Singleton {
     property var drafts: ({})
     // The conversation `draft` belongs to.
     property string draftKey: ""
+    // The standalone question waiting in the field behind sign-in (startTurn).
+    property string setupQuestion: ""
     // Clicking the character while it works tucks the box away.
     property bool tucked: false
     property bool replyOpen: false
@@ -702,6 +704,19 @@ Singleton {
         parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, key, null);
     }
 
+    // The words in conversation `id`'s field, in view or not.
+    function draftOf(id) {
+        return (id || "") === draftKey ? draft : AssistantTurnViews.draftFor(drafts, id || "");
+    }
+
+    // Whether conversation `id`'s draft holds words, chips or a screenshot.
+    function draftHolds(id) {
+        const key = id || "";
+        const shot = key === draftKey ? (screenAttached ? screenPath : "")
+            : AssistantTurnViews.extrasFor(parkedExtras, key).screenPath;
+        return draftOf(key).trim() !== "" || attachmentsOf(key).length > 0 || shot !== "";
+    }
+
     // Words for conversation `id`'s field, in view or not.
     function setDraftFor(id, text) {
         if ((id || "") === draftKey)
@@ -978,8 +993,17 @@ Singleton {
                 refreshAuth();
                 return;
             }
-            if (!again)
+            // It waits in the field behind the sign-in prompt. A standalone
+            // one (ask(), the system check) takes the field only when it is
+            // empty or holds the last such question: typed words, chips and a
+            // screenshot are the person's own, for another question.
+            if (standalone && (draft !== setupQuestion || attachments.length > 0 || screenAttached)
+                    && draftHolds(draftKey))
+                notice = I18n.tr("Sign in first, then ask again.");
+            else if (!again) {
                 draft = prompt;
+                setupQuestion = standalone ? prompt : "";
+            }
             openComposer(true);
             refreshAuth();
             return;
@@ -1010,7 +1034,7 @@ Singleton {
         const shot = carries && screenAttached ? screenPath : "";
         const shotOutput = screenOutput;
         const asked = again ? { agent: agentId, model: again.model || "", effort: again.effort || "",
-            fast: again.fast === true } : { agent: askAgent, model: askModel, effort: askEffort, fast: askFast };
+            fast: typeof again.fast === "boolean" ? again.fast : null } : { agent: askAgent, model: askModel, effort: askEffort, fast: askFast };
         const params = {
             text: prompt,
             agent: asked.agent,
@@ -1063,14 +1087,23 @@ Singleton {
                 // took none of them. Typed words, or a screenshot taken there
                 // meanwhile, are not replaced.
                 const owner = gone ? "" : continued;
+                // Its conversation gone, a new question's draft that holds
+                // something else meanwhile keeps only its own: what this one
+                // carried goes, rather than join a question it wasn't for.
+                const lost = gone && root.draftHolds("");
                 // One the service turned down itself (gone, or not its own)
                 // goes: sent again, it would only be refused again.
                 const badShot = error.code === -32602 && /screenshot/i.test(error.message || "");
-                if (shot !== "" && badShot)
+                if (shot !== "" && (badShot || lost))
                     Quickshell.execDetached(["rm", "-f", "--", shot]);
                 else if (shot !== "")
                     root.giveScreenBack(owner, shot, shotOutput);
-                if (sent.length > 0) {
+                if (lost) {
+                    for (const item of sent) {
+                        if (item.kind === "image" && item.path)
+                            Quickshell.execDetached(["rm", "-f", "--", item.path]);
+                    }
+                } else if (sent.length > 0) {
                     const back = AssistantTurnViews.returnAttachments(root.attachmentsOf(owner), sent,
                         AssistantHelpers.MAX_ATTACHMENTS);
                     for (const item of back.dropped) {
@@ -1079,12 +1112,8 @@ Singleton {
                     }
                     root.setAttachmentsOf(owner, back.attachments);
                 }
-                if (!again) {
-                    const present = owner === root.draftKey ? root.draft
-                        : AssistantTurnViews.draftFor(root.drafts, owner);
-                    if (present.trim() === "")
-                        root.setDraftFor(owner, prompt);
-                }
+                if (!again && !lost && root.draftOf(owner).trim() === "")
+                    root.setDraftFor(owner, prompt);
                 root.composing = true;
                 if (error.code === -32004)
                     root.refreshAuth();
@@ -2169,7 +2198,10 @@ Singleton {
         if (next.conversation === continuing)
             thread = null;
         if (next.status === "stopped") {
-            setDraftFor(next.conversation || "", next.prompt || "");
+            // The stopped question back in its field, unless words were typed
+            // there meanwhile (Try again leaves the field as it was).
+            if (draftOf(next.conversation || "").trim() === "")
+                setDraftFor(next.conversation || "", next.prompt || "");
             notice = next.undo && next.undo.length > 0
                 ? I18n.tr("Stopped. Undo reverts what it had changed.")
                 : I18n.tr("Stopped. Nothing was changed.");
