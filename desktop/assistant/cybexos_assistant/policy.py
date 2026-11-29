@@ -214,8 +214,9 @@ def operator(token):
 
 def without_comments(command):
     """The command line without its comments: a # that starts a word, outside
-    quotes, to the end of its line, the way the shell reads it."""
-    kept, quote, index = [], "", 0
+    quotes, to the end of its line, the way the shell reads it. An escaped
+    space does not start a word: `a\\ #b` is one word."""
+    kept, quote, index, start = [], "", 0, True
     while index < len(command):
         character = command[index]
         if quote:
@@ -228,14 +229,16 @@ def without_comments(command):
         elif character == "\\" and index + 1 < len(command):
             kept.append(command[index:index + 2])
             index += 2
+            start = False
             continue
         elif character in "'\"":
             quote = character
-        elif character == "#" and (index == 0 or command[index - 1] in " \t\r\n;&|()<>"):
+        elif character == "#" and start:
             end = command.find("\n", index)
             index = len(command) if end < 0 else end
             continue
         kept.append(character)
+        start = not quote and character in " \t\r\n;&|()<>"
         index += 1
     return "".join(kept)
 

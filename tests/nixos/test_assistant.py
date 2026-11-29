@@ -780,7 +780,9 @@ class PolicyTest(unittest.TestCase):
                                   ("sudo cybex apps install obsidian", "cybex apps install --json APP"),
                                   ("cybex apps install obsidian && sudo nixos-rebuild switch", "administrator"),
                                   ("# it's fine\nsudo whoami", "administrator"), ("time sudo ls", "administrator"),
-                                  ("echo \"# not a comment\"; sudo ls", "administrator")):
+                                  ("echo \"# not a comment\"; sudo ls", "administrator"),
+                                  # An escaped space keeps the # inside its word.
+                                  ("echo a\\ #b; sudo ls", "administrator")):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
