@@ -293,6 +293,9 @@ EOF
 # applications folders until the next login, hiding the system's indexed OAuth2
 # handler from xdg-desktop-portal. Drop only those unindexed package share
 # directories; keep -icons symlinks, gsettings-schemas subpaths and everything else.
+# This and scrub_stale_session_data_dirs exist only for sessions started before
+# 1.0.35; remove both, and their call in exec_runtime, with the NixOS 26.11
+# release.
 strip_stale_data_dirs() {
   local value=$1 entry changed=0
   local -a entries=() kept=()
@@ -313,6 +316,7 @@ strip_stale_data_dirs() {
   printf '%s\n' "${kept[*]}"
 }
 
+# Only for sessions started before 1.0.35 (see strip_stale_data_dirs).
 scrub_stale_session_data_dirs() {
   local cleaned env_output line session_dirs=""
   if [[ -n ${XDG_DATA_DIRS:-} ]] && cleaned=$(strip_stale_data_dirs "$XDG_DATA_DIRS"); then
