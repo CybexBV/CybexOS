@@ -38,6 +38,12 @@ AssistantSurface {
     readonly property var changes: turn && turn.changes ? turn.changes.filter(change => change.kind !== "system") : []
     readonly property var routinesMade: turn && turn.routines ? turn.routines : []
     readonly property var steps: turn && turn.steps ? turn.steps : []
+    // Objects in the scrolling body that the actions below read. Qt 6.12's
+    // incremental garbage collector can miss the JavaScript wrapper of an
+    // object that only its parents keep alive, and an object's own
+    // properties go with its wrapper: the steps view then reads as empty and
+    // the "N steps" toggle disappears. Held here, it stays reachable.
+    readonly property var held: [stepsView]
     readonly property bool contextLost: AssistantTurnViews.contextLost(turn)
     readonly property var widgetsOnBar: UserPlugins.enabledWidgets.map(widget => widget.id)
     // The answer is longer than the box shows: its edge fades and More reads on.
