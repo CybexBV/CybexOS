@@ -606,7 +606,7 @@ Singleton {
     }
     readonly property int cardRadius: chipRadius
     readonly property int rowRadius: chipRadius
-    // Wiz's box keeps its approved mockup's rounder corners instead of the
+    // Whiz's box keeps its approved mockup's rounder corners instead of the
     // concentric rule (John, 2026-11-27): popups and question bubbles 14,
     // blocks across the box 12, segment tracks 10, rows and buttons 8, a
     // bubble's corner towards its speaker 4. They follow Panel corners (these

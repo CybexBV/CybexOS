@@ -245,14 +245,14 @@ var ASSISTANT_CODEX_MODELS = ["default"].concat(NOTE_CODEX_MODELS);
 var ASSISTANT_CLAUDE_EFFORTS = ["default"].concat(NOTE_CLAUDE_EFFORTS);
 var ASSISTANT_CODEX_EFFORTS = ["default"].concat(NOTE_CODEX_EFFORTS);
 var ASSISTANT_HISTORY = ["month", "forever", "session"];
-// When Wiz says a question finished or needs an answer (notifications):
+// When Whiz says a question finished or needs an answer (notifications):
 // only while the box is closed, always, or never.
 var ASSISTANT_NOTIFY = ["closed", "always", "never"];
-// What resting the pointer on Wiz does: a status line, the box, or nothing.
+// What resting the pointer on Whiz does: a status line, the box, or nothing.
 var ASSISTANT_HOVER = ["status", "open", "nothing"];
-// How big Wiz stands on the desktop (Assistant.characterSize).
+// How big Whiz stands on the desktop (Assistant.characterSize).
 var ASSISTANT_SIZE = ["small", "medium", "large"];
-// The screen edge Wiz is tucked behind; "" when he stands free.
+// The screen edge Whiz is tucked behind; "" when he stands free.
 var ASSISTANT_TUCK = ["", "left", "right"];
 
 // Group kinds that rest on a visible pill fill rather than transparent
@@ -506,13 +506,13 @@ function defaults() {
         // Off until enabled: the screen button attaches a screenshot only
         // to the question it was pressed for.
         assistantScreenContext: false,
-        // How long Wiz keeps conversations (cybexos_assistant/history.py):
+        // How long Whiz keeps conversations (cybexos_assistant/history.py):
         // "month" (30 days), "forever", or "session" (never saved to disk).
         assistantHistory: "month",
         // A notification for a question that finished or needs an answer
         // while the box was not on screen (ASSISTANT_NOTIFY).
         assistantNotify: "closed",
-        // Resting the pointer on Wiz shows his status; a click opens the box.
+        // Resting the pointer on Whiz shows his status; a click opens the box.
         assistantHover: "status",
         // He fades and lets clicks through while the pointer works under him.
         assistantFade: true,

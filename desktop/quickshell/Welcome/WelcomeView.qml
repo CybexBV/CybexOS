@@ -19,7 +19,7 @@ FocusScope {
     readonly property var stepNames: root.numbered.map(id => root.names[id])
     readonly property int stepperIndex: root.numbered.indexOf(Welcome.step) + 1
     readonly property bool sheetOpen: Welcome.sheet !== ""
-    // Ready's Wiz, whom finishing hands over to the assistant's corner.
+    // Ready's Whiz, whom finishing hands over to the assistant's corner.
     readonly property Character.Wiz perch: (content.item as FinishStep)?.perch ?? null
     width: Kiosk.px(1280)
     height: Kiosk.px(800)

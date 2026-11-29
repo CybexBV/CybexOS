@@ -37,8 +37,8 @@ PanelWindow {
     readonly property real topReserve: Settings.position === "top"
         ? Theme.barHeight + Theme.barTopMargin : 0
     readonly property var resting: Assistant.restingPlace(root.width, root.height)
-    // One Wiz at a time: while the welcome guide covers the screen, its own
-    // Wiz stands in for this one, which is hidden and takes no input.
+    // One Whiz at a time: while the welcome guide covers the screen, its own
+    // Whiz stands in for this one, which is hidden and takes no input.
     readonly property bool covered: Welcome.coversAssistant
     readonly property string tuck: Settings.assistantTuck
 
@@ -47,11 +47,11 @@ PanelWindow {
     property bool pressing: false
     property real dragX: 0
     property real dragY: 0
-    // Both at once, once per pointer move: Wiz reads its velocity from this.
+    // Both at once, once per pointer move: Whiz reads its velocity from this.
     property point dragPoint: Qt.point(0, 0)
     property point pressWindow: Qt.point(0, 0)
     property point pressBubble: Qt.point(0, 0)
-    // Shown, he appears at his place in a puff of smoke (Wiz.poofIn). A
+    // Shown, he appears at his place in a puff of smoke (Whiz.poofIn). A
     // surface maps before the compositor sizes it, so until the size has
     // arrived he waits just past the top-right corner and nothing animates:
     // otherwise a zero width would put him at the left edge first.
@@ -176,7 +176,7 @@ PanelWindow {
         }
     }
 
-    // The welcome guide's Wiz hopped here and hands over: this one lands.
+    // The welcome guide's Whiz hopped here and hands over: this one lands.
     // Later, once showing him has made him live.
     Connections {
         target: Welcome
@@ -207,7 +207,7 @@ PanelWindow {
         if (entered || !visible || width <= 0 || height <= 0 || !Settings.loaded)
             return;
         // Into his place unanimated, then the poof there. Under the welcome
-        // guide its own Wiz makes the hop, so this one only takes the place.
+        // guide its own Whiz makes the hop, so this one only takes the place.
         entered = true;
         if (!covered)
             character.poofIn();

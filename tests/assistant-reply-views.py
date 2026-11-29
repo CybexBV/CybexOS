@@ -161,7 +161,7 @@ def main():
             # Up in his usual corner, with the room a box has under him.
             session.ipc("setting", "assistantX", "1000")
             session.ipc("setting", "assistantY", "60")
-            session.wait(lambda: session.shell_state().get("y", 900) < 200, "Wiz in his top corner")
+            session.wait(lambda: session.shell_state().get("y", 900) < 200, "Whiz in his top corner")
 
             # ---- the answer streams in while he works --------------------------
             session.ipc("ask", "Why is my Wi-Fi slow?")

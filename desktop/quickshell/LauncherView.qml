@@ -21,7 +21,7 @@ Surface {
     readonly property int resultIconSize: Theme.scaled(28)
     // A selected clipboard image grows its row to show the picture under it.
     readonly property int previewRowHeight: rowHeight * 4
-    // Wiz's row, when nothing matched, has room for him and two lines.
+    // Whiz's row, when nothing matched, has room for him and two lines.
     readonly property int askRowHeight: Theme.scaled(58)
     readonly property int askWizSize: Theme.scaled(52)
     readonly property int fullHeight: padding * 2 + tabHeight + searchHeight
@@ -484,7 +484,7 @@ Surface {
                 // Only the selected image shows its picture; every other row
                 // keeps the single-line height.
                 readonly property bool previewing: isSelected && !!modelData.thumbnail
-                // Nothing matched, and this row offers the query to Wiz, who
+                // Nothing matched, and this row offers the query to Whiz, who
                 // is drawn over it (below).
                 readonly property bool asking: modelData.kind === "ask"
                 // The group this row starts, if any; its label sits above the
@@ -666,7 +666,7 @@ Surface {
             }
         }
 
-        // Wiz over the list's one row when nothing matched, the row under
+        // Whiz over the list's one row when nothing matched, the row under
         // him keeping the highlight and the pointer. He outlives the row:
         // every key rebuilds the list, and typing on past a miss must not
         // rebuild him with it.
@@ -714,9 +714,9 @@ Surface {
         }
     }
 
-    // ---- Ask Wiz ---------------------------------------------------------
+    // ---- Ask Whiz --------------------------------------------------------
     // The launcher's one two-line row: a query nothing matched, offered to
-    // the assistant (LauncherProviders.askRows). Wiz is curious beside his
+    // the assistant (LauncherProviders.askRows). Whiz is curious beside his
     // name, hands out for what is handed to him, the query is quoted under
     // it, and Enter hands it over. His hands move once as the row appears,
     // then he holds still but for a blink; nothing loops while the launcher
@@ -741,7 +741,7 @@ Surface {
 
             Text {
                 width: parent.width
-                text: I18n.tr("Ask Wiz")
+                text: I18n.tr("Ask Whiz")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.heading
                 font.weight: Theme.weightMedium

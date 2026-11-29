@@ -17,7 +17,7 @@ the backdrop behind every label lies between the scrim over black and over
 white, and each text colour is checked, and if needed moved, to 4.5:1 against
 the worse of the two. Without a wallpaper the background is the base colour.
 
-The lock screen draws no picture of its own: Wiz, the assistant's
+The lock screen draws no picture of its own: Whiz, the assistant's
 character, stays in the shell and is not shown here.
 
 reload() does nothing: hyprlock reads its configuration each time the lock

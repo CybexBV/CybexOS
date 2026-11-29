@@ -122,7 +122,7 @@ Singleton {
 
     // ---- showing ----------------------------------------------------------------
     // settings_show ("Show me where"): Settings opens at the row and its own
-    // small Wiz points at it (Settings.showGuide). It answers once he stands
+    // small Whiz points at it (Settings.showGuide). It answers once he stands
     // there, with where the row is in the words the window shows, or fails
     // when the window found no such row; the failures are for the agent, so
     // they stay English. A row with neither a key nor an anchor cannot be
@@ -160,7 +160,7 @@ Singleton {
             const page = [place.page, place.tab, place.widget].filter(part => part !== "").join(" › ");
             const spot = (place.group !== "" && place.group !== place.label ? place.group + " › " : "") + place.label;
             return respond(Object.assign(place, { shown: false,
-                note: "Settings is open on " + page + ", but Wiz cannot point at this row there. "
+                note: "Settings is open on " + page + ", but Whiz cannot point at this row there. "
                     + "Tell the person where to look on that page: " + spot + "." }));
         }
         guideWaiting = { serial: -1, row: row, respond: respond, fail: fail };
@@ -185,7 +185,7 @@ Singleton {
         } else if (Settings.guideState === "") {
             guideWaiting = null;
             guideDeadline.stop();
-            waiting.fail("Settings was closed or left before Wiz could point at the row.");
+            waiting.fail("Settings was closed or left before Whiz could point at the row.");
         }
     }
 

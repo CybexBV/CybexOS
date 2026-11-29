@@ -92,17 +92,17 @@ AssistantSurface {
             : I18n.format("%1 minutes ago", [minutes]);
     }
 
-    // The newest notification of the last hour that is not Wiz's own, for
+    // The newest notification of the last hour that is not Whiz's own, for
     // "Explain the latest notification".
     readonly property var lastNotification: {
         const entry = (Notifs.entries || [])[0];
-        if (!entry || entry.appName === "Wiz" || (entry.displaySummary || entry.summary || "") === "")
+        if (!entry || AssistantHelpers.ownNotification(entry.appName) || (entry.displaySummary || entry.summary || "") === "")
             return null;
         return Assistant.now - (entry.lastArrived || entry.arrived || 0) < AssistantHelpers.SITUATION_MS
             ? entry : null;
     }
 
-    // First questions that show what Wiz does on this desktop: point at a
+    // First questions that show what Whiz does on this desktop: point at a
     // setting, explain what just happened, check the computer, find an app.
     // None of them changes anything until the person says so.
     readonly property var suggestions: {
@@ -117,7 +117,7 @@ AssistantSurface {
         return root.situational ? [root.situational].concat(list.slice(0, 3)) : list;
     }
 
-    // The latest notification goes with the question, as its own Ask Wiz
+    // The latest notification goes with the question, as its own Ask Whiz
     // button sends it (Notifs.qml).
     function explainNotification() {
         const entry = root.lastNotification;
@@ -508,7 +508,7 @@ AssistantSurface {
                         turnId: exchange.modelData.id || ""
                     }
 
-                    // Still running: quiet words and Wiz's three dots.
+                    // Still running: quiet words and Whiz's three dots.
                     Row {
                         visible: exchange.active
                         spacing: Theme.scaled(8)
@@ -543,7 +543,7 @@ AssistantSurface {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Wiz is working on this…")
+                            text: I18n.tr("Whiz is working on this…")
                             color: Theme.textLow
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.secondary
@@ -795,7 +795,7 @@ AssistantSurface {
                         visible: input.text === ""
                         width: parent.width
                         text: !Assistant.connected ? I18n.tr("The assistant service is not running.")
-                            : root.continuing ? I18n.tr("Reply to Wiz…")
+                            : root.continuing ? I18n.tr("Reply to Whiz…")
                             : I18n.tr("Ask Cybex OS anything…")
                         elide: Text.ElideRight
                         color: Theme.textFaint
@@ -932,7 +932,7 @@ AssistantSurface {
                 glyph: "arrow_upward"
                 primary: true
                 accessibleName: I18n.tr("Send")
-                // As Enter: while Wiz works, a question still goes alongside
+                // As Enter: while Whiz works, a question still goes alongside
                 // or waits Up next, until one already waits beside a second.
                 enabled: Assistant.draft.trim() !== "" && Assistant.connected && Assistant.attachmentsReady
                     && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
@@ -1128,7 +1128,7 @@ AssistantSurface {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: Assistant.notice !== "" ? Assistant.notice
-                : Assistant.busy ? I18n.tr("Wiz is still working on another question.")
+                : Assistant.busy ? I18n.tr("Whiz is still working on another question.")
                 // The logo says who continues; the keys are as in a new box.
                 : root.continuing && !root.listening && !root.transcribing ? ""
                 : root.listening ? (Assistant.voiceLatched ? I18n.tr("Tap the microphone to send")

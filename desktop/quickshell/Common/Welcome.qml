@@ -100,21 +100,21 @@ Singleton {
     // Web apps for the shortcut editor's "A web app" choice.
     property var webapps: []
     property string webappsError: ""
-    // ---- One Wiz at a time -----------------------------------------------------
-    // While the full-screen guide shows, its own Wiz is the only one: the
+    // ---- One Whiz at a time ----------------------------------------------------
+    // While the full-screen guide shows, its own Whiz is the only one: the
     // assistant's stays hidden (AssistantWindow). WelcomeWindow keeps this
     // current, its hand-off included.
     property bool coversAssistant: false
-    // "Start using Cybex OS" hands Wiz over to his corner: "flying" while the
-    // guide's Wiz hops from Ready to the assistant's resting place, "landed"
-    // for the moment the assistant's own Wiz takes over there.
+    // "Start using Cybex OS" hands Whiz over to his corner: "flying" while the
+    // guide's Whiz hops from Ready to the assistant's resting place, "landed"
+    // for the moment the assistant's own Whiz takes over there.
     property string handOff: ""
     signal present()
     // WelcomeWindow closes these through Hyprland and stays up until they are gone.
     signal closeWindows(var addresses)
     // Finishing: WelcomeWindow plays the hand-off, if it can, before the guide goes.
     signal finishing()
-    // The assistant's Wiz is back in his corner after the hand-off, to land there.
+    // The assistant's Whiz is back in his corner after the hand-off, to land there.
     signal assistantArrived()
     onAsideChanged: {
         if (aside) return;
@@ -288,7 +288,7 @@ Singleton {
     function finish() {
         closeConnectWindows(true);
         changed(Object.assign({}, document, {status: "completed"}));
-        // Hello promised that Wiz lives in the corner afterwards: he goes
+        // Hello promised that Whiz lives in the corner afterwards: he goes
         // there, on this display unless he already has a place.
         if (Assistant.available)
             Assistant.show(Settings.assistantScreen === "" ? screenName : "");

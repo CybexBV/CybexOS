@@ -1,4 +1,4 @@
-// Wiz's newer shell rules (docs/assistant.md): how a reply reads (its blocks,
+// Whiz's newer shell rules (docs/assistant.md): how a reply reads (its blocks,
 // headline and inline formatting), what changed and how it reads, the
 // suggestion that fits the moment, snapping and tucking, notifications,
 // attachments, and the wiring that connects them to the service, the settings
@@ -188,7 +188,7 @@ test("one suggestion fits the moment: a failure, then a kept update, then a repe
     assert.equal(A.looksLikeFailure("Meeting", "in 5 minutes", true), true, "critical counts");
 });
 
-test("Send is offered exactly when Enter would send, and while Wiz works too", () => {
+test("Send is offered exactly when Enter would send, and while Whiz works too", () => {
     const assistant = read("Common/Assistant.qml");
     const composer = read("Assistant/AssistantComposer.qml");
     // Enter calls Assistant.send(), which refuses only when a question already
@@ -200,7 +200,7 @@ test("Send is offered exactly when Enter would send, and while Wiz works too", (
     assert.match(composer, /Assistant\.send\(\);\s*event\.accepted = true;/, "Enter sends through the same function");
 });
 
-test("the first suggestions show what Wiz does here, and change nothing until asked", () => {
+test("the first suggestions show what Whiz does here, and change nothing until asked", () => {
     const composer = read("Assistant/AssistantComposer.qml");
     const block = /readonly property var suggestions: \{[\s\S]*?\n    \}/.exec(composer)[0];
     const texts = [...block.matchAll(/I18n\.tr\("([^"]+)"\)/g)].map(match => match[1]);
@@ -213,7 +213,7 @@ test("the first suggestions show what Wiz does here, and change nothing until as
         assert.match(tools, new RegExp(`"${tool}": \\{`), tool);
     // The notification one only when there is one, sent with it attached.
     assert.match(block, /if \(root\.lastNotification\)\s*list\.push\(\{ text: I18n\.tr\("Explain the latest notification"\), notification: true \}\)/);
-    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?entry\.appName === "Wiz"[\s\S]*?AssistantHelpers\.SITUATION_MS/);
+    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?AssistantHelpers\.ownNotification\(entry\.appName\)[\s\S]*?AssistantHelpers\.SITUATION_MS/);
     assert.match(composer, /function explainNotification\(\) \{[\s\S]*?Assistant\.attach\(\{ kind: "text"[\s\S]*?Assistant\.send\(/);
     assert.match(composer, /else if \(chip\.modelData\.notification\)\s*root\.explainNotification\(\);/);
     assert.match(block, /return root\.situational \? \[root\.situational\]\.concat\(list\.slice\(0, 3\)\) : list;/);
@@ -257,7 +257,7 @@ test("a dropped image is attached once its copy is there, and says so when the c
     }
 });
 
-test("each image says whether it is a screenshot Wiz took of the desktop", () => {
+test("each image says whether it is a screenshot Whiz took of the desktop", () => {
     const assistant = read("Common/Assistant.qml");
     // The desktop screenshot keeps its own field; every attached image carries
     // an explicit `screenshot` flag, false for one pasted or dropped.
@@ -323,7 +323,7 @@ test("his size is a setting: Small, Medium (the 88 he always had) or Large, and 
     assert.doesNotMatch(window.replace(/^\s*\/\/.*$/gm, ""), /\b88\b/);
     assert.match(window, /AssistantHelpers\.snapZones\(\{ width: root\.width, height: root\.height \},\s*root\.size/);
     assert.match(window, /AssistantHelpers\.tuckedX\(tuck, root\.size, root\.width\)/);
-    // A larger Wiz still snaps and tucks inside the output.
+    // A larger Whiz still snaps and tucks inside the output.
     for (const size of [72, 88, 112]) {
         const zones = A.snapZones({ width: 1920, height: 1080 }, size, 40);
         assert.ok(zones.every(zone => zone.x + size <= 1920 && zone.y + size <= 1080), String(size));
@@ -440,9 +440,9 @@ test("the desktop tools the shell carries out never touch the assistant's own se
         assert.match(tools, new RegExp(`case "${name}"`));
 });
 
-test("Ask Wiz appears where things go wrong and only prepares the question", () => {
+test("Ask Whiz appears where things go wrong and only prepares the question", () => {
     const notifs = read("Common/Notifs.qml");
-    assert.match(notifs, /result\.unshift\(\{ kind: "ask-wiz", text: I18n\.tr\("Ask Wiz"\) \}\)/);
+    assert.match(notifs, /result\.unshift\(\{ kind: "ask-wiz", text: I18n\.tr\("Ask Whiz"\) \}\)/);
     assert.match(notifs, /if \(action\.kind === "ask-wiz"\) \{[\s\S]*?Assistant\.askWith\(/);
     assert.match(read("SoftwareUpdate/UpdateView.qml"), /objectName: "updateAskWiz"[\s\S]*?Assistant\.askAboutUpdate\(\)/);
     const assistant = read("Common/Assistant.qml");

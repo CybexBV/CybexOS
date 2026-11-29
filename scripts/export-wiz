@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rebuild Wiz's pictures from the rig in desktop/quickshell/Common/WizRig.js
+// Rebuild Whiz's pictures from the rig in desktop/quickshell/Common/WizRig.js
 // (docs/assistant.md):
 //
 //   desktop/quickshell/assets/wiz/<layer>.svg   the layers the shell moves
@@ -12,7 +12,7 @@
 //   scripts/export-wiz --check   exit 1 when a committed picture differs
 //
 // The shell draws each layer once at its final size and only moves it, so a
-// change to Wiz's artwork is a change to the rig followed by this export.
+// change to Whiz's artwork is a change to the rig followed by this export.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");

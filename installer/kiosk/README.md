@@ -23,7 +23,7 @@ libseat backend through logind rather than direct device access as root.
 | `ui/sheets.slint` | Wi-Fi, keyboard, language, menu, log and USB save, Customize apps, NVIDIA driver, time zone picker |
 | `ui/store.slint` | the `Store` global: every property the screens show and every request they make |
 | `ui/widgets.slint`, `ui/theme.slint` | controls and brand tokens; `KeyFocus` and `PressArea` keep focus rings to keyboard use |
-| `ui/wiz.slint`, `src/wiz.rs` | Wiz, the assistant's character, on the welcome, software, installing, done, stop and failure screens; `src/wiz.rs` draws his pictures (`assets/wiz`) once per size |
+| `ui/wiz.slint`, `src/wiz.rs` | Whiz, the assistant's character, on the welcome, software, installing, done, stop and failure screens; `src/wiz.rs` draws his pictures (`assets/wiz`) once per size |
 | `ui/icons.slint` | generated Tabler icon paths, and `Icons.tabler(name)` for names that arrive as data; the names are in `assets/tabler/icons.json` |
 | `src/ui/` | daemon snapshots → `Store`, time zone picker, callbacks, requests → daemon |
 | `src/names.rs` | the username and computer-name filter (`[a-z][a-z0-9-]{0,30}`) |
@@ -53,12 +53,12 @@ step's profiles from `desktop/software/catalogue.json` (or
 Software renders rather than show an empty step.
 
 Renders use fixture snapshots at a fixed moment (2026-10-23 19:00 UTC), with
-Slint's clock stopped, so Wiz is at rest; the `…-<ms>ms` renders show him that
+Slint's clock stopped, so Whiz is at rest; the `…-<ms>ms` renders show him that
 long after their screen appeared. Compare them with the design reference,
 `../ui-reference/index.html`, when changing the screens. The time zone tests
 read the host's TZif files (`TZDIR`).
 
-Wiz's pictures come from the desktop's rig, `desktop/quickshell/Common/WizRig.js`:
+Whiz's pictures come from the desktop's rig, `desktop/quickshell/Common/WizRig.js`:
 change the rig, then run `scripts/export-wiz` from the repository root, which
 writes `assets/wiz` (`--check` reports a stale file). Each pose the installer
 shows is cut into his body, eyes (with two blink frames) and hat, plus the

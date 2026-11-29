@@ -386,13 +386,13 @@ def _build_parser():
     region_loc.add_argument('filter', nargs='?')
 
     # ---- cybex ask ----------------------------------------------------------
-    ask = commands.add_parser('ask', help='Ask Wiz from the terminal',
-                              description='Send a question to Wiz, the Cybex OS Assistant.')
+    ask = commands.add_parser('ask', help='Ask Whiz from the terminal',
+                              description='Send a question to Whiz, the Cybex OS Assistant.')
     ask.add_argument('--agent', choices=('auto', 'claude', 'codex'), default='auto',
                      help='Choose which coding agent answers')
-    ask.add_argument('text', nargs='+', help='Your question for Wiz')
+    ask.add_argument('text', nargs='+', help='Your question for Whiz')
 
-    # ---- Hidden UI/backend plumbing (kept for Quickshell, Wiz & tests) ------
+    # ---- Hidden UI/backend plumbing (kept for Quickshell, Whiz & tests) -----
     software = commands.add_parser('software', parents=[json_parent])
     software_sub = software.add_subparsers(dest='software_action', required=True)
     software_sub.add_parser('list', parents=[json_parent])
@@ -833,7 +833,7 @@ def records(state=Path('/var/lib/cybexos')):
 
     Separate from `request` so Polkit can treat reading differently from
     changing the system (nix/modules/lifecycle.nix): the administrator at the
-    computer reads these without a password, which spares Wiz's research a
+    computer reads these without a password, which spares Whiz's research a
     prompt per command. Logs can contain private module diagnostics; they go
     only to that administrator, never to world-readable status."""
     if os.geteuid() != 0:

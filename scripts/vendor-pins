@@ -203,7 +203,7 @@ class Codex(ReleaseJson):
         if asset.get('browser_download_url') != url:
             raise SystemExit(f'vendor-pins: unexpected download location for {self.asset}')
         return {'record': {'version': version, 'url': url, 'hash': sri(digest)},
-                'notes': f"Codex, the coding agent in the terminal and in Wiz, moves to {version}, "
+                'notes': f"Codex, the coding agent in the terminal and in Whiz, moves to {version}, "
                          "OpenAI's current stable release."}
 
 
@@ -251,7 +251,7 @@ class ClaudeCode(ReleaseJson):
         url = f'{self.base}/{version}/{self.platform}/claude.zst'
         return {'record': {'version': version, 'url': url, 'hash': sri(packed['checksum']),
                            'binarySha256': binary['checksum']},
-                'notes': f"Claude Code, the coding agent in the terminal and in Wiz, moves to {version}, "
+                'notes': f"Claude Code, the coding agent in the terminal and in Whiz, moves to {version}, "
                          "Anthropic's newest release."}
 
 

@@ -62,9 +62,9 @@ Space Grotesk and JetBrains Mono. GRUB sizes a list from its theme, so each
 list comes in row variants that the menus choose. The ISOLINUX screen for a
 legacy BIOS start is the same build's 800×600 notice.
 
-### Wiz in the terminal, not on the password screens
+### Whiz in the terminal, not on the password screens
 
-Wiz, the assistant's character (docs/assistant.md), appears in the terminal
+Whiz, the assistant's character (docs/assistant.md), appears in the terminal
 as a still picture of a pose: `scripts/export-wiz` writes each pose at rest to
 `assets/wiz/<pose>.svg`, and the desktop package renders the ones it needs
 with librsvg at build time: idle for the terminal, and finished, needs-input
@@ -77,7 +77,7 @@ glow of a turned shape, at 45 degrees all but a strip. So `WizRig.stillSVG`
 draws every glowing shape unturned, its turn carried into its points
 (`tests/quickshell/wiz-stills.test.cjs`).
 
-- **Terminal.** Typing a plain `fastfetch` at fish's prompt in kitty shows Wiz
+- **Terminal.** Typing a plain `fastfetch` at fish's prompt in kitty shows Whiz
   (`idle`, his hands at rest and the star on his hat dim, 9 rows high) through
   kitty's graphics protocol. The default
   fastfetch config's logo is `$CYBEXOS_FASTFETCH_LOGO`, else the braille
@@ -86,7 +86,7 @@ draws every glowing shape unturned, its turn carried into its points
   no arguments and `NO_COLOR` is unset. Where fastfetch cannot draw a picture
   it would print the file as text, so other terminals, tmux, ssh, pipes and
   `command fastfetch` keep the braille logo.
-- **Disk unlock and lock screen.** Neither shows Wiz (removed in November
+- **Disk unlock and lock screen.** Neither shows Whiz (removed in November
   2026). Plymouth's passphrase field sits 40 pixels under the logo, and
   hyprlock shows the clock, the date and the centred password field.
 

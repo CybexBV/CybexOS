@@ -1,4 +1,4 @@
-// Wiz, the Cybex OS Assistant's character: his artwork, poses and timing.
+// Whiz, the Cybex OS Assistant's character: his artwork, poses and timing.
 // Shared by Assistant/Wiz.qml, Common/WizArt.qml, scripts/export-wiz and the
 // Node tests, so plain JavaScript with no Qt or DOM APIs. Geometry lives in a
 // 120 × 120 unit box.
@@ -218,7 +218,7 @@ var WizRig = (function () {
     // The lines he writes on the scroll, in the scroll's own turned frame:
     // where the first starts, how far apart they are and how long.
     scroll: { turn: -5, size: 1.1, left: -7, top: -2.6, step: 2.7, length: 14 },
-    // The z's of a sleeping Wiz when nothing moves: [x, y, size, strength].
+    // The z's of a sleeping Whiz when nothing moves: [x, y, size, strength].
     zzz: [[93, 33.5, 0.78, 0.71], [94.3, 27, 0.95, 1], [95, 20.5, 1.13, 0.71]],
     // Pointing at the box under him, or over him: the hand, the wand and
     // where he looks. The pose itself points sideways.

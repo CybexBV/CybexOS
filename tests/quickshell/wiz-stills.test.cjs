@@ -1,4 +1,4 @@
-// Wiz's still pictures, assets/wiz/<pose>.svg (docs/branding.md): the
+// Whiz's still pictures, assets/wiz/<pose>.svg (docs/branding.md): the
 // desktop package renders them with librsvg for the terminal and the
 // assistant's notifications (nix/packages/desktop.nix). librsvg cuts off the
 // glow of a turned shape, so no glowing shape in a still may be turned.

@@ -1,5 +1,5 @@
-# A signed-in Cybex OS desktop: the lock screen shows no Wiz beside its
-# password field, and Wiz is in kitty, the default terminal, when fastfetch is
+# A signed-in Cybex OS desktop: the lock screen shows no Whiz beside its
+# password field, and Whiz is in kitty, the default terminal, when fastfetch is
 # typed at its fish prompt.
 #
 # The session locks as it does itself (cybexos-session-lock.service runs
@@ -72,7 +72,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("test -s /run/current-system/sw/share/cybexos/wiz/terminal/idle.png")
 
     # ---- the lock screen ---------------------------------------------------
-    # Right of the field, where Wiz used to sleep: the field ends at x 790 in
+    # Right of the field, where Whiz used to sleep: the field ends at x 790 in
     # a 1280x800 output. Nothing there may be his hat band's brand red.
     WIZ = (790, 360, 875, 460)
     RED = (0xDC, 0x1E, 0x37)
@@ -90,7 +90,7 @@ pkgs.testers.runNixOSTest {
         assert "image {" not in rendered and "wiz" not in rendered.lower(), rendered
         band = pixels(name, WIZ, RED, 40)
         machine.log(f"{name}: {band} hat band pixels right of the field")
-        assert band == 0, f"{name}: Wiz is still beside the field ({band} pixels)"
+        assert band == 0, f"{name}: Whiz is still beside the field ({band} pixels)"
         machine.send_chars("qualification-only\n")
         wait(lambda: not locked(), 30)
         time.sleep(1)
@@ -133,11 +133,11 @@ pkgs.testers.runNixOSTest {
     machine.send_chars("fastfetch\n")
     time.sleep(8)
     machine.screenshot("terminal-kitty")
-    # Wiz's hat crown, a colour the braille logo does not use, in the left
+    # Whiz's hat crown, a colour the braille logo does not use, in the left
     # part of the window, where the logo is.
     crown = pixels("terminal-kitty", (0, 0, 640, 800), (0x35, 0x3A, 0x43), 6)
     machine.log(f"terminal-kitty: {crown} hat crown pixels")
-    assert crown > 200, f"Wiz is not in kitty's fastfetch ({crown} pixels)"
+    assert crown > 200, f"Whiz is not in kitty's fastfetch ({crown} pixels)"
 
     # ---- where the mark sits -------------------------------------------------
     # kitty draws the mark at its own size from the left of its cell, so Cybex

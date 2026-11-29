@@ -12,7 +12,7 @@ import "../Common/KeybindEditor.js" as Editor
 // so nothing is asked twice. Change opens an installer-style sheet, or steps
 // aside to Settings for the network.
 //
-// Wiz perches on that card, lifts his hat and says hello: the one place he
+// Whiz perches on that card, lifts his hat and says hello: the one place he
 // speaks. With the assistant on this system he says where to find him once
 // the guide is done, with its shortcut as the keybindings have it.
 Item {
@@ -54,7 +54,7 @@ Item {
     Claim { active: root.visible; onClaimed: EthernetState.acquire(); onReleased: EthernetState.release() }
     SystemClock { id: clock; precision: SystemClock.Minutes; enabled: root.visible }
 
-    // ---- Wiz -------------------------------------------------------------------
+    // ---- Whiz ------------------------------------------------------------------
     // The step exists while the guide is closed too, so the greeting counts
     // from when it is on screen.
     property bool greeting: true
@@ -66,10 +66,10 @@ Item {
     function escaped(text) { return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
     function hello(name, keys) {
         if (!Assistant.available)
-            return I18n.format("Hi %1, I’m Wiz. I’ll walk you through the rest.", [name]);
+            return I18n.format("Hi %1, I’m Whiz. I’ll walk you through the rest.", [name]);
         if (root.shortcut === "")
-            return I18n.format("Hi %1, I’m Wiz. I’ll walk you through the rest. Afterwards I live in the corner of your screen.", [name]);
-        return I18n.format("Hi %1, I’m Wiz. I’ll walk you through the rest. Afterwards I live in the corner of your screen: press %2 to talk to me.", [name, keys]);
+            return I18n.format("Hi %1, I’m Whiz. I’ll walk you through the rest. Afterwards I live in the corner of your screen.", [name]);
+        return I18n.format("Hi %1, I’m Whiz. I’ll walk you through the rest. Afterwards I live in the corner of your screen: press %2 to talk to me.", [name, keys]);
     }
     FileView {
         path: "/etc/hostname"
@@ -187,7 +187,7 @@ Item {
     KioskCard {
         id: installed
         x: Kiosk.px(746)
-        // Low enough for Wiz to stand on it under the top bar.
+        // Low enough for Whiz to stand on it under the top bar.
         y: Kiosk.px(164)
         width: Kiosk.px(470)
         height: card.implicitHeight

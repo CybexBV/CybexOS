@@ -43,7 +43,7 @@ Item {
     property color labelColor: Theme.textMid
     property string settingKey: ""
     // A search destination for a row without a settings key
-    // (SettingsSearchData.js `anchor`): search and Wiz's guide find it by this.
+    // (SettingsSearchData.js `anchor`): search and Whiz's guide find it by this.
     property string searchAnchor: ""
     property string resetLabel: label
     property bool dirty: settingKey !== ""
@@ -94,7 +94,7 @@ Item {
     readonly property real labelTextWidth: labelText.width
     readonly property real labelTextHeight: labelText.implicitHeight
     readonly property var stored: settingKey === "" ? undefined : Settings[settingKey]
-    // A search jump flashes the row; Wiz's guide keeps it lit while he
+    // A search jump flashes the row; Whiz's guide keeps it lit while he
     // points at it (SettingsGuide.qml).
     readonly property bool highlighted: (settingKey !== ""
         && (Settings.highlightKey === settingKey || Settings.guideKey === settingKey))

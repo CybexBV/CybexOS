@@ -1,7 +1,7 @@
 # Reading update history and build logs without a password (docs/updates.md):
 # in the administrator's own active session, `cybex update history` and
 # `cybex update log` run their root helper through pkexec without a prompt,
-# so Wiz's research doesn't ask again for every command. Changes still ask,
+# so Whiz's research doesn't ask again for every command. Changes still ask,
 # and an account outside wheel is refused.
 { pkgs, module }:
 pkgs.testers.runNixOSTest {

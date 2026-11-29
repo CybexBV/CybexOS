@@ -1,4 +1,4 @@
-"""Everything Wiz changed, so any of it can be undone later (docs/assistant.md).
+"""Everything Whiz changed, so any of it can be undone later (docs/assistant.md).
 
 A turn's file snapshots (policy.Snapshots) become entries when it finishes:
 
@@ -12,7 +12,7 @@ removed ("routine"), and a system change staged for review ("system", which
 Software Update owns and undoes).
 
 An entry can be undone while what it changed still holds its value: a
-preference still has the value Wiz gave it, a file still has the content Wiz
+preference still has the value Whiz gave it, a file still has the content Whiz
 left. A later entry that touched the same thing blocks it ("undo that
 first"); a change made since by anyone else leaves it as it is ("changed
 since"). Pre-images of files are kept on disk beside the log (0700, files

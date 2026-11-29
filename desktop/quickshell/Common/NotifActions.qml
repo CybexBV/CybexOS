@@ -4,7 +4,7 @@ import "NotifHelpers.js" as Helpers
 
 // A card's actions, per the 2026-11 anatomy (NotifHelpers.actionPlan): up to
 // two buttons — the sender's own first, then the shell's verification-code,
-// Ask Wiz and link shortcuts — and everything else (further sender actions,
+// Ask Whiz and link shortcuts — and everything else (further sender actions,
 // snoozes) under More. Only a staged update's next step takes the accent
 // (Notifs.primaryAction); the rest are secondary, chip and hairline. A card
 // with buttons shows them at rest; one with only More shows it while hovered

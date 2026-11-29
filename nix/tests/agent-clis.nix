@@ -1,8 +1,8 @@
-# The agent CLIs Wiz drives, as Cybex OS packages them from the vendors' own
-# builds: each runs, reports its pinned version, and still offers what Wiz
+# The agent CLIs Whiz drives, as Cybex OS packages them from the vendors' own
+# builds: each runs, reports its pinned version, and still offers what Whiz
 # uses. The vendor-updates workflow runs this before it releases an update.
-# No network and no sign-in: Codex's app-server answers Wiz's `initialize`
-# request; Claude Code still lists every option Wiz passes it
+# No network and no sign-in: Codex's app-server answers Whiz's `initialize`
+# request; Claude Code still lists every option Whiz passes it
 # (desktop/assistant/cybexos_assistant/claude.py). Both find the Cybex OS
 # skill through the links cybexos-personal-init makes in $HOME: Codex's
 # skills/list and Claude Code's session start name it.

@@ -6,7 +6,7 @@ import "../Common/SettingsGuide.js" as Guide
 import "../Assistant" as AssistantUi
 
 // "Show me where" (docs/assistant.md): while Settings.guideKey names a row,
-// a small Wiz stands beside it and points at it, and a ring marks the row.
+// a small Whiz stands beside it and points at it, and a ring marks the row.
 // The assistant's settings_show starts a guide (Settings.showGuide); it ends
 // when the person changes that setting, leaves the page, closes Settings or
 // Settings.guideTimeout passes, and here when the row goes away.
@@ -29,14 +29,14 @@ Item {
     readonly property bool motion: !Theme.reducedMotion && !Activity.idle
     readonly property Item overlay: Controls.Overlay.overlay
 
-    // The row being pointed at, the page it scrolls in, and Wiz's spot.
+    // The row being pointed at, the page it scrolls in, and Whiz's spot.
     property Item row: null
     property Item page: null
     readonly property SettingsPage scrolling: page as SettingsPage
     property var spot: null
     property var ring: null
     property var area: null
-    // Wiz is on screen (arriving, pointing or moving), or on his way out.
+    // Whiz is on screen (arriving, pointing or moving), or on his way out.
     property bool shown: false
     property bool leaving: false
     // The row is in view: out of view (scrolled away), he waits unseen.
@@ -181,7 +181,7 @@ Item {
     }
 
     function show() {
-        // A Wiz made by this call enters as he loads (onLoaded).
+        // A Whiz made by this call enters as he loads (onLoaded).
         const figure = wizLoader.item as Figure;
         const moving = figure !== null && shown && !leaving;
         leaving = false;

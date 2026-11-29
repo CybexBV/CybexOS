@@ -3,7 +3,7 @@ import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 
-// Wiz's conversation history, in the box under him (docs/assistant.md):
+// Whiz's conversation history, in the box under him (docs/assistant.md):
 // grouped by day, newest first, searchable across questions and answers. A
 // row opens its conversation to read and continue; Delete removes one, with
 // Undo until the box closes; Clear history removes every one after asking.
@@ -256,7 +256,7 @@ AssistantSurface {
                         width: parent.width
                         visible: !root.searching
                         horizontalAlignment: Text.AlignHCenter
-                        text: I18n.tr("Questions you ask Wiz appear here.")
+                        text: I18n.tr("Questions you ask Whiz appear here.")
                         wrapMode: Text.Wrap
                         color: Theme.textFaint
                         font.family: Theme.fontMenu
@@ -392,7 +392,7 @@ AssistantSurface {
 
                 Text {
                     width: parent.width
-                    text: I18n.tr("They are removed from Wiz’s history on this computer. This can’t be undone.")
+                    text: I18n.tr("They are removed from Whiz’s history on this computer. This can’t be undone.")
                     wrapMode: Text.Wrap
                     color: Theme.textMid
                     font.family: Theme.fontMenu

@@ -110,13 +110,13 @@ in stdenv.mkDerivation {
     cp desktop/*.desktop $out/share/applications/
     substituteInPlace $out/share/cybexos/defaults/fastfetch.jsonc \
       --replace-fail @CYBEXOS_FASTFETCH@ $out/share/cybexos/fastfetch/cybexos-large.fastfetch.txt
-    # Wiz idle for fastfetch in kitty (assets/wiz), cropped to him and large
+    # Whiz idle for fastfetch in kitty (assets/wiz), cropped to him and large
     # enough for fastfetch to scale down to 9 rows at any font size
-    # (desktop/defaults/fish-config.fish). The lock screen draws no Wiz.
+    # (desktop/defaults/fish-config.fish). The lock screen draws no Whiz.
     mkdir -p $out/share/cybexos/wiz/terminal
     rsvg-convert --height 640 assets/wiz/idle.svg \
       | magick png:- -trim +repage $out/share/cybexos/wiz/terminal/idle.png
-    # The assistant's notifications show Wiz in the pose of their news
+    # The assistant's notifications show Whiz in the pose of their news
     # (docs/assistant.md): finished, waiting for an answer, a routine's
     # finding, a failure.
     mkdir -p $out/share/cybexos/wiz/notify

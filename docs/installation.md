@@ -154,7 +154,7 @@ The flow is **Welcome → Disk → You → Software → Review → Installing �
   log belongs to this boot only.
 - **Done** offers restart or power off; installation never reboots by itself.
 
-Wiz, the assistant's character, keeps the system check, the software choice,
+Whiz, the assistant's character, keeps the system check, the software choice,
 the installation and its outcome company without a word. The star on the tip
 of his hat is his status light, as on the desktop. While a check runs he
 thinks: runes circle his hat and the star twinkles. He peeks from under the
@@ -187,7 +187,7 @@ missing network. A
 failure after the disk was changed says so and opens the log. The menu (⋯) has
 the installation log, a recovery shell on tty2 (Alt+F1 returns), the text
 installer, restart into firmware settings, **Reduce motion** for this session
-(Wiz holds still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
+(Whiz holds still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
 and power off.
 
 If the installation target cannot be unmounted, the worker retains its workspace

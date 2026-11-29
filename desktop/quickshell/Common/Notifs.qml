@@ -397,12 +397,12 @@ Singleton {
             return [];
         // Every sender action: the card shows two and keeps the rest under More.
         let result = entry.live ? Helpers.senderActions(entry.actions) : [];
-        // Something went wrong: Wiz can be asked about it (docs/assistant.md).
+        // Something went wrong: Whiz can be asked about it (docs/assistant.md).
         // (A singleton the notification tests do not load.)
-        if (typeof Assistant !== "undefined" && Assistant.canAsk && entry.appName !== "Wiz"
+        if (typeof Assistant !== "undefined" && Assistant.canAsk && !AssistantHelpers.ownNotification(entry.appName)
                 && AssistantHelpers.looksLikeFailure(entry.summary,
                 entry.body, entry.urgency === NotificationUrgency.Critical))
-            result.unshift({ kind: "ask-wiz", text: I18n.tr("Ask Wiz") });
+            result.unshift({ kind: "ask-wiz", text: I18n.tr("Ask Whiz") });
         if (!entry.restored) {
             for (const code of (entry.codes || []).slice(0, 2))
                 result.push({ kind: "copy-code", text: I18n.tr("Copy verification code"), value: code });

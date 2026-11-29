@@ -141,7 +141,7 @@ def format_help(*, installed=True, release_version='', style=None):
             ('region', 'Timezone and language settings'),
         ]),
         ('AI', [
-            ('ask', 'Ask Wiz from the terminal'),
+            ('ask', 'Ask Whiz from the terminal'),
             ('agent', 'Open your coding CLI (Claude, Codex, OpenCode)'),
         ]),
     ])
@@ -684,7 +684,7 @@ def format_assistant_status(data, *, style=None):
     shell's choice of agent lives in its settings, not here."""
     style = style or Style()
     available = data.get('available')
-    lines = [f'{style.bold("Cybex OS Assistant (Wiz):")} {style.ok("running") if available is not False else style.warn("unavailable")}']
+    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running") if available is not False else style.warn("unavailable")}']
     agent = data.get('agent') or data.get('selectedAgent')
     if agent:
         lines.append(f'  Agent      {agent}')

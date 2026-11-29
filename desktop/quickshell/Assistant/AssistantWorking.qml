@@ -327,7 +327,7 @@ AssistantSurface {
                 width: parent.width
                 text: root.queued && root.queued.reason === "change"
                     ? I18n.tr("It changes something, so it waits for the current question.")
-                    : I18n.tr("Wiz asks it as soon as he is free.")
+                    : I18n.tr("Whiz asks it as soon as he is free.")
                 wrapMode: Text.WordWrap
                 color: Theme.textFaint
                 font.family: Theme.fontMenu
@@ -389,7 +389,7 @@ AssistantSurface {
             selectionColor: Theme.accentSoft
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
-            Accessible.name: I18n.tr("Ask something else while Wiz works")
+            Accessible.name: I18n.tr("Ask something else while Whiz works")
             onActiveFocusChanged: {
                 if (activeFocus)
                     Assistant.focusRequested = true;
