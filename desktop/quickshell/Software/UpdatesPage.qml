@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Common/UpdatesHelpers.js" as UpdatesHelpers
 
 // Apps update together with the system, all prebuilt, in Software Update.
 // This page only reads that: which installed apps a prepared update
