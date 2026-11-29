@@ -1570,6 +1570,8 @@ Item {
 
                                                     // The dim star over the lit one: a twinkle
                                                     // while he works, a pulse while he waits.
+                                                    // It covers the star alone: the "!" beside
+                                                    // the amber one (WizRig.MARK) stays steady.
                                                     Item {
                                                         id: dimmer
                                                         opacity: 0

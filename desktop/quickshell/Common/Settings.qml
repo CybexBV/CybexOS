@@ -138,6 +138,7 @@ Singleton {
     property bool assistantFade: defaults.assistantFade
     property bool assistantWindowContext: defaults.assistantWindowContext
     property string assistantTuck: defaults.assistantTuck
+    property string assistantSize: defaults.assistantSize
     property bool assistantShown: defaults.assistantShown
     property string assistantScreen: defaults.assistantScreen
     property int assistantX: defaults.assistantX
@@ -395,7 +396,7 @@ Singleton {
             "assistantClaudeEffort", "assistantCodexEffort", "assistantCodexFast",
             "assistantSpeak", "assistantScreenContext", "assistantHistory", "assistantNotify", "assistantHover",
             "assistantFade", "assistantWindowContext",
-            "assistantTuck", "assistantShown", "assistantScreen", "assistantX", "assistantY"],
+            "assistantTuck", "assistantSize", "assistantShown", "assistantScreen", "assistantX", "assistantY"],
         backup: [],
         keyboard: [],
         home: []

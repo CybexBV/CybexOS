@@ -375,6 +375,16 @@ SettingsPage {
 
             PickerRow {
                 width: parent.width
+                label: I18n.tr("Whiz’s size")
+                settingKey: "assistantSize"
+                model: [
+                    { value: "small", label: I18n.tr("Small") },
+                    { value: "medium", label: I18n.tr("Medium") },
+                    { value: "large", label: I18n.tr("Large") }
+                ]
+            }
+            PickerRow {
+                width: parent.width
                 label: I18n.tr("When the pointer rests on Wiz")
                 settingKey: "assistantHover"
                 model: [

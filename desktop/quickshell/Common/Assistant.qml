@@ -190,8 +190,10 @@ Singleton {
     // Tucked behind the right edge he faces left, so his star still shows;
     // picked up, he turns back.
     readonly property int facing: Settings.assistantTuck === "right" && !dragging ? -1 : 1
-    // Wiz stands on his own and needs the room.
-    readonly property real characterSize: Theme.scaled(88)
+    // Wiz stands on his own and needs the room: Small, Medium (the 88 he
+    // always had) or Large (Settings: assistantSize). His window, snap zones,
+    // tuck and box all follow it.
+    readonly property real characterSize: Theme.scaled(({ small: 72, medium: 88, large: 112 })[Settings.assistantSize] || 88)
 
     // ---- drowsy --------------------------------------------------------------
     // After a long while in which nobody used the assistant (no hover, click,

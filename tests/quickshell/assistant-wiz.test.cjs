@@ -281,6 +281,36 @@ test("a drop near a corner or a side lands there; past a side edge he tucks away
     assert.match(window, /zone \? zone\.x : AssistantHelpers\.clamp\(root\.dragX/);
 });
 
+test("his size is a setting: Small, Medium (the 88 he always had) or Large, and all of him follows it", () => {
+    const H = load("SettingsHelpers.js");
+    assert.equal(H.defaults().assistantSize, "medium");
+    assert.equal(H.merge({ assistantSize: "large" }).assistantSize, "large");
+    assert.equal(H.merge({ assistantSize: "huge" }).assistantSize, "medium");
+    const settings = read("Common/Settings.qml");
+    assert.match(settings, /property string assistantSize: defaults\.assistantSize/);
+    assert.match(settings, /"assistantTuck", "assistantSize", "assistantShown"/);
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /readonly property real characterSize: Theme\.scaled\(\(\{ small: 72, medium: 88, large: 112 \}\)\[Settings\.assistantSize\] \|\| 88\)/);
+    const page = read("Settings/AssistantPage.qml");
+    assert.match(page, /label: I18n\.tr\("Whiz’s size"\)\s*settingKey: "assistantSize"/);
+    for (const value of ["small", "medium", "large"])
+        assert.match(page, new RegExp(`value: "${value}"`));
+    assert.match(read("Common/SettingsSearchData.js"), /label: "Whiz’s size", key: "assistantSize"/, "Settings search finds it");
+    // Nothing that places him keeps the old number: his window, its snap
+    // zones, tuck and box read the one size.
+    const window = read("AssistantWindow.qml");
+    assert.match(window, /readonly property real size: Assistant\.characterSize/);
+    assert.doesNotMatch(window.replace(/^\s*\/\/.*$/gm, ""), /\b88\b/);
+    assert.match(window, /AssistantHelpers\.snapZones\(\{ width: root\.width, height: root\.height \},\s*root\.size/);
+    assert.match(window, /AssistantHelpers\.tuckedX\(tuck, root\.size, root\.width\)/);
+    // A larger Wiz still snaps and tucks inside the output.
+    for (const size of [72, 88, 112]) {
+        const zones = A.snapZones({ width: 1920, height: 1080 }, size, 40);
+        assert.ok(zones.every(zone => zone.x + size <= 1920 && zone.y + size <= 1080), String(size));
+        assert.equal(A.tuckedX("right", size, 1920), 1920 - Math.round(size * A.TUCK_VISIBLE));
+    }
+});
+
 test("a finished question notifies only when it took a while and the box was not in view", () => {
     assert.equal(A.notifies("closed", "finished", false, 25000), true);
     assert.equal(A.notifies("closed", "finished", true, 25000), false);
