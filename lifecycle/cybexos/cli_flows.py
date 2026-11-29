@@ -74,14 +74,32 @@ def _extract_error(text):
     return text
 
 
-def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, progress=None):
-    """Follow a supervised update/stage/apply worker until it reaches a terminal state."""
+def worker_stopped(unit):
+    """Whether a started system unit is no longer running (None: unknown)."""
+    try:
+        result = subprocess.run(['systemctl', 'show', unit, '-p', 'ActiveState'],
+                                text=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    state = result.stdout.strip().removeprefix('ActiveState=') if result.returncode == 0 else ''
+    return state in ('inactive', 'failed') if state else None
+
+
+def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, progress=None, unit=None):
+    """Follow a supervised update/stage/apply worker until it reaches a terminal state.
+
+    Without a request ID (a region change), the status still naming
+    `previous_tx` is the earlier operation's, whatever its request says: wait
+    for the new transaction. `unit` is the worker that should create it; if
+    it stops first, its change never started.
+    """
     from . import cli
     progress = progress or fmt.ProgressLine()
     terminal = set(target_states or (
         'ready', 'awaiting-boot', 'awaiting-login', 'done',
         'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed',
     ))
+    started = time.monotonic()
     try:
         while True:
             status = cli.update_status()
@@ -104,7 +122,15 @@ def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, pr
                 progress.finish()
                 raise Failure(error)
 
-            same_old = previous_tx is not None and status.get('transaction') == previous_tx and req_state in ('queued', 'running', None)
+            same_old = (previous_tx is not None and status.get('transaction') == previous_tx
+                        and (request_id is None or req_state in ('queued', 'running', None)))
+            # A unit started with --no-block may not have begun yet: allow
+            # the same grace as request_status before judging it.
+            if (same_old and request_id is None and unit and time.monotonic() - started > 10
+                    and worker_stopped(unit)):
+                progress.finish()
+                raise Failure(f'The change stopped before it was prepared. Check {unit} with '
+                              f"'journalctl -b -u {unit}' and 'cybex update status', then try again.")
             if not same_old and state in terminal:
                 if request_id is None or req_state in ('done', 'failed', None):
                     progress.finish()
@@ -891,7 +917,7 @@ def handle_region(args, *, json_mode=False, style=None):
         if json_mode:
             print(json.dumps(accepted))
             return
-        prepared = wait_for_update(previous_tx=previous_tx)
+        prepared = wait_for_update(previous_tx=previous_tx, unit='cybexos-region.service')
         if prepared.get('state') != 'ready':
             raise Failure(prepared.get('error') or prepared.get('phase') or 'Regional change preparation failed.')
         print()

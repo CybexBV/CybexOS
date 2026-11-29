@@ -407,6 +407,50 @@ class GuidedFlowTests(unittest.TestCase):
         self.assertEqual(calls[1], ('apply', 'a' * 32, 'b' * 64))
         self.assertIn('Europe/Amsterdam', out)
 
+    def region_set_after(self, statuses, worker_stopped=False):
+        """`cybex region set --yes` through the real wait_for_update, with
+        update_status answering from `statuses` (the last one repeats)."""
+        statuses, calls = list(statuses), []
+
+        def status():
+            return statuses.pop(0) if len(statuses) > 1 else statuses[0]
+
+        def fake_priv(action, *extra, **kwargs):
+            calls.append((action, *extra))
+            return {'accepted': True} if action == 'region' else {'accepted': True, 'requestId': 'd' * 32}
+
+        clock = iter(range(0, 10**6, 5))
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+             patch.object(cli_flows, 'read_region_state', return_value={'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'localeValues': ['LANG=en_US.UTF-8']}), \
+             patch.object(cli_flows, '_list_timezones', return_value=['Europe/Amsterdam', 'UTC']), \
+             patch.object(cli, 'update_status', side_effect=status), \
+             patch.object(cli, 'request_status', return_value={'state': 'done'}), \
+             patch.object(cli_flows, 'run_privileged', side_effect=fake_priv), \
+             patch.object(cli_flows, 'worker_stopped', return_value=worker_stopped), \
+             patch.object(cli_flows.time, 'monotonic', side_effect=lambda: next(clock)), \
+             patch.object(cli_flows.time, 'sleep'):
+            code, out, err = run_cli('region', 'set', '--timezone', 'Europe/Amsterdam', '--yes')
+        return code, out, err, calls
+
+    def test_region_set_waits_past_the_finished_update_before_it(self):
+        # After any confirmed update the status is `done` and names that
+        # update's finished request: it is not this change's preview.
+        old = {'state': 'done', 'transaction': 'a' * 32, 'phase': 'Boot, login … passed health checks.',
+               'request': {'id': 'f' * 32, 'state': 'done'}}
+        building = {'state': 'building', 'transaction': 'c' * 32, 'phase': 'Building', 'request': {}}
+        ready = {'state': 'ready', 'transaction': 'c' * 32, 'reviewToken': 'b' * 64, 'highlights': None, 'request': {}}
+        done = {'state': 'done', 'transaction': 'c' * 32, 'request': {'id': 'd' * 32, 'state': 'done'}}
+        code, out, err, calls = self.region_set_after([old, old, old, building, ready, done])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(calls[0][0], 'region')
+        self.assertEqual(calls[1], ('apply', 'c' * 32, 'b' * 64))
+        self.assertIn('Applied and active', out)
+
+    def test_region_set_stops_when_its_worker_ends_without_a_preview(self):
+        old = {'state': 'done', 'transaction': 'a' * 32, 'request': {'id': 'f' * 32, 'state': 'done'}}
+        with self.assertRaisesRegex(Failure, 'cybexos-region.service'):
+            self.region_set_after([old], worker_stopped=True)
+
     def test_run_privileged_always_uses_absolute_pkexec_and_request_bin(self):
         ok = SimpleNamespace(returncode=0, stdout='{"accepted": true}', stderr='')
         with patch.dict(os.environ, {'PATH': '/tmp/hostile'}), \
