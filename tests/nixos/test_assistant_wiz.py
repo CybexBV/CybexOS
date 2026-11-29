@@ -204,7 +204,7 @@ class DesktopToolsTest(unittest.TestCase):
         self.assertEqual(policy.decide_tool("mcp__cybexos__window_close", {}, "/h").action, "allow")
 
 
-class AttachmentTest(unittest.TestCase):
+class RefusedImageTest(unittest.TestCase):
     def test_a_refused_image_is_not_called_a_screenshot(self):
         # The shell deletes a screenshot the service calls bad; a bad image
         # beside a good screenshot must not take the screenshot with it.
