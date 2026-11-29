@@ -16,7 +16,8 @@ test("the shared dock polls effective defaults and preserves full catalog refres
     assert.match(source, /interval: 30000; repeat: true; running: !Activity\.idle && !root\.pinsExplicit; onTriggered: root\.refreshDefaults\(\)/);
     assert.match(source, /target: Activity\s+function onResumed\(\) \{ if \(!root\.pinsExplicit\) root\.refreshDefaults\(\); \}/);
     assert.match(source, /onPinsExplicitChanged: if \(!pinsExplicit\) refreshDefaults\(\)/);
-    assert.match(source, /onDesktopAppsChanged: \{ webAppRefresh\.restart\(\); DefaultApplications\.refresh\(\); \}/);
+    assert.match(source, /onDesktopAppsChanged: DefaultApplications\.refresh\(\)/);
+    assert.match(source, /readonly property var webApps: WebApps\.apps/);
 });
 
 test("a newer Settings selection wins over a previously started dock query", () => {

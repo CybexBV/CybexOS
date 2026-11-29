@@ -70,9 +70,10 @@ Singleton {
     property var clipboardPins: []
     property var clipboardPreviews: ({})
     property string clipboardPreviewKey: ""
-    property var webApps: []
-    property bool webAppsLoading: false
-    property string webAppsError: ""
+    // The shared web-app list (WebApps.qml), read again when a prompt opens.
+    readonly property var webApps: WebApps.apps
+    readonly property bool webAppsLoading: WebApps.loading
+    readonly property string webAppsError: WebApps.error
     // argv of the catalogue command waiting for the launcher to fade out.
     property var pendingCommand: []
     // The question for Whiz waiting for the same.
@@ -487,10 +488,7 @@ Singleton {
     }
 
     function refreshWebApps(): void {
-        root.webAppsError = "";
-        root.webAppsLoading = true;
-        if (!webAppListProc.running)
-            webAppListProc.running = true;
+        WebApps.refresh();
     }
 
     function canPin(row): bool {
@@ -786,33 +784,6 @@ Singleton {
         onRunningChanged: {
             if (!running)
                 root.refreshClipboard();
-        }
-    }
-
-    Process {
-        id: webAppListProc
-        property bool exitSeen: false
-        property int lastExit: 0
-        command: ["cybexos-webapp", "list", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: root.webApps = ProviderHelpers.parseWebApps(text)
-        }
-        onExited: (exitCode, exitStatus) => {
-            webAppListProc.exitSeen = true;
-            webAppListProc.lastExit = exitCode;
-        }
-        onRunningChanged: {
-            if (running) {
-                exitSeen = false;
-                lastExit = 0;
-                return;
-            }
-            root.webAppsLoading = false;
-            const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
-            if (code !== 0) {
-                root.webApps = [];
-                root.webAppsError = ProcHelpers.commandError("Web apps", code, "");
-            }
         }
     }
 

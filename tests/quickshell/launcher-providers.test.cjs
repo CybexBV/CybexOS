@@ -442,6 +442,43 @@ test("Remove web app… lists installed web apps to choose from", () => {
     assert.ok(rows.every(row => row.confirm === false));
 });
 
+test("one shared web-app list feeds the dock, the launcher and the shortcut editor", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const { shellDir, untranslated } = require("./shell.cjs");
+    const read = relative => untranslated(fs.readFileSync(path.join(shellDir, relative), "utf8"));
+    const listing = [];
+    const walk = dir => {
+        for (const entry of fs.readdirSync(path.join(shellDir, dir), { withFileTypes: true })) {
+            const relative = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(relative);
+            else if (/\.(qml|js)$/.test(entry.name) && /"cybexos-webapp",\s*"list"/.test(read(relative)))
+                listing.push(relative);
+        }
+    };
+    walk("");
+    assert.deepEqual(listing, ["Common/WebApps.qml"], "only WebApps.qml runs cybexos-webapp list");
+    assert.match(read("Common/qmldir"), /^singleton WebApps WebApps\.qml$/m);
+    const list = read("Common/WebApps.qml");
+    // Read on construction and when desktop entries change, coalesced.
+    assert.match(list, /onDesktopAppsChanged: soon\.restart\(\)/);
+    assert.match(list, /Component\.onCompleted: soon\.restart\(\)/);
+    // A refresh asked during a read starts one more after it; loading stays
+    // on until the last read ends, and a failure leaves no stale list.
+    assert.match(list, /if \(list\.running\)\s+again = true;\s+else\s+list\.running = true;/);
+    assert.match(list, /if \(root\.again\) \{\s+root\.again = false;\s+Qt\.callLater\(root\.refresh\);\s+return;\s+\}\s+root\.loading = false;/);
+    assert.match(list, /if \(code !== 0\) \{\s+root\.apps = \[\];\s+root\.error = ProcHelpers\.commandError\("Web apps", code, ""\);/);
+    const providers = read("Common/LauncherProviders.qml");
+    assert.match(providers, /readonly property var webApps: WebApps\.apps/);
+    assert.match(providers, /readonly property bool webAppsLoading: WebApps\.loading/);
+    assert.match(providers, /readonly property string webAppsError: WebApps\.error/);
+    assert.match(providers, /function refreshWebApps\(\): void \{\s+WebApps\.refresh\(\);/);
+    const form = read("Settings/ShortcutCustomForm.qml");
+    assert.match(form, /Helpers\.webappChoices\(WebApps\.apps\)/);
+    assert.equal(form.match(/WebApps\.refresh\(\);/g).length, 2, "opening the web-app choice reads again");
+    assert.doesNotMatch(read("Common/Welcome.qml"), /webapp/i);
+});
+
 test("launcher open targets a tab, or a prefix provider through its prefix", () => {
     assert.deepEqual(P.openTarget("clipboard"), { tab: "clipboard", query: "" });
     assert.deepEqual(P.openTarget("actions"), { tab: "actions", query: "" });
