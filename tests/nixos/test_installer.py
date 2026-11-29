@@ -43,7 +43,7 @@ def nix_lock(config, nixpkgs=None):
 def plan():
     return {'disk': '/dev/vda', 'serial': 'QA-DISK', 'hostname': 'cybexos-test', 'username': 'tester',
             'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us',
-            'encrypted': True, 'autoLogin': True, 'secureBoot': False, 'nvidiaOpen': True}
+            'encrypted': True, 'autoLogin': True, 'nvidiaOpen': True}
 
 
 class PlanTests(unittest.TestCase):

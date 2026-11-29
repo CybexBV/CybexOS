@@ -419,7 +419,7 @@ refuses to install while it is on, before anything is erased. See
 
 Automated isolated installation accepts a non-secret JSON plan with `disk`,
 `serial`, `hostname`, `username`, `timezone`, `locale`, `keyboard`, `encrypted`,
-`autoLogin`, `secureBoot`, `nvidiaOpen`, optionally `fullName`, `features`,
+`autoLogin`, `nvidiaOpen`, optionally `fullName`, `features`,
 `software` (`{"packages": [...]}`, Nixpkgs attributes for `local/software.json`)
 and `desktopKeyboard`, plus `{"password":"…"}` JSON through `--secrets-fd`. Stop
 `cybexos-installer-ui.service` and `cybexos-installerd.service` first; stopping the

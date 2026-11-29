@@ -619,7 +619,7 @@ class Daemon:
         console = next(entry[2] for entry in LAYOUTS if entry[0] == draft['layout'])
         plan = {'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname, 'username': draft['username'],
                 'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': draft['layout'],
-                'encrypted': bool(draft['encrypted']), 'autoLogin': bool(draft['encrypted']), 'secureBoot': False,
+                'encrypted': bool(draft['encrypted']), 'autoLogin': bool(draft['encrypted']),
                 'nvidiaOpen': bool(draft['nvidiaOpen'])}
         software = self.software()
         plan['features'] = software['features']
