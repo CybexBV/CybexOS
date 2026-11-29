@@ -311,16 +311,19 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   A pointer that passes right across him, in and out quickly over a good
   part of him without slowing, makes him fade to a ghost and lets its clicks
   through to the window underneath. This is decided as the pointer leaves
-  him, so a pointer that comes to rest on him (to click him) never fades
-  him. Faded, he comes back once the pointer rests on him for a quarter
+  him, and he fades only once it has gone on out of his surroundings (48
+  pixels), so a pointer that comes to rest on him, or overshoots him a
+  little and comes straight back to click him, never fades him. Faded, he comes back once the pointer rests on him for a quarter
   second, a few seconds after it has gone elsewhere (so a return trip can
   still click what is under him), when fading is switched off, or at once
   if the pointer's position cannot be read (Settings → **Fade while working
   under Whiz**, on by default). Back under a still pointer, he asks Hyprland
-  to move the pointer a pixel and back (`hl.dsp.cursor.move`): Hyprland
+  to move the pointer a pixel towards his middle and back
+  (`hl.dsp.cursor.move`), only while it is still where it rested: Hyprland
   only sends a surface the pointer once it moves, so without that the next
   click would still reach the window underneath. The rules and their
-  numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `fadeStep`).
+  numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `passConfirm`,
+  `fadeStep`, `refocusStep`).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
   `cybex assistant status` says whether the service runs, whether each
