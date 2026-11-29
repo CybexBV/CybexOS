@@ -125,7 +125,7 @@ The flow is **Welcome → Disk → You → Software → Review → Installing �
 - **Welcome** sets the language and keyboard and shows the system check:
   firmware (UEFI, Secure Boot), network, release, disks, graphics and memory.
   Final media use **Get started**, with no beta/test-build prompt; the release
-  row names the verified bundled source. Without a network, **Connect to Wi-Fi** opens
+  row reads "Bundled installation source, verified". Without a network, **Connect to Wi-Fi** opens
   the network sheet, which uses the desktop's own NetworkManager helper.
 - **Disk** lists usable whole disks with model, size and contents; the only
   usable disk is preselected. **More options** shows serial numbers and the
@@ -408,7 +408,9 @@ system keep the full version.
 Final media (a version without a prerelease suffix) install without a
 development consent step. A prerelease medium is a development build: its
 graphical welcome explains this and offers the bundled test build, requiring
-explicit consent (default: no) before disk selection. Automated use requires
+explicit consent (default: no) before disk selection. After consent, the
+welcome's release row and the review keep it marked as a test build in amber;
+it never reads as a verified release. Automated use requires
 `cybexos-install --development-source /path/to/source`, which explicitly selects
 an unreleased content-addressed test source. Such a result is not a release
 qualification.

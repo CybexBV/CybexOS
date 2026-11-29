@@ -369,14 +369,20 @@ while refusals and Undo remain in effect:
 | `cybex software flathub install`, `remove` or `update`; `flatpak install`, `uninstall` or `remove` | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools |
 | Applying a staged change (`cybex update apply …`) | A review card with the actual package changes; **Apply…** then asks for the administrator password |
 | Vendor files (`/nix/store`, `/etc/cybexos`, `/run/current-system`) | Refused |
-| `nixos-rebuild`, `sudo`, rebooting or powering off, also behind `env`, `command`, `exec`, `nohup`, `nice`, `timeout`, `xargs`, `setsid`, `flock`, `watch`, `systemd-run`, `busybox`, `eval` or `fish -c`, and `systemctl start` of a power target; a command line nested too deeply to check | Refused |
+| `nixos-rebuild`, `sudo`, rebooting or powering off, also behind `env`, `command`, `exec`, `nohup`, `nice`, `timeout`, `xargs`, `setsid`, `flock`, `watch`, `systemd-run`, `busybox`, `eval`, `sh -c` or fish's `-c`, `--command` and `-C`/`--init-command`, and `systemctl start` of a power target; a command line nested too deeply to check | Refused |
+| A shell that reads its script from its input (fed by a pipe, `<`, a here-document or here-string: `echo reboot \| bash`, `bash -s < x`, `bash <<< …`, also inside a fed group or loop) or from `/dev/stdin`, a `/dev/fd` path or a process substitution (`bash <(curl …)`, `source <(…)`) | Refused: the script can't be checked first. A script file (`cmd \| bash script.sh`) and `bash -c` are handled like any other command |
 | Any other command or file edit | An approval card: Allow once, Allow for this conversation, or Deny |
 
 The person's own agent settings still apply on top: a rule in
 `~/.claude/settings.json` that already allows a tool is honored by Claude
 Code. Codex runs with a read-only sandbox and routes write and escalation
-requests through the assistant. **Always allow** answers each request
-automatically, so ownership checks still run on subsequent requests.
+requests through the assistant. The assistant answers each Codex request
+for that request alone (permissions for the turn), never for Codex's whole
+session, so Codex asks again every time and ownership checks, snapshots for
+Undo and the refusals still run on later requests. **Allow for this
+conversation** is the assistant's own memory: the same command or the same
+files are allowed again in that conversation without a card. **Always allow**
+answers each request automatically.
 
 New widgets are created disabled. When a reply created one, **Add to bar**
 enables it with `cybex plugin enable`.
