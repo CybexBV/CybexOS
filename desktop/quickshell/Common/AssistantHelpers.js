@@ -8,8 +8,6 @@ var EDGE = 12;
 var GAP = 10;
 // The box opens below unless it would get less than this and above has more.
 var MIN_BELOW = 300;
-// A press that moves less than this is a click, not a drag.
-var DRAG_THRESHOLD = 4;
 // Super+I held this long is push-to-talk; a shorter press is a tap.
 var HOLD_MS = 280;
 
@@ -79,8 +77,167 @@ function outputAt(outputs, x, y) {
     return -1;
 }
 
-function dragged(dx, dy) {
-    return Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD;
+// ---- the pointer on the character ------------------------------------------------------
+// A press turns into a drag once it has moved the platform's drag distance
+// (Qt.styleHints.startDragDistance, 10 by default), never less than this.
+var DRAG_THRESHOLD = 6;
+// A press this short that comes up this close to where it went down (twice
+// the drag distance) is a click, even if a shaky hand crossed the distance.
+var CLICK_MS = 250;
+
+function dragThreshold(platformDistance) {
+    return Math.max(DRAG_THRESHOLD, Number(platformDistance) || 0);
+}
+
+function dragged(dx, dy, threshold) {
+    var limit = typeof threshold === "number" ? threshold : DRAG_THRESHOLD;
+    return Math.abs(dx) > limit || Math.abs(dy) > limit;
+}
+
+function pressIsClick(dx, dy, ms, threshold) {
+    var limit = typeof threshold === "number" ? threshold : DRAG_THRESHOLD;
+    return ms <= CLICK_MS && Math.sqrt(dx * dx + dy * dy) <= limit * 2;
+}
+
+// Where he takes the pointer, in output coordinates. His box, grown by
+// HIT_PAD for the hat and star that reach past it in some poses; tucked,
+// the box of his tilted drawing. Kept on the output, and tucked at least
+// TUCK_MIN_TARGET wide, so the strip that shows is easy to hit. The input
+// mask and the press test both use this one rectangle.
+var HIT_PAD = 6;
+// Degrees he leans out from behind the edge he is tucked behind.
+var TUCK_TILT = 12;
+var TUCK_MIN_TARGET = 40;
+
+function hitArea(bubble, size, tuck, outputWidth, pad, minimum) {
+    var grow = typeof pad === "number" ? pad : HIT_PAD;
+    var least = typeof minimum === "number" ? minimum : TUCK_MIN_TARGET;
+    var span = size;
+    if (tuck === "left" || tuck === "right") {
+        var angle = TUCK_TILT * Math.PI / 180;
+        span = size * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
+    }
+    var x = bubble.x - (span - size) / 2 - grow;
+    var y = bubble.y - (span - size) / 2 - grow;
+    var left = Math.max(0, x);
+    var right = Math.min(Math.max(0, outputWidth || 0), x + span + grow * 2);
+    if (tuck === "left" && right - left < least)
+        right = left + least;
+    else if (tuck === "right" && right - left < least)
+        left = right - least;
+    return {
+        x: Math.round(left),
+        y: Math.round(y),
+        width: Math.max(0, Math.round(right - left)),
+        height: Math.round(span + grow * 2)
+    };
+}
+
+function within(point, area, margin) {
+    var m = margin || 0;
+    return !!point && !!area && point.x >= area.x - m && point.x < area.x + area.width + m
+        && point.y >= area.y - m && point.y < area.y + area.height + m;
+}
+
+// ---- stepping aside (Settings: assistantFade) --------------------------------------------
+// He fades and lets clicks through only for a pointer that passed across
+// him: in and out quickly, across a good part of him, without slowing. It
+// is decided as the pointer leaves, so a pointer that comes to rest on him
+// (to click him) never fades him. Speeds come from the events' own timing
+// (Qt's point velocity); `t` (the time each was seen) only measures pauses
+// and the pass's length, and a pass seen in a burst of a few milliseconds
+// (events delivered together) is no pass at all.
+var PASS_MIN_MS = 12;
+var PASS_MAX_MS = 450;
+// A pause this long between motions over him is slowing down.
+var PASS_GAP_MS = 80;
+// How far across him, as a share of his size, first to last sample.
+var PASS_SHARE = 0.4;
+// Pixels per millisecond.
+var PASS_MIN_SPEED = 0.6;
+
+// samples: [{ x, y, t, v }] while the pointer was on him, in order; v is the
+// speed in px/ms from the event's velocity, 0 when the platform gave none.
+function passedThrough(samples, leftAt, size) {
+    if (!samples || samples.length < 2)
+        return false;
+    var first = samples[0];
+    var last = samples[samples.length - 1];
+    var duration = leftAt - first.t;
+    if (!(duration >= PASS_MIN_MS && duration <= PASS_MAX_MS) || leftAt - last.t > PASS_GAP_MS)
+        return false;
+    var path = 0;
+    var known = false;
+    for (var i = 1; i < samples.length; i++) {
+        var a = samples[i - 1];
+        var b = samples[i];
+        if (b.t - a.t > PASS_GAP_MS)
+            return false;
+        path += Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2));
+        if (b.v > 0)
+            known = true;
+    }
+    var across = Math.sqrt(Math.pow(last.x - first.x, 2) + Math.pow(last.y - first.y, 2));
+    if (across < size * PASS_SHARE)
+        return false;
+    if (!known)
+        return path / duration >= PASS_MIN_SPEED;
+    for (var j = 1; j < samples.length; j++) {
+        if (!(samples[j].v >= PASS_MIN_SPEED))
+            return false;
+    }
+    return true;
+}
+
+// Faded, he reads the pointer from the compositor (hyprctl cursorpos) and
+// returns when it rests on him, when it has stayed out of his surroundings
+// for a while (so a return trip can still click what is under him), or after
+// FADE_MAX_MS with the pointer off him. No reading at all brings him back.
+var FADE_NEAR = 48;
+var FADE_REST_MS = 250;
+var FADE_JITTER = 4;
+var FADE_HOLD_MS = 2500;
+var FADE_MAX_MS = 20000;
+// How often the pointer is read: near him often, so he returns promptly.
+var FADE_POLL_NEAR_MS = 90;
+var FADE_POLL_FAR_MS = 250;
+// Without a reading for this long he returns.
+var FADE_READ_TIMEOUT_MS = 2000;
+
+function fadeStart(now, point) {
+    return { fadedAt: now, nearAt: now, stillSince: now, anchor: point || null, near: true };
+}
+
+// One reading while faded: `point` in output coordinates (null when it could
+// not be read), `area` his hitArea. Returns the next state and whether he
+// comes back, with why.
+function fadeStep(state, point, area, now) {
+    if (!point)
+        return { state: state, unfade: true, reason: "unread" };
+    var near = within(point, area, FADE_NEAR);
+    var over = within(point, area, 0);
+    var next = {
+        fadedAt: state.fadedAt, nearAt: near ? now : state.nearAt, stillSince: state.stillSince,
+        anchor: state.anchor, near: near
+    };
+    var moved = !next.anchor || Math.max(Math.abs(point.x - next.anchor.x), Math.abs(point.y - next.anchor.y)) > FADE_JITTER;
+    if (moved || !over) {
+        next.anchor = { x: point.x, y: point.y };
+        next.stillSince = now;
+    }
+    if (over && now - next.stillSince >= FADE_REST_MS)
+        return { state: next, unfade: true, reason: "rest" };
+    if (!near && now - next.nearAt >= FADE_HOLD_MS)
+        return { state: next, unfade: true, reason: "away" };
+    if (!over && now - next.fadedAt >= FADE_MAX_MS)
+        return { state: next, unfade: true, reason: "timeout" };
+    return { state: next, unfade: false, reason: "" };
+}
+
+// A click on him right after one that opened something (a habitual double
+// click) leaves it open instead of closing it again.
+function clickIgnored(openedAt, now, interval) {
+    return openedAt > 0 && now - openedAt >= 0 && now - openedAt < (interval || 400);
 }
 
 // "auto" follows the `cybex agent` default when it is one of ours and
@@ -1083,6 +1240,31 @@ var exported = {
     GAP: GAP,
     MIN_BELOW: MIN_BELOW,
     DRAG_THRESHOLD: DRAG_THRESHOLD,
+    CLICK_MS: CLICK_MS,
+    dragThreshold: dragThreshold,
+    pressIsClick: pressIsClick,
+    HIT_PAD: HIT_PAD,
+    TUCK_TILT: TUCK_TILT,
+    TUCK_MIN_TARGET: TUCK_MIN_TARGET,
+    hitArea: hitArea,
+    within: within,
+    PASS_MIN_MS: PASS_MIN_MS,
+    PASS_MAX_MS: PASS_MAX_MS,
+    PASS_GAP_MS: PASS_GAP_MS,
+    PASS_SHARE: PASS_SHARE,
+    PASS_MIN_SPEED: PASS_MIN_SPEED,
+    passedThrough: passedThrough,
+    FADE_NEAR: FADE_NEAR,
+    FADE_REST_MS: FADE_REST_MS,
+    FADE_JITTER: FADE_JITTER,
+    FADE_HOLD_MS: FADE_HOLD_MS,
+    FADE_MAX_MS: FADE_MAX_MS,
+    FADE_POLL_NEAR_MS: FADE_POLL_NEAR_MS,
+    FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,
+    FADE_READ_TIMEOUT_MS: FADE_READ_TIMEOUT_MS,
+    fadeStart: fadeStart,
+    fadeStep: fadeStep,
+    clickIgnored: clickIgnored,
     HOLD_MS: HOLD_MS,
     AGENT_IDS: AGENT_IDS,
     AGENT_LABELS: AGENT_LABELS,

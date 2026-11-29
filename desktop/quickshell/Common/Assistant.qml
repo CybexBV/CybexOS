@@ -155,6 +155,9 @@ Singleton {
     property bool dragging: false
     // The status line under him while the pointer rests on him.
     property bool statusShown: false
+    // He has stepped aside for a pointer passing across him and lets its
+    // clicks through (AssistantWindow.qml; reported by `status`).
+    property bool faded: false
     readonly property bool failed: turn !== null && turn.status === "failed" && replyOpen
 
     // A file or image is held over the character, about to be dropped on him.
@@ -459,14 +462,36 @@ Singleton {
         Qt.callLater(Updates.show);
     }
 
+    // His menu's New question: an empty box for a new conversation, also
+    // over a reply not yet seen. While a question runs, its box, as a click.
+    function newQuestion() {
+        untuck();
+        if (busy) {
+            openFresh(true);
+            return;
+        }
+        startNew();
+        openComposer(true);
+    }
+
+    // When a click on him last opened something: a second click right after
+    // it (a habitual double click) leaves that open (clickIgnored).
+    property double clickOpenedAt: 0
+
     function characterClicked() {
         stir();
+        const now = Date.now();
+        if (AssistantHelpers.clickIgnored(clickOpenedAt, now, Qt.styleHints.mouseDoubleClickInterval))
+            return;
+        clickOpenedAt = 0;
         if (Settings.assistantTuck !== "") {
             untuck();
+            clickOpenedAt = now;
             return;
         }
         if (attentionConversation !== "" && !busy) {
             openFresh(true);
+            clickOpenedAt = now;
             return;
         }
         if (unread && hasReply) {
@@ -474,6 +499,7 @@ Singleton {
             closeComposer();
             closeHistory();
             replyOpen = true;
+            clickOpenedAt = now;
             return;
         }
         unread = false;
@@ -483,6 +509,8 @@ Singleton {
         }
         if (busy && !composing) {
             tucked = !tucked;
+            if (!tucked)
+                clickOpenedAt = now;
             return;
         }
         if (composing && focusRequested && draft.trim() === "")
@@ -490,8 +518,10 @@ Singleton {
         else if (composing)
             // The box a hover opened takes the keyboard, as it was.
             openComposer(true);
-        else
+        else {
             openFresh(true);
+            clickOpenedAt = now;
+        }
     }
 
     // Continues the conversation of the answer on screen.
