@@ -11,7 +11,7 @@ pkgs.testers.runNixOSTest {
   name = "cybexos-boot";
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
-  globalTimeout = 1200;
+  globalTimeout = 600;
   # Reads the notice GRUB draws after a start that did not finish.
   enableOCR = true;
   nodes.machine = { config, lib, pkgs, modulesPath, ... }:
@@ -114,12 +114,13 @@ pkgs.testers.runNixOSTest {
           machine.succeed(f"grep -q \"^menuentry 'Cybex OS {version}  ·  candidate' --class cybexos \" /boot/grub/grub.cfg")
           machine.succeed(f"grep -qE \"^submenu 'Cybex OS {version}  ·  [0-9]+ [A-Z][a-z]{{2}}, [0-9]{{2}}:[0-9]{{2}}  ›' --class cybexos \" /boot/grub/grub.cfg")
           machine.succeed("grep -q \"^menuentry 'Shut down' --class power {$\" /boot/grub/grub.cfg")
-          # Three systems, the generations, firmware settings and shut down.
-          machine.succeed("grep -qx 'set theme=.*/theme/startup-6.txt' /boot/grub/grub.cfg")
-          machine.succeed("grep -qx '  set theme=.*/theme/notice-6.txt' /boot/grub/grub.cfg")
+          # Two systems (the newest and its candidate), the generations,
+          # firmware settings and shut down; one generation of two systems.
+          machine.succeed("grep -qx 'set theme=.*/theme/startup-5.txt' /boot/grub/grub.cfg")
+          machine.succeed("grep -qx '  set theme=.*/theme/notice-5.txt' /boot/grub/grub.cfg")
           machine.succeed("grep -qx '  set theme=.*/theme/earlier-1.txt' /boot/grub/grub.cfg")
-          machine.succeed("grep -qx '  set theme=.*/theme/earlier-3.txt' /boot/grub/grub.cfg")
-          machine.succeed("test -s /boot/theme/notice-6.txt && test -s /boot/theme/icons/cybexos.png && test -s /boot/theme/entries.pf2")
+          machine.succeed("grep -qx '  set theme=.*/theme/earlier-2.txt' /boot/grub/grub.cfg")
+          machine.succeed("test -s /boot/theme/notice-5.txt && test -s /boot/theme/icons/cybexos.png && test -s /boot/theme/entries.pf2")
           machine.succeed("grep -q '^ *set timeout_style=hidden$' /boot/grub/grub.cfg && grep -q '^ *set timeout=1$' /boot/grub/grub.cfg")
           machine.succeed("${grub}/bin/grub-script-check /boot/grub/grub.cfg")
           machine.succeed("cmp /boot/EFI/CybexOS/grubx64.efi /boot/EFI/BOOT/BOOTX64.EFI")
