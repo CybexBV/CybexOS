@@ -213,7 +213,7 @@ A status pill (dot and label) sits beside its action.
   notification never folds. Folding is presentation only, so unread counts,
   the arrival strip and the critical banner are unchanged
   (`NotifPolicy.historyFold`). Each state says one thing: "3 new", "Nothing
-  new" over older ones, or, with nothing kept, Wiz and "You're all caught
+  new" over older ones, or, with nothing kept, Whiz and "You're all caught
   up." The × buttons are drawn at 24 px and answer to 32 px.
 - **Collision rule:** when the drawer is open on the output and side where
   toasts appear, and the Notifications tab is enabled, a new arrival does not
