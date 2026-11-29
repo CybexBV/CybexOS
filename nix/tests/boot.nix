@@ -36,11 +36,6 @@ pkgs.testers.runNixOSTest {
       # The candidate is a separate system; this generation's own menu entries
       # therefore form a nested submenu, as a personal specialisation would.
       specialisation.candidate.configuration.environment.etc."cybexos-boot-test".text = "candidate";
-      # The previous boot loader, only to compare loading the same initrd.
-      specialisation.systemd-boot.configuration = {
-        boot.loader.grub.enable = lib.mkForce false;
-        boot.loader.systemd-boot.enable = true;
-      };
       system.build.diskImage = diskImage;
       virtualisation = {
         directBoot.enable = false;
@@ -52,9 +47,9 @@ pkgs.testers.runNixOSTest {
           "/" = { device = "/dev/vda2"; fsType = "ext4"; };
           "/boot" = { device = "/dev/vda1"; fsType = "vfat"; noCheck = true; };
         };
-        # As the installation harness: systemd-boot's EFI stub cannot place
-        # this 1.46 GB initrd in a 4 GiB guest; GRUB can.
-        memorySize = 12288;
+        # GRUB loads this NVIDIA-capable 1.46 GB initrd in a 4 GiB guest
+        # (docs/measurements/installed-boot-menu-2026-10-25.md).
+        memorySize = 4096;
         cores = 4;
         graphics = true;
         # Ignore host QEMU configuration, as the installation harness does.
@@ -68,7 +63,6 @@ pkgs.testers.runNixOSTest {
       trial = "${node.cybexos.updaterPackage}/bin/cybexos-boot-trial";
       grub = pkgs.grub2_efi;
     in ''
-      import json
       import os
       import subprocess
       import tempfile
@@ -80,27 +74,20 @@ pkgs.testers.runNixOSTest {
       os.environ["NIX_DISK_IMAGE"] = disk.name
       previous = "${node.system.build.toplevel}"
       version = "${node.cybexos.release.version}"
-      # Normal boots with the same one-second wait for a key; first and one-shot boots differ.
-      timings = {"grub": [], "systemd-boot": []}
-
-      def boot(loader=None, screenshots=0):
-          started = time.monotonic()
+      def boot(screenshots=0):
           machine.start()
           for index in range(screenshots):
               time.sleep(1)
               machine.screenshot(f"boot-menu-{index:02d}")
           machine.wait_for_unit("multi-user.target")
-          if loader:
-              timings[loader].append(round(time.monotonic() - started, 1))
-          if loader != "systemd-boot":
-              # GRUB marked this start; the system clears the mark once it is up.
-              machine.wait_for_unit("cybexos-boot-started.service")
-              machine.succeed("journalctl -b -u cybexos-boot-started.service | grep -q 'cleared GRUB'")
-              assert "cybexos_boot" not in environment(), environment()
+          # GRUB marked this start; the system clears the mark once it is up.
+          machine.wait_for_unit("cybexos-boot-started.service")
+          machine.succeed("journalctl -b -u cybexos-boot-started.service | grep -q 'cleared GRUB'")
+          assert "cybexos_boot" not in environment(), environment()
 
-      def reboot(loader=None, screenshots=0):
+      def reboot(screenshots=0):
           machine.shutdown()
-          boot(loader, screenshots)
+          boot(screenshots)
 
       def booted():
           return machine.succeed("readlink -f /run/booted-system").strip()
@@ -158,7 +145,7 @@ pkgs.testers.runNixOSTest {
       with subtest("a persistent selection outranks the newest generation"):
           machine.succeed(f"${trial} --restore {previous}")
           assert environment()["saved_entry"].startswith("cybexos-generations>cybexos-group-"), environment()
-          reboot("grub")
+          reboot()
           assert booted() == previous
 
       with subtest("a trial boots once, then the previous default returns"):
@@ -170,7 +157,7 @@ pkgs.testers.runNixOSTest {
           machine.succeed("test \"$(cat /etc/cybexos-boot-test)\" = candidate")
           consumed = environment()
           assert consumed["next_entry"] == "" and consumed["saved_entry"] == armed["saved_entry"], (armed, consumed)
-          reboot("grub")
+          reboot()
           assert booted() == previous
 
       with subtest("a start that did not finish opens the menu with a notice"):
@@ -198,16 +185,6 @@ pkgs.testers.runNixOSTest {
           machine.succeed("${trial} --disarm")
           assert environment() == {"saved_entry": selection(candidate)}, environment()
 
-      with subtest("loading time against systemd-boot"):
-          systemd_boot = machine.succeed(f"readlink -f {previous}/specialisation/systemd-boot").strip()
-          machine.succeed(f"nix-env -p /nix/var/nix/profiles/system --set {systemd_boot}")
-          machine.succeed(f"NIXOS_INSTALL_BOOTLOADER=1 {systemd_boot}/bin/switch-to-configuration boot")
-          reboot("systemd-boot")
-          assert booted() == systemd_boot
-          machine.succeed("test -e /sys/firmware/efi/efivars/LoaderEntrySelected-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f")
-          reboot("systemd-boot")
-          machine.log("Seconds from start to multi-user.target: " + json.dumps(timings))
       machine.shutdown()
-      (machine.out_dir / "boot-timings.json").write_text(json.dumps(timings) + "\n")
     '';
 }
