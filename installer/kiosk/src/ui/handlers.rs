@@ -170,6 +170,10 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             this.draft(json!({"screen": "account"}));
             return;
         }
+        // Installing downloads packages, so the review waits for a connection.
+        if store.get_offline() {
+            return;
+        }
         store.set_review_busy(true);
         let request = json!({
             "action": "review",
@@ -181,8 +185,11 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_toggle_profile, |this, store, id: SharedString| {
         let _ = &store;
         let Some(state) = this.state.as_ref() else { return };
+        // Offline, a download profile can't be added, but a chosen one stays
+        // and can be dropped.
+        let chosen = state.draft.profiles.iter().any(|p| p == id.as_str());
         let available = this.statics.software.profiles.iter().any(|p| p.id == id.as_str() && (p.on_medium || state.network.connected));
-        if !available {
+        if !available && !chosen {
             return;
         }
         let mut profiles = state.draft.profiles.clone();
@@ -268,7 +275,10 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.send(json!({"action": "back"}));
     });
     on!(on_install, |this, store| {
-        let _ = &store;
+        // Installing downloads packages; the daemon refuses it offline too.
+        if store.get_offline() {
+            return;
+        }
         this.send(json!({"action": "install"}));
     });
     on!(on_change, |this, store, action: SharedString| {

@@ -167,8 +167,9 @@ export component ReviewScreen inherits Rectangle {
             wrap: word-wrap;
         }
         Footer {
-            note: Store.review-busy ? "Updating the review…" : "The disk's identity is checked again just before it is erased.";
-            note-icon: Icons.shield;
+            note: Store.offline ? "Connect to the internet to install. Your choices are kept."
+                : Store.review-busy ? "Updating the review…" : "The disk's identity is checked again just before it is erased.";
+            note-icon: Store.offline ? Icons.offline : Icons.shield;
             back => { Store.back-to-software(); }
             Btn {
                 x: 1216px - self.width;
@@ -176,7 +177,7 @@ export component ReviewScreen inherits Rectangle {
                 kind: "danger";
                 icon: Icons.alert;
                 text: Store.erase-button;
-                enabled: !Store.review-busy;
+                enabled: !Store.review-busy && !Store.offline;
                 clicked => { Store.install(); }
             }
         }

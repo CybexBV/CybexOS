@@ -293,7 +293,7 @@ impl App {
                     name: s(&profile.name),
                     summary: s(&profile.summary),
                     icon: s(&profile.icon),
-                    selected: available && draft.profiles.contains(&profile.id),
+                    selected: draft.profiles.contains(&profile.id),
                     available,
                     recommended: profile.default,
                     size: s(size),
@@ -321,7 +321,7 @@ impl App {
             ..CustomRow::default()
         };
         let mut rows = Vec::new();
-        let chosen = software::customized(software, draft, online);
+        let chosen = software::customized(software, draft);
         if chosen.is_empty() {
             rows.push(row(3, "", "No profile is chosen: only the essentials are installed. Choose one on the Software step.".into(), String::new()));
         }

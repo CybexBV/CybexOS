@@ -45,6 +45,8 @@ INSTALLER_LOCK = Path('/run/cybexos-installer.lock')
 MAX_LINE = 1024 * 1024
 NAME = re.compile(r'[a-z][a-z0-9-]{0,30}')
 STAGES = 6
+# Installing downloads packages, so review and install wait for a connection.
+OFFLINE = 'Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept.'
 GEO_URL = 'https://ipapi.co/json/'
 
 LANGUAGES = [
@@ -550,16 +552,17 @@ class Daemon:
     def software(self):
         """What the draft installs, and its summary for the screen.
 
-        The selected profiles this medium can install now (offline, only those
-        it carries), their apps minus those turned off and, without proprietary
-        applications, minus the unfree ones. Features come from the profiles and
+        The selected profiles, their apps minus those turned off and, without
+        proprietary applications, minus the unfree ones. A dropped connection
+        keeps them: installing needs the internet anyway, so review and install
+        wait for it instead. Features come from the profiles and
         the system feature switches; unfree features need proprietary too.
         """
         draft, apps = self.draft, self.catalogue['apps']
         online = bool(self.state['network'].get('connected'))
         toggles = draft['features']
         proprietary = toggles.get('proprietary', True)
-        chosen = [p for p in self.catalogue['profiles'] if p['id'] in draft['profiles'] and (p['onMedium'] or online)]
+        chosen = [p for p in self.catalogue['profiles'] if p['id'] in draft['profiles']]
         members = list(dict.fromkeys(app for profile in chosen for app in profile['apps']))
         off = set(draft['appsOff'])
         installed = [app for app in members if app not in off and (apps[app]['free'] or proprietary)]
@@ -590,13 +593,6 @@ class Daemon:
                    'vendor': sum(not apps[app]['free'] for app in installed) + sum(features[key] for key in UNFREE_FEATURES),
                    'online': online}
         return {'packages': sorted(apps[app]['attribute'] for app in installed), 'features': features, 'summary': summary}
-
-    def refresh_review(self):
-        """Keep a shown review bound to what the draft installs now."""
-        if self.state['phase'] == 'review' and not self.review_pending and self.password:
-            with contextlib.suppress(Failure):
-                if self.plan() != self.reviewed:
-                    self.request_review()
 
     # ── plan ─────────────────────────────────────────────────────────────────
     def plan(self):
@@ -741,6 +737,8 @@ class Daemon:
         elif action == 'review' and phase == 'setup':
             password, confirm = request.get('password'), request.get('confirm')
             try:
+                if not self.state['network'].get('connected'):
+                    raise Failure(OFFLINE)
                 if not isinstance(password, str) or not isinstance(confirm, str):
                     raise Failure('Enter your password twice.')
                 validate_password(password)
@@ -753,6 +751,8 @@ class Daemon:
                 self.update(error=str(error))
         elif action == 'back' and phase == 'review':
             self.back()
+        elif action == 'install' and phase == 'review' and not self.state['network'].get('connected'):
+            self.update(error=OFFLINE)
         elif action == 'install' and phase == 'review' and self.token and not self.review_pending and self.password:
             secrets = {'password': self.password}
             self.worker_send({'action': 'install', 'token': self.token, 'confirmed': True, 'secrets': secrets})
@@ -892,9 +892,6 @@ class Daemon:
             self.state['network'] = {**network, **summarize_network(result)}
             if self.state['network'].get('connected') and not network.get('connected'):
                 self.state['network']['error'] = ''
-            if bool(self.state['network'].get('connected')) != bool(network.get('connected')):
-                # Offline, only the profiles this medium carries install.
-                self.refresh_review()
             self.push()
             if self.state['network'].get('connected'):
                 if not self.region_attempted:
