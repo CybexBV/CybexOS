@@ -698,6 +698,12 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                         self._turn_event, screenshot=bool(stored.get("screenshot")), conversation=conversation)
             turn.text = str(stored.get("text") or "")
             turn.context_lost = stored.get("contextLost") is True
+            # What it was asked with, for Try again: the conversation's own
+            # record keeps fast's "Codex's setting" apart from off.
+            entry = next((entry for entry in (self.history.get(conversation) or {}).get("turns", [])
+                          if entry["id"] == turn.id), None)
+            turn.options = history_module.asked_with(entry if entry is not None else stored) \
+                | {"context": {}, "notes": []}
             turn.started_at = int(stored.get("startedAt") or 0)
             if stored.get("status") in FINAL:
                 turn.status = stored["status"]

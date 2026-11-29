@@ -696,10 +696,38 @@ class PolicyTest(unittest.TestCase):
                         "cybex apps remove --source flathub org.gimp.GIMP", "cybex apps remove --json obsidian",
                         "cybex apps remove --json org.gimp.GIMP", "cybex apps install --source flathub -y org.gimp.GIMP",
                         "cybex apps remove --source flathub -y org.gimp.GIMP", "cybex apps install org.gimp.GIMP",
-                        "sh -c 'cybex apps install --json org.gimp.GIMP'"):
+                        "sh -c 'cybex apps install --json org.gimp.GIMP'",
+                        # Every command of a pipeline, chain or subshell, not only a lone one.
+                        "cybex apps install --json org.gimp.GIMP | jq .", "cybex apps remove --json obsidian && echo ok",
+                        "cybex apps remove --json obsidian || true", "echo start; cybex apps remove --json obsidian",
+                        "cd ~ && cybex apps install --json --source nix obsidian; cybex apps remove obsidian",
+                        "(cybex apps remove --json obsidian)", "echo $(cybex apps remove --json obsidian)",
+                        "bash -c 'cybex apps remove --json obsidian' | cat",
+                        "bash -lc 'echo hi; cybex apps install --json org.gimp.GIMP'",
+                        # Read the way the CLI's argparse reads it: a display name with
+                        # spaces (matched against installed Flathub apps by name), --,
+                        # the = form and unique abbreviations of --source.
+                        "cybex apps remove --json 'VS Code'", "cybex apps remove --json \"Visual Studio Code\" | cat",
+                        "cybex apps remove --json -- obsidian", "cybex apps install --json -- org.gimp.GIMP",
+                        "cybex apps install --json --source=flathub obsidian", "cybex apps install --json --sou flathub obsidian",
+                        "cybex apps install --json --s=flathub obsidian", "cybex apps --json install org.gimp.GIMP",
+                        "cybex apps remove --source nix --source auto obsidian",
+                        # A shell expansion could make any word a Flathub ID or option.
+                        "cybex apps install --json $APP", "cybex apps install --json --source nix $MORE obsidian",
+                        "cybex apps install --json 'org.gimp.{GIMP,x}'", "cybex apps $VERB org.gimp.GIMP"):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn("flatpak_install", decision.message)
+        # The certain NixOS staging reads options anywhere and -- the same way.
+        for command in ("cybex apps install --json --source nix -- obsidian",
+                        "cybex apps remove --so=nix --json -- obsidian"):
+            self.assertEqual(self.decide(command).action, "allow", command)
+        # What argparse turns away runs nothing: no short -s, an unknown option or
+        # source, a missing name, and help.
+        for command in ("cybex apps install --json -s flathub obsidian", "cybex apps install --weird org.gimp.GIMP",
+                        "cybex apps remove --source=elsewhere obsidian", "cybex apps remove --json --source nix",
+                        "cybex apps remove -h org.gimp.GIMP", "cybex --help apps install org.gimp.GIMP"):
+            self.assertEqual(self.decide(command).action, "ask", command)
         # --yes would apply without the review, and without --json the command
         # waits to confirm: ordinary commands, which ask.
         for command in ("cybex apps install -y obsidian", "cybex apps install --yes --json obsidian",
@@ -1005,6 +1033,43 @@ class ClaudeTest(ServiceTest):
         await self.ask("Plain")
         done = await self.client.finished()
         self.assertEqual((done["model"], done["effort"], done["fast"]), (None, None, False))
+        # The history keeps it too, for Try again from History: null is the
+        # agent's default, and fast's null (Codex's setting) stays apart from off.
+        self.client.notifications.clear()
+        first = await self.ask("Again", model="sonnet", effort="low", fast=False)
+        await self.client.finished()
+        self.client.notifications.clear()
+        await self.ask("Plain again", conversation=first["conversation"])
+        await self.client.finished()
+        asked = [("sonnet", "low", False), (None, None, None)]
+        stored = json.loads((self.harness.state / "conversations" / (first["conversation"] + ".json")).read_text())
+        self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in stored["turns"]], asked)
+        opened = (await self.client.result("conversation.open", {"id": first["conversation"]}))["conversation"]
+        self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in opened["turns"]], asked)
+        # A stored value that isn't one reads as the default.
+        stored["turns"][0] |= {"model": "a b", "effort": 3, "fast": "yes"}
+        path = self.conversation_file(stored)
+        # And after a restart, the last answer is asked the same way again.
+        await self.client.close()
+        await self.harness.stop()
+        await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        opened = (await self.client.result("conversation.open", {"id": first["conversation"]}))["conversation"]
+        self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in opened["turns"]],
+                         [(None, None, None), (None, None, None)])
+        stored["turns"][1] |= {"model": "opus", "effort": "high", "fast": None}
+        path.write_text(json.dumps(stored))
+        await self.client.close()
+        await self.harness.stop()
+        server = await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        turn = (await self.client.result("hello"))["turn"]
+        self.assertEqual((turn["prompt"], turn["model"], turn["effort"], turn["fast"]),
+                         ("Plain again", "opus", "high", False))
+        self.assertEqual({key: server.lanes["main"].turn.options[key] for key in ("model", "effort", "fast")},
+                         {"model": "opus", "effort": "high", "fast": None})
+        from cybexos_assistant import history, server as server_module
+        self.assertEqual(history.MODEL.pattern, server_module.MODEL.pattern)
 
     async def test_effort_reaches_claude_code_and_a_new_one_restarts_it(self):
         first = await self.ask("Hi", effort="high")

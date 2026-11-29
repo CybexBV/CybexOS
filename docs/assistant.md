@@ -357,7 +357,7 @@ while refusals and Undo remain in effect:
 | Update history and build logs (`cybex update history`, `cybex update log ID`) | Allowed, without a password in the administrator's own session ([Updates](updates.md)) |
 | Editing desktop preferences (`~/.config/cybexos/…`) and personal plugins (`~/.local/share/cybexos/plugins/…`) | Allowed; the reply offers **Undo** |
 | Staging a system change (`cybex update stage local` or another scope, `firmware` included; `cybex apps install --json …` with NixOS apps and `cybex apps remove --json --source nix …`; the desktop's own `cybex software stage …`) | Allowed; administrator authentication is still requested by polkit. With `--yes` (applies without the review) or without `--json` (waits to confirm), `cybex apps` is an ordinary command |
-| `cybex apps` changing a Flathub app (a Flathub ID such as `org.gimp.GIMP`, `--source flathub`, or a removal without `--source nix`, which may match a Flathub app) | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools: `cybex apps` would change the account at once, without the approval card or Undo those tools give |
+| `cybex apps install` or `remove` that may change a Flathub app (a Flathub ID such as `org.gimp.GIMP`, `--source flathub`, a removal without `--source nix`, which may match a Flathub app by ID or display name, or a word a shell expansion makes) | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools: `cybex apps` would change the account at once, without the approval card or Undo those tools give. The policy reads the words the way the CLI's argparse does (options anywhere, `--source=…` and unique abbreviations, `--`, quoted names with spaces) and checks every command of a pipeline, `&&`/`;` chain, subshell, substitution and `sh -c` script, like the other refusals |
 | Applying a staged change (`cybex update apply …`) | A review card with the actual package changes; **Apply…** then asks for the administrator password |
 | Vendor files (`/nix/store`, `/etc/cybexos`, `/run/current-system`) | Refused |
 | `nixos-rebuild`, `sudo`, rebooting or powering off | Refused |
@@ -807,7 +807,7 @@ Requests:
 | `approval.respond` | `{id, decision: "allow" \| "always" \| "deny"}` | `{ok}` |
 | `turn.undo` | `{id}` | `{restored: [path], skipped: [path]}` — every change of that answer that can still be undone |
 | `conversation.list` | `{query?}` | `{conversations: [summary]}`, newest first; `query` matches titles, questions and answers without case |
-| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt, steps`, and `contextLost: true` on a turn that started a new agent session) and `resumable` |
+| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt, steps, model, effort, fast`, and `contextLost: true` on a turn that started a new agent session) and `resumable`. `model`, `effort` and `fast` are what the question was asked with, always present and `null` for the agent's default (`fast` is `true`, `false`, or `null` for Codex's own setting), so Try again from History asks the same way |
 | `conversation.delete` | `{id}` | `{ok}`; stops its running question first |
 | `conversation.restore` | `{id}` | `{conversation: summary}` — the one deleted last only |
 | `conversation.clear` | `{}` | `{ok}`; stops a running question, removes every conversation and the kept answer |
@@ -901,8 +901,12 @@ A turn snapshot:
 ```
 
 `model`, `effort` and `fast` are what the question was asked with (`null`
-when the agent's own default was used), so the shell's Try again can ask the
-same way.
+when the agent's own default was used; `fast` is `false` then), so the
+shell's Try again can ask the same way. The history keeps them on each turn
+(`turns[].model`, `turns[].effort`, `turns[].fast`, always stored, `null` for
+the default), and after a restart the service restores them on the last
+answer from its conversation's record, so Try again after a restart, or from
+History, asks as the person first did.
 
 `contextLost` is true when the agent could not continue the conversation's
 session (Claude Code's `--resume` failed, or Codex's `thread/resume`) and the
