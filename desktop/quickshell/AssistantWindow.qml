@@ -540,7 +540,7 @@ PanelWindow {
             boxAbove: root.dockPlace.above
             helper: Assistant.helper
             facing: Assistant.facing
-            opacity: root.faded ? 0.22 : 1
+            opacity: root.faded ? AssistantHelpers.FADED_OPACITY : 1
             rotation: root.tuck === "left" ? AssistantHelpers.TUCK_TILT
                 : root.tuck === "right" ? -AssistantHelpers.TUCK_TILT : 0
             scale: dragArea.pressed && !root.dragging ? 0.94 : root.dragging ? 1.06 : 1

@@ -145,6 +145,9 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.match(window, /readonly property bool fadeBlocked: !Settings\.assistantFade \|\| boxOpen/);
     assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);
     assert.match(window, /onFadedChanged: Assistant\.faded = faded/);
+    // Faded, he stays findable on a dark or busy wallpaper: one named value.
+    assert.match(window, /opacity: root\.faded \? AssistantHelpers\.FADED_OPACITY : 1/);
+    assert.ok(A.FADED_OPACITY >= 0.3 && A.FADED_OPACITY <= 0.4, String(A.FADED_OPACITY));
     // Back under a still pointer, Hyprland is asked to look at the pointer
     // again, or the next click would still reach the window underneath.
     assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*refocus\.restart\(\);/);

@@ -200,6 +200,10 @@ var FADE_POLL_NEAR_MS = 90;
 var FADE_POLL_FAR_MS = 250;
 // Without a reading for this long he returns.
 var FADE_READ_TIMEOUT_MS = 2000;
+// How much of him still shows while faded: enough to find him again on a
+// dark or busy wallpaper (0.22 all but lost him there), little enough that
+// he reads as stepped aside (compared at 0.22, 0.30 and 0.40, 2026-11-29).
+var FADED_OPACITY = 0.35;
 
 function fadeStart(now, point) {
     return { fadedAt: now, nearAt: now, stillSince: now, anchor: point || null, near: true };
@@ -1246,6 +1250,7 @@ var exported = {
     FADE_REST_MS: FADE_REST_MS,
     FADE_JITTER: FADE_JITTER,
     FADE_HOLD_MS: FADE_HOLD_MS,
+    FADED_OPACITY: FADED_OPACITY,
     FADE_MAX_MS: FADE_MAX_MS,
     FADE_POLL_NEAR_MS: FADE_POLL_NEAR_MS,
     FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,
