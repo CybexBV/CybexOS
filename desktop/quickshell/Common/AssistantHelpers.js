@@ -235,14 +235,19 @@ var FADE_READ_TIMEOUT_MS = 2000;
 var FADED_OPACITY = 0.35;
 
 function fadeStart(now, point) {
-    return { fadedAt: now, nearAt: now, nearSince: now, stillSince: now, anchor: point || null, near: true };
+    return { fadedAt: now, nearAt: now, nearSince: now, stillSince: now, anchor: point || null,
+        near: true, over: false, still: false };
 }
 
 // How long until the next reading: often while the pointer has only just
-// come near him, so he returns promptly, less often otherwise.
+// come near him or onto him, and while it stands still on him (it may be
+// coming to rest there), so he returns promptly; less often otherwise.
 function fadePollMs(state, now) {
-    return state && state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS
-        ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
+    if (!state)
+        return FADE_POLL_FAR_MS;
+    if (state.still)
+        return FADE_POLL_NEAR_MS;
+    return state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
 }
 
 // One reading while faded: `point` in output coordinates (null when it could
@@ -253,15 +258,19 @@ function fadeStep(state, point, area, now) {
         return { state: state, unfade: true, reason: "unread" };
     var near = within(point, area, FADE_NEAR);
     var over = within(point, area, 0);
+    // Arriving near him, or onto him, starts the fast readings again.
     var next = {
         fadedAt: state.fadedAt, nearAt: near ? now : state.nearAt,
-        nearSince: near && !state.near ? now : state.nearSince, stillSince: state.stillSince,
-        anchor: state.anchor, near: near
+        nearSince: (near && !state.near) || (over && !state.over) ? now : state.nearSince,
+        stillSince: state.stillSince, anchor: state.anchor, near: near, over: over, still: false
     };
     var moved = !next.anchor || Math.max(Math.abs(point.x - next.anchor.x), Math.abs(point.y - next.anchor.y)) > FADE_JITTER;
     if (moved || !over) {
         next.anchor = { x: point.x, y: point.y };
         next.stillSince = now;
+    } else {
+        // On him and where the last reading saw it.
+        next.still = true;
     }
     if (over && now - next.stillSince >= FADE_REST_MS)
         return { state: next, unfade: true, reason: "rest" };

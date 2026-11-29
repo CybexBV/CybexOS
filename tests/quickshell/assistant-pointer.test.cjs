@@ -142,6 +142,54 @@ test("faded, the pointer is read often only while it has just come near him", ()
     assert.equal(A.fadePollMs(state, now + 250 + A.FADE_POLL_FAST_FOR_MS), A.FADE_POLL_FAR_MS);
 });
 
+test("faded, a pointer that lands on him after lingering near him is read fast again", () => {
+    const area = { x: 100, y: 100, width: 100, height: 100 };
+    const near = { x: 220, y: 150 };
+    const on = { x: 150, y: 150 };
+    // [what happened, the reading, ms after the last, poll wanted]
+    const rows = [
+        ["lingering near him", near, 0, A.FADE_POLL_NEAR_MS],
+        ["near him past the fast spell", near, A.FADE_POLL_FAST_FOR_MS + 100, A.FADE_POLL_FAR_MS],
+        ["lands on him", on, 250, A.FADE_POLL_NEAR_MS],
+        ["still on him", on, 90, A.FADE_POLL_NEAR_MS],
+    ];
+    let now = 1000;
+    let state = A.fadeStart(now, null);
+    state = A.fadeStep(state, { x: 900, y: 600 }, area, now).state;
+    for (const [what, at, after, wanted] of rows) {
+        now += after;
+        const step = A.fadeStep(state, at, area, now);
+        state = step.state;
+        assert.equal(A.fadePollMs(state, now), wanted, what);
+    }
+    // At the fast rate he is back within his rest and a reading of it.
+    const landed = now - 90;
+    let back = null;
+    while (back === null && now < 10000) {
+        now += A.fadePollMs(state, now);
+        const step = A.fadeStep(state, on, area, now);
+        state = step.state;
+        if (step.unfade)
+            back = now;
+    }
+    assert.equal(state.over, true);
+    assert.ok(back - landed <= A.FADE_REST_MS + A.FADE_POLL_NEAR_MS, `back after ${back - landed} ms`);
+    // Moving about on him (work in the window under him) slows down after
+    // the fast spell; it stopping there is read fast at once.
+    state = A.fadeStart(0, null);
+    now = 0;
+    for (let i = 0; now < 5000; i++) {
+        now += A.fadePollMs(state, now);
+        state = A.fadeStep(state, { x: 110 + (i * 9) % 80, y: 150 }, area, now).state;
+    }
+    assert.equal(A.fadePollMs(state, now), A.FADE_POLL_FAR_MS);
+    const resting = { x: state.anchor.x, y: state.anchor.y };
+    now += A.FADE_POLL_FAR_MS;
+    state = A.fadeStep(state, resting, area, now).state;
+    assert.equal(A.fadePollMs(state, now), A.FADE_POLL_NEAR_MS);
+    assert.equal(A.fadePollMs(null, 0), A.FADE_POLL_FAR_MS);
+});
+
 test("back under a still pointer, the nudge goes a pixel towards his middle, never after a moved pointer", () => {
     const area = { x: 1820, y: 100, width: 100, height: 100 };
     // [name, live, stored, expected step or null]
