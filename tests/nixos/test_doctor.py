@@ -195,7 +195,8 @@ class Fixture:
             {'name': 'bluez_output.A4_5E_60_C1_22_9F.1', 'description': "Anna's AirPods",
              'state': 'RUNNING', 'properties': {'device.bus': 'bluetooth', 'api.bluez5.address': 'A4:5E:60:C1:22:9F'}},
         ]))
-        self.secure_boot(True)
+        # Cybex OS installs with Secure Boot off; on or off, the check is info.
+        self.secure_boot(False)
         (self.etc / 'cybexos/boot.json').write_text(json.dumps({'loader': 'grub'}))
         self.write('plan.json', '{"devices":[]}\n')
         self.battery()
@@ -306,9 +307,10 @@ class Contract(unittest.TestCase):
         self.assertShape(report)
         checks = by_id(report)
         self.assertEqual({identifier: check['state'] for identifier, check in checks.items()},
-                         {identifier: 'info' if identifier == 'hardware-support' else 'ok' for identifier in ORDER}, json.dumps(report, indent=1))
+                         {identifier: 'info' if identifier in ('hardware-support', 'secure-boot') else 'ok'
+                          for identifier in ORDER}, json.dumps(report, indent=1))
         self.assertEqual(report['overall'], 'ok')
-        self.assertEqual(report['counts']['ok'], 12)
+        self.assertEqual(report['counts']['ok'], 11)
         self.assertEqual(checks['graphics']['facts']['gpus'], [
             {'name': 'Intel Corporation Meteor Lake-P [Intel Arc Graphics]', 'vendorDevice': '8086:7d55',
              'driver': 'i915', 'slot': '0000:00:02.0'}])
@@ -519,7 +521,7 @@ class Checks(unittest.TestCase):
         self.fixture.flag('fail-pactl')
         self.assertEqual(self.check('audio')['state'], 'unknown')
 
-    def test_secure_boot_off_is_expected_information(self):
+    def test_secure_boot_is_information_on_or_off(self):
         self.fixture.secure_boot(False)
         check = self.check('secure-boot')
         self.assertEqual(check['state'], 'info')
@@ -528,7 +530,11 @@ class Checks(unittest.TestCase):
         for path in (self.fixture.sys / 'firmware/efi/efivars').iterdir():
             path.unlink()
         self.fixture.write('bootctl', 'System:\n      Firmware: UEFI 2.70\n   Secure Boot: enabled (user)\n')
-        self.assertEqual(self.check('secure-boot')['state'], 'ok')
+        on = self.check('secure-boot')
+        self.assertEqual(on['state'], 'info')
+        self.assertIn("doesn't support", on['summary'])
+        self.assertIn('unsigned boot files may not start', on['detail'])
+        self.assertTrue(on['facts']['secureBoot'])
         self.fixture.write('bootctl', '')
         self.assertEqual(self.check('secure-boot')['state'], 'unknown')
         shutil.rmtree(self.fixture.sys / 'firmware/efi')

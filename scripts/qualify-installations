@@ -1708,7 +1708,7 @@ def installation_plan(encrypted, applications='minimal'):
     """The QA installation plan: one disposable disk, the QA account, serial console."""
     plan = {'disk': '/dev/vda', 'serial': 'CYBEXOS-QA-DISK', 'hostname': 'cybexos-qa', 'username': 'cybexqa',
             'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us', 'encrypted': encrypted, 'autoLogin': encrypted,
-            'secureBoot': False, 'nvidiaOpen': True, 'serialConsole': True,
+            'nvidiaOpen': True, 'serialConsole': True,
             'features': {'developer': False, 'proprietary': False, 'steam': False, 'docker': False, 'connectedWidgets': False}}
     if applications == 'standard':
         plan.pop('features')

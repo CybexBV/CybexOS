@@ -33,7 +33,7 @@ so a fresh installation should not show a problem.
 | `firmware-files` | "Direct firmware load … failed" and "failed to load … firmware" lines in this boot's kernel log | Always `info` when files are missing: drivers often probe several versions. `unknown` if the journal is not readable |
 | `services` | `systemctl --failed` for the system and the desktop user | Any failed unit (`problem`) |
 | `audio` | PipeWire's PulseAudio sinks (`pactl`, addressed at the running server so none is started) | Sound hardware exists but only a placeholder output (`problem`); no sound hardware at all is `info` |
-| `secure-boot` | UEFI or legacy mode, `SecureBoot`/`SetupMode` EFI variables (or `bootctl status`) | Secure Boot off is the current Cybex OS installation and is `info`, never a problem; legacy BIOS is `info` |
+| `secure-boot` | UEFI or legacy mode, `SecureBoot`/`SetupMode` EFI variables (or `bootctl status`) | Always `info`, never a problem. Off is the current Cybex OS installation. On is not supported, because an update's unsigned boot files may not start while it is on. Legacy BIOS is `info` |
 | `firmware-updates` | `cybexos-firmware-update plan` (fwupd, cached metadata) | Updates available (`suggestion`) |
 | `storage` | Free space on `/`, and on `/home` and `/nix` when separate | Under 5 % or 5 GiB free (`problem`), under 15 % (`suggestion`) |
 | `battery` | `/sys/class/power_supply/BAT*` full-charge against design capacity | Under 60 % (`suggestion`); no battery is `ok` |
@@ -107,7 +107,7 @@ may gain keys:
 | `firmware-files` | `readable: bool`, `missing: [{driver, file, error}]` |
 | `services` | `system: [unit] \| null`, `user: [unit] \| null` (`null`: that service manager did not answer) |
 | `audio` | `soundCards: int`, `outputs: [{description, bus, state}]` |
-| `secure-boot` | `mode: "uefi" \| "legacy"`, `secureBoot`, `setupMode: bool \| null`, `bootLoader: "grub" \| "systemd-boot" \| null` |
+| `secure-boot` | `mode: "uefi" \| "legacy"`, `secureBoot`, `setupMode: bool \| null`, `bootLoader: "grub" \| null` |
 | `firmware-updates` | `updates: [{name, vendor, from, to, needsReboot}]` |
 | `storage` | `filesystems: [{mount, sizeBytes, freeBytes, freePercent, state}]` |
 | `battery` | `batteries: [{name, capacityPercent, cycleCount, model, manufacturer, status, chargeLimit}]` |

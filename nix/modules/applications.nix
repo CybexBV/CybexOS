@@ -98,7 +98,7 @@ in {
       bat tree unzip zip btop fastfetch delta glow duf dust pciutils usbutils lm_sensors
       strace net-tools dmidecode yq-go file _7zz bc bzip2 cifs-utils compsize
       man-pages mtr nmap tcpdump traceroute whois bind.dnsutils hunspell hunspellDicts.en_US
-      age libsecret gnome-keyring p11-kit pam_u2f libfido2 fprintd fwupd sbctl efibootmgr restic
+      age libsecret gnome-keyring p11-kit pam_u2f libfido2 fprintd fwupd efibootmgr restic
       btrfs-progs cryptsetup parted gptfdisk dosfstools util-linux openssl shadow
       (python3.withPackages (p: [ p.pygobject3 p.pillow p.dbus-python ]))
       gsettings-desktop-schemas adwaita-icon-theme adw-gtk3 glib

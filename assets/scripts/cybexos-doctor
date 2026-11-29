@@ -536,7 +536,10 @@ def check_secure_boot():
     if enabled is None:
         return finding('unknown', 'The Secure Boot state could not be read.', **facts)
     if enabled:
-        return finding('ok', 'Secure Boot is on.', **facts)
+        # Cybex OS does not support Secure Boot (docs/hardware-security.md):
+        # its boot loader and kernels are unsigned.
+        return finding('info', 'Secure Boot is on, which Cybex OS doesn\'t support.',
+                       'An update\'s unsigned boot files may not start while it is on.', **facts)
     detail = 'Cybex OS currently installs without Secure Boot, so this is expected.'
     if loader == 'grub':
         detail += (' Do not turn it on in the firmware settings: this installation\'s boot loader is not signed, '

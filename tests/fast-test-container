@@ -11,6 +11,12 @@ set -eu
 [ $# -gt 0 ] || { echo "usage: tests/fast-test-container <command>..." >&2; exit 2; }
 chmod go+rx .
 flake="git+file://$PWD?shallow=1"
+# The image's Nix (2.26) can't build some of this Nixpkgs' derivations (the
+# desktop's fontconfig tree: "/setup: No such file or directory"), so the
+# locked Nixpkgs' own Nix runs here, prebuilt. Each run has a store of its own.
+nix=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
+  --inputs-from "$flake" 'nixpkgs#nix^out')
+PATH="$nix/bin:$PATH"
 # shellcheck disable=SC2016 # the inner shell expands them
 exec nix --extra-experimental-features 'nix-command flakes' develop "$flake" --command sh -c '
   mkdir -p /usr/bin

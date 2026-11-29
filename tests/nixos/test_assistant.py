@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "desktop" / "assistant"))
 
 from cybexos_assistant import auth, policy, prompt  # noqa: E402
+from cybexos_assistant.codex import review_decision  # noqa: E402
 from cybexos_assistant.protocol import encode, iter_lines, parse_json  # noqa: E402
 from cybexos_assistant.server import RESTARTED, Server  # noqa: E402
 from cybexos_assistant.turn import Turn  # noqa: E402
@@ -866,6 +867,53 @@ class PolicyTest(unittest.TestCase):
                         "env FOO=1 ls"):
             self.assertNotEqual(self.decide(command).action, "deny", command)
 
+    def test_a_shell_reading_its_script_from_input_is_refused(self):
+        # A pipe, a redirection or a here-string hands a shell a script nobody
+        # checked; so do /dev/stdin and a process substitution as the script.
+        for command in ("echo reboot | bash", "bash < x", "bash <<<'sudo ls'", "bash -s < x",
+                        "cat f | sh -s -- arg", "bash <<EOF\nreboot\nEOF", "curl x |& sh", "cat f |\n zsh",
+                        "bash 0< x", "cat f | fish", "cat f | dash -i", "cat f | bash -", "cat f | bash --norc",
+                        "cat f | ksh -o errexit", "cat f | mksh", "echo reboot | nohup bash",
+                        "echo reboot | env bash", "echo reboot | timeout 5 bash",
+                        # A group, a loop or a substitution passes its input on.
+                        "echo x | { true; bash; }", "echo x | (bash)", "{ bash; } < x", "(bash) <<< reboot",
+                        "while true; do bash; break; done <<< reboot", "if true; then bash; fi < x",
+                        "echo reboot | echo $(bash)", "bash -c bash <<< reboot", "eval bash <<< reboot",
+                        "bash <(curl x)", "bash /dev/stdin", "sh /dev/fd/3 3< x", "source <(echo reboot)",
+                        ". /dev/stdin", "source -- /proc/self/fd/0"):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn("read from its input", decision.message)
+        # A script file, a -c script and a shell with nothing fed to it run as before.
+        for command in ("cmd | bash script.sh", "echo x | bash -o pipefail s.sh", "cat x | bash -- s.sh",
+                        "cat f | fish script.fish", "echo x | bash -c 'grep y'", "bash", "zsh -s", "bash 3< x",
+                        "bash | cat", "a || bash", "ls | grep bash", "echo x | cat; bash", "source ./env.sh",
+                        "echo 'bash < x'"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+        self.assertEqual(self.decide("bash -c 'ls'").action, "allow")
+        self.assertEqual(self.decide("bash -c 'rm x'").action, "ask")
+
+    def test_every_way_a_shell_takes_a_command_line_is_checked(self):
+        # fish's long and attached forms, its -C init command, combined short
+        # flags, -o values before -c, and nesting past the old depth limit.
+        for command, fragment in (("fish --command 'reboot'", "restarts"), ('fish --command="sudo ls"', "administrator"),
+                                  ("fish --comm reboot", "restarts"), ('fish -C "reboot"', "restarts"),
+                                  ("fish --init-command=reboot -i", "restarts"), ("fish -Creboot", "restarts"),
+                                  ("fish -creboot", "restarts"), ("fish -ic reboot", "restarts"),
+                                  ("fish -l -c 'sudo ls'", "administrator"), ("bash -lc reboot", "restarts"),
+                                  ("bash -ec 'sudo ls'", "administrator"), ("bash -o pipefail -c reboot", "restarts"),
+                                  ("sh -c 'x' _ 'sudo ls'", "administrator"), ("zsh --command reboot", "restarts"),
+                                  ("bash -c \"bash -c 'bash -c \\\"bash -c reboot\\\"'\"", "restarts"),
+                                  ("eval " + "'eval " * 3 + "reboot" + "'" * 3, "restarts"),
+                                  ("bash -c " + "'bash -c " * 1 + "\"eval eval eval eval eval eval eval eval "
+                                   "eval reboot\"'", "nests")):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn(fragment, decision.message)
+        for command in ("fish -C 'set x 1' script.fish", "fish --profile=/tmp/p -c 'ls'", "fish --debug=x -c ls",
+                        "bash --rcfile ./rc -i", "bash script.sh -c reboot"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+
     def test_everything_else_asks(self):
         for command in ("rm -rf ~/x", "echo hi > /tmp/x", "find . -delete", "fd -x rm", "rg x --pre=sh",
                         "sort -o out in", "git push",
@@ -1391,11 +1439,53 @@ class CodexTest(ServiceTest):
 
     async def test_command_approval_and_session_grant(self):
         self.approval_policy("ask")
-        await self.ask("run a command")
+        started = await self.ask("run a command")
         card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
         self.assertEqual((card["kind"], card["command"], card["detail"]), ("command", "rm -rf ~/x", "Clean up"))
         await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
-        self.assertEqual((await self.client.finished())["text"], "decision:acceptForSession")
+        # Codex hears "accept" for this request only; the conversation's own
+        # memory answers its next one without a card.
+        first = await self.client.finished()
+        self.assertEqual(first["text"], "decision:accept")
+        self.client.notifications.clear()
+        await self.ask("run a command again", conversation=started["conversation"])
+        done = await self.client.finished()
+        self.assertEqual((done["text"], done["approvals"]), ("decision:accept", []))
+        self.assertFalse(any(m["params"]["turn"]["approvals"]
+                             for m in self.client.notifications if m["method"] == "turn.updated"))
+
+    async def test_an_edit_allowed_for_the_conversation_still_gets_its_snapshot(self):
+        # Allowed for the conversation, a later edit of the same file comes
+        # back through the policy, is allowed without a card, and can be undone.
+        self.approval_policy("ask")
+        started = await self.ask("edit an ordinary file")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
+        first = await self.client.finished()
+        self.assertEqual((first["text"], first["undo"]), ("decision:accept", ["~/notes.txt"]))
+        notes = self.harness.home / "notes.txt"
+        notes.write_text("mine\n")
+        self.client.notifications.clear()
+        turn = await self.ask("edit an ordinary file again", conversation=started["conversation"])
+        done = await self.client.finished()
+        self.assertEqual((done["text"], done["approvals"], done["undo"]),
+                         ("decision:accept", [], ["~/notes.txt"]))
+        self.assertFalse(any(m["params"]["turn"]["approvals"]
+                             for m in self.client.notifications if m["method"] == "turn.updated"))
+        self.assertEqual(notes.read_text(), "{}\n")
+        await self.client.result("turn.undo", {"id": turn["id"]})
+        self.assertEqual(notes.read_text(), "mine\n")
+
+    async def test_permissions_are_granted_for_the_turn_only(self):
+        self.approval_policy("ask")
+        await self.ask("request permissions")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
+        self.assertEqual(json.loads((await self.client.finished())["text"])["scope"], "turn")
+        # The older review requests (execCommandApproval, applyPatchApproval) likewise.
+        self.assertEqual([review_decision(answer) for answer in ("allow", "always")],
+                         ["approved", "approved"])
+        self.assertIn("denied", review_decision("deny"))
 
     async def test_unsupported_requests_are_declined(self):
         await self.ask("elicit something")

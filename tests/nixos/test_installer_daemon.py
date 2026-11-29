@@ -33,7 +33,7 @@ log = open(os.environ['FAKE_WORKER_LOG'], 'a')
 def emit(**values):
     print(json.dumps(values), flush=True)
 def ready():
-    emit(event='ready', release='TEST', development=False, hardware={'nvidia': False},
+    emit(event='ready', release='TEST', unreleased=False, hardware={'nvidia': False},
          disks=[{'path': '/dev/vda', 'serial': 'QA-DISK', 'model': 'QA Disk', 'size': 80 * 1024**3,
                  'available': True, 'reason': '', 'filesystems': ['ext4']},
                 {'path': '/dev/sda', 'serial': 'USB', 'model': 'Stick', 'size': 8 * 1024**3,

@@ -121,7 +121,10 @@ Cybex OS currently installs without Secure Boot
 `info` with `secureBoot: false` is the expected state. Never advise turning
 it on in the firmware: the GRUB boot loader (`facts.bootLoader: "grub"`) is
 unsigned and the computer would not start. Do not offer key enrollment;
-signed media and enrollment are not yet qualified. Legacy BIOS mode is `info`.
+signed media and enrollment are not yet qualified. `info` with
+`secureBoot: true` means it is on, which Cybex OS doesn't support: an
+update's unsigned boot files may not start, so tell the person before they
+update. Legacy BIOS mode is `info`.
 
 ## firmware-updates
 

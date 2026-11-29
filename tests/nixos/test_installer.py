@@ -43,7 +43,7 @@ def nix_lock(config, nixpkgs=None):
 def plan():
     return {'disk': '/dev/vda', 'serial': 'QA-DISK', 'hostname': 'cybexos-test', 'username': 'tester',
             'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us',
-            'encrypted': True, 'autoLogin': True, 'secureBoot': False, 'nvidiaOpen': True}
+            'encrypted': True, 'autoLogin': True, 'nvidiaOpen': True}
 
 
 class PlanTests(unittest.TestCase):
@@ -291,7 +291,7 @@ class InteractiveTests(unittest.TestCase):
 
 
 class GraphicalProtocolTests(unittest.TestCase):
-    def run_protocol(self, requests):
+    def run_protocol(self, requests, **source):
         directory = tempfile.TemporaryDirectory(prefix='cybexos-ui-protocol-')
         self.addCleanup(directory.cleanup)
         etc = Path(directory.name)
@@ -318,8 +318,19 @@ class GraphicalProtocolTests(unittest.TestCase):
                 stack.enter_context(fixture)
             stack.enter_context(contextlib.redirect_stdout(output))
             self.output = output
-            installer.graphical_session(installer.argparse.Namespace(serial_console=False, development_source=None), Mock(return_value=''))
+            installer.graphical_session(installer.argparse.Namespace(serial_console=False, development_source=None, **source), Mock(return_value=''))
         return [json.loads(line) for line in output.getvalue().splitlines()]
+
+    def test_ready_says_whether_the_source_is_unreleased(self):
+        # resolve_source marks the medium's own verified release as bundled;
+        # every other source is an unreleased test build.
+        def ready(**source):
+            with self.assertRaises(installer.Cancelled):
+                self.run_protocol([], **source)
+            return next(e for e in map(json.loads, self.output.getvalue().splitlines()) if e['event'] == 'ready')
+        self.assertIs(ready()['unreleased'], True)
+        self.assertNotIn('development', ready())
+        self.assertIs(ready(bundled_source=True)['unreleased'], False)
 
     def test_final_confirmation_binds_review_and_never_echoes_password(self):
         # An encrypted plan signs in automatically after disk unlock.

@@ -317,7 +317,7 @@ def validate_full_name(value):
 
 
 def validate(plan):
-    required = {'disk', 'serial', 'hostname', 'username', 'timezone', 'locale', 'keyboard', 'encrypted', 'autoLogin', 'secureBoot', 'nvidiaOpen'}
+    required = {'disk', 'serial', 'hostname', 'username', 'timezone', 'locale', 'keyboard', 'encrypted', 'autoLogin', 'nvidiaOpen'}
     if not isinstance(plan, dict) or not required.issubset(plan) or set(plan) - required - {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName'}:
         raise Failure('Installation plan has missing or unknown fields')
     if 'fullName' in plan:
@@ -328,7 +328,7 @@ def validate(plan):
         raise Failure('Select a whole supported disk')
     if not isinstance(plan['serial'], str) or not 1 <= len(plan['serial']) <= 256 or any(ord(c) < 32 for c in plan['serial']):
         raise Failure('Invalid disk serial')
-    for key in ('encrypted', 'autoLogin', 'secureBoot', 'nvidiaOpen'):
+    for key in ('encrypted', 'autoLogin', 'nvidiaOpen'):
         if type(plan[key]) is not bool:
             raise Failure('Invalid boolean installation choice')
     if not isinstance(plan.get('features', {}), dict) or any(k not in FEATURES or type(v) is not bool for k,v in plan.get('features', {}).items()):
@@ -347,14 +347,12 @@ def validate(plan):
     return plan
 
 
-def check_platform(secure_boot=False):
+def check_platform():
     if not Path('/sys/firmware/efi').exists():
         raise Failure('Boot this installer in UEFI mode. Nothing has been erased')
     enabled = any(p.read_bytes()[-1:] == b'\x01' for p in Path('/sys/firmware/efi/efivars').glob('SecureBoot-*'))
-    if enabled and not secure_boot:
+    if enabled:
         raise Failure('Secure Boot is enabled. A signed installer and locally enrolled signing keys are required; it will not be disabled.')
-    if secure_boot:
-        raise Failure('Secure Boot enrollment must be provisioned and qualified before installation; no signing key was supplied. No disk has been erased.')
 
 
 def disks():
@@ -468,7 +466,7 @@ def interactive(release):
     for issue in hardware.get('networkIssues', []):
         print('  ' + issue)
     plan = {'hostname': 'cybexos', 'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us',
-            'encrypted': True, 'autoLogin': True, 'secureBoot': False,
+            'encrypted': True, 'autoLogin': True,
             'nvidiaOpen': hardware.get('nvidiaOpen') is not False}
     profiles = [profile['id'] for profile in catalogue['profiles'] if profile.get('default') is True]
     choices = {'proprietary': defaults['proprietary']}
@@ -568,7 +566,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
     validate(plan)
     if channel not in ('stable', 'beta'):
         raise Failure('Installation requires a supported release channel. No disk has been erased.')
-    check_platform(plan['secureBoot'])
+    check_platform()
     hardware = detect()
     validate_hardware(hardware, plan['nvidiaOpen'])
     for line in support_lines(hardware):
@@ -915,7 +913,7 @@ def graphical_session(args, runner):
                 'available': not reason, 'reason': reason,
                 'filesystems': sorted({node.get('fstype') for node in disk.get('children', []) if node.get('fstype')})})
         event('ready', disks=choices, defaults=defaults, region=regions, layout=layout(),
-              release=label, development=bool(args.development_source) or getattr(args, 'bundled_source', False), hardware=detect())
+              release=label, unreleased=not getattr(args, 'bundled_source', False), hardware=detect())
 
     snapshot()
     while True:
