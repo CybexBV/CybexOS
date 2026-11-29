@@ -415,6 +415,18 @@ class ChangeLogTest(unittest.TestCase):
         self.settings.write_text(json.dumps({"bar": "blur"}))
         self.assertEqual(self.status()[entry["id"]]["status"], "changed")
 
+    def test_a_file_that_became_a_link_is_changed_since(self):
+        # A dotfile manager may link a file the assistant changed; the log
+        # still lists, and calls it changed since, rather than failing.
+        notes = self.home / "notes.txt"
+        notes.write_text("before")
+        [entry] = self.turn_writing("t-1", files={notes: "after"})
+        real = self.home / "real-notes.txt"
+        real.write_text("after")
+        notes.unlink()
+        notes.symlink_to(real)
+        self.assertEqual(self.status()[entry["id"]]["status"], "changed")
+
     def test_a_new_key_is_removed_again(self):
         [entry] = self.turn_writing("t-1", {"clock24": True})
         self.assertFalse(entry["hadBefore"])

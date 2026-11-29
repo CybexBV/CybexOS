@@ -319,7 +319,10 @@ class ChangeLog:
             return entry["key"] not in settings
         if kind in ("file", "plugin"):
             for item in entry.get("files") or []:
-                if state_digest(policy.file_state(item["path"])) != item.get("afterHash"):
+                # A file that became a link, a folder, unreadable or too
+                # large no longer holds what the entry left.
+                state = policy.file_state(item["path"])
+                if state is policy.UNSNAPSHOTTABLE or state_digest(state) != item.get("afterHash"):
                     return False
             return True
         if kind == "routine":
