@@ -794,7 +794,13 @@ def main():
                          'him standing inside the edge')
             # The hint said where he went once for good: hidden and shown
             # again (a new window), the next tuck goes without it.
-            assert json.loads(session.preferences.read_text()).get('assistantTuckHintSeen') is True
+            # (Settings saves a moment later: wait for the file.)
+            def hint_seen():
+                try:
+                    return json.loads(session.preferences.read_text()).get('assistantTuckHintSeen') is True
+                except (OSError, ValueError):
+                    return False
+            session.wait(hint_seen, 'the tuck hint remembered in the preferences')
             session.ipc('hide')
             session.wait(lambda: session.shell_state().get('shown') is False, 'him hidden before another tuck')
             # Past his vanishing poof (Assistant.leaving), so his window goes.
