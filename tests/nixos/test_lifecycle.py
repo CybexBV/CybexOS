@@ -88,7 +88,7 @@ class ConfigurationIdentityTests(unittest.TestCase):
                 original(src, dst, **kwargs)
                 raise OSError('interrupted configuration copy')
 
-            with patch('cybexos.engine.shutil.copyfile', side_effect=interrupted):
+            with patch('cybexos.config_tree.shutil.copyfile', side_effect=interrupted):
                 with self.assertRaisesRegex(shutil.Error, 'interrupted configuration copy'):
                     copy_config(source, target)
             self.assertFalse(target.exists(), 'A partial copy must never look like a retained configuration')
@@ -160,7 +160,7 @@ class ConfigurationIdentityTests(unittest.TestCase):
                         # size is recorded, avoiding scheduling-dependent races.
                         personal.write_bytes(updated)
                         return metadata
-                    with patch('cybexos.engine.os.fstat', side_effect=edit_after_size_is_observed):
+                    with patch('cybexos.config_tree.os.fstat', side_effect=edit_after_size_is_observed):
                         with self.assertRaisesRegex(Failure, 'configuration changed'):
                             config_digest(root)
                     self.assertEqual(personal.read_bytes(), updated)
@@ -1939,7 +1939,7 @@ class EngineTests(unittest.TestCase):
                 raise OSError('interrupted personal backup')
             return original(src, dst, **kwargs)
 
-        with patch('cybexos.engine.shutil.copyfile', side_effect=interrupted):
+        with patch('cybexos.config_tree.shutil.copyfile', side_effect=interrupted):
             with self.assertRaisesRegex(shutil.Error, 'interrupted personal backup'):
                 self.engine.rollback(record['id'])
         self.assertEqual(read(self.engine.status_path)['state'], 'recovery-failed')

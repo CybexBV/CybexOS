@@ -1,9 +1,7 @@
 """Serialized staged NixOS deployments with durable recovery boundaries."""
 import hashlib
-import os  # noqa: F401 - kept on module for patch targets (os.fstat)
 from pathlib import Path
 import re
-import shutil  # noqa: F401 - kept on module for patch targets (shutil.copyfile)
 import time
 
 from . import channel as channels
