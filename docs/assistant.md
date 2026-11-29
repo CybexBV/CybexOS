@@ -539,7 +539,7 @@ first: carried, asleep, curious, listening to your voice, needs input, the
 work pose (thinking while your words are transcribed), a routine's finding,
 the celebration (shrug, proud or finished), happy, drowsy, sorry, listening
 to the box, pointing, idle. Greeting is there for the welcome guide; other
-surfaces use the rest as [Whiz elsewhere](#wiz-elsewhere) says.
+surfaces use the rest as [Whiz elsewhere](#whiz-elsewhere) says.
 
 The star on his hat is his one status light. It replaces the amber and the
 blue pip he used to carry:
@@ -662,6 +662,8 @@ His artwork, poses and timing live in `Common/WizRig.js`. After changing it,
 run `scripts/export-wiz` to rebuild the layers, the still poses in
 `assets/wiz/` and the installer's pictures; the tests fail while they are out
 of date.
+
+<a id="wiz-elsewhere"></a>
 
 ### Whiz elsewhere
 

@@ -62,6 +62,8 @@ Space Grotesk and JetBrains Mono. GRUB sizes a list from its theme, so each
 list comes in row variants that the menus choose. The ISOLINUX screen for a
 legacy BIOS start is the same build's 800×600 notice.
 
+<a id="wiz-in-the-terminal-not-on-the-password-screens"></a>
+
 ### Whiz in the terminal, not on the password screens
 
 Whiz, the assistant's character (docs/assistant.md), appears in the terminal
