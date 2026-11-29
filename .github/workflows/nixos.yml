@@ -97,7 +97,8 @@ jobs:
           read -ra checks <<< "$CHECKS_ALONE"
           scripts/build-checks "${checks[@]}"
       # The systems, the matched XPS and NVIDIA stacks and the other VM tests
-      # (at most 12 + 4 + 4 + 2 GiB of the runner's 32 at once).
+      # (at most 12 + 8 + 4 + 4 GiB of the runner's 32 at once: boot, splash-handoff
+      # and two of the 4 GiB tests).
       - name: Build the systems, the matched XPS and NVIDIA stacks and the VM tests
         if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |
