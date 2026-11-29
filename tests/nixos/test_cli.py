@@ -1,5 +1,6 @@
 """Tests for the friendly `cybex` CLI, formatting, guided flows, `--json` and completions."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -65,6 +66,17 @@ class HelpAndDispatchTests(unittest.TestCase):
             code, _, _ = run_cli('ask', '--agent', 'claude', 'why', 'is', 'the', 'fan', 'loud')
         self.assertEqual(code, 0)
         self.assertEqual(execvp.call_args.args[1], ['cybexos-assistant', 'ask', '--agent', 'claude', 'why', 'is', 'the', 'fan', 'loud'])
+
+    def test_help_lists_every_public_command(self):
+        from cybexos import cli_format
+        parser = cli._build_parser()
+        commands = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+        public = set(commands.choices) - set(cli.PLUMBING) - {'help', 'install'}
+        listed = {line.split()[0] for line in cli_format.format_help(installed=True).splitlines()
+                  if line.startswith('  ') and line.split()}
+        self.assertEqual(public - listed, set())
+        self.assertIn('install', {line.split()[0] for line in cli_format.format_help(installed=False).splitlines()
+                                  if line.startswith('  ') and line.split()})
 
     def test_yes_counts_before_or_after_the_subcommand(self):
         parser = cli._build_parser()

@@ -132,6 +132,7 @@ def format_help(*, installed=True, release_version='', style=None):
             ('backup', 'Encrypted home-folder backups'),
             ('report', 'Save a redacted bug report'),
             ('hardware', 'Detected hardware and support status'),
+            ('version', 'Print the installed Cybex OS version'),
         ]),
         ('Apps & Desktop', [
             ('apps', 'Search, install and remove apps'),
@@ -142,7 +143,8 @@ def format_help(*, installed=True, release_version='', style=None):
         ]),
         ('AI', [
             ('ask', 'Ask Whiz from the terminal'),
-            ('agent', 'Open your coding CLI (Claude, Codex, OpenCode)'),
+            ('assistant', 'Whiz on the desktop: status, show, hide'),
+            ('agent', 'Open your coding CLI (Claude Code or Codex)'),
         ]),
     ])
     for heading, entries in groups:
