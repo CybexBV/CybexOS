@@ -162,7 +162,6 @@ in pkgs.testers.runNixOSTest {
       qemu.options = [ "-no-user-config" "-device virtio-vga,xres=1280,yres=800" ];
     };
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     import json

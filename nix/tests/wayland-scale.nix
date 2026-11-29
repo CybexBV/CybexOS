@@ -57,7 +57,7 @@ in pkgs.testers.runNixOSTest {
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
-  nodes.machine = { lib, ... }: {
+  nodes.machine = { ... }: {
     imports = [ module ];
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
     environment.systemPackages = [ spotifyWayland ];
@@ -79,7 +79,6 @@ in pkgs.testers.runNixOSTest {
       qemu.options = [ "-no-user-config" "-device virtio-vga,xres=2560,yres=1600" ];
     };
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     import json

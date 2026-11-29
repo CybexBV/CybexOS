@@ -18,7 +18,7 @@ pkgs.testers.runNixOSTest {
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
   extraPythonPackages = p: [ p.pillow ];
-  nodes.machine = { lib, ... }: {
+  nodes.machine = { ... }: {
     imports = [ module ];
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
     networking.hostName = "machine";
@@ -32,7 +32,6 @@ pkgs.testers.runNixOSTest {
       qemu.options = [ "-no-user-config" "-device virtio-vga,xres=1280,yres=800" ];
     };
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     import time

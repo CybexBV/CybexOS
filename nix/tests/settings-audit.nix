@@ -24,7 +24,7 @@ in pkgs.testers.runNixOSTest {
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 1800;
-  nodes.machine = { lib, ... }: {
+  nodes.machine = { ... }: {
     imports = [ module ];
     cybexos = { enable = true; primaryUser = "cybexqa"; features = { proprietary = false; steam = false; docker = false; }; };
     networking.hostName = "cybexos-qa";
@@ -39,7 +39,6 @@ in pkgs.testers.runNixOSTest {
       additionalPaths = [ source mpv ];
     };
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     machine.start()
