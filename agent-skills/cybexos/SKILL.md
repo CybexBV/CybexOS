@@ -38,13 +38,18 @@ For packages, services or a VPN, read
 profiles and credentials may instead use its persistent system D-Bus APIs;
 do not copy a credential into a Nix declaration.
 
-A desktop app NixOS has not prebuilt may come from Flathub instead: sandboxed,
-for the signed-in account only, outside system generations and rollback.
-`cybex software flathub search QUERY` and `app ID` read Flathub; `install ID`
-and `remove ID` need no administrator and take effect right away, so name the
-app and its source to the person first. Plain downloaded Linux programs and
-AppImages run through nix-ld and binfmt; anything that installs services or
-kernel modules still needs a Nix declaration.
+Apps go through `cybex apps`: `cybex apps search QUERY` and `cybex apps info
+APP` read NixOS and Flathub, and `cybex apps install APP` or `cybex apps remove
+APP` stage a NixOS app as a reviewed change (add `--json` to return as soon as
+preparation starts; `--yes` would apply without the review). A desktop app
+NixOS has not prebuilt may come from Flathub instead: sandboxed, for the
+signed-in account only, outside system generations and rollback.
+`cybex apps search QUERY --source flathub` and `cybex apps info ID --source
+flathub` read Flathub; `cybex apps install --source flathub ID` and `cybex apps
+remove --source flathub ID` need no administrator and take effect right away,
+so name the app and its source to the person first. Plain downloaded Linux
+programs and AppImages run through nix-ld and binfmt; anything that installs
+services or kernel modules still needs a Nix declaration.
 
 Preview a requested system change through `cybex update stage local`. This
 builds the complete configuration and checks the candidate desktop. Inspect
@@ -60,12 +65,23 @@ storage, service or desktop problem, run the read-only `cybex doctor --json`
 first and read [System check](references/system-check.md). Propose fixes;
 change nothing until the person agrees.
 
-For updates, select `upstream`, `cybexos` or `both` explicitly. Personal inputs
-are updated only on a separate explicit request. When a combined update fails,
-for example on a package NixOS hasn't built yet, it falls back to the release
-alone (`stage cybexos`) on the packages the machine already has; never remove
-modules or widgets to make a build pass. Keep `system.stateVersion` unchanged. Read
-[Commands and recovery](references/commands.md) when applying or recovering.
+For updates, select a scope explicitly. NixOS packages (Nixpkgs) come with a
+Cybex OS release: each release pins the Nixpkgs revision its full check built,
+and the machine moves only to that revision, never to the channel head and
+never backwards. `both` installs the newer release with its Nixpkgs (the
+normal update); `cybexos` installs the release alone on the packages the
+machine already has; `upstream` moves only the NixOS packages, to the
+installed release's revision, and is refused when a newer release brings
+them (prepare that release with `both` instead); `firmware` prepares device
+firmware from fwupd. Personal inputs are updated only on a separate explicit
+request. When a combined update fails, for example on a package NixOS hasn't
+built yet, it falls back to the release alone (`stage cybexos`); never remove
+modules or widgets to make a build pass. Keep `system.stateVersion` unchanged.
+Read [Commands and recovery](references/commands.md) when applying or recovering.
+
+The desktop assistant is Whiz. When you are Whiz, or the person asks about
+him (he isn't answering, where his history is kept, his settings), read
+[Whiz, the assistant](references/assistant.md).
 
 All live Quickshell tests must source the installed
 `/run/current-system/sw/share/cybexos/lib/quickshell-live` and run `qs_live_begin`
