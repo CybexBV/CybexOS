@@ -231,8 +231,13 @@ test("a dropped image is attached once its copy is there, and says so when the c
     assert.match(assistant, /Object\.assign\(\{\}, entry, \{ status: ok \? "" : "failed" \}\)/);
     assert.match(assistant, /if \(!item \|\| item\.status !== "pending"\) \{\s*if \(ok\)\s*Quickshell\.execDetached\(\["rm"/,
         "a copy for a chip removed meanwhile is deleted");
-    assert.match(composer, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
-    assert.match(composer, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+    // The composer and the reply show the same chips (AssistantAttachments).
+    const chips = read("Assistant/AssistantAttachments.qml");
+    assert.match(composer, /AssistantAttachments \{/);
+    assert.match(read("Assistant/AssistantReply.qml"), /AssistantAttachments \{/);
+    assert.match(chips, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
+    assert.match(chips, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+    assert.match(chips, /color: attachmentChip\.failed \? Theme\.redBgSoft : Theme\.chip/);
 
     // The copy itself: one line per image, ok or failed, and no half copy left.
     const fragments = /id: imageCopy[\s\S]*?command: \["sh", "-c", ((?:'[^']*'\s*\+?\s*)+), "sh"/.exec(assistant)[1];

@@ -133,5 +133,44 @@ test("Assistant keeps a draft per conversation and clears only what was sent", (
     // A stopped question goes back to its own conversation's field.
     assert.match(source, /setDraftFor\(next\.conversation \|\| "", next\.prompt \|\| ""\)/);
     // Try again asks the same words in the same conversation.
-    assert.match(source, /function retry\(\) \{[^]*?followReply\(\);[^]*?send\(last\.prompt\);/);
+    assert.match(source, /function retry\(shown\) \{[^]*?followReply\(\);[^]*?send\(last\.prompt\);/);
+    // An answer of the conversation the composer shows is asked again there,
+    // never in a new one, and Edit puts its own question in the field.
+    assert.match(source, /const last = shown \|\| turn;\n\s*if \(busy \|\| !AssistantTurnViews\.retryable\(last\) \|\| \(shown && continuing === ""\)\)/);
+    assert.match(source, /if \(!shown && \(last\.conversation \|\| ""\) !== ""\)\n\s*followReply\(\);/);
+    assert.match(source, /function editQuestion\(shown\) \{[^}]*const last = shown \|\| turn;[^]*?draft = last\.prompt;/);
+});
+
+test("the conversation view shows each answer's steps, the lost-context notice and Try again", () => {
+    const composer = read("Assistant/AssistantComposer.qml");
+    const exchange = /delegate: Column \{\n\s*id: exchange[^]*?\n {12}\}\n {8}\}/.exec(composer)[0];
+    assert.match(exchange, /AssistantSteps \{[^}]*steps: exchange\.modelData\.steps \|\| \[\][^}]*turnId: exchange\.modelData\.id \|\| ""/);
+    assert.match(exchange, /objectName: "assistantConversationContextLost"[^]*?visible: AssistantTurnViews\.contextLost\(exchange\.modelData\)/);
+    assert.match(exchange, /I lost track of our earlier messages, so I answered this one on its own\./);
+    // Only the latest answer, failed or stopped, is offered again.
+    assert.match(exchange, /readonly property bool canRetry: exchange\.latest && AssistantTurnViews\.retryable\(exchange\.modelData\)/);
+    assert.match(exchange, /objectName: "assistantConversationRetry"[^]*?visible: exchange\.canRetry[^]*?Assistant\.retry\(exchange\.modelData\)/);
+    assert.match(exchange, /objectName: "assistantConversationEdit"[^]*?Assistant\.editQuestion\(exchange\.modelData\)/);
+    assert.match(exchange, /visible: exchange\.latest && \(exchange\.canCopy \|\| exchange\.canRetry\)/);
+    // Copy and Speak only for an answer there is.
+    assert.match(exchange, /readonly property bool canCopy: !exchange\.failed && exchange\.answer !== ""/);
+    assert.match(exchange, /objectName: "assistantCopyAnswer"\n\s*visible: exchange\.canCopy/);
+});
+
+test("the composer shows what goes with the question as the reply does", () => {
+    const composer = read("Assistant/AssistantComposer.qml");
+    // One component for both fields; no chips of its own.
+    assert.match(composer, /AssistantAttachments \{\n\s*id: attached\n\s*width: parent\.width\n\s*blockRadius: root\.innerRadius\n\s*visible: hasAny && !Assistant\.setupRequired\n/);
+    assert.doesNotMatch(composer, /id: screenChip|id: attachmentFlow|Assistant\.detachScreen\(\)|Assistant\.removeAttachment\(/);
+    // Its height counts above the field and against the transcript's room.
+    assert.match(composer, /readonly property real aboveField:[^]*?\+ \(attached\.visible \? attached\.height \+ root\.spacing : 0\)\n/);
+    assert.match(composer, /readonly property real chrome:[^]*?attached\.visible \? attached\.height \+ root\.spacing : 0/);
+    const chips = read("Assistant/AssistantAttachments.qml");
+    assert.match(chips, /objectName: "assistantScreenChip"/);
+    assert.match(chips, /objectName: "assistantAttachment_" \+ attachmentChip\.modelData\.id/);
+    assert.match(chips, /onTriggered: Assistant\.detachScreen\(\)/);
+    assert.match(chips, /onTriggered: Assistant\.removeAttachment\(attachmentChip\.modelData\.id\)/);
+    // Each image still says whether it is a desktop screenshot when it is sent.
+    assert.match(read("Common/Assistant.qml"),
+        /item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}/);
 });

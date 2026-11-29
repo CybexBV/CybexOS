@@ -544,23 +544,28 @@ Singleton {
     // "Try again" on a failed or stopped answer: the same question, in the
     // same conversation, which keeps its agent, model and effort. A first
     // question without a conversation is asked of the agent it went to.
-    function retry() {
-        const last = turn;
-        if (busy || !AssistantTurnViews.retryable(last))
+    // `shown`: an answer of the conversation the composer shows (History's),
+    // asked again in that conversation; without it, the latest answer.
+    function retry(shown) {
+        const last = shown || turn;
+        if (busy || !AssistantTurnViews.retryable(last) || (shown && continuing === ""))
             return;
-        if ((last.conversation || "") !== "")
+        if (!shown && (last.conversation || "") !== "")
             followReply();
-        else if (continuing === "")
+        else if (!shown && continuing === "")
             agentOverride = last.agent || "";
         send(last.prompt);
     }
 
-    // "Edit": the answer's question back in its field, to change and send.
-    function editQuestion() {
-        if (!turn || (turn.prompt || "") === "")
+    // "Edit": the answer's question back in its field, to change and send;
+    // `shown` as for retry.
+    function editQuestion(shown) {
+        const last = shown || turn;
+        if (!last || (last.prompt || "") === "")
             return;
-        followReply();
-        draft = turn.prompt;
+        if (!shown)
+            followReply();
+        draft = last.prompt;
     }
 
     // A failed answer's heading in its red block; the agent's own message
