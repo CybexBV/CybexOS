@@ -13,7 +13,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import tempfile
 
 from . import steps
 
@@ -776,23 +775,6 @@ def file_state(path):
 
 def content(state):
     return None if state is None else state[0]
-
-
-def write_atomic(path, data, mode):
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=".cybexos-assistant-", dir=directory)
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            os.fchmod(stream.fileno(), mode)
-            stream.write(data)
-        os.replace(temporary, path)
-    except BaseException:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
 
 
 class Snapshots:

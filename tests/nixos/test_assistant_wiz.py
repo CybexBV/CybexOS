@@ -427,6 +427,17 @@ class ChangeLogTest(unittest.TestCase):
         notes.symlink_to(real)
         self.assertEqual(self.status()[entry["id"]]["status"], "changed")
 
+    def test_state_files_are_private_and_a_failed_write_leaves_nothing(self):
+        from cybexos_assistant import protocol
+        folder = self.root / "state"
+        protocol.write_private(folder / "state.json", b"{}")
+        self.assertEqual((folder.stat().st_mode & 0o777, (folder / "state.json").stat().st_mode & 0o777),
+                         (0o700, 0o600))
+        with self.assertRaises(TypeError):
+            protocol.write_private(folder / "state.json", "not bytes")
+        self.assertEqual([path.name for path in folder.iterdir()], ["state.json"])
+        self.assertEqual((folder / "state.json").read_bytes(), b"{}")
+
     def test_a_new_key_is_removed_again(self):
         [entry] = self.turn_writing("t-1", {"clock24": True})
         self.assertFalse(entry["hadBefore"])

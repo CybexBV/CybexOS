@@ -12,13 +12,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 from pathlib import Path
 import re
 import secrets
-import tempfile
 
-from .protocol import LOG, encode, now_ms
+from .protocol import LOG, encode, now_ms, write_private
 
 
 RETENTION = ("month", "forever", "session")
@@ -149,12 +147,7 @@ class History:
         if self.mode == "session" or record["id"] not in self.records:
             return
         try:
-            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".conversation-", dir=self.directory)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(encode(record))
-            os.replace(temporary, self._path(record["id"]))
+            write_private(self._path(record["id"]), encode(record), ".conversation-")
         except OSError as error:
             LOG.warning("could not save a conversation: %s", error)
 

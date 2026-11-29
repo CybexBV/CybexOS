@@ -35,7 +35,6 @@ import secrets
 import shutil
 import signal
 import socket
-import tempfile
 import time
 
 from . import auth, history as history_module, mcp, policy, prompt, routines, speech, steps
@@ -48,7 +47,7 @@ from .history import History
 from .protocol import (
     BUSY, LOG, MAX_LINE, MAX_PROMPT, NOT_FOUND, PROTOCOL, UNAVAILABLE, RpcFault,
     default_state_dir, encode, error_frame, iter_lines, notification, now_ms, parse_json,
-    result_frame, screenshot_dir,
+    result_frame, screenshot_dir, write_private,
 )
 from .transport import (
     ATTACHMENT_KINDS, IMAGE_SUFFIXES, MAX_ATTACHMENTS, MAX_FILE, Client, Lane,
@@ -750,12 +749,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                 turn = None
         document = {"version": 2, "turn": turn}
         try:
-            self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".state-", dir=self.state_path.parent)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(encode(document))
-            os.replace(temporary, self.state_path)
+            write_private(self.state_path, encode(document), ".state-")
         except OSError as error:
             LOG.warning("could not save assistant state: %s", error)
 
