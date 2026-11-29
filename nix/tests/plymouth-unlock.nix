@@ -7,6 +7,8 @@
 # character stands on the field), bullets appearing as the passphrase is
 # typed, and the same at double scale, through plymouthd and `plymouth
 # ask-for-password` in the booted system, as nix/tests/lifecycle.nix runs it.
+# There it also waits for the logo's glitch and checks that the logo is
+# plain again once the desktop takes over.
 #
 # Only the theme and the installed systems' quiet kernel parameters are taken
 # from the Cybex OS module (nix/modules/default.nix). Plymouth keeps to its
@@ -62,6 +64,9 @@ pkgs.testers.runNixOSTest {
     # The progress bar's last tenth at double scale: the bar (300x10) takes
     # the field's place, 340..940 x 466..486.
     BAR_END2 = (880, 468, 936, 484)
+    # Beside the logo at double scale (451..829 x 260..348), where only its
+    # glitch frames draw (401..879): torn slices and the split ghosts.
+    BESIDE2 = ((403, 262, 447, 346), (833, 262, 877, 346))
 
     def crop(name, box):
         return Image.open(machine.out_dir / f"{name}.png").convert("RGB").crop(box).tobytes()
@@ -125,6 +130,14 @@ pkgs.testers.runNixOSTest {
     machine.succeed("systemd-run --unit=cybexos-plymouth-test --service-type=exec -- $(command -v plymouthd) --no-daemon --mode=boot --tty=/dev/tty2 --kernel-command-line='quiet splash plymouth.ignore-serial-consoles plymouth.force-scale=2' --debug --debug-file=/run/cybexos-plymouth.log")
     machine.wait_until_succeeds("plymouth --ping", timeout=30)
     machine.succeed("plymouth --show-splash; chvt 2")
+    # The first burst comes a second or two in, the next 7 to 12 seconds
+    # later; each lasts 0.4 seconds.
+    deadline = time.monotonic() + 20
+    while True:
+        machine.screenshot("08-double-scale-glitch")
+        if sum(lit(crop("08-double-scale-glitch", box)) for box in BESIDE2) > 40:
+            break
+        assert time.monotonic() < deadline, "the logo never glitched"
     machine.succeed("systemd-run --unit=cybexos-plymouth-ask --service-type=exec -- $(command -v plymouth) ask-for-password --prompt='Unlock Cybex OS qualification disk' --command=${sink}")
     time.sleep(2)
     machine.screenshot("09-double-scale-empty")
@@ -143,6 +156,9 @@ pkgs.testers.runNixOSTest {
     machine.succeed("plymouth update --status=cybexos-desktop-ready")
     time.sleep(0.5)
     machine.screenshot("12-double-scale-desktop-ready")
+    # The frame left to the desktop shows the plain logo.
+    assert all(lit(crop("12-double-scale-desktop-ready", box)) == 0 for box in BESIDE2), \
+        "the logo still glitches when the desktop takes over"
     machine.succeed("plymouth quit")
     for name in ("09-double-scale-empty", "10-double-scale-typing"):
         plain_field(name, GAP2, FIELD2, BELOW2)
