@@ -261,7 +261,14 @@ PanelWindow {
     property bool statusShown: false
     // He has faded and lets clicks through to the window underneath.
     property bool faded: false
-    onFadedChanged: Assistant.faded = faded
+    // Back under a resting pointer, he takes clicks only once Hyprland has
+    // told this surface the pointer is on it (the hover the nudge below
+    // brings). Until then he keeps his faded look, so he never looks back
+    // while a press would still reach the window underneath: until the
+    // hover arrives, the nudge is given up, or RETURN_SETTLE_MS at most.
+    property bool returning: false
+    readonly property bool looksFaded: faded || returning
+    onLooksFadedChanged: Assistant.faded = looksFaded
     // The pointer's way across him since it came onto him, for the decision
     // whether it passed through (AssistantHelpers.passedThrough).
     property var passSamples: []
@@ -362,6 +369,7 @@ PanelWindow {
         // Back under a pointer resting on him: he greets it as a hover would.
         if (reason === "rest") {
             rest.restart();
+            returning = !characterHover.hovered;
             startRefocus(cursorProbe.lastGlobal);
         }
     }
@@ -383,13 +391,23 @@ PanelWindow {
         refocusAt = at;
         refocusTries = 0;
         refocus.interval = AssistantHelpers.REFOCUS_FIRST_MS;
-        if (at !== null)
+        if (at !== null && !refocusBlocked)
             refocus.restart();
+        else
+            stopRefocus();
     }
 
     function stopRefocus() {
         refocus.stop();
         refocusAt = null;
+        returning = false;
+    }
+
+    Timer {
+        id: returnSettle
+        interval: AssistantHelpers.RETURN_SETTLE_MS
+        running: root.returning
+        onTriggered: root.returning = false
     }
 
     onRefocusBlockedChanged: {
@@ -650,7 +668,7 @@ PanelWindow {
             boxAbove: root.dockPlace.above
             helper: Assistant.helper
             facing: Assistant.facing
-            opacity: root.faded ? AssistantHelpers.FADED_OPACITY : 1
+            opacity: root.looksFaded ? AssistantHelpers.FADED_OPACITY : 1
             rotation: root.tuck === "left" ? AssistantHelpers.TUCK_TILT
                 : root.tuck === "right" ? -AssistantHelpers.TUCK_TILT : 0
             scale: dragArea.pressed && !root.dragging ? 0.94 : root.dragging ? 1.06 : 1

@@ -12,10 +12,11 @@
 # stops on him and clicks must open his box and never reach the window (with
 # either hover setting); a pass right across him must fade him so a click
 # there reaches the window, and once he is back under the resting pointer a
-# click without moving, at once, must reach him again. An approach that
-# overshoots him and comes straight back must not fade him; a pointer that
-# rests on him and moves on is never pulled back; and at a fractional scale
-# the pointer Hyprland reports and the shell's output agree.
+# click without moving, at once, must reach him again, also one pressed the
+# moment he reports back. An approach that overshoots him and comes straight
+# back must not fade him; a pointer that rests on him and moves on is never
+# pulled back; and at a fractional scale the pointer Hyprland reports and the
+# shell's output agree.
 #
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
@@ -198,13 +199,13 @@ in pkgs.testers.runNixOSTest {
         # Not --user-unit: for root that also matches _UID=0.
         return machine.succeed(f"journalctl _SYSTEMD_USER_UNIT=quickshell.service -b --no-pager -o short-monotonic{after}")
 
-    def wait(predicate, timeout=10):
+    def wait(predicate, timeout=10, every=0.25):
         deadline = time.monotonic() + timeout
         while True:
             value = predicate()
             if value or time.monotonic() >= deadline:
                 return value
-            time.sleep(0.25)
+            time.sleep(every)
 
     # ---- real pointer input -------------------------------------------------
     # The USB tablet's absolute axes span the whole output, 0..32767. USB polls
@@ -741,6 +742,34 @@ in pkgs.testers.runNixOSTest {
     record["passed"] = bool(scaled) and record["faded"] and record["back"] and record["clickOpens"] \
         and not record["probeGotClick"]
     report(record, ("monitor", "faded", "back", "clickOpens", "probeGotClick"))
+
+    # Pressed the moment he reports back under the resting pointer, the
+    # press is his: he looks back, and reports back, only once the pointer
+    # is his again. Hovering shows the status line here, so only the press
+    # opens his box.
+    name = "k-press-on-return"
+    place(*over, {"assistantHover": "status"})
+    journal_start = journal_cursor()
+    state = assistant()
+    size = state["size"]
+    centre = (state["x"] + size / 2, state["y"] + size / 2)
+    record = {"scenario": name}
+    record["faded"] = sweep_fade(centre)
+    move(*centre, 0)
+    rested = time.monotonic()
+    record["back"] = bool(wait(lambda: not assistant().get("faded"), 3, every=0.02))
+    record["backAfterMs"] = round((time.monotonic() - rested) * 1000)
+    before = presses()
+    button(True)
+    button(False, 0.3)
+    record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
+    time.sleep(0.3)
+    record["probeGotClick"] = presses() != before
+    machine.screenshot(name)
+    record["boxClosed"] = box_closed()
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = record["faded"] and record["back"] and record["composing"] and not record["probeGotClick"]
+    report(record, ("faded", "back", "backAfterMs", "composing", "probeGotClick"))
 
     # ---- default apps -------------------------------------------------------
     # Every job Software offers, with Cybex OS's picks from the machine's

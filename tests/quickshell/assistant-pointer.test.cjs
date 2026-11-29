@@ -312,15 +312,23 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.match(window, /id: readWatch\s*interval: AssistantHelpers\.FADE_READ_TIMEOUT_MS\s*running: root\.faded\s*onTriggered: root\.unfade\("unread"\)/);
     assert.match(window, /readonly property bool fadeBlocked: !Settings\.assistantFade \|\| boxOpen/);
     assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked\)\s*cursorProbe\.pending = false;\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);
-    assert.match(window, /onFadedChanged: Assistant\.faded = faded/);
+    // Back under a resting pointer he looks faded, and reports so, until the
+    // pointer is his: the hover, the nudge given up, or a short cap.
+    assert.match(window, /readonly property bool looksFaded: faded \|\| returning\s*onLooksFadedChanged: Assistant\.faded = looksFaded/);
+    assert.doesNotMatch(window, /onFadedChanged/);
+    assert.match(window, /function stopRefocus\(\) \{\s*refocus\.stop\(\);\s*refocusAt = null;\s*returning = false;/);
+    assert.match(window, /if \(at !== null && !refocusBlocked\)\s*refocus\.restart\(\);\s*else\s*stopRefocus\(\);/);
+    assert.match(window, /id: returnSettle\s*interval: AssistantHelpers\.RETURN_SETTLE_MS\s*running: root\.returning\s*onTriggered: root\.returning = false/);
+    assert.ok(A.RETURN_SETTLE_MS > A.REFOCUS_FIRST_MS + A.REFOCUS_RETRY_MS && A.RETURN_SETTLE_MS <= 500,
+        String(A.RETURN_SETTLE_MS));
     // Faded, he stays findable on a dark or busy wallpaper: one named value.
-    assert.match(window, /opacity: root\.faded \? AssistantHelpers\.FADED_OPACITY : 1/);
+    assert.match(window, /opacity: root\.looksFaded \? AssistantHelpers\.FADED_OPACITY : 1/);
     assert.ok(A.FADED_OPACITY >= 0.3 && A.FADED_OPACITY <= 0.4, String(A.FADED_OPACITY));
     // Back under a still pointer, Hyprland is asked to look at the pointer
     // again, or the next click would still reach the window underneath:
     // read live first, a pixel towards his middle, and never once anything
     // else has happened.
-    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*startRefocus\(cursorProbe\.lastGlobal\);/);
+    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*returning = !characterHover\.hovered;\s*startRefocus\(cursorProbe\.lastGlobal\);/);
     assert.match(window, /readonly property bool refocusBlocked: faded \|\| characterHover\.hovered \|\| boxOpen \|\| pressing \|\| dragging\s*\|\| menu\.opened \|\| !visible \|\| !Assistant\.shown/);
     assert.match(window, /onRefocusBlockedChanged: \{\s*if \(refocusBlocked\)\s*stopRefocus\(\);/);
     assert.match(window, /function fade\(lastPoint\) \{\s*faded = true;\s*stopRefocus\(\);/);

@@ -314,6 +314,11 @@ function refocusStep(live, stored, area) {
 var REFOCUS_FIRST_MS = 32;
 var REFOCUS_RETRY_MS = 150;
 var REFOCUS_TRIES = 2;
+// Back under a resting pointer, he keeps his faded look until this surface
+// has the pointer (the hover the nudge brings), so he never looks back while
+// a press would still reach the window underneath; for this long at most,
+// past both tries and their hyprctl runs.
+var RETURN_SETTLE_MS = 400;
 
 // His menu (a right click on him): beside where he takes the pointer, level
 // with his top, on the side with room (the right first), never over his
@@ -1378,6 +1383,7 @@ var exported = {
     REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
     REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
     REFOCUS_TRIES: REFOCUS_TRIES,
+    RETURN_SETTLE_MS: RETURN_SETTLE_MS,
     menuPlacement: menuPlacement,
     FADE_READ_TIMEOUT_MS: FADE_READ_TIMEOUT_MS,
     fadeStart: fadeStart,
