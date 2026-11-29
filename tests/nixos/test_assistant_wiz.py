@@ -294,11 +294,40 @@ class PromptSkillAgreementTest(unittest.TestCase):
             self.assertIn(command, section)
         self.assertIn("doctor_run", section)
         self.assertIn("window always asks the person", section)
-        self.assertIn("are not needed", section)
+        # The fallback still commits through the conflict-aware writer: the
+        # snapshot is for Undo, not for a concurrent change in Settings.
+        self.assertIn("quickshell-settings.md#merge-safely", section)
+        self.assertIn("shell's writer", section)
+        self.assertNotIn("are not needed", section)
+        self.assertIn("shell's writer", prompt.INSTRUCTIONS)
+        self.assertIn("references/quickshell-settings.md", prompt.INSTRUCTIONS)
         settings = (self.SKILL / "references" / "quickshell-settings.md").read_text()
         self.assertIn("## When you are Whiz", settings)
+        whiz = settings[settings.index("## When you are Whiz"):settings.index("## Merge safely")]
+        self.assertIn("[Merge safely](#merge-safely)", whiz)
+        self.assertIn("only for Undo", whiz)
         # The skill's own entry points the assistant reference out.
         self.assertIn("(references/assistant.md)", (self.SKILL / "SKILL.md").read_text())
+
+    def test_every_assistant_setting_is_documented(self):
+        # His settings in SettingsHelpers.js defaults(), in the skill's list
+        # and in the user guide's table.
+        helpers = (ROOT / "desktop/quickshell/Common/SettingsHelpers.js").read_text()
+        body = helpers[helpers.index("function defaults()"):]
+        body = body[:body.index("\n}\n")]
+        keys = set(re.findall(r"^\s*(assistant[A-Z]\w*):", body, re.M))
+        self.assertIn("assistantSize", keys)
+        self.assertIn("assistantTuckHintSeen", keys)
+        rules = (self.SKILL / "references" / "assistant.md").read_text()
+        listed = rules[rules.index("## His settings"):]
+        listed = listed[:listed.index("\n## ")]
+        guide = (ROOT / "docs" / "assistant.md").read_text()
+        table = guide[guide.index("\n## Settings\n"):]
+        table = table[:table.index("\n### ")]
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                self.assertIn(f"`{key}`", listed)
+                self.assertIn(f"`{key}`", table)
 
     def test_the_skills_links_resolve(self):
         for document in [self.SKILL / "SKILL.md", *sorted((self.SKILL / "references").glob("*.md"))]:

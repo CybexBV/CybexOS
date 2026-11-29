@@ -59,7 +59,9 @@ for approval cards), the models and efforts (`assistantClaudeModel`,
 `assistantCodexModel`, `assistantClaudeEffort`, `assistantCodexEffort`,
 `assistantCodexFast`), `assistantSpeak`, `assistantScreenContext`,
 `assistantWindowContext`, `assistantHistory`, `assistantNotify`,
-`assistantHover`, `assistantFade`, `assistantTuck` and where he stands
+`assistantHover`, `assistantFade`, `assistantSize` (`small`, `medium`, the
+default, or `large`), `assistantTuck` (the screen edge he is tucked behind),
+`assistantTuckHintSeen` (the first tuck's hint was shown) and where he stands
 (`assistantShown`, `assistantScreen`, `assistantX`, `assistantY`). Accepted
 values are in `/etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js`.
 They belong to the person: Whiz's `settings_set` tool refuses them.
@@ -103,12 +105,17 @@ here.
   files he edited and widgets; staged system changes are undone in Software
   Update. Opening apps, showing a setting, and focusing, moving or closing
   windows cannot be undone, and closing a window always asks the person.
-- Editing `~/.config/cybexos/shell.json` by hand is a fallback: change only
-  the requested keys with the file-editing tool. The service snapshots the
-  file first, so the backup and writer steps of
-  [Quickshell settings](quickshell-settings.md) are not needed.
-- NixOS apps: `cybex apps install --json APP` or `cybex apps remove --json APP`,
-  never with `--yes`. Other system changes: a module in `/etc/nixos/local`,
+- Changing `~/.config/cybexos/shell.json` without the tools is a fallback:
+  change only the requested keys and commit them through the shell's writer,
+  as [Quickshell settings](quickshell-settings.md#merge-safely) says, so a
+  change made in Settings meanwhile is not lost. The service snapshots the
+  file when the answer starts, but only for Undo.
+- NixOS apps: `cybex apps install --json APP` or
+  `cybex apps remove --json --source nix APP`, never with `--yes`. Flathub
+  apps only through `flatpak_install` and `flatpak_remove`, which ask the
+  person and record Undo: `cybex apps` would change them at once, so the
+  assistant refuses it for a Flathub ID, `--source flathub` or a removal
+  without `--source nix`. Other system changes: a module in `/etc/nixos/local`,
   then `cybex update stage local`. Then `cybex update status` until it is
   ready, and `cybex update apply TRANSACTION REVIEW_TOKEN`; the person
   authenticates. Never sudo, `nixos-rebuild`, a restart or a power-off.

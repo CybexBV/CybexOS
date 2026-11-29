@@ -674,20 +674,37 @@ class PolicyTest(unittest.TestCase):
         staged = self.decide("cybex update stage local")
         self.assertEqual((staged.action, staged.step), ("allow", "Waiting for administrator authentication"))
         self.assertEqual(self.decide("cybex software stage '{\"add\": [\"obsidian\"]}'").action, "allow")
-        # The public CLI's app installs and removals stage the same way (Flathub
-        # apps need no administrator), and so does device firmware.
-        for command, step in (("cybex apps install --json obsidian", "Waiting for administrator authentication"),
-                              ("cybex apps install obsidian gimp", "Waiting for administrator authentication"),
-                              ("cybex --json apps remove --source nix obsidian",
-                               "Waiting for administrator authentication"),
-                              ("cybex apps install --source=flathub --json org.gimp.GIMP", "Installing an app"),
-                              ("cybex apps remove --source flathub org.gimp.GIMP", "Removing an app"),
-                              ("cybex update stage firmware", "Waiting for administrator authentication")):
+        # The public CLI's NixOS app installs and removals stage the same way,
+        # and so does device firmware.
+        for command in ("cybex apps install --json obsidian", "cybex apps install --json obsidian gimp",
+                        "cybex apps install --json --source nix obsidian",
+                        "cybex apps install --json --source=nix org.gimp.GIMP",
+                        "cybex --json apps remove --source nix obsidian",
+                        "cybex apps remove --source nix obsidian --json", "cybex update stage firmware"):
             decision = self.decide(command)
-            self.assertEqual((decision.action, decision.step, decision.step_kind), ("allow", step, "install"), command)
-        # --yes would apply without the review; it is an ordinary command, which asks.
-        for command in ("cybex apps install -y obsidian", "cybex apps install --yes obsidian",
-                        "cybex apps remove --source flathub -y org.gimp.GIMP", "cybex apps install",
+            self.assertEqual((decision.action, decision.step, decision.step_kind),
+                             ("allow", "Waiting for administrator authentication", "install"), command)
+        # A Flathub app would change this account at once, without a review or
+        # Undo: explicitly, through a Flathub ID under the auto source, or a
+        # removal that may match an installed Flathub app by name. Those go
+        # through the flatpak tools, which ask and record Undo.
+        for command in ("cybex apps install --json --source flathub org.gimp.GIMP",
+                        "cybex apps install --source=flathub --json org.gimp.GIMP",
+                        "cybex apps install --json org.gimp.GIMP", "cybex apps install --json obsidian org.gimp.GIMP",
+                        "cybex apps install --source auto --json org.gimp.GIMP",
+                        "cybex apps remove --json --source flathub org.gimp.GIMP",
+                        "cybex apps remove --source flathub org.gimp.GIMP", "cybex apps remove --json obsidian",
+                        "cybex apps remove --json org.gimp.GIMP", "cybex apps install --source flathub -y org.gimp.GIMP",
+                        "cybex apps remove --source flathub -y org.gimp.GIMP", "cybex apps install org.gimp.GIMP",
+                        "sh -c 'cybex apps install --json org.gimp.GIMP'"):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn("flatpak_install", decision.message)
+        # --yes would apply without the review, and without --json the command
+        # waits to confirm: ordinary commands, which ask.
+        for command in ("cybex apps install -y obsidian", "cybex apps install --yes --json obsidian",
+                        "cybex apps install --source nix --json -y obsidian", "cybex apps install obsidian",
+                        "cybex apps remove --source nix obsidian", "cybex apps install",
                         "cybex apps install --source elsewhere obsidian", "cybex apps install --source",
                         "cybex apps install ../obsidian", "cybex apps update", "cybex update stage everything"):
             decision = self.decide(command)
@@ -695,6 +712,17 @@ class PolicyTest(unittest.TestCase):
         apply = self.decide("cybex update apply " + "0" * 32 + " " + "1" * 64)
         self.assertEqual((apply.action, apply.card["kind"]), ("ask", "apply"))
         self.assertIsNone(apply.key)
+
+    def test_flathub_ids_are_the_clis(self):
+        # The policy tells a Flathub ID apart the way `cybex apps install` does.
+        sys.path.insert(0, str(ROOT / "lifecycle"))
+        try:
+            from cybexos import flathub
+        finally:
+            sys.path.remove(str(ROOT / "lifecycle"))
+        self.assertEqual(policy.FLATHUB_ID.pattern, flathub.APP_ID.pattern)
+        for name in ("org.gimp.GIMP", "com.spotify.Client", "obsidian", "python3.12", "a.b"):
+            self.assertEqual(bool(policy.FLATHUB_ID.fullmatch(name)), flathub.valid_id(name), name)
 
     def test_refusals(self):
         for command, fragment in (("sudo rm -rf /", "administrator"), ("cd /tmp && sudo ls", "administrator"),

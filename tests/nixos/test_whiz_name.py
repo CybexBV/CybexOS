@@ -65,6 +65,18 @@ class WhizNameTests(unittest.TestCase):
         for path in sources:
             self.assertEqual(OLD.findall(path.read_text()), [], path.name)
 
+    def test_links_to_the_old_headings_still_land(self):
+        # Headings renamed with him keep their old anchors for links made before.
+        for document, old, new in (("docs/assistant.md", "wiz-elsewhere", "### Whiz elsewhere"),
+                                   ("docs/branding.md", "wiz-in-the-terminal-not-on-the-password-screens",
+                                    "### Whiz in the terminal, not on the password screens")):
+            with self.subTest(document=document):
+                text = (ROOT / document).read_text()
+                self.assertIn(f'<a id="{old}"></a>\n\n{new}\n', text)
+        # The repository's own links use the new anchors.
+        for path in (ROOT / "docs").rglob("*.md"):
+            self.assertEqual(re.findall(r"\]\([^)]*#wiz-[^)]*\)", path.read_text()), [], path)
+
 
 if __name__ == "__main__":
     unittest.main()

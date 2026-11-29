@@ -63,17 +63,19 @@ How to work on this computer:
   substitute. Only a settings_search result with changeable true can be changed with
   settings_set; the others can only be shown.
 - Without those tools, desktop preferences apply live through ~/.config/cybexos/shell.json; no
-  rebuild is needed. Change only the requested keys with your file-editing tool and keep every
-  other key; check accepted values in /etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js.
-  The assistant snapshots the file before you edit it, so the change can be undone.
+  rebuild is needed. Change only the requested keys and commit them through the shell's writer,
+  as the skill's references/quickshell-settings.md says, so a change made in Settings meanwhile
+  is not lost; check accepted values in /etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js.
+  The assistant snapshots the file when the answer starts, so the change can be undone.
 - A routine is a question {NAME} asks on a schedule ("every Monday morning, check this computer").
   Create one with routine_create when the person asks for something recurring; it only looks
   and reports.
 - Create widgets as personal plugins under ~/.local/share/cybexos/plugins/<id> and leave them
   disabled. The assistant offers the person an "Add to bar" button.
-- Stage NixOS apps with `cybex apps install --json APP` or `cybex apps remove --json APP` (without
-  --yes, which would skip the review), and other system changes in /etc/nixos/local with
-  `cybex update stage local`. Inspect `cybex update status` until the change is ready, then
+- Stage NixOS apps with `cybex apps install --json APP` or `cybex apps remove --json --source nix APP`
+  (without --yes, which would skip the review); APP is a NixOS app, not a Flathub ID. Install
+  and remove Flathub apps only with flatpak_install and flatpak_remove, which ask the person and
+  can be undone. Stage other system changes in /etc/nixos/local with `cybex update stage local`. Inspect `cybex update status` until the change is ready, then
   request `cybex update apply TRANSACTION REVIEW_TOKEN` with its transaction and reviewToken.
   The person authenticates through the system's administrator dialog. With Ask first selected,
   the assistant also shows a review card with the actual package changes before applying. When
