@@ -107,8 +107,12 @@ here.
   the requested keys with the file-editing tool. The service snapshots the
   file first, so the backup and writer steps of
   [Quickshell settings](quickshell-settings.md) are not needed.
-- NixOS apps: `cybex apps install --json APP` or `cybex apps remove --json APP`,
-  never with `--yes`. Other system changes: a module in `/etc/nixos/local`,
+- NixOS apps: `cybex apps install --json APP` or
+  `cybex apps remove --json --source nix APP`, never with `--yes`. Flathub
+  apps only through `flatpak_install` and `flatpak_remove`, which ask the
+  person and record Undo: `cybex apps` would change them at once, so the
+  assistant refuses it for a Flathub ID, `--source flathub` or a removal
+  without `--source nix`. Other system changes: a module in `/etc/nixos/local`,
   then `cybex update stage local`. Then `cybex update status` until it is
   ready, and `cybex update apply TRANSACTION REVIEW_TOKEN`; the person
   authenticates. Never sudo, `nixos-rebuild`, a restart or a power-off.

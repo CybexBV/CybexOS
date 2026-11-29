@@ -31,9 +31,13 @@ VENDOR_MESSAGE = ("Vendor files are read-only. Personal changes belong in ~/.con
                   "a personal plugin under ~/.local/share/cybexos/plugins, or /etc/nixos/local "
                   "staged with cybex update stage local.")
 ADMIN_MESSAGE = ("The assistant does not run commands as administrator. Stage apps with "
-                 "cybex apps install --json APP or cybex apps remove --json APP, and other system "
-                 "changes with cybex update stage local; the person reviews and authenticates the "
-                 "staged change.")
+                 "cybex apps install --json APP or cybex apps remove --json --source nix APP, "
+                 "and other system changes with cybex update stage local; the person reviews and "
+                 "authenticates the staged change.")
+FLATHUB_MESSAGE = ("cybex apps changes Flathub apps at once, without the person's review or Undo. "
+                   "Install or remove a Flathub app with the flatpak_install or flatpak_remove "
+                   "tool. Stage a NixOS app with cybex apps install --json --source nix APP or "
+                   "cybex apps remove --json --source nix APP.")
 REBUILD_MESSAGE = ("Cybex OS applies only reviewed changes. Use cybex update stage local, then request "
                    "cybex update apply TRANSACTION REVIEW_TOKEN instead of nixos-rebuild.")
 POWER_MESSAGE = ("The assistant never restarts, suspends or powers off the computer. Tell the "
@@ -73,6 +77,9 @@ STAGE_SCOPES = {"local", "upstream", "cybexos", "both", "firmware"}
 # `cybex apps install|remove` (lifecycle/cybexos/cli.py): app names, and
 # Flathub ids for --source flathub.
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
+# lifecycle/cybexos/flathub.py's APP_ID: what `cybex apps install` takes
+# from Flathub under the auto source.
+FLATHUB_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}")
 APP_SOURCES = ("auto", "nix", "flathub")
 SHELLS = {"bash", "sh", "zsh", "dash"}
 # Redirections that cannot write anything a person would miss.
@@ -413,24 +420,39 @@ def apply_card(command, transaction, status_path):
 
 
 def app_change(args):
-    """`cybex apps install|remove [--source S] APP…` without --yes: a staged
-    change, or a Flathub app for this account. Returns the source, or None
-    for anything else (--yes applies without the review, so it asks)."""
-    words = [arg for arg in args if arg != "--json"]
-    if words[:1] != ["apps"] or words[1:2] not in (["install"], ["remove"]):
+    """`cybex apps install|remove [--source S] [--yes] APP…`: (verb, source,
+    names, json, yes), or None for anything else."""
+    if [arg for arg in args if arg != "--json"][:1] != ["apps"]:
         return None
-    source, names, rest = "auto", [], words[2:]
+    words = [arg for arg in args if arg != "--json"][1:]
+    if words[:1] not in (["install"], ["remove"]):
+        return None
+    verb, source, names, yes, rest = words[0], "auto", [], False, words[1:]
     while rest:
         word = rest.pop(0)
         if word == "--source" and rest:
             source = rest.pop(0)
         elif word.startswith("--source="):
             source = word.split("=", 1)[1]
+        elif word in ("-y", "--yes"):
+            yes = True
         elif APP_NAME.fullmatch(word):
             names.append(word)
         else:
             return None
-    return source if names and source in APP_SOURCES else None
+    if not names or source not in APP_SOURCES:
+        return None
+    return verb, source, names, "--json" in args, yes
+
+
+def stages_for_nixos(verb, source, names):
+    """Whether `cybex apps VERB` certainly stages a NixOS change, the way
+    lifecycle/cybexos/cli_flows.py resolves it. An install with the auto
+    source takes a Flathub ID from Flathub; a removal with it may match an
+    installed Flathub app by ID or by name, so only --source nix is sure."""
+    if source == "nix":
+        return True
+    return verb == "install" and source == "auto" and not any(FLATHUB_ID.fullmatch(name) for name in names)
 
 
 def decide_command(command, home=None, status_path=None, depth=0):
@@ -455,12 +477,13 @@ def decide_command(command, home=None, status_path=None, depth=0):
                 return allow(step="Waiting for administrator authentication", step_kind="install")
             if verbs[:2] == ["software", "stage"] and len(verbs) == 3:
                 return allow(step="Waiting for administrator authentication", step_kind="install")
-            source = app_change(argv[1:])
-            if source == "flathub":
-                return allow(step="Installing an app" if verbs[1] == "install" else "Removing an app",
-                             step_kind="install")
-            if source is not None:
-                return allow(step="Waiting for administrator authentication", step_kind="install")
+            change = app_change(argv[1:])
+            if change is not None:
+                verb, source, names, json_mode, yes = change
+                if not stages_for_nixos(verb, source, names):
+                    return deny(FLATHUB_MESSAGE)
+                if json_mode and not yes:
+                    return allow(step="Waiting for administrator authentication", step_kind="install")
             if verbs[:2] == ["update", "apply"] and len(verbs) == 4:
                 card = apply_card(command, verbs[2], status_path)
                 return ask(card, key=None)

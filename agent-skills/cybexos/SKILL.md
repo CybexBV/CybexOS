@@ -41,7 +41,10 @@ do not copy a credential into a Nix declaration.
 Apps go through `cybex apps`: `cybex apps search QUERY` and `cybex apps info
 APP` read NixOS and Flathub, and `cybex apps install APP` or `cybex apps remove
 APP` stage a NixOS app as a reviewed change (add `--json` to return as soon as
-preparation starts; `--yes` would apply without the review). A desktop app
+preparation starts; `--yes` would apply without the review). With the
+default `--source auto`, an install takes a Flathub ID such as `org.gimp.GIMP`
+from Flathub and a removal may match an installed Flathub app; pass
+`--source nix` to be sure the change is a staged NixOS one. A desktop app
 NixOS has not prebuilt may come from Flathub instead: sandboxed, for the
 signed-in account only, outside system generations and rollback.
 `cybex apps search QUERY --source flathub` and `cybex apps info ID --source

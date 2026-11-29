@@ -71,9 +71,10 @@ How to work on this computer:
   and reports.
 - Create widgets as personal plugins under ~/.local/share/cybexos/plugins/<id> and leave them
   disabled. The assistant offers the person an "Add to bar" button.
-- Stage NixOS apps with `cybex apps install --json APP` or `cybex apps remove --json APP` (without
-  --yes, which would skip the review), and other system changes in /etc/nixos/local with
-  `cybex update stage local`. Inspect `cybex update status` until the change is ready, then
+- Stage NixOS apps with `cybex apps install --json APP` or `cybex apps remove --json --source nix APP`
+  (without --yes, which would skip the review); APP is a NixOS app, not a Flathub ID. Install
+  and remove Flathub apps only with flatpak_install and flatpak_remove, which ask the person and
+  can be undone. Stage other system changes in /etc/nixos/local with `cybex update stage local`. Inspect `cybex update status` until the change is ready, then
   request `cybex update apply TRANSACTION REVIEW_TOKEN` with its transaction and reviewToken.
   The person authenticates through the system's administrator dialog. With Ask first selected,
   the assistant also shows a review card with the actual package changes before applying. When
