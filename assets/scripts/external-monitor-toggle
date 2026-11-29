@@ -56,10 +56,15 @@ monitor_snapshot() {
   timeout 5s hyprctl monitors all -j 2>/dev/null
 }
 
+# The laptop's own panel: eDP, or LVDS/DSI on older and ARM-style hardware.
+# The connector's number varies (eDP-2 on some machines), so match the kind,
+# as looknfeel.lua and the lid guard do.
+internal='^(eDP|LVDS|DSI)-'
+
 active_external_names() {
-  jq -r '
+  jq -r --arg internal "$internal" '
     [.[]
-      | select(.name != "eDP-1")
+      | select(.name | test($internal) | not)
       | select((.disabled // false) == false)
       | select((.width // 0) > 0 and (.height // 0) > 0)
       | .name]
@@ -68,18 +73,24 @@ active_external_names() {
   ' <<<"$1"
 }
 
-edp_active() {
-  jq -e '
+# The internal panels Hyprland knows, enabled ones only with "active".
+panel_names() {
+  jq -r --arg internal "$internal" --arg which "${2:-all}" '
     .[]
-    | select(.name == "eDP-1")
-    | select((.disabled // false) == false)
-  ' <<<"$1" >/dev/null
+    | select(.name | test($internal))
+    | select($which == "all" or (.disabled // false) == false)
+    | .name
+  ' <<<"$1"
+}
+
+edp_active() {
+  [[ -n $(panel_names "$1" active) ]]
 }
 
 xreal_active() {
-  jq -e '
+  jq -e --arg internal "$internal" '
     .[]
-    | select(.name != "eDP-1")
+    | select(.name | test($internal) | not)
     | select((.disabled // false) == false)
     | select(
         ((.description // "") | test("XREAL|Nreal"; "i"))
@@ -87,17 +98,28 @@ xreal_active() {
   ' <<<"$1" >/dev/null
 }
 
+# Connector names are [A-Za-z0-9-] only, so they are safe inside the Lua
+# string.
 enable_edp() {
-  printf 'external-monitor-toggle: enabling eDP-1 after stable lid/output state\n' >&2
-  timeout 5s hyprctl eval \
-    'hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = "auto", disabled = false })' \
-    >/dev/null
+  local name status=0
+  while IFS= read -r name; do
+    [[ $name =~ ^[A-Za-z0-9-]+$ ]] || continue
+    printf 'external-monitor-toggle: enabling %s after stable lid/output state\n' "$name" >&2
+    timeout 5s hyprctl eval \
+      "hl.monitor({ output = \"$name\", mode = \"preferred\", position = \"0x0\", scale = \"auto\", disabled = false })" \
+      >/dev/null || status=1
+  done < <(panel_names "$1")
+  return "$status"
 }
 
 disable_edp() {
-  printf 'external-monitor-toggle: disabling eDP-1 after external output stabilized\n' >&2
-  timeout 5s hyprctl eval \
-    'hl.monitor({ output = "eDP-1", disabled = true })' >/dev/null
+  local name status=0
+  while IFS= read -r name; do
+    [[ $name =~ ^[A-Za-z0-9-]+$ ]] || continue
+    printf 'external-monitor-toggle: disabling %s after external output stabilized\n' "$name" >&2
+    timeout 5s hyprctl eval "hl.monitor({ output = \"$name\", disabled = true })" >/dev/null || status=1
+  done < <(panel_names "$1" active)
+  return "$status"
 }
 
 if [[ -z ${XDG_RUNTIME_DIR:-} || -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
@@ -170,7 +192,7 @@ watch_lid_events() {
 }
 
 # UPower can announce dock power before DisplayPort exists, which caused the
-# old helper to reload eDP-1 immediately. Lid and output events therefore
+# old helper to reload the panel immediately. Lid and output events therefore
 # feed the same debounce queue, and this slow comparison of the actual lid/DRM
 # state catches whatever both streams miss. The wait is a builtin read on a
 # FIFO nobody writes, so no process is spawned between samples.
@@ -233,20 +255,20 @@ reconcile_state() {
 
   if $glasses_active || [[ $current_lid == closed && -n $external_second ]]; then
     if $panel_active; then
-      disable_edp
+      disable_edp "$monitors"
     fi
     return 0
   fi
 
   if [[ $current_lid == closed ]]; then
     # The dock may still be enumerating. Preserve the current panel state: in
-    # particular, never turn a disabled eDP-1 on just to turn it off again when
+    # particular, never turn a disabled panel on just to turn it off again when
     # DP appears. Opening the lid arrives as a logind event.
     return 0
   fi
 
   if ! $panel_active; then
-    enable_edp
+    enable_edp "$monitors"
   fi
 }
 
