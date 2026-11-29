@@ -1709,7 +1709,7 @@ Singleton {
         if (!entry || !AssistantHelpers.looksLikeFailure(entry.summary, entry.body, critical))
             return;
         const summary = String(entry.displaySummary || entry.summary || "").replace(/\s+/g, " ").trim();
-        if (summary === "" || entry.appName === "Whiz")
+        if (summary === "" || AssistantHelpers.ownNotification(entry.appName))
             return;
         const now = Date.now();
         warnings = warnings.filter(item => now - item.at < AssistantHelpers.SITUATION_MS).slice(-40)
@@ -2003,7 +2003,7 @@ Singleton {
         const pose = moment === "waiting" ? "needs-input" : failed ? "sorry" : "finished";
         turnNotice.conversation = snapshot.conversation || "";
         turnNotice.running = false;
-        turnNotice.command = ["notify-send", "--app-name=Whiz", "--icon=" + posesDir + pose + ".png",
+        turnNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME, "--icon=" + posesDir + pose + ".png",
             "--urgency=" + (moment === "waiting" ? "critical" : "normal")].concat(actions, [title, body]);
         turnNotice.running = true;
     }
@@ -2057,7 +2057,7 @@ Singleton {
         const routine = params.routine || {};
         routineNotice.conversation = conversation;
         routineNotice.running = false;
-        routineNotice.command = ["notify-send", "--app-name=Whiz",
+        routineNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME,
             "--icon=" + posesDir + (params.attention ? "needs-input" : "finished") + ".png",
             "--action=open=" + I18n.tr("Open"),
             params.attention ? I18n.format("%1: something needs you", [routine.title || I18n.tr("Routine")])

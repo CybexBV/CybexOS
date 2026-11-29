@@ -96,7 +96,7 @@ AssistantSurface {
     // "Explain the latest notification".
     readonly property var lastNotification: {
         const entry = (Notifs.entries || [])[0];
-        if (!entry || entry.appName === "Whiz" || (entry.displaySummary || entry.summary || "") === "")
+        if (!entry || AssistantHelpers.ownNotification(entry.appName) || (entry.displaySummary || entry.summary || "") === "")
             return null;
         return Assistant.now - (entry.lastArrived || entry.arrived || 0) < AssistantHelpers.SITUATION_MS
             ? entry : null;

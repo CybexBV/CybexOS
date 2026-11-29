@@ -399,7 +399,7 @@ Singleton {
         let result = entry.live ? Helpers.senderActions(entry.actions) : [];
         // Something went wrong: Whiz can be asked about it (docs/assistant.md).
         // (A singleton the notification tests do not load.)
-        if (typeof Assistant !== "undefined" && Assistant.canAsk && entry.appName !== "Whiz"
+        if (typeof Assistant !== "undefined" && Assistant.canAsk && !AssistantHelpers.ownNotification(entry.appName)
                 && AssistantHelpers.looksLikeFailure(entry.summary,
                 entry.body, entry.urgency === NotificationUrgency.Critical))
             result.unshift({ kind: "ask-wiz", text: I18n.tr("Ask Whiz") });

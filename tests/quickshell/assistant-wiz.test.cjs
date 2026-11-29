@@ -213,7 +213,7 @@ test("the first suggestions show what Whiz does here, and change nothing until a
         assert.match(tools, new RegExp(`"${tool}": \\{`), tool);
     // The notification one only when there is one, sent with it attached.
     assert.match(block, /if \(root\.lastNotification\)\s*list\.push\(\{ text: I18n\.tr\("Explain the latest notification"\), notification: true \}\)/);
-    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?entry\.appName === "Whiz"[\s\S]*?AssistantHelpers\.SITUATION_MS/);
+    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?AssistantHelpers\.ownNotification\(entry\.appName\)[\s\S]*?AssistantHelpers\.SITUATION_MS/);
     assert.match(composer, /function explainNotification\(\) \{[\s\S]*?Assistant\.attach\(\{ kind: "text"[\s\S]*?Assistant\.send\(/);
     assert.match(composer, /else if \(chip\.modelData\.notification\)\s*root\.explainNotification\(\);/);
     assert.match(block, /return root\.situational \? \[root\.situational\]\.concat\(list\.slice\(0, 3\)\) : list;/);

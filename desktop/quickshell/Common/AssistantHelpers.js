@@ -1184,6 +1184,16 @@ function effortLabel(agent, value) {
 // A question that took this long earns a notification when it finishes out of sight.
 var NOTIFY_AFTER_MS = 20000;
 
+// The app name Whiz sends his notifications under, and every name that marks
+// one as his own: before the rename he sent them under his old name, and
+// saved notification history still holds those (docs/assistant.md).
+var NOTIFY_APP_NAME = "Whiz";
+var OWN_APP_NAMES = [NOTIFY_APP_NAME, "Wiz"];
+
+// Whether a notification with this app name is one Whiz sent himself.
+function ownNotification(appName) {
+    return OWN_APP_NAMES.indexOf(String(appName || "")) !== -1;
+}
 
 // Whether a turn's moment ("finished" or "waiting") becomes a notification.
 function notifies(setting, moment, boxVisible, durationMs) {
@@ -1330,6 +1340,9 @@ var exported = {
     effortFor: effortFor,
     effortLabel: effortLabel,
     NOTIFY_AFTER_MS: NOTIFY_AFTER_MS,
+    NOTIFY_APP_NAME: NOTIFY_APP_NAME,
+    OWN_APP_NAMES: OWN_APP_NAMES,
+    ownNotification: ownNotification,
     notifies: notifies,
     isImagePath: isImagePath,
     localPath: localPath,
