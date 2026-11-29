@@ -25,10 +25,11 @@ import "Common/AssistantHelpers.js" as AssistantHelpers
 //
 // He keeps out of the way: dragged near a corner or side he lands there,
 // pushed past a side edge he tucks away with only his hat showing, and a
-// pointer that passes right across him without slowing makes him fade and
-// lets its clicks through to the window underneath for a few seconds
-// (assistantFade). A pointer that comes to rest on him never fades him.
-// A right click (or the Menu key's press action) offers a short menu.
+// pointer that passes right across him without slowing, on out of his
+// surroundings, makes him fade and lets clicks through to the window
+// underneath (assistantFade): until the pointer comes to rest on him, or a
+// few seconds after it has gone elsewhere. A pointer that comes to rest on
+// him never fades him. A right click offers a short menu.
 PanelWindow {
     id: root
 
@@ -111,6 +112,7 @@ PanelWindow {
     // draws the whole window twice a second for nothing. The box's surfaces
     // take focus back themselves as they open.
     onBoxOpenChanged: {
+        stopRefocus();
         if (!boxOpen)
             root.contentItem.forceActiveFocus();
     }
@@ -194,6 +196,8 @@ PanelWindow {
             settled = false;
             entered = false;
             faded = false;
+            cursorProbe.pending = false;
+            stopRefocus();
             Assistant.fileOver = false;
         }
         Qt.callLater(root.enter);
@@ -268,6 +272,8 @@ PanelWindow {
     readonly property bool fadeBlocked: !Settings.assistantFade || boxOpen || dragging || pressing || tuck !== ""
         || Assistant.waiting || menu.opened || !Assistant.shown
     onFadeBlockedChanged: {
+        if (fadeBlocked)
+            cursorProbe.pending = false;
         if (fadeBlocked && faded)
             unfade("");
     }
@@ -329,16 +335,20 @@ PanelWindow {
             rest.restart();
     }
 
-    // Decided as the pointer leaves: only a pass right across him fades him.
+    // Decided as the pointer leaves: only a pass right across him fades
+    // him, and only once the pointer has gone on out of his surroundings
+    // (AssistantHelpers.passConfirm), so an approach that overshoots him
+    // and comes straight back still clicks him.
     function pointerLeft() {
         const samples = passSamples;
         passSamples = [];
-        if (!fadeBlocked && AssistantHelpers.passedThrough(samples, Date.now(), root.size))
-            fade(samples[samples.length - 1]);
+        if (!fadeBlocked && !faded && AssistantHelpers.passedThrough(samples, Date.now(), root.size))
+            cursorProbe.confirm(samples[samples.length - 1]);
     }
 
     function fade(lastPoint) {
         faded = true;
+        stopRefocus();
         rest.stop();
         statusGrace.stop();
         statusShown = false;
@@ -352,24 +362,80 @@ PanelWindow {
         // Back under a pointer resting on him: he greets it as a hover would.
         if (reason === "rest") {
             rest.restart();
-            refocus.restart();
+            startRefocus(cursorProbe.lastGlobal);
         }
     }
 
     // Back under a still pointer, the compositor does not tell this surface
     // the pointer is on it until the pointer moves, so the next click would
     // still reach the window underneath. A pixel's move and back, where the
-    // pointer already is, makes Hyprland look again.
+    // pointer already is, makes Hyprland look again: once his input region
+    // is back (a frame or two), and once more should no hover follow. Each
+    // try reads the pointer first and moves it only while it is still where
+    // it rested and nothing else has happened since (refocusStep): a person
+    // who has moved on is never pulled back.
+    property var refocusAt: null
+    property int refocusTries: 0
+    readonly property bool refocusBlocked: faded || characterHover.hovered || boxOpen || pressing || dragging
+        || menu.opened || !visible || !Assistant.shown
+
+    function startRefocus(at) {
+        refocusAt = at;
+        refocusTries = 0;
+        refocus.interval = AssistantHelpers.REFOCUS_FIRST_MS;
+        if (at !== null)
+            refocus.restart();
+    }
+
+    function stopRefocus() {
+        refocus.stop();
+        refocusAt = null;
+    }
+
+    onRefocusBlockedChanged: {
+        if (refocusBlocked)
+            stopRefocus();
+    }
+
+    function refocusRead(x, y) {
+        const at = refocusAt;
+        if (at === null || refocusBlocked || !root.screen || refocusCommand.running)
+            return;
+        const ox = root.screen.x;
+        const oy = root.screen.y;
+        const step = AssistantHelpers.refocusStep({ x: x - ox, y: y - oy }, { x: at.x - ox, y: at.y - oy },
+            root.hitArea);
+        if (step === null) {
+            stopRefocus();
+            return;
+        }
+        refocusCommand.command = ["hyprctl", "eval",
+            "hl.dispatch(hl.dsp.cursor.move({ x = " + (step.x + ox) + ", y = " + (step.y + oy) + " })) "
+            + "hl.dispatch(hl.dsp.cursor.move({ x = " + x + ", y = " + y + " }))"];
+        refocusCommand.running = true;
+        refocusTries += 1;
+        if (refocusTries < AssistantHelpers.REFOCUS_TRIES) {
+            refocus.interval = AssistantHelpers.REFOCUS_RETRY_MS;
+            refocus.restart();
+        }
+    }
+
     Timer {
         id: refocus
-        interval: 120
         onTriggered: {
-            const at = cursorProbe.lastGlobal;
-            if (!characterHover.hovered && at !== null && !refocusCommand.running) {
-                refocusCommand.command = ["hyprctl", "eval",
-                    "hl.dispatch(hl.dsp.cursor.move({ x = " + (at.x + 1) + ", y = " + at.y + " })) "
-                    + "hl.dispatch(hl.dsp.cursor.move({ x = " + at.x + ", y = " + at.y + " }))"];
-                refocusCommand.running = true;
+            if (root.refocusAt !== null && !root.refocusBlocked && !refocusReader.running)
+                refocusReader.running = true;
+        }
+    }
+
+    Process {
+        id: refocusReader
+        command: ["hyprctl", "cursorpos"]
+        stdout: SplitParser {
+            onRead: line => {
+                const match = /^\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(line);
+                if (match)
+                    root.refocusRead(parseFloat(match[1]), parseFloat(match[2]));
             }
         }
     }
@@ -394,44 +460,76 @@ PanelWindow {
     // (AssistantHelpers.fadeStep). hyprctl reports layout coordinates, the
     // same logical space as the output's x and y, also with fractional
     // scaling, so a pointer on another output is simply far from him.
+    // Before he fades, the same reader waits for a pass to go on out of
+    // his surroundings (pending, AssistantHelpers.passConfirm).
     QtObject {
         id: cursorProbe
         property var state: AssistantHelpers.fadeStart(0, null)
+        // A pass has left him; he fades once the pointer is well past him.
+        property bool pending: false
+        property double pendingSince: 0
+        property var pendingPoint: null
         // A reading arrived during this run of hyprctl.
         property bool read: false
         // The last reading, in layout coordinates as hyprctl gave it.
         property var lastGlobal: null
+        // Until the next reading (AssistantHelpers.fadePollMs).
+        property int interval: AssistantHelpers.FADE_POLL_NEAR_MS
+
+        function confirm(lastPoint) {
+            pending = true;
+            pendingSince = Date.now();
+            pendingPoint = lastPoint || null;
+            interval = AssistantHelpers.FADE_POLL_NEAR_MS;
+            poll();
+        }
 
         function start(lastPoint) {
+            pending = false;
             state = AssistantHelpers.fadeStart(Date.now(), lastPoint || null);
+            interval = AssistantHelpers.fadePollMs(state, state.fadedAt);
             lastGlobal = null;
             readWatch.restart();
             poll();
         }
 
         function poll() {
-            if (root.faded && !cursorReader.running) {
+            if ((root.faded || pending) && !cursorReader.running) {
                 read = false;
                 cursorReader.running = true;
             }
         }
 
         function seen(x, y) {
-            if (!root.faded || !root.screen)
+            if (!root.screen || !(root.faded || pending))
                 return;
             read = true;
             lastGlobal = { x: x, y: y };
+            const now = Date.now();
+            const at = { x: x - root.screen.x, y: y - root.screen.y };
+            if (pending) {
+                const verdict = AssistantHelpers.passConfirm(at, root.hitArea, pendingSince, now);
+                if (verdict === "fade" && !root.fadeBlocked)
+                    root.fade(pendingPoint);
+                else if (verdict !== "wait")
+                    pending = false;
+                return;
+            }
             readWatch.restart();
-            const step = AssistantHelpers.fadeStep(state, { x: x - root.screen.x, y: y - root.screen.y },
-                root.hitArea, Date.now());
+            const step = AssistantHelpers.fadeStep(state, at, root.hitArea, now);
             state = step.state;
+            interval = AssistantHelpers.fadePollMs(state, now);
             if (step.unfade)
                 root.unfade(step.reason);
         }
 
-        // hyprctl failed, is missing or printed nothing: he comes back.
+        // hyprctl failed, is missing or printed nothing: he comes back, and
+        // a pass waiting to fade him does not.
         function ended() {
-            if (root.faded && !read)
+            if (read)
+                return;
+            pending = false;
+            if (root.faded)
                 root.unfade("unread");
         }
     }
@@ -452,13 +550,21 @@ PanelWindow {
         }
     }
 
-    // Each read starts hyprctl: often while the pointer is near him, so he
-    // returns promptly, less often while it is away.
+    // Each read starts hyprctl: often while the pointer has just come near
+    // him, so he returns promptly, less often while it is away or has
+    // stayed near him a while (AssistantHelpers.fadePollMs).
     Timer {
-        interval: cursorProbe.state.near ? AssistantHelpers.FADE_POLL_NEAR_MS : AssistantHelpers.FADE_POLL_FAR_MS
+        interval: cursorProbe.interval
         repeat: true
-        running: root.faded && root.visible
+        running: (root.faded || cursorProbe.pending) && root.visible
         onTriggered: cursorProbe.poll()
+    }
+
+    // A pass waiting on a reader that hangs fades nothing.
+    Timer {
+        interval: AssistantHelpers.PASS_CONFIRM_MS + AssistantHelpers.FADE_POLL_NEAR_MS
+        running: cursorProbe.pending
+        onTriggered: cursorProbe.pending = false
     }
 
     // A reader that hangs brings him back too.
@@ -631,6 +737,7 @@ PanelWindow {
                     if (hovered) {
                         root.passSamples = [];
                         Assistant.stir();
+                        cursorProbe.pending = false;
                         statusGrace.stop();
                         rest.restart();
                     } else {
@@ -666,6 +773,7 @@ PanelWindow {
             property double pressedAt: 0
 
             onPressed: mouse => {
+                root.stopRefocus();
                 if (!AssistantHelpers.within(Qt.point(mouse.x, mouse.y), root.hitArea, 0) || root.faded) {
                     // A press that never came up (released on another
                     // output) leaves no full-output region behind.

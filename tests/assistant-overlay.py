@@ -689,6 +689,24 @@ def main():
             session.cursor_at(20, 880)
             time.sleep(0.8)
 
+            # An approach that overshoots his far side and comes straight back
+            # to click him is no pass: the pointer never went on out of his
+            # surroundings, so he never fades and the click at once is his.
+            far = state['x'] + state['size'] + 6 + 25
+            session.cursor_file.write_text(f"{round(far)}, {round(centre[1])}\n")
+            session.sweep(centre[0] - 250, far, centre[1], 12, 0.025)
+            time.sleep(0.1)
+            session.sweep(far, centre[0], centre[1], 3, 0.025)
+            session.cursor_file.write_text(f"{round(centre[0])}, {round(centre[1])}\n")
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('composing'), 'the box opened after an overshoot and return')
+            assert not session.shell_state().get('faded'), session.shell_state()
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            session.cursor_at(20, 880)
+            time.sleep(0.8)
+
             # A pass right across him fades him, and a click where he stands
             # goes through to what is under him. Back on him, resting, he
             # returns, and a click there reaches him again.

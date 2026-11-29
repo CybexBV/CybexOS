@@ -95,6 +95,77 @@ test("faded, he comes back when the pointer rests on him, stays away, or cannot 
     assert.equal(A.fadeStep(A.fadeStart(0, null), null, area, 10).reason, "unread");
 });
 
+test("a pass fades him only once the pointer is well past him: an overshoot that comes back clicks him", () => {
+    const area = { x: 100, y: 100, width: 100, height: 100 };
+    const far = A.FADE_NEAR;
+    // [name, reading after the pass left him, ms since it left, verdict]
+    const table = [
+        ["on its way past his surroundings", { x: 200 + far + 1, y: 150 }, 20, "fade"],
+        ["out above him", { x: 150, y: 100 - far - 1 }, 20, "fade"],
+        ["overshot by a few pixels, not yet back", { x: 220, y: 150 }, 20, "wait"],
+        ["overshot to just inside his surroundings", { x: 200 + far - 1, y: 150 }, 200, "wait"],
+        ["back on him", { x: 190, y: 150 }, 90, "cancel"],
+        ["stopped just past him", { x: 225, y: 150 }, A.PASS_CONFIRM_MS, "cancel"],
+        ["no reading", null, 20, "cancel"],
+    ];
+    for (const [name, point, after, verdict] of table)
+        assert.equal(A.passConfirm(point, area, 1000, 1000 + after), verdict, name);
+    // An approach that overshoots his far edge by 30 px and comes straight
+    // back, read every FADE_POLL_NEAR_MS: never faded, so the click is his.
+    const overshoot = [{ x: 215, y: 150 }, { x: 230, y: 150 }, { x: 180, y: 150 }];
+    const verdicts = overshoot.map((point, i) => A.passConfirm(point, area, 1000, 1000 + i * A.FADE_POLL_NEAR_MS));
+    assert.deepEqual(verdicts, ["wait", "wait", "cancel"]);
+    // A pass going on at a person's speed (1.5 px/ms) is far within two readings.
+    assert.equal(A.passConfirm({ x: 200 + 1.5 * A.FADE_POLL_NEAR_MS, y: 150 }, area, 1000, 1000 + A.FADE_POLL_NEAR_MS), "fade");
+});
+
+test("faded, the pointer is read often only while it has just come near him", () => {
+    const area = { x: 100, y: 100, width: 100, height: 100 };
+    let state = A.fadeStart(1000, { x: 150, y: 150 });
+    assert.equal(A.fadePollMs(state, 1000), A.FADE_POLL_NEAR_MS);
+    // Working in the window under him: fast for FADE_POLL_FAST_FOR_MS, then slower.
+    let reads = 0;
+    let now = 1000;
+    while (now < 1000 + A.FADE_MAX_MS) {
+        state = A.fadeStep(state, { x: 110 + (reads * 9) % 80, y: 150 }, area, now).state;
+        now += A.fadePollMs(state, now);
+        reads += 1;
+    }
+    assert.ok(reads < A.FADE_MAX_MS / A.FADE_POLL_FAR_MS + A.FADE_POLL_FAST_FOR_MS / A.FADE_POLL_NEAR_MS + 2,
+        `${reads} readings in ${A.FADE_MAX_MS} ms`);
+    assert.equal(A.fadePollMs(state, now), A.FADE_POLL_FAR_MS);
+    // Away and back near him: fast again.
+    state = A.fadeStep(state, { x: 900, y: 600 }, area, now).state;
+    assert.equal(A.fadePollMs(state, now), A.FADE_POLL_FAR_MS);
+    state = A.fadeStep(state, { x: 220, y: 150 }, area, now + 250).state;
+    assert.equal(A.fadePollMs(state, now + 300), A.FADE_POLL_NEAR_MS);
+    assert.equal(A.fadePollMs(state, now + 250 + A.FADE_POLL_FAST_FOR_MS), A.FADE_POLL_FAR_MS);
+});
+
+test("back under a still pointer, the nudge goes a pixel towards his middle, never after a moved pointer", () => {
+    const area = { x: 1820, y: 100, width: 100, height: 100 };
+    // [name, live, stored, expected step or null]
+    const table = [
+        ["the output's last column: inwards, not onto the next display", { x: 1919, y: 150 }, { x: 1919, y: 150 },
+            { x: 1918, y: 150 }],
+        ["left of his middle: rightwards", { x: 1830, y: 150 }, { x: 1830, y: 150 }, { x: 1831, y: 150 }],
+        ["level with his middle, above it: down", { x: 1870, y: 110 }, { x: 1870, y: 110 }, { x: 1870, y: 111 }],
+        ["at his middle", { x: 1870, y: 150 }, { x: 1870, y: 150 }, { x: 1871, y: 150 }],
+        ["a pixel or two of jitter", { x: 1902, y: 152 }, { x: 1900, y: 150 }, { x: 1901, y: 152 }],
+        ["moved on, still over him", { x: 1830, y: 150 }, { x: 1900, y: 150 }, null],
+        ["moved off him", { x: 1700, y: 150 }, { x: 1701, y: 150 }, null],
+        ["no reading", null, { x: 1900, y: 150 }, null],
+        ["nothing stored", { x: 1900, y: 150 }, null, null],
+    ];
+    for (const [name, live, stored, step] of table) {
+        const got = A.refocusStep(live, stored, area);
+        assert.deepEqual(got, step, name);
+        if (got)
+            assert.ok(A.within(got, area, 0), `${name}: still on him`);
+    }
+    assert.ok(A.REFOCUS_FIRST_MS < 100 && A.REFOCUS_TRIES >= 2);
+});
+
 test("a short shaky press is a click; the drag distance follows the platform", () => {
     assert.equal(A.dragThreshold(10), 10);
     assert.equal(A.dragThreshold(2), A.DRAG_THRESHOLD, "never below the shell's own");
@@ -131,27 +202,41 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     // The mask, the hover and the press test share root.hitArea.
     assert.match(window, /readonly property var hitArea: AssistantHelpers\.hitArea\(\{ x: character\.x, y: character\.y \}/);
     assert.match(window, /id: hitBox\s*x: root\.hitArea\.x\s*y: root\.hitArea\.y\s*width: root\.hitArea\.width\s*height: root\.hitArea\.height\s*HoverHandler \{\s*id: characterHover/);
-    assert.match(window, /onPressed: mouse => \{\s*if \(!AssistantHelpers\.within\(Qt\.point\(mouse\.x, mouse\.y\), root\.hitArea, 0\) \|\| root\.faded\)/);
+    assert.match(window, /onPressed: mouse => \{\s*root\.stopRefocus\(\);\s*if \(!AssistantHelpers\.within\(Qt\.point\(mouse\.x, mouse\.y\), root\.hitArea, 0\) \|\| root\.faded\)/);
     assert.doesNotMatch(window, /character\.contains\(/);
     assert.match(window, /rotation: root\.tuck === "left" \? AssistantHelpers\.TUCK_TILT/);
     // Never decided per motion: only as the pointer leaves.
     assert.match(window, /function pointerLeft\(\) \{[\s\S]*?AssistantHelpers\.passedThrough\(samples, Date\.now\(\), root\.size\)/);
     assert.doesNotMatch(/function pointerMoved[\s\S]*?\n    \}/.exec(window)[0], /fade\(/);
     assert.match(window, /root\.pointerMoved\(x, y, point\.velocity\)/);
-    // The probe: faster near him, and every way out of a fade.
-    assert.match(window, /interval: cursorProbe\.state\.near \? AssistantHelpers\.FADE_POLL_NEAR_MS : AssistantHelpers\.FADE_POLL_FAR_MS/);
-    assert.match(window, /function ended\(\) \{\s*if \(root\.faded && !read\)\s*root\.unfade\("unread"\);/);
+    // A pass waits to be well past him before he fades.
+    assert.match(window, /AssistantHelpers\.passedThrough\(samples, Date\.now\(\), root\.size\)\)\s*cursorProbe\.confirm\(/);
+    assert.match(window, /AssistantHelpers\.passConfirm\(at, root\.hitArea, pendingSince, now\);\s*if \(verdict === "fade" && !root\.fadeBlocked\)\s*root\.fade\(pendingPoint\);/);
+    assert.match(window, /if \(hovered\) \{\s*root\.passSamples = \[\];\s*Assistant\.stir\(\);\s*cursorProbe\.pending = false;/);
+    // The probe: faster while the pointer has just come near him, and every way out of a fade.
+    assert.match(window, /interval: cursorProbe\.interval\s*repeat: true\s*running: \(root\.faded \|\| cursorProbe\.pending\) && root\.visible/);
+    assert.match(window, /interval = AssistantHelpers\.fadePollMs\(state, now\);/);
+    assert.match(window, /function ended\(\) \{\s*if \(read\)\s*return;\s*pending = false;\s*if \(root\.faded\)\s*root\.unfade\("unread"\);/);
     assert.match(window, /id: readWatch\s*interval: AssistantHelpers\.FADE_READ_TIMEOUT_MS\s*running: root\.faded\s*onTriggered: root\.unfade\("unread"\)/);
     assert.match(window, /readonly property bool fadeBlocked: !Settings\.assistantFade \|\| boxOpen/);
-    assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);
+    assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked\)\s*cursorProbe\.pending = false;\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);
     assert.match(window, /onFadedChanged: Assistant\.faded = faded/);
     // Faded, he stays findable on a dark or busy wallpaper: one named value.
     assert.match(window, /opacity: root\.faded \? AssistantHelpers\.FADED_OPACITY : 1/);
     assert.ok(A.FADED_OPACITY >= 0.3 && A.FADED_OPACITY <= 0.4, String(A.FADED_OPACITY));
     // Back under a still pointer, Hyprland is asked to look at the pointer
-    // again, or the next click would still reach the window underneath.
-    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*refocus\.restart\(\);/);
-    assert.match(window, /"hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ \(at\.x \+ 1\) \+ ", y = " \+ at\.y \+ " \}\)\) "\s*\+ "hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ at\.x \+ ", y = " \+ at\.y \+ " \}\)\)"/);
+    // again, or the next click would still reach the window underneath:
+    // read live first, a pixel towards his middle, and never once anything
+    // else has happened.
+    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*startRefocus\(cursorProbe\.lastGlobal\);/);
+    assert.match(window, /readonly property bool refocusBlocked: faded \|\| characterHover\.hovered \|\| boxOpen \|\| pressing \|\| dragging\s*\|\| menu\.opened \|\| !visible \|\| !Assistant\.shown/);
+    assert.match(window, /onRefocusBlockedChanged: \{\s*if \(refocusBlocked\)\s*stopRefocus\(\);/);
+    assert.match(window, /function fade\(lastPoint\) \{\s*faded = true;\s*stopRefocus\(\);/);
+    assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);/);
+    assert.match(window, /id: refocus\s*onTriggered: \{\s*if \(root\.refocusAt !== null && !root\.refocusBlocked && !refocusReader\.running\)\s*refocusReader\.running = true;/);
+    assert.match(window, /const step = AssistantHelpers\.refocusStep\(\{ x: x - ox, y: y - oy \}, \{ x: at\.x - ox, y: at\.y - oy \},\s*root\.hitArea\);\s*if \(step === null\) \{\s*stopRefocus\(\);\s*return;/);
+    assert.match(window, /"hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ \(step\.x \+ ox\) \+ ", y = " \+ \(step\.y \+ oy\) \+ " \}\)\) "\s*\+ "hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ x \+ ", y = " \+ y \+ " \}\)\)"/);
+    assert.doesNotMatch(window, /at\.x \+ 1/);
     assert.match(read("shell.qml"), /faded: Assistant\.faded/);
     // A shaky click stays a click; the drag distance is the platform's.
     assert.match(window, /AssistantHelpers\.dragThreshold\(Application\.styleHints\.startDragDistance\)/);
@@ -165,6 +250,8 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
         assert.match(window, new RegExp(`case "${id}":`), id);
     assert.match(window, /Region \{\s*item: menuMask\s*\}/);
     assert.match(window, /Accessible\.onPressAction: Assistant\.characterClicked\(\)/);
+    // Nothing claims an action Qt Quick does not have.
+    assert.doesNotMatch(window, /Menu key/);
     // A double click does not close what its first click opened.
     const shared = read("Common/Assistant.qml");
     assert.match(shared, /if \(AssistantHelpers\.clickIgnored\(clickOpenedAt, now, Application\.styleHints\.mouseDoubleClickInterval\)\)\s*return;/);

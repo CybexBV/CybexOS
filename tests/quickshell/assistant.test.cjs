@@ -394,7 +394,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     // The window now outlives the box and the character, so a closing box
     // takes its cursor with it: a text field left focused would flash its
     // cursor unseen and draw the window twice a second for nothing.
-    assert.match(window, /onBoxOpenChanged: \{\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
+    assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
     // The surface and the window outlive the poof, and only them: the box
     // closes and his region empties the moment he is hidden.
     assert.match(window, /visible: \(Assistant\.shown \|\| Assistant\.leaving\) && Assistant\.screen !== null/);

@@ -12,7 +12,10 @@
 # stops on him and clicks must open his box and never reach the window (with
 # either hover setting); a pass right across him must fade him so a click
 # there reaches the window, and once he is back under the resting pointer a
-# click without moving must reach him again.
+# click without moving, at once, must reach him again. An approach that
+# overshoots him and comes straight back must not fade him; a pointer that
+# rests on him and moves on is never pulled back; and at a fractional scale
+# the pointer Hyprland reports and the shell's output agree.
 #
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
@@ -622,7 +625,7 @@ in pkgs.testers.runNixOSTest {
     sweep["probeGotClickWhileFaded"] = bool(wait(lambda: presses() != before, 3))
     sweep["composingWhileFaded"] = assistant()["composing"]
     sweep["back"] = bool(wait(lambda: not assistant().get("faded"), 3))
-    time.sleep(0.3)
+    # At once: the pointer is his again as soon as he is back.
     before = presses()
     button(True)
     button(False, 0.3)
@@ -646,6 +649,98 @@ in pkgs.testers.runNixOSTest {
     for line in sweep["journal"]:
         if "assistant" in line.lower() or "hyprctl" in line:
             machine.log("g journal: " + line)
+
+    def report(record, keys):
+        approaches[record["scenario"]] = record
+        machine.log(f"{record['scenario']}: " + ("passed" if record["passed"] else "FAILED") + " "
+                    + json.dumps({key: record.get(key) for key in keys}))
+
+    def sweep_fade(centre):
+        """A pass right across him; whether he faded."""
+        move(centre[0] - 220, centre[1], 0.5)
+        glide(centre[0] - 220, centre[1], centre[0] + 220, centre[1], 18, 0.016)
+        return bool(wait(lambda: assistant().get("faded"), 2))
+
+    # A quick approach that overshoots his far side by 25 px and comes
+    # straight back to click him is no pass: he never fades, and the click
+    # at once opens his box and never reaches the window.
+    name = "h-overshoot-return"
+    journal_start = journal_cursor()
+    state = assistant()
+    size = state["size"]
+    centre = (state["x"] + size / 2, state["y"] + size / 2)
+    far = state["x"] + size + 6 + 25
+    before = presses()
+    move(centre[0] - 300, centre[1], 0.4)
+    record = {"scenario": name, "stepMs": glide(centre[0] - 250, centre[1], far, centre[1], 12, 0.025)}
+    glide(far, centre[1], centre[0], centre[1], 3, 0.025)
+    button(True)
+    button(False, 0.3)
+    record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
+    record["fadedAfter"] = assistant().get("faded")
+    time.sleep(0.5)
+    record["probeGotClick"] = presses() != before
+    machine.screenshot(name)
+    record["boxClosed"] = box_closed()
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = record["composing"] and not record["probeGotClick"] and not record["fadedAfter"]
+    report(record, ("stepMs", "composing", "probeGotClick", "fadedAfter"))
+
+    # Back under a resting pointer that then moves on, whenever it moves on,
+    # the pointer is never pulled back to where it rested.
+    name = "i-return-move-away"
+    journal_start = journal_cursor()
+    record = {"scenario": name, "tries": []}
+    away = (round(centre[0] - 160), round(centre[1] + 60))
+    for delay in (0.26, 0.32, 0.38, 0.45):
+        faded = sweep_fade(centre)
+        move(*centre, 0)
+        time.sleep(delay)
+        move(*away, 0)
+        time.sleep(0.8)
+        at = cursor()
+        record["tries"].append({"delay": delay, "faded": faded, "cursor": at,
+                                "kept": abs(at["x"] - away[0]) <= 1 and abs(at["y"] - away[1]) <= 1})
+        # Back once the pointer has stayed away, for the next try.
+        wait(lambda: not assistant().get("faded"), 5)
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = all(t["faded"] and t["kept"] for t in record["tries"])
+    report(record, ("tries",))
+
+    # With fractional scaling, hyprctl's pointer and the shell's output agree:
+    # faded by a pass, back under the resting pointer, and the click at once
+    # is his.
+    name = "j-fractional-return"
+    journal_start = journal_cursor()
+    record = {"scenario": name}
+    output = monitor["name"]
+    user(f"hyprctl -i 0 eval 'hl.monitor({{ output = \"{output}\", mode = \"preferred\", position = \"0x0\", scale = 1.25 }})'")
+    scaled = wait(lambda: (lambda m: m if abs(m["scale"] - 1.25) < 0.01 else None)(hypr("monitors")[0]), 10)
+    record["monitor"] = scaled or hypr("monitors")[0]
+    if scaled:
+        width, height = round(scaled["width"] / scaled["scale"]), round(scaled["height"] / scaled["scale"])
+        time.sleep(2)
+        state = assistant()
+        centre = (state["x"] + size / 2, state["y"] + size / 2)
+        record["faded"] = sweep_fade(centre)
+        before = presses()
+        move(*centre, 0.05)
+        record["back"] = bool(wait(lambda: not assistant().get("faded"), 3))
+        button(True)
+        button(False, 0.3)
+        record["clickOpens"] = bool(wait(lambda: assistant()["composing"], 3))
+        time.sleep(0.3)
+        record["probeGotClick"] = presses() != before
+        machine.screenshot(name)
+        record["boxClosed"] = box_closed()
+    user(f"hyprctl -i 0 eval 'hl.monitor({{ output = \"{output}\", mode = \"preferred\", position = \"0x0\", scale = 1 }})'")
+    assert wait(lambda: abs(hypr("monitors")[0]["scale"] - 1) < 0.01, 10), hypr("monitors")
+    width, height = 1280, 800
+    time.sleep(2)
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = bool(scaled) and record["faded"] and record["back"] and record["clickOpens"] \
+        and not record["probeGotClick"]
+    report(record, ("monitor", "faded", "back", "clickOpens", "probeGotClick"))
 
     # ---- default apps -------------------------------------------------------
     # Every job Software offers, with Cybex OS's picks from the machine's
