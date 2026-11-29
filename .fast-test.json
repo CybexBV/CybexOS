@@ -26,9 +26,9 @@
       "where": "beast-nix",
       "about": "The real Cybex OS Assistant window and service in a private headless Sway, when the assistant changed.",
       "when": ["desktop/assistant/**", "desktop/quickshell/Assistant/**", "desktop/quickshell/AssistantWindow.qml",
-        "desktop/quickshell/Common/Assistant*", "tests/assistant-overlay.py", "tests/shell_fonts.py",
+        "desktop/quickshell/Common/Assistant*", "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/shell_fonts.py",
         "tests/fast-test-container"],
-      "run": "tests/fast-test-container python3 -B tests/assistant-overlay.py",
+      "run": "tests/fast-test-container sh -c 'python3 -B tests/assistant-overlay.py && python3 -B tests/assistant-reply-views.py'",
       "timeout": 20
     },
     {
@@ -39,7 +39,7 @@
       "unless": ["tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
         "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py", "tests/shell_fonts.py",
-        "tests/assistant-overlay.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
+        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
         "tests/plugin-packages.py", "tests/theme-packs.py", "tests/system-settings.py", "tests/settings-ownership.py", "tests/qml-lifecycle.py"],
       "run": "tests/fast-test-container sh -c 'for f in \"$@\"; do python3 -B \"$f\" || exit 1; done' sh {files}"
     },

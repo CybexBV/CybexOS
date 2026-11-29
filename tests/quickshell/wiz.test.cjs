@@ -651,7 +651,7 @@ test("Wiz is the only character and holds still with reduced motion or nobody th
     assert.match(window, /grab: Qt\.point\(root\.pressWindow\.x - root\.pressBubble\.x, root\.pressWindow\.y - root\.pressBubble\.y\)/);
     assert.doesNotMatch(window, /rotation: root\.dragging/);
     assert.match(read("shell.qml"), /size: Assistant\.characterSize/);
-    assert.match(read("Common/Assistant.qml"), /readonly property real characterSize: Theme\.scaled\(88\)/);
+    assert.match(read("Common/Assistant.qml"), /readonly property real characterSize: Theme\.scaled\(\(\{ small: 72, medium: 88, large: 112 \}\)\[Settings\.assistantSize\] \|\| 88\)/);
     // What every surface that shows him already sets keeps working.
     for (const property of ["pose", "level", "recording", "hovered", "unread", "boxAbove", "lookX", "lookY", "dragPoint", "grab", "animated"])
         assert.match(code, new RegExp(`^    property \\w+ ${property}:`, "m"), property);
