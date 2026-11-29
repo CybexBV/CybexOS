@@ -59,7 +59,9 @@ for approval cards), the models and efforts (`assistantClaudeModel`,
 `assistantCodexModel`, `assistantClaudeEffort`, `assistantCodexEffort`,
 `assistantCodexFast`), `assistantSpeak`, `assistantScreenContext`,
 `assistantWindowContext`, `assistantHistory`, `assistantNotify`,
-`assistantHover`, `assistantFade`, `assistantTuck` and where he stands
+`assistantHover`, `assistantFade`, `assistantSize` (`small`, `medium`, the
+default, or `large`), `assistantTuck` (the screen edge he is tucked behind),
+`assistantTuckHintSeen` (the first tuck's hint was shown) and where he stands
 (`assistantShown`, `assistantScreen`, `assistantX`, `assistantY`). Accepted
 values are in `/etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js`.
 They belong to the person: Whiz's `settings_set` tool refuses them.

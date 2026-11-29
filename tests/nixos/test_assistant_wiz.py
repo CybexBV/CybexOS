@@ -309,6 +309,26 @@ class PromptSkillAgreementTest(unittest.TestCase):
         # The skill's own entry points the assistant reference out.
         self.assertIn("(references/assistant.md)", (self.SKILL / "SKILL.md").read_text())
 
+    def test_every_assistant_setting_is_documented(self):
+        # His settings in SettingsHelpers.js defaults(), in the skill's list
+        # and in the user guide's table.
+        helpers = (ROOT / "desktop/quickshell/Common/SettingsHelpers.js").read_text()
+        body = helpers[helpers.index("function defaults()"):]
+        body = body[:body.index("\n}\n")]
+        keys = set(re.findall(r"^\s*(assistant[A-Z]\w*):", body, re.M))
+        self.assertIn("assistantSize", keys)
+        self.assertIn("assistantTuckHintSeen", keys)
+        rules = (self.SKILL / "references" / "assistant.md").read_text()
+        listed = rules[rules.index("## His settings"):]
+        listed = listed[:listed.index("\n## ")]
+        guide = (ROOT / "docs" / "assistant.md").read_text()
+        table = guide[guide.index("\n## Settings\n"):]
+        table = table[:table.index("\n### ")]
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                self.assertIn(f"`{key}`", listed)
+                self.assertIn(f"`{key}`", table)
+
     def test_the_skills_links_resolve(self):
         for document in [self.SKILL / "SKILL.md", *sorted((self.SKILL / "references").glob("*.md"))]:
             for target in re.findall(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)", document.read_text()):
