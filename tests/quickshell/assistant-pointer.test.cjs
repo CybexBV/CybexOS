@@ -37,7 +37,13 @@ test("only a pass right across him fades him; coming to rest on him never does",
         // Events delivered together look like a pass in no time at all.
         ["a 0–1 ms burst", line(100, 188, 140, 6, 0, 1000), 1001, false],
         ["a slow walk across him", line(100, 188, 140, 20, 40, 1000).map(s => ({ ...s, v: 0.11 })), 1816, false],
-        ["a pass that slows in the middle", pass.map((s, i) => (i === 3 ? { ...s, v: 0.2 } : s)), left, false],
+        // Slowing down to aim: the steps shrink over the same moments.
+        ["a pass that slows down on him", [100, 120, 135, 145, 150, 153, 155].map((x, i) =>
+            ({ x: x, y: 140, t: 1000 + i * 16, v: 0 })), left, false],
+        ["a pass slowing as it leaves him", pass.map((s, i) => (i === pass.length - 1 ? { ...s, v: 0.1 } : s)),
+            left, false],
+        // Qt's velocity lags behind a pointer that started from rest just before.
+        ["a pass whose first velocities still lag", pass.map((s, i) => (i < 3 ? { ...s, v: 0.1 } : s)), left, true],
         ["a pause on the way", [...line(100, 140, 140, 3, 16, 1000), ...line(140, 188, 140, 3, 16, 1150)], 1214, false],
         ["clipping a corner of him", line(100, 120, 140, 3, 16, 1000), 1064, false],
         ["one motion only (a warped pointer)", [{ x: 140, y: 140, t: 1000, v: 3 }], 1030, false],
@@ -139,6 +145,10 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.match(window, /readonly property bool fadeBlocked: !Settings\.assistantFade \|\| boxOpen/);
     assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);
     assert.match(window, /onFadedChanged: Assistant\.faded = faded/);
+    // Back under a still pointer, Hyprland is asked to look at the pointer
+    // again, or the next click would still reach the window underneath.
+    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*refocus\.restart\(\);/);
+    assert.match(window, /"hl\.cursor\.move\(\{ x = " \+ at\.x \+ ", y = " \+ at\.y \+ " \}\)"/);
     assert.match(read("shell.qml"), /faded: Assistant\.faded/);
     // A shaky click stays a click; the drag distance is the platform's.
     assert.match(window, /AssistantHelpers\.dragThreshold\(Qt\.styleHints\.startDragDistance\)/);

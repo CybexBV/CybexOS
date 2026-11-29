@@ -342,7 +342,12 @@ class Session:
         self.cursor_file = base / 'cursorpos'
         self.hyprctl_calls = base / 'hyprctl-calls'
         hyprctl = launchers / 'hyprctl'
+        # A request to put the pointer where it is (the character back under a
+        # still pointer) is written down for the test to carry out.
+        self.cursor_moves = base / 'cursor-moves'
         hyprctl.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
+            f'if sys.argv[1:2] == ["eval"] and sys.argv[2].startswith("hl.cursor.move("):\n'
+            f'    open({str(self.cursor_moves)!r}, "a").write(sys.argv[2] + "\\n")\n    sys.exit(0)\n'
             f'if sys.argv[1:] != ["cursorpos"]:\n    sys.exit(1)\n'
             f'with open({str(self.hyprctl_calls)!r}, "a") as log:\n    log.write("cursorpos\\n")\n'
             f'path = Path({str(self.cursor_file)!r})\n'
@@ -671,6 +676,13 @@ def main():
             time.sleep(0.1)
             assert not session.shell_state().get('composing'), 'a click through him while faded opened his box'
             session.wait(lambda: not session.shell_state().get('faded'), 'him back under a resting pointer', timeout=2)
+            # Back under a still pointer, he asks Hyprland to put the pointer
+            # where it is, so the compositor looks again; Sway does what that
+            # does with a motion to the same place.
+            asked = session.wait(lambda: session.cursor_moves.exists() and session.cursor_moves.read_text(),
+                                 'the request to put the pointer where it is', timeout=2)
+            assert f"x = {round(centre[0])}, y = {round(centre[1])}" in asked, asked
+            session.pointer.move(*centre)
             time.sleep(0.2)
             session.pointer.button(True)
             session.pointer.button(False)

@@ -350,8 +350,31 @@ PanelWindow {
             return;
         faded = false;
         // Back under a pointer resting on him: he greets it as a hover would.
-        if (reason === "rest")
+        if (reason === "rest") {
             rest.restart();
+            refocus.restart();
+        }
+    }
+
+    // Back under a still pointer, the compositor does not tell this surface
+    // the pointer is on it until the pointer moves, so the next click would
+    // still reach the window underneath. Putting the pointer where it
+    // already is makes Hyprland look again.
+    Timer {
+        id: refocus
+        interval: 120
+        onTriggered: {
+            const at = cursorProbe.lastGlobal;
+            if (!characterHover.hovered && at !== null && !refocusCommand.running) {
+                refocusCommand.command = ["hyprctl", "eval",
+                    "hl.cursor.move({ x = " + at.x + ", y = " + at.y + " })"];
+                refocusCommand.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: refocusCommand
     }
 
     // ---- where the pointer is while he is faded --------------------------------------
@@ -366,9 +389,12 @@ PanelWindow {
         property var state: AssistantHelpers.fadeStart(0, null)
         // A reading arrived during this run of hyprctl.
         property bool read: false
+        // The last reading, in layout coordinates as hyprctl gave it.
+        property var lastGlobal: null
 
         function start(lastPoint) {
             state = AssistantHelpers.fadeStart(Date.now(), lastPoint || null);
+            lastGlobal = null;
             readWatch.restart();
             poll();
         }
@@ -384,6 +410,7 @@ PanelWindow {
             if (!root.faded || !root.screen)
                 return;
             read = true;
+            lastGlobal = { x: x, y: y };
             readWatch.restart();
             const step = AssistantHelpers.fadeStep(state, { x: x - root.screen.x, y: y - root.screen.y },
                 root.hitArea, Date.now());

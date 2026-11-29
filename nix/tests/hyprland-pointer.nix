@@ -563,8 +563,13 @@ in pkgs.testers.runNixOSTest {
     approaches = {}
 
     def glide(x0, y0, x1, y1, steps, every):
+        """Motions paced by the clock, not by sleeps after each: a QMP call
+        takes time of its own. Returns the milliseconds a step really took."""
+        start = time.monotonic()
         for step in range(steps + 1):
-            move(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps, every)
+            move(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps, 0)
+            time.sleep(max(0.0, start + (step + 1) * every - time.monotonic()))
+        return round((time.monotonic() - start) * 1000 / (steps + 1), 1)
 
     def box_closed():
         if assistant()["composing"]:
@@ -580,9 +585,9 @@ in pkgs.testers.runNixOSTest {
         centre = (state["x"] + size / 2, state["y"] + size / 2)
         before = presses()
         move(centre[0] - 300, centre[1], 0.4)
-        glide(centre[0] + 20 - 11 * 25, centre[1], centre[0] + 20, centre[1], 11, 0.025)
+        step_ms = glide(centre[0] + 20 - 11 * 25, centre[1], centre[0] + 20, centre[1], 11, 0.025)
         time.sleep(0.15)
-        record = {"scenario": name, "fadedBeforeClick": assistant().get("faded")}
+        record = {"scenario": name, "stepMs": step_ms, "fadedBeforeClick": assistant().get("faded")}
         button(True)
         button(False, 0.3)
         record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
@@ -595,7 +600,7 @@ in pkgs.testers.runNixOSTest {
         record["passed"] = record["composing"] and not record["probeGotClick"] and not record["fadedBeforeClick"]
         approaches[name] = record
         machine.log(f"{name}: " + ("passed" if record["passed"] else "FAILED") + " " + json.dumps(
-            {key: record[key] for key in ("fadedBeforeClick", "composing", "probeGotClick", "fadedAfter")}))
+            {key: record[key] for key in ("stepMs", "fadedBeforeClick", "composing", "probeGotClick", "fadedAfter")}))
 
     # Swept across, he fades and a click where he stands reaches the window;
     # resting on him brings him back, and the very next click, without a
@@ -607,7 +612,7 @@ in pkgs.testers.runNixOSTest {
     centre = (state["x"] + size / 2, state["y"] + size / 2)
     sweep = {"scenario": name}
     move(centre[0] - 220, centre[1], 0.5)
-    glide(centre[0] - 220, centre[1], centre[0] + 220, centre[1], 18, 0.016)
+    sweep["stepMs"] = glide(centre[0] - 220, centre[1], centre[0] + 220, centre[1], 18, 0.016)
     sweep["faded"] = bool(wait(lambda: assistant().get("faded"), 2))
     machine.screenshot(f"{name}-faded")
     before = presses()
@@ -631,7 +636,7 @@ in pkgs.testers.runNixOSTest {
                        and sweep["back"] and sweep["clickAfterReturnOpens"] and not sweep["clickAfterReturnReachedProbe"])
     approaches[name] = sweep
     machine.log(f"{name}: " + ("passed" if sweep["passed"] else "FAILED") + " " + json.dumps(
-        {key: sweep[key] for key in ("faded", "probeGotClickWhileFaded", "composingWhileFaded", "back",
+        {key: sweep[key] for key in ("stepMs", "faded", "probeGotClickWhileFaded", "composingWhileFaded", "back",
                                      "clickAfterReturnOpens", "clickAfterReturnReachedProbe")}))
 
     # ---- default apps -------------------------------------------------------

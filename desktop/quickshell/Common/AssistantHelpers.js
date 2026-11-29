@@ -143,10 +143,12 @@ function within(point, area, margin) {
 // He fades and lets clicks through only for a pointer that passed across
 // him: in and out quickly, across a good part of him, without slowing. It
 // is decided as the pointer leaves, so a pointer that comes to rest on him
-// (to click him) never fades him. Speeds come from the events' own timing
-// (Qt's point velocity); `t` (the time each was seen) only measures pauses
-// and the pass's length, and a pass seen in a burst of a few milliseconds
-// (events delivered together) is no pass at all.
+// (to click him) never fades him. The speed is the pass's whole path over
+// its whole time, never one motion over the milliseconds since the last
+// (events delivered together look infinitely fast that way), and a pass
+// seen in a burst of a few milliseconds is no pass at all. Where the
+// platform gives the events' own velocity, the last one must not have
+// slowed down.
 var PASS_MIN_MS = 12;
 var PASS_MAX_MS = 450;
 // A pause this long between motions over him is slowing down.
@@ -167,26 +169,19 @@ function passedThrough(samples, leftAt, size) {
     if (!(duration >= PASS_MIN_MS && duration <= PASS_MAX_MS) || leftAt - last.t > PASS_GAP_MS)
         return false;
     var path = 0;
-    var known = false;
     for (var i = 1; i < samples.length; i++) {
         var a = samples[i - 1];
         var b = samples[i];
         if (b.t - a.t > PASS_GAP_MS)
             return false;
         path += Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2));
-        if (b.v > 0)
-            known = true;
     }
     var across = Math.sqrt(Math.pow(last.x - first.x, 2) + Math.pow(last.y - first.y, 2));
     if (across < size * PASS_SHARE)
         return false;
-    if (!known)
-        return path / duration >= PASS_MIN_SPEED;
-    for (var j = 1; j < samples.length; j++) {
-        if (!(samples[j].v >= PASS_MIN_SPEED))
-            return false;
-    }
-    return true;
+    if (path / Math.max(PASS_MIN_MS, last.t - first.t) < PASS_MIN_SPEED)
+        return false;
+    return !(last.v > 0) || last.v >= PASS_MIN_SPEED / 2;
 }
 
 // Faded, he reads the pointer from the compositor (hyprctl cursorpos) and
