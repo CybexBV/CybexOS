@@ -293,11 +293,6 @@ PanelWindow {
             BarOverflow.items = next;
     }
 
-    function toggleOverflow(item) {
-        prepareOverflow();
-        togglePopout("overflow", "right", item);
-    }
-
     // ---- fit pass ------------------------------------------------------
     // Live ModuleSlots, keyed by module id. The clusters nest their slots
     // inside group pills, so the fit pass registers them here on the way in

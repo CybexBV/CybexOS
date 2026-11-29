@@ -166,11 +166,6 @@ SettingsPage {
             [I18n.tr(view.indicatorMeta[moved].label), to + 1]);
     }
 
-    function setNumericOpt(key, text) {
-        if (text.trim() !== "")
-            setOpt(key, Number(text));
-    }
-
     Column {
         anchors.left: parent.left
         anchors.right: parent.right
