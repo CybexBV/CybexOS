@@ -197,6 +197,22 @@ in pkgs.testers.runNixOSTest {
     machine.succeed("test -r /run/current-system/sw/share/icons/hicolor/32x32/apps/cybexos.png")
     machine.succeed("test -r /run/current-system/sw/share/applications/cybexos.desktop")
     machine.succeed("test -r /run/current-system/sw/share/cybexos/fastfetch/cybexos-large.fastfetch.txt")
+    # A login without a graphical session (SSH or a console; here lingering,
+    # which starts the account's service manager alone) links the skill for
+    # coding agents through cybexos-agent-skills.service, without the
+    # desktop's own cybexos-personal-init.service.
+    machine.succeed("loginctl enable-linger tester")
+    skill = "/run/current-system/sw/share/cybexos/skill"
+    for base in (".agents", ".claude", ".codex"):
+        machine.wait_until_succeeds(f"test \"$(readlink /home/tester/{base}/skills/cybexos)\" = {skill}", timeout=120)
+    machine.succeed("test -r /home/tester/.claude/skills/cybexos/SKILL.md")
+    machine.succeed("test \"$(stat -c %U /home/tester/.claude/skills/cybexos /home/tester/.claude/skills | sort -u)\" = tester")
+    _, ran = machine.systemctl("show -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic cybexos-agent-skills.service", "tester")
+    ran = dict(line.split("=", 1) for line in ran.split())
+    assert ran["Result"] == "success" and ran["ExecMainStatus"] == "0" and ran["ExecMainStartTimestampMonotonic"] != "0", ran
+    _, started = machine.systemctl("show -p ExecMainStartTimestampMonotonic --value cybexos-personal-init.service", "tester")
+    assert started.strip() == "0", f"the graphical login's personal-init ran: {started}"
+    machine.succeed("loginctl disable-linger tester")
     machine.succeed("runuser -u tester -- cybexos-personal-init")
     machine.succeed("test -r /home/tester/.config/voxtype/config.toml && test -r /home/tester/.agents/skills/cybexos/SKILL.md")
     machine.succeed("runuser -u tester -- test -w /home/tester/.config/nvim/init.lua")
