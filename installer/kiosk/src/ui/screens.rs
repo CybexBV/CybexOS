@@ -65,13 +65,9 @@ impl App {
             "loading" => Check { label: s("Release"), value: s("Verifying this installation medium…"), detail: s(&net.message), state: 1 },
             "development" => Check { label: s("Release"), value: s("Unreleased development build"), detail: s("Use only on a disposable or backed-up disk"), state: 3 },
             "preflight" => Check { label: s("Release"), value: s("Could not be verified"), detail: s("See the message on the left"), state: 4 },
-            _ if state.development => Check { label: s("Release"), value: s(format!("Cybex OS {}", self.statics.version)), detail: s("Bundled installation source"), state: 0 },
-            _ => Check {
-                label: s("Release"),
-                value: s(format!("Cybex OS {}", self.statics.version)),
-                detail: s(state.release.split(" • ").nth(1).unwrap_or("")),
-                state: 0,
-            },
+            // An accepted test build stays a warning; it never reads as a release.
+            _ if state.unreleased => Check { label: s("Release"), value: s(format!("Test build {}", self.statics.version)), detail: s("Unreleased, for a disposable or backed-up disk"), state: 3 },
+            _ => Check { label: s("Release"), value: s(format!("Cybex OS {}", self.statics.version)), detail: s("Bundled installation source, verified"), state: 0 },
         });
         let available = state.disks.iter().filter(|d| d.available).count();
         checks.push(if !started {
@@ -455,15 +451,11 @@ impl App {
                 let (value, detail) = software::review(&self.statics.software, &state.software, draft.feature("proprietary"));
                 row("Software", value, detail, "software", "Change", false, false)
             },
-            row(
-                "Release",
-                format!("Cybex OS {}", self.statics.version),
-                if state.development { "bundled installation source".into() } else { "exact release source".into() },
-                "",
-                "",
-                false,
-                false,
-            ),
+            if state.unreleased {
+                row("Release", format!("Test build {}", self.statics.version), "unreleased, not a published release".into(), "", "", true, false)
+            } else {
+                row("Release", format!("Cybex OS {}", self.statics.version), "bundled installation source, verified".into(), "", "", false, false)
+            },
         ];
         store.set_summary_left(model(store.get_summary_left(), left));
         store.set_summary_right(model(store.get_summary_right(), right));
