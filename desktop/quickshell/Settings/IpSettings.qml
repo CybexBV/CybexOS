@@ -60,16 +60,16 @@ SettingsGroup {
     function check(text, prefixed, limit) {
         const list = root.entries(text);
         if (list.length > limit)
-            return limit === 1 ? "Enter one gateway" : "Enter at most " + limit + " addresses";
+            return limit === 1 ? I18n.tr("Enter one gateway") : I18n.format("Enter at most %1 addresses", [limit]);
         for (const entry of list) {
             const slash = entry.indexOf("/");
             if (prefixed && slash < 0)
-                return "Add a prefix to " + entry + ", such as " + (root.v6 ? "/64" : "/24");
+                return I18n.format("Add a prefix to %1, such as %2", [entry, root.v6 ? "/64" : "/24"]);
             const address = prefixed ? entry.slice(0, slash) : entry;
             const prefix = prefixed ? Number(entry.slice(slash + 1)) : 0;
             if (!root.validAddress(address) || (prefixed && !(Number.isInteger(prefix)
                     && prefix >= 0 && prefix <= (root.v6 ? 128 : 32))))
-                return entry + " is not an " + root.title + " address";
+                return I18n.format("%1 is not an %2 address", [entry, root.title]);
         }
         return "";
     }

@@ -81,8 +81,9 @@ Surface {
             return;
         }
         const title = player.trackTitle || I18n.tr("Unknown track");
-        announcement = (player.identity || I18n.tr("Media")) + ": " + title
-            + (playing ? I18n.tr(", playing") : I18n.tr(", paused"));
+        const source = player.identity || I18n.tr("Media");
+        announcement = playing ? I18n.format("%1: %2, playing", [source, title])
+            : I18n.format("%1: %2, paused", [source, title]);
     }
 
     function focusInitial() {

@@ -98,6 +98,7 @@ singleton Software Software.qml
 singleton Maintenance Maintenance.qml
 singleton Keybindings Keybindings.qml
 KeybindEditor 1.0 KeybindEditor.js
+singleton WebApps WebApps.qml
 singleton Welcome Welcome.qml
 singleton FirstFrame FirstFrame.qml
 singleton Icons Icons.qml

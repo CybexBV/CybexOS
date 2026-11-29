@@ -50,7 +50,7 @@ Rectangle {
             border.width: 1
             border.color: placeHover.hovered ? Theme.stroke : Theme.hairline
             Accessible.role: Accessible.StaticText
-            Accessible.name: modelData.label + " " + I18n.tr("pointer")
+            Accessible.name: I18n.format("%1 pointer", [modelData.label])
 
             HoverHandler {
                 id: placeHover

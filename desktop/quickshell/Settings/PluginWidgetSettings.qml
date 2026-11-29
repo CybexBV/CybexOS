@@ -45,7 +45,7 @@ Column {
             const value = JSON.parse(text);
             if (typeof value !== typeof current || (Array.isArray(value) || value instanceof Array) !== (Array.isArray(current) || current instanceof Array)
                     || (current === null) !== (value === null))
-                throw new Error("Keep the same value type for " + key + ".");
+                throw new Error(I18n.format("Keep the same value type for %1.", [key]));
             setValue(key, value);
         } catch (error) {
             validationError = I18n.format("Invalid value for %1: %2", [key, error.message]);

@@ -603,9 +603,11 @@ Column {
                 color: Theme.textHi
             }
 
-            // A segmented radio group like the power profiles: Tab reaches the
-            // chosen provider, the arrows, Home and End move and choose, Enter
-            // and Space choose (DrawerFormat.segmentTarget).
+            // A segmented radio group like the power profiles (DrawerPower.qml):
+            // Tab reaches the chosen provider, the arrows, Home and End move and
+            // choose, Enter and Space choose (DrawerFormat.segmentTarget) and
+            // pulse the one already chosen; hover and press draw a StateLayer,
+            // and a click takes the keyboard focus too.
             Rectangle {
                 id: dnsGroup
 
@@ -654,6 +656,10 @@ Column {
                             border.width: Theme.focusWidth(activeFocus)
                             border.color: Theme.focusRing
 
+                            Behavior on color {
+                                ColorAnimation { duration: Theme.chipFadeDuration }
+                            }
+
                             Keys.onPressed: event => {
                                 const next = DrawerFormat.segmentTarget(event.key, index,
                                     dnsRepeater.count);
@@ -661,8 +667,20 @@ Column {
                                     return;
                                 if (next !== index)
                                     dnsRepeater.itemAt(next).forceActiveFocus();
+                                else
+                                    dnsState.pulseCenter();
                                 dnsGroup.choose(next);
                                 event.accepted = true;
+                            }
+
+                            StateLayer {
+                                id: dnsState
+                                anchors.fill: parent
+                                radius: parent.radius
+                                hovered: dnsMouse.containsMouse
+                                pressed: dnsMouse.pressed
+                                tint: Theme.textHi
+                                pressPoint: Qt.point(dnsMouse.mouseX, dnsMouse.mouseY)
                             }
 
                             Text {
@@ -677,9 +695,14 @@ Column {
                             }
 
                             MouseArea {
+                                id: dnsMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: dnsGroup.choose(dnsChoice.index)
+                                onClicked: {
+                                    dnsChoice.forceActiveFocus();
+                                    dnsGroup.choose(dnsChoice.index);
+                                }
                             }
 
                             Accessible.role: Accessible.RadioButton

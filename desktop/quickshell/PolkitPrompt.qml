@@ -20,7 +20,7 @@ FocusScope {
     readonly property bool responseRequired: !finished && flow.isResponseRequired
     readonly property bool secret: !flow || !flow.responseVisible
     readonly property string prompt: flow && flow.inputPrompt
-        ? flow.inputPrompt.trim() : secret ? "Password" : "Response"
+        ? flow.inputPrompt.trim() : secret ? I18n.tr("Password") : I18n.tr("Response")
     readonly property string account: PolkitHelpers.identityLabel(flow ? flow.selectedIdentity : null)
     readonly property bool hasError: attemptFailed || feedbackError
     // A fingerprint or security-key step that PAM announced (docs/hardware-security.md).
@@ -33,14 +33,14 @@ FocusScope {
 
     function statusText() {
         if (attemptFailed && !feedbackError)
-            return "Authentication failed. Please try again.";
+            return I18n.tr("Authentication failed. Please try again.");
         if (feedbackCue !== "" && !feedbackError)
-            return cueActive ? PolkitHelpers.cueText(feedbackCue, cueRetry) : "";
+            return cueActive ? I18n.tr(PolkitHelpers.cueText(feedbackCue, cueRetry)) : "";
         if (feedback)
             return feedback;
         if (attemptFailed)
-            return "Authentication failed. Please try again.";
-        return !responseRequired && !finished ? "Waiting for authentication…" : "";
+            return I18n.tr("Authentication failed. Please try again.");
+        return !responseRequired && !finished ? I18n.tr("Waiting for authentication…") : "";
     }
 
     function noteFeedback() {
@@ -184,7 +184,7 @@ FocusScope {
 
         Text {
             width: parent.width
-            text: root.flow && root.flow.message ? root.flow.message : "Authenticate to continue."
+            text: root.flow && root.flow.message ? root.flow.message : I18n.tr("Authenticate to continue.")
             textFormat: Text.PlainText
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.primary
@@ -198,7 +198,7 @@ FocusScope {
             visible: model.length > 1
             width: parent.width
             maximumWidth: width
-            accessibleName: "Authenticate as"
+            accessibleName: I18n.tr("Authenticate as")
             model: PolkitHelpers.identityOptions(root.flow ? root.flow.identities : [])
             current: root.flow ? root.flow.identities.indexOf(root.flow.selectedIdentity) : -1
             enabled: !root.finished
@@ -330,7 +330,7 @@ FocusScope {
             Text {
                 visible: root.detailsOpen
                 width: parent.width
-                text: "Action: " + (root.flow ? root.flow.actionId : "")
+                text: I18n.format("Action: %1", [root.flow ? root.flow.actionId : ""])
                 textFormat: Text.PlainText
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary

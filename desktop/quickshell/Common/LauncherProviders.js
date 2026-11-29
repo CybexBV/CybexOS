@@ -61,7 +61,7 @@ var BUILTIN_ACTIONS = [
             label: "WEB APP",
             placeholder: "Web address, for example app.slack.com",
             hint: "Type a web address, then press Enter",
-            submit: "Install web app from"
+            submit: "Install web app from %1"
         },
         command: ["cybexos-webapp", "install", "--notify",
             "--url", "{argument}"]
@@ -78,7 +78,7 @@ var BUILTIN_ACTIONS = [
             label: "THEME",
             placeholder: "Repository, for example https://github.com/owner/theme",
             hint: "Type an https or SSH Git address, then press Enter",
-            submit: "Install theme from"
+            submit: "Install theme from %1"
         },
         command: ["cybex", "theme", "install", "{argument}"]
     },
@@ -945,7 +945,11 @@ function argumentRows(action, value) {
     return [{
         providerId: "actions",
         kind: "argument",
-        title: String(spec.submit || action.name) + " " + displayAddress(checked.value),
+        // `submit` is a whole sentence with %1 for the address, so the view
+        // can translate it (I18n.format(titleFormat, titleArgs)).
+        title: String(spec.submit).replace("%1", function () { return displayAddress(checked.value); }),
+        titleFormat: String(spec.submit),
+        titleArgs: [displayAddress(checked.value)],
         glyph: String(action.glyph || "bolt"),
         highlight: false,
         action: action,

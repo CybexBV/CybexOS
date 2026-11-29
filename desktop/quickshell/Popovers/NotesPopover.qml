@@ -544,7 +544,8 @@ Surface {
                                 Notes.titleError(modelData.id)
                             readonly property string compactTime:
                                 NotesHelpers.relativeTimeLabel(
-                                    modelData.updatedAt, root.relativeNow)
+                                    modelData.updatedAt, root.relativeNow,
+                                    (template, values) => I18n.format(template, values))
                             readonly property string rowStatus: titleBusy
                                 ? I18n.tr("Generating…") : titleFailure !== ""
                                     ? I18n.tr("Title failed") : compactTime

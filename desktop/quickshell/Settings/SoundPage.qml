@@ -222,7 +222,7 @@ SettingsPage {
             VolumeRow {
                 width: parent.width
                 label: I18n.tr("Volume")
-                channelName: "output"
+                channelName: I18n.tr("output")
                 value: Audio.level
                 muted: Audio.muted
                 disabledReason: Audio.ready ? "" : "No output device"
@@ -254,8 +254,8 @@ SettingsPage {
             SettingsDisclosure {
                 width: parent.width
                 visible: page.networkOutputs.length > 0
-                text: page.networkOutputs.length === 1 ? "1 network output"
-                    : page.networkOutputs.length + " network outputs"
+                text: page.networkOutputs.length === 1 ? I18n.tr("1 network output")
+                    : I18n.format("%1 network outputs", [page.networkOutputs.length])
 
                 Repeater {
                     model: ScriptModel {
@@ -286,15 +286,16 @@ SettingsPage {
                 visible: page.outputInfo !== null
                 label: I18n.tr("Balance")
                 disabledReason: page.outputInfo && !page.outputInfo.stereo
-                    ? "Only stereo outputs have a balance" : ""
+                    ? I18n.tr("Only stereo outputs have a balance") : ""
                 value: !isNaN(page.heldBalance) ? page.heldBalance
                     : page.outputInfo ? page.outputInfo.balance : 0
                 min: -1
                 max: 1
                 step: 0.05
                 marks: [0]
-                valueLabel: Math.abs(value) < 0.001 ? "Center"
-                    : (value < 0 ? "L " : "R ") + Math.round(Math.abs(value) * 100)
+                valueLabel: Math.abs(value) < 0.001 ? I18n.tr("Center")
+                    : value < 0 ? I18n.format("L %1", [Math.round(Math.abs(value) * 100)])
+                    : I18n.format("R %1", [Math.round(Math.abs(value) * 100)])
                 onMoved: value => {
                     page.heldBalance = value;
                     page.pendingBalance = {action: "balance", kind: "sinks",
@@ -339,7 +340,7 @@ SettingsPage {
                 width: parent.width
                 visible: Audio.sourceReady
                 label: I18n.tr("Input volume")
-                channelName: "microphone"
+                channelName: I18n.tr("microphone")
                 glyph: "mic"
                 mutedGlyph: "mic_off"
                 value: Audio.sourceLevel

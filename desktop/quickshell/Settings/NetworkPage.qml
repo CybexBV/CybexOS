@@ -75,23 +75,23 @@ SettingsPage {
         const same = (a, b) => String(a || "").split(/[,\s]+/).filter(part => part !== "").join(",")
             === String(b || "").split(/[,\s]+/).filter(part => part !== "").join(",");
         if (next.autoconnect !== before.autoconnect)
-            list.push("autoconnect");
+            list.push(I18n.tr("autoconnect"));
         if (next.metered !== before.metered)
-            list.push("metered connection");
+            list.push(I18n.tr("metered connection"));
         for (const family of ["ipv4", "ipv6"]) {
             const a = next[family];
             const b = before[family];
             const name = family === "ipv4" ? "IPv4" : "IPv6";
             if (a.method !== b.method)
-                list.push(name + " method");
+                list.push(I18n.format("%1 method", [name]));
             if (!same(a.addresses, b.addresses))
-                list.push(name + " address");
+                list.push(I18n.format("%1 address", [name]));
             if (!same(a.gateway, b.gateway))
-                list.push(name + " gateway");
+                list.push(I18n.format("%1 gateway", [name]));
             if (a.autoDns !== b.autoDns)
-                list.push(name + " automatic DNS");
+                list.push(I18n.format("%1 automatic DNS", [name]));
             if (!same(a.dns, b.dns))
-                list.push(name + " DNS servers");
+                list.push(I18n.format("%1 DNS servers", [name]));
         }
         return list;
     }
@@ -199,15 +199,15 @@ SettingsPage {
         pending: page.dirty && !page.trialActive
         trial: page.trialActive
         busy: page.service.busy
-        title: page.trialActive ? "Keep these network settings?"
-            : page.changes.length === 1 ? "1 change not applied yet"
-            : page.changes.length + " changes not applied yet"
+        title: page.trialActive ? I18n.tr("Keep these network settings?")
+            : page.changes.length === 1 ? I18n.tr("1 change not applied yet")
+            : I18n.format("%1 changes not applied yet", [page.changes.length])
         // A standing problem disables Apply and is the line under the title;
         // applyChanges() refuses as well.
         applyEnabled: page.problem === ""
         detail: page.trialActive
-            ? "Check your connection. NetworkManager restores the previous settings in "
-                + page.secondsLeft + " s."
+            ? I18n.format("Check your connection. NetworkManager restores the previous settings in %1 s.",
+                [page.secondsLeft])
             : page.problem !== "" ? page.problem
             : page.service.error !== "" ? page.service.error
             : page.changes.join(", ").replace(/^./, first => first.toUpperCase())
@@ -259,12 +259,12 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: page.service.loaded && page.profiles.length === 0
-                    ? "No saved Wi-Fi or wired connections yet." : ""
+                    ? I18n.tr("No saved Wi-Fi or wired connections yet.") : ""
             }
             SettingsHint {
                 width: parent.width
                 text: page.dirty && page.draft
-                    ? "Apply or discard the changes to " + page.draft.name + " to edit another connection."
+                    ? I18n.format("Apply or discard the changes to %1 to edit another connection.", [page.draft.name])
                     : ""
             }
             SettingsHint {

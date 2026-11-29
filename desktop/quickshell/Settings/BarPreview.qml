@@ -58,8 +58,9 @@ Item {
     implicitHeight: Theme.scaled(96)
     Accessible.role: Accessible.Graphic
     Accessible.name: I18n.tr("Bar preview")
-    Accessible.description: (atTop ? "Top" : "Bottom") + " of the screen, "
-        + Settings.barStyle + " style, " + Theme.barHeight + " pixels high"
+    Accessible.description: atTop
+        ? I18n.format("Top of the screen, %1 style, %2 pixels high", [Settings.barStyle, Theme.barHeight])
+        : I18n.format("Bottom of the screen, %1 style, %2 pixels high", [Settings.barStyle, Theme.barHeight])
 
     SystemClock {
         id: clock

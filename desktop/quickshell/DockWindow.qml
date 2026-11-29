@@ -250,9 +250,11 @@ PanelWindow {
                             height: root.itemSize
 
                             Accessible.role: separator ? Accessible.Separator : Accessible.Button
-                            Accessible.name: separator ? "" : item.title
-                                + (item.minimizedApp ? ", " + I18n.tr("Minimized") : "")
-                                + (item.focusedApp ? ", focused" : app && app.running ? ", running" : "")
+                            Accessible.name: separator ? "" : [item.title]
+                                .concat(item.minimizedApp ? [I18n.tr("Minimized")] : [])
+                                .concat(item.focusedApp ? [I18n.tr("focused")]
+                                    : app && app.running ? [I18n.tr("running")] : [])
+                                .join(", ")
                             Accessible.onPressAction: {
                                 if (!item.separator)
                                     Dock.activate(item.modelData);

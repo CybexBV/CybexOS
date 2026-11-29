@@ -180,9 +180,8 @@ test("running web apps reuse their launcher's icon, name and pinned group", () =
     assert.equal(context.entryIdFor("brave"), "brave");
     delete entries[entryId];
     assert.equal(context.entryIdFor(appId), "brave", "removed desktop entries fall back to the native resolver");
-    assert.match(dock, /onDesktopAppsChanged: \{ webAppRefresh\.restart\(\)/,
-        "install/remove causes a fresh registry read");
-    assert.match(dock, /command: \["cybexos-webapp", "list", "--json"\]/);
+    assert.match(dock, /readonly property var webApps: WebApps\.apps/,
+        "the dock reads the shared web-app list");
 });
 
 // ---- top processes ----------------------------------------------------------

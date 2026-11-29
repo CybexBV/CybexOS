@@ -746,8 +746,17 @@ class Audit:
             self.action('Apply')
             self.wait('!SystemSettings.network.busy && !SystemSettings.network.loading && !shell.auditPage().dirty')
             assert not self.evaluate('SystemSettings.network.error'),self.evaluate('SystemSettings.network.error')
-            actual=self.user(['nmcli','-g','ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv6.method,ipv6.addresses,ipv6.gateway,ipv6.dns','connection','show','settings-audit-inactive'])
-            assert '192.0.2.10/24' in actual and '2001' in actual,actual
+            # What NetworkManager stored, field by field: the switch turned
+            # Autoconnect on (the profile was made with it off) and Metered
+            # went from Automatic to No. Unescaped, so IPv6 reads as written.
+            fields=['connection.autoconnect','connection.metered','ipv4.method','ipv4.addresses',
+                    'ipv4.gateway','ipv4.dns','ipv6.method','ipv6.addresses','ipv6.gateway','ipv6.dns']
+            stored=self.user(['nmcli','--escape','no','-g',','.join(fields),'connection','show','settings-audit-inactive'])
+            actual=dict(zip(fields,stored.split('\n')))
+            expected={'connection.autoconnect':'yes','connection.metered':'no',
+                      'ipv4.method':'manual','ipv4.addresses':'192.0.2.10/24','ipv4.gateway':'192.0.2.1','ipv4.dns':'192.0.2.53',
+                      'ipv6.method':'manual','ipv6.addresses':'2001:db8::10/64','ipv6.gateway':'2001:db8::1','ipv6.dns':'2001:db8::53'}
+            assert actual==expected,stored
             for family in ['IPv4','IPv6']:
                 ip_edit(family,'Method','disabled')
             assert self.evaluate('shell.auditPage().problem')=='Enable at least one IP version'

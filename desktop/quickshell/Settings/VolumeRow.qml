@@ -81,7 +81,7 @@ SettingsRow {
         width: root.valueWidth
         opacity: root.controlOpacity
         horizontalAlignment: Text.AlignRight
-        text: root.muted ? "Muted" : Math.round(root.value * 100) + "%"
+        text: root.muted ? I18n.tr("Muted") : I18n.format("%1%", [Math.round(root.value * 100)])
         font.family: Theme.fontMono
         font.pixelSize: Theme.typography.control
         color: root.muted ? Theme.textFaint : Theme.textMid

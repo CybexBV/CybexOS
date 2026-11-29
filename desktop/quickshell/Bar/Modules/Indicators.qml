@@ -93,9 +93,9 @@ BarModule {
     function shortDuration(seconds) {
         const minutes = Math.max(1, Math.ceil(seconds / 60));
         if (minutes < 60)
-            return minutes + "m";
-        return Math.floor(minutes / 60) + "h"
-            + (minutes % 60 === 0 ? "" : " " + (minutes % 60) + "m");
+            return I18n.format("%1m", [minutes]);
+        return minutes % 60 === 0 ? I18n.format("%1h", [Math.floor(minutes / 60)])
+            : I18n.format("%1h %2m", [Math.floor(minutes / 60), minutes % 60]);
     }
 
     function labelFor(id) {
@@ -128,32 +128,45 @@ BarModule {
     function tooltipFor(id) {
         switch (id) {
         case "dictation":
-            return Dictation.recording ? "Stop dictation · F9"
-                : Dictation.transcribing ? "Cancel transcription"
-                : "Dictate · F9 · middle click history";
-        case "recording":
-            return Recorder.active ? "Stop recording" + (Recorder.outputFile !== ""
-                ? " · " + Recorder.outputFile.split("/").pop() : "")
-                : "Record a " + Settings.modOpts.indicators.recordingMode;
+            return Dictation.recording ? I18n.tr("Stop dictation · F9")
+                : Dictation.transcribing ? I18n.tr("Cancel transcription")
+                : I18n.tr("Dictate · F9 · middle click history");
+        case "recording": {
+            if (Recorder.active)
+                return Recorder.outputFile !== ""
+                    ? I18n.format("Stop recording · %1", [Recorder.outputFile.split("/").pop()])
+                    : I18n.tr("Stop recording");
+            const mode = Settings.modOpts.indicators.recordingMode;
+            return mode === "window" ? I18n.tr("Record a window")
+                : mode === "screen" ? I18n.tr("Record a screen") : I18n.tr("Record a region");
+        }
         case "ocr":
-            return "Copy text or QR code from a region · Super Shift O";
+            return I18n.tr("Copy text or QR code from a region · Super Shift O");
         case "reminder":
-            return Reminders.tooltip + (Settings.modOpts.indicators.reminderClick === "quick-add"
-                ? " · click adds " + Settings.modOpts.indicators.reminderMinutes + " min"
-                : " · middle click adds " + Settings.modOpts.indicators.reminderMinutes + " min");
+            return Settings.modOpts.indicators.reminderClick === "quick-add"
+                ? I18n.format("%1 · click adds %2 min",
+                    [Reminders.tooltip, Settings.modOpts.indicators.reminderMinutes])
+                : I18n.format("%1 · middle click adds %2 min",
+                    [Reminders.tooltip, Settings.modOpts.indicators.reminderMinutes]);
         case "night-light":
-            return (SysInfo.nightLight ? "Turn off night light" : "Turn on night light")
-                + " · middle click settings";
+            return SysInfo.nightLight ? I18n.tr("Turn off night light · middle click settings")
+                : I18n.tr("Turn on night light · middle click settings");
         case "dnd":
-            return (Notifs.dnd ? "Turn off Focus · " + Notifs.dndStatus
-                : "Turn on Focus") + " · middle click settings";
-        case "stay-awake":
-            return (SysInfo.idleInhibited ? "Allow idle and sleep · "
-                + SysInfo.idleInhibitStatus : "Stay awake · "
-                    + Settings.modOpts.indicators.idleDefaultMode)
-                + " · middle click durations";
+            return Notifs.dnd
+                ? I18n.format("Turn off Focus · %1 · middle click settings", [Notifs.dndStatus])
+                : I18n.tr("Turn on Focus · middle click settings");
+        case "stay-awake": {
+            if (SysInfo.idleInhibited)
+                return I18n.format("Allow idle and sleep · %1 · middle click durations",
+                    [SysInfo.idleInhibitStatus]);
+            // The same names the widget's settings give these choices.
+            const mode = Settings.modOpts.indicators.idleDefaultMode;
+            return I18n.format("Stay awake · %1 · middle click durations", [
+                mode === "30m" ? I18n.tr("30 min") : mode === "1h" ? I18n.tr("1 hour")
+                : mode === "unplugged" ? I18n.tr("Until unplugged") : I18n.tr("Until off")]);
+        }
         case "game-mode":
-            return "Turn off game mode";
+            return I18n.tr("Turn off game mode");
         default: return "";
         }
     }

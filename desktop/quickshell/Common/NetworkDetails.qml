@@ -590,8 +590,8 @@ Singleton {
                     root.savedProfiles = result.profiles;
                 if (!requestWasStatus) {
                     root.dnsNotice = result.reconnectRequired
-                        ? "Saved. Reconnect " + result.reconnectDevices.join(", ") + " to apply it."
-                        : "DNS updated on saved physical profiles.";
+                        ? I18n.format("Saved. Reconnect %1 to apply it.", [result.reconnectDevices.join(", ")])
+                        : I18n.tr("DNS updated on saved physical profiles.");
                 }
             } else {
                 root.dnsError = result.error || "The DNS update failed";

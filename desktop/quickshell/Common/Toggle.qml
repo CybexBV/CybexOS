@@ -26,7 +26,7 @@ Item {
 
     property var metrics: Theme.switchPopover
     property bool checked: false
-    property string accessibleName: "Toggle"
+    property string accessibleName: I18n.tr("Toggle")
     signal toggled(bool value)
 
     readonly property int trackWidth: metrics.track.width

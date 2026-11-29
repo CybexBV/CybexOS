@@ -370,6 +370,8 @@ test("argument actions validate their one value before Enter can run them", () =
         if (action.argument)
             for (const key of ["kind", "label", "placeholder", "hint", "submit"])
                 assert.ok(action.argument[key], `${action.id}.argument.${key}`);
+        if (action.argument)
+            assert.match(action.argument.submit, /^[^%]*%1[^%]*$/, `${action.id} submits one whole sentence`);
     }
 
     assert.deepEqual(P.argumentRows(install, ""), []);
@@ -379,6 +381,9 @@ test("argument actions validate their one value before Enter can run them", () =
     assert.equal(rows[0].kind, "argument");
     assert.equal(rows[0].value, "https://app.slack.com/", "a bare host gets https");
     assert.equal(rows[0].title, "Install web app from app.slack.com");
+    // A whole sentence the view translates: I18n.format(titleFormat, titleArgs).
+    assert.equal(rows[0].titleFormat, "Install web app from %1");
+    assert.deepEqual(rows[0].titleArgs, ["app.slack.com"]);
     for (const bad of ["ftp://example.com", "javascript:alert(1)", "https://user:pw@example.com",
         "https://exa mple.com", "https://example.com:99999", "file:///etc/passwd",
         "https://-bad.example", "https://x.com/\u0007"]) {
@@ -435,6 +440,43 @@ test("Remove web app… lists installed web apps to choose from", () => {
     assert.equal(slack.confirm, true);
     assert.equal(slack.title, "Press Enter again to remove Slack");
     assert.ok(rows.every(row => row.confirm === false));
+});
+
+test("one shared web-app list feeds the dock, the launcher and the shortcut editor", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const { shellDir, untranslated } = require("./shell.cjs");
+    const read = relative => untranslated(fs.readFileSync(path.join(shellDir, relative), "utf8"));
+    const listing = [];
+    const walk = dir => {
+        for (const entry of fs.readdirSync(path.join(shellDir, dir), { withFileTypes: true })) {
+            const relative = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(relative);
+            else if (/\.(qml|js)$/.test(entry.name) && /"cybexos-webapp",\s*"list"/.test(read(relative)))
+                listing.push(relative);
+        }
+    };
+    walk("");
+    assert.deepEqual(listing, ["Common/WebApps.qml"], "only WebApps.qml runs cybexos-webapp list");
+    assert.match(read("Common/qmldir"), /^singleton WebApps WebApps\.qml$/m);
+    const list = read("Common/WebApps.qml");
+    // Read on construction and when desktop entries change, coalesced.
+    assert.match(list, /onDesktopAppsChanged: soon\.restart\(\)/);
+    assert.match(list, /Component\.onCompleted: soon\.restart\(\)/);
+    // A refresh asked during a read starts one more after it; loading stays
+    // on until the last read ends, and a failure leaves no stale list.
+    assert.match(list, /if \(list\.running\)\s+again = true;\s+else\s+list\.running = true;/);
+    assert.match(list, /if \(root\.again\) \{\s+root\.again = false;\s+Qt\.callLater\(root\.refresh\);\s+return;\s+\}\s+root\.loading = false;/);
+    assert.match(list, /if \(code !== 0\) \{\s+root\.apps = \[\];\s+root\.error = ProcHelpers\.commandError\("Web apps", code, ""\);/);
+    const providers = read("Common/LauncherProviders.qml");
+    assert.match(providers, /readonly property var webApps: WebApps\.apps/);
+    assert.match(providers, /readonly property bool webAppsLoading: WebApps\.loading/);
+    assert.match(providers, /readonly property string webAppsError: WebApps\.error/);
+    assert.match(providers, /function refreshWebApps\(\): void \{\s+WebApps\.refresh\(\);/);
+    const form = read("Settings/ShortcutCustomForm.qml");
+    assert.match(form, /Helpers\.webappChoices\(WebApps\.apps\)/);
+    assert.equal(form.match(/WebApps\.refresh\(\);/g).length, 2, "opening the web-app choice reads again");
+    assert.doesNotMatch(read("Common/Welcome.qml"), /webapp/i);
 });
 
 test("launcher open targets a tab, or a prefix provider through its prefix", () => {

@@ -174,7 +174,7 @@ Item {
                 y: thumb.height + Theme.scaled(6)
                 width: parent.width
                 text: tile.selected && Themes.current.modified
-                    ? tile.modelData.name + " " + I18n.tr("(modified)") : tile.modelData.name
+                    ? I18n.format("%1 (modified)", [tile.modelData.name]) : tile.modelData.name
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary

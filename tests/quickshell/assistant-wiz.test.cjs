@@ -160,14 +160,21 @@ test("a setting change is named as Settings names it, with its resolved values",
     assert.deepEqual([unknown.place, unknown.before], ["", "default"], "an unknown default still says so");
     const changes = read("Assistant/AssistantChanges.qml");
     assert.match(changes, /AssistantHelpers\.changeRow\(change, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
-    assert.match(changes, /case "On": return I18n\.tr\("On"\);/, "values read in the person's language");
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /function changeValueWord\(text\)[\s\S]*?case "On": return I18n\.tr\("On"\);/,
+        "values read in the person's language");
+    assert.match(assistant, /function undoVerb\(row\)[\s\S]*?case "delete": return I18n\.tr\("Delete"\);/);
+    assert.match(changes, /Assistant\.changeValueWord\(row\.modelData\.before\)/);
+    assert.match(changes, /label: Assistant\.undoVerb\(row\.modelData\)/);
+    assert.doesNotMatch(changes, /function (value|verb)\(/, "one wording, in Assistant.qml");
     // Settings → Assistant lists the same changes, with the same defaults:
     // "Off → On", never "default → On".
     const page = read("Settings/AssistantPage.qml");
     assert.match(page, /AssistantHelpers\.changeRow\(modelData, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
     assert.doesNotMatch(page, /changeRow\([^)]*SettingsSearchData\.ROWS\)/, "every change row resolves defaults");
-    assert.match(page, /function valueWord\(text\)[\s\S]*?case "Off": return I18n\.tr\("Off"\);/);
-    assert.match(page, /page\.valueWord\(row\.before\) \+ " → " \+ page\.valueWord\(row\.after\)/);
+    assert.match(page, /Assistant\.changeValueWord\(row\.before\) \+ " → " \+ Assistant\.changeValueWord\(row\.after\)/);
+    assert.match(page, /text: Assistant\.undoVerb\(changeRowItem\.row\)/);
+    assert.doesNotMatch(page, /function (valueWord|undoLabel)\(/, "one wording, in Assistant.qml");
 });
 
 test("one suggestion fits the moment: a failure, then a kept update, then a repeated warning", () => {
@@ -448,8 +455,22 @@ test("Ask Whiz appears where things go wrong and only prepares the question", ()
     assert.match(notifs, /if \(action\.kind === "ask-wiz"\) \{[\s\S]*?Assistant\.askWith\(/);
     assert.match(read("SoftwareUpdate/UpdateView.qml"), /objectName: "updateAskWiz"[\s\S]*?Assistant\.askAboutUpdate\(\)/);
     const assistant = read("Common/Assistant.qml");
-    assert.match(assistant, /function askWith\(question, item\) \{[\s\S]*?draft = question;/);
-    assert.doesNotMatch(assistant.match(/function askWith[\s\S]*?\n    \}/)[0], /send\(/, "nothing is sent until Enter");
+    const askWith = assistant.match(/function askWith\(question, item\) \{[\s\S]*?\n    \}/)[0];
+    assert.doesNotMatch(askWith, /send\(/, "nothing is sent until Enter");
+    // A new question, as New question opens one: never the last conversation.
+    assert.doesNotMatch(askWith, /openFresh\(/, "Ask Whiz never reopens the last conversation");
+    assert.match(askWith, /startNew\(\);[\s\S]*?draft = AssistantTurnViews\.withQuestion\(draft, question\);[\s\S]*?openComposer\(true\);/,
+        "the question goes after the words the new question's field holds");
+    // While he works, the field in view is the working box's own.
+    assert.match(askWith, /if \(busy && canAskAside\) \{[\s\S]*?asideDraft = AssistantTurnViews\.withQuestion\(asideDraft, question\);/);
+    assert.match(assistant, /onBusyChanged: \{[\s\S]*?setDraftFor\("", AssistantTurnViews\.withQuestion\(draftOf\(""\), words\)\);/,
+        "unsent, the working box's question moves to a new conversation's draft");
+    assert.match(assistant, /const sent = carries \? attachments : aside \? asideAttachments :/,
+        "what Ask Whiz attached goes with the question asked alongside");
+    const working = read("Assistant/AssistantWorking.qml");
+    assert.match(working, /items: Assistant\.asideAttachments/);
+    assert.match(working, /onTextChanged: \{\s*if \(Assistant\.asideDraft !== text\)\s*Assistant\.asideDraft = text;/);
+    assert.match(working, /visible: Assistant\.canAskAside/);
 });
 
 test("Settings offers the new behaviour, the change log and routines", () => {

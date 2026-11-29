@@ -78,12 +78,44 @@ function dataKeys() {
             add(action.argument.label);
             add(action.argument.placeholder);
             add(action.argument.hint);
+            // The valid-address row's title, "Install web app from %1".
+            keys.add(action.argument.submit);
         }
     }
     // What argument mode says about an address it refuses.
     for (const [kind, value] of [["url", "ftp://example.com"], ["url", "https://user:secret@example.com"],
         ["git", "not an address"]])
         add(launcher.validateArgument(kind, value).error);
+    // Bar widget names: the overflow menu and the drag proxy (Bar.qml).
+    for (const widget of Object.values(load("WidgetCatalog.js").WIDGETS))
+        add(widget.name);
+    // Compact ages and countdowns, formatted whole by the views that show them
+    // (NotesPopover.qml, ReminderPopover.qml).
+    for (const template of load("NotesHelpers.js").RELATIVE_TIME_FORMATS)
+        keys.add(template);
+    for (const template of load("CountdownHelpers.js").REMAINING_FORMATS)
+        keys.add(template);
+    // The polkit prompt's touch cues (PolkitPrompt.qml statusText()).
+    const polkit = load("PolkitHelpers.js");
+    for (const [cue, retry] of [["fingerprint", false], ["fingerprint", true], ["securityKey", false]])
+        add(polkit.cueText(cue, retry));
+    // Tailscale.qml translates the helper's fixed error sentences.
+    const tailscale = load("TailscaleHelpers.js");
+    for (const [code, message, privileged] of [[126, "", true], [1, "connection refused", false],
+        [124, "", false], [127, "", false], [1, "", false]])
+        add(tailscale.errorMessage(code, message, privileged));
+    // Battery.statusText, translated by the Battery singleton.
+    const status = load("StatusHelpers.js");
+    for (const [state, plugged, limited] of [["discharging", false, false], ["charging", true, false],
+        ["full", true, false], ["pending-charge", true, true], ["pending-charge", true, false]])
+        add(status.batteryStatus(state, plugged, limited));
+    // Effort names, whole and short (AssistantModelPicker.qml, the logo
+    // button's name in Assistant.qml).
+    const agentModels = load("AgentModels.js");
+    for (const effort of [agentModels.DEFAULT_EFFORT].concat(agentModels.EFFORTS)) {
+        add(effort.label);
+        add(effort.short);
+    }
     for (const plugin of load("CybexPlugins.js").PLUGINS)
         add(plugin.description);
     add("Action");

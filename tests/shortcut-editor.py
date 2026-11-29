@@ -110,6 +110,7 @@ TEST_IPC = '''
                 preferencesDetail: Keybindings.preferencesDetail,
                 keymapSize: Object.keys(Keybindings.keymap).length,
                 formOpen: page ? shell.findNamed(page, "shortcutForm").opened : false,
+                webapps: page ? shell.findNamed(page, "shortcutForm").webapps.map(app => app.id) : [],
                 banner: page ? shell.findNamed(page, "shortcutsReadOnly").visible : false,
                 confirmingReset: page ? page.confirmingReset : false,
                 custom: Keybindings.actions.filter(item => item.custom) });
@@ -251,6 +252,12 @@ def main():
         hyprctl = base / 'bin/hyprctl'
         hyprctl.write_text(FAKE_HYPRCTL)
         hyprctl.chmod(0o700)
+        # One shared web-app list (WebApps.qml): every read is logged.
+        webapp = base / 'bin/cybexos-webapp'
+        webapp.write_text('#!/bin/sh\necho "$*" >> "$XDG_RUNTIME_DIR/webapp-calls"\n'
+                          '[ "$*" = "list --json" ] || exit 1\n'
+                          'echo \'[{"id": "notion", "name": "Notion", "url": "https://www.notion.so/"}]\'\n')
+        webapp.chmod(0o700)
 
         env = {**os.environ, 'HOME': str(home), 'XDG_RUNTIME_DIR': str(runtime),
                'XDG_CONFIG_HOME': str(home / '.config'), 'XDG_DATA_HOME': str(home / '.local/share'),
@@ -393,6 +400,14 @@ def main():
             ipc('shortcut-test', 'select', 'SUPER + B')
             wait(lambda: state().get('view') == 'map', 'keyboard map view')
             screenshot('shortcuts-keyboard-map.png')
+            # A web app shortcut lists the installed web apps from the one
+            # shared list, read again as the form opens.
+            reads = wait(lambda: (runtime / 'webapp-calls').exists()
+                         and (runtime / 'webapp-calls').read_text().splitlines(), 'the first web-app read')
+            ipc('shortcut-test', 'add', 'SUPER + B', 'webapp')
+            wait(lambda: 'notion' in state().get('webapps', []), 'the installed web app in the form')
+            calls = (runtime / 'webapp-calls').read_text().splitlines()
+            assert len(calls) == len(reads) + 1 and set(calls) == {'list --json'}, calls
             ipc('shortcut-test', 'add', 'SUPER + B', 'url')
             screenshot('shortcuts-add-form.png')
             assert ipc('shortcut-test', 'addWebsite', 'docs.example.org/start') == 'true'

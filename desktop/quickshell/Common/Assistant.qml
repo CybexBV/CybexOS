@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Services.Notifications
 import "AssistantHelpers.js" as AssistantHelpers
 import "AssistantTurnViews.js" as AssistantTurnViews
+import "AgentModels.js" as AgentModels
 
 // The shell's side of the Cybex OS Assistant (docs/assistant.md). The
 // cybexos-assistant user service owns the agent processes and every turn, so
@@ -76,7 +77,7 @@ Singleton {
         && (fastOverride !== -1 ? fastOverride === 1 : Settings.assistantCodexFast === true)
     // "Codex · Terra · High effort · Fast": the logo button's name.
     readonly property string askSummary: [askAgentLabel, askModelLabel]
-        .concat(askEffort !== "" ? [I18n.format("%1 effort", [effortLabel(askEffort, false)])] : [])
+        .concat(askEffort !== "" ? [I18n.format("%1 effort", [I18n.tr(AgentModels.effortLabel(askEffort, false))])] : [])
         .concat(askFast ? [I18n.tr("Fast")] : []).join(" · ")
     readonly property string askAgentLabel: AssistantHelpers.AGENT_LABELS[askAgent] || askAgent
     readonly property bool askReady: !!(agents[askAgent] && agents[askAgent].available
@@ -162,6 +163,15 @@ Singleton {
     property string draftKey: ""
     // The standalone question waiting in the field behind sign-in (startTurn).
     property string setupQuestion: ""
+    // The working box's own field, to ask something else while he works
+    // (AssistantWorking.qml), and what Ask Whiz attached to it. Both go with
+    // that question only; unsent when the work ends, they move to a new
+    // conversation's draft (onBusyChanged).
+    property string asideDraft: ""
+    property var asideAttachments: []
+    // Whether that field takes a question now: not while he waits on a
+    // decision, nor while one runs alongside with another up next.
+    readonly property bool canAskAside: !waiting && !(queue !== null && sideBusy)
     // Clicking the character while it works tucks the box away.
     property bool tucked: false
     property bool replyOpen: false
@@ -319,8 +329,6 @@ Singleton {
         I18n.tr("Check this computer for missing drivers and other problems.")
 
     signal focusComposer()
-    // A question asked alongside that could not go: back to its field.
-    signal asideReturned(string text)
 
     // ---- presence ------------------------------------------------------------
     function show(outputName) {
@@ -636,20 +644,6 @@ Singleton {
         }
     }
 
-    // An effort as the picker and the logo button's name say it; `short` for
-    // the picker's narrow segments.
-    function effortLabel(value, short) {
-        switch (value) {
-        case "default": return I18n.tr("Auto");
-        case "none": return I18n.tr("None");
-        case "low": return I18n.tr("Low");
-        case "medium": return short ? I18n.tr("Med") : I18n.tr("Medium");
-        case "high": return I18n.tr("High");
-        case "xhigh": return short ? I18n.tr("XHigh") : I18n.tr("Extra high");
-        case "max": return I18n.tr("Max");
-        default: return value;
-        }
-    }
 
     // ---- drafts ------------------------------------------------------------------
     // Another conversation in view: the field leaves its words, chips and
@@ -991,7 +985,7 @@ Singleton {
         const ready = !!(agents[agentId] && agents[agentId].available && agents[agentId].auth === "ready");
         if (!ready) {
             if (aside) {
-                asideReturned(prompt);
+                returnAside(prompt, []);
                 refreshAuth();
                 return;
             }
@@ -1035,7 +1029,7 @@ Singleton {
         // A standalone question takes the focused window's chip afresh, as a
         // new question's draft does (Settings.assistantWindowContext).
         const fresh = standalone && Settings.assistantWindowContext ? windowChip() : null;
-        const sent = carries ? attachments : fresh !== null ? [fresh] : [];
+        const sent = carries ? attachments : aside ? asideAttachments : fresh !== null ? [fresh] : [];
         const shot = carries && screenAttached ? screenPath : "";
         const shotOutput = screenOutput;
         const asked = again ? { agent: agentId, model: again.model || "", effort: again.effort || "",
@@ -1054,6 +1048,8 @@ Singleton {
                 text: item.text || "" }, item.kind === "image" ? { screenshot: item.screenshot === true } : {})),
             context: context
         };
+        if (aside)
+            asideAttachments = [];
         // The service owns the screenshot and images from here and deletes them.
         if (carries) {
             screenAttached = false;
@@ -1084,7 +1080,7 @@ Singleton {
                     root.thread = null;
                 }
                 if (aside) {
-                    root.asideReturned(prompt);
+                    root.returnAside(prompt, sent);
                     return;
                 }
                 // The words, chips and screenshot go back to the draft they
@@ -1211,6 +1207,28 @@ Singleton {
         const ids = (turn.changes || []).filter(change => change.undoable).map(change => change.id);
         if (ids.length > 0)
             undoChanges(ids);
+    }
+
+    // Words a changed setting's value can be, in the person's language, and
+    // the button that takes a change back: one wording for the reply's list
+    // of changes (AssistantChanges.qml) and Settings → Assistant.
+    function changeValueWord(text) {
+        switch (text) {
+        case "On": return I18n.tr("On");
+        case "Off": return I18n.tr("Off");
+        case "default": return I18n.tr("Default");
+        case "none": return I18n.tr("None");
+        case "empty": return I18n.tr("Empty");
+        default: return text;
+        }
+    }
+
+    function undoVerb(row) {
+        switch (row.action) {
+        case "delete": return I18n.tr("Delete");
+        case "remove": return I18n.tr("Remove");
+        default: return I18n.tr("Undo");
+        }
     }
 
     // Undoes changes from the log (the reply's rows, Settings → Assistant).
@@ -1973,16 +1991,68 @@ Singleton {
     // "Ask Whiz" from a notification, Software Update or the system check:
     // the box opens with what that place knows attached and the question
     // typed, ready to send or change. Nothing is sent yet.
+    // It is a new question, as New question opens one, never the last
+    // conversation, and it keeps every unsent draft: other conversations'
+    // stay with them, and words already in a new one's field stay above it.
+    // While he works it lands in the working box's own field, which is the
+    // one in view; when that cannot take it, it waits in a new conversation.
     function askWith(question, item) {
         if (!available)
             return;
-        openFresh(true);
-        if (busy && !composing)
-            tucked = false;
-        if (item)
+        if (!Settings.assistantShown)
+            show(Screens.focused ? Screens.focused.name : "");
+        untuck();
+        tucked = false;
+        if (busy && canAskAside) {
+            closeComposer();
+            closeHistory();
+            if (item && !AssistantTurnViews.holdsSame(asideAttachments, item))
+                asideAttachments = asideAttachments.concat([Object.assign({ id: "a" + (++attachmentSerial),
+                    detail: "", status: "" }, item)]).slice(-AssistantHelpers.MAX_ATTACHMENTS);
+            asideDraft = AssistantTurnViews.withQuestion(asideDraft, question);
+            focusRequested = true;
+            focusComposer();
+            return;
+        }
+        startNew();
+        if (item && !AssistantTurnViews.holdsSame(attachments, item))
             attach(item);
-        draft = question;
+        draft = AssistantTurnViews.withQuestion(draft, question);
+        if (busy) {
+            notice = I18n.tr("Your question waits in a new conversation until Whiz is free.");
+            return;
+        }
+        openComposer(true);
         focusComposer();
+    }
+
+    // A question asked alongside that could not go: its words back to the
+    // working box's field when it is empty, and its chips back first.
+    function returnAside(prompt, chips) {
+        if (asideDraft.trim() === "")
+            asideDraft = prompt;
+        const others = asideAttachments.filter(item => !AssistantTurnViews.holdsSame(chips, item));
+        asideAttachments = chips.concat(others).slice(0, AssistantHelpers.MAX_ATTACHMENTS);
+    }
+
+    function removeAsideAttachment(id) {
+        asideAttachments = asideAttachments.filter(entry => entry.id !== id);
+    }
+
+    // Asked nothing with them before the work ended: the working box's words
+    // and chips become a new conversation's draft, after any words there.
+    onBusyChanged: {
+        if (busy || (asideDraft.trim() === "" && asideAttachments.length === 0))
+            return;
+        const words = asideDraft;
+        const extras = asideAttachments;
+        asideDraft = "";
+        asideAttachments = [];
+        setDraftFor("", AssistantTurnViews.withQuestion(draftOf(""), words));
+        for (const item of extras) {
+            if (!AssistantTurnViews.holdsSame(attachmentsOf(""), item))
+                attach({ kind: item.kind, label: item.label, text: item.text || "", path: item.path || "" }, "");
+        }
     }
 
     // Whether Ask Whiz may be offered: the service can take a question now.

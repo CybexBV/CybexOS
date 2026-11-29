@@ -46,7 +46,7 @@ Rectangle {
         case "blocked":
             return I18n.tr("Some apps can't be installed yet");
         case "authorizing":
-            return I18n.tr("Waiting for authorization…");
+            return I18n.tr("Waiting for authorisation…");
         case "preparing":
             // A change adopted from elsewhere names its apps only once built.
             return names !== "" ? I18n.format("Getting %1 ready…", [names]) : I18n.tr("Getting your software change ready…");
@@ -106,7 +106,7 @@ Rectangle {
         case "failed":
             return failureKind === "download" ? I18n.tr("Check your internet connection and try again. Nothing on your computer was changed.")
                 : failureKind === "space" ? I18n.tr("There isn't enough free disk space. Free some up and try again. Nothing on your computer was changed.")
-                : failureKind === "cancelled" ? I18n.tr("Authorization was cancelled. Nothing on your computer was changed.")
+                : failureKind === "cancelled" ? I18n.tr("Authorisation was cancelled. Nothing on your computer was changed.")
                 // A request refused before the worker took it never reaches
                 // Software Update's details, so its reason stays here.
                 : !Software.owned && Software.failure !== "" ? Software.failure
@@ -338,7 +338,7 @@ Rectangle {
                 : true
             text: root.phase === "blocked" ? (root.queueState.installs > root.queueState.blocked.length || root.queueState.removals > 0
                     ? I18n.tr("Install the others") : I18n.tr("Remove from list"))
-                : root.phase === "ready" ? (Updates.requestPending ? I18n.tr("Waiting for authorization…") : I18n.tr("Install now"))
+                : root.phase === "ready" ? (Updates.requestPending ? I18n.tr("Waiting for authorisation…") : I18n.tr("Install now"))
                 : root.phase === "done" ? I18n.format("Open %1", [root.openable.length > 0 ? root.openable[0].name : ""])
                 : root.phase === "failed" ? I18n.tr("Try again")
                 : root.removals.length === 0 ? (root.installs.length === 1 ? I18n.tr("Install 1 app") : I18n.format("Install %1 apps", [root.installs.length]))

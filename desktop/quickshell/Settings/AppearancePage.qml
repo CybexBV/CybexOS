@@ -23,9 +23,9 @@ SettingsPage {
     readonly property var accentChoices: [Settings.defaults.accent,
         "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
     readonly property var accentNames: {
-        const names = { "#9ecbeb": "Sky", "#a992e0": "Lavender", "#79b88b": "Sage",
-            "#d3b47e": "Sand", "#e8837a": "Coral" };
-        names[Settings.defaults.accent] = "Default";
+        const names = { "#9ecbeb": I18n.tr("Sky"), "#a992e0": I18n.tr("Lavender"), "#79b88b": I18n.tr("Sage"),
+            "#d3b47e": I18n.tr("Sand"), "#e8837a": I18n.tr("Coral") };
+        names[Settings.defaults.accent] = I18n.tr("Default");
         return names;
     }
     readonly property int accentHue: SettingsHelpers.hexHue(Settings.accent, 204)
@@ -39,12 +39,12 @@ SettingsPage {
         { label: I18n.tr("Error"), color: Theme.red }
     ]
     readonly property string paletteStatus: Common.Palette.busy
-        ? "Generating colors from the current wallpaper…"
+        ? I18n.tr("Generating colours from the current wallpaper…")
         : Common.Palette.ready
-        ? "Generated from " + Settings.wall
+        ? I18n.format("Generated from %1", [Settings.wall])
         : Common.Palette.error !== ""
-        ? Common.Palette.error + " · using the fixed accent"
-        : "Waiting for the wallpaper palette"
+        ? I18n.format("%1 · using the fixed accent", [Common.Palette.error])
+        : I18n.tr("Waiting for the wallpaper palette")
 
     function accentName(value) {
         return page.accentNames[value] || value.toUpperCase();
@@ -182,7 +182,7 @@ SettingsPage {
                 }
                 hint: Themes.error !== "" ? Themes.error
                     : Themes.message !== "" ? Themes.message
-                    : page.themeState.label + " · " + I18n.tr("sets mode, colors, bar and font together")
+                    : page.themeState.label + " · " + I18n.tr("sets mode, colours, bar and font together")
                 hintTone: Themes.error !== "" ? "error" : "info"
                 disabledReason: !Themes.loaded && Themes.busy ? "Loading themes…" : ""
                 // Saving the current look is the gallery's last tile; a second
@@ -207,7 +207,7 @@ SettingsPage {
                         width: parent.width
                         label: I18n.tr("Theme name")
                         placeholder: I18n.tr("My theme")
-                        hint: I18n.tr("Keeps mode, colors, bar and font. The wallpaper is not included.")
+                        hint: I18n.tr("Keeps mode, colours, bar and font. The wallpaper is not included.")
                         onAccepted: page.saveTheme()
 
                         SettingsAction {
@@ -312,7 +312,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Colors")
+            title: I18n.tr("Colours")
 
             PickerRow {
                 width: parent.width
@@ -355,12 +355,12 @@ SettingsPage {
                             + (page.accentChoices.length - 1) * swatchFlow.spacing
 
                         width: parent.width
-                        label: I18n.tr("Accent color")
+                        label: I18n.tr("Accent colour")
                         settingKey: "accent"
                         resetLabel: "Accent"
                         hint: page.accentNames[Settings.accent]
                             ? page.accentNames[Settings.accent] + " · " + Settings.accent.toUpperCase()
-                            : "Custom hue · " + Settings.accent.toUpperCase()
+                            : I18n.format("Custom hue · %1", [Settings.accent.toUpperCase()])
                         wideHeight: Math.max(Theme.panelRowHeight, swatchFlow.implicitHeight) + rowPad * 2
                         narrowHeight: Theme.settingsStackOffset + swatchFlow.implicitHeight
                         narrowLabelInset: accentRow.undoWidth
@@ -392,7 +392,7 @@ SettingsPage {
                                     activeFocusOnTab: selected || (index === 0
                                         && page.accentChoices.indexOf(Settings.accent) === -1)
                                     Accessible.role: Accessible.RadioButton
-                                    Accessible.name: page.accentName(modelData) + " accent"
+                                    Accessible.name: I18n.format("%1 accent", [page.accentName(modelData)])
                                     Accessible.checked: selected
                                     Accessible.onPressAction: page.pickAccent(modelData)
                                     Keys.onPressed: event => {
@@ -503,7 +503,7 @@ SettingsPage {
                                     border.width: 1
                                     border.color: Theme.stroke
                                     Accessible.role: Accessible.StaticText
-                                    Accessible.name: modelData.label + " palette color"
+                                    Accessible.name: I18n.format("%1 palette colour", [modelData.label])
 
                                     SettingsTooltip {
                                         visible: chipHover.hovered
@@ -654,9 +654,9 @@ SettingsPage {
 
                 SettingsTextRow {
                     width: borderColorReveal.width
-                    label: I18n.tr("Border color")
+                    label: I18n.tr("Border colour")
                     settingKey: "surfaceBorderColor"
-                    resetLabel: "Panel border color"
+                    resetLabel: "Panel border colour"
                     hexColor: true
                     placeholder: "#9ecbeb"
                 }

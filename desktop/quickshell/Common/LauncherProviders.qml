@@ -70,9 +70,10 @@ Singleton {
     property var clipboardPins: []
     property var clipboardPreviews: ({})
     property string clipboardPreviewKey: ""
-    property var webApps: []
-    property bool webAppsLoading: false
-    property string webAppsError: ""
+    // The shared web-app list (WebApps.qml), read again when a prompt opens.
+    readonly property var webApps: WebApps.apps
+    readonly property bool webAppsLoading: WebApps.loading
+    readonly property string webAppsError: WebApps.error
     // argv of the catalogue command waiting for the launcher to fade out.
     property var pendingCommand: []
     // The question for Whiz waiting for the same.
@@ -86,9 +87,9 @@ Singleton {
             .map(app => ({
                 providerId: "apps",
                 kind: "app",
-                title: app.name || "Application",
+                title: app.name || I18n.tr("Application"),
                 subtitle: app.genericName && app.genericName !== app.name
-                    ? app.genericName : (app.comment || "Application"),
+                    ? app.genericName : (app.comment || I18n.tr("Application")),
                 glyph: root.activeProvider.glyph,
                 icon: app.icon || "",
                 app: app,
@@ -105,11 +106,11 @@ Singleton {
             return [];
         return Hyprland.toplevels.values.map(win => {
             const ipc = win.lastIpcObject || {};
-            const windowClass = ipc.class || ipc.initialClass || "Hyprland window";
+            const windowClass = ipc.class || ipc.initialClass || I18n.tr("Hyprland window");
             return {
                 providerId: "windows",
                 kind: "window",
-                title: win.title || "Untitled window",
+                title: win.title || I18n.tr("Untitled window"),
                 subtitle: windowClass + (DesktopWorkspaces.isMinimized(win.address)
                     ? " · " + I18n.tr("Minimized") : "")
                     + root.workspaceDescription(win),
@@ -127,10 +128,10 @@ Singleton {
     function workspaceDescription(win) {
         const minimized = DesktopWorkspaces.minimizedWindow(win.address);
         if (!minimized && win.workspace && WindowCommands.workspaceKind(win.workspace) === "named")
-            return " · " + I18n.tr("Workspace") + " " + win.workspace.name;
+            return " · " + I18n.format("Workspace %1", [win.workspace.name]);
         const workspaceId = minimized ? minimized.workspace : win.workspace ? win.workspace.id : 0;
         const workspace = DesktopWorkspaces.workspace(workspaceId);
-        return workspace ? " · " + workspace.monitor + " · " + I18n.tr("Workspace") + " " + workspace.label : "";
+        return workspace ? " · " + workspace.monitor + " · " + I18n.format("Workspace %1", [workspace.label]) : "";
     }
 
     // Entries for a feature the installation left out (developer tools)
@@ -153,7 +154,9 @@ Singleton {
         if (action.choices === "webapps")
             return ProviderHelpers.webAppChoiceRows(root.webApps, root.term,
                 root.webApps.length, root.confirmChoice);
-        return ProviderHelpers.argumentRows(action, root.term);
+        // The row's title is a whole template ("Install web app from %1").
+        return ProviderHelpers.argumentRows(action, root.term).map(row =>
+            Object.assign({}, row, { title: I18n.format(row.titleFormat, row.titleArgs) }));
     }
 
     readonly property var rows: {
@@ -173,7 +176,7 @@ Singleton {
             return root.term === "" ? [] : [{
                 providerId: "command",
                 kind: "command",
-                title: "Run " + root.term,
+                title: I18n.format("Run %1", [root.term]),
                 subtitle: I18n.tr("Explicit shell command"),
                 glyph: root.activeProvider.glyph,
                 command: root.term
@@ -485,10 +488,7 @@ Singleton {
     }
 
     function refreshWebApps(): void {
-        root.webAppsError = "";
-        root.webAppsLoading = true;
-        if (!webAppListProc.running)
-            webAppListProc.running = true;
+        WebApps.refresh();
     }
 
     function canPin(row): bool {
@@ -784,33 +784,6 @@ Singleton {
         onRunningChanged: {
             if (!running)
                 root.refreshClipboard();
-        }
-    }
-
-    Process {
-        id: webAppListProc
-        property bool exitSeen: false
-        property int lastExit: 0
-        command: ["cybexos-webapp", "list", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: root.webApps = ProviderHelpers.parseWebApps(text)
-        }
-        onExited: (exitCode, exitStatus) => {
-            webAppListProc.exitSeen = true;
-            webAppListProc.lastExit = exitCode;
-        }
-        onRunningChanged: {
-            if (running) {
-                exitSeen = false;
-                lastExit = 0;
-                return;
-            }
-            root.webAppsLoading = false;
-            const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
-            if (code !== 0) {
-                root.webApps = [];
-                root.webAppsError = ProcHelpers.commandError("Web apps", code, "");
-            }
         }
     }
 

@@ -69,7 +69,7 @@ BarModule {
             ? root.player.trackTitle + (root.player.trackArtist !== ""
                 ? " · " + root.player.trackArtist : "")
                 + (root.player.identity ? " — " + root.player.identity : "")
-            : "Media"
+            : I18n.tr("Media")
         tooltipAlign: -1
         onMiddleClicked: {
             if (root.player && root.player.canGoNext)

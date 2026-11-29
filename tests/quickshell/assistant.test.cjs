@@ -85,14 +85,34 @@ test("automatic follows the cybex agent default, then whichever is installed", (
     assert.equal(A.modelFor("codex", "sonnet", "default"), "");
 });
 
-test("effort: Auto leaves it to the agent, Codex alone has None", () => {
+test("the picker's segments share the track, a longer label taking what it needs", () => {
+    // Every label fits an equal share: equal segments.
+    assert.deepEqual(A.segmentWidths(308, 2, [30, 30, 30, 30, 30]), [60, 60, 60, 60, 60]);
+    // "Default" needs more than an equal seventh: it gets it, the rest share what is left.
+    const widths = A.segmentWidths(311, 2, [49, 37, 30, 32, 33, 40, 31]);
+    assert.ok(widths[0] >= 49, widths);
+    assert.ok(Math.abs(widths.reduce((a, b) => a + b, 0) + 2 * 6 - 311) < 1e-9, widths);
+    assert.ok(widths.every((width, i) => width >= [49, 37, 30, 32, 33, 40, 31][i]), widths);
+    // Even that does not fit: equal again, and the labels elide.
+    assert.deepEqual(A.segmentWidths(102, 2, [80, 80]), [50, 50]);
+    assert.deepEqual(A.segmentWidths(100, 2, []), []);
+    const picker = read("Assistant/AssistantModelPicker.qml");
+    assert.match(picker, /width: efforts\.widths\[index\] \|\| 0/);
+    assert.match(picker, /segmentFont\.advanceWidth\(I18n\.tr\(choice\.short\)\)/);
+    assert.match(picker, /label: I18n\.tr\(modelData\.short\)/);
+    assert.doesNotMatch(read("Common/Assistant.qml"), /function effortLabel/, "one source for effort names: AgentModels.js");
+});
+
+test("effort: Default leaves it to the agent, Codex alone has None", () => {
     assert.deepEqual(A.effortChoices("claude").map(choice => choice.value),
         ["default", "low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(A.effortChoices("codex").map(choice => choice.value),
         ["default", "none", "low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(A.effortChoices("codex").map(choice => choice.short),
-        ["Auto", "None", "Low", "Med", "High", "XHigh", "Max"]);
-    assert.deepEqual(A.effortChoices("claude")[0], { value: "default", label: "Auto", short: "Auto" });
+        ["Default", "None", "Low", "Med", "High", "XHigh", "Max"]);
+    assert.deepEqual(A.effortChoices("codex").map(choice => choice.label),
+        ["Default", "None", "Low", "Medium", "High", "Extra high", "Max"]);
+    assert.deepEqual(A.effortChoices("claude")[0], { value: "default", label: "Default", short: "Default" });
     assert.equal(A.effortFor("claude", "high", "low"), "high");
     assert.equal(A.effortFor("codex", "high", "none"), "none");
     assert.equal(A.effortFor("codex", "high", "default"), "");

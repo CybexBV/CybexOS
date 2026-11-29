@@ -35,7 +35,9 @@ Rectangle {
     signal dragCanceled()
 
     readonly property bool placed: entry.enabled === true
-    readonly property string sectionTitle: entry.section.charAt(0).toUpperCase() + entry.section.slice(1)
+    readonly property string sectionTitle: entry.section === "left" ? I18n.tr("Left")
+        : entry.section === "center" ? I18n.tr("Center")
+        : entry.section === "right" ? I18n.tr("Right") : entry.section
     // Shown on the bar right now? A widget whose runtime rule hides it (no
     // battery, nothing playing) stays in its lane, quieter.
     readonly property bool hiddenNow: placed && status.indexOf("Hidden") === 0
@@ -64,10 +66,11 @@ Rectangle {
     opacity: dragInProgress ? 0.4 : 1
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: placed ? root.entry.name : "Add " + root.entry.name
-    Accessible.description: status + (placed
-        ? ". Opens its options. Alt+arrow keys reorder it; the Menu key moves or removes it."
-        : ". Adds it to the " + sectionTitle + " section, or drag it into place; the Menu key offers another section.")
+    Accessible.name: placed ? root.entry.name : I18n.format("Add %1", [root.entry.name])
+    Accessible.description: placed
+        ? I18n.format("%1. Opens its options. Alt+arrow keys reorder it; the Menu key moves or removes it.", [status])
+        : I18n.format("%1. Adds it to the %2 section, or drag it into place; the Menu key offers another section.",
+            [status, sectionTitle])
     Accessible.onPressAction: root.primary()
 
     onDragInProgressChanged: {
@@ -179,7 +182,7 @@ Rectangle {
     SettingsTooltip {
         visible: !root.dragInProgress && mouse.containsMouse
         text: root.placed ? root.entry.name + "\n" + root.status
-            : "Add to " + root.sectionTitle + ", or drag into a section\n" + root.entry.description
+            : I18n.format("Add to %1, or drag into a section", [root.sectionTitle]) + "\n" + root.entry.description
     }
 
     // The visible route to Move and Remove, for the pointer and for a
@@ -192,7 +195,8 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.height - Theme.scaled(4)
         height: width
-        text: (root.placed ? "Move or remove " : "Choose a section for ") + root.entry.name
+        text: root.placed ? I18n.format("Move or remove %1", [root.entry.name])
+            : I18n.format("Choose a section for %1", [root.entry.name])
         tooltip: root.placed ? I18n.tr("Move or remove") : I18n.tr("Choose a section")
         glyph: "more_horiz"
         compact: true

@@ -207,7 +207,7 @@ Item {
         width: parent ? parent.width : 0
         label: modelData.pageLabel + " › " + modelData.label
         value: modelData.after
-        hint: modelData.before !== "" ? I18n.tr("Was ") + modelData.before
+        hint: modelData.before !== "" ? I18n.format("Was %1", [modelData.before])
             : modelData.system ? I18n.tr("Applies after a restart") : ""
         SettingsAction {
             compact: true

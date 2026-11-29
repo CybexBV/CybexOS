@@ -9,13 +9,19 @@ import "../Common/AssistantHelpers.js" as AssistantHelpers
 // remove button. Both read the one list in Assistant, so what is attached in
 // one field is there in the other until it is sent. A dropped image is
 // copied first: its chip says "Attaching…" until the copy is there, or
-// "Could not be attached" in red; neither goes with the question.
+// "Could not be attached" in red; neither goes with the question. The
+// working box's field shows its own chips the same way (`items`, `remove`),
+// without the screenshot.
 Column {
     id: root
 
     // A block across the box's width takes the box's inner corner.
     property real blockRadius: Theme.assistantBlockRadius
-    readonly property bool hasAny: Assistant.screenAttached || Assistant.attachments.length > 0
+    property var items: Assistant.attachments
+    property bool withScreen: true
+    property var remove: id => Assistant.removeAttachment(id)
+    readonly property bool screenShown: withScreen && Assistant.screenAttached
+    readonly property bool hasAny: screenShown || items.length > 0
 
     visible: hasAny
     spacing: Theme.scaled(6)
@@ -25,7 +31,7 @@ Column {
         objectName: "assistantScreenChip"
         width: root.width
         height: visible ? Theme.scaled(46) : 0
-        visible: Assistant.screenAttached
+        visible: root.screenShown
         radius: root.blockRadius
         color: Theme.chip
 
@@ -87,10 +93,10 @@ Column {
         id: chips
         width: root.width
         spacing: Theme.scaled(5)
-        visible: Assistant.attachments.length > 0
+        visible: root.items.length > 0
 
         Repeater {
-            model: Assistant.attachments
+            model: root.items
 
             delegate: Rectangle {
                 id: attachmentChip
@@ -197,7 +203,7 @@ Column {
                     accessibleName: I18n.format("Remove %1", [attachmentChip.modelData.label])
                     controlHeight: Theme.scaled(18)
                     color: "transparent"
-                    onTriggered: Assistant.removeAttachment(attachmentChip.modelData.id)
+                    onTriggered: root.remove(attachmentChip.modelData.id)
                 }
             }
         }

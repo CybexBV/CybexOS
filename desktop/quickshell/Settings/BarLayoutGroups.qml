@@ -127,7 +127,7 @@ Column {
             // The bar never draws shorter than its controls; say so rather
             // than leave a preset that changes nothing unexplained.
             hint: Theme.barHeight > Settings.barHeight
-                ? "Drawn at " + Theme.barHeight + " px: the bar grows to fit its controls at this text size" : ""
+                ? I18n.format("Drawn at %1 px: the bar grows to fit its controls at this text size", [Theme.barHeight]) : ""
             dirty: Settings.barHeight !== Settings.defaults.barHeight
             resetKeys: ["barHeight"]
             onPicked: value => {
@@ -166,7 +166,7 @@ Column {
 
     SettingsGroup {
         width: parent.width
-        title: I18n.tr("Behavior")
+        title: I18n.tr("Behaviour")
 
         SwitchRow {
             width: parent.width

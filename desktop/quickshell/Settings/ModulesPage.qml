@@ -102,6 +102,11 @@ Item {
     }
     function cancelDrag() { dragMod = null; dropAt = null; dragRow = null; }
     function sectionEntries(section) { return Editor.sectionEntries(entries, section); }
+    // A bar section ("left", "center", "right") by its shown name.
+    function sectionTitle(section) {
+        return section === "left" ? I18n.tr("Left") : section === "center" ? I18n.tr("Center")
+            : section === "right" ? I18n.tr("Right") : section;
+    }
     function status(entry) { return Editor.status(entry, runtimeState); }
     // Under the sheet's "Show on bar" switch, the status minus what the
     // switch already says: "Show on bar" over "On your bar" said it twice
@@ -155,7 +160,9 @@ Item {
         membershipTimeout.stop();
         if (!change.enabled) undoRemoved = { key: change.key, name: change.name };
         else undoRemoved = null;
-        notice = change.name + (change.undoing ? " restored to your bar" : change.enabled ? " added to your bar" : " removed from bar");
+        notice = change.undoing ? I18n.format("%1 restored to your bar", [change.name])
+            : change.enabled ? I18n.format("%1 added to your bar", [change.name])
+            : I18n.format("%1 removed from bar", [change.name]);
         announcement = notice;
         noticeTimer.restart();
         membershipFocus.key = change.key;
@@ -208,7 +215,7 @@ Item {
         onTriggered: {
             page.pendingMembership = null;
             page.undoRemoved = null;
-            page.notice = "Could not confirm the change. Check the widget and try again.";
+            page.notice = I18n.tr("Could not confirm the change. Check the widget and try again.");
             noticeTimer.restart();
         }
     }
@@ -224,7 +231,7 @@ Item {
             const result = LayoutHelpers.moveWidget(Settings.mods, entry.section, entry.id, section, plan.index);
             if (result) Settings.setModuleOrder(result.mods.left, result.mods.center, result.mods.right);
         }
-        announcement = entry.name + " moved to " + section + ".";
+        announcement = I18n.format("%1 moved to %2.", [entry.name, sectionTitle(section)]);
         Qt.callLater(() => focusEntry(entry.key));
     }
     function focusEntry(key) {
@@ -338,7 +345,7 @@ Item {
         required property string modelData
         readonly property string section: modelData
         readonly property var widgets: page.sectionEntries(section)
-        readonly property string title: section.charAt(0).toUpperCase() + section.slice(1)
+        readonly property string title: page.sectionTitle(section)
         readonly property bool narrow: width < Theme.settingsNarrowWidth
         readonly property int pad: narrow ? 0 : Theme.scaled(4)
         readonly property real laneX: narrow ? Theme.settingsMarkInset
@@ -348,8 +355,8 @@ Item {
         width: parent ? parent.width : 0
         height: lane.y + lane.height + pad
         Accessible.role: Accessible.Grouping
-        Accessible.name: title + " section, " + widgets.length
-            + (widgets.length === 1 ? " widget" : " widgets")
+        Accessible.name: widgets.length === 1 ? I18n.format("%1 section, 1 widget", [title])
+            : I18n.format("%1 section, %2 widgets", [title, widgets.length])
 
         function focusFirst() {
             const row = rows.itemAt(0) as WidgetPill;
@@ -530,8 +537,8 @@ Item {
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 text: page.presetsOpen
-                    ? "The preview shows the " + page.presetLabel(page.preset) + " preset. Apply it below to use it."
-                    : "Drag widgets to reorder them or move them between sections. Select one to change it."
+                    ? I18n.format("The preview shows the %1 preset. Apply it below to use it.", [page.presetLabel(page.preset)])
+                    : I18n.tr("Drag widgets to reorder them or move them between sections. Select one to change it.")
             }
             SettingsAction {
                 id: moreAction
@@ -659,12 +666,12 @@ Item {
                 SettingsHint {
                     width: parent.width
                     text: page.availableEntries.length > 0
-                        ? "Select a widget to add it to its section, drag it to a place in any section, or use ⋯ to pick one. Widgets from plugins show up here too."
-                        : "Every widget is on the bar. Widgets from plugins show up here too."
+                        ? I18n.tr("Select a widget to add it to its section, drag it to a place in any section, or use ⋯ to pick one. Widgets from plugins show up here too.")
+                        : I18n.tr("Every widget is on the bar. Widgets from plugins show up here too.")
                 }
                 SettingsHint {
                     width: parent.width
-                    text: UserPlugins.error || (UserPlugins.busy ? "Saving plugin changes…" : "")
+                    text: UserPlugins.error || (UserPlugins.busy ? I18n.tr("Saving plugin changes…") : "")
                     tone: UserPlugins.error ? "error" : "info"
                 }
             }
@@ -743,7 +750,7 @@ Item {
                 Heading {
                     width: parent.width - closeAction.width - parent.spacing
                         - (resetWidgetAction.visible ? resetWidgetAction.width + parent.spacing : 0)
-                    text: page.selected ? page.selected.name : "Widget settings"
+                    text: page.selected ? page.selected.name : I18n.tr("Widget settings")
                     wrapMode: Text.Wrap
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -756,7 +763,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: I18n.tr("Reset widget")
                     glyph: "undo"
-                    Accessible.name: "Reset " + (page.selected ? page.selected.name : "widget") + " options"
+                    Accessible.name: page.selected ? I18n.format("Reset %1 options", [page.selected.name])
+                        : I18n.tr("Reset widget options")
                     // The action hides once the widget is clean; hand focus
                     // on first so it and its tooltip are not stranded.
                     onTriggered: {

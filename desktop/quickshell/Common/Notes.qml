@@ -164,7 +164,7 @@ Singleton {
         if (provider === "off") {
             setTitleState(id, {
                 pending: false,
-                error: "Choose a title provider in Notes settings.",
+                error: I18n.tr("Choose a title provider in Notes settings."),
                 request: null
             });
             return false;
@@ -252,8 +252,8 @@ Singleton {
         } else {
             const message = response && typeof response.error === "string"
                 && response.error.trim() !== "" ? response.error.trim()
-                : !exitSeen ? "The title helper could not be started."
-                : "Title generation failed.";
+                : !exitSeen ? I18n.tr("The title helper could not be started.")
+                : I18n.tr("Title generation failed.");
             setTitleState(request.id, {
                 pending: false,
                 error: message.slice(0, 240),

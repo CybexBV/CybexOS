@@ -17,7 +17,7 @@ BarModule {
         anchorItem: root.groupAnchor ?? icon
         glyph: "sticky_note_2"
         label: ""
-        tooltip: Notes.count === 0 ? "Notes"
-            : Notes.count + (Notes.count === 1 ? " note" : " notes")
+        tooltip: Notes.count === 0 ? I18n.tr("Notes")
+            : Notes.count === 1 ? I18n.tr("1 note") : I18n.format("%1 notes", [Notes.count])
     }
 }

@@ -38,6 +38,16 @@ SettingsGroup {
     function pendingFor(uuid) {
         return root.request.uuid === uuid ? String(root.request.op || "") : "";
     }
+    // NetworkHelpers.vpnStateText() in the session's language.
+    function stateText(vpn, pending) {
+        const text = NetworkHelpers.vpnStateText(vpn, pending);
+        return ({
+            "Connecting…": I18n.tr("Connecting…"),
+            "Disconnecting…": I18n.tr("Disconnecting…"),
+            "Connected": I18n.tr("Connected"),
+            "Off": I18n.tr("Off")
+        })[text] || text;
+    }
 
     Connections {
         target: root.service
@@ -73,7 +83,7 @@ SettingsGroup {
                 width: parent.width
                 label: entry.vpn.name
                 hint: entry.error !== "" ? entry.error
-                    : NetworkHelpers.vpnLabel(entry.vpn) + " · " + NetworkHelpers.vpnStateText(entry.vpn, entry.pending)
+                    : NetworkHelpers.vpnLabel(entry.vpn) + " · " + root.stateText(entry.vpn, entry.pending)
                 hintTone: entry.error !== "" ? "error" : entry.vpn.state === "activated" ? "active" : "info"
 
                 SettingsAction {

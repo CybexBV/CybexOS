@@ -2,10 +2,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import "DockHelpers.js" as DockHelpers
 import "WindowCommands.js" as WindowCommands
-import "LauncherProviders.js" as ProviderHelpers
 
 // The dock's shared model and actions (DockWindow.qml draws it on each
 // eligible output). No eligible output means this singleton is not constructed.
@@ -24,13 +22,13 @@ Singleton {
     readonly property string browserId: String(effectiveDefaults.browser || "").replace(/\.desktop$/, "")
     readonly property string terminalId: String(effectiveDefaults.terminal || "").replace(/\.desktop$/, "")
     readonly property string filesId: String(effectiveDefaults.files || "").replace(/\.desktop$/, "")
-    property var webApps: []
+    // The shared web-app list (WebApps.qml), read again when desktop entries
+    // change. No network or per-window subprocess.
+    readonly property var webApps: WebApps.apps
     readonly property var desktopApps: DesktopEntries.applications.values
 
-    // One local registry read on construction and when desktop entries change,
-    // coalesced across installs/removals. No network or per-window subprocess.
-    onDesktopAppsChanged: { webAppRefresh.restart(); DefaultApplications.refresh(); }
-    Component.onCompleted: { webAppRefresh.restart(); refreshDefaults(); }
+    onDesktopAppsChanged: DefaultApplications.refresh()
+    Component.onCompleted: refreshDefaults()
 
     function refreshDefaults() {
         if (defaultsRequest.busy)
@@ -106,7 +104,7 @@ Singleton {
         const entry = entryFor(app);
         if (entry && entry.name !== "")
             return entry.name;
-        return app && app.appId !== "" ? app.appId : "Application";
+        return app && app.appId !== "" ? app.appId : I18n.tr("Application");
     }
 
     function iconFor(app) {
@@ -213,24 +211,6 @@ Singleton {
     onActiveAddressChanged: {
         if (activeAddress !== "")
             recent = DockHelpers.touchRecent(recent, activeAddress);
-    }
-
-    Timer {
-        id: webAppRefresh
-        interval: 100
-        onTriggered: {
-            if (!webAppList.running)
-                webAppList.running = true;
-            else
-                restart();
-        }
-    }
-    Process {
-        id: webAppList
-        command: ["cybexos-webapp", "list", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: root.webApps = ProviderHelpers.parseWebApps(text)
-        }
     }
 
     // GIO and xdg-terminal-exec resolve personal and system defaults together.

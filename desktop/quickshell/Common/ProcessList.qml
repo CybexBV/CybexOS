@@ -38,6 +38,8 @@ Singleton {
     property var ending: null
     // The last outcome, read out and shown under the list for a few seconds.
     property string notice: ""
+    // Whether the notice reports a failure (the view tints it red).
+    property bool noticeError: false
 
     function acquire() {
         watchers++;
@@ -122,12 +124,15 @@ Singleton {
             // Already gone: what the person wanted has happened.
             ending = null;
             graceTimer.stop();
-            notice = target.name + " ended";
+            noticeError = false;
+            notice = I18n.format("%1 ended", [target.name]);
         } else if (code !== 0) {
             ending = null;
             graceTimer.stop();
             const detail = stderrText.trim().split("\n").pop().replace(/^.*kill:\s*/, "");
-            notice = "Couldn’t end " + target.name + (detail !== "" ? ": " + detail : "");
+            noticeError = true;
+            notice = detail !== "" ? I18n.format("Couldn’t end %1: %2", [target.name, detail])
+                : I18n.format("Couldn’t end %1", [target.name]);
         } else if (signalRequest.signalName === "TERM") {
             graceTimer.restart();
         }
@@ -145,7 +150,9 @@ Singleton {
         error = "";
         loaded = true;
         if (ending !== null && !ProcessListHelpers.stillRunning(all, ending)) {
-            notice = ending.name + (ending.stage === "killing" ? " was force quit" : " ended");
+            noticeError = false;
+            notice = ending.stage === "killing" ? I18n.format("%1 was force quit", [ending.name])
+                : I18n.format("%1 ended", [ending.name]);
             ending = null;
             graceTimer.stop();
         }

@@ -29,7 +29,7 @@ SettingsGroup {
     property string problem: ""
     readonly property var apps: opened && type === "app"
         ? Helpers.appChoices(DesktopEntries.applications.values, appQuery, 6) : []
-    readonly property var webapps: Helpers.webappChoices(Welcome.webapps)
+    readonly property var webapps: Helpers.webappChoices(WebApps.apps)
     signal recordRequested(string exceptId, string label, var keys)
     signal closed()
 
@@ -52,7 +52,7 @@ SettingsGroup {
         problem = "";
         opened = true;
         if (type === "webapp")
-            Welcome.refreshWebapps();
+            WebApps.refresh();
         Qt.callLater(() => typeRow.forceActiveFocus());
     }
     function setKeys(value) { keys = value; problem = ""; }
@@ -67,7 +67,7 @@ SettingsGroup {
         if (!labelTouched)
             label = suggestedLabel();
         if (value === "webapp")
-            Welcome.refreshWebapps();
+            WebApps.refresh();
         problem = "";
     }
     function suggestedLabel() {

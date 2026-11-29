@@ -158,7 +158,7 @@ Singleton {
             }
             // The new theme is made from these settings, so it is current.
             Settings.set("theme", reply.id);
-            root.message = "Saved as " + reply.name;
+            root.message = I18n.format("Saved as %1", [reply.name]);
             root.refresh();
         }
     }

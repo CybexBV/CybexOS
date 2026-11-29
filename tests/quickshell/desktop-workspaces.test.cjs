@@ -429,7 +429,8 @@ test("named positive IDs cannot become numbered bar entries from a stale snapsho
 });
 
 test("launcher describes named positive-ID workspaces without stale numbered labels", () => {
-    const context = { WindowCommands: W, I18n: { tr: text => text }, DesktopWorkspaces: {
+    const context = { WindowCommands: W, I18n: { tr: text => text,
+        format: (text, values) => text.replace(/%(\d)/g, (match, digit) => values[digit - 1]) }, DesktopWorkspaces: {
         minimizedWindow: () => null, workspace: () => ({ label: "1", monitor: "eDP-1" }) } };
     vm.createContext(context);
     vm.runInContext(functionSource(read("Common/LauncherProviders.qml"), "workspaceDescription"), context);

@@ -249,7 +249,7 @@ test("the indicator appears only while game mode is on and its click turns it of
         "it joins the active block only while on");
     assert.match(indicators, /SysInfo\.idleInhibited, GameMode\.active\s*\]\.join/);
     assert.match(indicators, /case "game-mode": return GameMode\.active;/);
-    assert.match(indicators, /case "game-mode":\s*return "Turn off game mode";/);
+    assert.match(indicators, /case "game-mode":\s*return I18n\.tr\("Turn off game mode"\);/);
     assert.match(indicators, /case "game-mode":\s*GameMode\.turnOff\(\);\s*break;/);
     assert.match(indicators, /glyph: "sports_esports"/);
     // The inactive disclosure is built from the configurable actions alone.

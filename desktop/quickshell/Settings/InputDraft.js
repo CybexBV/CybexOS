@@ -20,13 +20,15 @@ function move(layouts, index, delta) {
     }
     return result;
 }
-function filtered(choices, query, selected) {
+// A selected value missing from `choices` stays listed first, shown as
+// `currentLabel` (the caller's translated "%1 (current)").
+function filtered(choices, query, selected, currentLabel) {
     var text = query.trim().toLowerCase();
     var result = choices.filter(function(choice) {
         return choice.value === selected || (choice.label + " " + choice.value).toLowerCase().indexOf(text) !== -1;
     });
     if (selected && !choices.some(function(choice) { return choice.value === selected; }))
-        result.unshift({value: selected, label: selected + " (current)"});
+        result.unshift({value: selected, label: currentLabel || selected});
     return result;
 }
 if (typeof module !== "undefined") module.exports = {clone: clone, patch: patch, changeLayout: changeLayout, move: move, filtered: filtered};

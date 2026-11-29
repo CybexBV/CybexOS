@@ -56,8 +56,8 @@ SettingsPage {
     function formatDue(ms) {
         const days = -LocalTime.daysBetween(ms, page.nowMs);
         const time = LocalTime.clock(new Date(ms), Settings.clock24);
-        return days <= 0 ? "today after " + time
-            : days === 1 ? "tomorrow after " + time
+        return days <= 0 ? I18n.format("today after %1", [time])
+            : days === 1 ? I18n.format("tomorrow after %1", [time])
             : LocalTime.label(ms, page.nowMs, Settings.clock24);
     }
 
@@ -219,9 +219,8 @@ SettingsPage {
                 value: page.host
                 placeholder: I18n.tr("alias or user@host")
                 invalid: page.host.trim() !== "" && !BackupHelpers.validHost(page.host)
-                hint: invalid ? "Enter an SSH alias or user@hostname; set ports in ~/.ssh/config."
-                    : "Uses your SSH keys and ~/.ssh/config. Connect once with ssh in a terminal "
-                        + "so this computer trusts the server."
+                hint: invalid ? I18n.tr("Enter an SSH alias or user@hostname; set ports in ~/.ssh/config.")
+                    : I18n.tr("Uses your SSH keys and ~/.ssh/config. Connect once with ssh in a terminal so this computer trusts the server.")
                 onEdited: text => page.host = text
             }
             DraftFieldRow {
@@ -420,11 +419,11 @@ SettingsPage {
             ValueRow {
                 width: parent.width
                 visible: page.statusShown && page.restoreOpen
-                hint: Backup.action === "snapshots" ? "Reading the backups…"
+                hint: Backup.action === "snapshots" ? I18n.tr("Reading the backups…")
                     : Backup.snapshotsError !== "" ? Backup.snapshotsError
-                    : Backup.snapshotsLoaded && Backup.snapshots.length === 0 ? "There are no backups to restore yet."
+                    : Backup.snapshotsLoaded && Backup.snapshots.length === 0 ? I18n.tr("There are no backups to restore yet.")
                     : Backup.status.lastRestore && Backup.status.lastRestore.ok
-                        ? "The last restore went to " + Backup.status.lastRestore.target + "."
+                        ? I18n.format("The last restore went to %1.", [Backup.status.lastRestore.target])
                     : Backup.status.lastRestore ? Backup.status.lastRestore.error : ""
                 hintTone: Backup.snapshotsError !== ""
                     || (Backup.status.lastRestore && !Backup.status.lastRestore.ok) ? "error" : "info"

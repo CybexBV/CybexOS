@@ -90,10 +90,11 @@ SettingsPage {
                 label: I18n.tr("Timezone")
                 current: RegionDrafts.timezone
                 dirty: RegionDrafts.timezoneDirty
-                model: Draft.filtered((page.service.snapshot.timezones || []).map(value => ({value: value, label: value.replace(/_/g, " ")})), page.timezoneQuery, RegionDrafts.timezone)
+                model: Draft.filtered((page.service.snapshot.timezones || []).map(value => ({value: value, label: value.replace(/_/g, " ")})), page.timezoneQuery, RegionDrafts.timezone,
+                    I18n.format("%1 (current)", [RegionDrafts.timezone]))
                 disabledReason: page.disabledReason
                 hint: RegionDrafts.timezoneDirty
-                    ? I18n.tr("Was ") + RegionDrafts.originalTimezone.replace(/_/g, " ") + I18n.tr(" · applies after a restart")
+                    ? I18n.format("Was %1 · applies after a restart", [RegionDrafts.originalTimezone.replace(/_/g, " ")])
                     : I18n.tr("Changes the timezone for everyone on this computer.")
                 onPicked: value => RegionDrafts.timezone = value
                 onResetRequested: RegionDrafts.discardTimezone()
@@ -119,10 +120,10 @@ SettingsPage {
                 model: Draft.filtered((page.service.snapshot.locales || []).map(value => {
                     const name = I18n.localeName(value);
                     return {value: value, label: name === value ? value : name + " · " + value};
-                }), page.localeQuery, RegionDrafts.locale)
+                }), page.localeQuery, RegionDrafts.locale, I18n.format("%1 (current)", [RegionDrafts.locale]))
                 disabledReason: page.disabledReason
                 hint: RegionDrafts.localeDirty
-                    ? I18n.tr("Was ") + I18n.localeName(RegionDrafts.originalLocale) + I18n.tr(" · applies after a restart")
+                    ? I18n.format("Was %1 · applies after a restart", [I18n.localeName(RegionDrafts.originalLocale)])
                     : I18n.tr("Installed locales only. Explicit regional format overrides are preserved.")
                 onPicked: value => RegionDrafts.locale = value
                 onResetRequested: RegionDrafts.discardLocale()
@@ -152,7 +153,7 @@ SettingsPage {
                     { value: "c", label: "°C" },
                     { value: "f", label: "°F" }
                 ]
-                caption: Weather.ready ? Weather.temp + "° outside" : ""
+                caption: Weather.ready ? I18n.format("%1° outside", [Weather.temp]) : ""
                 captionMono: false
             }
         }

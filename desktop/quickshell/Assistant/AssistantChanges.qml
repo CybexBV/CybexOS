@@ -28,32 +28,12 @@ Rectangle {
     border.color: Theme.hairline
     clip: true
 
-    function verb(row) {
-        switch (row.action) {
-        case "delete": return I18n.tr("Delete");
-        case "remove": return I18n.tr("Remove");
-        default: return I18n.tr("Undo");
-        }
-    }
-
     function why(row) {
         switch (row.status) {
         case "undone": return I18n.tr("Undone");
         case "blocked": return I18n.tr("Changed again later");
         case "changed": return I18n.tr("Changed since");
         default: return "";
-        }
-    }
-
-    // Words a setting's value can be, in the person's language.
-    function value(text) {
-        switch (text) {
-        case "On": return I18n.tr("On");
-        case "Off": return I18n.tr("Off");
-        case "default": return I18n.tr("Default");
-        case "none": return I18n.tr("None");
-        case "empty": return I18n.tr("Empty");
-        default: return text;
         }
     }
 
@@ -183,7 +163,7 @@ Rectangle {
                     Text {
                         objectName: "assistantChangeBefore"
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.value(row.modelData.before)
+                        text: Assistant.changeValueWord(row.modelData.before)
                         textFormat: Text.PlainText
                         color: Theme.textDim
                         font.family: Theme.fontMono
@@ -198,7 +178,7 @@ Rectangle {
                     Text {
                         objectName: "assistantChangeAfter"
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.value(row.modelData.after)
+                        text: Assistant.changeValueWord(row.modelData.after)
                         textFormat: Text.PlainText
                         color: Theme.textHi
                         font.family: Theme.fontMono
@@ -221,8 +201,8 @@ Rectangle {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         visible: row.modelData.undoable
-                        label: root.verb(row.modelData)
-                        accessibleName: root.verb(row.modelData) + ": "
+                        label: Assistant.undoVerb(row.modelData)
+                        accessibleName: Assistant.undoVerb(row.modelData) + ": "
                             + (row.setting ? I18n.tr(row.modelData.label) : row.modelData.label)
                         controlHeight: Theme.scaled(28)
                         onTriggered: Assistant.undoChanges([row.modelData.id])

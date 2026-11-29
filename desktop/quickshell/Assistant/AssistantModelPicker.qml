@@ -181,6 +181,11 @@ AssistantSurface {
 
             Track {
                 id: efforts
+                // Codex's seven segments: "Default" takes the room it needs.
+                readonly property var widths: AssistantHelpers.segmentWidths(
+                    width - inset * 2, gap,
+                    root.effortChoices.map(choice => Math.ceil(segmentFont.advanceWidth(I18n.tr(choice.short)))
+                        + Theme.scaled(6)))
                 width: parent.width
                 height: Theme.scaled(30)
                 radius: root.trackRadius
@@ -191,11 +196,12 @@ AssistantSurface {
 
                     delegate: Segment {
                         required property var modelData
+                        required property int index
                         objectName: "assistantEffort_" + modelData.value
-                        width: efforts.segmentWidth(root.effortChoices.length)
+                        width: efforts.widths[index] || 0
                         radius: root.segmentRadius
-                        label: Assistant.effortLabel(modelData.value, true)
-                        accessibleName: I18n.format("%1 effort", [Assistant.effortLabel(modelData.value, false)])
+                        label: I18n.tr(modelData.short)
+                        accessibleName: I18n.format("%1 effort", [I18n.tr(modelData.label)])
                         checked: (Assistant.askEffort === "" ? "default" : Assistant.askEffort) === modelData.value
                         onChosen: Assistant.effortOverride = modelData.value
                     }
@@ -373,14 +379,23 @@ AssistantSurface {
         }
     }
 
-    // A recessed track of equal segments; the chosen one stands up out of it.
+    // A segment's label as a chosen one draws it, the widest it gets.
+    FontMetrics {
+        id: segmentFont
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.metadata
+        font.weight: Theme.weightSemibold
+    }
+
+    // A recessed track of segments; the chosen one stands up out of it.
     component Track: Rectangle {
         id: track
         default property alias segments: row.data
         readonly property real inset: Theme.scaled(2)
+        readonly property real gap: Theme.scaled(2)
 
         function segmentWidth(count) {
-            return Math.max(0, (track.width - track.inset * 2 - row.spacing * (count - 1)) / Math.max(1, count));
+            return Math.max(0, (track.width - track.inset * 2 - track.gap * (count - 1)) / Math.max(1, count));
         }
 
         color: Theme.well
@@ -392,7 +407,7 @@ AssistantSurface {
             x: track.inset
             y: track.inset
             height: track.height - track.inset * 2
-            spacing: Theme.scaled(2)
+            spacing: track.gap
         }
     }
 

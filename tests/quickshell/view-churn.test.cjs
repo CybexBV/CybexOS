@@ -120,7 +120,7 @@ test("open views tick no faster than what they display", () => {
     assert.match(reminders, /onVisibleChanged:\s*scheduleTick\(\)/);
     assert.match(reminders, /function onRecordsChanged\(\) \{\s*root\.scheduleTick\(\);/);
     assert.match(reminders, /id:\s*tick\s*onTriggered:\s*root\.scheduleTick\(\)/);
-    assert.match(reminders, /Countdown\.remainingLabel\(Number\(due\) \* 1000 - nowMs\)/);
+    assert.match(reminders, /Countdown\.remainingLabel\(Number\(due\) \* 1000 - nowMs,\s*\(template, values\) => I18n\.format\(template, values\)\)/);
 
     // The Region & formats page's clock caption is HH:mm.
     const system = read("Settings/RegionPage.qml");

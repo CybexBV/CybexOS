@@ -179,7 +179,7 @@ SettingsPage {
                 primary: true
                 glyph: "open_in_new"
                 text: I18n.tr("Browse plugins")
-                Accessible.description: "Opens " + page.directoryUrl + " in your browser"
+                Accessible.description: I18n.format("Opens %1 in your browser", [page.directoryUrl])
                 onTriggered: Settings.openExternalUrl(page.directoryUrl)
             }
         }
@@ -209,8 +209,8 @@ SettingsPage {
                         glyph: cybexRow.installed ? "check" : "download"
                         enabled: !cybexRow.installed && !UserPlugins.busy
                         Accessible.description: cybexRow.installed
-                            ? cybexRow.modelData.name + " is installed; switch it on or off under Installed"
-                            : "Installs " + cybexRow.modelData.name + " from " + cybexRow.modelData.url
+                            ? I18n.format("%1 is installed; switch it on or off under Installed", [cybexRow.modelData.name])
+                            : I18n.format("Installs %1 from %2", [cybexRow.modelData.name, cybexRow.modelData.url])
                         onTriggered: page.installCybex(cybexRow.modelData)
                     }
                 }
@@ -235,7 +235,8 @@ SettingsPage {
                 Step {
                     width: parent.width
                     number: 1
-                    text: "Pick a plugin on <a href=\"" + page.directoryUrl + "\">plugins.omarchy.org</a> and copy its install command."
+                    text: I18n.format("Pick a plugin on %1 and copy its install command.",
+                        ["<a href=\"" + page.directoryUrl + "\">plugins.omarchy.org</a>"])
                 }
                 Step {
                     width: parent.width
@@ -274,8 +275,8 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: UserPlugins.plugins.length === 0 ? "Installed"
-                : "Installed · " + UserPlugins.plugins.length
+            title: UserPlugins.plugins.length === 0 ? I18n.tr("Installed")
+                : I18n.format("Installed · %1", [UserPlugins.plugins.length])
 
             // Empty state: what will appear here, in the row labels' lane.
             Item {

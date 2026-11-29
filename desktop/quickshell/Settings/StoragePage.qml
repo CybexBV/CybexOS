@@ -35,7 +35,8 @@ SettingsPage {
             ValueRow {
                 width: parent.width; visible: Maintenance.ready; label: I18n.tr("Recovery points to retire")
                 value: String((page.status.candidates || []).length)
-                hint: I18n.tr("Estimated system contents: ") + Maintenance.bytes(page.status.estimatedBytes) + I18n.tr(". Shared paths stay while another profile or recovery point needs them.")
+                hint: I18n.format("Estimated system contents: %1. Shared paths stay while another profile or recovery point needs them.",
+                    [Maintenance.bytes(page.status.estimatedBytes)])
                 SettingsAction { text: I18n.tr("Clean reviewed items"); enabled: Maintenance.ready; danger: true; onTriggered: Maintenance.clean() }
             }
             ValueRow { width: parent.width; visible: page.status.reclaimedBytes !== undefined; label: I18n.tr("Last cleanup removed"); value: Maintenance.bytes(page.status.reclaimedBytes); hint: I18n.tr("Uncompressed store contents; filesystem space can differ.") }
