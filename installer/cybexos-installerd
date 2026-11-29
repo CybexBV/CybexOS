@@ -33,7 +33,7 @@ from cybexos.common import Failure
 from cybexos.credentials import validate_password
 from cybexos.hardware import detect, validate_hardware
 from cybexos import install_features
-from cybexos.install_features import FEATURES, ID, SYSTEM_FEATURES, UNFREE_FEATURES
+from cybexos.install_features import FEATURES, ID, LAYOUTS, SYSTEM_FEATURES, UNFREE_FEATURES
 
 SCHEMA = 'cybexos.installer-state.v1'
 ETC = Path(os.environ.get('CYBEXOS_INSTALLER_ETC', '/etc/cybexos'))
@@ -47,15 +47,6 @@ NAME = re.compile(r'[a-z][a-z0-9-]{0,30}')
 STAGES = 6
 GEO_URL = 'https://ipapi.co/json/'
 
-# Desktop (XKB) layout, its display name, and the console keymap used for
-# disk unlock. The console names follow the previous installer exactly.
-LAYOUTS = [
-    ('us', 'English (US)', 'us'), ('gb', 'English (UK)', 'uk'), ('nl', 'Dutch', 'nl'),
-    ('de', 'German', 'de-latin1'), ('fr', 'French', 'fr-latin9'), ('es', 'Spanish', 'es'),
-    ('it', 'Italian', 'it'), ('pt', 'Portuguese', 'pt-latin1'), ('se', 'Swedish', 'sv-latin1'),
-    ('no', 'Norwegian', 'no-latin1'), ('dk', 'Danish', 'dk-latin1'), ('fi', 'Finnish', 'fi'),
-    ('pl', 'Polish', 'pl'), ('cz', 'Czech', 'cz'),
-]
 LANGUAGES = [
     ('en_US.UTF-8', 'English (US)'), ('en_GB.UTF-8', 'English (UK)'), ('nl_NL.UTF-8', 'Nederlands'),
     ('de_DE.UTF-8', 'Deutsch'), ('fr_FR.UTF-8', 'Français'), ('es_ES.UTF-8', 'Español'),

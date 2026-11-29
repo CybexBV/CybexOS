@@ -501,7 +501,7 @@ def interactive(release):
         else:
             plan.pop('fullName', None)
         # Console keymap names and XKB layout names need not match.
-        desktop_default = {'uk': 'gb', 'de-latin1': 'de', 'fr-latin9': 'fr'}.get(plan['keyboard'], plan['keyboard'])
+        desktop_default = install_features.desktop_layout(plan['keyboard'])
         plan['desktopKeyboard'] = ask('Desktop keyboard layout', plan.get('desktopKeyboard', desktop_default),
                                       lambda value: validate_field('desktopKeyboard', value))
         print('\n3 of 5 · Software\n')

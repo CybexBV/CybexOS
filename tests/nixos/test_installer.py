@@ -201,6 +201,13 @@ class InteractiveTests(unittest.TestCase):
         self.assertIn('Software: Development · 4 apps', output)
         self.assertIn('Local network discovery services: included', output)
 
+    def test_console_keymap_suggests_its_own_desktop_layout(self):
+        # Swedish: the console keymap sv-latin1 is the desktop layout se.
+        answers = ['1', 'cybexqa', '', '', '', 'sv-latin1', '', '', *[''] * 7, 'n', 'no', 'continue', 'yes']
+        (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
+        self.assertEqual((choice['keyboard'], choice['desktopKeyboard']), ('sv-latin1', 'se'))
+        self.assertIn('Keyboard: console sv-latin1 · desktop se', output)
+
     def test_review_changes_preserve_choices_and_encryption_gate(self):
         answers = ['1', 'cybexqa', '', '', '', '', 'Ada Lovelace', '', *[''] * 7, 'n', 'n', 'change',
                    '', '', 'new-name', '', '', '', '', '',

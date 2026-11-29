@@ -37,6 +37,15 @@ class FeatureListTests(unittest.TestCase):
         self.assertEqual([key for key, _ in installer.SYSTEM_FEATURES],
                          [key for key, _, _ in install_features.SYSTEM_FEATURES if key != 'proprietary'])
 
+    def test_both_front_ends_use_one_keyboard_table(self):
+        self.assertIs(daemon.LAYOUTS, install_features.LAYOUTS)
+        # Each listed console keymap suggests its own desktop layout, whose
+        # name differs for most of them (sv-latin1 is XKB's se).
+        for layout, _, console in install_features.LAYOUTS:
+            self.assertEqual(install_features.desktop_layout(console), layout)
+        self.assertEqual(install_features.desktop_layout('sv-latin1'), 'se')
+        self.assertEqual(install_features.desktop_layout('dvorak'), 'dvorak', 'an unlisted keymap keeps its name')
+
     def test_lists_name_only_plan_features(self):
         features = set(install_features.FEATURES)
         self.assertEqual(len(features), len(install_features.FEATURES))
