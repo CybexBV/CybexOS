@@ -16,7 +16,11 @@ for what the box shows around one answer:
 - a conversation opened from History shows each answer's steps, says which
   answer lost the earlier messages, shows a dropped image's "Attaching…" and
   failed chips as the reply does, and offers Edit and Try again on its
-  failed latest answer, asked again in that conversation.
+  failed latest answer, asked again in that conversation;
+- chips stay with the conversation they were added to: a new conversation
+  has none of them, and they are back when theirs is opened again;
+- a question the service refuses brings its chips back to its own
+  conversation's draft, with its words, and nowhere else.
 
 With --screenshots DIR the moments are saved there. --tree PATH runs another
 checkout's desktop/ (only for taking "before" pictures; its checks are then
@@ -103,7 +107,10 @@ def seed_conversation(home):
 # Test-only IPC beside the overlay test's: chips as a drop leaves them.
 IPC = ('target: "assistant"'
        '\n        function attach(entry: string): string { return Assistant.attach(JSON.parse(entry)); }'
-       '\n        function clearAttachments(): void { Assistant.clearAttachments(); }')
+       '\n        function clearAttachments(): void { Assistant.clearAttachments(); }'
+       '\n        function attached(): string { return JSON.stringify(Assistant.attachments.map(item => item.id)); }'
+       '\n        function notice(): string { return Assistant.notice; }'
+       '\n        function setDraft(text: string): void { Assistant.draft = text; }')
 
 
 def fake_claude():
@@ -259,6 +266,21 @@ def main():
                 session.wait(lambda: session.item("assistantStepsList").get("visible"), "the answer's steps")
                 session.wait(lambda: session.item("assistantConversationRetry").get("visible"), "Try again")
             session.screenshot("conversation-steps-retry.png")
+
+            # ---- chips stay with the conversation they were added to -------------
+            if check:
+                session.ipc("compose")
+                session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(
+                    session.shell_state()), "a new conversation")
+                attached = json.loads(session.ipc("attached") or "[]")
+                assert pending not in attached and broken not in attached, attached
+                assert not session.item(f"assistantAttachment_{pending}").get("visible")
+                session.ipc("open", SEEDED)
+                session.wait(lambda: session.shell_state().get("continuing") == SEEDED, "the stored conversation again")
+                session.wait(lambda: {pending, broken} <= set(json.loads(session.ipc("attached") or "[]")),
+                             "its chips back with it")
+                session.wait(lambda: session.item(f"assistantAttachment_{pending}").get("visible"),
+                             "its image still attaching")
             session.ipc("clearAttachments")
             if check:
                 session.wait(lambda: not session.item(f"assistantAttachment_{pending}").get("visible"),
@@ -270,8 +292,37 @@ def main():
                                               and t["status"] == "failed" else None)(session.turn()),
                                      "the stored question asked again")
                 assert again["conversation"] == SEEDED, again
+                # Try again leaves the field's words alone, the same words too.
+                assert session.ipc("draft") == SEEDED_FAILED, session.ipc("draft")
                 session.wait(lambda: session.shell_state().get("turn") == "failed", "its failed reply")
             session.ipc("close")
+
+            # ---- a refused question keeps its chips in its own draft -------------
+            if check:
+                blob = session.base / "blob.bin"
+                blob.write_bytes(bytes(range(256)) * 4)
+                session.ipc("open", SEEDED)
+                session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == SEEDED)(
+                    session.shell_state()), "the stored conversation for a refused question")
+                session.ipc("setDraft", "")
+                chip = session.ipc("attach", json.dumps({"kind": "file", "label": "blob.bin", "path": str(blob)}))
+                assert chip, chip
+                session.press("Read this file")
+                session.press("-k", "Return")
+                session.wait(lambda: "Only text files and images" in session.ipc("notice"), "the refusal")
+                state = session.shell_state()
+                assert state.get("continuing") == SEEDED and state.get("composing"), state
+                assert session.ipc("draft") == "Read this file", session.ipc("draft")
+                assert json.loads(session.ipc("attached") or "[]") == [chip], session.ipc("attached")
+                session.screenshot("conversation-refused-chip.png")
+                session.ipc("compose")
+                session.wait(lambda: session.shell_state().get("continuing") == "", "a new conversation")
+                assert chip not in json.loads(session.ipc("attached") or "[]")
+                session.ipc("open", SEEDED)
+                session.wait(lambda: session.shell_state().get("continuing") == SEEDED, "the refused one's conversation")
+                session.wait(lambda: json.loads(session.ipc("attached") or "[]") == [chip], "the refused chip there")
+                session.ipc("clearAttachments")
+                session.ipc("close")
 
             # ---- a widget on the bar is not offered again ------------------------
             session.ipc("ask", "Create a CPU temperature widget")
@@ -289,7 +340,8 @@ def main():
                 assert not errors, "\n".join(errors)
             print("Whiz's streamed answer while he works, the steps toggle, drafts per conversation, "
                   "Try again and Edit on a failed answer, a widget already on the bar, and a conversation from History "
-                  "with its steps, lost-context line, chips and Try again passed")
+                  "with its steps, lost-context line, chips and Try again, chips per conversation and a refused question's "
+                  "chips back in its own draft passed")
         finally:
             session.stop()
 

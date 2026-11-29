@@ -193,7 +193,7 @@ test("Send is offered exactly when Enter would send, and while Whiz works too", 
     const composer = read("Assistant/AssistantComposer.qml");
     // Enter calls Assistant.send(), which refuses only when a question already
     // waits Up next beside one asked alongside.
-    assert.match(assistant, /function send\(text, aside\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
+    assert.match(assistant, /function startTurn\(prompt, how\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
     const send = /objectName: "assistantComposerSend"[\s\S]*?onTriggered: Assistant\.send\(\)/.exec(composer)[0];
     assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
     assert.doesNotMatch(send, /&& !Assistant\.busy\b/, "being busy alone does not disable it");
@@ -226,7 +226,7 @@ test("a dropped image is attached once its copy is there, and says so when the c
     assert.doesNotMatch(assistant, /execDetached\(\["sh", "-c", 'mkdir -p -m 0700 "\$1" && cp/);
     assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/);
     assert.match(assistant, /readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed/);
-    assert.match(assistant, /function send\(text, aside\) \{[\s\S]*?if \(!attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
+    assert.match(assistant, /function startTurn\(prompt, how\) \{[\s\S]*?if \(carries && !attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
         "Send never takes an image still copying or one that failed");
     assert.match(assistant, /Object\.assign\(\{\}, entry, \{ status: ok \? "" : "failed" \}\)/);
     assert.match(assistant, /if \(!item \|\| item\.status !== "pending"\) \{\s*if \(ok\)\s*Quickshell\.execDetached\(\["rm"/,
@@ -236,7 +236,8 @@ test("a dropped image is attached once its copy is there, and says so when the c
     assert.match(composer, /AssistantAttachments \{/);
     assert.match(read("Assistant/AssistantReply.qml"), /AssistantAttachments \{/);
     assert.match(chips, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
-    assert.match(chips, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+    assert.match(chips, /visible: attachmentChip\.pending\s*name: "progress_activity"/);
+    assert.match(chips, /visible: !attachmentChip\.pending\s*name: attachmentChip\.failed \? "error"/);
     assert.match(chips, /color: attachmentChip\.failed \? Theme\.redBgSoft : Theme\.chip/);
 
     // The copy itself: one line per image, ok or failed, and no half copy left.
@@ -261,9 +262,10 @@ test("each image says whether it is a screenshot Whiz took of the desktop", () =
     const assistant = read("Common/Assistant.qml");
     // The desktop screenshot keeps its own field; every attached image carries
     // an explicit `screenshot` flag, false for one pasted or dropped.
-    assert.match(assistant, /screenshot: screenAttached \? screenPath : "",/);
+    assert.match(assistant, /const shot = carries && screenAttached \? screenPath : "";/);
+    assert.match(assistant, /screenshot: shot,/);
     assert.match(assistant, /attachments: sent\.map\(item => Object\.assign\(\{ kind: item\.kind, label: item\.label, path: item\.path \|\| "",\s*text: item\.text \|\| "" \}, item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}\)\)/);
-    for (const made of [/root\.attach\(\{ kind: "image", label: I18n\.tr\("Pasted image"\), path: imagePaste\.target \}\)/,
+    for (const made of [/root\.attach\(\{ kind: "image", label: I18n\.tr\("Pasted image"\), path: imagePaste\.target,\s*status: "pending" \}, imagePaste\.owner\)/,
         /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/])
         assert.match(assistant, made, "pasted and dropped images are not marked as screenshots");
     assert.doesNotMatch(assistant, /kind: "image"[^}]*screenshot: true/);

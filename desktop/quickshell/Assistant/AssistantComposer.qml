@@ -573,7 +573,7 @@ AssistantSurface {
                                 glyph: "refresh"
                                 label: I18n.tr("Try again")
                                 accessibleName: I18n.tr("Ask the same question again")
-                                tip: I18n.tr("Ask the same question again")
+                                tip: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
                                 controlHeight: Theme.scaled(28)
                                 color: "transparent"
                                 enabled: Assistant.connected && !Assistant.busy

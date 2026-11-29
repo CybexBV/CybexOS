@@ -126,14 +126,19 @@ test("the reply keeps its draft, offers steps, Try again, Edit, attachments and 
 
 test("Assistant keeps a draft per conversation and clears only what was sent", () => {
     const source = read("Common/Assistant.qml");
-    assert.match(source, /onContinuingChanged: \{[^}]*storeDraft\(drafts, draftKey, draft\)[^}]*draftFor\(drafts, continuing\)/);
-    // Words from elsewhere (alongside, Try again) leave the draft alone.
-    assert.match(source, /const fromDraft = !aside && \(text === undefined \|\| prompt === draft\.trim\(\)\);/);
+    const switched = /onContinuingChanged: \{[^]*?\n    \}\n/.exec(source)[0];
+    assert.match(switched, /storeDraft\(drafts, draftKey, draft\)[^]*draftFor\(drafts, continuing\)/);
+    // Words from elsewhere (alongside, Ask Whiz) leave the draft alone; Try
+    // again says so itself, never by comparing words.
+    assert.match(source, /fromDraft: !aside && \(text === undefined \|\| prompt === draft\.trim\(\)\)/);
+    assert.match(source, /const fromDraft = how\.fromDraft === true;/);
     assert.match(source, /if \(fromDraft\)\n\s+draft = "";/);
     // A stopped question goes back to its own conversation's field.
     assert.match(source, /setDraftFor\(next\.conversation \|\| "", next\.prompt \|\| ""\)/);
     // Try again asks the same words in the same conversation.
-    assert.match(source, /function retry\(shown\) \{[^]*?followReply\(\);[^]*?send\(last\.prompt\);/);
+    assert.match(source, /function retry\(shown\) \{[^]*?followReply\(\);[^]*?startTurn\(String\(last\.prompt\)\.trim\(\), \{ again: again \}\);/);
+    assert.doesNotMatch(/function retry\(shown\) \{[^]*?\n    \}\n/.exec(source)[0], /send\(|agentOverride/,
+        "Try again neither guesses its source from the words nor changes the picker");
     // An answer of the conversation the composer shows is asked again there,
     // never in a new one, and Edit puts its own question in the field.
     assert.match(source, /const last = shown \|\| turn;\n\s*if \(busy \|\| !AssistantTurnViews\.retryable\(last\) \|\| \(shown && continuing === ""\)\)/);
@@ -173,4 +178,124 @@ test("the composer shows what goes with the question as the reply does", () => {
     // Each image still says whether it is a desktop screenshot when it is sent.
     assert.match(read("Common/Assistant.qml"),
         /item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}/);
+});
+
+test("each draft keeps its own chips and screenshot, and an empty one leaves no entry", () => {
+    const shot = { attachments: [{ id: "a1", kind: "image", path: "/run/x/drop-1.png" }],
+        screenPath: "/run/x/screen-1.png", screenOutput: "DP-1" };
+    let parked = V.parkExtras({}, "c-1", shot);
+    parked = V.parkExtras(parked, "", { attachments: [{ id: "a2", kind: "file", path: "/home/me/notes.txt" }],
+        screenPath: "", screenOutput: "" });
+    assert.deepEqual(Object.keys(parked), ["c-1", ""]);
+    assert.deepEqual(V.extrasFor(parked, "c-1"), shot);
+    assert.equal(V.extrasFor(parked, "").attachments[0].id, "a2");
+    assert.deepEqual(V.extrasFor(parked, "c-2"), { attachments: [], screenPath: "", screenOutput: "" });
+    assert.deepEqual(V.extrasFor(undefined, "c-2").attachments, []);
+    // Taken into view (or emptied), the draft keeps nothing parked.
+    parked = V.parkExtras(parked, "c-1", null);
+    assert.deepEqual(Object.keys(parked), [""]);
+    assert.deepEqual(Object.keys(V.parkExtras(parked, "", { attachments: [], screenPath: "" })), []);
+    // Copies: changing what comes back changes nothing stored.
+    const before = V.parkExtras({}, "c-3", shot);
+    V.extrasFor(before, "c-3").attachments.push({ id: "a9" });
+    assert.equal(before["c-3"].attachments.length, 1);
+    assert.equal(shot.attachments.length, 1);
+});
+
+test("a refused question's chips go back first, one window and selection, within the limit", () => {
+    const sent = [{ id: "a1", kind: "window", label: "Files · Downloads" }, { id: "a2", kind: "image", path: "/s/1.png" }];
+    const present = [{ id: "a3", kind: "window", label: "Terminal" }, { id: "a4", kind: "file", path: "/f" },
+        { id: "a5", kind: "image", path: "/s/2.png" }, { id: "a2", kind: "image", path: "/s/1.png" }];
+    const back = V.returnAttachments(present, sent, 3);
+    assert.deepEqual(back.attachments.map(item => item.id), ["a1", "a2", "a4"]);
+    assert.deepEqual(back.dropped.map(item => item.id), ["a3", "a5"], "the overflow's images are deleted");
+    assert.deepEqual(V.returnAttachments([], sent, 6).attachments, sent);
+    assert.deepEqual(V.returnAttachments(undefined, [], 6), { attachments: [], dropped: [] });
+});
+
+test("Try again asks with what the answer was first asked with, not the picker's choice now", () => {
+    const picker = { agent: "codex", model: "gpt-x", effort: "high", fast: true };
+    const recorded = { agent: "claude", model: "opus", effort: "low", fast: false };
+    assert.deepEqual(V.askedWith({ agent: "claude" }, recorded, picker), recorded);
+    // The service's own report wins when it has one.
+    assert.deepEqual(V.askedWith({ agent: "claude", model: "sonnet", effort: "", fast: false }, recorded, picker),
+        { agent: "claude", model: "sonnet", effort: "", fast: false });
+    // An answer from before this shell started: its agent, else the picker's.
+    assert.deepEqual(V.askedWith({ agent: "claude" }, undefined, picker),
+        { agent: "claude", model: "gpt-x", effort: "high", fast: true });
+    let asked = {};
+    for (let i = 0; i < V.MAX_ASKED + 3; i++)
+        asked = V.noteAsked(asked, "t-" + i, recorded);
+    assert.equal(Object.keys(asked).length, V.MAX_ASKED);
+    assert.equal(Object.keys(asked)[0], "t-3");
+    assert.deepEqual(asked["t-5"], recorded);
+    assert.deepEqual(V.noteAsked({}, "", recorded), {});
+});
+
+test("chips, the screenshot and copies stay with the draft they were added to", () => {
+    const source = read("Common/Assistant.qml");
+    const switched = /onContinuingChanged: \{[^]*?\n    \}\n/.exec(source)[0];
+    assert.match(switched, /parkExtras\(parkedExtras, draftKey, \{ attachments: attachments,\s*screenPath: screenAttached \? screenPath : "", screenOutput: screenOutput \}\)/);
+    assert.match(switched, /const extras = AssistantTurnViews\.extrasFor\(parkedExtras, continuing\);/);
+    assert.match(switched, /attachments = extras\.attachments;[^]*screenAttached = extras\.screenPath !== "";/);
+    // A copy, a paste or a capture that finishes later lands in its own draft.
+    assert.match(source, /function imageCopied\(copy, ok\) \{\s*const owner = imageOwner\(copy\);/);
+    assert.match(source, /setAttachmentsOf\(owner, list\.map\(/);
+    assert.match(source, /capture\.owner = draftKey;\s*captureDelay\.restart\(\);/);
+    assert.match(source, /if \(code === 0 && capture\.owner !== root\.draftKey\) \{[^]*?parkExtras\(root\.parkedExtras, capture\.owner, extras\)/);
+    assert.match(source, /imagePaste\.owner = draftKey;/);
+    // A refused question's chips go back to the draft it was asked from.
+    assert.match(source, /const owner = gone \? "" : continued;\s*if \(sent\.length > 0\) \{\s*const back = AssistantTurnViews\.returnAttachments\(root\.attachmentsOf\(owner\), sent,/);
+    assert.match(source, /root\.setAttachmentsOf\(owner, back\.attachments\);/);
+    assert.doesNotMatch(source, /root\.attachments = sent;/, "never into whichever draft is in view");
+    // A deleted conversation's chips go with it.
+    assert.match(source, /root\.discardExtras\(id\);/);
+});
+
+test("only the draft's own question carries what is attached", () => {
+    const source = read("Common/Assistant.qml");
+    assert.match(source, /const carries = !aside && !again;/);
+    assert.match(source, /const sent = carries \? attachments : \[\];/);
+    assert.match(source, /if \(carries\) \{\s*screenAttached = false;\s*screenPath = "";\s*attachments = \[\];\s*\}/);
+    // Dropped on him while he works: it waits for the next question there.
+    assert.match(source, /if \(working\)\s*notice = I18n\.tr\("Attached to your next question in this conversation\."\);/);
+    // Try again is labelled for what it does.
+    for (const file of ["Assistant/AssistantReply.qml", "Assistant/AssistantComposer.qml"])
+        assert.match(read(file), /tip: I18n\.tr\("Ask the same question again, with the same model\. Attached images are not sent again\."\)/, file);
+});
+
+test("a paste holds Send from its start and a copy's last lines are read before it fails", () => {
+    const source = read("Common/Assistant.qml");
+    assert.match(source, /readonly property bool attachmentsPending: attachments\.some\(item => item\.status === "pending"\)\s*\|\| \(imagePaste\.running && imagePaste\.owner === draftKey\)/);
+    assert.match(source, /function pasteImage\(\) \{\s*if \(imagePaste\.running\)\s*return;/);
+    assert.match(source, /if \(line\.trim\(\) === "image"\)\s*root\.attach\(/);
+    assert.match(source, /else if \(line\.trim\(\) === "pasted"\)\s*root\.imageCopied\(imagePaste\.target, true\);/);
+    assert.match(source, /const target = imagePaste\.target;\s*Qt\.callLater\(\(\) => root\.imageCopied\(target, false\)\);/);
+    const copy = /id: imageCopy[^]*?\n    \}\n/.exec(source)[0];
+    assert.match(copy, /onExited: \{[^]*?const done = batch;\s*batch = \[\];\s*Qt\.callLater\(\(\) => \{\s*for \(const copy of done\)\s*root\.imageCopied\(copy\.to, false\);\s*root\.copyNextImages\(\);/);
+    // The paste script: a picture announced, then written, and none half there.
+    const fragments = /id: imagePaste[\s\S]*?command: \["sh", "-c", ((?:'[^']*'\s*\+?\s*)+), "sh"/.exec(source)[1];
+    const script = [...fragments.matchAll(/'([^']*)'/g)].map(match => match[1]).join("");
+    assert.match(script, /grep -qx "image\/png" \|\| exit 3; echo image; /);
+    assert.match(script, /then echo pasted; else rm -f -- "\$2"; exit 1; fi$/);
+});
+
+test("the reply's Send waits for images and its notice stays by the field", () => {
+    const reply = read("Assistant/AssistantReply.qml");
+    const send = /objectName: "assistantReplySend"[^]*?onTriggered: root\.sendReply\(\)/.exec(reply)[0];
+    assert.match(send, /enabled: replyInput\.text\.trim\(\) !== "" && Assistant\.connected && !Assistant\.busy\s*&& Assistant\.attachmentsReady/);
+    const body = /id: bodyFlick[^]*?id: scroller/.exec(reply)[0];
+    assert.doesNotMatch(body, /Assistant\.notice/, "not inside the scrolling answer");
+    assert.match(reply, /id: attached[^]*?id: replyNotice\s*objectName: "assistantReplyNotice"[^]*?id: field\b/);
+    assert.match(reply, /readonly property real chromeHeight:[^]*?replyNotice\.visible \? replyNotice\.height \+ spacing : 0/);
+    // The steps fold under what the turn left to act on.
+    assert.match(body, /id: extras[^]*AssistantSteps \{/);
+    assert.doesNotMatch(body, /AssistantSteps \{[^]*id: extras/);
+});
+
+test("a chip keeps room for Remove and its spinner turns", () => {
+    const chips = read("Assistant/AssistantAttachments.qml");
+    assert.match(chips, /readonly property real fixed: startPad \+ glyphSlot\.width \+ chipRow\.spacing \+ chipRow\.spacing\s*\+ removeButton\.width \+ endPad/);
+    assert.match(chips, /id: removeButton\s*anchors\.right: parent\.right\s*anchors\.rightMargin: attachmentChip\.endPad/);
+    assert.match(chips, /RotationAnimator on rotation \{\s*running: attachmentChip\.pending && root\.visible && !Theme\.reducedMotion/);
 });

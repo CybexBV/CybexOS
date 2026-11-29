@@ -100,9 +100,19 @@ Column {
                 readonly property string detail: attachmentChip.pending ? I18n.tr("Attaching…")
                     : attachmentChip.failed ? I18n.tr("Could not be attached")
                     : attachmentChip.modelData.detail || ""
+                // Its padding: the start's, and the end's beside Remove, whose
+                // own round hit area pads the glyph.
+                readonly property real startPad: Theme.scaled(8)
+                readonly property real endPad: Theme.scaled(4)
+                // Remove always has its room: the label and detail elide first.
+                readonly property real widest: chips.width
+                readonly property real fixed: startPad + glyphSlot.width + chipRow.spacing + chipRow.spacing
+                    + removeButton.width + endPad
+                readonly property real textRoom: Math.max(0, widest - fixed)
                 objectName: "assistantAttachment_" + attachmentChip.modelData.id
                 height: Theme.scaled(26)
-                width: Math.min(chips.width * 0.8, chipRow.implicitWidth + Theme.scaled(6))
+                width: Math.min(widest, fixed + labelText.width
+                    + (detailText.visible ? chipRow.spacing + detailText.width : 0))
                 radius: height / 2
                 color: attachmentChip.failed ? Theme.redBgSoft : Theme.chip
                 border.width: 1
@@ -115,20 +125,49 @@ Column {
                 Row {
                     id: chipRow
                     anchors.left: parent.left
-                    anchors.leftMargin: Theme.scaled(8)
+                    anchors.leftMargin: attachmentChip.startPad
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.scaled(5)
 
-                    Sym {
+                    Item {
+                        id: glyphSlot
                         anchors.verticalCenter: parent.verticalCenter
-                        name: attachmentChip.pending ? "progress_activity" : attachmentChip.failed ? "error"
-                            : AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
-                        size: Theme.iconSmall
-                        color: attachmentChip.failed ? Theme.redText : Theme.textLow
+                        width: Theme.iconSmall
+                        height: Theme.iconSmall
+
+                        // Its own glyph while copying: a stopped spinner
+                        // would leave the kind's glyph tilted.
+                        Sym {
+                            anchors.fill: parent
+                            visible: attachmentChip.pending
+                            name: "progress_activity"
+                            size: Theme.iconSmall
+                            color: Theme.textLow
+
+                            RotationAnimator on rotation {
+                                running: attachmentChip.pending && root.visible && !Theme.reducedMotion
+                                from: 0
+                                to: 360
+                                duration: 900
+                                loops: Animation.Infinite
+                            }
+                        }
+                        Sym {
+                            anchors.fill: parent
+                            visible: !attachmentChip.pending
+                            name: attachmentChip.failed ? "error"
+                                : AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
+                            size: Theme.iconSmall
+                            color: attachmentChip.failed ? Theme.redText : Theme.textLow
+                        }
                     }
                     Text {
+                        id: labelText
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, chips.width * 0.8 - Theme.scaled(80))
+                        // At least a few letters of the name; the detail gives
+                        // way to it past half the room.
+                        width: Math.min(implicitWidth, Math.max(Theme.scaled(28), attachmentChip.textRoom
+                            - (detailText.visible ? chipRow.spacing + detailText.width : 0)))
                         text: attachmentChip.modelData.label
                         elide: Text.ElideMiddle
                         textFormat: Text.PlainText
@@ -137,21 +176,28 @@ Column {
                         font.pixelSize: Theme.typography.metadata
                     }
                     Text {
+                        id: detailText
                         anchors.verticalCenter: parent.verticalCenter
                         visible: attachmentChip.detail !== ""
+                        width: Math.min(implicitWidth, Math.max(0, (attachmentChip.textRoom - chipRow.spacing) / 2))
                         text: attachmentChip.detail
+                        elide: Text.ElideRight
                         color: attachmentChip.failed ? Theme.redText : Theme.textFaint
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
                     }
-                    AssistantButton {
-                        anchors.verticalCenter: parent.verticalCenter
-                        glyph: "close"
-                        accessibleName: I18n.format("Remove %1", [attachmentChip.modelData.label])
-                        controlHeight: Theme.scaled(18)
-                        color: "transparent"
-                        onTriggered: Assistant.removeAttachment(attachmentChip.modelData.id)
-                    }
+                }
+
+                AssistantButton {
+                    id: removeButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: attachmentChip.endPad
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "close"
+                    accessibleName: I18n.format("Remove %1", [attachmentChip.modelData.label])
+                    controlHeight: Theme.scaled(18)
+                    color: "transparent"
+                    onTriggered: Assistant.removeAttachment(attachmentChip.modelData.id)
                 }
             }
         }
