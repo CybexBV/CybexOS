@@ -68,7 +68,7 @@ storage, service or desktop problem, run the read-only `cybex doctor --json`
 first and read [System check](references/system-check.md). Propose fixes;
 change nothing until the person agrees.
 
-This skill is linked from the installed release at every login, so it
+This skill is a link to the installed release's copy, so it
 follows updates. A personal copy put in its place does not update; `cybex
 doctor` flags one that is older than the installed skill.
 

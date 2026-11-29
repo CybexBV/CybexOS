@@ -730,7 +730,8 @@ def check_desktop(scrub):
     note = (f"Your own {copies} of the Cybex OS skill in {listing(stale)} {'is' if len(stale) == 1 else 'are'} "
             f"older than the installed one ({installed}); coding agents read the old text." if stale else '')
     advice = (f'Cybex OS never replaces a copy you made. To follow the installed skill again, move the {copies} '
-              f'away and log in again: each slot is then linked to {SKILL_LINK}. Or compare with that folder.'
+              f'away, then run systemctl --user start cybexos-agent-skills.service: each empty slot is then '
+              f'linked to {SKILL_LINK}. Or compare with that folder.'
               if stale else '')
     problems, unknown = [], []
     signature = hyprland_signature()

@@ -411,9 +411,12 @@ in {
       wantedBy = [ "timers.target" ];
       timerConfig = { OnStartupSec = "15m"; OnUnitActiveSec = "1h"; RandomizedDelaySec = "5m"; };
     };
-    # The skill links alone, at every login: SSH and console sessions get
+    # The skill links alone, when the user manager starts (the first login
+    # of a boot, or boot itself with lingering): SSH and console sessions get
     # them before the first graphical login, without the desktop's seeded
-    # configuration. System users (the greeter's among them) get none.
+    # configuration. A later login to a running manager does not run it
+    # again; cybex doctor names `systemctl --user start` for that. System
+    # users (the greeter's among them) get none.
     systemd.user.services.cybexos-agent-skills = {
       description = "Link the Cybex OS skill for coding agents";
       wantedBy = [ "default.target" ];

@@ -180,8 +180,12 @@ plugin with `cybex plugin disable ID` (with the person's agreement), then
 an older one than `facts.agentSkill.installed`. That is a `suggestion`, also
 outside Hyprland: a coding agent reading such a copy follows old
 instructions. Cybex OS never replaces a copy. With the person's agreement,
-move it away (do not delete their edits) and log in again: each empty slot
-is then linked to the installed skill. Or compare the copy with that folder.
+move it away (do not delete their edits) and run
+`systemctl --user start cybexos-agent-skills.service`: each empty slot is
+then linked to the installed skill. That unit runs by itself only when the
+person's user manager starts (the first login of a boot, or at boot with
+lingering), so logging in again over SSH while another session is open does
+not relink. Or compare the copy with that folder.
 
 ## laptop
 

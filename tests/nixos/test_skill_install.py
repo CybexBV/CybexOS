@@ -2,8 +2,9 @@
 
 The updater package installs agent-skills/cybexos once, at share/cybexos/skill,
 stamped with the release's VERSION. cybexos-personal-init links each coding
-agent's skill slot to it at every login (cybexos-agent-skills.service), and
-cybex doctor says when a person's own copy in a slot is older than it.
+agent's skill slot to it when the user manager starts
+(cybexos-agent-skills.service) and at every graphical login, and cybex doctor
+says when a person's own copy in a slot is older than it.
 """
 import contextlib
 import importlib.machinery
@@ -82,6 +83,48 @@ class SkillLinks(Temporary):
             personal.link_skills(self.home, Path('/vendor-share'))
         for slot in SLOTS:
             self.assertEqual(os.readlink(self.home / slot), LINK)
+
+    def test_a_blocked_slot_leaves_the_other_agents_linked(self):
+        # A personal path in the way for one agent, in each odd shape, stays
+        # as it is and does not keep the other agents from their links.
+        blockers = {
+            '.claude': lambda path: path.write_text('a file, not a folder\n'),
+            '.codex/skills': lambda path: path.symlink_to(self.root / 'missing'),
+            '.agents/skills': lambda path: (path.mkdir(), path.chmod(0o500)),
+        }
+        for blocked, make in blockers.items():
+            with self.subTest(blocked=blocked):
+                home = self.root / blocked.replace('/', '-')
+                (home / blocked).parent.mkdir(parents=True)
+                make(home / blocked)
+                self.addCleanup(lambda path=home / blocked: path.is_dir() and not path.is_symlink()
+                                and path.chmod(0o700))
+                errors = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+                    personal.link_skills(home, Path('/vendor-share'))
+                linked = [slot for slot in SLOTS if not slot.startswith(blocked.split('/')[0] + '/')]
+                self.assertEqual(len(linked), 2)
+                for slot in linked:
+                    self.assertEqual(os.readlink(home / slot), LINK, slot)
+                if os.geteuid() != 0 or blocked != '.agents/skills':
+                    self.assertIn(f'Left {home / blocked.split("/")[0]}/skills/cybexos alone', errors.getvalue())
+                self.assertTrue((home / blocked).is_symlink() or (home / blocked).exists())
+        self.assertEqual((self.root / '.claude' / '.claude').read_text(), 'a file, not a folder\n')
+        self.assertEqual(os.readlink(self.root / '.codex-skills' / '.codex/skills'), str(self.root / 'missing'))
+
+    def test_the_unit_runs_when_the_manager_starts(self):
+        # The unit is wanted by default.target, so a login to a running (or
+        # lingering) user manager does not run it again: the advice gives
+        # the command rather than "log in again".
+        module = (ROOT / 'nix/modules/desktop.nix').read_text()
+        unit = module[module.index('systemd.user.services.cybexos-agent-skills'):]
+        unit = unit[:unit.index('};\n    };') + 1]
+        self.assertIn('wantedBy = [ "default.target" ];', unit)
+        self.assertIn('cybexos-personal-init --skills', unit)
+        for document in ('docs/system-check.md', 'agent-skills/cybexos/references/system-check.md'):
+            text = (ROOT / document).read_text()
+            self.assertIn('systemctl --user start cybexos-agent-skills.service', text, document)
+            self.assertIn('user manager starts', ' '.join(text.split()), document)
 
     def test_unknown_arguments_are_refused(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-personal-init'), '--skill'],
@@ -163,6 +206,9 @@ class OutdatedCopies(Temporary):
         self.assertEqual(check['facts']['agentSkill'], {'installed': '1.0.42', 'outdated': ['~/.claude/skills/cybexos']})
         self.assertIn('~/.claude/skills/cybexos is older than the installed one (1.0.42)', check['summary'])
         self.assertIn(LINK, check['detail'])
+        # A login to a running user manager would not relink: name the unit.
+        self.assertIn('systemctl --user start cybexos-agent-skills.service', check['detail'])
+        self.assertNotIn('log in again', check['detail'])
         self.assertNotIn(str(self.home), check['summary'] + check['detail'])
         # Over SSH there is no Hyprland session; the outdated copy still shows.
         check = self.desktop(False)
