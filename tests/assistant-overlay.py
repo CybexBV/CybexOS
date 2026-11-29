@@ -268,13 +268,14 @@ class VirtualPointer:
         assert not (identifier == 1 and opcode == 0), f'Wayland protocol error: {payload!r}'
         return identifier, opcode, payload
 
-    def move(self, x, y):
+    def move(self, x, y, pause=0.04):
         self.send(5, 1, int(time.monotonic() * 1000) & 0xffffffff, round(x), round(y), self.width, self.height)
         self.send(5, 4)
-        time.sleep(0.04)
+        time.sleep(pause)
 
-    def button(self, pressed):
-        self.send(5, 2, int(time.monotonic() * 1000) & 0xffffffff, 0x110, int(pressed))
+    def button(self, pressed, button=0x110):
+        """BTN_LEFT by default; 0x111 is BTN_RIGHT."""
+        self.send(5, 2, int(time.monotonic() * 1000) & 0xffffffff, button, int(pressed))
         self.send(5, 4)
         time.sleep(0.04)
 
@@ -336,6 +337,17 @@ class Session:
             'Path(os.environ["HOME"]).joinpath("terminal-argv.json").write_text(json.dumps(sys.argv[1:]))\n'
             'command=sys.argv[sys.argv.index("--")+1:]\nos.execv(command[0], command)\n')
         terminal.chmod(0o700)
+        # Hyprland's cursor position, as the faded character reads it: what
+        # the test last wrote there, or a failure when it wrote nothing.
+        self.cursor_file = base / 'cursorpos'
+        self.hyprctl_calls = base / 'hyprctl-calls'
+        hyprctl = launchers / 'hyprctl'
+        hyprctl.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
+            f'if sys.argv[1:] != ["cursorpos"]:\n    sys.exit(1)\n'
+            f'with open({str(self.hyprctl_calls)!r}, "a") as log:\n    log.write("cursorpos\\n")\n'
+            f'path = Path({str(self.cursor_file)!r})\n'
+            'if not path.exists():\n    sys.exit(1)\nprint(path.read_text().strip())\n')
+        hyprctl.chmod(0o700)
         self.env = {**os.environ, "HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime),
                     "XDG_CONFIG_HOME": str(self.home / ".config"),
                     "XDG_DATA_HOME": str(self.home / ".local/share"),
@@ -489,6 +501,26 @@ class Session:
         time.sleep(seconds)
         return int(self.ipc("frames", "false") or 0)
 
+    def cursor_at(self, x, y):
+        """The real pointer and what the fake hyprctl reports, together."""
+        self.pointer.move(x, y)
+        self.cursor_file.write_text(f"{round(x)}, {round(y)}\n")
+
+    def hyprctl_count(self):
+        return len(self.hyprctl_calls.read_text().splitlines()) if self.hyprctl_calls.exists() else 0
+
+    def sweep(self, x0, x1, y, steps, every):
+        """Pointer motions from x0 to x1 along y, `every` seconds apart."""
+        for step in range(steps + 1):
+            self.pointer.move(x0 + (x1 - x0) * step / steps, y, every)
+
+    def menu_entry(self, index, count):
+        """The middle of the character's menu's `index`th of `count` entries."""
+        menu = self.wait(lambda: (lambda i: i if i.get("visible") and i.get("height") else None)(
+            self.item("assistantMenu")), "the character's menu")
+        row = (menu["height"] - 2 * (count - 1)) / count
+        return menu["x"] + menu["width"] / 2, menu["y"] + index * (row + 2) + row / 2
+
     def drag(self, x, y, dx, dy, dwell=0, held=None):
         self.pointer.move(x, y)
         # Resting on the character first opens its box, as a person's
@@ -598,8 +630,110 @@ def main():
             session.pointer.move(state['x'] + state['size'] / 2, state['y'] + state['size'] / 2)
             session.wait(lambda: session.shell_state().get('statusShown'), 'the status line')
             assert not session.shell_state().get('composing'), session.shell_state()
+            # The status line stays while the pointer crosses the gap to it
+            # and rests on it.
+            for step in range(1, 7):
+                session.pointer.move(state['x'] + state['size'] / 2, state['y'] + state['size'] + step * 4)
+            time.sleep(0.6)
+            assert session.shell_state().get('statusShown'), \
+                f"the status line went as the pointer crossed to it: {session.item('assistantStatus')}\n{session.log()[-3000:]}"
+            session.screenshot('assistant-status.png')
             session.pointer.move(20, 880)
             session.wait(lambda: not session.shell_state().get('statusShown'), 'the status line to go')
+
+            # A quick approach that stops on him, then a click: the box opens,
+            # and he never faded (the clicks that used to fall through him).
+            # 25 px steps 25 ms apart, ending past his middle, then a pause.
+            centre = (state['x'] + state['size'] / 2, state['y'] + state['size'] / 2)
+            session.cursor_at(20, 880)
+            time.sleep(0.4)
+            session.sweep(centre[0] + 20 - 11 * 25, centre[0] + 20, centre[1], 11, 0.025)
+            time.sleep(0.15)
+            assert not session.shell_state().get('faded'), session.shell_state()
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('composing'), 'the box opened after a quick approach')
+            assert not session.shell_state().get('faded'), session.shell_state()
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            session.cursor_at(20, 880)
+            time.sleep(0.8)
+
+            # A pass right across him fades him, and a click where he stands
+            # goes through to what is under him. Back on him, resting, he
+            # returns, and a click there reaches him again.
+            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
+            session.cursor_file.write_text(f"{round(centre[0] + 200)}, {round(centre[1])}\n")
+            session.wait(lambda: session.shell_state().get('faded'), 'him to fade for a pass', timeout=3)
+            session.cursor_at(*centre)
+            session.pointer.button(True)
+            session.pointer.button(False)
+            time.sleep(0.1)
+            assert not session.shell_state().get('composing'), 'a click through him while faded opened his box'
+            session.wait(lambda: not session.shell_state().get('faded'), 'him back under a resting pointer', timeout=2)
+            time.sleep(0.2)
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('composing'), 'the box opened by a click once he is back')
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            # Gone elsewhere, he comes back after a few seconds.
+            session.cursor_at(20, 880)
+            time.sleep(0.8)
+            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
+            session.cursor_at(20, 880)
+            session.wait(lambda: session.shell_state().get('faded'), 'him to fade again', timeout=3)
+            faded_at = time.monotonic()
+            session.wait(lambda: not session.shell_state().get('faded'), 'him back once the pointer went', timeout=6)
+            assert time.monotonic() - faded_at > 1.5, 'he came back before a return trip could click under him'
+            # Hyprland unreadable: he never stays faded.
+            session.cursor_file.unlink()
+            time.sleep(0.4)
+            calls = session.hyprctl_count()
+            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
+            session.pointer.move(20, 880)
+            session.wait(lambda: session.hyprctl_count() > calls, 'the cursor read after a pass', timeout=3)
+            session.wait(lambda: not session.shell_state().get('faded'), 'him back when the pointer cannot be read',
+                         timeout=1)
+            # Switched off while faded, he is back at once.
+            session.cursor_at(20, 880)
+            time.sleep(0.4)
+            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
+            session.cursor_at(20, 880)
+            session.wait(lambda: session.shell_state().get('faded'), 'him to fade before switching it off', timeout=3)
+            session.ipc('setting', 'assistantFade', 'false')
+            session.wait(lambda: not session.shell_state().get('faded'), 'him back with fading off', timeout=1)
+            session.ipc('setting', 'assistantFade', 'true')
+
+            # A right click on him offers his menu; Tuck away tucks him
+            # behind the nearer edge, and the first tuck says where he went.
+            session.pointer.move(*centre)
+            time.sleep(0.2)
+            session.pointer.button(True, 0x111)
+            session.pointer.button(False, 0x111)
+            entry = session.menu_entry(2, 5)
+            session.screenshot('assistant-menu.png')
+            session.pointer.move(*entry)
+            time.sleep(0.2)
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('tuck') == 'right', 'the tuck from his menu')
+            session.pointer.move(20, 880)
+            session.screenshot('assistant-tuck-hint.png')
+            # Tucked, the strip that shows takes a click: he comes out.
+            tucked = session.shell_state()
+            session.pointer.move(1440 - 8, tucked['y'] + tucked['size'] / 2)
+            time.sleep(0.2)
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('tuck') == '', 'a click on the tucked strip')
+            session.pointer.move(20, 880)
+            session.wait(lambda: (lambda s: (s['x'], s['y']) != (tucked['x'], tucked['y']))(session.shell_state()),
+                         'him standing inside the edge')
+            session.ipc('setting', 'assistantX', str(state['x']))
+            session.ipc('setting', 'assistantY', str(state['y']))
+            session.wait(lambda: (lambda s: (s['x'], s['y']) == (state['x'], state['y']))(session.shell_state()),
+                         'him back at his place')
             # The rest of the dragging runs with hovering opening the box, as
             # Settings → Assistant can choose.
             session.ipc('setting', 'assistantHover', '"open"')
