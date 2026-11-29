@@ -9,6 +9,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'lifecycle'))
+from cybexos.trust import NOTES_LIMIT  # noqa: E402
 
 
 class PublishTests(unittest.TestCase):
@@ -433,6 +435,24 @@ class PromoteTests(unittest.TestCase):
         self.assertIn('including 1.0.2', result.stdout)
         self.assert_refused('already on the stable channel', '1.0.3', '--yes')
         self.assert_refused('not newer than the current stable release v1.0.3', '1.0.2', '--yes')
+
+    def test_combined_notes_leave_out_the_oldest_sections_past_the_limit(self):
+        listing = json.loads(self.state.read_text())
+        for item in listing:
+            if item['tag_name'] == 'v1.0.2':
+                item['body'] = '# Cybex OS 1.0.2\n\n' + 'x' * (NOTES_LIMIT // 2) + '\n'
+        self.state.write_text(json.dumps(listing))
+        self.release('1.0.4', hours=198)
+        listing = json.loads(self.state.read_text())
+        listing[0]['body'] = '# Cybex OS 1.0.4\n\n' + 'y' * (NOTES_LIMIT // 2) + '\n'
+        self.state.write_text(json.dumps(listing))
+        result = self.promote('1.0.4', '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        body = self.published('1.0.4')['body']
+        self.assertLessEqual(len(body), NOTES_LIMIT + 1)
+        self.assertIn('This stable release also includes 1.0.2, 1.0.3,', body)
+        self.assertIn('## From Cybex OS 1.0.3\n\n- Change in 1.0.3.', body)
+        self.assertNotIn('## From Cybex OS 1.0.2', body)
 
     def test_the_whole_listing_is_read_beyond_its_first_page(self):
         # With one release per page, the current stable 1.0.1 is on page 3.
