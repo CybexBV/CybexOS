@@ -123,10 +123,14 @@ test("DNS providers answer the keyboard like the power profiles", () => {
     assert.match(group, /activeFocusOnTab:\s*on \|\| \(!dnsGroup\.anyChosen && index === 0\)/);
     assert.match(group, /border\.width:\s*Theme\.focusWidth\(activeFocus\)\s*border\.color:\s*Theme\.focusRing/);
     assert.match(group,
-        /Keys\.onPressed:\s*event => \{\s*const next = DrawerFormat\.segmentTarget\(event\.key, index,\s*dnsRepeater\.count\);\s*if \(next < 0\)\s*return;\s*if \(next !== index\)\s*dnsRepeater\.itemAt\(next\)\.forceActiveFocus\(\);\s*dnsGroup\.choose\(next\);\s*event\.accepted = true;/);
-    // Pointer, keyboard and assistive technology choose the same way, and
-    // choosing the provider already in use asks NetworkManager for nothing.
-    assert.match(group, /onClicked:\s*dnsGroup\.choose\(dnsChoice\.index\)/);
+        /Keys\.onPressed:\s*event => \{\s*const next = DrawerFormat\.segmentTarget\(event\.key, index,\s*dnsRepeater\.count\);\s*if \(next < 0\)\s*return;\s*if \(next !== index\)\s*dnsRepeater\.itemAt\(next\)\.forceActiveFocus\(\);\s*else\s*dnsState\.pulseCenter\(\);\s*dnsGroup\.choose\(next\);\s*event\.accepted = true;/);
+    // Hover and press as on the power profiles: the shared StateLayer.
+    assert.match(group, /StateLayer \{\s*id: dnsState\s*anchors\.fill: parent\s*radius: parent\.radius\s*hovered: dnsMouse\.containsMouse\s*pressed: dnsMouse\.pressed/);
+    assert.match(group, /id: dnsMouse\s*anchors\.fill: parent\s*hoverEnabled: true/);
+    // Pointer, keyboard and assistive technology choose the same way, a
+    // click also takes the focus, and choosing the provider already in use
+    // asks NetworkManager for nothing.
+    assert.match(group, /onClicked: \{\s*dnsChoice\.forceActiveFocus\(\);\s*dnsGroup\.choose\(dnsChoice\.index\);\s*\}/);
     assert.match(group, /Accessible\.onPressAction:\s*dnsGroup\.choose\(dnsChoice\.index\)/);
     assert.match(group,
         /function choose\(index\) \{\s*const provider = providers\[index\];\s*if \(provider !== undefined && NetworkDetails\.dnsProvider !== provider\)\s*NetworkDetails\.setDns\(provider, \[\]\);/);
