@@ -107,7 +107,7 @@ may gain keys:
 | `firmware-files` | `readable: bool`, `missing: [{driver, file, error}]` |
 | `services` | `system: [unit] \| null`, `user: [unit] \| null` (`null`: that service manager did not answer) |
 | `audio` | `soundCards: int`, `outputs: [{description, bus, state}]` |
-| `secure-boot` | `mode: "uefi" \| "legacy"`, `secureBoot`, `setupMode: bool \| null`, `bootLoader: "grub" \| "systemd-boot" \| null` |
+| `secure-boot` | `mode: "uefi" \| "legacy"`, `secureBoot`, `setupMode: bool \| null`, `bootLoader: "grub" \| null` |
 | `firmware-updates` | `updates: [{name, vendor, from, to, needsReboot}]` |
 | `storage` | `filesystems: [{mount, sizeBytes, freeBytes, freePercent, state}]` |
 | `battery` | `batteries: [{name, capacityPercent, cycleCount, model, manufacturer, status, chargeLimit}]` |
