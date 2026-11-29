@@ -328,7 +328,7 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.doesNotMatch(window, /onFadedChanged/);
     assert.match(window, /function stopRefocus\(\) \{\s*refocus\.stop\(\);\s*refocusAt = null;\s*returning = false;/);
     assert.match(window, /if \(at !== null && !refocusBlocked\)\s*refocus\.restart\(\);\s*else\s*stopRefocus\(\);/);
-    assert.match(window, /id: returnSettle\s*interval: AssistantHelpers\.RETURN_SETTLE_MS\s*running: root\.returning\s*onTriggered: root\.returning = false/);
+    assert.match(window, /id: returnSettle\s*interval: AssistantHelpers\.RETURN_SETTLE_MS\s*running: root\.returning\s*\/\/[^\n]*\n\s*onTriggered: root\.stopRefocus\(\)/);
     assert.ok(A.RETURN_SETTLE_MS > A.REFOCUS_FIRST_MS + A.REFOCUS_RETRY_MS && A.RETURN_SETTLE_MS <= 500,
         String(A.RETURN_SETTLE_MS));
     // Faded, he stays findable on a dark or busy wallpaper: one named value.

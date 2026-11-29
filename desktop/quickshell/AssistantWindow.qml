@@ -408,7 +408,8 @@ PanelWindow {
         id: returnSettle
         interval: AssistantHelpers.RETURN_SETTLE_MS
         running: root.returning
-        onTriggered: root.returning = false
+        // Settled: a nudge's late reading moves nothing either.
+        onTriggered: root.stopRefocus()
     }
 
     onRefocusBlockedChanged: {
