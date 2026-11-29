@@ -258,7 +258,11 @@ class ActivationMixin:
                                     firmware=(status.get('firmware') or {}) | {'state': 'failed', 'error': message})
                     else:
                         self.conclude(status.get('transaction'), 'interrupted')
-                        self.status(state='interrupted', phase='Interrupted before activation; working system retained. Stage again.')
+                        # Preparing again replaced a prepared update, which
+                        # the status no longer names: it ended too.
+                        self.conclude(status.get('replaces'), 'superseded')
+                        self.status(state='interrupted', phase='Interrupted before activation; working system retained. Stage again.',
+                                    replaces=None)
                 return
             self.run.log = self.tx(pending['id']) / 'build.log'
             current = str(self.current_system.resolve())

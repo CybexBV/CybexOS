@@ -93,9 +93,12 @@ class StagingMixin:
                 # Its preview can no longer be applied: the status names this one.
                 self.conclude(previous.get('transaction'), 'superseded')
             candidate = None
+            # The prepared update this one replaces: if the worker dies before
+            # either is concluded, recovery still knows it ended (recover).
             self.status(transaction=identifier, state='discovering', scope=scope, error='', progress=None,
                         phase='Checking selected sources and preparing your configuration',
-                        changeKind=kind, requestId=request_id, software=None)
+                        changeKind=kind, requestId=request_id, software=None,
+                        replaces=previous.get('transaction') if replacing else None)
             self.run.log = tx / 'build.log'
             try:
                 device_firmware = firmware.discover(self.run) if kind == 'update' else None
@@ -335,6 +338,7 @@ class StagingMixin:
             authorization.unlink(missing_ok=True)
         if replacing:
             self.conclude(previous.get('transaction'), 'superseded')
+            self.status(replaces=None)
         return record
 
     def replaceable(self, status):

@@ -70,7 +70,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         now = time.time()
         if 'transaction' in values and values['transaction'] != previous.get('transaction'):
             previous = {'schema': 1, 'startedAt': now, 'phase': '', 'error': '', 'notes': '', 'releases': [],
-                        'replacement': None,
+                        'replacement': None, 'replaces': None,
                         'changes': '', 'packageChanges': [], 'highlights': None, 'reviewToken': None, 'inputs': {},
                         'recovery': '', 'retry': '', 'restart': '', 'restartRecommended': None, 'requestId': None,
                         'workerUnit': None, 'software': None, 'firmware': None, 'notPrebuilt': None,

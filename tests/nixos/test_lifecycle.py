@@ -1255,6 +1255,36 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(Failure):
             self.engine.apply(first['id'], first['reviewToken'])
 
+    def test_an_interrupted_preparation_also_ends_the_prepared_update_it_replaced(self):
+        # Shutdown kills the worker mid-build: no handler concludes either one.
+        outcome = lambda tx: (read(tx / 'outcome.json') or {}).get('outcome')
+        first = self.engine.stage('upstream')
+        during = []
+        def killed(args):
+            if args[:2] == ('nix', 'build') and '--dry-run' not in args:
+                during.append(read(self.engine.status_path))
+                return True
+            return False
+        self.runner.fail = killed
+        with self.assertRaises(Failure):
+            self.engine.stage('both')
+        self.runner.fail = None
+        status = during[-1]
+        self.assertEqual((status['state'], status['replaces']), ('building', first['id']))
+        attempt = self.engine.tx(status['transaction'])
+        # The state the killed worker left behind.
+        (attempt / 'outcome.json').unlink()
+        atomic(self.engine.status_path, status, 0o644)
+        self.engine.recover()
+        self.assertEqual(read(self.engine.status_path)['state'], 'interrupted')
+        self.assertEqual(outcome(attempt), 'interrupted')
+        self.assertEqual(outcome(self.engine.tx(first['id'])), 'superseded')
+        # A replacement that finished names nothing it still replaces.
+        third = self.engine.stage('upstream')
+        self.engine.stage('both')
+        self.assertIsNone(read(self.engine.status_path)['replaces'])
+        self.assertEqual(outcome(self.engine.tx(third['id'])), 'superseded')
+
     def test_transactions_record_how_they_ended(self):
         # Storage cleanup releases an ended preview's roots after a few days.
         outcome = lambda record: (read(self.engine.tx(record['id']) / 'outcome.json') or {}).get('outcome')
