@@ -776,8 +776,6 @@ def check_desktop(scrub):
     return finding('ok', 'Hyprland and the desktop shell report no errors.', **facts)
 
 
-# ---- report ------------------------------------------------------------
-
 # ---- laptop ------------------------------------------------------------
 
 # The matched laptops (docs/laptop-support.md). Keep these in step with the
@@ -885,7 +883,7 @@ def check_laptop():
 
 
 def check_hardware_support():
-    code, output, _ = run(['cybex', 'hardware', '--json'])
+    code, output, _ = run([tool('cybex'), 'hardware', '--json'])
     inventory = json_or_none(output) if code == 0 else None
     support = inventory.get('support') if isinstance(inventory, dict) else None
     if not isinstance(support, dict) or support.get('status') not in ('generic', 'experimental', 'unsupported', 'qualified'):
