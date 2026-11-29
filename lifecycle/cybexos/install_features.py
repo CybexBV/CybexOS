@@ -27,6 +27,23 @@ SYSTEM_FEATURES = (
     ('connectedWidgets', 'Calendar and online accounts', 'GNOME Calendar, online accounts and events in the clock'),
     ('proprietary', 'Proprietary applications', 'Chrome, 1Password, Claude Code, Steam and vendor apps'),
 )
+# The keyboards both installers offer: the desktop (XKB) layout, its display
+# name, and the console keymap used for disk unlock. The names differ, so a
+# console keymap never doubles as a desktop layout (sv-latin1 is XKB's se).
+LAYOUTS = (
+    ('us', 'English (US)', 'us'), ('gb', 'English (UK)', 'uk'), ('nl', 'Dutch', 'nl'),
+    ('de', 'German', 'de-latin1'), ('fr', 'French', 'fr-latin9'), ('es', 'Spanish', 'es'),
+    ('it', 'Italian', 'it'), ('pt', 'Portuguese', 'pt-latin1'), ('se', 'Swedish', 'sv-latin1'),
+    ('no', 'Norwegian', 'no-latin1'), ('dk', 'Danish', 'dk-latin1'), ('fi', 'Finnish', 'fi'),
+    ('pl', 'Polish', 'pl'), ('cz', 'Czech', 'cz'),
+)
+
+
+def desktop_layout(console):
+    """The desktop layout for a console keymap; a keymap not listed keeps its own name."""
+    return next((layout for layout, _, keymap in LAYOUTS if keymap == console), console)
+
+
 # Features whose software is itself unfree, off without proprietary applications.
 UNFREE_FEATURES = ('steam',)
 
