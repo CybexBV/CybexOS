@@ -909,7 +909,8 @@ A turn snapshot:
 ```
 
 `model`, `effort` and `fast` are what the question was asked with (`null`
-when the agent's own default was used; `fast` is `false` then), so the
+when the agent's own default was used; for `fast`, `null` is Codex's own
+setting and `false` standard speed), so the
 shell's Try again can ask the same way. The history keeps them on each turn
 (`turns[].model`, `turns[].effort`, `turns[].fast`, always stored, `null` for
 the default), and after a restart the service restores them on the last
