@@ -1209,6 +1209,28 @@ Singleton {
             undoChanges(ids);
     }
 
+    // Words a changed setting's value can be, in the person's language, and
+    // the button that takes a change back: one wording for the reply's list
+    // of changes (AssistantChanges.qml) and Settings → Assistant.
+    function changeValueWord(text) {
+        switch (text) {
+        case "On": return I18n.tr("On");
+        case "Off": return I18n.tr("Off");
+        case "default": return I18n.tr("Default");
+        case "none": return I18n.tr("None");
+        case "empty": return I18n.tr("Empty");
+        default: return text;
+        }
+    }
+
+    function undoVerb(row) {
+        switch (row.action) {
+        case "delete": return I18n.tr("Delete");
+        case "remove": return I18n.tr("Remove");
+        default: return I18n.tr("Undo");
+        }
+    }
+
     // Undoes changes from the log (the reply's rows, Settings → Assistant).
     function undoChanges(ids, done) {
         request("change.undo", { ids: ids }, (result, error) => {

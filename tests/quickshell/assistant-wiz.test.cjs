@@ -160,14 +160,21 @@ test("a setting change is named as Settings names it, with its resolved values",
     assert.deepEqual([unknown.place, unknown.before], ["", "default"], "an unknown default still says so");
     const changes = read("Assistant/AssistantChanges.qml");
     assert.match(changes, /AssistantHelpers\.changeRow\(change, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
-    assert.match(changes, /case "On": return I18n\.tr\("On"\);/, "values read in the person's language");
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /function changeValueWord\(text\)[\s\S]*?case "On": return I18n\.tr\("On"\);/,
+        "values read in the person's language");
+    assert.match(assistant, /function undoVerb\(row\)[\s\S]*?case "delete": return I18n\.tr\("Delete"\);/);
+    assert.match(changes, /Assistant\.changeValueWord\(row\.modelData\.before\)/);
+    assert.match(changes, /label: Assistant\.undoVerb\(row\.modelData\)/);
+    assert.doesNotMatch(changes, /function (value|verb)\(/, "one wording, in Assistant.qml");
     // Settings → Assistant lists the same changes, with the same defaults:
     // "Off → On", never "default → On".
     const page = read("Settings/AssistantPage.qml");
     assert.match(page, /AssistantHelpers\.changeRow\(modelData, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
     assert.doesNotMatch(page, /changeRow\([^)]*SettingsSearchData\.ROWS\)/, "every change row resolves defaults");
-    assert.match(page, /function valueWord\(text\)[\s\S]*?case "Off": return I18n\.tr\("Off"\);/);
-    assert.match(page, /page\.valueWord\(row\.before\) \+ " → " \+ page\.valueWord\(row\.after\)/);
+    assert.match(page, /Assistant\.changeValueWord\(row\.before\) \+ " → " \+ Assistant\.changeValueWord\(row\.after\)/);
+    assert.match(page, /text: Assistant\.undoVerb\(changeRowItem\.row\)/);
+    assert.doesNotMatch(page, /function (valueWord|undoLabel)\(/, "one wording, in Assistant.qml");
 });
 
 test("one suggestion fits the moment: a failure, then a kept update, then a repeated warning", () => {

@@ -69,22 +69,9 @@ SettingsPage {
                 : choice.unknown ? I18n.format("%1 (not in the list)", [choice.value]) : choice.label }));
     }
 
-    // Words a setting's value can be, in the person's language, as Whiz's
-    // own list of changes says them (AssistantChanges.qml).
-    function valueWord(text) {
-        switch (text) {
-        case "On": return I18n.tr("On");
-        case "Off": return I18n.tr("Off");
-        case "default": return I18n.tr("Default");
-        case "none": return I18n.tr("None");
-        case "empty": return I18n.tr("Empty");
-        default: return text;
-        }
-    }
-
     function changeValue(row) {
         const time = Qt.formatTime(new Date(row.at), Settings.timeFormat);
-        const what = row.kind === "setting" ? page.valueWord(row.before) + " → " + page.valueWord(row.after)
+        const what = row.kind === "setting" ? Assistant.changeValueWord(row.before) + " → " + Assistant.changeValueWord(row.after)
             : row.detail === "created" ? I18n.tr("created")
             : row.detail === "installed" ? I18n.tr("installed")
             : row.detail === "removed" || row.detail === "deleted" ? I18n.tr("removed")
@@ -95,14 +82,6 @@ SettingsPage {
             : row.status === "changed" ? I18n.tr("changed since")
             : "";
         return [what, time, state].filter(part => part !== "").join(" · ");
-    }
-
-    function undoLabel(row) {
-        switch (row.action) {
-        case "delete": return I18n.tr("Delete");
-        case "remove": return I18n.tr("Remove");
-        default: return I18n.tr("Undo");
-        }
     }
 
     // ---- the routine being written ------------------------------------------------
@@ -459,7 +438,7 @@ SettingsPage {
 
                             SettingsAction {
                                 visible: changeRowItem.row.undoable
-                                text: page.undoLabel(changeRowItem.row)
+                                text: Assistant.undoVerb(changeRowItem.row)
                                 onTriggered: Assistant.undoChanges([changeRowItem.row.id])
                             }
                             SettingsAction {
