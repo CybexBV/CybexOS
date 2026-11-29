@@ -12,7 +12,11 @@ for what the box shows around one answer:
   conversation is opened again, and a new conversation has its own;
 - a failed answer offers Try again, in the same conversation, and Edit,
   which puts the question back in the field;
-- a widget already added says it is on the bar instead of Add to bar.
+- a widget already added says it is on the bar instead of Add to bar;
+- a conversation opened from History shows each answer's steps, says which
+  answer lost the earlier messages, shows a dropped image's "Attaching…" and
+  failed chips as the reply does, and offers Edit and Try again on its
+  failed latest answer, asked again in that conversation.
 
 With --screenshots DIR the moments are saved there. --tree PATH runs another
 checkout's desktop/ (only for taking "before" pictures; its checks are then
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -30,6 +35,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -65,6 +71,41 @@ SCENES = r'''
     elif "transparent" in text:'''
 
 
+# A conversation from an earlier session, as History stores it: an answer
+# with its steps, one the agent gave without the earlier messages, and a
+# failed last one.
+SEEDED = "c-5eeded0000000001"
+SEEDED_FAILED = "Set up the printer in the hall"
+
+
+def seed_conversation(home):
+    now = int(time.time() * 1000)
+    turns = [
+        {"id": "t-5e01", "prompt": "Why is the fan so loud?", "status": "completed",
+         "text": "## The fan follows the CPU\n\nA build was running; it is quiet again now.",
+         "startedAt": now - 300000, "finishedAt": now - 290000,
+         "steps": [{"label": "Read a file", "detail": "/sys/class/hwmon/hwmon2/fan1_input", "tool": True},
+                   {"label": "Ran a command", "detail": "top -bn1", "tool": True}]},
+        {"id": "t-5e02", "prompt": "Is it still loud?", "status": "completed",
+         "text": "No, it is back to its usual speed.", "contextLost": True,
+         "startedAt": now - 200000, "finishedAt": now - 195000, "steps": []},
+        {"id": "t-5e03", "prompt": SEEDED_FAILED, "status": "failed",
+         "error": "Claude Code could not reach the printer service.", "errorKind": "",
+         "startedAt": now - 100000, "finishedAt": now - 98000, "steps": []},
+    ]
+    folder = home / ".local/state/cybexos/assistant/conversations"
+    folder.mkdir(parents=True, mode=0o700)
+    (folder / f"{SEEDED}.json").write_text(json.dumps({
+        "id": SEEDED, "agent": "claude", "session": "overlay-seeded", "title": "Why is the fan so loud?",
+        "createdAt": now - 300000, "updatedAt": now - 98000, "turns": turns}))
+
+
+# Test-only IPC beside the overlay test's: chips as a drop leaves them.
+IPC = ('target: "assistant"'
+       '\n        function attach(entry: string): string { return Assistant.attach(JSON.parse(entry)); }'
+       '\n        function clearAttachments(): void { Assistant.clearAttachments(); }')
+
+
 def fake_claude():
     marker = '\n    if "transparent" in text:'
     assert OVERLAY.FAKE_CLAUDE.count(marker) == 1
@@ -87,6 +128,11 @@ def main():
     OVERLAY.FAKE_CLAUDE = fake_claude()
     with tempfile.TemporaryDirectory(prefix="cxr-", dir="/tmp") as temporary:
         session = OVERLAY.Session(Path(temporary))
+        entry = session.shell / "shell.qml"
+        source = entry.read_text()
+        assert source.count('target: "assistant"') == 1
+        entry.write_text(source.replace('target: "assistant"', IPC, 1))
+        seed_conversation(session.home)
         try:
             if options.screenshots:
                 import shell_fonts
@@ -194,6 +240,39 @@ def main():
                 session.screenshot("reply-failed-editing.png")
             session.ipc("close")
 
+            # ---- a conversation from History -----------------------------------
+            session.ipc("open", SEEDED)
+            session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == SEEDED)(
+                session.shell_state()), "the stored conversation")
+            pending = session.ipc("attach", json.dumps({"kind": "image", "label": "holiday.png",
+                                                        "status": "pending"}))
+            broken = session.ipc("attach", json.dumps({"kind": "image", "label": "scan.heic", "status": "failed"}))
+            if check:
+                assert pending and broken, (pending, broken)
+                session.wait(lambda: session.item("assistantConversationContextLost").get("visible"),
+                             "the lost-context line")
+                session.wait(lambda: session.item(f"assistantAttachment_{pending}").get("visible"),
+                             "the image still attaching")
+                session.wait(lambda: session.item(f"assistantAttachment_{broken}").get("visible"),
+                             "the image that could not be attached")
+                session.click_item("assistantStepsToggle")
+                session.wait(lambda: session.item("assistantStepsList").get("visible"), "the answer's steps")
+                session.wait(lambda: session.item("assistantConversationRetry").get("visible"), "Try again")
+            session.screenshot("conversation-steps-retry.png")
+            session.ipc("clearAttachments")
+            if check:
+                session.wait(lambda: not session.item(f"assistantAttachment_{pending}").get("visible"),
+                             "the chips gone")
+                session.click_item("assistantConversationEdit")
+                session.wait(lambda: session.ipc("draft") == SEEDED_FAILED, "the question back in the field")
+                session.click_item("assistantConversationRetry")
+                again = session.wait(lambda: (lambda t: t if t and t["prompt"] == SEEDED_FAILED
+                                              and t["status"] == "failed" else None)(session.turn()),
+                                     "the stored question asked again")
+                assert again["conversation"] == SEEDED, again
+                session.wait(lambda: session.shell_state().get("turn") == "failed", "its failed reply")
+            session.ipc("close")
+
             # ---- a widget on the bar is not offered again ------------------------
             session.ipc("ask", "Create a CPU temperature widget")
             made = session.finished("Create a CPU temperature widget")
@@ -209,7 +288,8 @@ def main():
                 errors = [line for line in session.log().splitlines() if OVERLAY.QML_ERRORS.search(line)]
                 assert not errors, "\n".join(errors)
             print("Whiz's streamed answer while he works, the steps toggle, drafts per conversation, "
-                  "Try again and Edit on a failed answer, and a widget already on the bar passed")
+                  "Try again and Edit on a failed answer, a widget already on the bar, and a conversation from History "
+                  "with its steps, lost-context line, chips and Try again passed")
         finally:
             session.stop()
 
