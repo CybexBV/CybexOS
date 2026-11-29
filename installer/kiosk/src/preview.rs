@@ -163,6 +163,8 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
         ("11a-review-software", several(json!({"phase": "review", "draft": {"screen": "software"}})), none),
         ("11b-review-test-build", json!({"phase": "review", "unreleased": true, "draft": {"screen": "software"}}), none),
+        ("11c-review-offline", json!({"phase": "review", "draft": {"screen": "software"},
+            "network": {"connected": false, "kind": "", "address": ""}, "software": {"online": false}}), none),
         ("12-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Building and downloading packages"}), none),
         ("13-done", json!({"phase": "complete", "stage": 6, "diskTouched": true,
