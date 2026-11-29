@@ -355,7 +355,7 @@ test("the overlay takes input only on the character and the box, and the keyboar
     assert.match(window, /id: pressMask\s*width: root\.pressing \? stage\.width : 0\s*height: root\.pressing \? stage\.height : 0/);
     assert.match(window, /onCanceled: \{\s*root\.pressing = false;/);
     // A right click opens his menu and never held the whole output.
-    assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(mouse\.x, mouse\.y\);\s*return;\s*\}\s*root\.pressing = false;/);
+    assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(\);\s*return;\s*\}\s*root\.pressing = false;/);
     assert.match(window, /readonly property bool dockShown: boxOpen && !dragging/);
     assert.match(window, /keyboardFocus: menu\.opened \? WlrKeyboardFocus\.OnDemand\s*: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
     assert.match(window, /readonly property bool keyboardWanted: Assistant\.focusRequested/);
@@ -395,7 +395,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     // The window now outlives the box and the character, so a closing box
     // takes its cursor with it: a text field left focused would flash its
     // cursor unseen and draw the window twice a second for nothing.
-    assert.match(window, /onBoxOpenChanged: \{\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
+    assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
     // The surface and the window outlive the poof, and only them: the box
     // closes and his region empties the moment he is hidden.
     assert.match(window, /visible: \(Assistant\.shown \|\| Assistant\.leaving\) && Assistant\.screen !== null/);

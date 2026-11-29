@@ -194,6 +194,24 @@ function passedThrough(samples, leftAt, size) {
     return !(last.v > 0) || last.v >= PASS_MIN_SPEED / 2;
 }
 
+// A pass fades him only once the pointer has gone on out of his
+// surroundings (FADE_NEAR). His default place is by the screen's edge and
+// the bar, where a quick approach easily overshoots his far side by a few
+// pixels and comes straight back to click him: that pointer never got far,
+// so he stays and takes the click. A pass on its way somewhere else is
+// that far within a reading or two, and a return trip to click what is
+// under him comes much later. Waited on for PASS_CONFIRM_MS at most; a
+// pointer back on him, or one that cannot be read, is no pass.
+var PASS_CONFIRM_MS = 600;
+
+function passConfirm(point, area, since, now) {
+    if (!point || within(point, area, 0))
+        return "cancel";
+    if (!within(point, area, FADE_NEAR))
+        return "fade";
+    return now - since >= PASS_CONFIRM_MS ? "cancel" : "wait";
+}
+
 // Faded, he reads the pointer from the compositor (hyprctl cursorpos) and
 // returns when it rests on him, when it has stayed out of his surroundings
 // for a while (so a return trip can still click what is under him), or after
@@ -206,6 +224,9 @@ var FADE_MAX_MS = 20000;
 // How often the pointer is read: near him often, so he returns promptly.
 var FADE_POLL_NEAR_MS = 90;
 var FADE_POLL_FAR_MS = 250;
+// Near him only for this long: a pointer working in the window under him
+// is read at the slower rate after that, not ten times a second.
+var FADE_POLL_FAST_FOR_MS = 1500;
 // Without a reading for this long he returns.
 var FADE_READ_TIMEOUT_MS = 2000;
 // How much of him still shows while faded: enough to find him again on a
@@ -214,7 +235,14 @@ var FADE_READ_TIMEOUT_MS = 2000;
 var FADED_OPACITY = 0.35;
 
 function fadeStart(now, point) {
-    return { fadedAt: now, nearAt: now, stillSince: now, anchor: point || null, near: true };
+    return { fadedAt: now, nearAt: now, nearSince: now, stillSince: now, anchor: point || null, near: true };
+}
+
+// How long until the next reading: often while the pointer has only just
+// come near him, so he returns promptly, less often otherwise.
+function fadePollMs(state, now) {
+    return state && state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS
+        ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
 }
 
 // One reading while faded: `point` in output coordinates (null when it could
@@ -226,7 +254,8 @@ function fadeStep(state, point, area, now) {
     var near = within(point, area, FADE_NEAR);
     var over = within(point, area, 0);
     var next = {
-        fadedAt: state.fadedAt, nearAt: near ? now : state.nearAt, stillSince: state.stillSince,
+        fadedAt: state.fadedAt, nearAt: near ? now : state.nearAt,
+        nearSince: near && !state.near ? now : state.nearSince, stillSince: state.stillSince,
         anchor: state.anchor, near: near
     };
     var moved = !next.anchor || Math.max(Math.abs(point.x - next.anchor.x), Math.abs(point.y - next.anchor.y)) > FADE_JITTER;
@@ -241,6 +270,55 @@ function fadeStep(state, point, area, now) {
     if (!over && now - next.fadedAt >= FADE_MAX_MS)
         return { state: next, unfade: true, reason: "timeout" };
     return { state: next, unfade: false, reason: "" };
+}
+
+// Back under a still pointer, Hyprland is asked to move it a pixel and back
+// so it looks at his surface again (AssistantWindow's refocus). Only while
+// the pointer is still where the reading that brought him back saw it
+// (`stored`, FADE_JITTER) and on him: a person who has moved on is never
+// pulled back. The pixel is towards his middle, so it stays on him and on
+// his output, also at the output's last column and beside another display.
+// Output coordinates; returns the point to move to, or null.
+function refocusStep(live, stored, area) {
+    if (!live || !stored || !within(live, area, 0))
+        return null;
+    if (Math.max(Math.abs(live.x - stored.x), Math.abs(live.y - stored.y)) > FADE_JITTER)
+        return null;
+    var cx = area.x + area.width / 2;
+    var cy = area.y + area.height / 2;
+    var dx = cx > live.x + 0.5 ? 1 : cx < live.x - 0.5 ? -1 : 0;
+    var dy = dx !== 0 ? 0 : cy > live.y + 0.5 ? 1 : cy < live.y - 0.5 ? -1 : 0;
+    if (dx === 0 && dy === 0)
+        dx = live.x + 1 < area.x + area.width ? 1 : -1;
+    return { x: live.x + dx, y: live.y + dy };
+}
+// The first try once his input region is back (a frame or two after he
+// returns), and once more a little later should no hover have followed.
+var REFOCUS_FIRST_MS = 32;
+var REFOCUS_RETRY_MS = 150;
+var REFOCUS_TRIES = 2;
+
+// His menu (a right click on him): beside where he takes the pointer, level
+// with his top, on the side with room (the right first), never over his
+// face; tucked, beside the strip that still shows. Kept on the output and
+// below the bar's band. `menu` is { width, height }.
+function menuPlacement(area, menu, output, tuck, strip, gap, topReserve) {
+    var width = output.width || 0;
+    var height = output.height || 0;
+    var x;
+    if (tuck === "left")
+        x = strip + gap;
+    else if (tuck === "right")
+        x = width - strip - gap - menu.width;
+    else if (area.x + area.width + gap + menu.width <= width - EDGE)
+        x = area.x + area.width + gap;
+    else
+        x = area.x - gap - menu.width;
+    var top = Math.max(EDGE, topReserve || 0);
+    return {
+        x: Math.round(clamp(x, EDGE, Math.max(EDGE, width - menu.width - EDGE))),
+        y: Math.round(clamp(area.y, top, Math.max(top, height - menu.height - EDGE)))
+    };
 }
 
 // A click on him right after one that opened something (a habitual double
@@ -1266,6 +1344,8 @@ var exported = {
     PASS_SHARE: PASS_SHARE,
     PASS_MIN_SPEED: PASS_MIN_SPEED,
     passedThrough: passedThrough,
+    PASS_CONFIRM_MS: PASS_CONFIRM_MS,
+    passConfirm: passConfirm,
     FADE_NEAR: FADE_NEAR,
     FADE_REST_MS: FADE_REST_MS,
     FADE_JITTER: FADE_JITTER,
@@ -1274,6 +1354,13 @@ var exported = {
     FADE_MAX_MS: FADE_MAX_MS,
     FADE_POLL_NEAR_MS: FADE_POLL_NEAR_MS,
     FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,
+    FADE_POLL_FAST_FOR_MS: FADE_POLL_FAST_FOR_MS,
+    fadePollMs: fadePollMs,
+    refocusStep: refocusStep,
+    REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
+    REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
+    REFOCUS_TRIES: REFOCUS_TRIES,
+    menuPlacement: menuPlacement,
     FADE_READ_TIMEOUT_MS: FADE_READ_TIMEOUT_MS,
     fadeStart: fadeStart,
     fadeStep: fadeStep,

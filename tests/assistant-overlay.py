@@ -310,6 +310,7 @@ class Session:
             '\n        function frames(on: bool): int { const seen = shell.testFrames; shell.testFrames = 0;'
             ' shell.testCounting = on; return seen; }'
             '\n        function draft(): string { return Assistant.draft; }'
+            '\n        function clearDraft(): void { Assistant.draft = ""; }'
             '\n        function item(name: string): string { return shell.testItem(name); }'
             '\n        function setting(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }'
             '\n        function close(): void { Assistant.closeBox(); }'
@@ -689,6 +690,24 @@ def main():
             session.cursor_at(20, 880)
             time.sleep(0.8)
 
+            # An approach that overshoots his far side and comes straight back
+            # to click him is no pass: the pointer never went on out of his
+            # surroundings, so he never fades and the click at once is his.
+            far = state['x'] + state['size'] + 6 + 25
+            session.cursor_file.write_text(f"{round(far)}, {round(centre[1])}\n")
+            session.sweep(centre[0] - 250, far, centre[1], 12, 0.025)
+            time.sleep(0.1)
+            session.sweep(far, centre[0], centre[1], 3, 0.025)
+            session.cursor_file.write_text(f"{round(centre[0])}, {round(centre[1])}\n")
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('composing'), 'the box opened after an overshoot and return')
+            assert not session.shell_state().get('faded'), session.shell_state()
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            session.cursor_at(20, 880)
+            time.sleep(0.8)
+
             # A pass right across him fades him, and a click where he stands
             # goes through to what is under him. Back on him, resting, he
             # returns, and a click there reaches him again.
@@ -751,6 +770,11 @@ def main():
             session.pointer.button(False, 0x111)
             entry = session.menu_entry(2, 5)
             session.screenshot('assistant-menu.png')
+            # Beside him, level with his top, never over his face.
+            menu = session.item('assistantMenu')
+            here = session.shell_state()
+            assert menu['x'] + menu['width'] <= here['x'] or menu['x'] >= here['x'] + here['size'], (menu, here)
+            assert abs(menu['y'] - here['y']) <= 8, (menu, here)
             session.pointer.move(*entry)
             time.sleep(0.2)
             session.pointer.button(True)
@@ -795,6 +819,26 @@ def main():
             # The rest of the dragging runs with hovering opening the box, as
             # Settings → Assistant can choose.
             session.ipc('setting', 'assistantHover', '"open"')
+
+            # Hovering opens the box; a double click on him then (the first
+            # click gives the box the keyboard) leaves it open.
+            session.pointer.move(20, 880)
+            time.sleep(0.3)
+            # An empty field, as a second click that closes the box needs.
+            session.ipc('clearDraft')
+            here = session.wait(lambda: (lambda s: s if s and not s.get('hasDraft') else None)(session.shell_state()),
+                                'the field emptied')
+            session.pointer.move(here['x'] + here['size'] / 2, here['y'] + here['size'] / 2)
+            session.wait(lambda: session.shell_state().get('composing'), 'the box opened by hovering')
+            for _ in range(2):
+                session.pointer.button(True)
+                session.pointer.button(False)
+            time.sleep(0.6)
+            assert session.shell_state().get('composing'), 'a double click closed the box hovering opened'
+            session.pointer.move(20, 880)
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            time.sleep(0.3)
 
             # Send real compositor pointer events. Repeated movement must cover
             # the full distance despite the character's scale/rotation/mask.

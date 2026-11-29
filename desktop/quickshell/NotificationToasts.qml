@@ -175,9 +175,11 @@ Scope {
             // Without this reserve the layer surface shrinks before the departing
             // delegate can paint its slide/fade.
             property real reservedListHeight: 0
-            implicitHeight: Math.min(reservedListHeight + listPad * 2 + shadowRoom,
+            // Never below zero: before the screen attaches the band has no
+            // height yet (outputHeight 0) while its inset already counts.
+            implicitHeight: Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
                 root.screen ? root.screen.height - Theme.barHeight - 32 : 800,
-                band.end - band.start + listPad * 2 + shadowRoom)
+                band.end - band.start + listPad * 2 + shadowRoom))
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
 
