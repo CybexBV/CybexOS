@@ -344,19 +344,27 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
 
 # ---- `cybex status` ---------------------------------------------------------
 
+def _personal(path):
+    """A person's own JSON file for the overview; damaged or odd counts as absent."""
+    try:
+        value = read(path, {})
+    except (Failure, OSError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def _read_backup_overview():
     config_root = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'cybexos'
     state_root = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'cybexos'
-    cfg = read(config_root / 'backup.json', None)
-    if not isinstance(cfg, dict) or not cfg.get('destination'):
+    cfg = _personal(config_root / 'backup.json')
+    if not cfg.get('destination'):
         return {'state': 'unconfigured'}
     dest = cfg['destination'].get('display') if isinstance(cfg['destination'], dict) else ''
     if not cfg.get('recoveryKeyConfirmed'):
         return {'state': 'unconfirmed', 'destination': dest}
     # cybexos-backup's own state file: lastSuccess, lastAttempt, lastResult
     # (ok, partial or failed) and lastError.
-    st = read(state_root / 'backup.json', {}) or {}
-    st = st if isinstance(st, dict) else {}
+    st = _personal(state_root / 'backup.json')
     last, attempt = st.get('lastSuccess') or '', st.get('lastAttempt') or ''
     if (st.get('lastResult') == 'failed'
             and (fmt.parse_timestamp(attempt) or 0) > (fmt.parse_timestamp(last) or 0)):
@@ -371,12 +379,12 @@ def _read_backup_overview():
 def _read_desktop_overview():
     config_root = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'cybexos'
     state_root = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'cybexos'
-    recovery = read(state_root / 'shell-recovery.json', {}) or {}
-    plugins = read(config_root / 'plugins.json', {}) or {}
+    recovery = _personal(state_root / 'shell-recovery.json')
+    plugins = _personal(config_root / 'plugins.json')
     plugin_map = plugins.get('plugins') if isinstance(plugins.get('plugins'), dict) else {}
     enabled = sum(1 for item in plugin_map.values() if isinstance(item, dict) and item.get('enabled') is True)
-    shell_cfg = read(config_root / 'shell.json', {}) or {}
-    theme = shell_cfg.get('theme') or shell_cfg.get('themeId') or ''
+    shell_cfg = _personal(config_root / 'shell.json')
+    theme = shell_cfg.get('theme') or ''
     return {
         'safeMode': bool(recovery.get('safe')),
         'reason': recovery.get('reason', ''),

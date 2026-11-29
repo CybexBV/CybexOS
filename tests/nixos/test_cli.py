@@ -214,6 +214,21 @@ class ReadableOutputAndJsonParityTests(unittest.TestCase):
             # A failure older than the last success no longer stands.
             self.assertEqual(overview({'lastSuccess': recent, 'lastAttempt': stamp(3), 'lastResult': 'failed'})['state'], 'ok')
 
+    def test_status_overview_survives_damaged_personal_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config, state = Path(tmp, 'config/cybexos'), Path(tmp, 'state/cybexos')
+            config.mkdir(parents=True)
+            state.mkdir(parents=True)
+            environment = {'XDG_CONFIG_HOME': str(Path(tmp, 'config')), 'XDG_STATE_HOME': str(Path(tmp, 'state'))}
+            for text in ('{"v": 1, "plugins": {', '[]', '"text"'):
+                for path in (config / 'backup.json', config / 'plugins.json', config / 'shell.json',
+                             state / 'shell-recovery.json'):
+                    path.write_text(text)
+                with self.subTest(text=text), patch.dict(os.environ, environment):
+                    self.assertEqual(cli_flows._read_backup_overview(), {'state': 'unconfigured'})
+                    self.assertEqual(cli_flows._read_desktop_overview(),
+                                     {'safeMode': False, 'reason': '', 'enabledPlugins': 0, 'theme': ''})
+
     def test_shell_status_formats_human_and_forwards_json(self):
         fake = SimpleNamespace(returncode=0, stdout=json.dumps({'safe': True, 'active': False, 'reason': 'Repeated crashes', 'failures': [1, 2, 3], 'runtime': '/etc/cybexos/runtime/quickshell/safe-mode'}), stderr='')
         with patch.object(cli.subprocess, 'run', return_value=fake):
