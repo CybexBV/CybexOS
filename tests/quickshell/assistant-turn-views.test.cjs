@@ -223,6 +223,17 @@ test("Try again asks with what the answer was first asked with, not the picker's
     // An answer from before this shell started: its agent, else the picker's.
     assert.deepEqual(V.askedWith({ agent: "claude" }, undefined, picker),
         { agent: "claude", model: "gpt-x", effort: "high", fast: true });
+    // Reported as null, it was the agent's own default: that, not the picker.
+    assert.deepEqual(V.askedWith({ agent: "claude", model: null, effort: null, fast: false }, recorded, picker),
+        { agent: "claude", model: "", effort: "", fast: false });
+    assert.deepEqual(V.askedWith({ agent: "codex", model: null, effort: "low", fast: null }, undefined, picker),
+        { agent: "codex", model: "", effort: "low", fast: false });
+    // A stored conversation's answer says it the same way (turns[].model,
+    // .effort, .fast); one stored before that falls back.
+    const stored = { id: "t-1", agent: "claude", prompt: "Hi", status: "failed", model: "opus", effort: null, fast: true };
+    assert.deepEqual(V.askedWith(stored, undefined, picker), { agent: "claude", model: "opus", effort: "", fast: true });
+    assert.deepEqual(V.askedWith({ id: "t-0", agent: "claude", prompt: "Hi", status: "failed" }, undefined, picker),
+        { agent: "claude", model: "gpt-x", effort: "high", fast: true });
     let asked = {};
     for (let i = 0; i < V.MAX_ASKED + 3; i++)
         asked = V.noteAsked(asked, "t-" + i, recorded);

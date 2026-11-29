@@ -126,13 +126,17 @@ function returnAttachments(present, sent, max) {
 // What Try again asks with: the answer's own agent, model, effort and Fast
 // as the service reports them, else as the shell recorded when it asked
 // (`recorded`), else `fallback` (the picker's) for an answer from before.
+// The live answer and a stored conversation's (turns[].model, .effort,
+// .fast) say so the same way; a field there that is null was the agent's
+// own default ("") and stays so, whatever the picker says now. Only an
+// answer without the field at all (from before it was kept) falls back.
 function askedWith(turn, recorded, fallback) {
     var own = turn || {};
     var noted = recorded || {};
     var base = fallback || {};
     function pick(name) {
-        if (own[name] !== undefined && own[name] !== null)
-            return own[name];
+        if (Object.prototype.hasOwnProperty.call(own, name))
+            return own[name] === null ? "" : own[name];
         if (noted[name] !== undefined && noted[name] !== null)
             return noted[name];
         return base[name];
