@@ -796,11 +796,6 @@ def main():
     runner = Runner(INSTALL_LOG)
     if not (ETC / 'installer').is_file():
         raise Failure('Fresh installation is available only from the Cybex OS installation ISO')
-    if not (args.terminal or args.json_ui or args.plan_file or args.diagnostics) and (os.environ.get('WAYLAND_DISPLAY') or os.environ.get('DISPLAY')):
-        executable = shutil.which('cybexos-installer')
-        if not executable:
-            raise Failure('The graphical installer is missing. Run cybexos-install --terminal for diagnostics')
-        os.execv(executable, [executable, *sys.argv[1:]])
     if os.geteuid() != 0:
         # The medium has no sudo: its services and recovery shell run as root.
         raise Failure('Run the installer as root. The recovery shell (Alt+F2) is root')
