@@ -196,7 +196,7 @@ ShellRoot {
                 side: Assistant.side ? Assistant.side.status : "", queued: Assistant.queue !== null,
                 attachments: Assistant.attachments.map(item => item.kind), tuck: Settings.assistantTuck,
                 attention: Assistant.attentionConversation,
-                statusShown: Assistant.statusShown,
+                statusShown: Assistant.statusShown, faded: Assistant.faded,
                 routines: Assistant.routines.length});
         }
     }

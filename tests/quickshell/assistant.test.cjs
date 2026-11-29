@@ -63,8 +63,9 @@ test("a drag that ends past the edge finds the display under the pointer", () =>
     assert.equal(A.outputAt(outputs, 2000, -100), 1);
     assert.equal(A.outputAt(outputs, 1919, 1079), 0);
     assert.equal(A.outputAt(outputs, 1920, 1300), -1, "between displays is no display");
-    assert.equal(A.dragged(4, -4), false, "a press that wobbles is still a click");
-    assert.equal(A.dragged(5, 0), true);
+    assert.equal(A.dragged(6, -6), false, "a press that wobbles is still a click");
+    assert.equal(A.dragged(7, 0), true);
+    assert.equal(A.dragged(9, 0, 10), false, "the platform's drag distance");
 });
 
 test("automatic follows the cybex agent default, then whichever is installed", () => {
@@ -260,7 +261,7 @@ test("Wiz gets drowsy after ten quiet minutes, on one timer, and wakes when used
     assert.match(shared, /drowsy: root\.drowsy/);
     // Hovering him or the box, and a file held over him.
     const window = read("AssistantWindow.qml");
-    assert.match(window, /id: characterHover\s*onHoveredChanged: \{[\s\S]*?if \(hovered\) \{\s*Assistant\.stir\(\);/);
+    assert.match(window, /id: characterHover\s*onHoveredChanged: \{[\s\S]*?if \(hovered\) \{\s*root\.passSamples = \[\];\s*Assistant\.stir\(\);/);
     assert.match(window, /id: dockHover\s*onHoveredChanged: Assistant\.stir\(\)/);
     assert.match(window, /onContainsDragChanged: \{\s*Assistant\.fileOver = containsDrag;\s*Assistant\.stir\(\);/);
 });
@@ -347,14 +348,15 @@ test("the overlay takes input only on the character and the box, and the keyboar
     assert.match(window, /WlrLayershell\.layer: WlrLayer\.Overlay/);
     assert.match(window, /mask: Region \{\s*item: characterMask\s*Region \{\s*item: dockMask\s*\}\s*Region \{\s*item: pressMask/);
     // Faded, he takes no input at all, so clicks reach the window under him.
-    assert.match(window, /id: characterMask[\s\S]*?width: root\.faded \|\| !Assistant\.shown \? 0 : character\.width/);
+    assert.match(window, /id: characterMask[\s\S]*?width: root\.faded \|\| !Assistant\.shown \? 0 : root\.hitArea\.width/);
     // A held button on the character takes the whole output until it comes
     // up, and a drag never changes the keyboard mode under it.
     assert.match(window, /id: pressMask\s*width: root\.pressing \? stage\.width : 0\s*height: root\.pressing \? stage\.height : 0/);
-    for (const handler of ["onReleased", "onCanceled"])
-        assert.match(window, new RegExp(handler + ": \\{\\s*root\\.pressing = false;"));
+    assert.match(window, /onCanceled: \{\s*root\.pressing = false;/);
+    // A right click opens his menu and never held the whole output.
+    assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(mouse\.x, mouse\.y\);\s*return;\s*\}\s*root\.pressing = false;/);
     assert.match(window, /readonly property bool dockShown: boxOpen && !dragging/);
-    assert.match(window, /keyboardFocus: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
+    assert.match(window, /keyboardFocus: menu\.opened \? WlrKeyboardFocus\.OnDemand\s*: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
     assert.match(window, /readonly property bool keyboardWanted: Assistant\.focusRequested/);
     assert.match(window, /HyprlandFocusGrab \{\s*id: grab/);
     assert.match(window, /Assistant\.openComposer\(false\)/, "hovering opens the box without the keyboard");
@@ -495,7 +497,7 @@ test("a click opens a new conversation unless the last one still needs the perso
     const assistant = read("Common/Assistant.qml");
     // A click, Super+I and the launcher open fresh; hovering opens the box as left.
     assert.match(assistant, /function openFresh\(withFocus\) \{[\s\S]*?if \(AssistantHelpers\.opensLastConversation\(\{ busy: busy, unread: unread, hasReply: hasReply \}\)\) \{[\s\S]*?return;\s*\}\s*startNew\(\);\s*openComposer\(withFocus\);/);
-    assert.match(assistant, /else\s*openFresh\(true\);\s*\}\s*\/\/ Continues the conversation of the answer on screen\./,
+    assert.match(assistant, /else \{\s*openFresh\(true\);\s*clickOpenedAt = now;\s*\}\s*\}\s*\/\/ Continues the conversation of the answer on screen\./,
         "characterClicked opens fresh when the box is closed");
     assert.match(assistant, /function toggleComposer\(\) \{[\s\S]*?else\s*openFresh\(true\);\s*\}/);
     assert.match(assistant, /function ask\(text\) \{[\s\S]*?startNew\(\);/);

@@ -43,10 +43,20 @@ or set up themselves.
 - **Ask** by clicking the character or tapping `Super+I`, then type and press
   Enter. Resting the pointer on him for half a second shows a one-line status
   under him: a reply ready, what he is working on, a question waiting for
-  you, a routine's finding, or "Ask me anything". A pointer passing over him
-  does nothing. Settings → Assistant → **When the pointer rests on Wiz**
-  chooses Show status (default), Open the box (the box opens without taking
-  the keyboard, as before) or Nothing.
+  you, a routine's finding, or "Ask me anything". The line stays while the
+  pointer moves onto it, and a click on it opens the box. A pointer that
+  only passes over him shows nothing (but see **Keeping out of the way**).
+  Settings → Assistant → **When the pointer rests on Wiz** chooses Show
+  status (default), Open the box (the box opens without taking the keyboard,
+  as before) or Nothing.
+- **Clicking him.** He takes the pointer wherever he is drawn, his hat and
+  star included, and tucked, the strip that shows is at least 40 pixels
+  wide. A press that moves less than the system's drag distance is a click,
+  and so is a short press that ends near where it began, so a shaky hand
+  does not drag him. A second click right after the one that opened his box
+  (a double click) leaves the box open. A right click opens his menu: New
+  question, History, Tuck away (or Bring out), Assistant settings and Hide
+  Whiz. Screen readers press him as a click does.
 - **Context besides the screenshot.** What goes with a question shows as
   removable chips above the field, and goes with that one question only:
   - the focused window's app and title, added when a new box opens
@@ -227,10 +237,21 @@ or set up themselves.
   (behind the right edge he faces left, so it does), resting on him shows
   his status, and a click or `Super+I` brings him out; picked up, he turns
   back.
-  A pointer that sweeps across him without stopping makes him fade to a
-  ghost and lets its clicks through to the window underneath, until it moves
-  away or rests on him for half a second (Settings → **Fade while working
-  under Wiz**, on by default).
+  The first time in a session he is tucked, a note beside him says where he
+  went and that a click on his hat brings him back.
+  A pointer that passes right across him, in and out quickly over a good
+  part of him without slowing, makes him fade to a ghost and lets its clicks
+  through to the window underneath. This is decided as the pointer leaves
+  him, so a pointer that comes to rest on him (to click him) never fades
+  him. Faded, he comes back once the pointer rests on him for a quarter
+  second, a few seconds after it has gone elsewhere (so a return trip can
+  still click what is under him), when fading is switched off, or at once
+  if the pointer's position cannot be read (Settings → **Fade while working
+  under Wiz**, on by default). Back under a still pointer, he asks Hyprland
+  to move the pointer a pixel and back (`hl.dsp.cursor.move`): Hyprland
+  only sends a surface the pointer once it moves, so without that the next
+  click would still reach the window underneath. The rules and their
+  numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `fadeStep`).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
   `cybex assistant status` prints the service's state as JSON.
@@ -402,7 +423,7 @@ never missed:
 | `assistantHistory` | keep conversations and the change log: `month` (30 days), `forever`, `session` (until you log out; nothing saved) | `month` |
 | `assistantNotify` | notify when a question finishes or waits: `closed` (while the box is not in view), `always`, `never` | `closed` |
 | `assistantHover` | resting the pointer on Wiz: `status`, `open` (the box), `nothing` | `status` |
-| `assistantFade` | fade and let clicks through while the pointer sweeps over him | `true` |
+| `assistantFade` | fade and let clicks through after a pointer passes right across him | `true` |
 | `assistantWindowContext` | a new question carries the focused window's app and title | `true` |
 | `assistantTuck` | the screen edge he is tucked behind: `""`, `left`, `right` | `""` |
 | `assistantShown` | the character is on screen | `false` |
