@@ -52,12 +52,15 @@ var WizRig = (function () {
   var RIM = [{ lw: 3.6, a: 0.1 }, { lw: 2.4, a: 0.14 }];
 
   // What the star on his hat says: its colour ([red, green, blue], or null
-  // for the accent), how bright it is and how it moves.
+  // for the accent), how bright it is and how it moves. `mark` adds a shape
+  // beside the star, so the light does not rest on colour alone: "!" while
+  // he waits for the person, which still shows tucked behind an edge and at
+  // the smallest size.
   var LIGHT = {
     rest: { c: [190, 214, 240], k: 0.28, beat: "none" },    // nothing to say
     busy: { c: null, k: 1, beat: "twinkle" },               // at work
     ready: { c: null, k: 1, beat: "none" },                 // a reply, or attentive
-    ask: { c: [245, 184, 61], k: 1, beat: "pulse" },        // your move
+    ask: { c: [245, 184, 61], k: 1, beat: "pulse", mark: "bang" },   // your move
     bad: { c: [255, 93, 115], k: 0.9, beat: "none" },       // it failed
     off: { c: [91, 100, 114], k: 0, beat: "none" }          // asleep
   };
@@ -163,6 +166,10 @@ var WizRig = (function () {
     [["M", 0, -3.2], ["L", 2.6, 0], ["L", 0, 3.2], ["L", -2.6, 0], ["Z"]],
     [["M", -2, -3], ["L", -2, 3], ["M", 2, -3], ["L", 2, 3], ["M", -2, 1], ["L", 2, -1]]
   ];
+  // The "!" beside the star while he waits for the person, a little apart
+  // from it on the side away from his hat: a tapered bar and a dot.
+  var MARK = { bar: [["M", 8.8, -5.6], ["Q", 8.8, -7.4, 11, -7.4], ["Q", 13.2, -7.4, 13.2, -5.6], ["L", 12.1, 1.2],
+    ["Q", 11, 2.3, 9.9, 1.2], ["Z"]], dot: [11, 5, 1.85] };
   var STAR = [["M", 0, -5], ["Q", 0.9, -0.9, 5, 0], ["Q", 0.9, 0.9, 0, 5], ["Q", -0.9, 0.9, -5, 0], ["Q", -0.9, -0.9, 0, -5], ["Z"]];
   // [x, y, delay s, size] of the five sparkles a finished turn shows.
   var SPARKS = [[96, 2, 0, 1.2], [22, 30, 0.1, 0.85], [104, 44, 0.2, 0.75], [15, 66, 0.3, 0.65], [58, -3.5, 0.06, 0.6]];
@@ -420,6 +427,7 @@ var WizRig = (function () {
     this.accent = C.magic;
     this.shine = { c: LIGHT.rest.c.slice(), k: LIGHT.rest.k };
     this.beat = "none";
+    this.mark = "";
     // The star swings on its thread, and the hat's tip follows, a beat late.
     this.swing = 0; this.swingV = 0; this.last = 0;
   }
@@ -458,6 +466,7 @@ var WizRig = (function () {
     this.shine.c = mix(this.shine.c, L.c || rgb(this.accent), r);
     this.shine.k += (L.k - this.shine.k) * r;
     this.beat = L.beat;
+    this.mark = L.mark || "";
     // The star on its thread: a damped spring pulled by how the hat moves.
     var lead = this.cur.hatRot + this.cur.lean * 1.5 + this.cur.tip * 2;
     var push = dt > 0 ? (lead - this.last) / dt : 0;
@@ -751,6 +760,11 @@ var WizRig = (function () {
     O.push(M("star"));
     O.push(G([["t", 0, drop], ["r", beat === "twinkle" ? (t * 40) % 360 : 0, 0, 0], ["s", 0.92, 0.92]]));
     O.push(P(STAR, { fill: starFill, stroke: k > 0.5 ? lit : C.hatEdge, lw: 0.9, join: "round", glow: k > 0.25 ? { c: lit, o: clamp(k), s: 1.8 } : null }));
+    // Steady while the star pulses, with a dark edge for a light wallpaper.
+    if (this.mark === "bang") {
+      O.push(P(MARK.bar.concat(ell(MARK.dot[0], MARK.dot[1], MARK.dot[2], MARK.dot[2])),
+        { fill: lit, stroke: C.face, lw: 1.1, join: "round", a: clamp(this.shine.k) }));
+    }
     O.push(END); O.push(END);
     O.push(END); // hat
 
@@ -1190,6 +1204,7 @@ var WizRig = (function () {
     POSES: POSES,
     META: META,
     LIGHT: LIGHT,
+    MARK: MARK,
     RIM: RIM,
     LAYOUT: LAYOUT,
     LAYERS: LAYERS,

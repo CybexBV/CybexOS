@@ -127,3 +127,33 @@ test('a faint rim outside his cloak, brim and cone keeps him apart from a dark w
     // The notifications' pictures have it too.
     assert.ok(stroked(fs.readFileSync(path.join(stillsDir, 'idle.svg'), 'utf8'), halo).length >= 3 * W.RIM.length);
 });
+
+test('waiting for the person, a "!" beside the amber star says so in shape, not colour alone', () => {
+    assert.equal(W.LIGHT.ask.mark, 'bang');
+    for (const [name, light] of Object.entries(W.LIGHT))
+        if (name !== 'ask')
+            assert.equal(light.mark, undefined, name);
+    assert.equal(W.light('needs-input', false), 'ask');
+    const amber = '#F5B83D', mark = svg => [...svg.matchAll(/<path[^>]*>/g)].map(match => match[0])
+        .filter(tag => tag.includes(`fill="${amber}"`) && tag.includes(`stroke="${W.COLORS.face}"`));
+    const star = W.LAYERS['star-ask'], ask = W.layerSVG('star-ask');
+    assert.equal(mark(ask).length, 1, 'the star-ask picture carries the "!"');
+    for (const name of ['star-rest', 'star-lit', 'star-bad', 'star-off'])
+        assert.equal(mark(W.layerSVG(name)).length, 0, name);
+    assert.equal(mark(fs.readFileSync(path.join(stillsDir, 'needs-input.svg'), 'utf8')).length, 1, 'and its notification');
+    assert.equal(mark(fs.readFileSync(path.join(stillsDir, 'idle.svg'), 'utf8')).length, 0);
+    // Beside the star, clear of the dim star that pulses over it, inside the picture.
+    const xs = W.MARK.bar.flatMap(step => step.slice(1).filter((_, i) => i % 2 === 0));
+    const ys = W.MARK.bar.flatMap(step => step.slice(1).filter((_, i) => i % 2 === 1)).concat([W.MARK.dot[1] + W.MARK.dot[2]]);
+    const scale = 0.92, left = Math.min(...xs) * scale, right = Math.max(...xs) * scale;
+    assert.ok(left > 5 * scale + 2, 'apart from the star');
+    assert.ok(right + 1 <= star.box[0] + star.box[2] && Math.min(...ys) * scale - 1 >= star.box[1]
+        && Math.max(...ys) * scale + 1 <= star.box[1] + star.box[3], 'inside the star-ask picture');
+    // Tucked behind either edge, the outer 36 % of him shows: the "!" is in it.
+    const A = load('AssistantHelpers.js');
+    const outer = 120 * (1 - A.TUCK_VISIBLE);
+    assert.ok(star.at[0] + left > outer, 'it shows tucked away');
+    // At Small, 72 points, it stands at least 6 pixels tall.
+    const tall = (Math.max(...ys) - Math.min(...ys)) * scale * 72 / 120;
+    assert.ok(tall >= 6, `${tall.toFixed(1)} px`);
+});
