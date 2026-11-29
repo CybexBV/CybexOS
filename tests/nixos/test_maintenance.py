@@ -164,6 +164,20 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(any(call[0].endswith('/bin/switch-to-configuration') for call in self.runner.calls))
         self.assertTrue(all((self.engine.tx(r['id']) / 'roots/system').is_symlink() for r in self.records))
 
+    def test_releasing_only_ended_previews_leaves_the_boot_loader_alone(self):
+        self.setup_retention()
+        atomic(self.cleanup_policy, DEFAULT_POLICY | {'keepConfirmed':100})
+        ended = self.abandoned(1, 4 * 86400)
+        plan = self.maintenance.preview()
+        self.assertEqual((plan['candidates'], plan['generations']), ([ended.name], {}))
+        self.maintenance.clean(plan['id'], plan['token'])
+        self.assertEqual(list((ended / 'roots').iterdir()), [])
+        self.assertTrue((ended / 'retired.json').exists())
+        self.assertIn(('nix-store', '--gc'), self.runner.calls)
+        self.assertFalse(any(call[0].endswith('/bin/switch-to-configuration') for call in self.runner.calls))
+        self.assertNotIn('cybexos-boot-trial', [call[0] for call in self.runner.calls])
+        self.assertFalse(self.maintenance.pending.exists())
+
     def test_unhealthy_system_blocks_manual_and_skips_automatic_cleanup(self):
         self.setup_retention()
         original = self.engine.run

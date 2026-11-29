@@ -140,7 +140,7 @@ class Runner:
         self.log = log
         self.observer = None
 
-    def __call__(self, *args, cwd=None, capture=True, timeout=7200, input=None, sensitive=False, diagnostics=False):
+    def __call__(self, *args, capture=True, timeout=7200, sensitive=False, diagnostics=False):
         """Run a command; return its stdout.
 
         `capture=False` keeps stdout only as part of the bounded tail, for
@@ -159,11 +159,8 @@ class Runner:
                 except Exception:
                     pass
 
-        with subprocess.Popen(list(map(str, args)), cwd=cwd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+        with subprocess.Popen(list(map(str, args)), stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            if input is not None:
-                process.stdin.write(input)
-                process.stdin.close()
             output = bytearray() if capture else None
             wanted = diagnostics
             combined = bytearray() if wanted else Tail(self.TAIL)

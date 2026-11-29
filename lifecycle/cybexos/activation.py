@@ -258,7 +258,11 @@ class ActivationMixin:
                                     firmware=(status.get('firmware') or {}) | {'state': 'failed', 'error': message})
                     else:
                         self.conclude(status.get('transaction'), 'interrupted')
-                        self.status(state='interrupted', phase='Interrupted before activation; working system retained. Stage again.')
+                        # Preparing again replaced a prepared update, which
+                        # the status no longer names: it ended too.
+                        self.conclude(status.get('replaces'), 'superseded')
+                        self.status(state='interrupted', phase='Interrupted before activation; working system retained. Stage again.',
+                                    replaces=None)
                 return
             self.run.log = self.tx(pending['id']) / 'build.log'
             current = str(self.current_system.resolve())
@@ -364,7 +368,13 @@ class ActivationMixin:
                 raise Failure('Storage cleanup awaits recovery. Complete it before rollback.')
             if identifier and (self.tx(identifier) / 'retired.json').exists():
                 raise Failure('This recovery point was retired by reviewed storage cleanup. Choose a retained deployment.')
-            record = read(self.pending_path) if identifier is None else read(self.tx(identifier) / 'deployment.json')
+            pending = read(self.pending_path)
+            if identifier and pending and pending.get('id') != identifier:
+                # restore() journals the chosen record as the pending one; the
+                # deployment awaiting its boot or recovery would lose its own.
+                raise Failure('Another deployment awaits boot confirmation or recovery. '
+                              'Confirm or roll back that one first.')
+            record = pending if identifier is None else read(self.tx(identifier) / 'deployment.json')
             if not record:
                 raise Failure('Select a retained deployment from cybex update history')
             if record.get('scope') == 'firmware':

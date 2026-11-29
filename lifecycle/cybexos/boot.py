@@ -325,10 +325,6 @@ def parse_environment(data):
     return values, comments
 
 
-def load_environment(data):
-    return parse_environment(data)[0]
-
-
 def dump_environment(values, size=1024, comments=(WARNING,)):
     block = SIGNATURE + b''.join(comments) + b''.join(
         name.encode() + b'=' + value.encode().replace(b'\\', b'\\\\').replace(b'\n', b'\\\n') + b'\n'

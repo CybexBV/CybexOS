@@ -93,9 +93,12 @@ class StagingMixin:
                 # Its preview can no longer be applied: the status names this one.
                 self.conclude(previous.get('transaction'), 'superseded')
             candidate = None
+            # The prepared update this one replaces: if the worker dies before
+            # either is concluded, recovery still knows it ended (recover).
             self.status(transaction=identifier, state='discovering', scope=scope, error='', progress=None,
                         phase='Checking selected sources and preparing your configuration',
-                        changeKind=kind, requestId=request_id, software=None)
+                        changeKind=kind, requestId=request_id, software=None,
+                        replaces=previous.get('transaction') if replacing else None)
             self.run.log = tx / 'build.log'
             try:
                 device_firmware = firmware.discover(self.run) if kind == 'update' else None
@@ -335,6 +338,7 @@ class StagingMixin:
             authorization.unlink(missing_ok=True)
         if replacing:
             self.conclude(previous.get('transaction'), 'superseded')
+            self.status(replaces=None)
         return record
 
     def replaceable(self, status):
@@ -411,12 +415,13 @@ class StagingMixin:
         build = f'path:{config}#nixosConfigurations.cybexos.config.system.build'
         root, lists = None, {'expected': [], 'vendor': [], 'declared': []}
         if not kernel_only:
-            root = self.nix('eval', '--raw', '--no-update-lock-file', build + '.toplevel.drvPath').strip()
-            # Releases before 1.0.32 declare no covering builds: nothing covers.
+            # One evaluation of the candidate system for its derivation and the
+            # builds it declares (nix/modules/prebuilt.nix).
             lists = parse(self.nix('eval', '--json', '--no-update-lock-file', build, '--apply',
-                                   'build: { expected = build.cybexosExpectedBuilds; vendor = build.cybexosVendorBuilds or [ ];'
-                                   ' declared = build.cybexosDeclaredBuilds or [ ]; }'))
-            if (not re.fullmatch(r'/nix/store/[a-z0-9]{32}-[^/]+\.drv', root) or not isinstance(lists, dict)
+                                   'build: { root = build.toplevel.drvPath; expected = build.cybexosExpectedBuilds;'
+                                   ' vendor = build.cybexosVendorBuilds; declared = build.cybexosDeclaredBuilds; }'))
+            root = lists.get('root') if isinstance(lists, dict) else None
+            if (not isinstance(root, str) or not re.fullmatch(r'/nix/store/[a-z0-9]{32}-[^/]+\.drv', root)
                     or any(not isinstance(lists.get(key), list) or any(not isinstance(item, str) for item in lists[key])
                            for key in ('expected', 'vendor', 'declared'))):
                 raise Failure('The candidate system has no valid build plan.')
