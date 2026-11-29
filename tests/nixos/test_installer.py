@@ -152,6 +152,21 @@ class InstallationDetailsTests(unittest.TestCase):
             install.assert_not_called()
 
 
+class PrivilegeTests(unittest.TestCase):
+    def test_a_non_root_start_is_refused_without_sudo_or_the_lock(self):
+        # The medium has no sudo; its services and recovery shell are root.
+        with tempfile.TemporaryDirectory(prefix='cybexos-privilege-') as directory:
+            etc = Path(directory)
+            (etc / 'installer').touch()
+            with patch.object(installer, 'ETC', etc), patch.object(installer.os, 'geteuid', return_value=1000), \
+                    patch.object(sys, 'argv', ['cybexos-install', '--terminal']), patch.object(installer.os, 'umask'), \
+                    patch.object(installer.os, 'execv') as execute, patch.object(installer, 'LOCK') as lock, \
+                    self.assertRaisesRegex(installer.Failure, 'Run the installer as root'):
+                installer.main()
+            execute.assert_not_called()
+            lock.open.assert_not_called()
+
+
 class InteractiveTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix='cybexos-installer-interactive-')

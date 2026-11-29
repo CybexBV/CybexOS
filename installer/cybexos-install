@@ -733,7 +733,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             (target / 'etc/nixos').symlink_to('/var/lib/cybexos/working/initial')
             stage(4, 'Building and installing your complete desktop…')
             print('  Keep power and internet connected. Downloads and builds may take a while.\n'
-                  '  Private build log: sudo tail -f /run/cybexos-installer.log', flush=True)
+                  '  Private build log: tail -f /run/cybexos-installer.log on the recovery shell (Alt+F2).', flush=True)
             with build_progress():
                 event('activity', message='Copying prebuilt packages from the installation medium…')
                 prebuilt = seed_prebuilt(config, target, run)
@@ -776,7 +776,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
           f"Your computer is {plan['hostname']}. "
           + ('Unlock the disk with its passphrase, then ' if plan['encrypted'] else '')
           + ('your desktop will open automatically.\n' if plan['autoLogin'] else 'sign in with your login password.\n')
-          + 'Restart when ready using the desktop power menu or sudo systemctl reboot.\n'
+          + 'Restart when ready with systemctl reboot.\n'
           'Remove the installation media as the computer restarts. No reboot has been requested.', flush=True)
 
 
@@ -802,9 +802,8 @@ def main():
             raise Failure('The graphical installer is missing. Run cybexos-install --terminal for diagnostics')
         os.execv(executable, [executable, *sys.argv[1:]])
     if os.geteuid() != 0:
-        # Nix store binaries have no setuid bit. A systemd user service may
-        # put system.path before the security wrappers in PATH.
-        os.execv('/run/wrappers/bin/sudo', ['sudo', 'cybexos-install', *sys.argv[1:]])
+        # The medium has no sudo: its services and recovery shell run as root.
+        raise Failure('Run the installer as root. The recovery shell (Alt+F2) is root')
     if args.diagnostics:
         print(json.dumps(installation_details()), flush=True)
         return
@@ -988,9 +987,9 @@ if __name__ == '__main__':
         if isinstance(error, CommandFailure):
             message = str(error).partition('. Use cybex update log')[0]
         event('error', message=message, log='/run/cybexos-installer.log')
-        print(f'\nInstallation stopped: {message}.\nPrivate diagnostics: sudo less /run/cybexos-installer.log', file=sys.stderr)
+        print(f'\nInstallation stopped: {message}.\nPrivate diagnostics: less /run/cybexos-installer.log', file=sys.stderr)
         if isinstance(error, DevelopmentMedia):
             print('This development medium installs only with explicit consent.\n'
                   'For an isolated test on a disposable disk, explicitly run:\n'
-                  '  sudo cybexos-install --development-source "$(cat /etc/cybexos/installer-source)"', file=sys.stderr)
+                  '  cybexos-install --development-source "$(cat /etc/cybexos/installer-source)"', file=sys.stderr)
         sys.exit(1)
