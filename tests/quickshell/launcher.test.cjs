@@ -264,7 +264,7 @@ test("argument mode turns the field into a prompt that Escape backs out of", () 
         /function beginArgument\(action\): void \{\s*root\.pendingReturnQuery = root\.query;/);
     assert.match(providers,
         /function cancelPending\(\): bool \{[\s\S]*?root\.inputReplaced\(text\);/);
-    assert.match(view, /pendingAction\.argument \? pendingAction\.argument\.placeholder/);
+    assert.match(view, /pendingAction\.argument \? I18n\.tr\(pendingAction\.argument\.placeholder\)/);
     assert.match(view,
         /event\.key === Qt\.Key_Escape && argumentMode\) \{[^}]*LauncherProviders\.cancelPending\(\);/);
     assert.match(view, /function onInputReplaced\(text\) \{\s*search\.text = text;/);
