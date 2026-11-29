@@ -1039,7 +1039,7 @@ class ClaudeTest(ServiceTest):
         self.client.notifications.clear()
         await self.ask("Plain")
         done = await self.client.finished()
-        self.assertEqual((done["model"], done["effort"], done["fast"]), (None, None, False))
+        self.assertEqual((done["model"], done["effort"], done["fast"]), (None, None, None))
         # The history keeps it too, for Try again from History: null is the
         # agent's default, and fast's null (Codex's setting) stays apart from off.
         self.client.notifications.clear()

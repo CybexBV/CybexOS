@@ -106,7 +106,8 @@ class Turn:
             "contextLost": self.context_lost,
             # What it was asked with, so Try again can ask the same way.
             "model": self.options.get("model"), "effort": self.options.get("effort"),
-            "fast": bool(self.options.get("fast")),
+            # Fast: True, False, or None for Codex's own setting.
+            "fast": self.options.get("fast") if isinstance(self.options.get("fast"), bool) else None,
         }
 
     def add_step(self, entry):

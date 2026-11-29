@@ -227,7 +227,7 @@ test("Try again asks with what the answer was first asked with, not the picker's
     assert.deepEqual(V.askedWith({ agent: "claude", model: null, effort: null, fast: false }, recorded, picker),
         { agent: "claude", model: "", effort: "", fast: false });
     assert.deepEqual(V.askedWith({ agent: "codex", model: null, effort: "low", fast: null }, undefined, picker),
-        { agent: "codex", model: "", effort: "low", fast: false });
+        { agent: "codex", model: "", effort: "low", fast: null });
     // A stored conversation's answer says it the same way (turns[].model,
     // .effort, .fast); one stored before that falls back.
     const stored = { id: "t-1", agent: "claude", prompt: "Hi", status: "failed", model: "opus", effort: null, fast: true };

@@ -128,7 +128,8 @@ function returnAttachments(present, sent, max) {
 // (`recorded`), else `fallback` (the picker's) for an answer from before.
 // The live answer and a stored conversation's (turns[].model, .effort,
 // .fast) say so the same way; a field there that is null was the agent's
-// own default ("") and stays so, whatever the picker says now. Only an
+// own default ("") and stays so, whatever the picker says now; Fast's null
+// (Codex's own setting) stays null, apart from off. Only an
 // answer without the field at all (from before it was kept) falls back.
 function askedWith(turn, recorded, fallback) {
     var own = turn || {};
@@ -136,13 +137,13 @@ function askedWith(turn, recorded, fallback) {
     var base = fallback || {};
     function pick(name) {
         if (Object.prototype.hasOwnProperty.call(own, name))
-            return own[name] === null ? "" : own[name];
+            return own[name] === null ? (name === "fast" ? null : "") : own[name];
         if (noted[name] !== undefined && noted[name] !== null)
             return noted[name];
         return base[name];
     }
     return { agent: String(own.agent || noted.agent || base.agent || ""), model: String(pick("model") || ""),
-        effort: String(pick("effort") || ""), fast: pick("fast") === true };
+        effort: String(pick("effort") || ""), fast: typeof pick("fast") === "boolean" ? pick("fast") : null };
 }
 
 // How many questions the shell remembers what they were asked with.
