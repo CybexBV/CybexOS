@@ -9,7 +9,7 @@ pkgs.testers.runNixOSTest {
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
-  nodes.machine = { lib, ... }: {
+  nodes.machine = { ... }: {
     imports = [ module ];
     cybexos = {
       enable = true; primaryUser = "tester";
@@ -21,7 +21,6 @@ pkgs.testers.runNixOSTest {
     # first console, so the test logs in on the second one.
     services.getty.autologinUser = "tester";
     networking.hostName = "machine";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
     system.stateVersion = "26.05";
     virtualisation = { memorySize = 4096; cores = 4; qemu.options = [ "-no-user-config" ]; };
   };

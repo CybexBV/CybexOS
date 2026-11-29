@@ -55,10 +55,10 @@ jobs:
       - run: python3 -B scripts/check-ci-capacity --vm
       # The quick checks first, so a broken source fails within minutes.
       - run: nix flake check --no-build
-      # Source tests and the linters (Ruff, ShellCheck, actionlint). These test
+      # Source tests, the linters (Ruff, ShellCheck, actionlint, deadnix) and the
+      # retired-name check (scripts/check_leftovers.py). These test
       # steps run once more when they fail (scripts/once-more), as fast-test does.
       - run: scripts/once-more nix develop -c tests/run
-      - run: python3 -B scripts/check_leftovers.py --repo . --allowlist scripts/rename-leftovers-allowlist.txt
       # QML lint and the shell's runtime tests in private headless Sways.
       - run: scripts/once-more nix develop -c tests/shell-checks
       - run: scripts/once-more nix develop -c python3 -B tests/assistant-overlay.py
@@ -97,7 +97,8 @@ jobs:
           read -ra checks <<< "$CHECKS_ALONE"
           scripts/build-checks "${checks[@]}"
       # The systems, the matched XPS and NVIDIA stacks and the other VM tests
-      # (at most 12 + 4 + 4 + 2 GiB of the runner's 32 at once).
+      # (at most 12 + 8 + 4 + 4 GiB of the runner's 32 at once: boot, splash-handoff
+      # and two of the 4 GiB tests).
       - name: Build the systems, the matched XPS and NVIDIA stacks and the VM tests
         if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |

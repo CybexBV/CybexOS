@@ -29,7 +29,8 @@ on:
         default: ""
 
 permissions:
-  # actions: the vendor-downloads cache drops the entries it replaces.
+  # actions: start the full check on the branch, and drop the vendor-downloads
+  # cache entries it replaces; contents: push the branch; issues: report.
   actions: write
   contents: write
   issues: write

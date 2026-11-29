@@ -95,7 +95,6 @@ in pkgs.testers.runNixOSTest {
     # retries each lookup) kept the interrupted build from starting in time.
     nix.settings.substituters = lib.mkForce [ ];
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     import json
