@@ -33,9 +33,8 @@ Flickable {
     property string resetText: "Reset " + Settings.pageInfo(resetSection).label + " to defaults"
     readonly property bool resetShown: pageReset && Settings.revision >= 0
         && Settings.sectionDirty(resetSection)
-    readonly property bool scrollbarVisible: contentHeight > height - topInset - bottomInset + 1
-    // Always reserved: tying the gutter to scrollbarVisible loops, because
-    // the narrower content re-wraps taller, which flips scrollbarVisible.
+    // Always reserved: tying the gutter to whether the scrollbar shows loops,
+    // because the narrower content re-wraps taller, which flips it.
     readonly property int scrollGutter: embedded ? 0 : 8
     readonly property alias columnWidth: contentRoot.width
     // Below ~560 px of column a page reflows rather than elides: Home moves

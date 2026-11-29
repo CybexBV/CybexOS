@@ -244,8 +244,8 @@ SettingsPage {
                 settingKey: "assistantAgent"
                 model: [
                     { value: "auto", label: I18n.tr("Automatic") },
-                    { value: "claude", label: "Claude Code" },
-                    { value: "codex", label: "Codex" }
+                    { value: "claude", label: AssistantHelpers.AGENT_LABELS.claude },
+                    { value: "codex", label: AssistantHelpers.AGENT_LABELS.codex }
                 ]
                 caption: Settings.assistantAgent === "auto" && Assistant.connected
                     ? I18n.format("Now %1", [AssistantHelpers.AGENT_LABELS[Assistant.agent]]) : ""
