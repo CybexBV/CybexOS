@@ -130,7 +130,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("systemd-run --unit=cybexos-plymouth-test --service-type=exec -- $(command -v plymouthd) --no-daemon --mode=boot --tty=/dev/tty2 --kernel-command-line='quiet splash plymouth.ignore-serial-consoles plymouth.force-scale=2' --debug --debug-file=/run/cybexos-plymouth.log")
     machine.wait_until_succeeds("plymouth --ping", timeout=30)
     machine.succeed("plymouth --show-splash; chvt 2")
-    # The first burst comes a second or two in, the next 7 to 12 seconds
+    # The first burst comes a second or two in, the next 4 to 6 seconds
     # later; each lasts 0.4 seconds.
     deadline = time.monotonic() + 20
     while True:
