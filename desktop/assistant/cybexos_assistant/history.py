@@ -1,4 +1,4 @@
-"""Wiz's conversation history: one JSON file per conversation.
+"""Whiz's conversation history: one JSON file per conversation.
 
 A conversation is the questions asked in one box, their answers, and the
 agent session that continues them. Records live in memory while the service

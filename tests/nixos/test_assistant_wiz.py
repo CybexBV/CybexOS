@@ -1,4 +1,4 @@
-"""Wiz's newer service features against the same fake agents as test_assistant.py:
+"""Whiz's newer service features against the same fake agents as test_assistant.py:
 the step list, the change log and its Undo, a question asked alongside another
 and the queue, attachments, the desktop tools (desktop.call, the shell's
 desktop.request and the MCP server) and routines.
@@ -639,10 +639,10 @@ class RefusalTest(ServiceTest):
 # What the shell answers for settings_show (Common/AssistantTools.qml).
 SHOWN = {"row": "glassEnabled", "label": "Glass effect", "page": "Appearance", "tab": "", "group": "Surfaces",
          "widget": "", "where": "Appearance › Glass effect", "shown": True}
-# And for a row Wiz cannot point at: Settings opened on its page.
+# And for a row Whiz cannot point at: Settings opened on its page.
 PAGE_ONLY = {"row": "keyboard:keyboard-layouts", "label": "Keyboard layouts", "page": "Keyboard", "tab": "Layouts",
              "group": "Keyboard layouts", "widget": "", "where": "Keyboard › Layouts › Keyboard layouts",
-             "shown": False, "note": "Settings is open on Keyboard › Layouts, but Wiz cannot point at this row "
+             "shown": False, "note": "Settings is open on Keyboard › Layouts, but Whiz cannot point at this row "
                                      "there. Tell the person where to look on that page: Keyboard layouts."}
 
 
@@ -709,7 +709,7 @@ class DesktopCallTest(ServiceTest):
         self.assertEqual((unknown["isError"], unknown["text"]),
                          (True, "There is no setting called glass. Use settings_search to find one."))
         self.assertEqual((await self.call("settings_show", {}))["text"], "row is required.")
-        # A row Wiz cannot point at: the shell's answer, page and note, goes back as it is.
+        # A row Whiz cannot point at: the shell's answer, page and note, goes back as it is.
         self.shell.answers["settings_show"] = {"ok": True, "result": PAGE_ONLY}
         opened = await self.call("settings_show", {"row": "keyboard:keyboard-layouts"})
         self.assertEqual((opened["isError"], json.loads(opened["text"])), (False, PAGE_ONLY))

@@ -14,7 +14,7 @@ from .protocol import MAX_LINE, default_socket, encode, iter_lines, parse_json
 
 def build_parser():
     prog = os.environ.get("CYBEX_CLI_PROG", "cybexos-assistant")
-    parser = argparse.ArgumentParser(prog=prog, description="Wiz, the Cybex OS Assistant")
+    parser = argparse.ArgumentParser(prog=prog, description="Whiz, the Cybex OS Assistant")
     commands = parser.add_subparsers(dest="command", required=True, metavar="{ask,status,show,hide,toggle}")
     serve = commands.add_parser("serve")
     serve.add_argument("--socket", default=None)
@@ -22,13 +22,13 @@ def build_parser():
     status = commands.add_parser("status", help="Show the assistant service state")
     status.add_argument("--socket", default=None)
     status.add_argument("--json", action="store_true", help="Output machine-readable JSON")
-    ask = commands.add_parser("ask", help="Ask Wiz a question and print the reply")
+    ask = commands.add_parser("ask", help="Ask Whiz a question and print the reply")
     ask.add_argument("--agent", choices=("auto", "claude", "codex"), default="auto")
     ask.add_argument("--socket", default=None)
     ask.add_argument("text", nargs="+")
     commands.add_parser("mcp")
     for verb in ("show", "hide", "toggle"):
-        commands.add_parser(verb, help=f"{verb.capitalize()} Wiz on screen")
+        commands.add_parser(verb, help=f"{verb.capitalize()} Whiz on screen")
     return parser
 
 
@@ -106,7 +106,7 @@ async def ask(path, agent, text):
         await connection.call("hello", {"client": "cybexos-assistant ask", "protocol": 1})
         started = await connection.call("turn.start", {"text": text, "agent": agent}, follow)
         if not started.get("turn"):
-            print("Wiz is busy; your question waits until he is free.", file=sys.stderr)
+            print("Whiz is busy; your question waits until he is free.", file=sys.stderr)
             return 0
         current["id"] = started["turn"]["id"]
         while current["done"] is None:

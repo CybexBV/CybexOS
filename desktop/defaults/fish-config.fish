@@ -118,14 +118,14 @@ if status is-interactive
     alias ..='cd ..'
     alias ...='cd ../..'
 
-    # Plain `fastfetch` in kitty shows Wiz through kitty's graphics protocol.
+    # Plain `fastfetch` in kitty shows Whiz through kitty's graphics protocol.
     # The default config's logo is $CYBEXOS_FASTFETCH_LOGO, else the braille
     # logo. This sets it, and the picture's height in rows, only when the config
     # names it, this shell runs in kitty itself (not in tmux, over ssh or in a
     # terminal started from kitty) and fastfetch writes to it. Arguments, a pipe
     # or NO_COLOR keep the braille logo: where fastfetch cannot draw a picture
     # it prints the file as text. `command fastfetch` skips this.
-    function fastfetch --wraps fastfetch --description 'fastfetch, with Wiz in kitty'
+    function fastfetch --wraps fastfetch --description 'fastfetch, with Whiz in kitty'
         set -l wiz /run/current-system/sw/share/cybexos/wiz/terminal/idle.png
         set -l config ~/.config/fastfetch/config.jsonc
         test -n "$XDG_CONFIG_HOME"; and set config $XDG_CONFIG_HOME/fastfetch/config.jsonc

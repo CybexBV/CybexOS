@@ -80,7 +80,7 @@ pkgs.testers.runNixOSTest {
         return sum(1 for i in range(0, len(a), 3) if a[i:i + 3] != b[i:i + 3])
 
     def brand_red(a):
-        """Pixels of the brand red that Wiz's hat band used: none may remain."""
+        """Pixels of the brand red that Whiz's hat band used: none may remain."""
         return sum(1 for i in range(0, len(a), 3)
                    if abs(a[i] - 0xDC) <= 40 and abs(a[i + 1] - 0x1E) <= 40 and abs(a[i + 2] - 0x37) <= 40)
 

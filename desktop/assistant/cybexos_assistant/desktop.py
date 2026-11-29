@@ -1,4 +1,4 @@
-"""Wiz's desktop tools: what the Cybex OS tool server (mcp.py) offers the agent.
+"""Whiz's desktop tools: what the Cybex OS tool server (mcp.py) offers the agent.
 
 Each tool has a JSON schema for the agent, a kind and the plain words the
 step list shows. The kinds decide what may run without asking:

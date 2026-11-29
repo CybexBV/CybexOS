@@ -76,7 +76,7 @@ class Turn:
         self.needs_change = False
         # A routine's verdict: whether its findings need the person.
         self.attention = None
-        # "What Wiz did": one entry per tool (steps.py).
+        # "What Whiz did": one entry per tool (steps.py).
         self.steps = []
         # Routines this question created, for the reply's card.
         self.routines = []
