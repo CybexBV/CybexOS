@@ -66,6 +66,15 @@ class HelpAndDispatchTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(execvp.call_args.args[1], ['cybexos-assistant', 'ask', '--agent', 'claude', 'why', 'is', 'the', 'fan', 'loud'])
 
+    def test_yes_counts_before_or_after_the_subcommand(self):
+        parser = cli._build_parser()
+        for argv, yes in ((['update', '-y', 'apply'], True), (['update', 'apply', '--yes'], True),
+                          (['update', 'apply'], False), (['cleanup', '-y', 'run'], True),
+                          (['cleanup', 'run', '-y'], True), (['cleanup', '--yes', 'policy'], True),
+                          (['cleanup', 'policy'], False), (['cleanup'], False)):
+            with self.subTest(argv=argv):
+                self.assertIs(parser.parse_args(argv).yes, yes)
+
     def test_errors_are_plain_text_for_humans_and_json_for_json_or_plumbing(self):
         stderr = io.StringIO()
         with patch.object(sys, 'argv', ['cybex', 'update', 'status']), \
