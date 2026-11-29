@@ -262,7 +262,7 @@ PanelWindow {
     // whether it passed through (AssistantHelpers.passedThrough).
     property var passSamples: []
     // A press goes down this far from where it was, before it is a drag.
-    readonly property real dragDistance: AssistantHelpers.dragThreshold(Qt.styleHints.startDragDistance)
+    readonly property real dragDistance: AssistantHelpers.dragThreshold(Application.styleHints.startDragDistance)
     // Nothing fades him while any of these holds, and one that starts
     // brings him back at once.
     readonly property bool fadeBlocked: !Settings.assistantFade || boxOpen || dragging || pressing || tuck !== ""
@@ -912,8 +912,8 @@ PanelWindow {
                 { id: "new", glyph: "edit", label: I18n.tr("New question") },
                 { id: "history", glyph: "history", label: I18n.tr("History") },
                 root.tuck !== ""
-                    ? { id: "untuck", glyph: root.tuck === "left" ? "chevron_right" : "chevron_left", label: I18n.tr("Bring out") }
-                    : { id: "tuck", glyph: root.nearSide === "left" ? "chevron_left" : "chevron_right", label: I18n.tr("Tuck away") },
+                    ? { id: "untuck", glyph: root.outArrow, label: I18n.tr("Bring out") }
+                    : { id: "tuck", glyph: root.asideArrow, label: I18n.tr("Tuck away") },
                 { id: "settings", glyph: "settings", label: I18n.tr("Assistant settings") },
                 { id: "hide", glyph: "visibility_off", label: I18n.tr("Hide Whiz") }
             ]
@@ -979,6 +979,9 @@ PanelWindow {
 
     // The side he would tuck behind from the menu: the nearer one.
     readonly property string nearSide: character.x + root.size / 2 < root.width / 2 ? "left" : "right"
+    // His menu's arrows: out from behind his edge, or towards the nearer one.
+    readonly property string outArrow: tuck === "left" ? "chevron_right" : "chevron_left"
+    readonly property string asideArrow: nearSide === "left" ? "chevron_left" : "chevron_right"
     property point menuAt: Qt.point(0, 0)
 
     function openMenu(x, y) {

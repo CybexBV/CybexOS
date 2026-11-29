@@ -481,7 +481,7 @@ Singleton {
     function characterClicked() {
         stir();
         const now = Date.now();
-        if (AssistantHelpers.clickIgnored(clickOpenedAt, now, Qt.styleHints.mouseDoubleClickInterval))
+        if (AssistantHelpers.clickIgnored(clickOpenedAt, now, Application.styleHints.mouseDoubleClickInterval))
             return;
         clickOpenedAt = 0;
         if (Settings.assistantTuck !== "") {

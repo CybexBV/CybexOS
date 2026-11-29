@@ -79,7 +79,7 @@ function outputAt(outputs, x, y) {
 
 // ---- the pointer on the character ------------------------------------------------------
 // A press turns into a drag once it has moved the platform's drag distance
-// (Qt.styleHints.startDragDistance, 10 by default), never less than this.
+// (Application.styleHints.startDragDistance, 10 by default), never less than this.
 var DRAG_THRESHOLD = 6;
 // A press this short that comes up this close to where it went down (twice
 // the drag distance) is a click, even if a shaky hand crossed the distance.

@@ -151,7 +151,7 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.match(window, /"hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ \(at\.x \+ 1\) \+ ", y = " \+ at\.y \+ " \}\)\) "\s*\+ "hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ at\.x \+ ", y = " \+ at\.y \+ " \}\)\)"/);
     assert.match(read("shell.qml"), /faded: Assistant\.faded/);
     // A shaky click stays a click; the drag distance is the platform's.
-    assert.match(window, /AssistantHelpers\.dragThreshold\(Qt\.styleHints\.startDragDistance\)/);
+    assert.match(window, /AssistantHelpers\.dragThreshold\(Application\.styleHints\.startDragDistance\)/);
     assert.match(window, /if \(root\.dragging && click\) \{\s*root\.dragging = false;\s*Assistant\.dragging = false;/);
     // The status line stays across the gap to it and while hovered.
     assert.match(window, /id: statusGrace[\s\S]*?if \(!characterHover\.hovered && !statusHover\.hovered\)\s*root\.statusShown = false;/);
@@ -164,5 +164,5 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.match(window, /Accessible\.onPressAction: Assistant\.characterClicked\(\)/);
     // A double click does not close what its first click opened.
     const shared = read("Common/Assistant.qml");
-    assert.match(shared, /if \(AssistantHelpers\.clickIgnored\(clickOpenedAt, now, Qt\.styleHints\.mouseDoubleClickInterval\)\)\s*return;/);
+    assert.match(shared, /if \(AssistantHelpers\.clickIgnored\(clickOpenedAt, now, Application\.styleHints\.mouseDoubleClickInterval\)\)\s*return;/);
 });

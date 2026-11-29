@@ -247,8 +247,11 @@ or set up themselves.
   second, a few seconds after it has gone elsewhere (so a return trip can
   still click what is under him), when fading is switched off, or at once
   if the pointer's position cannot be read (Settings → **Fade while working
-  under Wiz**, on by default). The rules and their numbers are in
-  `Common/AssistantHelpers.js` (`passedThrough`, `fadeStep`).
+  under Wiz**, on by default). Back under a still pointer, he asks Hyprland
+  to move the pointer a pixel and back (`hl.dsp.cursor.move`): Hyprland
+  only sends a surface the pointer once it moves, so without that the next
+  click would still reach the window underneath. The rules and their
+  numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `fadeStep`).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
   `cybex assistant status` prints the service's state as JSON.
