@@ -267,7 +267,17 @@ def program(argv):
     return name
 
 
-def refusal(argv):
+def refusals(command, depth=0):
+    """The refusal for any command in a command line, every pipeline stage,
+    chained command, subshell, substitution and shell -c script; "" if none."""
+    for argv in segments(command) or []:
+        message = refusal([argv[0].lstrip("`$(")] + argv[1:], depth)
+        if message:
+            return message
+    return ""
+
+
+def refusal(argv, depth=0):
     words = list(argv)
     while words and "=" in words[0] and not words[0].startswith("="):
         words.pop(0)
@@ -275,7 +285,13 @@ def refusal(argv):
         return ""
     name = os.path.basename(words[0])
     if name == "env":
-        return refusal(words[1:])
+        return refusal(words[1:], depth)
+    if name in SHELLS and depth < 3 and any(short_flags([word], "c") for word in words[1:]):
+        # The script, and anything after it: a refusal is cheap to be wrong about.
+        for word in words[1:]:
+            message = "" if word.startswith("-") else refusals(word, depth + 1)
+            if message:
+                return message
     if name in ADMIN_COMMANDS:
         return ADMIN_MESSAGE
     if name == "nixos-rebuild":
@@ -288,6 +304,8 @@ def refusal(argv):
     if name == "cybex" and verbs[:1] == ["update"] and len(verbs) > 1 \
             and verbs[1] in ("rollback", "confirm", "retry-failed"):
         return RECOVERY_MESSAGE
+    if name == "cybex" and may_touch_flathub(app_change(words[1:])):
+        return FLATHUB_MESSAGE
     return ""
 
 
@@ -419,50 +437,108 @@ def apply_card(command, transaction, status_path):
             "ready": bool(same and status.get("state") == "ready")}
 
 
+UNREADABLE = "unreadable"
+# Shell expansions: the policy can't know the words they make.
+EXPANSIONS = set("$`*?[]{}\\")
+
+
+def long_option(word, names):
+    """The long option NAMES holds that WORD names or abbreviates, the way
+    argparse reads it; "" for none or more than one."""
+    flag = word.split("=", 1)[0]
+    if flag == "--" or not flag.startswith("--"):
+        return ""
+    if flag in names:
+        return flag
+    found = [name for name in names if name.startswith(flag)]
+    return found[0] if len(found) == 1 else ""
+
+
 def app_change(args):
-    """`cybex apps install|remove [--source S] [--yes] APP…`: (verb, source,
-    names, json, yes), or None for anything else."""
-    if [arg for arg in args if arg != "--json"][:1] != ["apps"]:
-        return None
-    words = [arg for arg in args if arg != "--json"][1:]
-    if words[:1] not in (["install"], ["remove"]):
-        return None
-    verb, source, names, yes, rest = words[0], "auto", [], False, words[1:]
-    while rest:
-        word = rest.pop(0)
-        if word == "--source" and rest:
-            source = rest.pop(0)
-        elif word.startswith("--source="):
-            source = word.split("=", 1)[1]
-        elif word in ("-y", "--yes"):
-            yes = True
-        elif APP_NAME.fullmatch(word):
-            names.append(word)
+    """`cybex [--json] apps [--json] install|remove …`, read the way
+    lifecycle/cybexos/cli.py's argparse reads it (options anywhere, unique
+    abbreviations, --source=S, -- before names, names with spaces): (verb,
+    source, names, json, yes). None for any other command, and for one that
+    only prints help or that argparse turns away, so nothing runs (an unknown
+    option, a missing name or --source value, a source it doesn't offer).
+    UNREADABLE when a shell expansion leaves the words unknown."""
+    words, json_mode, apps, verb = list(args), False, False, ""
+    while words and not verb:
+        word = words.pop(0)
+        if EXPANSIONS & set(word) or word == "--":
+            return UNREADABLE
+        if word.startswith("-") and word != "-":
+            # cybex's own -h and -V print and stop; anything else fails.
+            if long_option(word, ("--json",)) == "--json" and "=" not in word:
+                json_mode = True
+            else:
+                return None
+        elif not apps and word == "apps":
+            apps = True
+        elif apps and word in ("install", "remove"):
+            verb = word
         else:
             return None
-    if not names or source not in APP_SOURCES:
+    if not verb:
         return None
-    return verb, source, names, "--json" in args, yes
+    if any(EXPANSIONS & set(word) for word in words):
+        return UNREADABLE
+    source, names, yes = "auto", [], False
+    while words:
+        word = words.pop(0)
+        if word == "--":
+            names.extend(words)
+            break
+        if not word.startswith("-") or word == "-":
+            names.append(word)
+        elif word.startswith("--"):
+            option = long_option(word, ("--json", "--source", "--yes", "--help"))
+            value = word.split("=", 1)[1] if "=" in word else None
+            if option == "--source":
+                if value is None:
+                    if not words:
+                        return None
+                    value = words.pop(0)
+                source = value
+            elif option in ("--json", "--yes") and value is None:
+                json_mode = json_mode or option == "--json"
+                yes = yes or option == "--yes"
+            else:
+                return None
+        elif set(word[1:]) == {"y"}:
+            yes = True
+        else:
+            return None
+    if source not in APP_SOURCES or not names:
+        return None
+    return verb, source, names, json_mode, yes
 
 
 def stages_for_nixos(verb, source, names):
     """Whether `cybex apps VERB` certainly stages a NixOS change, the way
     lifecycle/cybexos/cli_flows.py resolves it. An install with the auto
     source takes a Flathub ID from Flathub; a removal with it may match an
-    installed Flathub app by ID or by name, so only --source nix is sure."""
+    installed Flathub app by ID or by display name, so only --source nix is
+    sure."""
     if source == "nix":
         return True
     return verb == "install" and source == "auto" and not any(FLATHUB_ID.fullmatch(name) for name in names)
+
+
+def may_touch_flathub(change):
+    """Whether an app_change() result may install or remove a Flathub app."""
+    if change is None:
+        return False
+    return change == UNREADABLE or not stages_for_nixos(*change[:3])
 
 
 def decide_command(command, home=None, status_path=None, depth=0):
     if not isinstance(command, str) or not command.strip():
         return ask({"kind": "command", "title": "Run a command", "detail": "", "command": ""})
     command = command.strip()
-    for argv in segments(command) or []:
-        message = refusal([word.lstrip("`$(") for word in argv])
-        if message:
-            return deny(message)
+    message = refusals(command)
+    if message:
+        return deny(message)
     pipelines = command_list(command)
     if pipelines is not None and len(pipelines) == 1 and len(pipelines[0]) == 1:
         argv = pipelines[0][0]
@@ -477,12 +553,12 @@ def decide_command(command, home=None, status_path=None, depth=0):
                 return allow(step="Waiting for administrator authentication", step_kind="install")
             if verbs[:2] == ["software", "stage"] and len(verbs) == 3:
                 return allow(step="Waiting for administrator authentication", step_kind="install")
+            # refusals() turned away anything that may touch Flathub.
             change = app_change(argv[1:])
-            if change is not None:
+            if change not in (None, UNREADABLE):
                 verb, source, names, json_mode, yes = change
-                if not stages_for_nixos(verb, source, names):
-                    return deny(FLATHUB_MESSAGE)
-                if json_mode and not yes:
+                if json_mode and not yes and all(APP_NAME.fullmatch(name) for name in names) \
+                        and stages_for_nixos(verb, source, names):
                     return allow(step="Waiting for administrator authentication", step_kind="install")
             if verbs[:2] == ["update", "apply"] and len(verbs) == 4:
                 card = apply_card(command, verbs[2], status_path)

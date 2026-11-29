@@ -696,10 +696,38 @@ class PolicyTest(unittest.TestCase):
                         "cybex apps remove --source flathub org.gimp.GIMP", "cybex apps remove --json obsidian",
                         "cybex apps remove --json org.gimp.GIMP", "cybex apps install --source flathub -y org.gimp.GIMP",
                         "cybex apps remove --source flathub -y org.gimp.GIMP", "cybex apps install org.gimp.GIMP",
-                        "sh -c 'cybex apps install --json org.gimp.GIMP'"):
+                        "sh -c 'cybex apps install --json org.gimp.GIMP'",
+                        # Every command of a pipeline, chain or subshell, not only a lone one.
+                        "cybex apps install --json org.gimp.GIMP | jq .", "cybex apps remove --json obsidian && echo ok",
+                        "cybex apps remove --json obsidian || true", "echo start; cybex apps remove --json obsidian",
+                        "cd ~ && cybex apps install --json --source nix obsidian; cybex apps remove obsidian",
+                        "(cybex apps remove --json obsidian)", "echo $(cybex apps remove --json obsidian)",
+                        "bash -c 'cybex apps remove --json obsidian' | cat",
+                        "bash -lc 'echo hi; cybex apps install --json org.gimp.GIMP'",
+                        # Read the way the CLI's argparse reads it: a display name with
+                        # spaces (matched against installed Flathub apps by name), --,
+                        # the = form and unique abbreviations of --source.
+                        "cybex apps remove --json 'VS Code'", "cybex apps remove --json \"Visual Studio Code\" | cat",
+                        "cybex apps remove --json -- obsidian", "cybex apps install --json -- org.gimp.GIMP",
+                        "cybex apps install --json --source=flathub obsidian", "cybex apps install --json --sou flathub obsidian",
+                        "cybex apps install --json --s=flathub obsidian", "cybex apps --json install org.gimp.GIMP",
+                        "cybex apps remove --source nix --source auto obsidian",
+                        # A shell expansion could make any word a Flathub ID or option.
+                        "cybex apps install --json $APP", "cybex apps install --json --source nix $MORE obsidian",
+                        "cybex apps install --json 'org.gimp.{GIMP,x}'", "cybex apps $VERB org.gimp.GIMP"):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn("flatpak_install", decision.message)
+        # The certain NixOS staging reads options anywhere and -- the same way.
+        for command in ("cybex apps install --json --source nix -- obsidian",
+                        "cybex apps remove --so=nix --json -- obsidian"):
+            self.assertEqual(self.decide(command).action, "allow", command)
+        # What argparse turns away runs nothing: no short -s, an unknown option or
+        # source, a missing name, and help.
+        for command in ("cybex apps install --json -s flathub obsidian", "cybex apps install --weird org.gimp.GIMP",
+                        "cybex apps remove --source=elsewhere obsidian", "cybex apps remove --json --source nix",
+                        "cybex apps remove -h org.gimp.GIMP", "cybex --help apps install org.gimp.GIMP"):
+            self.assertEqual(self.decide(command).action, "ask", command)
         # --yes would apply without the review, and without --json the command
         # waits to confirm: ordinary commands, which ask.
         for command in ("cybex apps install -y obsidian", "cybex apps install --yes --json obsidian",
