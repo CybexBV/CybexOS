@@ -718,12 +718,12 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                           if entry["id"] == turn.id), None)
             turn.options = history_module.asked_with(entry if entry is not None else stored) \
                 | {"context": {}, "notes": []}
-            turn.started_at = int(stored.get("startedAt") or 0)
+            turn.started_at = history_module.stored_time(stored.get("startedAt"))
             if stored.get("status") in FINAL:
                 turn.status = stored["status"]
                 turn.error = str(stored.get("error") or "")
                 turn.error_kind = str(stored.get("errorKind") or "")
-                turn.finished_at = int(stored.get("finishedAt") or 0)
+                turn.finished_at = history_module.stored_time(stored.get("finishedAt"))
             else:
                 turn.status, turn.error, turn.error_kind, turn.finished_at = "failed", RESTARTED, "crashed", now_ms()
             turn.step, turn.step_kind = "", ""

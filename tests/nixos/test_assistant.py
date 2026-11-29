@@ -1486,6 +1486,22 @@ class HistoryTest(ServiceTest):
         self.assertTrue((self.harness.home / ".fake-claude-sessions").exists(),
                         "the agents' own session files are left alone")
 
+    async def test_damaged_times_cost_the_times_not_the_service(self):
+        damaged = {"id": "c-" + "4" * 16, "agent": "claude", "session": None, "title": "Damaged",
+                   "createdAt": "yesterday", "updatedAt": [1], "turns": [
+                       {"id": "t-2", "prompt": "Damaged", "text": "x", "status": "completed",
+                        "startedAt": "soon", "finishedAt": 1e400}]}
+        await self.client.close()
+        await self.harness.stop()
+        directory = self.harness.state / "conversations"
+        directory.mkdir(parents=True)
+        (directory / (damaged["id"] + ".json")).write_text(json.dumps(damaged))
+        self.settings(assistantHistory="forever")
+        await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        [row] = (await self.client.result("hello"))["conversations"]
+        self.assertEqual((row["title"], row["createdAt"], row["updatedAt"]), ("Damaged", 0, 0))
+
     async def test_retention(self):
         old = {"id": "c-" + "3" * 16, "agent": "claude", "session": "sess-old", "title": "Old",
                "createdAt": 1, "updatedAt": 1, "turns": [{"id": "t-1", "prompt": "Old", "text": "x",
