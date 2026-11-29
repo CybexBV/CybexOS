@@ -27,7 +27,7 @@ const TIPS: [(&[&str], &str); 6] = [
     (&["Super", "Return"], "opens a terminal. Fish is already set up."),
     (&["Super", "K"], "shows every keyboard shortcut the desktop actually has."),
     (&["Super", "Tab"], "opens the window overview with live thumbnails."),
-    (&["Super", "I"], "talks to Wiz, the Cybex OS Assistant. Hold it to dictate."),
+    (&["Super", "I"], "talks to Whiz, the Cybex OS Assistant. Hold it to dictate."),
     (&["Super", "Ctrl", "V"], "opens clipboard history. Ctrl+P pins an entry."),
 ];
 
@@ -107,7 +107,7 @@ impl App {
         });
         let ok = checks.iter().all(|c| c.state == 0);
         let running = checks.iter().any(|c| c.state == 1);
-        // Wiz checks while a check runs. A warning, an error or a question
+        // Whiz checks while a check runs. A warning, an error or a question
         // is your move, except a test build you have already accepted.
         let asks = matches!(phase, "development" | "preflight") || checks.iter().any(|c| c.state >= 3 && c.label != "Release");
         store.set_check_pose(s(if running { "thinking" } else if asks { "needs-input" } else { "happy" }));
@@ -491,7 +491,7 @@ impl App {
         store.set_tip_keys(model(store.get_tip_keys(), keys.iter().map(|k| s(*k)).collect()));
         store.set_tip_text(s(text));
         // The worker waits for a lost connection with this message
-        // (lifecycle/cybexos/installer_network.py); Wiz checks meanwhile.
+        // (lifecycle/cybexos/installer_network.py); Whiz checks meanwhile.
         // Otherwise he brews: an installation is an install.
         let waiting = state.phase == "installing" && state.message.starts_with("Connection interrupted");
         store.set_install_pose(s(if waiting { "thinking" } else { "brewing" }));
@@ -503,7 +503,7 @@ impl App {
             store.set_done_host(s(&result.hostname));
             store.set_done_encrypted(result.encrypted);
         }
-        // Stopped before any disk change, or failed after it. Wiz waits for
+        // Stopped before any disk change, or failed after it. Whiz waits for
         // you when the fix is yours, and is sorry when something failed.
         let error = state.error.clone();
         let (kicker, title, body, check_label, check_value, steps, action, pose) = if state.phase == "cancelled" {

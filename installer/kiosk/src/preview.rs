@@ -6,7 +6,7 @@
 //! `static.json` comes from `cybexos-installerd --dump-static`. The renders use
 //! the real controller, Slint UI and software renderer with fixture snapshots
 //! at a fixed moment; nothing contacts the daemon. Slint's clock stands still,
-//! so Wiz is at rest, except in the renders named `…-<ms>ms`, taken that long
+//! so Whiz is at rest, except in the renders named `…-<ms>ms`, taken that long
 //! after the screen appeared. Compare them with the design reference in
 //! installer/ui-reference/.
 
@@ -196,7 +196,7 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
     ]
 }
 
-/// Wiz in motion: a screen this many milliseconds after it appeared.
+/// Whiz in motion: a screen this many milliseconds after it appeared.
 fn moments() -> Vec<(&'static str, Value, u64)> {
     vec![
         ("24-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), 1200),
@@ -204,7 +204,7 @@ fn moments() -> Vec<(&'static str, Value, u64)> {
             "network": {"connected": false, "ethernetCable": false, "kind": "", "address": ""}, "disks": []}), 1440),
         ("26-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Building and downloading packages"}), 600),
-        // The same moment with Reduce motion on: Wiz at his first frame. A
+        // The same moment with Reduce motion on: Whiz at his first frame. A
         // snapshot equal to the last one is ignored, hence the next second.
         ("26a-installing-reduced", json!({"phase": "installing", "stage": 4, "elapsed": 755, "diskTouched": true,
             "message": "Building and downloading packages"}), 600),
@@ -279,7 +279,7 @@ fn main() {
         if !selected(name) {
             continue;
         }
-        // A fresh screen, so its Wiz starts from his first frame.
+        // A fresh screen, so its Whiz starts from his first frame.
         let store = ui.global::<Store>();
         store.set_sheet(SharedString::from(""));
         store.set_reduced_motion(name.contains("reduced"));
