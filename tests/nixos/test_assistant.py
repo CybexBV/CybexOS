@@ -6,6 +6,7 @@ same stream-json control protocol and app-server JSON-RPC as the real CLIs.
 
 import asyncio
 import contextlib
+import datetime
 import json
 import os
 from pathlib import Path
@@ -1177,6 +1178,27 @@ class ClaudeTest(ServiceTest):
             await self.ask("Plain", effort=effort, fast=True)
             await self.client.finished()
             self.assertNotIn("--effort", self.harness.entries()[-1]["argv"])
+
+    async def test_a_new_day_restarts_claude_code_with_current_instructions(self):
+        first = await self.ask("Hi")
+        await self.client.finished()
+        # A process started on an earlier day (or before an update) still has
+        # that day's date in its instructions.
+        adapter = self.harness.server.lanes["main"].adapters["claude"]
+        adapter.instructions = adapter.instructions.replace("Today is", "Today was")
+        self.client.notifications.clear()
+        await self.ask("Again", conversation=first["conversation"])
+        await self.client.finished()
+        self.assertEqual(len(self.harness.entries()), 2)
+        argv = self.harness.entries()[-1]["argv"]
+        instructions = argv[argv.index("--append-system-prompt") + 1]
+        self.assertIn(datetime.date.today().strftime("Today is %A %d %B %Y."), instructions)
+        self.assertEqual(argv[argv.index("--resume") + 1], "sess-1")
+        # The same day keeps the process.
+        self.client.notifications.clear()
+        await self.ask("Once more", conversation=first["conversation"])
+        await self.client.finished()
+        self.assertEqual(len(self.harness.entries()), 2)
 
     async def test_resume_after_restart(self):
         first = await self.ask("Hi")

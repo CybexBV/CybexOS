@@ -191,8 +191,13 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         return preferred or "claude"
 
     def adapter(self, lane, name, executable):
+        # The instructions name today's date and the installed release: the
+        # service outlives both, so an agent started on another day or
+        # before an update starts again with current ones (the session
+        # resumes, as for another model).
+        self.instructions = prompt.build()
         adapter = lane.adapters.get(name)
-        if adapter is not None and adapter.executable != executable:
+        if adapter is not None and (adapter.executable != executable or adapter.instructions != self.instructions):
             self._spawn(adapter.close())
             adapter = None
         if adapter is None:
