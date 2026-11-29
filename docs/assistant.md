@@ -285,6 +285,11 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   conversation they were added in too: another conversation shows its own,
   and a question the service refuses brings them back to its own draft. A
   question asked alongside while Whiz works carries none.
+  A question asked from elsewhere (Ask Whiz in the launcher, `cybex
+  assistant ask`, Check this computer) starts a new conversation on its own
+  and never takes the chips or screenshot waiting in the new question's
+  draft. A file dropped on Whiz while he works waits in the draft of the
+  conversation he is working in.
 - **What changed** is listed under the answer, one row each with its own
   Undo: a preference named as Settings names it, where it lives
   ("Appearance · Theme") and its old and new value ("Glass effect Off → On";
