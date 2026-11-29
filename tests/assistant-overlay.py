@@ -353,7 +353,7 @@ class Session:
         # still pointer) is written down for the test to carry out.
         self.cursor_moves = base / 'cursor-moves'
         hyprctl.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
-            f'if sys.argv[1:2] == ["eval"] and sys.argv[2].startswith("hl.dispatch(hl.dsp.cursor.move("):\n'
+            f'if sys.argv[1:2] == ["eval"] and "hl.dispatch(hl.dsp.cursor.move(" in sys.argv[2]:\n'
             f'    open({str(self.cursor_moves)!r}, "a").write(sys.argv[2] + "\\n")\n    sys.exit(0)\n'
             f'if sys.argv[1:] != ["cursorpos"]:\n    sys.exit(1)\n'
             f'with open({str(self.hyprctl_calls)!r}, "a") as log:\n    log.write("cursorpos\\n")\n'

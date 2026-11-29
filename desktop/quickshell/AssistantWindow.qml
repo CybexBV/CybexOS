@@ -380,7 +380,8 @@ PanelWindow {
     // pointer already is, makes Hyprland look again: once his input region
     // is back (a frame or two), and once more should no hover follow. Each
     // try reads the pointer first and moves it only while it is still where
-    // it rested and nothing else has happened since (refocusStep): a person
+    // it rested and nothing else has happened since (refocusStep), and
+    // Hyprland checks that once more as it moves it (refocusLua): a person
     // who has moved on is never pulled back.
     property var refocusAt: null
     property int refocusTries: 0
@@ -428,8 +429,7 @@ PanelWindow {
             return;
         }
         refocusCommand.command = ["hyprctl", "eval",
-            "hl.dispatch(hl.dsp.cursor.move({ x = " + (step.x + ox) + ", y = " + (step.y + oy) + " })) "
-            + "hl.dispatch(hl.dsp.cursor.move({ x = " + x + ", y = " + y + " }))"];
+            AssistantHelpers.refocusLua({ x: step.x + ox, y: step.y + oy }, { x: x, y: y })];
         refocusCommand.running = true;
         refocusTries += 1;
         if (refocusTries < AssistantHelpers.REFOCUS_TRIES) {

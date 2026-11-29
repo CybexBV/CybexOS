@@ -309,6 +309,24 @@ function refocusStep(live, stored, area) {
         dx = live.x + 1 < area.x + area.width ? 1 : -1;
     return { x: live.x + dx, y: live.y + dy };
 }
+// The nudge as Hyprland runs it (hyprctl eval): Hyprland itself checks that
+// the pointer is still where the reading saw it (`at`, layout coordinates),
+// then moves it to `step` and back, all in one go. A check made only
+// before hyprctl starts leaves a moment in which a person can move on and
+// still be pulled back. Within REFOCUS_SLACK of `at`, for a reading printed
+// in whole pixels.
+var REFOCUS_SLACK = 1.5;
+
+function refocusLua(step, at) {
+    var move = function (p) {
+        return "hl.dispatch(hl.dsp.cursor.move({ x = " + p.x + ", y = " + p.y + " }))";
+    };
+    return "local p = hl.get_cursor_pos() "
+        + "if p and math.abs(p.x - " + at.x + ") <= " + REFOCUS_SLACK
+        + " and math.abs(p.y - " + at.y + ") <= " + REFOCUS_SLACK + " then "
+        + move(step) + " " + move(at) + " end";
+}
+
 // The first try once his input region is back (a frame or two after he
 // returns), and once more a little later should no hover have followed.
 var REFOCUS_FIRST_MS = 32;
@@ -1380,6 +1398,8 @@ var exported = {
     fadePollMs: fadePollMs,
     fadeReadMissed: fadeReadMissed,
     refocusStep: refocusStep,
+    REFOCUS_SLACK: REFOCUS_SLACK,
+    refocusLua: refocusLua,
     REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
     REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
     REFOCUS_TRIES: REFOCUS_TRIES,

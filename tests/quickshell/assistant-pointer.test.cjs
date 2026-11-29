@@ -227,6 +227,16 @@ test("back under a still pointer, the nudge goes a pixel towards his middle, nev
     assert.ok(A.REFOCUS_FIRST_MS < 100 && A.REFOCUS_TRIES >= 2);
 });
 
+test("Hyprland moves the pointer for the nudge only while it is still where it was read", () => {
+    const lua = A.refocusLua({ x: 1871, y: 150 }, { x: 1870.5, y: 150 });
+    assert.equal(lua, "local p = hl.get_cursor_pos() "
+        + "if p and math.abs(p.x - 1870.5) <= 1.5 and math.abs(p.y - 150) <= 1.5 then "
+        + "hl.dispatch(hl.dsp.cursor.move({ x = 1871, y = 150 })) "
+        + "hl.dispatch(hl.dsp.cursor.move({ x = 1870.5, y = 150 })) end");
+    // Enough for a reading printed in whole pixels, far less than a move.
+    assert.ok(A.REFOCUS_SLACK >= 1 && A.REFOCUS_SLACK < A.FADE_JITTER, String(A.REFOCUS_SLACK));
+});
+
 test("his menu opens beside him, level with his top, never over his face", () => {
     const output = { width: 1440, height: 900 };
     const menu = { width: 200, height: 220 };
@@ -335,7 +345,7 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);/);
     assert.match(window, /id: refocus\s*onTriggered: \{\s*if \(root\.refocusAt !== null && !root\.refocusBlocked && !refocusReader\.running\)\s*refocusReader\.running = true;/);
     assert.match(window, /const step = AssistantHelpers\.refocusStep\(\{ x: x - ox, y: y - oy \}, \{ x: at\.x - ox, y: at\.y - oy \},\s*root\.hitArea\);\s*if \(step === null\) \{\s*stopRefocus\(\);\s*return;/);
-    assert.match(window, /"hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ \(step\.x \+ ox\) \+ ", y = " \+ \(step\.y \+ oy\) \+ " \}\)\) "\s*\+ "hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ x \+ ", y = " \+ y \+ " \}\)\)"/);
+    assert.match(window, /refocusCommand\.command = \["hyprctl", "eval",\s*AssistantHelpers\.refocusLua\(\{ x: step\.x \+ ox, y: step\.y \+ oy \}, \{ x: x, y: y \}\)\];/);
     assert.doesNotMatch(window, /at\.x \+ 1/);
     assert.match(read("shell.qml"), /faded: Assistant\.faded/);
     // A shaky click stays a click; the drag distance is the platform's.
