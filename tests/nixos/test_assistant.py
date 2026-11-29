@@ -1067,7 +1067,7 @@ class ClaudeTest(ServiceTest):
         opened = (await self.client.result("conversation.open", {"id": first["conversation"]}))["conversation"]
         self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in opened["turns"]], asked)
         # A stored value that isn't one reads as the default.
-        stored["turns"][0] |= {"model": "a b", "effort": 3, "fast": "yes"}
+        stored["turns"][0] |= {"model": "a b", "effort": "turbo", "fast": "yes"}
         path = self.conversation_file(stored)
         # And after a restart, the last answer is asked the same way again.
         await self.client.close()
@@ -1090,6 +1090,9 @@ class ClaudeTest(ServiceTest):
                          {"model": "opus", "effort": "high", "fast": None})
         from cybexos_assistant import history, server as server_module
         self.assertEqual(history.MODEL.pattern, server_module.MODEL.pattern)
+        # An effort Try again would send is one turn.start takes.
+        self.assertEqual(set(history.EFFORTS), {effort for agent in server_module.AGENTS.values()
+                                                for effort in agent.efforts})
 
     async def test_effort_reaches_claude_code_and_a_new_one_restarts_it(self):
         first = await self.ask("Hi", effort="high")

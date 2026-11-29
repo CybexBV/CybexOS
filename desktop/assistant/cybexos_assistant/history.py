@@ -33,10 +33,10 @@ SESSION = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
 AGENTS = ("claude", "codex")
 STATUSES = ("running", "waiting", "completed", "stopped", "failed")
 TURN = re.compile(r"^t-[0-9a-f]{1,64}$")
-# A model name as turn.start takes it (server.py's MODEL; a test keeps them
-# the same), and an effort word.
+# A model name as turn.start takes it (server.py's MODEL), and the effort
+# words it takes (the agents' efforts); a test keeps them the same.
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
-EFFORT = re.compile(r"^[a-z]{1,20}$")
+EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 
 
 def collapse(text, limit):
@@ -56,7 +56,7 @@ def asked_with(entry):
     entry = entry if isinstance(entry, dict) else {}
     model, effort, fast = entry.get("model"), entry.get("effort"), entry.get("fast")
     return {"model": model if isinstance(model, str) and MODEL.fullmatch(model) else None,
-            "effort": effort if isinstance(effort, str) and EFFORT.fullmatch(effort) else None,
+            "effort": effort if effort in EFFORTS else None,
             "fast": fast if isinstance(fast, bool) else None}
 
 
