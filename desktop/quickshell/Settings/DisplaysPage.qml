@@ -16,7 +16,7 @@ import "../Common/DisplayHelpers.js" as Displays
 SettingsPage {
     id: page
     pageReset: true
-    resetText: "Reset night light to defaults"
+    resetText: I18n.tr("Reset night light to defaults")
     bottomInset: applyBar.reservedHeight
 
     readonly property var service: DisplaySettings
@@ -333,7 +333,7 @@ SettingsPage {
                 visible: page.showRows
                 label: I18n.tr("Resolution")
                 choices: page.selected ? [{ value: "preferred",
-                    label: "Preferred (" + Displays.sizeLabel(page.selected.liveWidth, page.selected.liveHeight) + ")" }]
+                    label: I18n.format("Preferred (%1)", [Displays.sizeLabel(page.selected.liveWidth, page.selected.liveHeight)]) }]
                     .concat(page.groups.map(group => ({ value: group.id, label: group.label }))) : []
                 current: !page.selected ? "" : page.selected.mode === "preferred" ? "preferred"
                     : page.selected.mode.width + "x" + page.selected.mode.height

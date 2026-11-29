@@ -87,7 +87,7 @@ AssistantSurface {
             anchors.rightMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
             text: Assistant.waiting ? I18n.tr("Needs your answer")
-                : root.turn && root.turn.step ? root.turn.step : I18n.tr("Thinking")
+                : root.turn && root.turn.step ? I18n.tr(root.turn.step) : I18n.tr("Thinking")
             elide: Text.ElideRight
             color: Theme.textHi
             font.family: Theme.fontMenu

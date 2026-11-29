@@ -78,10 +78,6 @@ test("automatic follows the cybex agent default, then whichever is installed", (
     assert.equal(A.resolveAgent("auto", {}, ""), "claude");
     assert.equal(A.resolveAgent("codex", {}, "claude"), "codex",
         "an explicit choice stands, so the service can say it is missing");
-    assert.equal(A.nextAgent("claude", both), "codex");
-    assert.equal(A.nextAgent("codex", both), "claude");
-    assert.equal(A.nextAgent("claude", codexOnly), "codex");
-    assert.equal(A.nextAgent("codex", {}), "codex");
     assert.equal(A.anyAgent({ claude: { available: false } }), false);
     assert.equal(A.resolveAgent("auto", {claude: {available: true, auth: "required"},
         codex: {available: true, auth: "ready"}}, "claude"), "codex");
@@ -103,10 +99,6 @@ test("effort: Auto leaves it to the agent, Codex alone has None", () => {
     assert.equal(A.effortFor("claude", "none", "low"), "", "Claude Code has no None");
     assert.equal(A.effortFor("claude", "turbo", "low"), "", "an unknown effort is left to the agent");
     assert.equal(A.effortFor("claude", "", "low"), "");
-    assert.equal(A.effortLabel("claude", "default"), "Auto");
-    assert.equal(A.effortLabel("codex", ""), "Auto");
-    assert.equal(A.effortLabel("codex", "medium"), "Medium");
-    assert.equal(A.effortLabel("claude", "xhigh"), "XHigh");
 });
 
 test("Whiz's pose follows the most urgent state and what a running turn is doing", () => {
@@ -481,6 +473,13 @@ test("conversation history: day headings, time labels and live status", () => {
         { id: "c", updatedAt: days(3) }, { id: "d", updatedAt: days(40) }];
     assert.deepEqual(A.groupConversations(rows, now).map(group => [group.group, group.rows.map(row => row.id)]),
         [["today", ["a", "b"]], ["week", ["c"]], ["older", ["d"]]], "empty headings are left out");
+    assert.deepEqual(A.groupConversations(rows, A.startOfDay(now, 0)), A.groupConversations(rows, now),
+        "the start of today groups as the moment itself does");
+    // History and Settings' change log group by Assistant.today, so the
+    // clock's ticks do not rebuild their lists.
+    assert.match(read("Assistant/AssistantHistory.qml"), /groupConversations\(Assistant\.historyRows, Assistant\.today\)/);
+    assert.match(read("Settings/AssistantPage.qml"), /groupChanges\([\s\S]*?, Assistant\.today\)/);
+    assert.match(read("Common/Assistant.qml"), /readonly property double today: AssistantHelpers\.startOfDay\(now, 0\)/);
     const row = { id: "a", status: "completed" };
     assert.equal(A.liveStatus(row, { conversation: "a", status: "waiting" }), "waiting");
     assert.equal(A.liveStatus(row, { conversation: "b", status: "running" }), "completed");

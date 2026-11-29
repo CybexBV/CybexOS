@@ -52,7 +52,7 @@ SettingsRow {
             anchors.verticalCenter: parent.verticalCenter
             compact: true
             glyph: "remove"
-            text: root.label + " " + root.step + " minutes earlier"
+            text: I18n.format("%1 %2 minutes earlier", [root.label, root.step])
             onTriggered: root.shift(-root.step)
         }
 
@@ -112,7 +112,7 @@ SettingsRow {
             anchors.verticalCenter: parent.verticalCenter
             compact: true
             glyph: "add"
-            text: root.label + " " + root.step + " minutes later"
+            text: I18n.format("%1 %2 minutes later", [root.label, root.step])
             onTriggered: root.shift(root.step)
         }
     }

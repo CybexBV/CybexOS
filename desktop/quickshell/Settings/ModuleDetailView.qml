@@ -166,11 +166,6 @@ SettingsPage {
             [I18n.tr(view.indicatorMeta[moved].label), to + 1]);
     }
 
-    function setNumericOpt(key, text) {
-        if (text.trim() !== "")
-            setOpt(key, Number(text));
-    }
-
     Column {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -567,7 +562,7 @@ SettingsPage {
                     width: parent.width
                     label: I18n.tr("Quick add")
                     model: [5, 15, 30, 60].map(minutes =>
-                        ({ value: minutes, label: minutes + " min" }))
+                        ({ value: minutes, label: I18n.format("%1 min", [minutes]) }))
                     current: view.opts.reminderMinutes
                     dirty: view.optDirty("reminderMinutes")
                     onPicked: value => view.setOpt("reminderMinutes", value)

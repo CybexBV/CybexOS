@@ -23,7 +23,7 @@ FocusScope {
         ? flow.inputPrompt.trim() : secret ? "Password" : "Response"
     readonly property string account: PolkitHelpers.identityLabel(flow ? flow.selectedIdentity : null)
     readonly property bool hasError: attemptFailed || feedbackError
-    // A fingerprint or security-key step that PAM announced (docs/security.md).
+    // A fingerprint or security-key step that PAM announced (docs/hardware-security.md).
     // Its message stays the flow's feedback after the step hands over to the
     // password, so it only speaks while no response is requested.
     readonly property string feedbackCue: PolkitHelpers.authenticationCue(feedback)

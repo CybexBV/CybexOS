@@ -49,13 +49,13 @@ Surface {
     readonly property int groupLabelSpace: groupLabels.filter(label => label !== "").length
         * groupLabelHeight
     readonly property string searchPlaceholder: argumentMode
-        ? (pendingAction.argument ? pendingAction.argument.placeholder : "Search web apps")
+        ? (pendingAction.argument ? I18n.tr(pendingAction.argument.placeholder) : I18n.tr("Search web apps"))
         : ({
-            apps: "Search applications",
-            emoji: "Search emoji by name",
-            clipboard: "Search clipboard history",
-            actions: "Search actions"
-        })[provider.id] || "Search apps, commands and more"
+            apps: I18n.tr("Search applications"),
+            emoji: I18n.tr("Search emoji by name"),
+            clipboard: I18n.tr("Search clipboard history"),
+            actions: I18n.tr("Search actions")
+        })[provider.id] || I18n.tr("Search apps, commands and more")
 
     // The view is permanently warm. Reset synchronously on open and ask for
     // focus both now and on the next event-loop turn: the second request
@@ -435,8 +435,8 @@ Surface {
                 id: modeLabel
                 anchors.centerIn: parent
                 text: root.argumentMode
-                    ? (root.pendingAction.argument ? root.pendingAction.argument.label : "REMOVE")
-                    : root.mode !== "" ? root.provider.label : ""
+                    ? (root.pendingAction.argument ? I18n.tr(root.pendingAction.argument.label) : I18n.tr("REMOVE"))
+                    : root.mode !== "" ? I18n.tr(root.provider.label) : ""
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
                 font.weight: Theme.weightMedium

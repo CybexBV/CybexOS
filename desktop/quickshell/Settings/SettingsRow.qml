@@ -91,7 +91,6 @@ Item {
     // The reset column is always reserved, so the chip appearing never shifts
     // the row's control. Controls stop here rather than at the row's edge.
     readonly property real contentRight: width - undoWidth
-    readonly property real labelTextWidth: labelText.width
     readonly property real labelTextHeight: labelText.implicitHeight
     readonly property var stored: settingKey === "" ? undefined : Settings[settingKey]
     // A search jump flashes the row; Whiz's guide keeps it lit while he

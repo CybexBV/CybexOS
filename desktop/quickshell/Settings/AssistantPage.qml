@@ -22,7 +22,7 @@ SettingsPage {
     property var changes: []
     property bool allChanges: false
     readonly property var changeGroups: AssistantHelpers.groupChanges(
-        allChanges ? changes : changes.slice(0, 12), Assistant.now)
+        allChanges ? changes : changes.slice(0, 12), Assistant.today)
 
     function reloadChanges() {
         if (!Assistant.connected)
@@ -83,7 +83,7 @@ SettingsPage {
     }
 
     function changeValue(row) {
-        const time = Qt.formatTime(new Date(row.at), Settings.clock24 ? "HH:mm" : "h:mm AP");
+        const time = Qt.formatTime(new Date(row.at), Settings.timeFormat);
         const what = row.kind === "setting" ? page.valueWord(row.before) + " → " + page.valueWord(row.after)
             : row.detail === "created" ? I18n.tr("created")
             : row.detail === "installed" ? I18n.tr("installed")
@@ -244,8 +244,8 @@ SettingsPage {
                 settingKey: "assistantAgent"
                 model: [
                     { value: "auto", label: I18n.tr("Automatic") },
-                    { value: "claude", label: "Claude Code" },
-                    { value: "codex", label: "Codex" }
+                    { value: "claude", label: AssistantHelpers.AGENT_LABELS.claude },
+                    { value: "codex", label: AssistantHelpers.AGENT_LABELS.codex }
                 ]
                 caption: Settings.assistantAgent === "auto" && Assistant.connected
                     ? I18n.format("Now %1", [AssistantHelpers.AGENT_LABELS[Assistant.agent]]) : ""
@@ -450,7 +450,8 @@ SettingsPage {
                             readonly property var row: AssistantHelpers.changeRow(modelData, SettingsSearchData.ROWS,
                                 Settings.defaults)
                             width: parent.width
-                            label: row.label
+                            // A setting is named as Settings names it, in the shell's language.
+                            label: row.kind === "setting" ? I18n.tr(row.label) : row.label
                             labelMono: row.kind === "file"
                             value: page.changeValue(row)
                             valueColor: row.status === "blocked" || row.status === "changed" ? Theme.amber

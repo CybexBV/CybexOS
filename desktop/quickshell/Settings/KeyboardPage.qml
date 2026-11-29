@@ -62,7 +62,7 @@ SettingsPage {
                     width: parent.width
                     SelectRow {
                         width: parent.width
-                        label: "Layout " + (entry.index + 1)
+                        label: I18n.format("Layout %1", [entry.index + 1])
                         model: Draft.filtered(page.catalog, page.query, entry.layout.layout)
                         current: entry.layout.layout
                         disabledReason: page.disabledReason

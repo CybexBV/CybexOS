@@ -12,7 +12,7 @@ AssistantSurface {
     id: root
 
     property real room: 400
-    readonly property var groups: AssistantHelpers.groupConversations(Assistant.historyRows, Assistant.now)
+    readonly property var groups: AssistantHelpers.groupConversations(Assistant.historyRows, Assistant.today)
     readonly property bool searching: Assistant.historyQuery.trim() !== ""
     readonly property real chromeHeight: header.height + searchField.height + footer.height
         + (toast.visible ? toast.height + spacing : 0) + spacing * 3 + padding * 2

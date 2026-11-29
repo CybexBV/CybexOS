@@ -244,11 +244,14 @@ Singleton {
                 root.effectiveDefaults = value;
         }
     }
-    // Like every background poller, it rests while nobody is at the machine
+    // The defaults only suggest pins, so the poll rests once the person has
+    // chosen their own and catches up when they reset them. Like every
+    // background poller, it also rests while nobody is at the machine
     // (Activity.qml) and catches up when someone is back.
-    Timer { interval: 30000; repeat: true; running: !Activity.idle; onTriggered: root.refreshDefaults() }
+    onPinsExplicitChanged: if (!pinsExplicit) refreshDefaults()
+    Timer { interval: 30000; repeat: true; running: !Activity.idle && !root.pinsExplicit; onTriggered: root.refreshDefaults() }
     Connections {
         target: Activity
-        function onResumed() { root.refreshDefaults(); }
+        function onResumed() { if (!root.pinsExplicit) root.refreshDefaults(); }
     }
 }

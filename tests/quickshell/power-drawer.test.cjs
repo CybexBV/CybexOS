@@ -58,3 +58,17 @@ test("the Power tab's own text is translatable as whole sentences", () => {
     assert.match(raw, /accessibleName:\s*I18n\.tr\("Preserve battery health"\)/);
     assert.match(raw, /accessibleName:\s*I18n\.tr\("Stay awake"\)/);
 });
+
+test("the Power tab's Stay awake switch follows the Overview tile's rule", () => {
+    const raw = fs.readFileSync(path.join(shellDir, "Popovers/Drawer/DrawerPower.qml"), "utf8");
+    const toggle = raw.slice(raw.indexOf("id: awakeToggle"));
+    // What holds, not only what was asked for; a press after a failed start
+    // asks for the same again, so it retries.
+    assert.match(toggle, /checked: SysInfo\.idleInhibitPending \? SysInfo\.idleInhibited : SysInfo\.idleInhibitEffective/);
+    assert.match(toggle, /onToggled: value => value === SysInfo\.idleInhibited\s*\? SysInfo\.syncIdleInhibit\(\) : SysInfo\.toggleIdleInhibited\(\)/);
+    const F = require(path.join(shellDir, "Popovers", "Drawer", "DrawerFormat.js"));
+    for (const [actual, requested, pending] of [[false, true, false], [true, true, false], [false, false, false], [false, true, true], [true, false, true]]) {
+        const checked = pending ? requested : actual;
+        assert.equal(!checked, F.toggleTarget(actual, requested, pending), "a press asks for what the tile's would");
+    }
+});

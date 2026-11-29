@@ -72,7 +72,7 @@ Surface {
             Text {
                 id: clockText
                 text: Qt.formatDateTime(clock.date,
-                    Settings.clock24 ? "HH:mm" : "h:mm AP")
+                    Settings.timeFormat)
                 font.family: Theme.fontNumeric
                 font.pixelSize: Theme.typography.clock
                 font.weight: Theme.weightSemibold
@@ -403,7 +403,7 @@ Surface {
                     anchors.verticalCenter: parent.verticalCenter
                     text: eventCard.modelData.allDay ? "all day"
                         : Qt.formatDateTime(new Date(eventCard.modelData.startMs),
-                            Settings.clock24 ? "HH:mm" : "h:mm AP")
+                            Settings.timeFormat)
                     font.family: Theme.fontNumeric
                     font.pixelSize: Theme.typography.secondary
                     font.weight: Theme.weightSemibold

@@ -243,34 +243,36 @@ Singleton {
         : activeProviderId === "emoji" ? emojiError
         : activeProviderId === "actions" ? actionsError : ""
 
+    // Shown as it reads in the shell's language: the helpers' hints and
+    // errors are English keys (tests/quickshell/i18n-keys.cjs).
     readonly property string emptyText: {
         if (root.argumentMode) {
             if (root.busy)
-                return "Loading…";
+                return I18n.tr("Loading…");
             if (root.error !== "")
-                return root.error;
+                return I18n.tr(root.error);
             if (root.pendingAction.choices === "webapps")
-                return root.webApps.length === 0 ? "No web apps are installed"
-                    : "No matching web apps";
-            return ProviderHelpers.argumentEmptyText(root.pendingAction, root.term);
+                return root.webApps.length === 0 ? I18n.tr("No web apps are installed")
+                    : I18n.tr("No matching web apps");
+            return I18n.tr(ProviderHelpers.argumentEmptyText(root.pendingAction, root.term));
         }
         if (root.activeProviderId === "files" && root.term.length < 2)
-            return "Type at least two characters to search files";
+            return I18n.tr("Type at least two characters to search files");
         if (root.busy)
-            return "Searching…";
+            return I18n.tr("Searching…");
         if (root.error !== "")
-            return root.error;
+            return I18n.tr(root.error);
         if (root.activeProviderId === "command")
-            return "Enter a shell command";
+            return I18n.tr("Enter a shell command");
         if (root.activeProviderId === "web")
-            return "Enter a web query";
+            return I18n.tr("Enter a web query");
         if (root.activeProviderId === "clipboard")
-            return "Clipboard history is empty";
+            return I18n.tr("Clipboard history is empty");
         if (root.activeProviderId === "emoji")
-            return "No matching emoji";
+            return I18n.tr("No matching emoji");
         if (root.activeProviderId === "actions")
-            return "No matching actions";
-        return "No matching results";
+            return I18n.tr("No matching actions");
+        return I18n.tr("No matching results");
     }
 
     onQueryChanged: {

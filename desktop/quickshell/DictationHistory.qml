@@ -100,7 +100,7 @@ PanelWindow {
     }
 
     function timeLabel(seconds) {
-        return Qt.formatTime(new Date(seconds * 1000), Settings.clock24 ? "HH:mm" : "h:mm AP");
+        return Qt.formatTime(new Date(seconds * 1000), Settings.timeFormat);
     }
 
     // Day headings between the entries that match the search.
@@ -250,7 +250,7 @@ PanelWindow {
                             width: parent.width - Theme.iconSmall - addSuggestion.width - noSuggestion.width - Theme.controlSpacing * 3
                             wrapMode: Text.WordWrap
                             text: suggestionBox.suggestion
-                                ? I18n.format(I18n.tr("You changed “%1” to “%2” %3 times. Always write it that way?"),
+                                ? I18n.format("You changed “%1” to “%2” %3 times. Always write it that way?",
                                     [suggestionBox.suggestion.heard, suggestionBox.suggestion.write, suggestionBox.suggestion.count])
                                 : ""
                             font.family: Theme.fontMenu
@@ -371,7 +371,7 @@ PanelWindow {
                                                 const parts = [root.timeLabel(row.entry.time || 0)];
                                                 if (row.entry.app)
                                                     parts.push(row.entry.app);
-                                                parts.push(I18n.format(I18n.tr("%1 words"), [row.entry.words || 0]));
+                                                parts.push(I18n.format("%1 words", [row.entry.words || 0]));
                                                 if ((row.entry.tidy === "basic" || row.entry.tidy === "polish")
                                                         && row.entry.original && row.entry.original !== row.entry.text)
                                                     parts.push(I18n.tr("tidied"));
@@ -525,7 +525,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: Dictation.weekWords > 0
-                            ? I18n.format(I18n.tr("%1 · %2 words this week"), [root.retentionText, Dictation.weekWords])
+                            ? I18n.format("%1 · %2 words this week", [root.retentionText, Dictation.weekWords])
                             : root.retentionText
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata

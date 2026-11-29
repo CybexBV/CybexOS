@@ -40,7 +40,7 @@ Item {
             detail: layouts.map(entry => entry.layout + (entry.variant ? " · " + entry.variant : "")).join(", "), sheet: "keyboard",
             missing: layouts.length === 0},
         {label: I18n.tr("Time zone"), value: region.timezone ? root.city(region.timezone) + " · "
-                + Qt.formatTime(clock.date, Settings.clock24 ? "HH:mm" : "h:mm AP") : I18n.tr("Not available"),
+                + Qt.formatTime(clock.date, Settings.timeFormat) : I18n.tr("Not available"),
             detail: region.timezone || "", sheet: "timezone", missing: !region.timezone},
         {label: I18n.tr("Network"), value: EthernetState.connected ? I18n.tr("Ethernet · connected")
                 : WifiState.connected ? I18n.format("%1 · connected", [WifiState.name]) : online ? I18n.tr("Connected") : I18n.tr("Not connected"),

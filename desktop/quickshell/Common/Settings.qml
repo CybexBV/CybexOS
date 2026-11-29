@@ -81,6 +81,9 @@ Singleton {
     property bool autoHide: defaults.autoHide
     property bool exclusive: defaults.exclusive
     property bool clock24: defaults.clock24
+    // How every time of day the shell writes reads: the 12/24-hour choice,
+    // not the locale's default (docs/shell-states.md: Formats).
+    readonly property string timeFormat: clock24 ? "HH:mm" : "h:mm AP"
     property string unit: defaults.unit
     property int warmth: defaults.warmth
     property string osd: defaults.osd

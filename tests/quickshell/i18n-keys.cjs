@@ -72,7 +72,18 @@ function dataKeys() {
     for (const action of launcher.BUILTIN_ACTIONS) {
         add(action.name);
         add(action.subtitle);
+        // Argument mode's pill, placeholder and hint (LauncherView.qml,
+        // LauncherProviders.qml's emptyText).
+        if (action.argument) {
+            add(action.argument.label);
+            add(action.argument.placeholder);
+            add(action.argument.hint);
+        }
     }
+    // What argument mode says about an address it refuses.
+    for (const [kind, value] of [["url", "ftp://example.com"], ["url", "https://user:secret@example.com"],
+        ["git", "not an address"]])
+        add(launcher.validateArgument(kind, value).error);
     for (const plugin of load("CybexPlugins.js").PLUGINS)
         add(plugin.description);
     add("Action");

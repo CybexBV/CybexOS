@@ -6,12 +6,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { shellDir, load, untranslated } = require("./shell.cjs");
 
-const repoDir = path.resolve(__dirname, "../..");
-
-function readRepo(relative) {
-    return fs.readFileSync(path.join(repoDir, relative), "utf8");
-}
-
 // QML as its English text reads (shell.cjs): whether the copy is
 // translated is i18n.test.cjs's concern.
 function readShell(relative) {

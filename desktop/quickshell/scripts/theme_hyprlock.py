@@ -178,7 +178,7 @@ def render(tokens):
         '',
         # The fingerprint prompt: empty, and so invisible, unless
         # cybexos-runtime turned on hyprlock's fprintd check and a reader
-        # with an enrolled finger is ready (docs/security.md).
+        # with an enrolled finger is ready (docs/hardware-security.md).
         'label {',
         '  monitor =',
         '  text = $FPRINTPROMPT',

@@ -323,7 +323,7 @@ Surface {
                             width: parent.width
                             text: root.remainingLabel(reminderRow.modelData.due) + " · "
                                 + Qt.formatDateTime(new Date(Number(reminderRow.modelData.due) * 1000),
-                                    Settings.clock24 ? "HH:mm" : "h:mm AP")
+                                    Settings.timeFormat)
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.typography.secondary
                             color: Theme.textLow

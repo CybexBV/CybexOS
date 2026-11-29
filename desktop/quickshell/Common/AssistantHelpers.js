@@ -395,17 +395,6 @@ function resolveAgent(setting, agents, preferred) {
     return "claude";
 }
 
-// The agent chip cycles through the installed agents only.
-function nextAgent(current, agents) {
-    var installed = AGENT_IDS.filter(function(id) {
-        return !!(agents && agents[id] && agents[id].available);
-    });
-    if (installed.length === 0)
-        return current;
-    var index = installed.indexOf(current);
-    return installed[(index + 1) % installed.length];
-}
-
 function anyAgent(agents) {
     return AGENT_IDS.some(function(id) {
         return !!(agents && agents[id] && agents[id].available);
@@ -1047,8 +1036,8 @@ function humanizeKey(key) {
     return words === "" ? "" : words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
 
-// A setting's value as a change row shows it: On/Off, 80%, a short text.
-// `kind` hints how a number reads ("percent" for 0–1 opacities).
+// A setting's value as a change row shows it: On/Off, 80% for a 0–1
+// opacity, a short text.
 function formatValue(value, present) {
     if (present === false)
         return "default";
@@ -1067,12 +1056,6 @@ function formatValue(value, present) {
         return value === "" ? "empty" : value.length > 28 ? value.slice(0, 27) + "…" : value;
     var text = JSON.stringify(value);
     return text.length > 28 ? text.slice(0, 27) + "…" : text;
-}
-
-// The label of a settings key from the search index's rows, else humanized.
-function settingLabel(key, rows) {
-    var found = settingRow(key, rows);
-    return found ? found.label : humanizeKey(key);
 }
 
 function settingRow(key, rows) {
@@ -1287,17 +1270,6 @@ function effortFor(agent, claudeEffort, codexEffort) {
     return effortChoices(agent).some(function(choice) { return choice.value === value; }) ? value : "";
 }
 
-function effortLabel(agent, value) {
-    if (!value || value === "default")
-        return "Auto";
-    var choices = effortChoices(agent);
-    for (var i = 0; i < choices.length; i++) {
-        if (choices[i].value === value)
-            return choices[i].label;
-    }
-    return value;
-}
-
 // ---- telling the person ----------------------------------------------------------------
 // A question that took this long earns a notification when it finishes out of sight.
 var NOTIFY_AFTER_MS = 20000;
@@ -1420,7 +1392,6 @@ var exported = {
     outputAt: outputAt,
     dragged: dragged,
     resolveAgent: resolveAgent,
-    nextAgent: nextAgent,
     anyAgent: anyAgent,
     modelFor: modelFor,
     active: active,
@@ -1438,6 +1409,7 @@ var exported = {
     errorAction: errorAction,
     copyText: copyText,
     RECENT_LIMIT: RECENT_LIMIT,
+    startOfDay: startOfDay,
     historyGroup: historyGroup,
     historyTime: historyTime,
     groupConversations: groupConversations,
@@ -1451,7 +1423,6 @@ var exported = {
     LEAD_SENTENCE_MAX: LEAD_SENTENCE_MAX,
     humanizeKey: humanizeKey,
     formatValue: formatValue,
-    settingLabel: settingLabel,
     settingRow: settingRow,
     settingValue: settingValue,
     changeRow: changeRow,
@@ -1469,7 +1440,6 @@ var exported = {
     modelLabel: modelLabel,
     effortChoices: effortChoices,
     effortFor: effortFor,
-    effortLabel: effortLabel,
     NOTIFY_AFTER_MS: NOTIFY_AFTER_MS,
     NOTIFY_APP_NAME: NOTIFY_APP_NAME,
     OWN_APP_NAMES: OWN_APP_NAMES,

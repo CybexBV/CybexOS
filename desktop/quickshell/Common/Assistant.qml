@@ -64,7 +64,8 @@ Singleton {
     readonly property string askModel: modelOverride !== ""
         ? (modelOverride === "default" ? "" : modelOverride)
         : AssistantHelpers.modelFor(askAgent, Settings.assistantClaudeModel, Settings.assistantCodexModel)
-    readonly property string askModelLabel: AssistantHelpers.modelLabel(askAgent, askModel === "" ? "default" : askModel)
+    // "Default" translates; model names stay as their makers write them.
+    readonly property string askModelLabel: I18n.tr(AssistantHelpers.modelLabel(askAgent, askModel === "" ? "default" : askModel))
     // How hard the agent thinks; "" leaves it to the agent's own setting.
     readonly property string askEffort: effortOverride !== ""
         ? (effortOverride === "default" ? "" : effortOverride)
@@ -1582,6 +1583,10 @@ Singleton {
         }
         pendingScreenQuestion = question;
         attachScreen();
+        // No capture started (screen context off, no output, not ready): a
+        // later screenshot must not send this question by itself.
+        if (!capturing)
+            pendingScreenQuestion = "";
     }
 
     function detachScreen() {
@@ -2421,7 +2426,7 @@ Singleton {
         onConnectionStateChanged: {
             root.helloed = false;
             if (connected) {
-                retry.interval = 1000;
+                reconnect.interval = 1000;
                 root.hello();
             } else {
                 // Requests in flight will never be answered.
@@ -2437,7 +2442,7 @@ Singleton {
     // Reconnects with a gentle backoff; the service may start after the shell
     // or restart under it.
     Timer {
-        id: retry
+        id: reconnect
         interval: 1000
         repeat: true
         running: root.available && !socket.connected
@@ -2478,6 +2483,9 @@ Singleton {
     // The elapsed time in the worker pill, and how long ago a listed
     // conversation was.
     property double now: Date.now()
+    // The start of today: day headings follow it, so the lists under them
+    // are rebuilt at midnight rather than with every tick of `now`.
+    readonly property double today: AssistantHelpers.startOfDay(now, 0)
     Timer {
         interval: 1000
         repeat: true

@@ -126,6 +126,24 @@ test("open views tick no faster than what they display", () => {
     const system = read("Settings/RegionPage.qml");
     assert.match(system,
         /SystemClock \{\s*id:\s*clock\s*precision:\s*SystemClock\.Minutes\s*enabled:\s*page\.visible/);
-    assert.match(system, /Qt\.formatDateTime\(clock\.date, Settings\.clock24 \? "HH:mm" : "h:mm AP"\)/);
+    assert.match(system, /Qt\.formatDateTime\(clock\.date, Settings\.timeFormat\)/);
     assert.doesNotMatch(system, /interval:\s*1000/);
+});
+
+test("times of day read Settings.timeFormat rather than a copy of the 12/24-hour rule", () => {
+    const copies = [];
+    const walk = dir => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory())
+                walk(full);
+            else if (/\.(qml|js)$/.test(entry.name) && !full.endsWith(path.join("Common", "Settings.qml"))
+                    && /clock24 \? "HH:mm"/.test(fs.readFileSync(full, "utf8")))
+                copies.push(path.relative(shellDir, full));
+        }
+    };
+    walk(shellDir);
+    assert.deepEqual(copies, []);
+    assert.match(read("Common/Settings.qml"), /readonly property string timeFormat: clock24 \? "HH:mm" : "h:mm AP"/);
+    assert.match(read("Common/NotifSnoozes.qml"), /Qt\.formatTime\(new Date\(snoozeRow\.modelData\.until\), Settings\.timeFormat\)/);
 });

@@ -8,7 +8,7 @@ import "../Common"
 // !== undefined` before suppressing a doubled background, and
 // `item.handleEscape && item.handleEscape()` before dismissing. None of that
 // could be checked, and a panel that misspelled one simply never got the
-// behaviour. Declaring them here lets IslandPopout hold its loaded item as a
+// behaviour. Declaring them here lets PopoutHost hold its loaded item as a
 // PopoutPanel and read them as properties.
 //
 // A FocusScope rather than an Item because Settings/SettingsView.qml is one

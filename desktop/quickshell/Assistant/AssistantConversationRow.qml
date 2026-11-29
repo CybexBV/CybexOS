@@ -45,7 +45,7 @@ Rectangle {
         switch (time.kind) {
         case "now": return I18n.tr("now");
         case "minutes": return I18n.format("%1 min", [time.value]);
-        case "time": return Qt.formatTime(new Date(at), Settings.clock24 ? "HH:mm" : "h:mm AP");
+        case "time": return Qt.formatTime(new Date(at), Settings.timeFormat);
         case "yesterday": return I18n.tr("Yesterday");
         case "weekday": return locale.toString(new Date(at), "ddd");
         default: return locale.toString(new Date(at), "d MMM");
@@ -107,7 +107,7 @@ Rectangle {
             visible: root.showPreview && text !== ""
             text: root.status === "running" || root.status === "waiting"
                 ? (Assistant.turn && Assistant.turn.conversation === root.row.id
-                    ? Assistant.turn.step || "" : root.row.preview || "")
+                    ? I18n.tr(Assistant.turn.step || "") : root.row.preview || "")
                 : root.row.preview || ""
             textFormat: Text.PlainText
             elide: Text.ElideRight

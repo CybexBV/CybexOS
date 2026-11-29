@@ -141,7 +141,7 @@ Column {
             glyphSize: 16
             tint: Audio.muted ? Theme.redText : Theme.textMid
             enabled: Audio.ready
-            accessibleName: Audio.muted ? "Unmute output" : "Mute output"
+            accessibleName: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
             onClicked: Audio.toggleMuted()
         }
     }
@@ -270,8 +270,8 @@ Column {
                 anchors.left: networkDisclosureMark.right
                 anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.networkOpen ? "Hide network outputs"
-                    : root.networkSinks.length + " network outputs"
+                text: root.networkOpen ? I18n.tr("Hide network outputs")
+                    : I18n.format("%1 network outputs", [root.networkSinks.length])
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
                 font.weight: Theme.weightMedium
@@ -374,7 +374,7 @@ Column {
                 glyphSize: 15
                 tint: Audio.sourceMuted ? Theme.redText : Theme.textFaint
                 accessibleName: Audio.sourceMuted
-                    ? "Unmute microphone" : "Mute microphone"
+                    ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone")
                 onClicked: Audio.toggleSourceMuted()
             }
         }
