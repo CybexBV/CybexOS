@@ -2478,6 +2478,9 @@ Singleton {
     // The elapsed time in the worker pill, and how long ago a listed
     // conversation was.
     property double now: Date.now()
+    // The start of today: day headings follow it, so the lists under them
+    // are rebuilt at midnight rather than with every tick of `now`.
+    readonly property double today: AssistantHelpers.startOfDay(now, 0)
     Timer {
         interval: 1000
         repeat: true

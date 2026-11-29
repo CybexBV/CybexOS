@@ -473,6 +473,13 @@ test("conversation history: day headings, time labels and live status", () => {
         { id: "c", updatedAt: days(3) }, { id: "d", updatedAt: days(40) }];
     assert.deepEqual(A.groupConversations(rows, now).map(group => [group.group, group.rows.map(row => row.id)]),
         [["today", ["a", "b"]], ["week", ["c"]], ["older", ["d"]]], "empty headings are left out");
+    assert.deepEqual(A.groupConversations(rows, A.startOfDay(now, 0)), A.groupConversations(rows, now),
+        "the start of today groups as the moment itself does");
+    // History and Settings' change log group by Assistant.today, so the
+    // clock's ticks do not rebuild their lists.
+    assert.match(read("Assistant/AssistantHistory.qml"), /groupConversations\(Assistant\.historyRows, Assistant\.today\)/);
+    assert.match(read("Settings/AssistantPage.qml"), /groupChanges\([\s\S]*?, Assistant\.today\)/);
+    assert.match(read("Common/Assistant.qml"), /readonly property double today: AssistantHelpers\.startOfDay\(now, 0\)/);
     const row = { id: "a", status: "completed" };
     assert.equal(A.liveStatus(row, { conversation: "a", status: "waiting" }), "waiting");
     assert.equal(A.liveStatus(row, { conversation: "b", status: "running" }), "completed");

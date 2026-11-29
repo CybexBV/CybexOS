@@ -1409,6 +1409,7 @@ var exported = {
     errorAction: errorAction,
     copyText: copyText,
     RECENT_LIMIT: RECENT_LIMIT,
+    startOfDay: startOfDay,
     historyGroup: historyGroup,
     historyTime: historyTime,
     groupConversations: groupConversations,

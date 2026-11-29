@@ -22,7 +22,7 @@ SettingsPage {
     property var changes: []
     property bool allChanges: false
     readonly property var changeGroups: AssistantHelpers.groupChanges(
-        allChanges ? changes : changes.slice(0, 12), Assistant.now)
+        allChanges ? changes : changes.slice(0, 12), Assistant.today)
 
     function reloadChanges() {
         if (!Assistant.connected)
