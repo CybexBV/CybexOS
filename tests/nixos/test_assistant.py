@@ -732,10 +732,21 @@ class PolicyTest(unittest.TestCase):
                         "cybex apps remove --source nix --source auto obsidian",
                         # A shell expansion could make any word a Flathub ID or option.
                         "cybex apps install --json $APP", "cybex apps install --json --source nix $MORE obsidian",
-                        "cybex apps install --json 'org.gimp.{GIMP,x}'", "cybex apps $VERB org.gimp.GIMP"):
+                        "cybex apps install --json 'org.gimp.{GIMP,x}'", "cybex apps $VERB org.gimp.GIMP",
+                        # What the flatpak tools and Software run, and Flatpak itself,
+                        # change the account at once just the same.
+                        "cybex software flathub install org.gimp.GIMP",
+                        "cybex --json software flathub remove --names {} org.gimp.GIMP",
+                        "cybex software flathub update", "cybex software flathub $ACTION org.gimp.GIMP",
+                        "flatpak install -y flathub org.gimp.GIMP", "flatpak --user uninstall org.gimp.GIMP",
+                        "flatpak remove org.gimp.GIMP", "nohup flatpak install org.gimp.GIMP"):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn("flatpak_install", decision.message)
+        # Looking at Flathub is still allowed or asks, as before.
+        for command in ("cybex software flathub status", "cybex software flathub search gimp",
+                        "flatpak list", "flatpak info org.gimp.GIMP"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
         # The certain NixOS staging reads options anywhere and -- the same way.
         for command in ("cybex apps install --json --source nix -- obsidian",
                         "cybex apps remove --so=nix --json -- obsidian"):

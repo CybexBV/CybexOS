@@ -36,7 +36,7 @@ ADMIN_MESSAGE = ("The assistant does not run commands as administrator. Stage ap
                  "cybex apps install --json APP or cybex apps remove --json --source nix APP, "
                  "and other system changes with cybex update stage local; the person reviews and "
                  "authenticates the staged change.")
-FLATHUB_MESSAGE = ("cybex apps changes Flathub apps at once, without the person's review or Undo. "
+FLATHUB_MESSAGE = ("This command changes Flathub apps at once, without the person's review or Undo. "
                    "Install or remove a Flathub app with the flatpak_install or flatpak_remove "
                    "tool. Stage a NixOS app with cybex apps install --json --source nix APP or "
                    "cybex apps remove --json --source nix APP.")
@@ -83,6 +83,8 @@ APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
 # from Flathub under the auto source.
 FLATHUB_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}")
 APP_SOURCES = ("auto", "nix", "flathub")
+# Flatpak's own verbs that install or remove apps (remove is uninstall's alias).
+FLATPAK_CHANGES = {"install", "uninstall", "remove"}
 SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "mksh"}
 # Redirections that cannot write anything a person would miss.
 SAFE_REDIRECT = re.compile(r"(?<!\S)(?:[12]?>\s*/dev/null|2>&1)(?!\S)")
@@ -435,9 +437,20 @@ def refusal(argv, depth=0):
     if name == "cybex" and verbs[:1] == ["update"] and len(verbs) > 1 \
             and verbs[1] in ("rollback", "confirm", "retry-failed"):
         return RECOVERY_MESSAGE
-    if name == "cybex" and may_touch_flathub(app_change(words[1:])):
+    if name == "cybex" and (may_touch_flathub(app_change(words[1:])) or flathub_change(verbs)):
+        return FLATHUB_MESSAGE
+    if name == "flatpak" and verbs[:1] and verbs[0] in FLATPAK_CHANGES:
         return FLATHUB_MESSAGE
     return ""
+
+
+def flathub_change(verbs):
+    """Whether `cybex software flathub …` installs, removes or updates apps
+    (what Software and the flatpak tools run), or a shell expansion hides
+    which it does."""
+    if verbs[:2] != ["software", "flathub"] or len(verbs) < 3:
+        return False
+    return verbs[2] in ("install", "remove", "update") or bool(EXPANSIONS & set(verbs[2]))
 
 
 def short_flags(args, letters):
