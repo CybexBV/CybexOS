@@ -70,7 +70,13 @@ def collect_attachments(shots_dir, value, validate=None):
         kind = item["kind"]
         label = " ".join(str(item.get("label") or "").split())[:200]
         if kind == "image":
-            images.append(check_screenshot(item.get("path")))
+            # Said of the image, so the shell keeps a good screenshot that
+            # goes with it (a refused "screenshot" is deleted there).
+            try:
+                images.append(check_screenshot(item.get("path")))
+            except RpcFault as fault:
+                raise RpcFault(fault.code, "An attached image is no longer available, or is not a PNG or JPEG.") \
+                    from None
             notes.append({"kind": "image", "label": label, "screenshot": item.get("screenshot") is True})
         elif kind == "file":
             path = item.get("path")

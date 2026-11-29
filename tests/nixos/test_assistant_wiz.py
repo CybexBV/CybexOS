@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "desktop" / "assistant"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cybexos_assistant import changes, desktop, mcp, policy, prompt, routines, steps  # noqa: E402
+from cybexos_assistant import changes, desktop, mcp, policy, prompt, routines, steps, transport  # noqa: E402
+from cybexos_assistant.protocol import RpcFault  # noqa: E402
 from cybexos_assistant.claude import ClaudeAgent  # noqa: E402
 from cybexos_assistant.turn import Turn  # noqa: E402
 from test_assistant import Client, ServiceTest  # noqa: E402
@@ -201,6 +202,21 @@ class DesktopToolsTest(unittest.TestCase):
 
     def test_policy_lets_the_service_decide_on_its_own_tools(self):
         self.assertEqual(policy.decide_tool("mcp__cybexos__window_close", {}, "/h").action, "allow")
+
+
+class AttachmentTest(unittest.TestCase):
+    def test_a_refused_image_is_not_called_a_screenshot(self):
+        # The shell deletes a screenshot the service calls bad; a bad image
+        # beside a good screenshot must not take the screenshot with it.
+        with tempfile.TemporaryDirectory() as shots:
+            for path in (str(Path(shots) / "gone.png"), str(Path(shots) / "notes.txt"), "/etc/hostname"):
+                if path.endswith(".txt"):
+                    Path(path).write_text("x")
+                with self.assertRaises(RpcFault) as raised:
+                    transport.collect_attachments(Path(shots), [{"kind": "image", "label": "x", "path": path}])
+                self.assertEqual(raised.exception.code, -32602)
+                self.assertIn("image", raised.exception.message)
+                self.assertNotIn("screenshot", raised.exception.message.lower())
 
 
 class PromptTest(unittest.TestCase):
