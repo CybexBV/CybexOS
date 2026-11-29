@@ -72,7 +72,7 @@ class IncompatibleNixpkgs(Failure):
 class StagingMixin:
     """Staging a candidate deployment, checking prebuilt status and compatibility."""
 
-    def stage(self, scope, region=None, software=None, maintenance=None, request_id=None):
+    def stage(self, scope, region=None, software=None, maintenance=None, request_id=None, channel_max_age=0):
         if scope not in SCOPES:
             raise Failure('Select upstream, cybexos, both, firmware, or local')
         with locked(self.state / 'operation.lock'):
@@ -106,7 +106,10 @@ class StagingMixin:
                     return self._stage_firmware(identifier, tx, kind, device_firmware)
                 # Release selection and compatibility precede lock mutation,
                 # evaluation of selected code, and activation.
-                candidate = self.channel() if scope in ('cybexos', 'both') else None
+                # A retry within the same command may reuse GitHub's answer to
+                # the lookup it just made (cli.stage_update); every first
+                # lookup asks again.
+                candidate = self.channel(max_age=channel_max_age) if scope in ('cybexos', 'both') else None
                 if candidate:
                     # Lock generation evaluates the selected flake to learn its
                     # inputs. Pin its content and check its declarations first.
