@@ -58,6 +58,10 @@ COVERS = {
                        'tests/qml/settings-audit-ipc.fragment'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
+    # The lid policy's module and its guard's package, with real logind.
+    'lid-guard': ('nix/modules/power.nix', 'nix/packages/lid-guard.nix'),
+    # The sudo rule directory, its Polkit action and real sudo.
+    'passwordless-sudo': ('nix/modules/sudo.nix',),
 }
 
 
