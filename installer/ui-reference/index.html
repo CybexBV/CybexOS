@@ -669,10 +669,10 @@ const SCREENS = {
     return `${topBar(0)}<div class="body full" style="padding-top:64px">
       <div class="kicker amber">Stopped before any disk change</div>
       <h1>Secure Boot is turned on.</h1>
-      <div class="lead">This installer isn't signed for Secure Boot yet, and it never turns Secure Boot off for you. None of your disks have been touched.</div>
+      <div class="lead">Cybex OS isn't signed for Secure Boot yet, so it installs only with Secure Boot off. The installer never turns it off for you. None of your disks have been touched.</div>
       <div class="stopbox"><span class="mk bad">${I("x")}</span><span class="t">Secure Boot</span><span class="mono">Enabled</span></div>
-      <ol class="howto"><li>Keep Secure Boot enabled.</li><li>This computer needs signed installation media and a qualified key enrollment path.</li><li>Use a qualified signed installer when one is available.</li></ol>
-      <div style="display:flex;gap:14px"><button class="btn" data-act="sheet" data-v="log">${I("log")}Details</button><button class="btn" data-act="toast" data-v="Powering off…">${I("power")}Power off</button></div>
+      <ol class="howto"><li>Restart into the firmware settings.</li><li>Turn Secure Boot off, often under Security or Boot.</li><li>Save, then start this installer again.</li></ol>
+      <div style="display:flex;gap:14px"><button class="btn primary" data-act="toast" data-v="Restarting into firmware settings…">${I("fw")}Restart into firmware settings</button><button class="btn" data-act="sheet" data-v="log">${I("log")}Details</button><button class="btn" data-act="toast" data-v="Powering off…">${I("power")}Power off</button></div>
     </div>`;
   },
 };

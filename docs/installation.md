@@ -231,10 +231,12 @@ distinct) and writes them to the machine's `local/software.json`. Software lists
 them as added by you, and they can be removed there.
 
 The medium carries the default profiles' free apps, so the recommended choice
-needs no download. Without a network only those profiles can be chosen: the
-others are dimmed with **Needs internet**, a choice made earlier returns with
-the connection, and a review shown when the connection changes is reviewed
-again. The text installer asks the same profiles and the proprietary question,
+needs no download. Installing still needs the internet, so without a network
+the Software step's **Continue** and the review's **Install** wait for it, and
+the footer says to connect. Choices are kept when the connection drops (owner's
+decision, 2026-11-29): a chosen profile stays chosen and can be dropped, and a
+profile not on the medium can't be added until the connection returns (it
+shows **Needs internet**). The text installer asks the same profiles and the proprietary question,
 and the system features on request.
 
 ### Names and passwords
@@ -416,7 +418,8 @@ an unreleased content-addressed test source. Such a result is not a release
 qualification.
 
 Secure Boot is not supported, and it is never disabled for you: the installer
-refuses to install while it is on, before anything is erased. See
+refuses to install while it is on, before anything is erased, and its stop
+screen offers **Restart into firmware settings** so you can turn it off. See
 [hardware blockers](hardware-security.md).
 
 Automated isolated installation accepts a non-secret JSON plan with `disk`,

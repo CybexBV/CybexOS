@@ -378,8 +378,8 @@ fn hardware_preflight_distinguishes_detection_and_blocks_unsupported_graphics() 
     ready.firmware.secure_boot = true;
     ready.error = "Secure Boot is enabled".into();
     app.borrow_mut().apply_state(ready);
-    assert!(store.get_stop_steps().iter().any(|step| step == "Keep Secure Boot enabled."));
-    assert!(store.get_stop_action().is_empty());
+    assert!(store.get_stop_steps().iter().any(|step| step == "Turn Secure Boot off, often under Security or Boot."));
+    assert_eq!(store.get_stop_action(), "firmware");
 }
 
 #[test]
@@ -687,19 +687,24 @@ fn profile_cards_toggle_and_need_the_internet_unless_on_the_medium() {
     click(&ui, &surface, 250.0, 300.0);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"profiles": []}})]);
 
-    // Offline, the profiles the medium does not carry are dimmed and inert.
+    // Offline, a chosen download profile stays chosen and can be dropped;
+    // one not chosen can't be added. Review waits for the connection.
     let offline = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
         "network": {"connected": false}, "draft": {"screen": "software", "profiles": ["development", "office"]},
-        "software": {"profiles": ["development"], "online": false}});
+        "software": {"profiles": ["development", "office"], "online": false}});
     app.borrow_mut().apply_state(state_from(offline));
     draw(&surface);
     let office = store.get_profiles().row_data(1).unwrap();
-    assert!(!office.available && !office.selected);
+    assert!(!office.available && office.selected);
     assert_eq!(office.size, "Needs internet");
     assert_eq!(store.get_software_note_strong(), "Offline:");
-    click(&ui, &surface, 640.0, 300.0);
+    assert!(store.get_offline());
+    store.invoke_toggle_profile("chat".into());
+    assert!(sent.take().is_empty(), "a download profile was added offline");
     store.invoke_toggle_profile("office".into());
-    assert!(sent.take().is_empty(), "an offline-only card was toggled");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"profiles": ["development"]}})]);
+    store.invoke_install();
+    assert!(sent.take().is_empty(), "install was sent offline");
 }
 
 #[test]

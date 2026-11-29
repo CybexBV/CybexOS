@@ -183,7 +183,10 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         static = await self.until(lambda m: m['type'] == 'static')
         self.assertEqual(static['version'], '1.0.0')
         self.assertIn('messagebus', static['reserved'])
-        return await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup' and m['draft']['timezone'] == 'Europe/Amsterdam')
+        state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup' and m['draft']['timezone'] == 'Europe/Amsterdam')
+        # Review and install wait for a connection; without a helper none is reported.
+        self.service.state['network']['connected'] = True
+        return state
 
     async def test_hello_counts_the_screen_without_sending_the_static_message_again(self):
         await self.setup_phase()
@@ -601,21 +604,17 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(chosen['features']['assistant'], 'Codex comes with the assistant, free or not')
         self.assertEqual((chosen['summary']['withheld'], chosen['summary']['appsOff'], chosen['summary']['vendor']), (2, 1, 0))
 
-    async def test_offline_only_the_profiles_on_this_medium_install(self):
+    async def test_offline_keeps_the_chosen_profiles(self):
         await self.setup_phase()
         service = self.service
         service.change_draft({'profiles': ['development', 'graphics']})
         service.state['network']['connected'] = False
         chosen = service.software()
-        self.assertEqual(chosen['summary']['profiles'], ['development'])
-        self.assertEqual(chosen['summary']['downloadBytes'], 0)
-        self.assertNotIn('gimp', chosen['packages'])
-        self.assertEqual(service.draft['profiles'], ['development', 'graphics'], 'the choice returns with the network')
-        service.state['network']['connected'] = True
-        self.assertIn('gimp', service.software()['packages'])
-        self.assertEqual(service.snapshot()['software']['profiles'], ['development', 'graphics'])
+        self.assertEqual(chosen['summary']['profiles'], ['development', 'graphics'])
+        self.assertIn('gimp', chosen['packages'])
+        self.assertFalse(chosen['summary']['online'])
 
-    async def test_a_connection_change_reviews_the_software_again(self):
+    async def test_offline_review_and_install_wait_for_the_connection(self):
         await self.setup_phase()
         helper = self.root / 'network.py'
         online = self.root / 'online'
@@ -623,27 +622,27 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
                           f'up = pathlib.Path({str(online)!r}).exists()\n'
                           'print(json.dumps({"success": True, "wifi": {}, "devices": [{"type": "ethernet", "interface": "enp1",'
                           ' "connected": up, "stateCode": 100 if up else 20}]}))\n')
-        online.touch()
         self.service.network_helper = str(helper)
         if self.service.network_task:
             await self.service.network_task
         await self.service.run_network('snapshot', None)
-        self.assertTrue(self.service.state['network']['connected'])
+        self.assertFalse(self.service.state['network']['connected'])
         await self.send(action='draft', values={'username': 'ada', 'screen': 'software', 'profiles': ['development', 'graphics']})
+        await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup' and 'Connect to the internet' in m['error'])
+        self.assertFalse([r for r in self.requests() if r['action'] == 'review'])
+        online.touch()
+        await self.service.run_network('snapshot', None)
         await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
         await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
         self.assertIn('gimp', self.requests()[-1]['plan']['software']['packages'])
+        # A dropped connection keeps the reviewed plan and holds the install.
         online.unlink()
         await self.service.run_network('snapshot', None)
-        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending']
-                         and not m['software']['online'])
-        reviews = [r for r in self.requests() if r['action'] == 'review']
-        self.assertEqual(len(reviews), 2)
-        self.assertNotIn('gimp', reviews[-1]['plan']['software']['packages'])
-        # An unchanged connection does not review again.
-        await self.service.run_network('snapshot', None)
-        await asyncio.sleep(0.05)
-        self.assertEqual(len([r for r in self.requests() if r['action'] == 'review']), 2)
+        await self.send(action='install')
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and 'Connect to the internet' in m['error'])
+        self.assertEqual(len([r for r in self.requests() if r['action'] == 'review']), 1)
+        self.assertFalse([r for r in self.requests() if r['action'] == 'install'])
 
     async def test_invalid_software_draft_values_are_ignored(self):
         await self.setup_phase()

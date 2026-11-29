@@ -48,33 +48,6 @@
         omasnap = pkgs.callPackage ./nix/packages/omasnap.nix {};
         omawrite = pkgs.callPackage ./nix/packages/omawrite.nix {};
         folio = pkgs.callPackage ./nix/packages/folio.nix {};
-        # Curated set of Cybex OS's own free local builds for publishing to a
-        # binary cache (docs/releasing.md). Asserts no item declares an unfree
-        # or non-redistributable license and none appears in prebuilt.nix's
-        # unfree vendor download set (full transitive audit still belongs to
-        # cache publishing).
-        cache-closure = let
-          vendorDrvs = installerPayload.config.system.build.cybexosVendorBuilds;
-          isFree = pkg:
-            nixpkgs.lib.all (l: (l.free or true) && (l.redistributable or true))
-              (nixpkgs.lib.toList (pkg.meta.license or [ ]))
-            && !(nixpkgs.lib.elem (builtins.unsafeDiscardStringContext pkg.drvPath) vendorDrvs);
-          items = [
-            desktop desktop.images updater installer-ui installer-ui.passthru.screen
-            plymouth symbols-font titlebars omasnap omawrite folio
-            (pkgs.callPackage ./nix/packages/mdview.nix {})
-            (pkgs.callPackage ./nix/packages/assistant.nix {})
-            (pkgs.callPackage ./nix/packages/encryption-check.nix { source = self; })
-            (pkgs.callPackage ./nix/packages/goa-account.nix { source = self; })
-            (pkgs.callPackage ./nix/packages/lid-guard.nix {})
-            (pkgs.callPackage ./nix/packages/networkmanager-libreswan.nix {})
-            (pkgs.callPackage ./nix/packages/fonts.nix {})
-            (pkgs.callPackage ./nix/packages/space-grotesk.nix {})
-            installerPayload.config.cybexos.dictationPackage
-            installerPayload.config.cybexos.bootTheme
-          ];
-        in assert nixpkgs.lib.all isFree items;
-          pkgs.linkFarmFromDrvs "cybexos-cache-closure" items;
         iso = self.nixosConfigurations.installer.config.system.build.isoImage;
         default = desktop;
       });

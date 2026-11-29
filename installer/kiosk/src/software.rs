@@ -127,14 +127,7 @@ fn names(profiles: &[&Profile], full: bool) -> String {
 pub fn footer(software: &Software, summary: &SoftwareSummary) -> (String, String, &'static str) {
     let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
     if !summary.online {
-        let carried: Vec<&Profile> = software.profiles.iter().filter(|p| p.on_medium).collect();
-        let rest = if carried.is_empty() {
-            "Connect to the internet to add apps.".to_string()
-        } else {
-            format!("{} {} on this USB stick. Connect to the internet to add the others.", names(&carried, true),
-                if carried.len() == 1 { "is" } else { "are" })
-        };
-        return ("Offline:".into(), rest, "wifi-off");
+        return ("Offline:".into(), "Connect to the internet to continue. Your choices are kept.".into(), "wifi-off");
     }
     if chosen.is_empty() {
         return ("Essentials only.".into(), "You can add apps any time in Software.".into(), "cloud-download");
@@ -178,9 +171,10 @@ pub fn review(software: &Software, summary: &SoftwareSummary, proprietary: bool)
     (value, detail)
 }
 
-/// The profiles the Customize sheet lists: chosen and installable now.
-pub fn customized<'a>(software: &'a Software, draft: &Draft, online: bool) -> Vec<&'a Profile> {
-    software.profiles.iter().filter(|p| draft.profiles.contains(&p.id) && (p.on_medium || online)).collect()
+/// The profiles the Customize sheet lists: the chosen ones. A dropped
+/// connection keeps them; review and install wait for it instead.
+pub fn customized<'a>(software: &'a Software, draft: &Draft) -> Vec<&'a Profile> {
+    software.profiles.iter().filter(|p| draft.profiles.contains(&p.id)).collect()
 }
 
 #[cfg(test)]
@@ -248,7 +242,7 @@ mod tests {
                    ("Development, Graphics".into(), "· downloads ≈ 1.6 GB of prebuilt apps during installation".into(), "cloud-download"));
         assert_eq!(footer(&software, &summary(&[], 0, true)).0, "Essentials only.");
         assert_eq!(footer(&software, &summary(&["development"], 0, false)),
-                   ("Offline:".into(), "Software Development is on this USB stick. Connect to the internet to add the others.".into(), "wifi-off"));
+                   ("Offline:".into(), "Connect to the internet to continue. Your choices are kept.".into(), "wifi-off"));
         let mut two_off = summary(&["development", "graphics"], 1_577_781_783, true);
         two_off.apps_off = 2;
         assert_eq!(review(&software, &two_off, true), ("Development, Graphics · 2 apps off".into(), "≈ 1.6 GB download".into()));

@@ -48,7 +48,9 @@ component AppTileView inherits VerticalLayout {
 component ProfileTile inherits Rectangle {
     in property <ProfileCard> data;
     callback clicked;
-    property <bool> active: root.data.available && Store.sheet == "";
+    // Offline, a download profile can't be added; a chosen one stays and can be dropped.
+    property <bool> usable: root.data.available || root.data.selected;
+    property <bool> active: root.usable && Store.sheet == "";
     accessible-role: checkbox;
     accessible-label: root.data.name;
     accessible-description: root.data.summary + ". " + (root.data.recommended ? "Recommended. " : "") + root.data.size
@@ -60,7 +62,7 @@ component ProfileTile inherits Rectangle {
     height: 196px;
     border-radius: 18px;
     background: Theme.card;
-    opacity: root.data.available ? 1 : 0.45;
+    opacity: root.usable ? 1 : 0.45;
     if root.data.selected: Rectangle {
         border-radius: parent.border-radius;
         background: @linear-gradient(180deg, #60a5fa12 0%, #60a5fa05 100%);
@@ -68,7 +70,7 @@ component ProfileTile inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         border-width: 1.5px;
-        border-color: root.data.selected ? Theme.accent : (touch.has-hover || card-focus.ring) && root.data.available ? Theme.line-2 : Theme.line;
+        border-color: root.data.selected ? Theme.accent : (touch.has-hover || card-focus.ring) && root.usable ? Theme.line-2 : Theme.line;
     }
     Rectangle {
         x: 18px;
@@ -181,7 +183,7 @@ export component SoftwareScreen inherits Rectangle {
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if (Store.sheet != "") { return reject; }
-            if (!event.repeat && event.text == Key.Return && !Store.review-busy) {
+            if (!event.repeat && event.text == Key.Return && !Store.review-busy && !Store.offline) {
                 Store.continue-software();
                 return accept;
             }
@@ -343,7 +345,7 @@ export component SoftwareScreen inherits Rectangle {
                 text: Store.review-busy ? "Checking…" : "Continue";
                 icon: Icons.right;
                 icon-right: true;
-                enabled: !Store.review-busy;
+                enabled: !Store.review-busy && !Store.offline;
                 clicked => { Store.continue-software(); }
             }
         }

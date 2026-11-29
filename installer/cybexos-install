@@ -352,7 +352,7 @@ def check_platform():
         raise Failure('Boot this installer in UEFI mode. Nothing has been erased')
     enabled = any(p.read_bytes()[-1:] == b'\x01' for p in Path('/sys/firmware/efi/efivars').glob('SecureBoot-*'))
     if enabled:
-        raise Failure('Secure Boot is enabled. A signed installer and locally enrolled signing keys are required; it will not be disabled.')
+        raise Failure('Secure Boot is on. Turn it off in the firmware settings to install Cybex OS; the installer never turns it off for you. Nothing has been erased.')
 
 
 def disks():

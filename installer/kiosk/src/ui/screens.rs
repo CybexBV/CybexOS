@@ -39,7 +39,7 @@ impl App {
         let firmware = if !state.firmware.uefi {
             Check { label: s("Firmware"), value: s("Legacy BIOS boot"), detail: s("Start the installer in UEFI mode"), state: 4 }
         } else if state.firmware.secure_boot {
-            Check { label: s("Firmware"), value: s("UEFI · Secure Boot on"), detail: s("This installer is not signed for Secure Boot yet"), state: 4 }
+            Check { label: s("Firmware"), value: s("UEFI · Secure Boot on"), detail: s("Turn it off in the firmware settings to install"), state: 4 }
         } else {
             Check { label: s("Firmware"), value: s("UEFI · Secure Boot off"), detail: s(""), state: 0 }
         };
@@ -293,7 +293,7 @@ impl App {
                     name: s(&profile.name),
                     summary: s(&profile.summary),
                     icon: s(&profile.icon),
-                    selected: available && draft.profiles.contains(&profile.id),
+                    selected: draft.profiles.contains(&profile.id),
                     available,
                     recommended: profile.default,
                     size: s(size),
@@ -321,7 +321,7 @@ impl App {
             ..CustomRow::default()
         };
         let mut rows = Vec::new();
-        let chosen = software::customized(software, draft, online);
+        let chosen = software::customized(software, draft);
         if chosen.is_empty() {
             rows.push(row(3, "", "No profile is chosen: only the essentials are installed. Choose one on the Software step.".into(), String::new()));
         }
@@ -516,11 +516,11 @@ impl App {
             (
                 "STOPPED BEFORE ANY DISK CHANGE",
                 "Secure Boot is turned on.",
-                "This installer isn't signed for Secure Boot yet, and it never turns Secure Boot off for you. None of your disks have been touched.".to_string(),
+                "Cybex OS isn't signed for Secure Boot yet, so it installs only with Secure Boot off. The installer never turns it off for you. None of your disks have been touched.".to_string(),
                 "Secure Boot",
                 "Enabled".to_string(),
-                vec!["Keep Secure Boot enabled.", "This computer needs signed installation media and a qualified key enrollment path.", "Use a qualified signed installer when one is available."],
-                "",
+                vec!["Restart into the firmware settings.", "Turn Secure Boot off, often under Security or Boot.", "Save, then start this installer again."],
+                "firmware",
                 "needs-input",
             )
         } else {
