@@ -607,10 +607,12 @@ def spawn(argv: list[str]) -> None:
 
 
 def refresh_icon(identifier: str, fetcher: Fetcher | None = None) -> bool:
-    record = read_record(identifier)
-    if record is None:
-        raise WebAppError(f"No web app named {identifier} is installed")
+    # Read under the lock: a record read before it could be an install's
+    # older name or address, which writing it back would restore.
     with locked():
+        record = read_record(identifier)
+        if record is None:
+            raise WebAppError(f"No web app named {identifier} is installed")
         record["iconAttempt"] = int(time.time())
         payload = json.dumps(record, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
         write_atomic(record_path(identifier), payload.encode())
