@@ -168,4 +168,6 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     // A double click does not close what its first click opened.
     const shared = read("Common/Assistant.qml");
     assert.match(shared, /if \(AssistantHelpers\.clickIgnored\(clickOpenedAt, now, Application\.styleHints\.mouseDoubleClickInterval\)\)\s*return;/);
+    // Also for the box a hover opened, which the click gives the keyboard.
+    assert.match(shared, /else if \(composing\) \{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*openComposer\(true\);\s*clickOpenedAt = now;\s*\}/);
 });

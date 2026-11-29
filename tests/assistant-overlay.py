@@ -796,6 +796,24 @@ def main():
             # Settings → Assistant can choose.
             session.ipc('setting', 'assistantHover', '"open"')
 
+            # Hovering opens the box; a double click on him then (the first
+            # click gives the box the keyboard) leaves it open.
+            session.pointer.move(20, 880)
+            time.sleep(0.3)
+            here = session.shell_state()
+            assert not here.get('hasDraft'), here
+            session.pointer.move(here['x'] + here['size'] / 2, here['y'] + here['size'] / 2)
+            session.wait(lambda: session.shell_state().get('composing'), 'the box opened by hovering')
+            for _ in range(2):
+                session.pointer.button(True)
+                session.pointer.button(False)
+            time.sleep(0.6)
+            assert session.shell_state().get('composing'), 'a double click closed the box hovering opened'
+            session.pointer.move(20, 880)
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            time.sleep(0.3)
+
             # Send real compositor pointer events. Repeated movement must cover
             # the full distance despite the character's scale/rotation/mask.
             # The last drag starts with the box open from hovering: the drag

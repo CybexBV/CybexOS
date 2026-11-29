@@ -541,10 +541,12 @@ Singleton {
         }
         if (composing && focusRequested && draft.trim() === "")
             closeComposer();
-        else if (composing)
-            // The box a hover opened takes the keyboard, as it was.
+        else if (composing) {
+            // The box a hover opened takes the keyboard, as it was, and a
+            // double click's second click leaves it open.
             openComposer(true);
-        else {
+            clickOpenedAt = now;
+        } else {
             openFresh(true);
             clickOpenedAt = now;
         }
