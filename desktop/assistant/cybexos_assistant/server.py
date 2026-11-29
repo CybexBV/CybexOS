@@ -84,8 +84,9 @@ class Server(ConversationsMixin, DesktopToolsMixin):
     def __init__(self, socket_path, state_dir=None, home=None, env=None):
         self.env = dict(os.environ if env is None else env)
         self.home = Path(home or self.env.get("HOME") or Path.home())
-        config = Path(self.env.get("XDG_CONFIG_HOME") or self.home / ".config")
-        self.settings_path = config / "cybexos" / "shell.json"
+        # Exactly the file the shell writes (Common/Settings.qml), which is
+        # always under HOME, whatever XDG_CONFIG_HOME says.
+        self.settings_path = self.home / ".config" / "cybexos" / "shell.json"
         self.socket_path = Path(socket_path)
         state = Path(state_dir or default_state_dir(self.home))
         self.state_path = state / "state.json"

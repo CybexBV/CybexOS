@@ -479,6 +479,26 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         path.write_text(json.dumps(settings))
 
 
+class SettingsFileTest(ServiceTest):
+    async def test_the_service_reads_the_file_the_shell_writes(self):
+        # The shell always writes ~/.config/cybexos/shell.json (Common/Settings.qml),
+        # so an XDG_CONFIG_HOME elsewhere must not hide the person's choices.
+        await self.client.close()
+        await self.harness.stop()
+        elsewhere = self.harness.root / "xdg"
+        (elsewhere / "cybexos").mkdir(parents=True)
+        (elsewhere / "cybexos/shell.json").write_text('{"assistantApprovalPolicy": "always"}')
+        self.harness.env["XDG_CONFIG_HOME"] = str(elsewhere)
+        self.approval_policy("ask")
+        server = await self.harness.start()
+        self.assertEqual(server.settings_path, self.harness.home / ".config/cybexos/shell.json")
+        self.client = await Client().open(self.harness.socket)
+        await self.ask("bash")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "allow"})
+        self.assertEqual((await self.client.finished())["text"], "allowed")
+
+
 class DefaultApprovalTest(ServiceTest):
     async def test_both_agents_allow_commands_without_cards_across_turns(self):
         for agent, text, expected in (("claude", "bash", "allowed"),
