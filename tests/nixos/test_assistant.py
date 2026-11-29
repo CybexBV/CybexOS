@@ -1072,7 +1072,7 @@ class ClaudeTest(ServiceTest):
         self.client = await Client().open(self.harness.socket)
         turn = (await self.client.result("hello"))["turn"]
         self.assertEqual((turn["prompt"], turn["model"], turn["effort"], turn["fast"]),
-                         ("Plain again", "opus", "high", False))
+                         ("Plain again", "opus", "high", None))
         self.assertEqual({key: server.lanes["main"].turn.options[key] for key in ("model", "effort", "fast")},
                          {"model": "opus", "effort": "high", "fast": None})
         from cybexos_assistant import history, server as server_module
