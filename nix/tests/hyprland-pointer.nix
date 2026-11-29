@@ -8,7 +8,11 @@
 # its box, on an empty workspace and with a focused window, and in a few
 # steps longer than its own radius; each drag must land where the pointer let
 # go. A click on it must still open the box, and the desktop must still
-# receive clicks once it is put away.
+# receive clicks once it is put away. Over a window, a quick approach that
+# stops on him and clicks must open his box and never reach the window (with
+# either hover setting); a pass right across him must fade him so a click
+# there reaches the window, and once he is back under the resting pointer a
+# click without moving must reach him again.
 #
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
@@ -38,13 +42,15 @@
 let
   python = pkgs.python3.interpreter;
   # Moves the character while the shell is stopped: it reads shell.json as it
-  # starts. Every other preference is left alone.
+  # starts. A third argument, a JSON object, sets more preferences; every
+  # other preference is left alone.
   place = pkgs.writeText "cybexos-assistant-place.py" ''
     import json, os, sys
     path = os.path.expanduser("~/.config/cybexos/shell.json")
     with open(path) as source:
         data = json.load(source)
     data.update(assistantShown=True, assistantX=int(sys.argv[1]), assistantY=int(sys.argv[2]))
+    data.update(json.loads(sys.argv[3]) if len(sys.argv) > 3 else {})
     with open(path + ".pointer-test", "w") as target:
         json.dump(data, target, indent=2)
     os.replace(path + ".pointer-test", path)
@@ -416,10 +422,10 @@ in pkgs.testers.runNixOSTest {
     move(*park, 0.5)
     machine.screenshot("placed")
 
-    def place(x, y):
-        """Start the shell again with the character at (x, y)."""
+    def place(x, y, settings=None):
+        """Start the shell again with the character at (x, y), and `settings`."""
         user("systemctl --user stop quickshell.service")
-        user(f"${python} ${place} {x} {y}")
+        user(f"${python} ${place} {x} {y} " + (shlex.quote(json.dumps(settings)) if settings else ""))
         user("systemctl --user start quickshell.service")
         def starting():
             status, output = machine.execute(f"runuser -u tester -- env {session} cybexos-runtime ipc assistant status")
@@ -548,6 +554,86 @@ in pkgs.testers.runNixOSTest {
     machine.log("d-clicks: " + ("passed" if clicks["passed"] else "FAILED") + " " + json.dumps(
         {key: clicks[key] for key in ("clickOpensBox", "boxClosedByDesktopClick", "windowReceivesClick", "windowFocused")}))
 
+    # ---- quick approaches and passes over a window -------------------------
+    # He stands over the probe window, so a click that falls through him is
+    # seen there. Approaches are a person's: about 25 px every 25 ms, ending
+    # past his middle, a short stop and a click. A pass is 25 px every 16 ms
+    # right across him.
+    over = (300, 200)
+    approaches = {}
+
+    def glide(x0, y0, x1, y1, steps, every):
+        for step in range(steps + 1):
+            move(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps, every)
+
+    def box_closed():
+        if assistant()["composing"]:
+            click(*desktop)
+        return bool(wait(lambda: not assistant()["composing"]))
+
+    for hover in ("status", "open"):
+        name = f"f-approach-{hover}"
+        place(*over, {"assistantHover": hover})
+        journal_start = journal_cursor()
+        state = assistant()
+        size = state["size"]
+        centre = (state["x"] + size / 2, state["y"] + size / 2)
+        before = presses()
+        move(centre[0] - 300, centre[1], 0.4)
+        glide(centre[0] + 20 - 11 * 25, centre[1], centre[0] + 20, centre[1], 11, 0.025)
+        time.sleep(0.15)
+        record = {"scenario": name, "fadedBeforeClick": assistant().get("faded")}
+        button(True)
+        button(False, 0.3)
+        record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
+        record["fadedAfter"] = assistant().get("faded")
+        time.sleep(0.5)
+        record["probeGotClick"] = presses() != before
+        machine.screenshot(name)
+        record["boxClosed"] = box_closed()
+        record["journal"] = shell_journal(journal_start).splitlines()
+        record["passed"] = record["composing"] and not record["probeGotClick"] and not record["fadedBeforeClick"]
+        approaches[name] = record
+        machine.log(f"{name}: " + ("passed" if record["passed"] else "FAILED") + " " + json.dumps(
+            {key: record[key] for key in ("fadedBeforeClick", "composing", "probeGotClick", "fadedAfter")}))
+
+    # Swept across, he fades and a click where he stands reaches the window;
+    # resting on him brings him back, and the very next click, without a
+    # motion between, is his again.
+    name = "g-sweep-click-under"
+    journal_start = journal_cursor()
+    state = assistant()
+    size = state["size"]
+    centre = (state["x"] + size / 2, state["y"] + size / 2)
+    sweep = {"scenario": name}
+    move(centre[0] - 220, centre[1], 0.5)
+    glide(centre[0] - 220, centre[1], centre[0] + 220, centre[1], 18, 0.016)
+    sweep["faded"] = bool(wait(lambda: assistant().get("faded"), 2))
+    machine.screenshot(f"{name}-faded")
+    before = presses()
+    move(*centre, 0.05)
+    button(True)
+    button(False, 0.1)
+    sweep["probeGotClickWhileFaded"] = bool(wait(lambda: presses() != before, 3))
+    sweep["composingWhileFaded"] = assistant()["composing"]
+    sweep["back"] = bool(wait(lambda: not assistant().get("faded"), 3))
+    time.sleep(0.3)
+    before = presses()
+    button(True)
+    button(False, 0.3)
+    sweep["clickAfterReturnOpens"] = bool(wait(lambda: assistant()["composing"], 3))
+    time.sleep(0.3)
+    sweep["clickAfterReturnReachedProbe"] = presses() != before
+    machine.screenshot(f"{name}-back")
+    sweep["boxClosed"] = box_closed()
+    sweep["journal"] = shell_journal(journal_start).splitlines()
+    sweep["passed"] = (sweep["faded"] and sweep["probeGotClickWhileFaded"] and not sweep["composingWhileFaded"]
+                       and sweep["back"] and sweep["clickAfterReturnOpens"] and not sweep["clickAfterReturnReachedProbe"])
+    approaches[name] = sweep
+    machine.log(f"{name}: " + ("passed" if sweep["passed"] else "FAILED") + " " + json.dumps(
+        {key: sweep[key] for key in ("faded", "probeGotClickWhileFaded", "composingWhileFaded", "back",
+                                     "clickAfterReturnOpens", "clickAfterReturnReachedProbe")}))
+
     # ---- default apps -------------------------------------------------------
     # Every job Software offers, with Cybex OS's picks from the machine's
     # mimeapps.list and terminal list; a web mail handler chosen and reset;
@@ -616,8 +702,10 @@ in pkgs.testers.runNixOSTest {
     errors = [line for line in warnings if QML_ERRORS.search(line) and "Assistant" in line]
     (out / "quickshell.log").write_text(log)
     (out / "pointer-results.json").write_text(json.dumps({"output": monitor, "drags": results, "clicks": clicks,
-                                                          "warnings": warnings, "assistantQmlErrors": errors}, indent=2) + "\n")
-    failed = [r["scenario"] for r in results if not r["passed"]] + ([] if clicks["passed"] else ["d-clicks"])
+                                                          "approaches": approaches, "warnings": warnings,
+                                                          "assistantQmlErrors": errors}, indent=2) + "\n")
+    failed = [r["scenario"] for r in results if not r["passed"]] + ([] if clicks["passed"] else ["d-clicks"]) \
+        + [name for name, r in approaches.items() if not r["passed"]]
     assert not failed, "Pointer scenarios failed: " + ", ".join(failed) + "\n" + json.dumps(
         [{key: r[key] for key in ("scenario", "target", "moved", "after")} for r in results], indent=1)
     assert not errors, "\n".join(errors)
