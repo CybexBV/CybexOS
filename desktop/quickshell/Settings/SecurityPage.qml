@@ -406,7 +406,7 @@ SettingsPage {
                             glyph: "delete"
                             danger: true
                             enabled: !page.service.busy
-                            Accessible.name: "Remove " + key.info.label
+                            Accessible.name: I18n.format("Remove %1", [key.info.label])
                             onTriggered: page.removingKey = key.info.id
                         }
                     }

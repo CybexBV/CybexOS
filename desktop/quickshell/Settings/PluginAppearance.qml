@@ -121,7 +121,7 @@ SettingsGroup {
                 settingKey: "pluginRadius"
                 resetLabel: "Plugin corners"
                 min: -1; max: 30; step: 1
-                valueLabel: Settings.pluginRadius < 0 ? "Shell" : Settings.pluginRadius + " px"
+                valueLabel: Settings.pluginRadius < 0 ? I18n.tr("Shell") : I18n.format("%1 px", [Settings.pluginRadius])
                 valueWidth: 52
                 hint: I18n.tr("All the way left follows the shell's corners")
             }

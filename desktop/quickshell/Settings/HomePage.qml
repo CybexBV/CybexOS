@@ -632,8 +632,8 @@ SettingsPage {
                     : I18n.format("%1 things to look at", [Doctor.attention.length])
                 tone: !Doctor.running && Doctor.report === null && Doctor.error !== "" ? "amber" : "neutral"
                 detail: Doctor.report !== null
-                    ? I18n.tr("Read-only; nothing leaves this computer. Checked ")
-                        + LocalTime.fromText(Doctor.report.checkedAt, page.nowMs, Settings.clock24, "")
+                    ? I18n.format("Read-only; nothing leaves this computer. Checked %1",
+                        [LocalTime.fromText(Doctor.report.checkedAt, page.nowMs, Settings.clock24, "")])
                     : (Doctor.error !== "" && !Doctor.running ? Doctor.error + " " : "")
                         + I18n.tr("Read-only; nothing leaves this computer.")
                 SettingsAction {
@@ -671,7 +671,7 @@ SettingsPage {
                     SettingsAction {
                         text: I18n.tr("Undo")
                         glyph: "undo"
-                        Accessible.name: I18n.tr("Undo ") + recentRow.modelData.label
+                        Accessible.name: I18n.format("Undo %1", [recentRow.modelData.label])
                         onTriggered: SettingsRecent.undo(recentRow.modelData)
                     }
                 }
@@ -690,12 +690,12 @@ SettingsPage {
                 hint: ShellHealth.issueCount > 0
                     ? ShellHealth.recentWarnings[0] || ""
                     : ShellHealth.serviceActive
-                    ? "PID " + ShellHealth.servicePid + " · " + I18n.tr("up ") + ShellHealth.uptimeLabel()
+                    ? "PID " + ShellHealth.servicePid + " · " + I18n.format("up %1", [ShellHealth.uptimeLabel()])
                         + (ShellHealth.deploymentId !== ""
-                            ? " · " + I18n.tr("deployment ") + ShellHealth.deploymentId.slice(0, 10) + " " + ShellHealth.deploymentStatus : "")
+                            ? " · " + I18n.format("deployment %1 %2", [ShellHealth.deploymentId.slice(0, 10), ShellHealth.deploymentStatus]) : "")
                         + (ShellHealth.deploymentCheckedAt
-                            ? " · " + I18n.tr("checked ") + LocalTime.fromText(ShellHealth.deploymentCheckedAt,
-                                page.nowMs, Settings.clock24, ShellHealth.deploymentCheckedAt) : "")
+                            ? " · " + I18n.format("checked %1", [LocalTime.fromText(ShellHealth.deploymentCheckedAt,
+                                page.nowMs, Settings.clock24, ShellHealth.deploymentCheckedAt)]) : "")
                     : (ShellHealth.refreshError || I18n.tr("Inactive"))
                 hintTone: ShellHealth.issueCount > 0 ? "warning" : "info"
                 SettingsAction {

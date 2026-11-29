@@ -40,7 +40,7 @@ Column {
             Settings.setModuleOptions("weather", {
                 place: location.name, lat: location.lat, lon: location.lon
             });
-            root.confirmation = "Location set to " + location.name
+            root.confirmation = I18n.format("Location set to %1", [location.name])
                 + (location.detail ? " · " + location.detail : "");
             city.text = "";
             lookup.query = "";
@@ -174,9 +174,9 @@ Column {
             width: parent.width
             inset: false
             text: Number(root.saved.lat) !== 0 || Number(root.saved.lon) !== 0
-                ? "Current: " + (root.saved.place || "Custom location") + " · "
-                    + Number(root.saved.lat).toFixed(4) + ", " + Number(root.saved.lon).toFixed(4)
-                : "No location selected yet."
+                ? I18n.format("Current: %1 · %2, %3", [root.saved.place || I18n.tr("Custom location"),
+                    Number(root.saved.lat).toFixed(4), Number(root.saved.lon).toFixed(4)])
+                : I18n.tr("No location selected yet.")
         }
 
         Flow {

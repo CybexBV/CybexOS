@@ -188,7 +188,7 @@ SettingsPage {
                                 text: I18n.tr("Reconnect")
                                 glyph: "refresh"
                                 enabled: !SystemSettings.externalBusy
-                                Accessible.name: "Reconnect " + (account.info.identity || account.info.provider)
+                                Accessible.name: I18n.format("Reconnect %1", [account.info.identity || account.info.provider])
                                 onTriggered: SystemSettings.reconnectAccount(account.info.id,
                                     account.info.identity || account.info.provider)
                             }
@@ -198,7 +198,7 @@ SettingsPage {
                                 glyph: "delete"
                                 danger: true
                                 enabled: !page.service.busy && !account.reconnecting
-                                Accessible.name: "Remove " + (account.info.identity || account.info.provider) + " from this computer"
+                                Accessible.name: I18n.format("Remove %1 from this computer", [account.info.identity || account.info.provider])
                                 onTriggered: page.removing = account.info.id
                             }
                         }
@@ -209,7 +209,7 @@ SettingsPage {
                         divider: false
                         visible: account.info.calendar
                         label: I18n.tr("Use calendars")
-                        accessibleName: "Use calendars from " + (account.info.identity || account.info.provider)
+                        accessibleName: I18n.format("Use calendars from %1", [account.info.identity || account.info.provider])
                         checked: !account.info.calendarDisabled
                         disabledReason: account.info.locked ? I18n.tr("Managed account")
                             : account.reconnecting ? I18n.tr("Signing in…")

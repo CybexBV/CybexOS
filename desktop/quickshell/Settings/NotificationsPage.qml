@@ -28,12 +28,12 @@ SettingsPage {
 
     function sendGroupedPreview() {
         for (let i = 1; i <= 4; i++)
-            Notifs.send({ appName: "Cybex OS Settings", summary: I18n.tr("Grouped popups"), body: "Preview " + i });
+            Notifs.send({ appName: "Cybex OS Settings", summary: I18n.tr("Grouped popups"), body: I18n.format("Preview %1", [i]) });
     }
 
     function sendVerificationPreview() {
         Notifs.send({ appName: "Cybex OS Settings", summary: I18n.tr("Send verification preview"),
-            body: "Your verification code is 482913. https://example.com/" });
+            body: I18n.tr("Your verification code is 482913. https://example.com/") });
     }
 
     Column {

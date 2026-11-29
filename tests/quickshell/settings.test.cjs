@@ -510,7 +510,7 @@ test("progressive disclosure hides inactive controls without discarding latent v
     assert.doesNotMatch(sizing.slice(0, sizing.indexOf("SettingsDisclosure {")), /shellFontSize/,
         "the base size is not also in view above the disclosure");
     const preview = read("Settings/TextSizePreview.qml");
-    assert.match(preview, /"Preview · text renders at " \+ Theme\.metrics\.fontBase \+ " px"/);
+    assert.match(preview, /I18n\.format\("Preview · text renders at %1 px", \[Theme\.metrics\.fontBase\]\)/);
     assert.match(preview, /SystemClock \{\s*id:\s*clock\s*precision:\s*SystemClock\.Minutes\s*enabled:\s*root\.visible/,
         "the preview clock ticks on the minute and only while shown");
     assert.match(read("Settings/qmldir"), /^TextSizePreview TextSizePreview\.qml$/m);

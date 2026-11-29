@@ -123,7 +123,7 @@ Item {
             activeFocusOnTab: root.enabled
             Accessible.role: Accessible.RadioButton
             Accessible.name: (draft.name || modelData) + ", " + (draft.label || "") + ", "
-                + rect.width + " by " + rect.height + " at " + rect.x + ", " + rect.y
+                + I18n.format("%1 by %2 at %3, %4", [rect.width, rect.height, rect.x, rect.y])
             Accessible.checkable: true
             Accessible.checked: tile.current
             Accessible.onPressAction: root.selected(tile.modelData)
@@ -245,7 +245,8 @@ Item {
                 readonly property var draft: root.draftFor(modelData)
                 readonly property bool current: modelData === root.selectedKey
                 readonly property string status: chip.draft.enabled
-                    ? "mirrors " + (root.draftFor(chip.draft.mirror).name || "another display") : "off"
+                    ? I18n.format("mirrors %1", [root.draftFor(chip.draft.mirror).name || I18n.tr("another display")])
+                    : I18n.tr("off")
 
                 width: Math.min(chipText.implicitWidth + Theme.scaled(20),
                     Math.max(Theme.chipHeight, (root.width - root.pad) / Math.max(1, root.aside.length)
