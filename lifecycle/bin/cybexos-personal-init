@@ -70,7 +70,10 @@ def link_skills(home, share):
         slot.parent.mkdir(parents=True, exist_ok=True)
         # A stable system path follows the selected generation, including rollback.
         if not slot.exists() and not slot.is_symlink():
-            slot.symlink_to(SKILL)
+            try:
+                slot.symlink_to(SKILL)
+            except FileExistsError:
+                pass  # Made a moment ago by the other unit; the next login checks it again.
         elif not slot.is_symlink() or str(slot.readlink()) != SKILL:
             # cybex doctor says when this copy is older than the installed skill.
             print(f'Preserved personal skill at {slot}; vendor skill: {share / "skill"}')

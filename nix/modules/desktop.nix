@@ -426,6 +426,8 @@ in {
     systemd.user.services.cybexos-personal-init = {
       description = "Install vendor agent skills without replacing user skills";
       wantedBy = [ "hyprland-session.target" ];
+      # Both make the skill links; one at a time.
+      after = [ "cybexos-agent-skills.service" ];
       before = [ "quickshell.service" ];
       # Adds the account's Flathub remote once (lifecycle/bin/cybexos-personal-init).
       path = lib.optional config.services.flatpak.enable config.services.flatpak.package;

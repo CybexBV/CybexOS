@@ -72,6 +72,17 @@ class SkillLinks(Temporary):
         for slot in SLOTS:
             self.assertEqual(os.readlink(self.home / slot), LINK)
 
+    def test_a_link_made_meanwhile_is_kept(self):
+        # cybexos-agent-skills and cybexos-personal-init both link at a graphical login.
+        real = Path.symlink_to
+        def raced(path, target):
+            real(path, target)
+            raise FileExistsError(path)
+        with patch.object(Path, 'symlink_to', raced), contextlib.redirect_stdout(io.StringIO()):
+            personal.link_skills(self.home, Path('/vendor-share'))
+        for slot in SLOTS:
+            self.assertEqual(os.readlink(self.home / slot), LINK)
+
     def test_unknown_arguments_are_refused(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-personal-init'), '--skill'],
                                 env={'HOME': str(self.home), 'PATH': os.environ['PATH'],
@@ -202,6 +213,8 @@ class Units(unittest.TestCase):
         self.assertIn('unitConfig.ConditionUser = "!@system";', unit)
         self.assertIn('ExecStart = "${cfg.updaterPackage}/bin/cybexos-personal-init --skills";', unit)
         self.assertIn('Type = "oneshot";', unit)
+        self.assertIn('after = [ "cybexos-agent-skills.service" ];', self.unit('cybexos-personal-init'),
+                      'the two units make the same links, one after the other')
 
     def test_the_assistant_waits_for_the_links_without_requiring_them(self):
         unit = self.unit('cybexos-assistant')
