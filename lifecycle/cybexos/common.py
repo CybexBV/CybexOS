@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import selectors
+import threading
 import time
 
 
@@ -140,8 +141,12 @@ class Runner:
         self.log = log
         self.observer = None
 
-    def __call__(self, *args, capture=True, timeout=7200, sensitive=False, diagnostics=False):
+    def __call__(self, *args, capture=True, timeout=7200, input=None, sensitive=False, diagnostics=False):
         """Run a command; return its stdout.
+
+        `input` is written to the command's stdin from a thread, so a long
+        input and a long output can't wait on each other's pipe buffers
+        (the installer feeds `nix copy --stdin` and passwords this way).
 
         `capture=False` keeps stdout only as part of the bounded tail, for
         commands whose answer is unused (`nix-store --gc` lists every path it
@@ -159,8 +164,20 @@ class Runner:
                 except Exception:
                     pass
 
-        with subprocess.Popen(list(map(str, args)), stdin=subprocess.DEVNULL,
+        with subprocess.Popen(list(map(str, args)), stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            if input is not None:
+                def feed():
+                    try:
+                        process.stdin.write(input)
+                    except (BrokenPipeError, ValueError):
+                        pass
+                    finally:
+                        try:
+                            process.stdin.close()
+                        except (BrokenPipeError, ValueError):
+                            pass
+                threading.Thread(target=feed, daemon=True).start()
             output = bytearray() if capture else None
             wanted = diagnostics
             combined = bytearray() if wanted else Tail(self.TAIL)
