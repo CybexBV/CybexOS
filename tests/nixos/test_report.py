@@ -81,6 +81,7 @@ FIXTURE_LOG = textwrap.dedent(f'''\
 
 STUBS = {
     'cybex': f'''
+        printf '%s\\n' "$*" >>"$FIXTURE/cybex-calls"
         case $1 in
           update) printf '%s\\n' '{{"state":"awaiting-boot"}}' ;;
           version) echo '1.0.0-beta.1' ;;
@@ -111,6 +112,7 @@ STUBS = {
     'lsusb': 'cat "$FIXTURE/log"',
     'lsblk': 'echo "nvme0n1 1.8T disk"',
     'hyprctl': textwrap.dedent('''\
+        printf '%s\\n' "$*" >>"$FIXTURE/hyprctl-calls"
         if [[ $* == '-j configerrors' ]]; then
           echo '[]'
         elif [[ $* == 'monitors all -j' ]]; then
@@ -243,6 +245,12 @@ class Bundle(unittest.TestCase):
                          'cybexos-recover.service', 'cybexos-region.service'):
                 self.assertIn('LIFECYCLE_UNIT:' + unit, content['journal/update-worker.txt'])
             self.assertFalse((fixture.fixture / 'opened').exists(), '--json never opens a browser')
+            # Each status query runs once; the health check's answer is reused.
+            calls = (fixture.fixture / 'cybex-calls').read_text().splitlines()
+            self.assertEqual(calls.count('update status --json'), 1, calls)
+            self.assertEqual(calls.count('shell status --json'), 1, calls)
+            hyprctl = (fixture.fixture / 'hyprctl-calls').read_text().splitlines()
+            self.assertEqual([call for call in hyprctl if 'configerrors' in call], ['-j configerrors'], hyprctl)
 
     def test_issue_url_prefills_the_bug_form_with_a_short_environment(self):
         with tempfile.TemporaryDirectory() as directory:
