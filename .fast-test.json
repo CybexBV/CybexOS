@@ -4,7 +4,7 @@
     {
       "name": "regression",
       "where": "beast-nix",
-      "about": "The source and fixture regression suite, with the linters (tests/lint: Ruff, ShellCheck, actionlint). It runs for every change: its tests also read the docs, the workflows, the release notes and assets/scripts.",
+      "about": "The source and fixture regression suite, with the linters (tests/lint: Ruff, ShellCheck, actionlint, deadnix) and the retired-name check (scripts/check_leftovers.py). It runs for every change: its tests also read the docs, the workflows, the release notes and assets/scripts.",
       "run": "tests/fast-test-container tests/run",
       "timeout": 20
     },
