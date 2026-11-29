@@ -25,6 +25,11 @@ for what the box shows around one answer:
   view, and a file dropped on him meanwhile waits in its draft;
 - Ask Whiz goes without what the new question's draft holds, which keeps
   its chips, also when a new conversation is started again;
+- Ask Whiz from a notification (Assistant.askWith) starts a new question
+  over the conversation in view, keeps that conversation's draft and puts
+  the question after the words already in the new one's field; while he
+  works it lands in the working box's own field, with its chip, and what
+  was not sent there moves to a new conversation's draft when he is done;
 - a stopped answer's many actions wrap inside the card, and its long list
   of steps opens at its first step.
 
@@ -134,6 +139,15 @@ IPC = ('target: "assistant"'
        '\n        function aside(text: string): void { Assistant.send(text, true); }'
        '\n        function drop(url: string): void { Assistant.attachUrls([url]); }'
        '\n        function stop(): void { Assistant.stop(); }'
+       '\n        function askWith(question: string, label: string): void {'
+       ' Assistant.askWith(question, { kind: "text", label: label, text: label }); }'
+       '\n        function asideDraft(): string { return Assistant.asideDraft; }'
+       '\n        function asideAttached(): string {'
+       ' return JSON.stringify(Assistant.asideAttachments.map(item => item.label)); }'
+       '\n        function draftOf(key: string): string { return Assistant.draftOf(key); }'
+       '\n        function setDraftOf(key: string, text: string): void { Assistant.setDraftFor(key, text); }'
+       '\n        function unattach(key: string, id: string): void {'
+       ' Assistant.setAttachmentsOf(key, Assistant.attachmentsOf(key).filter(item => item.id !== id)); }'
        '\n        function parked(key: string): string {'
        ' return JSON.stringify(Assistant.attachmentsOf(key).map(item => item.id)); }')
 
@@ -224,6 +238,23 @@ def main():
                 dropped = json.loads(session.ipc("parked", at_work) or "[]")
                 assert len(dropped) == 1, dropped
                 assert json.loads(session.ipc("parked", "") or "[]") == [], session.ipc("parked", "")
+                # Ask Whiz while he works: the question and its chip land in
+                # the working box's own field, the one in view, not in a
+                # hidden draft.
+                session.ipc("askWith", "Why did this happen: “Wi-Fi dropped”?", "Wi-Fi dropped")
+                assert session.ipc("asideDraft") == "Why did this happen: “Wi-Fi dropped”?", session.ipc("asideDraft")
+                assert json.loads(session.ipc("asideAttached") or "[]") == ["Wi-Fi dropped"], \
+                    session.ipc("asideAttached")
+                assert session.ipc("draft") == "", session.ipc("draft")
+                assert session.shell_state().get("continuing") == at_work, session.shell_state()
+                session.wait(lambda: session.item("assistantAsideAttachments").get("visible"),
+                             "Ask Whiz's chip in the working box")
+                # Asked twice from the same place: one question, one chip.
+                session.ipc("askWith", "Why did this happen: “Wi-Fi dropped”?", "Wi-Fi dropped")
+                assert session.ipc("asideDraft") == "Why did this happen: “Wi-Fi dropped”?", session.ipc("asideDraft")
+                assert json.loads(session.ipc("asideAttached") or "[]") == ["Wi-Fi dropped"], \
+                    session.ipc("asideAttached")
+            session.screenshot("working-ask-whiz.png")
             (session.base / "go-stream").touch()
             done = session.finished("Why is my Wi-Fi slow?")
             assert done["status"] == "completed", done
@@ -234,6 +265,14 @@ def main():
                 assert session.shell_state().get("continuing") == at_work, session.shell_state()
                 assert json.loads(session.ipc("attached") or "[]") == dropped, session.ipc("attached")
                 session.ipc("clearAttachments")
+                # Not sent while he worked: Ask Whiz's question and chip wait
+                # in a new conversation's draft.
+                assert session.ipc("asideDraft") == "", session.ipc("asideDraft")
+                assert session.ipc("draftOf", "") == "Why did this happen: “Wi-Fi dropped”?", session.ipc("draftOf", "")
+                handed = json.loads(session.ipc("parked", "") or "[]")
+                assert len(handed) == 1, handed
+                session.ipc("setDraftOf", "", "")
+                session.ipc("unattach", "", handed[0])
             session.screenshot("reply-with-steps.png")
 
             # ---- what he did ---------------------------------------------------
@@ -272,6 +311,23 @@ def main():
             if check:
                 assert session.ipc("draft") == "Half a thought", session.ipc("draft")
             session.screenshot("conversation-draft-kept.png")
+            if check:
+                # Ask Whiz over that conversation: a new question, not this
+                # conversation's, after the words the new one's field holds.
+                session.ipc("askWith", "Why did this happen: “Disk full”?", "Disk full")
+                session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(
+                    session.shell_state()), "Ask Whiz's new question")
+                assert session.ipc("draft") == "Something else\n\nWhy did this happen: “Disk full”?", \
+                    session.ipc("draft")
+                assert session.ipc("draftOf", conversation) == "Half a thought", session.ipc("draftOf", conversation)
+                chips = json.loads(session.ipc("attached") or "[]")
+                assert len(chips) == 2 and chips[0] == kept_chip, chips
+                session.screenshot("composer-ask-whiz.png")
+                session.ipc("unattach", "", chips[1])
+                session.ipc("setDraft", "Something else")
+                session.ipc("open", conversation)
+                session.wait(lambda: session.shell_state().get("continuing") == conversation,
+                             "the conversation once more")
             session.ipc("compose")
             session.wait(lambda: session.shell_state().get("continuing") == "", "the new conversation again")
             if check:
@@ -450,6 +506,7 @@ def main():
                   "Try again and Edit on a failed answer, a widget already on the bar, and a conversation from History "
                   "with its steps, lost-context line, chips and Try again, chips per conversation, a refused question's "
                   "chips back in its own draft, an aside and a drop while he works, Ask Whiz without the draft's chips, "
+                  "Ask Whiz from a notification over a conversation and while he works, "
                   "and a stopped answer's wrapped actions and long steps, in the reply and its conversation, passed")
         finally:
             session.stop()

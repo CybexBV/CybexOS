@@ -448,8 +448,22 @@ test("Ask Whiz appears where things go wrong and only prepares the question", ()
     assert.match(notifs, /if \(action\.kind === "ask-wiz"\) \{[\s\S]*?Assistant\.askWith\(/);
     assert.match(read("SoftwareUpdate/UpdateView.qml"), /objectName: "updateAskWiz"[\s\S]*?Assistant\.askAboutUpdate\(\)/);
     const assistant = read("Common/Assistant.qml");
-    assert.match(assistant, /function askWith\(question, item\) \{[\s\S]*?draft = question;/);
-    assert.doesNotMatch(assistant.match(/function askWith[\s\S]*?\n    \}/)[0], /send\(/, "nothing is sent until Enter");
+    const askWith = assistant.match(/function askWith\(question, item\) \{[\s\S]*?\n    \}/)[0];
+    assert.doesNotMatch(askWith, /send\(/, "nothing is sent until Enter");
+    // A new question, as New question opens one: never the last conversation.
+    assert.doesNotMatch(askWith, /openFresh\(/, "Ask Whiz never reopens the last conversation");
+    assert.match(askWith, /startNew\(\);[\s\S]*?draft = AssistantTurnViews\.withQuestion\(draft, question\);[\s\S]*?openComposer\(true\);/,
+        "the question goes after the words the new question's field holds");
+    // While he works, the field in view is the working box's own.
+    assert.match(askWith, /if \(busy && canAskAside\) \{[\s\S]*?asideDraft = AssistantTurnViews\.withQuestion\(asideDraft, question\);/);
+    assert.match(assistant, /onBusyChanged: \{[\s\S]*?setDraftFor\("", AssistantTurnViews\.withQuestion\(draftOf\(""\), words\)\);/,
+        "unsent, the working box's question moves to a new conversation's draft");
+    assert.match(assistant, /const sent = carries \? attachments : aside \? asideAttachments :/,
+        "what Ask Whiz attached goes with the question asked alongside");
+    const working = read("Assistant/AssistantWorking.qml");
+    assert.match(working, /items: Assistant\.asideAttachments/);
+    assert.match(working, /onTextChanged: \{\s*if \(Assistant\.asideDraft !== text\)\s*Assistant\.asideDraft = text;/);
+    assert.match(working, /visible: Assistant\.canAskAside/);
 });
 
 test("Settings offers the new behaviour, the change log and routines", () => {

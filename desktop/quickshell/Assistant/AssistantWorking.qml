@@ -35,10 +35,14 @@ AssistantSurface {
             Qt.callLater(root.focusInput);
         }
 
-        // A question the service refused comes back to the field.
-        function onAsideReturned(text) {
-            if (asideInput.text === "")
-                asideInput.text = text;
+        // The field's words live in Assistant (asideDraft): Ask Whiz puts its
+        // question there, a question the service refused comes back there,
+        // and they outlast this box.
+        function onAsideDraftChanged() {
+            if (asideInput.text !== Assistant.asideDraft) {
+                asideInput.text = Assistant.asideDraft;
+                asideInput.cursorPosition = asideInput.length;
+            }
         }
     }
 
@@ -368,9 +372,20 @@ AssistantSurface {
     }
 
     // ---- ask something else ---------------------------------------------------------------
+    // What Ask Whiz attached to it, above the field, as the composer's are.
+    AssistantAttachments {
+        objectName: "assistantAsideAttachments"
+        width: parent.width
+        blockRadius: root.innerRadius
+        items: Assistant.asideAttachments
+        withScreen: false
+        remove: id => Assistant.removeAsideAttachment(id)
+        visible: hasAny && Assistant.canAskAside
+    }
+
     Rectangle {
         width: parent.width
-        visible: !Assistant.waiting && !(Assistant.queue !== null && Assistant.sideBusy)
+        visible: Assistant.canAskAside
         height: visible ? Math.max(Theme.scaled(38), asideInput.contentHeight + Theme.scaled(14)) : 0
         radius: root.innerRadius
         color: Theme.well
@@ -390,6 +405,11 @@ AssistantSurface {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
             Accessible.name: I18n.tr("Ask something else while Whiz works")
+            Component.onCompleted: text = Assistant.asideDraft
+            onTextChanged: {
+                if (Assistant.asideDraft !== text)
+                    Assistant.asideDraft = text;
+            }
             onActiveFocusChanged: {
                 if (activeFocus)
                     Assistant.focusRequested = true;
