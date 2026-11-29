@@ -148,7 +148,7 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     // Back under a still pointer, Hyprland is asked to look at the pointer
     // again, or the next click would still reach the window underneath.
     assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*refocus\.restart\(\);/);
-    assert.match(window, /"hl\.cursor\.move\(\{ x = " \+ \(at\.x \+ 1\) \+ ", y = " \+ at\.y \+ " \}\) "\s*\+ "hl\.cursor\.move\(\{ x = " \+ at\.x \+ ", y = " \+ at\.y \+ " \}\)"/);
+    assert.match(window, /"hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ \(at\.x \+ 1\) \+ ", y = " \+ at\.y \+ " \}\)\) "\s*\+ "hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ at\.x \+ ", y = " \+ at\.y \+ " \}\)\)"/);
     assert.match(read("shell.qml"), /faded: Assistant\.faded/);
     // A shaky click stays a click; the drag distance is the platform's.
     assert.match(window, /AssistantHelpers\.dragThreshold\(Qt\.styleHints\.startDragDistance\)/);

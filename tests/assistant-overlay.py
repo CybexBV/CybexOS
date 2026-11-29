@@ -348,7 +348,7 @@ class Session:
         # still pointer) is written down for the test to carry out.
         self.cursor_moves = base / 'cursor-moves'
         hyprctl.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
-            f'if sys.argv[1:2] == ["eval"] and sys.argv[2].startswith("hl.cursor.move("):\n'
+            f'if sys.argv[1:2] == ["eval"] and sys.argv[2].startswith("hl.dispatch(hl.dsp.cursor.move("):\n'
             f'    open({str(self.cursor_moves)!r}, "a").write(sys.argv[2] + "\\n")\n    sys.exit(0)\n'
             f'if sys.argv[1:] != ["cursorpos"]:\n    sys.exit(1)\n'
             f'with open({str(self.hyprctl_calls)!r}, "a") as log:\n    log.write("cursorpos\\n")\n'
@@ -683,7 +683,7 @@ def main():
             # does with a motion to the same place.
             asked = session.wait(lambda: session.cursor_moves.exists() and session.cursor_moves.read_text(),
                                  'the request to put the pointer where it is', timeout=2)
-            assert f"x = {round(centre[0])}, y = {round(centre[1])} }})" in asked, asked
+            assert f"x = {round(centre[0])}, y = {round(centre[1])} }}))" in asked, asked
             session.pointer.move(*centre)
             time.sleep(0.2)
             session.pointer.button(True)
@@ -748,6 +748,8 @@ def main():
             session.ipc('setting', 'assistantY', str(state['y']))
             session.wait(lambda: (lambda s: (s['x'], s['y']) == (state['x'], state['y']))(session.shell_state()),
                          'him back at his place')
+            # The place is saved at once; he glides there.
+            time.sleep(0.8)
             # The rest of the dragging runs with hovering opening the box, as
             # Settings → Assistant can choose.
             session.ipc('setting', 'assistantHover', '"open"')

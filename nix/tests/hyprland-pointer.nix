@@ -634,7 +634,7 @@ in pkgs.testers.runNixOSTest {
     sweep["journal"] = shell_journal(journal_start).splitlines()
     # What the character's request to Hyprland answers, for the record.
     sweep["cursorMove"] = machine.execute(f"runuser -u tester -- env {session} hyprctl -i 0 eval"
-                                          f" 'hl.cursor.move({{ x = {round(centre[0])}, y = {round(centre[1])} }})' 2>&1")
+                                          f" 'hl.dispatch(hl.dsp.cursor.move({{ x = {round(centre[0]) + 30}, y = {round(centre[1])} }}))' 2>&1")
     sweep["cursorAfterMove"] = cursor()
     sweep["passed"] = (sweep["faded"] and sweep["probeGotClickWhileFaded"] and not sweep["composingWhileFaded"]
                        and sweep["back"] and sweep["clickAfterReturnOpens"] and not sweep["clickAfterReturnReachedProbe"])

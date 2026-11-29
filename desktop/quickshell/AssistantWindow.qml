@@ -367,8 +367,8 @@ PanelWindow {
             const at = cursorProbe.lastGlobal;
             if (!characterHover.hovered && at !== null && !refocusCommand.running) {
                 refocusCommand.command = ["hyprctl", "eval",
-                    "hl.cursor.move({ x = " + (at.x + 1) + ", y = " + at.y + " }) "
-                    + "hl.cursor.move({ x = " + at.x + ", y = " + at.y + " })"];
+                    "hl.dispatch(hl.dsp.cursor.move({ x = " + (at.x + 1) + ", y = " + at.y + " })) "
+                    + "hl.dispatch(hl.dsp.cursor.move({ x = " + at.x + ", y = " + at.y + " }))"];
                 refocusCommand.running = true;
             }
         }
