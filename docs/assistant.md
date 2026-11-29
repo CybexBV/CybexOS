@@ -289,8 +289,12 @@ or set up themselves.
   (behind the right edge he faces left, so it does), resting on him shows
   his status, and a click or `Super+I` brings him out; picked up, he turns
   back.
-  The first time in a session he is tucked, a note beside him says where he
-  went and that a click on his hat brings him back.
+  The first time he is tucked, a note beside him says where he went and
+  that a click on his hat brings him back; it shows once
+  (`assistantTuckHintSeen`), not again after he is hidden and shown.
+  Notification toasts on his display keep clear of him: they end above him,
+  or start below him when he sits near their corner
+  (`NotifPolicy.assistantClearance`).
   A pointer that passes right across him, in and out quickly over a good
   part of him without slowing, makes him fade to a ghost and lets its clicks
   through to the window underneath. This is decided as the pointer leaves
@@ -482,6 +486,7 @@ never missed:
 | `assistantWindowContext` | a new question carries the focused window's app and title | `true` |
 | `assistantTuck` | the screen edge he is tucked behind: `""`, `left`, `right` | `""` |
 | `assistantSize` | Whiz's size: `small`, `medium`, `large` | `medium` |
+| `assistantTuckHintSeen` | the first tuck's hint was shown | `false` |
 | `assistantShown` | the character is on screen | `false` |
 | `assistantScreen`, `assistantX`, `assistantY` | where it was left | primary display, top right |
 
