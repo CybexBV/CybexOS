@@ -60,8 +60,9 @@
     },
     {
       "name": "flake-check",
-      "about": "The flake evaluates, in fast-test's Nix container on The Beast (its copy there is one commit deep, so Nix is told that's fine).",
-      "when": ["*.nix", "flake.lock"],
+      "about": "The flake evaluates, in fast-test's Nix container on The Beast (its copy there is one commit deep, so Nix is told that's fine), when a Nix file or a JSON file the Nix code reads changed.",
+      "when": ["*.nix", "flake.lock", "nix/packages/*/release.json", "lifecycle/cybexos/hardware-profiles.json", "release/compatibility.json",
+        "desktop/software/catalogue.json", "desktop/quickshell/assets/pointers/catalogue.json", "desktop/fonts.json"],
       "where": "beast-nix",
       "run": "nix --extra-experimental-features 'nix-command flakes' flake check --no-build \"git+file://$PWD?shallow=1\""
     }
