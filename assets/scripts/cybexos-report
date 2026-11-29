@@ -83,9 +83,13 @@ class Redactor:
             for value in sorted({str(value).strip() for value in values if value}, key=len, reverse=True):
                 if len(value) < 3 or (kind == 'host' and value.lower() in GENERIC_HOSTS):
                     continue
-                # Brackets keep a placeholder such as [user] from matching again.
-                self.literals.append((kind, re.compile(r'(?<![\w\[-])' + re.escape(value) + r'(?![\w\]-])'),
-                                      label))
+                # Only letters and digits continue a word: NixOS joins names
+                # with - and _, and the system's store path carries the
+                # hostname (…-nixos-system-HOST-…, also in init= on the kernel
+                # command line). Brackets keep a placeholder such as [user]
+                # from matching again.
+                self.literals.append((kind, re.compile(r'(?<![A-Za-z0-9\[])' + re.escape(value)
+                                                       + r'(?![A-Za-z0-9\]])'), label))
 
     def count(self, kind, number=1):
         if number:
@@ -325,8 +329,8 @@ def collect():
                      f"session: {os.environ.get('XDG_CURRENT_DESKTOP', '')} {os.environ.get('XDG_SESSION_TYPE', '')}".strip()]
     rc, version = run([cybex, 'version'])
     version_lines.insert(0, f"cybexos: {version if rc == 0 else 'unknown'}")
-    rc, packages = run(['nix', 'path-info', '/run/current-system'])
-    version_lines += ['', '## Packages', packages]
+    rc, system = run(['nix', 'path-info', '/run/current-system'])
+    version_lines += ['', '## Running system', system if rc == 0 else f'unavailable ({system})']
     for title, argv in (('Hyprland', ['hyprctl', 'version']), ('Quickshell', ['qs', '--version'])):
         rc, output = run(argv)
         version_lines += ['', f'## {title}', output if rc == 0 else f'unavailable ({output})']

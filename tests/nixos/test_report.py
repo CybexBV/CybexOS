@@ -102,7 +102,8 @@ STUBS = {
         cat "$FIXTURE/log"
     ''',
     'systemctl': 'case " $* " in *" is-system-running "*) echo running;; *" is-active "*) echo active;; *) echo "bad-$USER.service loaded failed failed Something on $(cat "$FIXTURE/host")";; esac',
-    'nix': 'echo "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-fixture"',
+    # NixOS names the system after its hostname.
+    'nix': f'echo "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-{HOST}-CybexOS-1.0.0-26.05"',
     'lspci': textwrap.dedent('''\
         printf '%s\\n' '00:02.0 VGA compatible controller [0300]: Intel Corporation Device [8086:7d55]' \\
           $'\\tKernel driver in use: xe' \\
@@ -148,6 +149,14 @@ class RedactorFixtures(unittest.TestCase):
         self.assertIn('/home/[user]/Downloads', text)
         for kind in ('token', 'key', 'email', 'mac', 'ipv4', 'ipv6', 'serial', 'ssid', 'home', 'host', 'user'):
             self.assertGreater(redact.counts.get(kind, 0), 0, kind)
+
+    def test_hostname_in_the_system_store_path_is_removed(self):
+        redact = self.redactor()
+        text = redact(f'/nix/store/aaaa-nixos-system-{HOST}-CybexOS-1.0.42-26.05 '
+                      f'init=/nix/store/aaaa-nixos-system-{HOST}-CybexOS-1.0.42-26.05/init {HOST}_backup')
+        self.assertNotIn(HOST, text)
+        self.assertEqual(text.count('nixos-system-[hostname]-CybexOS-1.0.42-26.05'), 2)
+        self.assertIn('[hostname]_backup', text)
 
     def test_placeholders_are_stable_when_a_username_is_a_common_word(self):
         redact = report.Redactor(users={'user'}, homes={'/home/user'})
