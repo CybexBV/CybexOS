@@ -715,10 +715,14 @@ class Daemon:
         action = request.get('action')
         phase = self.state['phase']
         if action == 'hello':
-            if request.get('client') == 'screen':
+            # The connection already received the static message and a
+            # snapshot; a screen only makes itself known, which every client
+            # sees in the next snapshot's count.
+            if request.get('client') == 'screen' and writer not in self.screens:
                 self.screens.add(writer)
-            self.send(writer, self.static)
-            self.send(writer, self.snapshot())
+                self.push()
+            else:
+                self.send(writer, self.snapshot())
         elif self.state['power']['busy']:
             # A queued shutdown must not race a new disk-writing request.
             return

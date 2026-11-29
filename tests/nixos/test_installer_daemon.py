@@ -185,6 +185,28 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('messagebus', static['reserved'])
         return await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup' and m['draft']['timezone'] == 'Europe/Amsterdam')
 
+    async def test_hello_counts_the_screen_without_sending_the_static_message_again(self):
+        await self.setup_phase()
+        await self.send(action='hello', client='screen')
+        state = await self.until(lambda m: m['type'] == 'state' and m['screens'] == 1)
+        self.assertEqual(state['phase'], 'setup')
+        # Another client, as automation, sees the attached screen.
+        reader, writer = await asyncio.open_unix_connection(str(self.root / 'run/control.sock'), limit=daemon.MAX_LINE)
+        try:
+            first = [json.loads(await reader.readline()) for _ in range(2)]
+            self.assertEqual([m['type'] for m in first], ['static', 'state'])
+            self.assertEqual(first[1]['screens'], 1)
+        finally:
+            writer.close()
+        # Saying hello again, or as another client, sends one snapshot and no static message.
+        await self.send(action='hello', client='screen')
+        await self.send(action='hello')
+        await self.until(lambda m: m['type'] == 'state')
+        await self.send(action='draft', values={'username': 'ada'})
+        await self.until(lambda m: m['type'] == 'state' and m['draft']['username'] == 'ada')
+        received = [json.loads(line)['type'] for line in self.received]
+        self.assertEqual(received.count('static'), 1, received)
+
     async def test_completed_install_accepts_one_power_request_and_blocks_new_disk_actions(self):
         await self.setup_phase()
         self.service.handle_event({'event': 'complete', 'username': 'ada', 'encrypted': True})
