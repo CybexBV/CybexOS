@@ -252,6 +252,18 @@ test("a dropped image is attached once its copy is there, and says so when the c
     }
 });
 
+test("each image says whether it is a screenshot Wiz took of the desktop", () => {
+    const assistant = read("Common/Assistant.qml");
+    // The desktop screenshot keeps its own field; every attached image carries
+    // an explicit `screenshot` flag, false for one pasted or dropped.
+    assert.match(assistant, /screenshot: screenAttached \? screenPath : "",/);
+    assert.match(assistant, /attachments: sent\.map\(item => Object\.assign\(\{ kind: item\.kind, label: item\.label, path: item\.path \|\| "",\s*text: item\.text \|\| "" \}, item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}\)\)/);
+    for (const made of [/root\.attach\(\{ kind: "image", label: I18n\.tr\("Pasted image"\), path: imagePaste\.target \}\)/,
+        /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/])
+        assert.match(assistant, made, "pasted and dropped images are not marked as screenshots");
+    assert.doesNotMatch(assistant, /kind: "image"[^}]*screenshot: true/);
+});
+
 test("a drop near a corner or a side lands there; past a side edge he tucks away", () => {
     const zones = A.snapZones({ width: 1920, height: 1080 }, 88, 40);
     assert.deepEqual(zones.map(zone => zone.id),

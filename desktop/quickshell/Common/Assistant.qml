@@ -791,8 +791,10 @@ Singleton {
             fast: root.askFast,
             conversation: continued,
             screenshot: screenAttached ? screenPath : "",
-            attachments: sent.map(item => ({ kind: item.kind, label: item.label, path: item.path || "",
-                text: item.text || "" })),
+            // Each image says whether it is a screenshot Wiz took of the
+            // desktop; a pasted or dropped picture is the person's own.
+            attachments: sent.map(item => Object.assign({ kind: item.kind, label: item.label, path: item.path || "",
+                text: item.text || "" }, item.kind === "image" ? { screenshot: item.screenshot === true } : {})),
             context: context
         };
         // The service owns the screenshot and images from here and deletes them.
