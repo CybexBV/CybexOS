@@ -200,7 +200,7 @@ SettingsPage {
                                     Text {
                                         id: sampleTime
                                         anchors.right: parent.right
-                                        text: "now"
+                                        text: I18n.tr("now")
                                         font.family: Theme.fontMono
                                         font.pixelSize: Theme.typography.metadata
                                         color: Theme.textFaint

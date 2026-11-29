@@ -80,7 +80,7 @@ SettingsGroup {
                     visible: !entry.confirming
                     anchors.verticalCenter: parent.verticalCenter
                     compact: true
-                    text: "Remove " + entry.vpn.name + "…"
+                    text: I18n.format("Remove %1…", [entry.vpn.name])
                     tooltip: I18n.tr("Remove…")
                     glyph: "delete"
                     danger: true
@@ -92,7 +92,7 @@ SettingsGroup {
                     metrics: Theme.switchRow
                     checked: entry.pending !== "" ? entry.pending === "connect" : NetworkHelpers.isVpnActive(entry.vpn)
                     enabled: !root.service.busy
-                    accessibleName: "Connect " + entry.vpn.name
+                    accessibleName: I18n.format("Connect %1", [entry.vpn.name])
                     onToggled: value => root.run(value ? "connect" : "disconnect", {uuid: entry.modelData})
                 }
             }
@@ -100,7 +100,7 @@ SettingsGroup {
                 width: parent.width
                 divider: false
                 visible: entry.confirming
-                label: "Remove " + entry.vpn.name + "?"
+                label: I18n.format("Remove %1?", [entry.vpn.name])
                 hint: I18n.tr("Its settings and saved sign-in are deleted from this computer.")
                 hintTone: "warning"
 

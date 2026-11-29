@@ -123,7 +123,7 @@ Column {
             label: I18n.tr("Height")
             model: page.drawablePresets.concat([{ value: "custom", label: I18n.tr("Custom") }])
             current: page.showCustomHeight ? "custom" : Settings.barHeight
-            caption: page.showCustomHeight ? "" : Settings.barHeight + " px"
+            caption: page.showCustomHeight ? "" : I18n.format("%1 px", [Settings.barHeight])
             // The bar never draws shorter than its controls; say so rather
             // than leave a preset that changes nothing unexplained.
             hint: Theme.barHeight > Settings.barHeight

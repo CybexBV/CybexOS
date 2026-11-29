@@ -450,7 +450,8 @@ SettingsPage {
                             readonly property var row: AssistantHelpers.changeRow(modelData, SettingsSearchData.ROWS,
                                 Settings.defaults)
                             width: parent.width
-                            label: row.label
+                            // A setting is named as Settings names it, in the shell's language.
+                            label: row.kind === "setting" ? I18n.tr(row.label) : row.label
                             labelMono: row.kind === "file"
                             value: page.changeValue(row)
                             valueColor: row.status === "blocked" || row.status === "changed" ? Theme.amber
