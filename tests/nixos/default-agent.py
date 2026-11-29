@@ -172,6 +172,8 @@ def main() -> None:
         result = run_launcher(environment, "set", "claude", cwd=working)
         assert result.returncode == 127
         assert preference.read_text() == "codex\n", "missing agent replaced the default"
+        assert "features.proprietary" in result.stderr, result.stderr
+        assert "features.developer" not in result.stderr, result.stderr
         (binaries / "claude.disabled").rename(binaries / "claude")
 
         result = run_launcher(environment, "list", cwd=working)

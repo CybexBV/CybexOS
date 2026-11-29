@@ -19,6 +19,8 @@ from .protocol import LOG
 
 
 MAX_SENTENCES = 40
+# A language speech-dispatcher's SET LANGUAGE takes ("en", "pt-BR", "nl_NL").
+LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?")
 CODE_NOTE = "I put the code in the reply."
 
 _FENCE = re.compile(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)", re.S)
@@ -120,7 +122,11 @@ class Ssip:
             remaining = deadline - loop.time()
             if remaining <= 0:
                 return "timeout"
-            code, body = await asyncio.wait_for(self.events.get(), remaining)
+            try:
+                code, body = await asyncio.wait_for(self.events.get(), remaining)
+            except TimeoutError:
+                # A sentence without its end event: the reply goes on with the next.
+                return "timeout"
             if code == 0:
                 raise SsipError("speech-dispatcher closed the connection")
             if message and body and body[0] != message:
@@ -166,7 +172,7 @@ class Speaker:
         self.counter += 1
         identifier = f"s-{self.counter}"
         items = sentences(text)
-        language = language if isinstance(language, str) and re.fullmatch(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?", language) else None
+        language = language if isinstance(language, str) and LANGUAGE.fullmatch(language) else None
         self.task = asyncio.create_task(self._run(identifier, items, language))
         return {"id": identifier, "sentences": items}
 

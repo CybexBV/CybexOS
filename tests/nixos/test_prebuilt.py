@@ -266,7 +266,7 @@ class FailedBuilds(unittest.TestCase):
 class EngineGuard(unittest.TestCase):
     setUp = lifecycle.EngineTests.setUp
 
-    def plan(self, expected, graph=None, vendor=None, declared=None):
+    def plan(self, expected, graph=None, vendor=None, declared=None, root=ROOT):
         graph = graph or {ROOT: node(HELLO, preferLocalBuild='1'), HELLO: GRAPH[HELLO]}
         original = self.engine.run
         def run(*args, **kwargs):
@@ -275,15 +275,15 @@ class EngineGuard(unittest.TestCase):
                 self.assertTrue(kwargs.get('diagnostics'))
                 self.assertIn('--no-update-lock-file', args)
                 return f'these {len(graph)} derivations will be built:\n' + ''.join(f'  {d}\n' for d in graph)
-            if args[:3] == ('nix', 'eval', '--raw'):
-                return ROOT
+            self.assertNotEqual(args[:3], ('nix', 'eval', '--raw'), 'one evaluation names the root and its lists')
             if args[:3] == ('nix', 'eval', '--json') and '--apply' in args:
                 apply = args.index('--apply')
                 self.assertTrue(args[apply - 1].endswith('#nixosConfigurations.cybexos.config.system.build'))
-                # An older release has neither list.
-                self.assertIn('build.cybexosVendorBuilds or [ ]', args[apply + 1])
-                self.assertIn('build.cybexosDeclaredBuilds or [ ]', args[apply + 1])
-                return json.dumps({'expected': expected, 'vendor': [] if vendor is None else vendor,
+                self.assertIn('root = build.toplevel.drvPath;', args[apply + 1])
+                # Every release an updater stages declares both lists.
+                self.assertIn('vendor = build.cybexosVendorBuilds;', args[apply + 1])
+                self.assertIn('declared = build.cybexosDeclaredBuilds;', args[apply + 1])
+                return json.dumps({'root': root, 'expected': expected, 'vendor': [] if vendor is None else vendor,
                                    'declared': [] if declared is None else declared})
             if args[:3] == ('nix', 'derivation', 'show'):
                 return shown(graph)(*args)
@@ -327,6 +327,13 @@ class EngineGuard(unittest.TestCase):
                                            ([VENDOR], {VENDOR: True}, []), ([VENDOR], [], 'all')):
             with self.subTest(expected=expected, vendor=vendor, declared=declared):
                 self.plan(expected, vendor=vendor, declared=declared)
+                with self.assertRaisesRegex(Failure, 'no valid build plan'):
+                    self.engine.stage('upstream')
+
+    def test_a_missing_or_malformed_root_is_no_build_plan(self):
+        for root in (None, '', 'nixos-system.drv', '/nix/store/' + 'a' * 32 + '-nixos-system', ['/nix/store/x.drv']):
+            with self.subTest(root=root):
+                self.plan([], root=root)
                 with self.assertRaisesRegex(Failure, 'no valid build plan'):
                     self.engine.stage('upstream')
 

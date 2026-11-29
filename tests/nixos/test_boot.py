@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lifecycle'))
 from cybexos.boot import (Systems, confirm_start, dump_environment, grub_entry, label, label_menu,
-                          load_environment, menu, trial)
+                          menu, parse_environment, trial)
 from cybexos.common import Failure
 
 OLD = '/nix/store/' + 'a' * 32 + '-nixos-system-old'
@@ -210,7 +210,7 @@ class GrubEnvironmentTests(unittest.TestCase):
     def values(self):
         data = self.environment.read_bytes()
         self.assertEqual(len(data), 1024)
-        return load_environment(data)
+        return parse_environment(data)[0]
 
     def test_encoding_round_trip_and_escapes(self):
         values = {'saved_entry': 'cybexos-generations>cybexos-system-' + 'a' * 32, 'odd': 'back\\slash\nnewline', 'empty': ''}
@@ -218,12 +218,12 @@ class GrubEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(block), 1024)
         self.assertTrue(block.startswith(b'# GRUB Environment Block\n'))
         self.assertTrue(block.endswith(b'#'))
-        self.assertEqual(load_environment(block), values)
+        self.assertEqual(parse_environment(block)[0], values)
         with self.assertRaisesRegex(Failure, 'full'):
             dump_environment({'large': 'x' * 1024})
         for broken in [b'not an environment block', b'# GRUB Environment Block\nname', b'# GRUB Environment Block\nname=value']:
             with self.subTest(broken=broken), self.assertRaises(Failure):
-                load_environment(broken)
+                parse_environment(broken)
 
     def test_trial_commit_restore_and_disarm(self):
         old = 'cybexos-generations>cybexos-system-' + 'a' * 32
@@ -283,7 +283,7 @@ class GrubEnvironmentTests(unittest.TestCase):
         native = self.directory / 'native'
         subprocess.run(['grub-editenv', str(native), 'create'], check=True)
         subprocess.run(['grub-editenv', str(native), 'set', 'next_entry=x>y', 'odd=a\\b'], check=True)
-        self.assertEqual(load_environment(native.read_bytes()), {'next_entry': 'x>y', 'odd': 'a\\b'})
+        self.assertEqual(parse_environment(native.read_bytes())[0], {'next_entry': 'x>y', 'odd': 'a\\b'})
         self.assertEqual(native.read_bytes(), dump_environment({'next_entry': 'x>y', 'odd': 'a\\b'}))
         # A trial on a block from grub-install equals GRUB's own encoding.
         old = 'cybexos-generations>cybexos-system-' + 'a' * 32

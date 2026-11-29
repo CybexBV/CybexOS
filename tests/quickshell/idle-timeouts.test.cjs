@@ -132,7 +132,9 @@ test("a locked screen goes dark a minute after the last input", t => {
 
 function resolverFixture(t) {
     const root = scratch(t);
-    const config = path.join(root, "config");
+    // The shell keeps shell.json in ~/.config whatever XDG_CONFIG_HOME says
+    // (Common/Settings.qml), so HOME's .config is the settings folder here.
+    const config = path.join(root, ".config");
     const data = path.join(root, "data");
     const run = path.join(root, "run");
     const runtime = path.join(data, "cybexos/runtime");
@@ -154,7 +156,7 @@ function resolverFixture(t) {
         exec() {
             const result = spawnSync("bash", [script, "exec", "hypridle"], {
                 encoding: "utf8",
-                env: { ...process.env, XDG_CONFIG_HOME: config, XDG_DATA_HOME: data,
+                env: { ...process.env, HOME: root, XDG_CONFIG_HOME: config, XDG_DATA_HOME: data,
                     XDG_RUNTIME_DIR: run }
             });
             assert.equal(result.status, 0, result.stderr);

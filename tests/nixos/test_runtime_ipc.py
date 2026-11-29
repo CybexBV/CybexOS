@@ -244,6 +244,24 @@ printf '%s' "${{XDG_DATA_DIRS:-}}" > {shlex.quote(str(captured_dirs))}
         self.assertEqual(got_dirs, clean_dirs)
         self.assertFalse(any('set-environment' in line or 'dbus-update' in line or 'try-restart' in line for line in log), log)
 
+    def test_idle_timeouts_come_from_the_settings_file_the_shell_writes(self):
+        # The shell writes ~/.config/cybexos/shell.json even when
+        # XDG_CONFIG_HOME names another folder, as it does here.
+        root = Path(self.temporary.name)
+        (root / 'vendor/hypr').mkdir()
+        (root / 'vendor/hypr/hypridle.conf').write_text('vendor\n')
+        (self.shell / 'scripts/hypridle-config.py').write_text(
+            'import sys\nprint("rendered from " + sys.argv[1])\n')
+        bin_dir = root / 'bin'; bin_dir.mkdir()
+        for name, body in (('hypridle', 'cat "$2"'), ('cybexos-session-action', 'true')):
+            (bin_dir / name).write_text('#!/bin/sh\n' + body + '\n')
+            (bin_dir / name).chmod(0o755)
+        result = self.run_command(self.command, 'exec', 'hypridle',
+                                  environment={'PATH': f"{bin_dir}:{os.environ['PATH']}"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(),
+                         'rendered from ' + str(root / 'home/.config/cybexos/shell.json'))
+
 
 if __name__ == '__main__':
     unittest.main()

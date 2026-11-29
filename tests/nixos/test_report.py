@@ -81,6 +81,7 @@ FIXTURE_LOG = textwrap.dedent(f'''\
 
 STUBS = {
     'cybex': f'''
+        printf '%s\\n' "$*" >>"$FIXTURE/cybex-calls"
         case $1 in
           update) printf '%s\\n' '{{"state":"awaiting-boot"}}' ;;
           version) echo '1.0.0-beta.1' ;;
@@ -102,7 +103,8 @@ STUBS = {
         cat "$FIXTURE/log"
     ''',
     'systemctl': 'case " $* " in *" is-system-running "*) echo running;; *" is-active "*) echo active;; *) echo "bad-$USER.service loaded failed failed Something on $(cat "$FIXTURE/host")";; esac',
-    'nix': 'echo "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-fixture"',
+    # NixOS names the system after its hostname.
+    'nix': f'echo "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-{HOST}-CybexOS-1.0.0-26.05"',
     'lspci': textwrap.dedent('''\
         printf '%s\\n' '00:02.0 VGA compatible controller [0300]: Intel Corporation Device [8086:7d55]' \\
           $'\\tKernel driver in use: xe' \\
@@ -110,6 +112,7 @@ STUBS = {
     'lsusb': 'cat "$FIXTURE/log"',
     'lsblk': 'echo "nvme0n1 1.8T disk"',
     'hyprctl': textwrap.dedent('''\
+        printf '%s\\n' "$*" >>"$FIXTURE/hyprctl-calls"
         if [[ $* == '-j configerrors' ]]; then
           echo '[]'
         elif [[ $* == 'monitors all -j' ]]; then
@@ -148,6 +151,14 @@ class RedactorFixtures(unittest.TestCase):
         self.assertIn('/home/[user]/Downloads', text)
         for kind in ('token', 'key', 'email', 'mac', 'ipv4', 'ipv6', 'serial', 'ssid', 'home', 'host', 'user'):
             self.assertGreater(redact.counts.get(kind, 0), 0, kind)
+
+    def test_hostname_in_the_system_store_path_is_removed(self):
+        redact = self.redactor()
+        text = redact(f'/nix/store/aaaa-nixos-system-{HOST}-CybexOS-1.0.42-26.05 '
+                      f'init=/nix/store/aaaa-nixos-system-{HOST}-CybexOS-1.0.42-26.05/init {HOST}_backup')
+        self.assertNotIn(HOST, text)
+        self.assertEqual(text.count('nixos-system-[hostname]-CybexOS-1.0.42-26.05'), 2)
+        self.assertIn('[hostname]_backup', text)
 
     def test_placeholders_are_stable_when_a_username_is_a_common_word(self):
         redact = report.Redactor(users={'user'}, homes={'/home/user'})
@@ -234,6 +245,13 @@ class Bundle(unittest.TestCase):
                          'cybexos-recover.service', 'cybexos-region.service'):
                 self.assertIn('LIFECYCLE_UNIT:' + unit, content['journal/update-worker.txt'])
             self.assertFalse((fixture.fixture / 'opened').exists(), '--json never opens a browser')
+            # Each status query runs once; the health check's answer is reused.
+            calls = (fixture.fixture / 'cybex-calls').read_text().splitlines()
+            self.assertEqual(calls.count('update status --json'), 1, calls)
+            self.assertEqual(calls.count('shell status --json'), 1, calls)
+            self.assertIn('hardware --json', calls)
+            hyprctl = (fixture.fixture / 'hyprctl-calls').read_text().splitlines()
+            self.assertEqual([call for call in hyprctl if 'configerrors' in call], ['-j configerrors'], hyprctl)
 
     def test_issue_url_prefills_the_bug_form_with_a_short_environment(self):
         with tempfile.TemporaryDirectory() as directory:

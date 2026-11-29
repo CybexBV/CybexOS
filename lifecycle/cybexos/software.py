@@ -346,12 +346,20 @@ def search(query='', *, config='/etc/nixos', installed='/etc/cybexos/software.js
     cache = cache_directory(cache)
     run = run or Runner()
     with locked(cache / 'catalogue.lock'):
-        index = read(cache / 'catalogue.json', {})
-        if index.get('identity') != before:
+        try:
+            index = read(cache / 'catalogue.json', {})
+        except Failure:
+            index = {}  # a damaged cache is rebuilt, like catalogue()'s
+        if (not isinstance(index, dict) or index.get('identity') != before
+                or not isinstance(index.get('packages'), list)):
             # Includes machine overlays; neither discovery nor lock refresh.
             expression = 'import (builtins.toPath ' + json.dumps(str(EXPRESSION)) + ') { machine = ' + json.dumps('path:' + str(config)) + '; }'
-            data = parse(run('nix', 'eval', '--json', '--offline', '--no-update-lock-file',
-                             '--impure', '--expr', expression, timeout=600, sensitive=True))
+            try:
+                data = parse(run('nix', 'eval', '--json', '--offline', '--no-update-lock-file',
+                                 '--impure', '--expr', expression, timeout=600, sensitive=True))
+            except CommandFailure:
+                # Its message points at a deployment's build log; a search has none.
+                raise Failure("Software couldn't read this computer's package set. Check your configuration and refresh.") from None
             if not isinstance(data, list):
                 raise Failure('Nix returned an invalid package catalogue.')
             rows = []

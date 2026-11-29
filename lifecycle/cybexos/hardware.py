@@ -273,7 +273,7 @@ def configured_support(assessment, etc):
             guidance = 'Review the Laptop fixes check and hardware support documentation before enabling the profile.'
         else:
             guidance = (f'To enable it, add cybexos.hardware.profile = "{detected}"; to your personal NixOS module, '
-                        'then prepare and review the change with cybex update local through the normal staged updater.')
+                        'then prepare and review the change with cybex update stage local through the normal staged updater.')
     elif not detected and configured:
         state, summary = 'generic', 'No approved catalogue profile matches this computer.'
     else:

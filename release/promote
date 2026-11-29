@@ -37,7 +37,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'lifecycle'))
 from cybexos.common import Failure  # noqa: E402
 from cybexos.inputs import pin, release_name  # noqa: E402
-from cybexos.trust import version  # noqa: E402
+from cybexos.trust import NOTES_LIMIT, release_body, version  # noqa: E402
 
 REPO = os.environ.get('CYBEXOS_RELEASE_REPO', 'CybexBV/CybexOS')
 SOAK_HOURS = 7 * 24
@@ -157,8 +157,7 @@ def compatible(candidate, current):
 
 def body(item):
     """A release's notes without their own "# Cybex OS VERSION" heading."""
-    text = (item.get('body') or '').strip()
-    return re.sub(rf'^#\s+Cybex OS {re.escape(item["version"])}\s*\n+', '', text).strip()
+    return release_body(item['version'], item.get('body') or '')
 
 
 def combined(target, skipped, previous):
@@ -169,9 +168,15 @@ def combined(target, skipped, previous):
     parts = [f'# Cybex OS {target["version"]}',
              f'This stable release also includes {names}, published on the beta channel since {since}.',
              body(target)]
+    text = '\n\n'.join(part for part in parts if part)
+    # Machines read at most NOTES_LIMIT characters of a release's notes
+    # (trust.discover): the oldest sections are left out first.
     for item in skipped:
-        parts += [f'## From Cybex OS {item["version"]}', body(item)]
-    return '\n\n'.join(part for part in parts if part) + '\n'
+        section = '\n\n'.join(part for part in (f'## From Cybex OS {item["version"]}', body(item)) if part)
+        if len(text) + 2 + len(section) > NOTES_LIMIT:
+            break
+        text += '\n\n' + section
+    return text + '\n'
 
 
 def edit(text):

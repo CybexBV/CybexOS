@@ -88,7 +88,7 @@ class ConfigurationIdentityTests(unittest.TestCase):
                 original(src, dst, **kwargs)
                 raise OSError('interrupted configuration copy')
 
-            with patch('cybexos.engine.shutil.copyfile', side_effect=interrupted):
+            with patch('cybexos.config_tree.shutil.copyfile', side_effect=interrupted):
                 with self.assertRaisesRegex(shutil.Error, 'interrupted configuration copy'):
                     copy_config(source, target)
             self.assertFalse(target.exists(), 'A partial copy must never look like a retained configuration')
@@ -160,7 +160,7 @@ class ConfigurationIdentityTests(unittest.TestCase):
                         # size is recorded, avoiding scheduling-dependent races.
                         personal.write_bytes(updated)
                         return metadata
-                    with patch('cybexos.engine.os.fstat', side_effect=edit_after_size_is_observed):
+                    with patch('cybexos.config_tree.os.fstat', side_effect=edit_after_size_is_observed):
                         with self.assertRaisesRegex(Failure, 'configuration changed'):
                             config_digest(root)
                     self.assertEqual(personal.read_bytes(), updated)
@@ -665,7 +665,8 @@ class FakeRunner:
         # The prebuilt check: a candidate whose plan holds nothing to build.
         if args[:3]==('nix','eval','--raw') and any(a.endswith('.toplevel.drvPath') for a in args):
             return '/nix/store/'+'a'*32+'-nixos-system-cybexos.drv'
-        if args[:3]==('nix','eval','--json') and any('cybexosDeclaredBuilds' in a for a in args):return json.dumps({'expected':[],'vendor':[],'declared':[]})
+        if args[:3]==('nix','eval','--json') and any('cybexosDeclaredBuilds' in a for a in args):
+            return json.dumps({'root':'/nix/store/'+'a'*32+'-nixos-system-cybexos.drv','expected':[],'vendor':[],'declared':[]})
         if args[:2]==('nix','build') and '--dry-run' in args:return ''
         if args[:2]==('nix','build'):return json.dumps([{'outputs':{'out':NEW_SYSTEM}}])
         if args[:3]==('nix','store','diff-closures'):return 'hello: 1 → 2\n'
@@ -1255,6 +1256,36 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(Failure):
             self.engine.apply(first['id'], first['reviewToken'])
 
+    def test_an_interrupted_preparation_also_ends_the_prepared_update_it_replaced(self):
+        # Shutdown kills the worker mid-build: no handler concludes either one.
+        outcome = lambda tx: (read(tx / 'outcome.json') or {}).get('outcome')
+        first = self.engine.stage('upstream')
+        during = []
+        def killed(args):
+            if args[:2] == ('nix', 'build') and '--dry-run' not in args:
+                during.append(read(self.engine.status_path))
+                return True
+            return False
+        self.runner.fail = killed
+        with self.assertRaises(Failure):
+            self.engine.stage('both')
+        self.runner.fail = None
+        status = during[-1]
+        self.assertEqual((status['state'], status['replaces']), ('building', first['id']))
+        attempt = self.engine.tx(status['transaction'])
+        # The state the killed worker left behind.
+        (attempt / 'outcome.json').unlink()
+        atomic(self.engine.status_path, status, 0o644)
+        self.engine.recover()
+        self.assertEqual(read(self.engine.status_path)['state'], 'interrupted')
+        self.assertEqual(outcome(attempt), 'interrupted')
+        self.assertEqual(outcome(self.engine.tx(first['id'])), 'superseded')
+        # A replacement that finished names nothing it still replaces.
+        third = self.engine.stage('upstream')
+        self.engine.stage('both')
+        self.assertIsNone(read(self.engine.status_path)['replaces'])
+        self.assertEqual(outcome(self.engine.tx(third['id'])), 'superseded')
+
     def test_transactions_record_how_they_ended(self):
         # Storage cleanup releases an ended preview's roots after a few days.
         outcome = lambda record: (read(self.engine.tx(record['id']) / 'outcome.json') or {}).get('outcome')
@@ -1733,6 +1764,24 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(self.engine.pending_path.exists())
         self.assertFalse(any(args[-1:] == ('test',) for args in self.runner.calls))
 
+    def test_rolling_back_another_deployment_keeps_the_pending_one(self):
+        # Any retained deployment record can be named for a rollback.
+        earlier = self.engine.stage('upstream')
+        self.engine.discard(earlier['id'])
+        record = self.engine.stage('upstream')
+        self.engine.apply(record['id'], record['reviewToken'])
+        pending = read(self.engine.pending_path)
+        self.assertEqual(pending['id'], record['id'])
+        calls = len(self.runner.calls)
+        with self.assertRaisesRegex(Failure, 'Another deployment awaits'):
+            self.engine.rollback(earlier['id'])
+        self.assertEqual(read(self.engine.pending_path), pending)
+        self.assertEqual(len(self.runner.calls), calls)
+        # The pending deployment itself, by name or not, still rolls back.
+        self.engine.rollback(record['id'])
+        self.assertFalse(self.engine.pending_path.exists())
+        self.assertTrue((self.engine.tx(record['id']) / 'failed.json').exists())
+
     def test_repeated_rollback_does_not_select_edited_previous_working_tree(self):
         record = self.engine.stage('upstream')
         self.engine.apply(record['id'], record['reviewToken'])
@@ -1890,7 +1939,7 @@ class EngineTests(unittest.TestCase):
                 raise OSError('interrupted personal backup')
             return original(src, dst, **kwargs)
 
-        with patch('cybexos.engine.shutil.copyfile', side_effect=interrupted):
+        with patch('cybexos.config_tree.shutil.copyfile', side_effect=interrupted):
             with self.assertRaisesRegex(shutil.Error, 'interrupted personal backup'):
                 self.engine.rollback(record['id'])
         self.assertEqual(read(self.engine.status_path)['state'], 'recovery-failed')

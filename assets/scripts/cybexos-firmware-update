@@ -6,11 +6,13 @@ through its supervised worker. `interactive` remains an explicit CLI review.
 fwupd handles authorization and verifies publisher signatures. Firmware changes
 are not reverted by a Nix generation rollback. No command reboots the machine.
 
-  cybexos-firmware-update plan
+  cybexos-firmware-update plan [--refresh]
   cybexos-firmware-update interactive
-  cybexos-firmware-update install [--events PATH]
+  cybexos-firmware-update install [--events PATH] [--plan PATH]
 
-`plan` is read-only and prints {"devices": [...]}. `install` appends one
+`plan` is read-only and prints {"devices": [...]}; --refresh first refreshes
+fwupd's signed metadata. `install --plan` installs only the device releases
+that plan file lists, exactly as they were reviewed. `install` appends one
 compact JSON object per line to PATH, flushed as it happens, and writes
 human-readable progress to stdout for the run log. It always ends the event
 stream with exactly one `summary`. Exit status: 0 when nothing failed
@@ -666,7 +668,7 @@ def command_install(events_path, out, interactive=False, plan_path=None):
                 reason, message = "other", error_message(error) or FAILURE_MESSAGES["other"]
             out.line(message)
             events.emit("failed", id="", reason=reason, message=message)
-            events.emit("summary", installed=0, failed=1, needsReboot=False)
+            events.emit("summary", installed=0, failed=1, needsReboot=False, needsShutdown=False)
             return EXIT_SETUP
         if interactive and plan:
             out.line("Available firmware updates:")

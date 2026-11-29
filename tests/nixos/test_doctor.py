@@ -289,11 +289,11 @@ class Contract(unittest.TestCase):
                                  'status': 'experimental', 'summary': 'Needs physical testing.', 'limitations': []},
                      'kernel': '7.3', 'configuration': {'state': 'available', 'configuredKernel': '7.3.1',
                          'summary': 'Profile settings are not configured.',
-                         'guidance': 'Review your personal configuration with cybex update local.'}}
+                         'guidance': 'Review your personal configuration with cybex update stage local.'}}
         self.fixture.write('hardware.json', json.dumps(inventory))
         check = by_id(self.fixture.report())['hardware-support']
         self.assertEqual(check['state'], 'suggestion')
-        for expected in ('not configured', 'cybex update local', 'Running kernel: 7.3.', 'Configured kernel: 7.3.1.'):
+        for expected in ('not configured', 'cybex update stage local', 'Running kernel: 7.3.', 'Configured kernel: 7.3.1.'):
             self.assertIn(expected, check['detail'])
         self.assertEqual(check['facts']['configuration'], inventory['configuration'])
         for state in ('configured', 'live'):

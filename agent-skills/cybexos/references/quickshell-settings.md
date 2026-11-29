@@ -160,6 +160,8 @@ errors.
 
 Do not claim that a file comparison alone proves live application. If there is
 no machine-readable observable, ask the user to confirm the visible result. If
-the live check fails, atomically restore the exact backup, restart only
+the live check fails, undo the edit through the same writer: hand it the
+`text` it returned as `baseline` and the text you first read as `candidate`,
+so a change made in Settings meanwhile still stays. Then restart only
 `quickshell.service`, and repeat `qs_live_begin` and `qs_live_end`. Never use
 `pkill qs`.
