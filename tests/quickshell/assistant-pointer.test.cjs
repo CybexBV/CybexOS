@@ -166,6 +166,35 @@ test("back under a still pointer, the nudge goes a pixel towards his middle, nev
     assert.ok(A.REFOCUS_FIRST_MS < 100 && A.REFOCUS_TRIES >= 2);
 });
 
+test("his menu opens beside him, level with his top, never over his face", () => {
+    const output = { width: 1440, height: 900 };
+    const menu = { width: 200, height: 220 };
+    const gap = 8;
+    const covers = (place, area) => place.x < area.x + area.width && place.x + menu.width > area.x
+        && place.y < area.y + area.height && place.y + menu.height > area.y;
+    // His default place: by the right edge, below the bar. Left of him.
+    const corner = A.hitArea(A.placement({}, 88, output, 40), 88, "", 1440, 6, 40);
+    const atCorner = A.menuPlacement(corner, menu, output, "", 32, gap, 40);
+    assert.deepEqual(atCorner, { x: corner.x - gap - menu.width, y: corner.y });
+    assert.ok(!covers(atCorner, corner));
+    // Room on the right: right of him.
+    const middle = A.hitArea({ x: 400, y: 300 }, 88, "", 1440, 6, 40);
+    assert.deepEqual(A.menuPlacement(middle, menu, output, "", 32, gap, 40), { x: middle.x + middle.width + gap, y: 300 - 6 });
+    // Low on the output: raised to stay on it, still beside him.
+    const low = A.hitArea({ x: 400, y: 840 }, 88, "", 1440, 6, 40);
+    const raised = A.menuPlacement(low, menu, output, "", 32, gap, 40);
+    assert.equal(raised.y, 900 - menu.height - A.EDGE);
+    assert.ok(!covers(raised, low));
+    // Under the bar's band: below it.
+    const top = A.hitArea({ x: 400, y: 0 }, 88, "", 1440, 6, 40);
+    assert.equal(A.menuPlacement(top, menu, output, "", 32, gap, 40).y, 40);
+    // Tucked: beside the strip that shows.
+    const right = A.hitArea({ x: A.tuckedX("right", 88, 1440), y: 300 }, 88, "right", 1440, 6, 40);
+    assert.equal(A.menuPlacement(right, menu, output, "right", 32, gap, 40).x, 1440 - 32 - gap - menu.width);
+    const left = A.hitArea({ x: A.tuckedX("left", 88, 1440), y: 300 }, 88, "left", 1440, 6, 40);
+    assert.equal(A.menuPlacement(left, menu, output, "left", 32, gap, 40).x, 32 + gap);
+});
+
 test("a short shaky press is a click; the drag distance follows the platform", () => {
     assert.equal(A.dragThreshold(10), 10);
     assert.equal(A.dragThreshold(2), A.DRAG_THRESHOLD, "never below the shell's own");
@@ -249,6 +278,8 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     for (const id of ["new", "history", "untuck", "tuck", "settings", "hide"])
         assert.match(window, new RegExp(`case "${id}":`), id);
     assert.match(window, /Region \{\s*item: menuMask\s*\}/);
+    assert.match(window, /readonly property var place: AssistantHelpers\.menuPlacement\(root\.hitArea,/);
+    assert.doesNotMatch(window, /menuAt/);
     assert.match(window, /Accessible\.onPressAction: Assistant\.characterClicked\(\)/);
     // Nothing claims an action Qt Quick does not have.
     assert.doesNotMatch(window, /Menu key/);

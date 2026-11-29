@@ -29,7 +29,7 @@ import "Common/AssistantHelpers.js" as AssistantHelpers
 // surroundings, makes him fade and lets clicks through to the window
 // underneath (assistantFade): until the pointer comes to rest on him, or a
 // few seconds after it has gone elsewhere. A pointer that comes to rest on
-// him never fades him. A right click offers a short menu.
+// him never fades him. A right click offers a short menu beside him.
 PanelWindow {
     id: root
 
@@ -815,7 +815,7 @@ PanelWindow {
             }
             onReleased: mouse => {
                 if (mouse.button === Qt.RightButton) {
-                    root.openMenu(mouse.x, mouse.y);
+                    root.openMenu();
                     return;
                 }
                 root.pressing = false;
@@ -1011,11 +1011,12 @@ PanelWindow {
             id: menu
             opener: menuAnchor
             accessibleName: I18n.tr("Whiz")
-            // Below and right of the click, kept on the output.
-            x: AssistantHelpers.clamp(root.menuAt.x, AssistantHelpers.EDGE,
-                Math.max(AssistantHelpers.EDGE, root.width - width - AssistantHelpers.EDGE))
-            y: root.menuAt.y + Theme.scaled(4) + height <= root.height - AssistantHelpers.EDGE
-                ? root.menuAt.y + Theme.scaled(4) : Math.max(AssistantHelpers.EDGE, root.menuAt.y - height - Theme.scaled(4))
+            // Beside him, never over his face (AssistantHelpers.menuPlacement).
+            readonly property var place: AssistantHelpers.menuPlacement(root.hitArea, { width: width, height: height },
+                { width: root.width, height: root.height }, root.tuck, Math.round(root.size * AssistantHelpers.TUCK_VISIBLE),
+                Theme.scaled(8), root.topReserve)
+            x: place.x
+            y: place.y
             entries: [
                 { id: "new", glyph: "edit", label: I18n.tr("New question") },
                 { id: "history", glyph: "history", label: I18n.tr("History") },
@@ -1090,13 +1091,10 @@ PanelWindow {
     // His menu's arrows: out from behind his edge, or towards the nearer one.
     readonly property string outArrow: tuck === "left" ? "chevron_right" : "chevron_left"
     readonly property string asideArrow: nearSide === "left" ? "chevron_left" : "chevron_right"
-    property point menuAt: Qt.point(0, 0)
-
-    function openMenu(x, y) {
+    function openMenu() {
         rest.stop();
         statusGrace.stop();
         statusShown = false;
-        menuAt = Qt.point(x, y);
         menu.open();
     }
 

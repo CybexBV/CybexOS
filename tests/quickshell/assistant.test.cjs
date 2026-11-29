@@ -354,7 +354,7 @@ test("the overlay takes input only on the character and the box, and the keyboar
     assert.match(window, /id: pressMask\s*width: root\.pressing \? stage\.width : 0\s*height: root\.pressing \? stage\.height : 0/);
     assert.match(window, /onCanceled: \{\s*root\.pressing = false;/);
     // A right click opens his menu and never held the whole output.
-    assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(mouse\.x, mouse\.y\);\s*return;\s*\}\s*root\.pressing = false;/);
+    assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(\);\s*return;\s*\}\s*root\.pressing = false;/);
     assert.match(window, /readonly property bool dockShown: boxOpen && !dragging/);
     assert.match(window, /keyboardFocus: menu\.opened \? WlrKeyboardFocus\.OnDemand\s*: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
     assert.match(window, /readonly property bool keyboardWanted: Assistant\.focusRequested/);

@@ -769,6 +769,11 @@ def main():
             session.pointer.button(False, 0x111)
             entry = session.menu_entry(2, 5)
             session.screenshot('assistant-menu.png')
+            # Beside him, level with his top, never over his face.
+            menu = session.item('assistantMenu')
+            here = session.shell_state()
+            assert menu['x'] + menu['width'] <= here['x'] or menu['x'] >= here['x'] + here['size'], (menu, here)
+            assert abs(menu['y'] - here['y']) <= 8, (menu, here)
             session.pointer.move(*entry)
             time.sleep(0.2)
             session.pointer.button(True)

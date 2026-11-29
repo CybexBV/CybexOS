@@ -298,6 +298,29 @@ var REFOCUS_FIRST_MS = 32;
 var REFOCUS_RETRY_MS = 150;
 var REFOCUS_TRIES = 2;
 
+// His menu (a right click on him): beside where he takes the pointer, level
+// with his top, on the side with room (the right first), never over his
+// face; tucked, beside the strip that still shows. Kept on the output and
+// below the bar's band. `menu` is { width, height }.
+function menuPlacement(area, menu, output, tuck, strip, gap, topReserve) {
+    var width = output.width || 0;
+    var height = output.height || 0;
+    var x;
+    if (tuck === "left")
+        x = strip + gap;
+    else if (tuck === "right")
+        x = width - strip - gap - menu.width;
+    else if (area.x + area.width + gap + menu.width <= width - EDGE)
+        x = area.x + area.width + gap;
+    else
+        x = area.x - gap - menu.width;
+    var top = Math.max(EDGE, topReserve || 0);
+    return {
+        x: Math.round(clamp(x, EDGE, Math.max(EDGE, width - menu.width - EDGE))),
+        y: Math.round(clamp(area.y, top, Math.max(top, height - menu.height - EDGE)))
+    };
+}
+
 // A click on him right after one that opened something (a habitual double
 // click) leaves it open instead of closing it again.
 function clickIgnored(openedAt, now, interval) {
@@ -1337,6 +1360,7 @@ var exported = {
     REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
     REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
     REFOCUS_TRIES: REFOCUS_TRIES,
+    menuPlacement: menuPlacement,
     FADE_READ_TIMEOUT_MS: FADE_READ_TIMEOUT_MS,
     fadeStart: fadeStart,
     fadeStep: fadeStep,
