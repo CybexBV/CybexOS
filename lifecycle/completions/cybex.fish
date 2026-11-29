@@ -72,7 +72,8 @@ try:
     for pkg in (data.get("nix") or {}).get("desired") or []:
         print(f"{pkg}\tNix app")
     for app in (data.get("flathub") or {}).get("installed") or []:
-        print(f"{app[\"id\"]}\t{app.get(\"name\", \"\")} (Flathub)")
+        if app.get("installation") == "user":
+            print(f"{app[\"id\"]}\t{app.get(\"name\", \"\")} (Flathub)")
 except Exception:
     pass
 '
@@ -118,6 +119,9 @@ complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_cou
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a automatic -d 'Show or set automatic updates'
 complete -c cybex -n '__cybex_using_subcommand update' -s y -l yes -d 'Apply without asking'
 complete -c cybex -n '__cybex_using_subcommand update' -l scope -xa 'both cybexos upstream local firmware' -d 'Update scope'
+complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -l no-apply -d 'Prepare and review without applying'
+complete -c cybex -n '__cybex_using_subcommand update check' -l cached -d 'Reuse recent GitHub answers'
+complete -c cybex -n '__cybex_using_subcommand update stage' -l no-wait -d 'Start preparing in the background'
 complete -c cybex -n '__cybex_using_subcommand update stage' -a 'both cybexos upstream local firmware'
 complete -c cybex -n '__cybex_using_subcommand update channel' -a 'stable beta'
 complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 2' -a 'prepare confirm'
@@ -133,7 +137,8 @@ complete -c cybex -n '__cybex_using_subcommand apps; and test (__cybex_arg_count
 complete -c cybex -n '__cybex_using_subcommand apps; and test (__cybex_arg_count) -eq 1' -a update -d 'Update installed Flathub apps'
 complete -c cybex -n '__cybex_using_subcommand apps remove' -a '(__cybex_installed_apps)'
 complete -c cybex -n '__cybex_using_subcommand apps list' -l all -d 'Include built-in system packages'
-complete -c cybex -n '__cybex_using_subcommand apps' -l source -xa 'all nix flathub' -d 'Filter app source'
+complete -c cybex -n '__cybex_using_subcommand apps list; or __cybex_using_subcommand apps search' -l source -xa 'all nix flathub' -d 'Filter app source'
+complete -c cybex -n '__cybex_using_subcommand apps info; or __cybex_using_subcommand apps install; or __cybex_using_subcommand apps remove' -l source -xa 'auto nix flathub' -d 'App source'
 complete -c cybex -n '__cybex_using_subcommand apps install' -s y -l yes -d 'Install without asking'
 complete -c cybex -n '__cybex_using_subcommand apps remove' -s y -l yes -d 'Remove without asking'
 
@@ -145,6 +150,10 @@ complete -c cybex -n '__cybex_using_subcommand cleanup; and test (__cybex_arg_co
 complete -c cybex -n '__cybex_using_subcommand cleanup; and test (__cybex_arg_count) -eq 1' -a policy -d 'Show or change retention policy'
 complete -c cybex -n '__cybex_using_subcommand cleanup; and test (__cybex_arg_count) -eq 1' -a resume -d 'Resume an interrupted cleanup'
 complete -c cybex -n '__cybex_using_subcommand cleanup' -s y -l yes -d 'Clean without asking'
+complete -c cybex -n '__cybex_using_subcommand cleanup pin; and test (__cybex_arg_count) -eq 3' -a 'on off'
+complete -c cybex -n '__cybex_using_subcommand cleanup policy' -l automatic -xa 'on off' -d 'Automatic weekly cleanup'
+complete -c cybex -n '__cybex_using_subcommand cleanup policy' -l keep-confirmed -x -d 'Confirmed deployments to keep (5 or more)'
+complete -c cybex -n '__cybex_using_subcommand cleanup policy' -l keep-days -x -d 'Days of recovery history to keep (30 or more)'
 
 # cybex region
 complete -c cybex -n '__cybex_using_subcommand region; and test (__cybex_arg_count) -eq 1' -a status -d 'Show current timezone and locale'
@@ -176,6 +185,8 @@ complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_cou
 complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a set -d 'Change a plugin setting'
 complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a clone -d 'Clone a plugin to customize it'
 complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a bar -d 'Choose a bar plugin or native'
+complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a instance -d 'Create or configure a named widget instance'
+complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a move-widget -d 'Put a widget at a place in a bar section'
 complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a reload -d 'Rescan plugins in the shell'
 complete -c cybex -n '__cybex_using_subcommand plugin; and test (__cybex_arg_count) -eq 1' -a restart -d 'Restart the desktop shell'
 complete -c cybex -n '__cybex_using_subcommand plugin enable' -a '(__cybex_plugins)'
@@ -183,6 +194,9 @@ complete -c cybex -n '__cybex_using_subcommand plugin disable' -a '(__cybex_plug
 complete -c cybex -n '__cybex_using_subcommand plugin update' -a '(__cybex_plugins)'
 complete -c cybex -n '__cybex_using_subcommand plugin remove' -a '(__cybex_plugins)'
 complete -c cybex -n '__cybex_using_subcommand plugin set' -a '(__cybex_plugins)'
+complete -c cybex -n '__cybex_using_subcommand plugin instance' -a '(__cybex_plugins)'
+complete -c cybex -n '__cybex_using_subcommand plugin enable; or __cybex_using_subcommand plugin instance' -l section -xa 'left center right' -d 'Bar section'
+complete -c cybex -n '__cybex_using_subcommand plugin move-widget; and test (__cybex_arg_count) -eq 3' -a 'left center right'
 
 # cybex shell
 complete -c cybex -n '__cybex_using_subcommand shell; and test (__cybex_arg_count) -eq 1' -a status -d 'Show desktop shell health'
@@ -201,6 +215,13 @@ complete -c cybex -n '__cybex_using_subcommand backup; and test (__cybex_arg_cou
 complete -c cybex -n '__cybex_using_subcommand backup; and test (__cybex_arg_count) -eq 1' -a excludes -d 'List excluded folders'
 complete -c cybex -n '__cybex_using_subcommand backup setup; and test (__cybex_arg_count) -eq 2' -a 'local sftp'
 complete -c cybex -n '__cybex_using_subcommand backup automatic' -a 'on off'
+complete -c cybex -n '__cybex_using_subcommand backup setup' -l existing -d 'Connect backups already there'
+complete -c cybex -n '__cybex_using_subcommand backup restore' -l path -r -d 'A file or folder inside your home folder'
+complete -c cybex -n '__cybex_using_subcommand backup restore' -l open -d 'Open the restored folder in Files'
+
+# cybex report
+complete -c cybex -n '__cybex_using_subcommand report' -l output -r -F -d 'Archive path or directory'
+complete -c cybex -n '__cybex_using_subcommand report' -l no-browser -d 'Do not offer to open a GitHub issue'
 
 # cybex agent & assistant & ask
 complete -c cybex -n '__cybex_using_subcommand agent; and test (__cybex_arg_count) -eq 1' -a get -d 'Show default coding agent'
@@ -209,6 +230,8 @@ complete -c cybex -n '__cybex_using_subcommand agent; and test (__cybex_arg_coun
 complete -c cybex -n '__cybex_using_subcommand agent; and test (__cybex_arg_count) -eq 1' -a list -d 'List supported coding agents'
 complete -c cybex -n '__cybex_using_subcommand agent; and test (__cybex_arg_count) -eq 1' -a prompt -d 'Send a prompt to the default agent'
 complete -c cybex -n '__cybex_using_subcommand agent set' -a 'opencode claude codex'
+complete -c cybex -n '__cybex_using_subcommand agent; and test (__cybex_arg_count) -eq 1' -l window -d 'Open the agent in its own window'
+complete -c cybex -n '__cybex_using_subcommand agent; and test (__cybex_arg_count) -eq 1' -l pick -d 'Choose the agent before launch'
 complete -c cybex -n '__cybex_using_subcommand ask' -l agent -xa 'auto claude codex' -d 'Choose assistant agent'
 complete -c cybex -n '__cybex_using_subcommand assistant; and test (__cybex_arg_count) -eq 1' -a ask -d 'Ask Whiz a question'
 complete -c cybex -n '__cybex_using_subcommand assistant; and test (__cybex_arg_count) -eq 1' -a status -d 'Show assistant status'

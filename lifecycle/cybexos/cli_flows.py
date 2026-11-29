@@ -74,14 +74,32 @@ def _extract_error(text):
     return text
 
 
-def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, progress=None):
-    """Follow a supervised update/stage/apply worker until it reaches a terminal state."""
+def worker_stopped(unit):
+    """Whether a started system unit is no longer running (None: unknown)."""
+    try:
+        result = subprocess.run(['systemctl', 'show', unit, '-p', 'ActiveState'],
+                                text=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    state = result.stdout.strip().removeprefix('ActiveState=') if result.returncode == 0 else ''
+    return state in ('inactive', 'failed') if state else None
+
+
+def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, progress=None, unit=None):
+    """Follow a supervised update/stage/apply worker until it reaches a terminal state.
+
+    Without a request ID (a region change), the status still naming
+    `previous_tx` is the earlier operation's, whatever its request says: wait
+    for the new transaction. `unit` is the worker that should create it; if
+    it stops first, its change never started.
+    """
     from . import cli
     progress = progress or fmt.ProgressLine()
     terminal = set(target_states or (
         'ready', 'awaiting-boot', 'awaiting-login', 'done',
         'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed',
     ))
+    started = time.monotonic()
     try:
         while True:
             status = cli.update_status()
@@ -104,7 +122,15 @@ def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, pr
                 progress.finish()
                 raise Failure(error)
 
-            same_old = previous_tx is not None and status.get('transaction') == previous_tx and req_state in ('queued', 'running', None)
+            same_old = (previous_tx is not None and status.get('transaction') == previous_tx
+                        and (request_id is None or req_state in ('queued', 'running', None)))
+            # A unit started with --no-block may not have begun yet: allow
+            # the same grace as request_status before judging it.
+            if (same_old and request_id is None and unit and time.monotonic() - started > 10
+                    and worker_stopped(unit)):
+                progress.finish()
+                raise Failure(f'The change stopped before it was prepared. Check {unit} with '
+                              f"'journalctl -b -u {unit}' and 'cybex update status', then try again.")
             if not same_old and state in terminal:
                 if request_id is None or req_state in ('done', 'failed', None):
                     progress.finish()
@@ -151,8 +177,9 @@ def wait_for_flathub(task_id, *, label='Updating Flathub app…', progress=None)
     progress = progress or fmt.ProgressLine()
     try:
         while True:
-            state = flathub.status()
-            task = state.get('task') or {}
+            # Only the task record: status() also lists every installed app
+            # through two flatpak commands, twice a second.
+            task = flathub.current_task() or {}
             if task.get('id') == task_id:
                 t_state = task.get('state')
                 progress.update(label)
@@ -317,35 +344,47 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
 
 # ---- `cybex status` ---------------------------------------------------------
 
+def _personal(path):
+    """A person's own JSON file for the overview; damaged or odd counts as absent."""
+    try:
+        value = read(path, {})
+    except (Failure, OSError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def _read_backup_overview():
     config_root = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'cybexos'
     state_root = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'cybexos'
-    cfg = read(config_root / 'backup.json', None)
-    if not isinstance(cfg, dict) or not cfg.get('destination'):
+    cfg = _personal(config_root / 'backup.json')
+    if not cfg.get('destination'):
         return {'state': 'unconfigured'}
     dest = cfg['destination'].get('display') if isinstance(cfg['destination'], dict) else ''
     if not cfg.get('recoveryKeyConfirmed'):
         return {'state': 'unconfirmed', 'destination': dest}
-    st = read(state_root / 'backup-state.json', {}) or {}
-    last = st.get('lastBackup') if isinstance(st, dict) else None
-    if not isinstance(last, dict) or not last.get('time'):
+    # cybexos-backup's own state file: lastSuccess, lastAttempt, lastResult
+    # (ok, partial or failed) and lastError.
+    st = _personal(state_root / 'backup.json')
+    last, attempt = st.get('lastSuccess') or '', st.get('lastAttempt') or ''
+    if (st.get('lastResult') == 'failed'
+            and (fmt.parse_timestamp(attempt) or 0) > (fmt.parse_timestamp(last) or 0)):
+        return {'state': 'failed', 'destination': dest, 'lastTime': attempt, 'error': st.get('lastError') or ''}
+    if not last:
         return {'state': 'configured', 'destination': dest}
-    if last.get('ok') is False:
-        return {'state': 'failed', 'destination': dest, 'lastTime': last.get('time'), 'error': last.get('error', '')}
-    ts = fmt.parse_timestamp(last.get('time'))
+    ts = fmt.parse_timestamp(last)
     overdue = ts is not None and (time.time() - ts) > 7 * 86400
-    return {'state': 'overdue' if overdue else 'ok', 'destination': dest, 'lastTime': last.get('time')}
+    return {'state': 'overdue' if overdue else 'ok', 'destination': dest, 'lastTime': last}
 
 
 def _read_desktop_overview():
     config_root = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'cybexos'
     state_root = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'cybexos'
-    recovery = read(state_root / 'shell-recovery.json', {}) or {}
-    plugins = read(config_root / 'plugins.json', {}) or {}
+    recovery = _personal(state_root / 'shell-recovery.json')
+    plugins = _personal(config_root / 'plugins.json')
     plugin_map = plugins.get('plugins') if isinstance(plugins.get('plugins'), dict) else {}
     enabled = sum(1 for item in plugin_map.values() if isinstance(item, dict) and item.get('enabled') is True)
-    shell_cfg = read(config_root / 'shell.json', {}) or {}
-    theme = shell_cfg.get('theme') or shell_cfg.get('themeId') or ''
+    shell_cfg = _personal(config_root / 'shell.json')
+    theme = shell_cfg.get('theme') or ''
     return {
         'safeMode': bool(recovery.get('safe')),
         'reason': recovery.get('reason', ''),
@@ -632,11 +671,18 @@ def handle_apps(args, *, json_mode=False, style=None):
     if action == 'remove':
         inv = software.inventory()
         current_desired = list(inv.get('desired') or [])
-        fh_installed = {row['id']: row for row in (flathub.status().get('installed') or [])}
+        # Only this account's Flathub apps: removal runs `flatpak uninstall
+        # --user`, which treats an app it doesn't have as already gone.
+        rows = flathub.status().get('installed') or []
+        fh_installed = {row['id']: row for row in rows if row.get('installation') == 'user'}
+        fh_system = {row['id'] for row in rows if row.get('installation') == 'system'} - set(fh_installed)
         fh_by_name = {row.get('name', '').casefold(): row['id'] for row in fh_installed.values() if row.get('name')}
 
         fh_remove, nix_remove = [], []
         for raw in args.names:
+            if args.source in ('auto', 'flathub') and raw in fh_system:
+                raise Failure(f"'{raw}' is installed for every account on this computer, not from Software. "
+                              f"Remove it with 'flatpak uninstall --system {raw}'.")
             if args.source in ('auto', 'flathub') and raw in fh_installed:
                 fh_remove.append(raw)
                 continue
@@ -887,7 +933,7 @@ def handle_region(args, *, json_mode=False, style=None):
         if json_mode:
             print(json.dumps(accepted))
             return
-        prepared = wait_for_update(previous_tx=previous_tx)
+        prepared = wait_for_update(previous_tx=previous_tx, unit='cybexos-region.service')
         if prepared.get('state') != 'ready':
             raise Failure(prepared.get('error') or prepared.get('phase') or 'Regional change preparation failed.')
         print()

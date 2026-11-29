@@ -132,6 +132,7 @@ def format_help(*, installed=True, release_version='', style=None):
             ('backup', 'Encrypted home-folder backups'),
             ('report', 'Save a redacted bug report'),
             ('hardware', 'Detected hardware and support status'),
+            ('version', 'Print the installed Cybex OS version'),
         ]),
         ('Apps & Desktop', [
             ('apps', 'Search, install and remove apps'),
@@ -142,7 +143,8 @@ def format_help(*, installed=True, release_version='', style=None):
         ]),
         ('AI', [
             ('ask', 'Ask Whiz from the terminal'),
-            ('agent', 'Open your coding CLI (Claude, Codex, OpenCode)'),
+            ('assistant', 'Whiz on the desktop: status, show, hide'),
+            ('agent', 'Open your coding CLI (Claude Code or Codex)'),
         ]),
     ])
     for heading, entries in groups:
@@ -683,11 +685,8 @@ def format_assistant_status(data, *, style=None):
     each agent's installation and sign-in, and the question at work. The
     shell's choice of agent lives in its settings, not here."""
     style = style or Style()
-    available = data.get('available')
-    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running") if available is not False else style.warn("unavailable")}']
-    agent = data.get('agent') or data.get('selectedAgent')
-    if agent:
-        lines.append(f'  Agent      {agent}')
+    # Only a running service answers `hello`; cybex reports one that doesn't.
+    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running")}']
     agents = data.get('agents')
     ready = False
     if isinstance(agents, dict) and agents:
@@ -732,10 +731,14 @@ def format_status_overview(data, *, style=None):
         row('Updates', style.warn('Waiting for restart to finish update'))
     elif u_state == 'awaiting-login':
         row('Updates', style.warn('Boot confirmation pending'), 'run: cybex update confirm')
-    elif u_state in ('discovering', 'building', 'validating', 'activating', 'firmware'):
+    elif u_state in ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware'):
         row('Updates', style.accent(upd.get('phase') or f'In progress ({u_state})'), 'run: cybex update status')
     elif u_state in ('failed', 'interrupted', 'recovery-failed'):
         row('Updates', style.err(f'Last update {u_state}'), 'run: cybex update status')
+    elif u_state == 'stale':
+        row('Updates', style.warn('Prepared update is out of date'), 'run: cybex update')
+    elif u_state == 'rolled-back':
+        row('Updates', style.warn('Rolled back to the previous system'), 'run: cybex update status')
     elif u_state == 'unavailable':
         row('Updates', style.dim('Live environment (available after install)'))
     else:

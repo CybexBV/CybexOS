@@ -109,6 +109,26 @@ class SoftwareTests(unittest.TestCase):
         software.search('hello', **args)
         self.assertEqual(len(calls), 2)
 
+    def test_search_rebuilds_a_damaged_index_and_explains_a_failed_evaluation(self):
+        self.prepare_machine()
+        installed = self.base / 'inventory.json'
+        atomic(installed, {'schema':1, 'selected':[], 'packages':[]})
+        cache = self.base / 'cache'
+        cache.mkdir()
+        (cache / 'catalogue.json').write_text('{"identity": "trunc')
+        args = dict(config=self.working, installed=installed, cache=cache)
+        found = software.search('hello', run=lambda *a, **k: json.dumps(
+            [{'attribute':'hello', 'name':'hello', 'version':'1', 'description':'Hi'}]), **args)
+        self.assertEqual([p['attribute'] for p in found['results']], ['hello'])
+        (cache / 'catalogue.json').write_text('[]')
+        def fail(*args, **kwargs):
+            raise CommandFailure('nix', 1, 'error: undefined variable')
+        with self.assertRaises(Failure) as raised:
+            software.search('hello', run=fail, **args)
+        self.assertNotIsInstance(raised.exception, CommandFailure)
+        self.assertNotIn('cybex update log', str(raised.exception))
+        self.assertIn('package set', str(raised.exception))
+
     def test_catalogue_refuses_a_configuration_changed_during_indexing(self):
         self.prepare_machine()
         def run(*args, **kwargs):

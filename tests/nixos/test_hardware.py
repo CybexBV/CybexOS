@@ -237,7 +237,7 @@ class HardwareAssessmentTests(unittest.TestCase):
                 self.assertEqual(set(result['qualification'].values()), {'not-run'})
                 self.assertEqual(metadata.read_bytes(), before)
                 if state == 'available':
-                    self.assertIn('cybex update local', result['configuration']['guidance'])
+                    self.assertIn('cybex update stage local', result['configuration']['guidance'])
                     self.assertIn(profile, result['configuration']['guidance'])
 
     def test_real_dell_catalogue_preserves_component_gates_and_recognizes_legacy_configuration(self):

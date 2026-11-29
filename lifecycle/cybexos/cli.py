@@ -307,7 +307,8 @@ def _build_parser():
     apply = sub.add_parser('apply', parents=[json_parent], help='Apply a prepared update')
     apply.add_argument('transaction', nargs='?')
     apply.add_argument('review_token', nargs='?')
-    apply.add_argument('-y', '--yes', action='store_true', help='Apply without asking')
+    # SUPPRESS: an omitted -y here keeps one given before the subcommand.
+    apply.add_argument('-y', '--yes', action='store_true', default=argparse.SUPPRESS, help='Apply without asking')
     rollback = sub.add_parser('rollback', parents=[json_parent], help='Restore a previous deployment')
     rollback.add_argument('transaction', nargs='?')
     sub.add_parser('confirm', parents=[json_parent], help='Confirm a trial boot and keep the update')
@@ -359,7 +360,7 @@ def _build_parser():
     cleanup_sub.add_parser('status', parents=[json_parent], help='Show disk space and cleanup policy')
     cleanup_sub.add_parser('preview', parents=[json_parent], help='Check how much space can be freed')
     cleanup_run = cleanup_sub.add_parser('run', parents=[json_parent], help='Preview and clean old generations')
-    cleanup_run.add_argument('-y', '--yes', action='store_true', help='Clean up without asking')
+    cleanup_run.add_argument('-y', '--yes', action='store_true', default=argparse.SUPPRESS, help='Clean up without asking')
     cleanup_pin = cleanup_sub.add_parser('pin', parents=[json_parent], help='Pin or unpin a recovery deployment')
     cleanup_pin.add_argument('deployment')
     cleanup_pin.add_argument('state', nargs='?', default='on', choices=('on', 'off', 'true', 'false'))
@@ -367,7 +368,7 @@ def _build_parser():
     cleanup_policy.add_argument('--automatic', choices=('on', 'off'))
     cleanup_policy.add_argument('--keep-confirmed', type=int)
     cleanup_policy.add_argument('--keep-days', type=int)
-    cleanup_policy.add_argument('-y', '--yes', action='store_true', help='Apply without asking')
+    cleanup_policy.add_argument('-y', '--yes', action='store_true', default=argparse.SUPPRESS, help='Apply without asking')
     cleanup_sub.add_parser('resume', parents=[json_parent], help='Resume an interrupted cleanup')
 
     # ---- cybex region -------------------------------------------------------
@@ -610,7 +611,13 @@ def _handle_update(args, *, json_mode):
     if action == 'discard':
         tx = cli_flows.resolve_transaction(args.transaction)
         accepted = cli_flows.run_privileged('discard', tx)
-        cli_flows.wait_for_update(accepted.get('requestId'), target_states=('idle', 'failed'))
+        result = cli_flows.wait_for_update(accepted.get('requestId'),
+                                           target_states=('idle', 'failed', 'interrupted', 'stale', 'rolled-back'))
+        # Dismissing a failure starts and may end in `failed`: only the
+        # request's own outcome says whether the discard happened.
+        outcome = request_status(accepted['requestId']) if accepted.get('requestId') else {}
+        if outcome.get('state') == 'failed' or result.get('state') != 'idle':
+            raise Failure(outcome.get('error') or result.get('error') or 'The prepared update could not be discarded.')
         print(style.ok('✓ Prepared update discarded.'))
         return
     if action == 'confirm':
