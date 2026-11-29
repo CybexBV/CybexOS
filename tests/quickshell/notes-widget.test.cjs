@@ -168,7 +168,7 @@ test("overview rows show titles, fresh relative times, and stable contextual act
     assert.ok((panel.match(/actionName:\s*"Delete note"/g) || []).length >= 2,
         "both contextual rows and the editor expose deletion");
     assert.match(panel, /new Date\(updatedAt\)\.toLocaleString\(\)/);
-    assert.match(panel, /Accessible\.description:\s*exactModified/,
+    assert.match(panel, /Accessible\.description: titleBusy\s*\? I18n\.format\("%1\. Generating title", \[exactModified\]\)[\s\S]*?\[exactModified, titleFailure\]\)\s*: exactModified/,
         "each row exposes its exact local modified time");
     // Empty, Whiz and one line stand in for the list, and "Write a note"
     // takes over from the header's Add (and its first focus).
