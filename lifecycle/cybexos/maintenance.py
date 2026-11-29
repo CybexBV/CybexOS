@@ -329,7 +329,7 @@ class Maintenance:
                     if path.is_symlink():
                         self.engine.run('nix-env', '--profile', self.profiles / 'system', '--delete-generations', generation)
                 # Reinstall boot entries from the retained system before GC can
-                # remove any old kernel. Never change Secure Boot or boot the host.
+                # remove any old kernel. Never boot the host.
                 self.engine.switch(job['current'], 'boot')
                 self.engine.run('cybexos-boot-trial', '--restore', job['current'])
                 atomic(self.pending, job | {'phase': 'roots'})

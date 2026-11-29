@@ -51,7 +51,7 @@ class PublishTests(unittest.TestCase):
         self.runs, self.api = base / 'runs.log', base / 'api.log'
         self.environment = os.environ | {'PATH': f'{tools}:{os.environ["PATH"]}', 'GH_LOG': str(self.log),
                                          'GH_RUNS': str(self.runs), 'GH_API': str(self.api),
-                                         'CYBEXOS_RELEASE_REPO': 'CybexHQ/CybexOS', 'PYTHONDONTWRITEBYTECODE': '1'}
+                                         'CYBEXOS_RELEASE_REPO': 'CybexBV/CybexOS', 'PYTHONDONTWRITEBYTECODE': '1'}
 
     def git(self, *arguments, cwd=None):
         return subprocess.run(['git', *arguments], cwd=cwd or self.work, check=True, capture_output=True, text=True).stdout
@@ -75,7 +75,7 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(self.git('cat-file', '-t', 'v1.0.1').strip(), 'tag')
         self.assertIn('refs/tags/v1.0.1', self.git('ls-remote', '--tags', 'origin'))
         self.assertEqual(self.log.read_text().splitlines(), [
-            'release create v1.0.1 --repo CybexHQ/CybexOS --verify-tag --title Cybex OS 1.0.1 '
+            'release create v1.0.1 --repo CybexBV/CybexOS --verify-tag --title Cybex OS 1.0.1 '
             '--notes-file release/notes.md --prerelease --latest=false cybexos.iso'])
         self.assertIn('for beta', result.stdout)
         self.assertIn('release/promote 1.0.1', result.stdout)
@@ -84,7 +84,7 @@ class PublishTests(unittest.TestCase):
         revision = self.git('rev-parse', 'HEAD').strip()
         self.environment['GH_PASSED'] = '0'
         self.assert_refused('the full check has not passed for ' + revision, '1.0.1')
-        self.assertIn(f'run list --repo CybexHQ/CybexOS --workflow nixos.yml --commit {revision} '
+        self.assertIn(f'run list --repo CybexBV/CybexOS --workflow nixos.yml --commit {revision} '
                       '--status success --limit 100 --json event,displayTitle --jq [.[] | select((.event == '
                       '"workflow_dispatch" or .event == "push") and .displayTitle == "NixOS qualification")] | length',
                       self.runs.read_text())
@@ -95,7 +95,7 @@ class PublishTests(unittest.TestCase):
         result = self.publish('1.0.1', '--stable', 'cybexos.iso')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.log.read_text().splitlines(), [
-            'release create v1.0.1 --repo CybexHQ/CybexOS --verify-tag --title Cybex OS 1.0.1 '
+            'release create v1.0.1 --repo CybexBV/CybexOS --verify-tag --title Cybex OS 1.0.1 '
             '--notes-file release/notes.md --prerelease=false --latest cybexos.iso'])
         self.assertIn('for stable and beta', result.stdout)
         self.assertNotIn('release/promote', result.stdout)
@@ -212,9 +212,9 @@ class PublishTests(unittest.TestCase):
         result = self.publish('1.0.1', 'cybexos.iso')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Resuming: v1.0.1 already names ' + revision, result.stdout)
-        self.assertIn('api --paginate repos/CybexHQ/CybexOS/releases?per_page=100 --jq', self.api.read_text())
+        self.assertIn('api --paginate repos/CybexBV/CybexOS/releases?per_page=100 --jq', self.api.read_text())
         self.assertEqual(self.log.read_text().splitlines(), [
-            'release create v1.0.1 --repo CybexHQ/CybexOS --verify-tag --title Cybex OS 1.0.1 '
+            'release create v1.0.1 --repo CybexBV/CybexOS --verify-tag --title Cybex OS 1.0.1 '
             '--notes-file release/notes.md --prerelease --latest=false cybexos.iso'])
         self.log.unlink()
         # An upload failed and gh left a draft: its assets and release are completed.
@@ -222,8 +222,8 @@ class PublishTests(unittest.TestCase):
         result = self.publish('1.0.1', 'cybexos.iso')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.log.read_text().splitlines(), [
-            'release upload v1.0.1 --repo CybexHQ/CybexOS --clobber cybexos.iso',
-            'release edit v1.0.1 --repo CybexHQ/CybexOS --draft=false --title Cybex OS 1.0.1 '
+            'release upload v1.0.1 --repo CybexBV/CybexOS --clobber cybexos.iso',
+            'release edit v1.0.1 --repo CybexBV/CybexOS --draft=false --title Cybex OS 1.0.1 '
             '--notes-file release/notes.md --prerelease --latest=false'])
         self.assertEqual(self.git('tag', '--list', 'v1.0.1').strip(), '', 'no new local tag is made')
 
@@ -359,7 +359,7 @@ class PromoteTests(unittest.TestCase):
         (tools / 'gh').chmod(0o755)
         self.environment = {key: value for key, value in os.environ.items() if key not in ('VISUAL', 'EDITOR')}
         self.environment |= {'PATH': f'{tools}:{os.environ["PATH"]}', 'GH_LOG': str(self.log),
-                             'GH_STATE': str(self.state), 'CYBEXOS_RELEASE_REPO': 'CybexHQ/CybexOS',
+                             'GH_STATE': str(self.state), 'CYBEXOS_RELEASE_REPO': 'CybexBV/CybexOS',
                              'PYTHONDONTWRITEBYTECODE': '1'}
         # 1.0.1 is stable; 1.0.2 and 1.0.3 have been on beta for over a week.
         self.release('1.0.1', prerelease=False, hours=400)
@@ -420,7 +420,7 @@ class PromoteTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.edits()), 1)
         self.assertTrue(self.edits()[0].startswith(
-            'release edit v1.0.3 --repo CybexHQ/CybexOS --prerelease=false --latest --notes-file '))
+            'release edit v1.0.3 --repo CybexBV/CybexOS --prerelease=false --latest --notes-file '))
         promoted = self.published('1.0.3')
         self.assertFalse(promoted['prerelease'])
         # Nothing about the release's source changes: same tag, same commit.
@@ -464,7 +464,7 @@ class PromoteTests(unittest.TestCase):
         self.assertIn(f'the full check (nixos.yml) has not passed for v1.0.3 ({revision[:12]})', result.stderr)
         self.assertEqual(self.edits(), before)
         self.assertEqual(self.state.read_text(), listing)
-        self.assertIn(f'run list --repo CybexHQ/CybexOS --workflow nixos.yml --commit {revision} ',
+        self.assertIn(f'run list --repo CybexBV/CybexOS --workflow nixos.yml --commit {revision} ',
                       self.log.read_text())
 
     def test_dry_run_and_confirmation(self):

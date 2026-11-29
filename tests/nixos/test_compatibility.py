@@ -18,7 +18,7 @@ CYBEXOS = '/nix/store/' + 'f' * 32 + '-source'
 NIXPKGS = '/nix/store/' + 'd' * 32 + '-source'
 HOME = '/nix/store/' + 'b' * 32 + '-source'
 ARCHIVE = {'path': CONFIG, 'inputs': {
-    'cybexos': {'path': CYBEXOS, 'inputs': {'lanzaboote': {'path': '/nix/store/' + 'l' * 32 + '-source', 'inputs': {}}}},
+    'cybexos': {'path': CYBEXOS, 'inputs': {'vendor-input': {'path': '/nix/store/' + 'l' * 32 + '-source', 'inputs': {}}}},
     'nixpkgs': {'path': NIXPKGS, 'inputs': {}},
     'home-manager': {'path': HOME, 'inputs': {}}}}
 REMOVED = 'brave has been removed from nixpkgs, as there were no committers among its maintainers to unblock security issues'
