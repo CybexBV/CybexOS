@@ -238,10 +238,10 @@ def main():
                 dropped = json.loads(session.ipc("parked", at_work) or "[]")
                 assert len(dropped) == 1, dropped
                 assert json.loads(session.ipc("parked", "") or "[]") == [], session.ipc("parked", "")
-                # Ask Whiz while he works: the question and its chip land in
-                # the working box's own field, the one in view, not in a
-                # hidden draft.
-                session.ipc("askWith", "Why did this happen: “Wi-Fi dropped”?", "Wi-Fi dropped")
+            # Ask Whiz while he works: the question and its chip land in the
+            # working box's own field, the one in view, not in a hidden draft.
+            session.ipc("askWith", "Why did this happen: “Wi-Fi dropped”?", "Wi-Fi dropped")
+            if check:
                 assert session.ipc("asideDraft") == "Why did this happen: “Wi-Fi dropped”?", session.ipc("asideDraft")
                 assert json.loads(session.ipc("asideAttached") or "[]") == ["Wi-Fi dropped"], \
                     session.ipc("asideAttached")
@@ -269,10 +269,12 @@ def main():
                 # in a new conversation's draft.
                 assert session.ipc("asideDraft") == "", session.ipc("asideDraft")
                 assert session.ipc("draftOf", "") == "Why did this happen: “Wi-Fi dropped”?", session.ipc("draftOf", "")
-                handed = json.loads(session.ipc("parked", "") or "[]")
-                assert len(handed) == 1, handed
-                session.ipc("setDraftOf", "", "")
-                session.ipc("unattach", "", handed[0])
+                assert len(json.loads(session.ipc("parked", "") or "[]")) == 1, session.ipc("parked", "")
+            for chip in json.loads(session.ipc("parked", "") or "[]"):
+                session.ipc("unattach", "", chip)
+            session.ipc("setDraftOf", "", "")
+            if conversation_at_work := session.shell_state().get("continuing"):
+                session.ipc("setDraftOf", conversation_at_work, "")
             session.screenshot("reply-with-steps.png")
 
             # ---- what he did ---------------------------------------------------
@@ -311,10 +313,10 @@ def main():
             if check:
                 assert session.ipc("draft") == "Half a thought", session.ipc("draft")
             session.screenshot("conversation-draft-kept.png")
+            # Ask Whiz over that conversation: a new question, not this
+            # conversation's, after the words the new one's field holds.
+            session.ipc("askWith", "Why did this happen: “Disk full”?", "Disk full")
             if check:
-                # Ask Whiz over that conversation: a new question, not this
-                # conversation's, after the words the new one's field holds.
-                session.ipc("askWith", "Why did this happen: “Disk full”?", "Disk full")
                 session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(
                     session.shell_state()), "Ask Whiz's new question")
                 assert session.ipc("draft") == "Something else\n\nWhy did this happen: “Disk full”?", \
@@ -322,12 +324,16 @@ def main():
                 assert session.ipc("draftOf", conversation) == "Half a thought", session.ipc("draftOf", conversation)
                 chips = json.loads(session.ipc("attached") or "[]")
                 assert len(chips) == 2 and chips[0] == kept_chip, chips
-                session.screenshot("composer-ask-whiz.png")
-                session.ipc("unattach", "", chips[1])
-                session.ipc("setDraft", "Something else")
-                session.ipc("open", conversation)
-                session.wait(lambda: session.shell_state().get("continuing") == conversation,
-                             "the conversation once more")
+            else:
+                time.sleep(1)
+            session.screenshot("composer-ask-whiz.png")
+            for chip in json.loads(session.ipc("parked", "") or session.ipc("attached") or "[]"):
+                if chip != kept_chip:
+                    session.ipc("unattach", "", chip)
+            session.ipc("setDraftOf", "", "Something else")
+            session.ipc("setDraftOf", conversation, "Half a thought")
+            session.ipc("open", conversation)
+            session.wait(lambda: session.shell_state().get("continuing") == conversation, "the conversation once more")
             session.ipc("compose")
             session.wait(lambda: session.shell_state().get("continuing") == "", "the new conversation again")
             if check:
