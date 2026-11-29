@@ -420,7 +420,7 @@ test("release notes, sizes and labels stay short and honest", () => {
     assert.equal(H.sizeChange(1000), "", "a rounding error is not a size change");
 });
 
-test("Wiz shows each status page in the pose language every surface shares", () => {
+test("Whiz shows each status page in the pose language every surface shares", () => {
     const pose = (page, problem = "check", confirmFailed = false, kept = false) =>
         H.statusPose(page, problem, confirmFailed, kept).pose;
     assert.equal(pose("checking"), "thinking");
@@ -452,7 +452,7 @@ test("Wiz shows each status page in the pose language every surface shares", () 
 });
 
 const keptRecord = { state: "done", changeKind: "update", scope: "cybexos", transaction: "a".repeat(32),
-    installedVersion: "1.0.0-beta.20", availableVersion: "1.0.0-beta.21", notes: "## Highlights\n- Wiz",
+    installedVersion: "1.0.0-beta.20", availableVersion: "1.0.0-beta.21", notes: "## Highlights\n- Whiz",
     highlights: { schema: 1, components: [{ id: "cybexos", before: "1.0.0-beta.20", after: "1.0.0-beta.21" },
         { id: "kernel", before: "6.12.55", after: "6.12.58" }], apps: [], tools: [], background: 3, sizeChange: 0 } };
 
@@ -460,7 +460,7 @@ test("a kept Cybex OS release keeps its notes and important changes", () => {
     const kept = H.keptRelease(keptRecord);
     assert.equal(kept.version, "1.0.0-beta.21");
     assert.equal(kept.previous, "1.0.0-beta.20");
-    assert.equal(kept.notes, "## Highlights\n- Wiz");
+    assert.equal(kept.notes, "## Highlights\n- Whiz");
     assert.deepEqual(kept.components.map(row => row.id), ["cybexos", "kernel"]);
     assert.equal(H.keptRelease({ ...keptRecord, scope: "both" }).version, "1.0.0-beta.21");
     assert.deepEqual(H.keptRelease({ ...keptRecord, highlights: null, notes: undefined }).components, [],
@@ -490,12 +490,12 @@ test("each kept release is announced once", () => {
 });
 
 test("release notes render as Markdown that never fetches anything", () => {
-    const notes = "## Highlights\n- **Wiz** joins Software Update ![wiz](https://example.com/wiz.png)\n"
+    const notes = "## Highlights\n- **Whiz** joins Software Update ![wiz](https://example.com/wiz.png)\n"
         + "- See [the docs](https://example.com/docs) or <https://example.com/x>\n"
         + "<img src=\"https://example.com/track.gif\"><b>bold</b>\n![ref][logo]\n\n[logo]: https://example.com/logo.png";
     const value = H.releaseNotes(notes);
     assert.doesNotMatch(value, /wiz\.png|track\.gif|<img|<b>|!\[/);
-    assert.match(value, /^#### Highlights\n- \*\*Wiz\*\* joins Software Update/,
+    assert.match(value, /^#### Highlights\n- \*\*Whiz\*\* joins Software Update/,
         "headings stay under the page's own heading");
     assert.equal(H.releaseNotes("# One\n### Three\n####### seven\n#hashtag"), "#### One\n#### Three\n####### seven\n#hashtag");
     assert.match(value, /\[the docs\]\(https:\/\/example\.com\/docs\)/);

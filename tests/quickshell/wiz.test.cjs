@@ -1,4 +1,4 @@
-// Wiz, the assistant's character (docs/assistant.md): the rig in
+// Whiz, the assistant's character (docs/assistant.md): the rig in
 // Common/WizRig.js, the layers scripts/export-wiz builds from it, and the
 // rules that keep Assistant/Wiz.qml cheap on a full-output overlay.
 const test = require("node:test");
@@ -152,14 +152,14 @@ test("the accent's pictures are made once per accent and shared", () => {
     assert.match(artCode, /if \(wiz\.LAYERS\[name\]\.accent\)\s*made\[name\] = url\(wiz\.layerSVG\(name, \{ accent: colour, scale: scale \}\)\);/);
     assert.match(artCode, /return "data:image\/svg\+xml;utf8," \+ encodeURIComponent\(svg\);/);
     // Image draws an SVG handed over as data at the size asked only when
-    // that is smaller than the picture's own: the largest Wiz is 140 px at
+    // that is smaller than the picture's own: the largest Whiz is 140 px at
     // three device pixels to one, 10.5 pixels a unit.
     const scale = Number(artCode.match(/readonly property int scale: (\d+)/)[1]);
     assert.ok(scale >= 16, `pictures are made at ${scale} pixels a unit`);
     assert.match(code, /source: WizArt\.sources\[name\] \|\| Qt\.resolvedUrl\("\.\.\/assets\/wiz\/" \+ name \+ "\.svg"\)/);
     // The old picture stays until the new one is drawn.
     assert.equal(code.match(/retainWhileLoading: true/g).length, 2);
-    // The rig is loaded once, for every Wiz and every part of him: a script a
+    // The rig is loaded once, for every Whiz and every part of him: a script a
     // component imports is loaded again for each instance, inline ones included.
     assert.match(artCode, /import "WizRig\.js" as Rig/);
     assert.match(artCode, /readonly property var wiz: Rig\.WizRig/);
@@ -204,7 +204,7 @@ test("nothing is painted or scripted per frame", () => {
     assert.doesNotMatch(code, /layerSVG|arcSVG|WizArt\.pictures/);
     assert.equal(artCode.match(/layerSVG|arcSVG/g).length, 2);
     assert.equal(code.match(/WizArt\.arc\(/g).length, 1);
-    // A repeating Timer may wake a still Wiz for a blink, a glance, a wobble,
+    // A repeating Timer may wake a still Whiz for a blink, a glance, a wobble,
     // a pulse or a bead of sweat; each must stop with the rest of him. The
     // others fire once: the end of a drag's motion, of a dizzy spell, and of
     // the mess a drag made.
@@ -220,7 +220,7 @@ test("nothing is painted or scripted per frame", () => {
     }
 });
 
-test("loops run only while live and busy, and Wiz holds still otherwise", () => {
+test("loops run only while live and busy, and Whiz holds still otherwise", () => {
     assert.match(wiz, /readonly property bool live: animated && visible/);
     assert.match(wiz, /readonly property bool busy: light === "busy"/);
     assert.match(wiz, /readonly property bool looping: live && \(busy \|\| \(pose === "listening" && recording\)\)/);
@@ -270,7 +270,7 @@ test("loops run only while live and busy, and Wiz holds still otherwise", () => 
     assert.match(code, /delegate: Mote \{\s*running: spell\.running/);
     assert.match(code, /running: root\.live && cauldron\.visible/);
     assert.match(wiz, /onLoopingChanged: settle\(\)/);
-    assert.match(code, /Component\.onCompleted: \{[^}]*\bresume\(\);\s*\}/, "a Wiz created mid-turn starts his loops");
+    assert.match(code, /Component\.onCompleted: \{[^}]*\bresume\(\);\s*\}/, "a Whiz created mid-turn starts his loops");
     // A change of pose brings his hands, his eyes and his hat to rest first.
     assert.match(code, /onPoseChanged: \{[^}]*settle\(\);/);
     const settling = code.slice(code.indexOf("id: settling"), code.indexOf("onFinished: root.resume()"));
@@ -285,7 +285,7 @@ test("loops run only while live and busy, and Wiz holds still otherwise", () => 
         assert.match(code, new RegExp(`${id}\\.stop\\(\\);`), id);
     }
     assert.equal(code.match(/loops: [1-5]\b/g).length, 9, "each gesture ends after a few goes");
-    // Pose changes snap when Wiz may not move.
+    // Pose changes snap when Whiz may not move.
     const behaviors = [...wiz.matchAll(/Behavior on \w+ \{\s*enabled: ([^;\n]+)/g)].map(match => match[1]);
     assert.ok(behaviors.length >= 40);
     for (const enabled of behaviors)
@@ -299,7 +299,7 @@ test("loops run only while live and busy, and Wiz holds still otherwise", () => 
 // its onFinished runs. settle() used to restart the settling animation, and a
 // pose that also ends his work (proud, a shrug, sorry) settles twice at once:
 // the second restart ended the first, which resumed him, and the new one
-// resumed him again 300 ms later, his gesture starting over. A Wiz made live
+// resumed him again 300 ms later, his gesture starting over. A Whiz made live
 // (the launcher's curious one, the notes popover's pointing one) settled
 // while he was being made and resumed twice the same way.
 test("what a pose does as it arrives starts once", () => {
@@ -582,7 +582,7 @@ test("the poof covers the swap and leaves him whole", () => {
     assert.match(after, /\n    Loader \{\s*id: smoke\s*active: root\.poofing\s*sourceComponent: Smoke \{\}\s*\}/);
 });
 
-// In the shell an asleep Wiz draws nothing, so his z's stand still. The
+// In the shell an asleep Whiz draws nothing, so his z's stand still. The
 // welcome guide's Connect step used to float z's of its own over him as the
 // cue that he sleeps until an account is connected; his own now rise there,
 // and only there.
@@ -620,7 +620,7 @@ test("asleep, his z's stand still, and rise only where he is asked to snore", ()
     // When he may not move they stand where the still ones do: an Animator
     // leaves its item where it stopped.
     assert.match(snore, /onRunningChanged: \{\s*if \(running\)\s*return;\s*snore\.x = snore\.here\[0\];\s*snore\.y = snore\.here\[1\];\s*snore\.scale = snore\.here\[2\];\s*snore\.opacity = snore\.here\[3\];\s*\}/);
-    // Made with the pose, the rising ones only for a Wiz asked to snore.
+    // Made with the pose, the rising ones only for a Whiz asked to snore.
     assert.match(code, /active: root\.zzz > 0\.02\s*sourceComponent: Item \{\s*opacity: root\.zzz\s*Repeater \{\s*model: root\.layout\.zzz\.length \+ \(root\.snoring \? 1 : 0\)\s*delegate: root\.snoring \? drifting : standing/);
     assert.match(code, /Component \{\s*id: standing\s*Zed \{\}\s*\}\s*Component \{\s*id: drifting\s*Snore \{\}\s*\}/);
     // Only the welcome guide's Connect step asks.
@@ -636,17 +636,17 @@ test("asleep, his z's stand still, and rise only where he is asked to snore", ()
     assert.deepEqual(askers.sort(), ["Assistant/Wiz.qml", "Welcome/ConnectStep.qml"]);
 });
 
-test("Wiz is the only character and holds still with reduced motion or nobody there", () => {
+test("Whiz is the only character and holds still with reduced motion or nobody there", () => {
     assert.match(read("Assistant/Wiz.qml"), /property bool animated: !Theme\.reducedMotion && !Activity\.idle/);
-    assert.match(read("Assistant/qmldir"), /^Wiz Wiz\.qml$/m);
+    assert.match(read("Assistant/qmldir"), /^Whiz Whiz\.qml$/m);
     assert.doesNotMatch(read("Assistant/qmldir"), /AssistantCharacter/);
 
     const window = read("AssistantWindow.qml");
     assert.match(window, /readonly property real size: Assistant\.characterSize/);
-    assert.match(window, /Wiz \{\n\s*id: character/);
+    assert.match(window, /Whiz \{\n\s*id: character/);
     assert.match(window, /pose: Assistant\.pose/);
     assert.match(window, /recording: Assistant\.listening/);
-    // Once per pointer move, both coordinates at once; Wiz swings himself.
+    // Once per pointer move, both coordinates at once; Whiz swings himself.
     assert.match(window, /root\.dragY = [^\n]+\n\s*root\.dragPoint = Qt\.point\(root\.dragX, root\.dragY\);/);
     assert.match(window, /grab: Qt\.point\(root\.pressWindow\.x - root\.pressBubble\.x, root\.pressWindow\.y - root\.pressBubble\.y\)/);
     assert.doesNotMatch(window, /rotation: root\.dragging/);

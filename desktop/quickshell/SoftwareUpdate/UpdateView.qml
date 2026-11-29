@@ -37,7 +37,7 @@ Item {
 
     onPageChanged: problemDetails = false
 
-    // Wiz (UpdatesHelpers.statusPose). A kept release is proud: a thumbs-up
+    // Whiz (UpdatesHelpers.statusPose). A kept release is proud: a thumbs-up
     // and a sparkle once as the Kept page, or What's New, comes into view,
     // then he settles into happy.
     readonly property var wiz: Helpers.statusPose(whatsNew ? "whats-new" : page, problem,
@@ -781,13 +781,13 @@ Item {
                     else root.service.prepare();
                 }
             }
-            // Something went wrong: Wiz can be asked about it, with what
+            // Something went wrong: Whiz can be asked about it, with what
             // Software Update knows attached (docs/assistant.md).
             UpdateButton {
                 objectName: "updateAskWiz"
                 visible: root.page === "problem" && Assistant.canAsk
                 glyph: "auto_awesome"
-                text: I18n.tr("Ask Wiz about this")
+                text: I18n.tr("Ask Whiz about this")
                 onTriggered: {
                     root.service.close();
                     Assistant.askAboutUpdate();

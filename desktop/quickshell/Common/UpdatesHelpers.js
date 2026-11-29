@@ -226,7 +226,7 @@ function problem(m) {
     return "check";
 }
 
-// Wiz on a status page, in the pose language every surface shares
+// Whiz on a status page, in the pose language every surface shares
 // (docs/assistant.md): checking thinks, installing brews, your move waits
 // with the amber star, a question listens, good news is happy, a failure is
 // sorry and nothing to do sleeps; something new is idle with his star lit. A

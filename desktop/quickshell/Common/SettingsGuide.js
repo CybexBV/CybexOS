@@ -1,11 +1,11 @@
-// Where the small Wiz of Settings' guide stands ("Show me where",
+// Where the small Whiz of Settings' guide stands ("Show me where",
 // docs/assistant.md): beside one row, pointing at it, never over the row's
 // own label or control. Settings/SettingsGuide.qml measures the row and
 // calls place(); everything here is plain geometry, so it is tested under
 // Node (settings-guide.test.cjs).
 //
 // Rectangles are {x, y, width, height} in one coordinate space (the guide's
-// layer). Wiz is a square box of `size`; his wand tip sits at a fixed point
+// layer). Whiz is a square box of `size`; his wand tip sits at a fixed point
 // of that box for each way he points, from the rig's own pointing pose
 // (WizRig.js: the hand, the wand's length and its angle).
 //

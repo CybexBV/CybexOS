@@ -1,7 +1,7 @@
 import QtQuick
 import "../Common"
 
-// The one-line status under Wiz while the pointer rests on him
+// The one-line status under Whiz while the pointer rests on him
 // (docs/assistant.md): a reply ready, what he is working on, a question
 // waiting for you, a routine's finding, or an invitation. A click opens the
 // box; this only says what the click would find.

@@ -65,10 +65,10 @@ test("sourcing the fish config spawns nothing unless the shell is interactive",
     }
 });
 
-// Wiz in kitty (docs/branding.md): the default fastfetch config's logo is
+// Whiz in kitty (docs/branding.md): the default fastfetch config's logo is
 // $CYBEXOS_FASTFETCH_LOGO or the braille logo, and only the interactive
 // `fastfetch` function sets it, to the picture the desktop package renders.
-test("fastfetch draws Wiz only through the variable its default config names", () => {
+test("fastfetch draws Whiz only through the variable its default config names", () => {
     const source = fs.readFileSync(config, "utf8");
     const defaults = fs.readFileSync(path.join(repoDir, "desktop/defaults/fastfetch.jsonc"), "utf8");
     const packaging = fs.readFileSync(path.join(repoDir, "nix/packages/desktop.nix"), "utf8");

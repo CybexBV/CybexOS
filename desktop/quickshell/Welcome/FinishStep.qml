@@ -6,13 +6,13 @@ import "../Assistant" as Character
 // Ready, as the installer's done screen: the headline, three cards that
 // recap the choices, what the system check found, and the optional extras
 // as pills. Each extra opens its Settings page and the guide steps aside; a
-// tick shows what the live backends report as done. Wiz stands in the
+// tick shows what the live backends report as done. Whiz stands in the
 // system check's card and shows how it went; finishing hands him over to
 // the assistant's corner (WelcomeWindow).
 //
 // Each finding names where it is fixed, as Settings' Home does: Software
 // Update for firmware, its Settings page for disk space, battery, sound and
-// the clock. Drivers and the rest have no page of their own; Ask Wiz, the
+// the clock. Drivers and the rest have no page of their own; Ask Whiz, the
 // card's secondary action, takes those (2026-11-24 review: the only action
 // was "Connect the assistant", and Ready had two blue buttons).
 Item {
@@ -39,10 +39,10 @@ Item {
         case "audio": return I18n.tr("Sound…");
         case "time": return I18n.tr("Region…");
         }
-        // A finding no page fixes (a graphics driver, say) gets Wiz on its
+        // A finding no page fixes (a graphics driver, say) gets Whiz on its
         // own row once he is signed in, rather than a blank row end
         // (2026-11-24 review, round 2).
-        return Assistant.agentReady ? I18n.tr("Ask Wiz") : "";
+        return Assistant.agentReady ? I18n.tr("Ask Whiz") : "";
     }
     function openPlace(id) {
         if (id === "firmware-updates") {
@@ -183,7 +183,7 @@ Item {
         Item { width: 1; height: Kiosk.px(22) }
         // What the system check found, in the shell's own words, so it reads
         // the same without an AI account: the findings, each with the place
-        // that fixes it, and Ask Wiz for all of them. The guide steps aside
+        // that fixes it, and Ask Whiz for all of them. The guide steps aside
         // for either.
         KioskCard {
             id: check
@@ -206,7 +206,7 @@ Item {
                 y: Kiosk.px(4)
                 width: Kiosk.px(96)
                 height: width
-                // The hand-off's Wiz takes his place.
+                // The hand-off's Whiz takes his place.
                 visible: Welcome.handOff === ""
                 pose: check.waiting ? "thinking" : Doctor.report === null ? "sorry"
                     : check.count === 0 ? "happy" : "needs-input"
@@ -260,8 +260,8 @@ Item {
                             visible: Assistant.agentReady && check.count > 0
                             small: true
                             icon: "sparkles"
-                            text: I18n.tr("Ask Wiz")
-                            Accessible.description: I18n.tr("Wiz explains what the check found and helps fix it.")
+                            text: I18n.tr("Ask Whiz")
+                            Accessible.description: I18n.tr("Whiz explains what the check found and helps fix it.")
                             enabled: !Assistant.busy
                             onClicked: {
                                 Welcome.stepAside(false);

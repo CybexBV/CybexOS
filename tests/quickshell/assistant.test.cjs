@@ -109,7 +109,7 @@ test("effort: Auto leaves it to the agent, Codex alone has None", () => {
     assert.equal(A.effortLabel("claude", "xhigh"), "XHigh");
 });
 
-test("Wiz's pose follows the most urgent state and what a running turn is doing", () => {
+test("Whiz's pose follows the most urgent state and what a running turn is doing", () => {
     const base = { connected: true };
     const pose = state => A.characterPose(Object.assign({}, base, state));
     assert.equal(A.characterPose({}), "asleep");
@@ -160,7 +160,7 @@ test("Wiz's pose follows the most urgent state and what a running turn is doing"
     assert.equal(pose({ fileOver: true, waiting: true }), "curious");
     assert.equal(pose({ fileOver: true, dragging: true }), "carried");
     assert.equal(A.characterPose({ fileOver: true }), "asleep");
-    // Drowsy after a long quiet while: over an idle Wiz, an open box, a
+    // Drowsy after a long quiet while: over an idle Whiz, an open box, a
     // pointed-at reply and a seen failure, never over a question at work or
     // waiting, a routine's finding, a celebration or speech.
     assert.equal(A.DROWSY_AFTER_MS, 600000);
@@ -185,7 +185,7 @@ test("Wiz's pose follows the most urgent state and what a running turn is doing"
         { ...base, speaking: true }, { ...base, failed: true }, { ...base, dragging: true },
         { ...base, offers: true }, { ...base, fileOver: true }, { ...base, drowsy: true }]
         .concat(Object.keys(kinds).map(kind => ({ ...base, busy: true, stepKind: kind }))))
-        assert.ok(W.STATES.includes(A.characterPose(state)), "every pose is one Wiz can show");
+        assert.ok(W.STATES.includes(A.characterPose(state)), "every pose is one Whiz can show");
     const shared = read("Common/Assistant.qml");
     assert.doesNotMatch(shared, /\bmood\b/);
     assert.match(shared, /readonly property string pose: AssistantHelpers\.characterPose\(characterState\)/);
@@ -201,7 +201,7 @@ test("Wiz's pose follows the most urgent state and what a running turn is doing"
         ["CHANGE", "DELEGATE", "INSTALL", "READ", "RUN", "SEARCH", "THINK", "TOOL", "WRITE"]);
 });
 
-test("Wiz points at a reply that offers something to act on", () => {
+test("Whiz points at a reply that offers something to act on", () => {
     const done = { status: "completed", plugins: [], staged: "" };
     assert.equal(A.replyOffers(null, {}, []), false);
     assert.equal(A.replyOffers(done, {}, []), false, "a plain answer offers nothing to act on");
@@ -241,7 +241,7 @@ test("Wiz points at a reply that offers something to act on", () => {
     assert.match(reply, /visible: root\.deploymentState === "ready"[\s\S]*?label: I18n\.tr\("Review change…"\)/);
 });
 
-test("Wiz gets drowsy after ten quiet minutes, on one timer, and wakes when used", () => {
+test("Whiz gets drowsy after ten quiet minutes, on one timer, and wakes when used", () => {
     const shared = read("Common/Assistant.qml");
     assert.match(shared, /property int drowsyAfter: AssistantHelpers\.DROWSY_AFTER_MS/);
     // Never while something runs or waits for the person.
@@ -269,14 +269,14 @@ test("Wiz gets drowsy after ten quiet minutes, on one timer, and wakes when used
 test("the wisp works beside him only while work runs or waits behind him, and tucked right he faces left", () => {
     const shared = read("Common/Assistant.qml");
     // Never without the service: what it last said about its questions
-    // stays in turn, side and queue, and an asleep Wiz draws nothing.
+    // stays in turn, side and queue, and an asleep Whiz draws nothing.
     assert.match(shared, /readonly property bool helper: connected && \(sideBusy \|\| queue !== null \|\| \(busy && !!turn\.routine\)\)/);
     assert.match(shared, /readonly property bool busy: connected && AssistantHelpers\.active\(turn\)/);
     assert.match(shared, /readonly property bool sideBusy: connected && AssistantHelpers\.active\(side\)/);
     assert.match(shared, /readonly property bool waiting: connected && turn !== null && turn\.status === "waiting"/);
     assert.match(shared, /readonly property int facing: Settings\.assistantTuck === "right" && !dragging \? -1 : 1/);
     const window = read("AssistantWindow.qml");
-    assert.match(window, /Wiz \{\s*id: character[\s\S]*?helper: Assistant\.helper\s*facing: Assistant\.facing/);
+    assert.match(window, /Whiz \{\s*id: character[\s\S]*?helper: Assistant\.helper\s*facing: Assistant\.facing/);
     assert.match(read("shell.qml"), /helper: Assistant\.helper, facing: Assistant\.facing/);
     // The service runs a routine in the main lane, marked on the snapshot.
     assert.match(repo("desktop/assistant/cybexos_assistant/server.py"), /Routines \(routines\.py\) run in the main lane/);
@@ -380,7 +380,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     // No flight and no slide: into his place unanimated, then the poof
     // there, and the position animations stay off until the entrance has
     // settled, so a surface sized again or a place read back late is a jump
-    // behind the smoke, never a glide. Under the welcome guide its own Wiz
+    // behind the smoke, never a glide. Under the welcome guide its own Whiz
     // makes the hop, so no poof.
     assert.match(window, /entered = true;\s*if \(!covered\)\s*character\.poofIn\(\);\s*settle\.restart\(\);/);
     assert.match(window, /id: settle\s*interval: (\d+)\s*onTriggered: root\.settled = true/);
@@ -402,7 +402,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /onShownChanged: \{\s*if \(shown\) \{\s*leave\.stop\(\);\s*leaving = false;\s*\} else if \(!Theme\.reducedMotion && !Activity\.idle\) \{\s*leaving = true;\s*leave\.restart\(\);\s*\}\s*\}/);
     // Longer than the poof itself, so nothing is cut short; without motion
-    // he goes at once instead, and the poof never plays (Wiz.poofOut).
+    // he goes at once instead, and the poof never plays (Whiz.poofOut).
     const linger = Number(assistant.match(/id: leave\s*interval: (\d+)/)[1]);
     const wiz = read("Assistant/Wiz.qml");
     for (const pop of ["popIn", "popOut"]) {

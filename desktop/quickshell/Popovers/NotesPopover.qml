@@ -39,7 +39,7 @@ Surface {
         : Notes.titleError(editingId)
     readonly property bool editorTitleActionVisible: editingId !== ""
         && Settings.modOpts.notes.titleProvider !== "off"
-    // No notes at all: Wiz, one line and "Write a note" stand in for the
+    // No notes at all: Whiz, one line and "Write a note" stand in for the
     // list, and take over from the header's Add.
     readonly property bool empty: Notes.ready && Notes.count === 0
     readonly property string statusText: Notes.error !== "" ? Notes.error

@@ -33,10 +33,10 @@ Singleton {
     // A question asked while the main one runs, answered alongside; it may
     // only look (docs/assistant.md).
     property var side: null
-    // The question waiting until Wiz is free ("Up next"), or null.
+    // The question waiting until Whiz is free ("Up next"), or null.
     property var queue: null
     property var routines: []
-    // The conversation a routine found something in: Wiz's star is amber
+    // The conversation a routine found something in: Whiz's star is amber
     // until it is opened.
     property string attentionConversation: ""
     // Bumped whenever the change log changes, so Settings reloads it.
@@ -206,7 +206,7 @@ Singleton {
     // Tucked behind the right edge he faces left, so his star still shows;
     // picked up, he turns back.
     readonly property int facing: Settings.assistantTuck === "right" && !dragging ? -1 : 1
-    // Wiz stands on his own and needs the room: Small, Medium (the 88 he
+    // Whiz stands on his own and needs the room: Small, Medium (the 88 he
     // always had) or Large (Settings: assistantSize). His window, snap zones,
     // tuck and box all follow it.
     readonly property real characterSize: Theme.scaled(({ small: 72, medium: 88, large: 112 })[Settings.assistantSize] || 88)
@@ -361,7 +361,7 @@ Singleton {
             show(Screens.focused ? Screens.focused.name : "");
         tucked = false;
         // While a question runs, the box is its pill; another conversation
-        // can still be read (and answered once Wiz is free).
+        // can still be read (and answered once Whiz is free).
         if (busy && (continuing === "" || continuing === busyConversation))
             return;
         composing = true;
@@ -852,7 +852,7 @@ Singleton {
         stir();
         const prompt = String(text === undefined ? draft : text).trim();
         // Sending empties the field it came from: the draft, unless the words
-        // came from elsewhere (asked alongside, Try again, Ask Wiz).
+        // came from elsewhere (asked alongside, Try again, Ask Whiz).
         const fromDraft = !aside && (text === undefined || prompt === draft.trim());
         if (prompt === "" || (busy && queue !== null && sideBusy))
             return;
@@ -898,7 +898,7 @@ Singleton {
             fast: root.askFast,
             conversation: continued,
             screenshot: screenAttached ? screenPath : "",
-            // Each image says whether it is a screenshot Wiz took of the
+            // Each image says whether it is a screenshot Whiz took of the
             // desktop; a pasted or dropped picture is the person's own.
             attachments: sent.map(item => Object.assign({ kind: item.kind, label: item.label, path: item.path || "",
                 text: item.text || "" }, item.kind === "image" ? { screenshot: item.screenshot === true } : {})),
@@ -930,7 +930,7 @@ Singleton {
                 // The chips come back with the words, images and all.
                 root.attachments = sent;
                 root.notice = error.code === -32001
-                    ? I18n.tr("Wiz is still working on another question.")
+                    ? I18n.tr("Whiz is still working on another question.")
                     : error.message || I18n.tr("The assistant could not start.");
                 // A conversation deleted meanwhile: the question starts a new one.
                 const gone = error.code === -32002;
@@ -956,7 +956,7 @@ Singleton {
             }
             if (result.queued) {
                 root.queue = result.queued;
-                root.notice = I18n.tr("Up next: Wiz asks this once he is free.");
+                root.notice = I18n.tr("Up next: Whiz asks this once he is free.");
                 return;
             }
             if (result.turn && result.turn.lane === "side") {
@@ -1010,7 +1010,7 @@ Singleton {
         send(systemCheckQuestion);
     }
 
-    // `cybexos-runtime ipc assistant ask` and the launcher's Ask Wiz: a
+    // `cybexos-runtime ipc assistant ask` and the launcher's Ask Whiz: a
     // question of its own, in a new conversation.
     function ask(text) {
         if (!available)
@@ -1085,7 +1085,7 @@ Singleton {
             if (error)
                 root.notice = error.message;
             else if (result.waiting)
-                root.notice = I18n.tr("Wiz runs it as soon as he is free.");
+                root.notice = I18n.tr("Whiz runs it as soon as he is free.");
         });
     }
 
@@ -1529,7 +1529,7 @@ Singleton {
         attachments = [];
     }
 
-    // The focused window's app and title, as Wiz's box opens over it. The box
+    // The focused window's app and title, as Whiz's box opens over it. The box
     // is a layer, not a window, so the focus is still the person's window.
     function attachWindow() {
         const window = Hyprland.activeToplevel;
@@ -1568,7 +1568,7 @@ Singleton {
         }
     }
 
-    // Files dropped on Wiz or the box. Images travel as pictures, copied to
+    // Files dropped on Whiz or the box. Images travel as pictures, copied to
     // the scratch folder the service empties; anything else as text, which
     // the service reads and refuses when it is not.
     function attachUrls(urls) {
@@ -1686,7 +1686,7 @@ Singleton {
         }
     }
 
-    // "Ask Wiz" from a notification, Software Update or the system check:
+    // "Ask Whiz" from a notification, Software Update or the system check:
     // the box opens with what that place knows attached and the question
     // typed, ready to send or change. Nothing is sent yet.
     function askWith(question, item) {
@@ -1701,7 +1701,7 @@ Singleton {
         focusComposer();
     }
 
-    // Whether Ask Wiz may be offered: the service can take a question now.
+    // Whether Ask Whiz may be offered: the service can take a question now.
     readonly property bool canAsk: available && connected && !GameMode.active
 
     // ---- the suggestion that fits the moment --------------------------------------------
@@ -1709,7 +1709,7 @@ Singleton {
         if (!entry || !AssistantHelpers.looksLikeFailure(entry.summary, entry.body, critical))
             return;
         const summary = String(entry.displaySummary || entry.summary || "").replace(/\s+/g, " ").trim();
-        if (summary === "" || entry.appName === "Wiz")
+        if (summary === "" || entry.appName === "Whiz")
             return;
         const now = Date.now();
         warnings = warnings.filter(item => now - item.at < AssistantHelpers.SITUATION_MS).slice(-40)
@@ -1758,7 +1758,7 @@ Singleton {
         }
     }
 
-    // The update that failed, for Ask Wiz: what Software Update knows of it.
+    // The update that failed, for Ask Whiz: what Software Update knows of it.
     function updateFailureText() {
         const deployment = Updates.deployment || {};
         return [I18n.format("State: %1", [deployment.state || ""]),
@@ -1994,8 +1994,8 @@ Singleton {
         }
         actions.push("--action=open=" + I18n.tr("Open"));
         const failed = snapshot.status === "failed";
-        const title = moment === "waiting" ? I18n.tr("Wiz needs your answer")
-            : failed ? I18n.format("Wiz could not finish: %1", [snapshot.prompt || ""])
+        const title = moment === "waiting" ? I18n.tr("Whiz needs your answer")
+            : failed ? I18n.format("Whiz could not finish: %1", [snapshot.prompt || ""])
             : I18n.format("Done: %1", [snapshot.prompt || ""]);
         const card = (snapshot.approvals || [])[0];
         const body = moment === "waiting" ? (card ? card.title || "" : I18n.tr("A question is waiting for you."))
@@ -2003,7 +2003,7 @@ Singleton {
         const pose = moment === "waiting" ? "needs-input" : failed ? "sorry" : "finished";
         turnNotice.conversation = snapshot.conversation || "";
         turnNotice.running = false;
-        turnNotice.command = ["notify-send", "--app-name=Wiz", "--icon=" + posesDir + pose + ".png",
+        turnNotice.command = ["notify-send", "--app-name=Whiz", "--icon=" + posesDir + pose + ".png",
             "--urgency=" + (moment === "waiting" ? "critical" : "normal")].concat(actions, [title, body]);
         turnNotice.running = true;
     }
@@ -2057,7 +2057,7 @@ Singleton {
         const routine = params.routine || {};
         routineNotice.conversation = conversation;
         routineNotice.running = false;
-        routineNotice.command = ["notify-send", "--app-name=Wiz",
+        routineNotice.command = ["notify-send", "--app-name=Whiz",
             "--icon=" + posesDir + (params.attention ? "needs-input" : "finished") + ".png",
             "--action=open=" + I18n.tr("Open"),
             params.attention ? I18n.format("%1: something needs you", [routine.title || I18n.tr("Routine")])

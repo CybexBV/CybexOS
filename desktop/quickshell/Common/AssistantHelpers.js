@@ -308,7 +308,7 @@ function finished(turn) {
     return !!turn && FINISHED_STATUSES.indexOf(turn.status) !== -1;
 }
 
-// What Wiz does for each kind of step the service reports (`stepKind`,
+// What Whiz does for each kind of step the service reports (`stepKind`,
 // docs/assistant.md): a command and a desktop change are both spells.
 var STEP_POSES = {
     think: "thinking", read: "reading", search: "searching", write: "writing", run: "casting",
@@ -354,7 +354,7 @@ function replyOffers(turn, deployment, added, onBar) {
     return widget || review;
 }
 
-// Wiz's pose (Assistant/Wiz.qml), the most urgent state first: being
+// Whiz's pose (Assistant/Wiz.qml), the most urgent state first: being
 // dragged, no service, a file held over him, the microphone, a question
 // waiting, a turn at work (by the kind of its step), a routine's finding, a
 // finished turn's celebration or another happy moment, a long quiet while, a
@@ -522,7 +522,7 @@ function opensLastConversation(state) {
 }
 
 // ---- replies ------------------------------------------------------------------
-// A reply as blocks Wiz draws one by one (AssistantMarkdown.qml), so each has
+// A reply as blocks Whiz draws one by one (AssistantMarkdown.qml), so each has
 // its own spacing and look rather than Qt's Markdown defaults (paragraphs
 // without space between them, deep list indents):
 //   {kind: "text", text}             a paragraph; single newlines break the line
@@ -1043,7 +1043,7 @@ var REPEATS = 3;
 // update, then a warning repeated in notifications. `state` holds the
 // moments the shell noticed: {now, updateFailed: {at, version}, kept: {at,
 // version}, warnings: [{key, summary, at}], dismissedAt}. Each lasts an hour
-// and ends once used or when Wiz is asked something else (dismissedAt).
+// and ends once used or when Whiz is asked something else (dismissedAt).
 function situation(state) {
     var s = state || {};
     var now = s.now || 0;
@@ -1072,7 +1072,7 @@ function situation(state) {
 }
 
 // Whether a notification reads as something going wrong, which earns it an
-// Ask Wiz action and counts toward a repeated warning.
+// Ask Whiz action and counts toward a repeated warning.
 function looksLikeFailure(summary, body, critical) {
     if (critical)
         return true;
@@ -1183,6 +1183,7 @@ function effortLabel(agent, value) {
 // ---- telling the person ----------------------------------------------------------------
 // A question that took this long earns a notification when it finishes out of sight.
 var NOTIFY_AFTER_MS = 20000;
+
 
 // Whether a turn's moment ("finished" or "waiting") becomes a notification.
 function notifies(setting, moment, boxVisible, durationMs) {

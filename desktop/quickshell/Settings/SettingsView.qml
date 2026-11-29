@@ -970,7 +970,7 @@ PopoutPanel {
     }
 
     // ---- overlays --------------------------------------------------------
-    // Wiz pointing at the row the assistant was asked about ("Show me
+    // Whiz pointing at the row the assistant was asked about ("Show me
     // where"), under the palette and the review sheet.
     SettingsGuide {
         objectName: "settingsGuide"

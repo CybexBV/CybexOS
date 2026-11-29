@@ -163,7 +163,7 @@ AssistantSurface {
             Text {
                 id: who
                 anchors.verticalCenter: parent.verticalCenter
-                text: I18n.tr("Wiz")
+                text: I18n.tr("Whiz")
                 color: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
@@ -828,7 +828,7 @@ AssistantSurface {
                 selectedTextColor: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
-                Accessible.name: I18n.tr("Reply to Wiz…")
+                Accessible.name: I18n.tr("Reply to Whiz…")
                 Accessible.description: I18n.tr("Enter sends. Shift Enter inserts a newline.")
                 Component.onCompleted: text = Assistant.draft
 
@@ -867,7 +867,7 @@ AssistantSurface {
                 Text {
                     visible: replyInput.text === ""
                     width: parent.width
-                    text: I18n.tr("Reply to Wiz…")
+                    text: I18n.tr("Reply to Whiz…")
                     elide: Text.ElideRight
                     color: Theme.textFaint
                     font: replyInput.font

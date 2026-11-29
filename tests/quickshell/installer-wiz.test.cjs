@@ -1,4 +1,4 @@
-// The installer draws Wiz from pictures scripts/export-wiz cuts out of the
+// The installer draws Whiz from pictures scripts/export-wiz cuts out of the
 // desktop's rig (installer/kiosk/ui/wiz.slint, src/wiz.rs). Its frame and
 // motion constants must stay the rig's. installer/kiosk/README.md.
 const test = require('node:test');

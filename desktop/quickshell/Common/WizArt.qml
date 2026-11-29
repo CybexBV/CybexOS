@@ -3,7 +3,7 @@ import QtQuick
 import Quickshell
 import "WizRig.js" as Rig
 
-// What every Wiz on screen shares (docs/assistant.md): the rig, and his magic
+// What every Whiz on screen shares (docs/assistant.md): the rig, and his magic
 // in the theme's accent.
 //
 // The rig is imported here and nowhere else in the shell. A script imported
@@ -23,7 +23,7 @@ Singleton {
     readonly property bool tinted: accent !== wiz.COLORS.magic
     // Pixels per rig unit the pictures made here are sized for. Image draws an
     // SVG it is handed as data at the size asked only when that is smaller
-    // than the picture's own, so this is larger than any Wiz is shown.
+    // than the picture's own, so this is larger than any Whiz is shown.
     readonly property int scale: 24
     // Layer name to picture, for the layers the accent recolours.
     readonly property var sources: tinted ? pictures(accent) : ({})

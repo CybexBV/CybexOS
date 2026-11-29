@@ -319,8 +319,8 @@ test("normalizeModOpts clamps, snaps, and validates option values", () => {
             ["en", "off"], `${primary} / ${secondary}`);
     }
     const vocabulary = H.normalizeModOpts({ indicators: {
-        dictationVocabulary: "Cybex,\n\tHyprland  Wiz", dictationLiveText: "yes", dictationPrompted: 1 } }).indicators;
-    assert.equal(vocabulary.dictationVocabulary, "Cybex, Hyprland Wiz");
+        dictationVocabulary: "Cybex,\n\tHyprland  Whiz", dictationLiveText: "yes", dictationPrompted: 1 } }).indicators;
+    assert.equal(vocabulary.dictationVocabulary, "Cybex, Hyprland Whiz");
     assert.equal(vocabulary.dictationLiveText, true);
     assert.equal(vocabulary.dictationPrompted, false);
     assert.equal(H.normalizeModOpts({ indicators: { dictationVocabulary: "x".repeat(401) } })
@@ -865,7 +865,7 @@ test("assistant preferences are validated and runtime placement is bounded", () 
     const old = H.merge({ v: 30, assistantExpanded: true, assistantExpandedWidth: 800 });
     assert.ok(!("assistantExpanded" in old) && !("assistantExpandedWidth" in old));
     assert.ok(!("assistantCharacter" in H.merge({ v: 30, assistantCharacter: "mark" })),
-        "Wiz is the only character; a saved choice is ignored");
+        "Whiz is the only character; a saved choice is ignored");
     assert.equal(invalid.assistantScreenContext, false, "screen context needs an explicit true");
     assert.equal(invalid.assistantScreen, "");
     assert.equal(invalid.assistantX, -1);

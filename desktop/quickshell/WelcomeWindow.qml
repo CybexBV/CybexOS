@@ -20,21 +20,21 @@ import "Welcome" as Guide
 // opened, as their close buttons would. The guide stays up until they are
 // gone, or two seconds: one that asks first, over unsaved work, still asks.
 //
-// One Wiz at a time: while the guide covers the screen, its own Wiz stands
+// One Whiz at a time: while the guide covers the screen, its own Whiz stands
 // in for the assistant's, which AssistantWindow hides. Finishing hands him
 // over. On the assistant's display, with motion, he shrinks and hops from
 // Ready to the assistant's resting place while the guide fades, and the
-// assistant's Wiz lands there. Otherwise the guide just closes and the
-// assistant's Wiz lands where he is.
+// assistant's Whiz lands there. Otherwise the guide just closes and the
+// assistant's Whiz lands where he is.
 Scope {
     id: root
     readonly property Item contentItem: guide.contentItem
     property var closing: []
     readonly property bool closingWindows: closing.some(address => DesktopWorkspaces.isLive(address))
     readonly property bool shown: Welcome.open && !Welcome.aside || closingWindows
-    // A peek shows the desktop as it is, the assistant's Wiz included.
+    // A peek shows the desktop as it is, the assistant's Whiz included.
     readonly property bool covering: root.shown && !view.peeking || Welcome.handOff === "flying"
-    // Finished: the assistant's Wiz lands once nothing covers him any more.
+    // Finished: the assistant's Whiz lands once nothing covers him any more.
     property bool arriving: false
     Binding { target: Welcome; property: "coversAssistant"; value: root.covering }
     onCoveringChanged: {
@@ -141,7 +141,7 @@ Scope {
         root.flightPose = "happy";
         flight.restart();
     }
-    // Both land at once, and the guide's Wiz goes a moment later, so the
+    // Both land at once, and the guide's Whiz goes a moment later, so the
     // swap to the assistant's surface shows no gap.
     function touchDown() {
         Welcome.handOff = "landed";
@@ -229,7 +229,7 @@ Scope {
             property: "zoom"
             value: Guide.Kiosk.zoomFor(guide.width, guide.height, guide.screen ? guide.screen.devicePixelRatio : 1)
         }
-        // The guide, which fades out as Wiz leaves it.
+        // The guide, which fades out as Whiz leaves it.
         Item {
             id: fader
             anchors.fill: parent
@@ -248,7 +248,7 @@ Scope {
                 y: Math.max(0, Math.round((parent.height - height) / 2))
             }
         }
-        // Ready's Wiz on his way to the assistant's corner, drawn at his
+        // Ready's Whiz on his way to the assistant's corner, drawn at his
         // perch's size and shrunk on the way: only moved, never redrawn.
         Loader {
             id: flyer

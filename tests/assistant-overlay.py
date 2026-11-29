@@ -10,7 +10,7 @@ buttons do. What a turn left behind (Undo, a new widget) is checked on disk
 and in the service's snapshot, and the shell's log must stay free of QML
 errors throughout.
 
-The launcher's Ask Wiz row is typed into with wtype: a query nothing matches
+The launcher's Ask Whiz row is typed into with wtype: a query nothing matches
 reaches the assistant once the launcher has closed, kept behind sign-in while
 no agent is signed in. The reply's own field and the model picker are used
 with real pointer clicks and typed keys: a click gives the field the
@@ -92,7 +92,7 @@ def ask(request_id, tool, tool_input):
             return message["response"]["response"]
 
 def hold(name):
-    """Waits for the test to say go, so it can see what Wiz shows meanwhile."""
+    """Waits for the test to say go, so it can see what Whiz shows meanwhile."""
     gate = home.parent / name
     deadline = time.time() + 60
     while not gate.exists() and time.time() < deadline:
@@ -175,7 +175,7 @@ while True:
 
 
 # Test-only, in the private copy of the shell: counts the frames the
-# assistant's window swaps, which is every time Wiz or his box is drawn.
+# assistant's window swaps, which is every time Whiz or his box is drawn.
 FRAME_COUNTER = '''
     property int testFrames: 0
     property bool testCounting: false
@@ -426,13 +426,13 @@ class Session:
                        check=True, timeout=20)
 
     def ask_from_launcher(self, query, screenshot=None):
-        """Super+Space, a query nothing matches, and its one row: Ask Wiz."""
+        """Super+Space, a query nothing matches, and its one row: Ask Whiz."""
         subprocess.run(["qs", "ipc", "-p", str(self.shell), "call", "launcher", "toggle"],
                        env=self.env, capture_output=True, timeout=10, check=True)
         self.wait(lambda: self.launcher_state().get("open"), "the launcher")
         self.press(query)
         row = self.wait(lambda: (lambda s: s if s.get("kinds") == ["ask"] else None)(self.launcher_state()),
-                        f"the Ask Wiz row for {query!r}")
+                        f"the Ask Whiz row for {query!r}")
         assert row["question"] == query.strip(), row
         if screenshot:
             self.screenshot(screenshot)
@@ -441,7 +441,7 @@ class Session:
 
     def screenshot(self, name):
         if self.screenshots is not None:
-            # Past the surface's entry motion and Wiz's pose blend.
+            # Past the surface's entry motion and Whiz's pose blend.
             time.sleep(0.8)
             subprocess.run(["grim", str(self.screenshots / name)], env=self.env, check=True, timeout=15)
 
@@ -548,7 +548,7 @@ class Session:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--screenshots", type=Path,
-                        help="save the Ask Wiz row and the empty notification centre here")
+                        help="save the Ask Whiz row and the empty notification centre here")
     options = parser.parse_args()
     # Always runs, also while another Quickshell is alive (a desktop's, or
     # another test's): this one has a home, runtime directory, session bus and
@@ -597,12 +597,12 @@ def main():
             session.ipc('ask', 'Keep this first question')
             session.wait(lambda: session.shell_state().get('composing') and session.shell_state().get('hasDraft'),
                          'sign-in onboarding with the saved question')
-            # Wiz listens while the box is open.
+            # Whiz listens while the box is open.
             assert session.shell_state()['pose'] == 'listening', session.shell_state()
             assert session.turn() is None
             session.wait(lambda: not session.shell_state().get('authChecking'), 'the initial sign-in check')
 
-            # The launcher offers a query nothing matches to Wiz. Signed out,
+            # The launcher offers a query nothing matches to Whiz. Signed out,
             # it waits in the box behind the sign-in prompt, as a typed one
             # does; the hidden character comes back for it.
             session.ipc('hide')
@@ -634,7 +634,7 @@ def main():
             opened = session.home / 'terminal-argv.json'
             assert not opened.exists(), f'the sign-in opened a terminal: {opened.read_text()}'
 
-            # Resting the pointer on Wiz shows his status, and opens nothing.
+            # Resting the pointer on Whiz shows his status, and opens nothing.
             session.ipc('close')
             state = session.wait(lambda: (lambda s: s if not s.get('composing') else None)(session.shell_state()),
                                  'the box to close')
@@ -820,9 +820,9 @@ def main():
                 except AssertionError as error:
                     raise AssertionError(f'{before=} wanted {dx=}, {dy=}; actual={session.shell_state()}\n{error}') from error
                 assert after['screen'] == 'HEADLESS-1'
-                # Wiz is carried while held and lands when dropped.
+                # Whiz is carried while held and lands when dropped.
                 assert held == ['carried'], held
-                session.wait(lambda: session.shell_state().get('pose') not in (None, 'carried'), 'Wiz to land')
+                session.wait(lambda: session.shell_state().get('pose') not in (None, 'carried'), 'Whiz to land')
 
             session.ipc('setting', 'assistantHover', '"status"')
             # Dropped near the left edge's middle, he lands in that spot;
@@ -842,7 +842,7 @@ def main():
             session.screenshot('assistant-tucked-right.png')
             session.ipc('compose')
             session.wait(lambda: (lambda s: s.get('tuck') == '' and s.get('composing'))(session.shell_state()),
-                         'Wiz back out with the box')
+                         'Whiz back out with the box')
             assert session.shell_state()['facing'] == 1, session.shell_state()
             session.press('-k', 'Escape')
             session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
@@ -858,7 +858,7 @@ def main():
                          held=lambda: held.append((lambda s: (s.get('pose'), s.get('facing')))(session.shell_state())))
             assert held == [('carried', 1)], held
             session.wait(lambda: (lambda s: s.get('tuck') == '' and s.get('facing') == 1
-                                  and s.get('pose') != 'carried')(session.shell_state()), 'Wiz dragged out')
+                                  and s.get('pose') != 'carried')(session.shell_state()), 'Whiz dragged out')
             session.screenshot('assistant-untucked.png')
             # Behind the left edge he faces right, as drawn.
             state = session.shell_state()
@@ -869,7 +869,7 @@ def main():
             session.pointer.move(720, 880)
             session.screenshot('assistant-tucked-left.png')
             session.ipc('untuck')
-            session.wait(lambda: session.shell_state().get('tuck') == '', 'Wiz out from the left edge')
+            session.wait(lambda: session.shell_state().get('tuck') == '', 'Whiz out from the left edge')
 
             # The shell's own desktop tools: values are checked as Settings
             # checks them, and the assistant's own settings are refused.
@@ -968,8 +968,8 @@ def main():
             allowed = session.finished("Clean up these downloads")
             assert allowed["status"] == "completed" and allowed["text"] == "Removed it.", allowed
             assert allowed["approvals"] == [], allowed
-            # A finished turn is celebrated for a moment, then Wiz rests.
-            session.wait(lambda: session.shell_state().get("pose") == "finished", "Wiz's celebration")
+            # A finished turn is celebrated for a moment, then Whiz rests.
+            session.wait(lambda: session.shell_state().get("pose") == "finished", "Whiz's celebration")
             session.wait(lambda: session.shell_state().get("pose") != "finished", "the end of the celebration")
 
             # What he does follows the kind of work the step is: reading,
@@ -978,7 +978,7 @@ def main():
             kinds = (("read", "reading"), ("search", "searching"), ("write", "writing"), ("run", "casting"),
                      ("install", "brewing"))
             for number, (kind, expected) in enumerate(kinds, 1):
-                session.wait(lambda: session.shell_state().get("pose") == expected, f"Wiz {expected}")
+                session.wait(lambda: session.shell_state().get("pose") == expected, f"Whiz {expected}")
                 assert session.turn()["stepKind"] == kind, session.turn()
                 if number == 1:
                     # A second question alongside, asked as the box asks
@@ -1011,7 +1011,7 @@ def main():
             session.ipc("ask", "Reboot the computer for me")
             refused = session.finished("Reboot the computer for me")
             assert refused["refused"] is True and refused["status"] == "completed", refused
-            session.wait(lambda: session.shell_state().get("pose") == "shrug", "Wiz's shrug")
+            session.wait(lambda: session.shell_state().get("pose") == "shrug", "Whiz's shrug")
             session.wait(lambda: session.shell_state().get("pose") != "shrug", "the end of the shrug")
 
             # A quiet while (shortened here) makes him drowsy; the pointer
@@ -1019,14 +1019,14 @@ def main():
             session.ipc("close")
             session.wait(lambda: not session.shell_state().get("composing"), "the box to close")
             session.ipc("drowsyAfter", "2500")
-            session.wait(lambda: session.shell_state().get("pose") == "drowsy", "Wiz drowsy", timeout=15)
+            session.wait(lambda: session.shell_state().get("pose") == "drowsy", "Whiz drowsy", timeout=15)
             state = session.shell_state()
             session.pointer.move(state["x"] + state["size"] / 2, state["y"] + state["size"] / 2)
-            session.wait(lambda: session.shell_state().get("pose") == "idle", "Wiz awake again", timeout=2)
+            session.wait(lambda: session.shell_state().get("pose") == "idle", "Whiz awake again", timeout=2)
             session.pointer.move(20, 880)
             # Never while a question runs, however short the delay.
             session.ipc("ask", "Show me your poses again")
-            session.wait(lambda: session.shell_state().get("pose") == "reading", "Wiz at work")
+            session.wait(lambda: session.shell_state().get("pose") == "reading", "Whiz at work")
             # Motion goes off while he works, as reduced motion, the power
             # saver or an unattended session take it away: he holds still at
             # once, the star's turn and its swing included. A click on him
@@ -1041,7 +1041,7 @@ def main():
             session.ipc("setting", "reducedMotion", "false")
             # The window still draws once a second while a question runs: the
             # tucked box's elapsed time, which is not his. Moving, he draws 60.
-            assert drawn <= 2, f"without motion, Wiz at work drew {drawn} frames in 1 s"
+            assert drawn <= 2, f"without motion, Whiz at work drew {drawn} frames in 1 s"
             assert session.frames(1) > 30, "with motion back, he works on"
             time.sleep(3.5)
             assert session.shell_state()["pose"] == "reading", session.shell_state()
@@ -1071,7 +1071,7 @@ def main():
             made = session.finished("Create a CPU temperature widget")
             assert made["plugins"] == [{"id": "personal.cputemp", "name": "CPU temperature"}], made
             # The reply offers Add to bar: after his nod he points at it.
-            session.wait(lambda: session.shell_state().get("pose") == "pointing", "Wiz pointing at Add to bar")
+            session.wait(lambda: session.shell_state().get("pose") == "pointing", "Whiz pointing at Add to bar")
             session.screenshot("assistant-pointing.png")
             # Put on the bar some other way, as Settings and `cybex plugin
             # enable` do, the widget is not on offer any more and he stops
@@ -1079,9 +1079,9 @@ def main():
             plugins = [sys.executable, "-B", str(session.shell / "scripts/user-plugins.py")]
             subprocess.run([*plugins, "enable", "personal.cputemp"], env=session.env, check=True, timeout=20)
             session.wait(lambda: session.shell_state().get("pose") == "idle",
-                         "Wiz to stop pointing at a widget that is on the bar")
+                         "Whiz to stop pointing at a widget that is on the bar")
             subprocess.run([*plugins, "disable", "personal.cputemp"], env=session.env, check=True, timeout=20)
-            session.wait(lambda: session.shell_state().get("pose") == "pointing", "Wiz pointing at Add to bar again")
+            session.wait(lambda: session.shell_state().get("pose") == "pointing", "Whiz pointing at Add to bar again")
 
             # Hiding takes the character away and reports it; the service keeps the conversation.
             session.ipc("hide")
@@ -1108,12 +1108,12 @@ def main():
             session.ipc("toggle")
             session.wait(lambda: session.shell_state().get("shown"), "the character to come back")
             session.wait(lambda: session.shell_state().get("conversations") == len(rows), "the shell's list")
-            # The boxes' own pictures from here on are taken with Wiz up in
+            # The boxes' own pictures from here on are taken with Whiz up in
             # his usual top corner, with the room a box normally has under him.
             session.ipc('setting', 'assistantX', '1000')
             session.ipc('setting', 'assistantY', '60')
             session.wait(lambda: (lambda s: s.get("x") == 1000 and s.get("y", 900) < 200)(session.shell_state()),
-                         "Wiz in his top corner")
+                         "Whiz in his top corner")
             session.ipc("compose")
             session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == ""
                                   and not s.get("historyOpen"))(session.shell_state()), "a new conversation")
@@ -1205,12 +1205,12 @@ def main():
             session.press("-k", "Escape")
             session.wait(lambda: not session.item("assistantModelPicker").get("visible"), "the picker to close")
             # Answered once more, so the conversation no longer waits on the
-            # person and a click on Wiz below starts a new one.
+            # person and a click on Whiz below starts a new one.
             session.press("Thanks")
             session.press("-k", "Return")
             assert session.finished("Thanks")["status"] == "completed"
             session.wait(lambda: session.shell_state().get("turn") == "completed", "the thanks answered")
-            # Clicked again, with a real pointer click on Wiz, after the box
+            # Clicked again, with a real pointer click on Whiz, after the box
             # closed: a new conversation, not the last one.
             state = session.wait(lambda: (lambda s: s if s.get("composing") is False else None)(
                 session.shell_state()), "the box to close for the answer")
@@ -1239,7 +1239,7 @@ def main():
             session.ipc("hide")
             session.wait(lambda: session.shell_state().get("shown") is False, "the character to hide again")
 
-            # The empty notification centre: Wiz idle, asleep under Do Not
+            # The empty notification centre: Whiz idle, asleep under Do Not
             # Disturb. Loading him there must not log a QML error either.
             assert json.loads(session.ipc("notifications")) == {"count": 0, "dnd": False}
             subprocess.run(["qs", "ipc", "-p", str(session.shell), "call", "popouts", "open", "notifications"],
@@ -1255,7 +1255,7 @@ def main():
 
             # The service stops while one question runs, a second is answered
             # alongside and a third waits as Up next. What it last said about
-            # them is not work any more: Wiz sleeps without the wisp or the
+            # them is not work any more: Whiz sleeps without the wisp or the
             # working box, and once he has dozed off his window draws nothing.
             session.ipc("toggle")
             session.wait(lambda: session.shell_state().get("shown"), "the character back once more")
@@ -1266,7 +1266,7 @@ def main():
                 session.call("turn.start", {"text": text, "agent": "claude"})
             session.wait(lambda: (lambda s: s.get("side") == "running" and s.get("queued") and s.get("helper"))(
                 session.shell_state()), "the wisp for the question alongside and the one Up next")
-            assert session.frames(1) > 30, "Wiz at work with the wisp beside him draws all the time"
+            assert session.frames(1) > 30, "Whiz at work with the wisp beside him draws all the time"
             os.killpg(service.pid, signal.SIGKILL)
             asleep = session.wait(lambda: (lambda s: s if s.get("connected") is False else None)(
                 session.shell_state()), "the shell to notice the stopped service")
@@ -1276,12 +1276,12 @@ def main():
             # He dozes off: the pose's fade, the star's swing, the box closing.
             time.sleep(4)
             drawn = session.frames(2)
-            assert drawn == 0, f"asleep without the service, Wiz's window drew {drawn} frames in 2 s"
+            assert drawn == 0, f"asleep without the service, Whiz's window drew {drawn} frames in 2 s"
 
             output = session.log()
             errors = [line for line in output.splitlines() if QML_ERRORS.search(line)]
             assert not errors, "\n".join(errors)
-            print("Assistant onboarding/draft preservation, Ask Wiz from the launcher (signed out and in), the status line on rest, repeated pointer dragging, snapping and tucking, the shell's desktop tools, default automatic approvals, Ask first, what changed with Undo, the reply's own field and the model picker (effort reaching the agent, Esc closing the picker first, also in the composer), widget hand-off, Wiz's poses (carried while dragged, facing left behind the right edge, each kind of work, the wisp for a question alongside or Up next, a shrug after a refusal, drowsy and awake, still at once without motion, pointing at Add to bar until the widget is on the bar), hiding, conversation history (new by default, open and continue, delete, restore, clear), the empty notification centre and Wiz asleep, drawing nothing, once the service stops passed")
+            print("Assistant onboarding/draft preservation, Ask Whiz from the launcher (signed out and in), the status line on rest, repeated pointer dragging, snapping and tucking, the shell's desktop tools, default automatic approvals, Ask first, what changed with Undo, the reply's own field and the model picker (effort reaching the agent, Esc closing the picker first, also in the composer), widget hand-off, Whiz's poses (carried while dragged, facing left behind the right edge, each kind of work, the wisp for a question alongside or Up next, a shrug after a refusal, drowsy and awake, still at once without motion, pointing at Add to bar until the widget is on the bar), hiding, conversation history (new by default, open and continue, delete, restore, clear), the empty notification centre and Whiz asleep, drawing nothing, once the service stops passed")
         finally:
             session.stop()
 
