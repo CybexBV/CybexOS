@@ -96,8 +96,11 @@ cybex plugin disable personal.focus
 shell loads it. Commands serialize read-modify-write operations with a file
 lock and atomically replace the registry. Use these commands for concurrent
 agent/desktop edits; external editors must coordinate rather than replace a
-stale copy of the file. Preferences refresh within two seconds. Restart the
-managed Quickshell service after QML code changes.
+stale copy of the file. Preferences refresh within two seconds. After QML
+code changes, run `cybex plugin reload`: the running shell rescans the plugin
+folders at once and loads the revised snapshot in place, without a restart.
+`cybex plugin restart` restarts the managed Quickshell service; use it only
+when a reload did not pick the change up.
 
 ## Public QML interface
 
