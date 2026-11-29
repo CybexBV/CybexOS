@@ -281,7 +281,7 @@ test("a pending update offers one action; restarting goes through the session ro
     assert.equal(helpers.overviewVisible(false, { state: "idle" }, ""), false, "an error alone is what is held back");
     assert.equal(helpers.overviewVisible(true, { state: "idle" }, ""), true, "an update always shows");
     assert.doesNotMatch(overview, /checkedLabel/, "no untranslated \"Not checked\" under the title");
-    assert.match(overview, /"Last checked %1", \[Qt\.formatTime\(updateService\.checkedAt,\s*Settings\.clock24 \? "HH:mm" : "h:mm AP"\)\]/);
+    assert.match(overview, /"Last checked %1", \[Qt\.formatTime\(updateService\.checkedAt,\s*Settings\.timeFormat\)\]/);
     assert.match(overview, /restartPending: updateService\.page === "restart"/,
         "Restart… appears exactly where Software Update offers Restart Now");
     assert.match(overview, /"Cybex OS %1 is ready"/);

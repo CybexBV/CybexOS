@@ -51,7 +51,7 @@ Item {
             exclusive: Settings.exclusive
         }) * ratio) + Math.round(Theme.controlSpacing * ratio)
     readonly property string timeText: Qt.formatDateTime(clock.date,
-        Settings.clock24 ? "HH:mm" : "h:mm AP")
+        Settings.timeFormat)
     readonly property string dateText: Settings.modOpts.clock.showDate
         ? Qt.formatDateTime(clock.date, Settings.modOpts.clock.dateFormat) : ""
 

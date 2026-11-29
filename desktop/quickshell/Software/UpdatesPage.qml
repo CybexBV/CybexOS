@@ -180,7 +180,7 @@ PageScroll {
         Text {
             width: parent.width
             visible: Updates.checkedAt !== null
-            text: Updates.checkedAt ? I18n.format("Last checked at %1", [Qt.formatTime(Updates.checkedAt, UpdatesHelpers.clockFormat(Settings.clock24))]) : ""
+            text: Updates.checkedAt ? I18n.format("Last checked at %1", [Qt.formatTime(Updates.checkedAt, Settings.timeFormat)]) : ""
             color: Theme.textFaint
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.metadata

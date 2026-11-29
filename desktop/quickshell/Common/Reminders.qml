@@ -19,7 +19,7 @@ Singleton {
     readonly property int count: records.length
     readonly property double nextDue: count > 0 ? Number(records[0].due) : 0
     readonly property string nextDueLabel: nextDue > 0
-        ? Qt.formatDateTime(new Date(nextDue * 1000), Settings.clock24 ? "HH:mm" : "h:mm AP")
+        ? Qt.formatDateTime(new Date(nextDue * 1000), Settings.timeFormat)
         : ""
     readonly property string tooltip: count === 0 ? "Reminders"
         : count + (count === 1 ? " reminder" : " reminders")

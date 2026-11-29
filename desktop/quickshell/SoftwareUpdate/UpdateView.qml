@@ -85,7 +85,7 @@ Item {
     function checked() {
         if (!service.checkedAt)
             return I18n.tr("Not checked yet");
-        const time = Qt.formatTime(service.checkedAt, Helpers.clockFormat(Settings.clock24));
+        const time = Qt.formatTime(service.checkedAt, Settings.timeFormat);
         return new Date().toDateString() === service.checkedAt.toDateString()
             ? I18n.format("Last checked today at %1", [time])
             : I18n.format("Last checked %1", [service.checkedAt.toLocaleDateString(Qt.locale(), Locale.ShortFormat)]);

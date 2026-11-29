@@ -110,7 +110,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Qt.formatDateTime(clock.date, Settings.clock24 ? "HH:mm" : "h:mm AP")
+                        text: Qt.formatDateTime(clock.date, Settings.timeFormat)
                         font.family: Theme.fontNumeric
                         font.pixelSize: Theme.typography.bar
                         font.weight: Theme.weightBold

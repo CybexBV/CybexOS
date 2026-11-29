@@ -100,7 +100,7 @@ PanelWindow {
     }
 
     function timeLabel(seconds) {
-        return Qt.formatTime(new Date(seconds * 1000), Settings.clock24 ? "HH:mm" : "h:mm AP");
+        return Qt.formatTime(new Date(seconds * 1000), Settings.timeFormat);
     }
 
     // Day headings between the entries that match the search.

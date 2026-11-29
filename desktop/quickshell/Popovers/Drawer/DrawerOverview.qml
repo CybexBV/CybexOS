@@ -54,7 +54,7 @@ Column {
     // first successful check, where "Not checked" only repeated the title.
     readonly property string checkedLine: updateService.checkedAt
         ? I18n.format("Last checked %1", [Qt.formatTime(updateService.checkedAt,
-            Settings.clock24 ? "HH:mm" : "h:mm AP")])
+            Settings.timeFormat)])
         : ""
     // The Cybex OS release this update brings, when it brings one.
     readonly property string updateRelease: {

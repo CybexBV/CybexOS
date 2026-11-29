@@ -83,7 +83,7 @@ SettingsPage {
     }
 
     function changeValue(row) {
-        const time = Qt.formatTime(new Date(row.at), Settings.clock24 ? "HH:mm" : "h:mm AP");
+        const time = Qt.formatTime(new Date(row.at), Settings.timeFormat);
         const what = row.kind === "setting" ? page.valueWord(row.before) + " → " + page.valueWord(row.after)
             : row.detail === "created" ? I18n.tr("created")
             : row.detail === "installed" ? I18n.tr("installed")

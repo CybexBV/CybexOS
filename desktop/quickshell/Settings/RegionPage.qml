@@ -141,7 +141,7 @@ SettingsPage {
                     { value: true, label: "24 h" },
                     { value: false, label: "12 h" }
                 ]
-                caption: "Now " + Qt.formatDateTime(clock.date, Settings.clock24 ? "HH:mm" : "h:mm AP")
+                caption: "Now " + Qt.formatDateTime(clock.date, Settings.timeFormat)
                 captionMono: false
             }
             PickerRow {
