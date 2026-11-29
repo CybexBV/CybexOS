@@ -1320,7 +1320,7 @@ class EngineTests(unittest.TestCase):
         self.assertIsNone(outcome(fourth))
 
     def test_channel_unavailable_does_not_block_upstream(self):
-        def fail():raise Failure('channel unreachable')
+        def fail(max_age=0):raise Failure('channel unreachable')
         self.engine.channel=fail
         self.engine.stage('upstream')
         self.assertEqual(read(self.engine.status_path)['state'],'ready')

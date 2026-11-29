@@ -98,6 +98,36 @@ class UpdateRequests(unittest.TestCase):
                          (2, 'ready', 'cybexos', '1.1.0'))
         self.assertEqual(result['inputs']['nixpkgs'], lifecycle.inputs.identity(lifecycle.lock(), 'nixpkgs'))
 
+    def test_the_release_alone_reuses_the_lookup_the_combined_update_just_made(self):
+        # GitHub's anonymous limit is 60 requests an hour per connection: the
+        # combined update asks afresh, then the fallback and its retry reuse
+        # that answer instead of asking twice more within a minute.
+        asked = []
+        newest = self.engine.channel
+        self.engine.channel = lambda max_age=0: asked.append(max_age) or newest()
+        result, guard = self.run_stage('both', [NotPrebuilt(['linux-7.3']), None])
+        self.assertEqual((result['state'], result['scope']), ('ready', 'cybexos'))
+        self.assertEqual(asked, [0, cli.RETRY_MAX_AGE, cli.RETRY_MAX_AGE])
+        self.assertLessEqual(cli.RETRY_MAX_AGE, 10 * 60)
+
+    def test_the_reused_lookup_asks_github_once(self):
+        from cybexos import trust
+        fetcher = lambda max_age: trust.Fetcher(self.engine.state / 'lookups', max_age)
+        url = 'https://api.github.com/repos/CybexBV/CybexOS/releases?per_page=100'
+        class Response:
+            url = 'https://api.github.com/repos/CybexBV/CybexOS/releases?per_page=100'
+            headers = {'ETag': 'x'}
+            def read(self, limit): return b'[]'
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        with patch('cybexos.trust.urllib.request.urlopen', return_value=Response()) as opened:
+            fetcher(0).get(url)
+            fetcher(cli.RETRY_MAX_AGE).get(url)
+            fetcher(cli.RETRY_MAX_AGE).get(url)
+            self.assertEqual(opened.call_count, 1)
+            fetcher(0).get(url)
+            self.assertEqual(opened.call_count, 2)
+
     def test_only_a_combined_update_with_a_newer_release_is_prepared_alone(self):
         waiting = lambda: NotPrebuilt(['codex-0.167.0'])
         # NixOS packages alone have no release to fall back to.

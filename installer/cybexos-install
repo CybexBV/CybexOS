@@ -913,7 +913,7 @@ def graphical_session(args, runner):
                 'available': not reason, 'reason': reason,
                 'filesystems': sorted({node.get('fstype') for node in disk.get('children', []) if node.get('fstype')})})
         event('ready', disks=choices, defaults=defaults, region=regions, layout=layout(),
-              release=label, development=bool(args.development_source) or getattr(args, 'bundled_source', False), hardware=detect())
+              release=label, unreleased=not getattr(args, 'bundled_source', False), hardware=detect())
 
     snapshot()
     while True:

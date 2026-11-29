@@ -7,19 +7,13 @@ local user_dir = config_home .. "/cybexos/hypr"
 
 -- Development mode substitutes only source-controlled modules. Rendered
 -- machine facts remain in the installed runtime, so selecting a checkout can
--- never make the compositor consume an unrendered Jinja template.
-local source_file = io.open(config_home .. "/cybexos/dev-source", "r")
-if source_file then
-  local checkout = source_file:read("*l")
-  local trailing = source_file:read("*l")
-  source_file:close()
-  if checkout and checkout:sub(1, 1) == "/" and not trailing then
-    local required = io.open(checkout .. "/desktop/hypr/bindings.lua", "r")
-    if required then
-      required:close()
-      source_dir = checkout .. "/desktop/hypr"
-    end
-  end
+-- never make the compositor consume an unrendered Jinja template. The
+-- checkout is the one cybexos-runtime accepts (dev_source.lua); any failure
+-- keeps the installed modules.
+local dev_ok, dev_dir = pcall(dofile, generated_dir .. "/dev_source.lua")
+if dev_ok and type(dev_dir) == "function" then
+  dev_ok, dev_dir = pcall(dev_dir, config_home, generated_dir)
+  if dev_ok and type(dev_dir) == "string" then source_dir = dev_dir end
 end
 
 package.path = source_dir .. "/?.lua;" .. source_dir .. "/?/init.lua;"

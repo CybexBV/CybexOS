@@ -197,7 +197,13 @@ def stage_update(engine, scope, identifier):
     except Failure:
         if not release_alone(engine, scope):
             raise
-    engine.stage('cybexos', request_id=identifier)
+    engine.stage('cybexos', request_id=identifier, channel_max_age=RETRY_MAX_AGE)
+
+
+# Seconds the fallback to the release alone reuses the release lookup the
+# failed combined update just made, instead of asking GitHub twice more
+# within a minute (its anonymous limit is 60 requests an hour, trust.py).
+RETRY_MAX_AGE = 10 * 60
 
 
 def release_alone(engine, scope):
@@ -205,7 +211,7 @@ def release_alone(engine, scope):
     if scope != 'both':
         return False
     try:
-        candidate = engine.channel()
+        candidate = engine.channel(max_age=RETRY_MAX_AGE)
         if version(candidate['version']) <= version(read(engine.release)['version']):
             return False
     except (Failure, KeyError, TypeError):

@@ -247,8 +247,9 @@ pub struct State {
     pub stage: i64,
     pub stages: i64,
     pub elapsed: i64,
-    pub release: String,
-    pub development: bool,
+    /// The worker installs an unreleased test source (consented to, or named
+    /// for a test), not the medium's own verified release.
+    pub unreleased: bool,
     pub disks: Vec<Disk>,
     pub hardware: HashMap<String, Value>,
     pub network: Network,

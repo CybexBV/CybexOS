@@ -370,7 +370,7 @@ class CodexAgent:
         try:
             if method == "item/commandExecution/requestApproval":
                 answer = await self._command(turn, params.get("command") or "", params.get("reason"))
-                decision = {"allow": "accept", "always": "acceptForSession"}.get(answer, "decline")
+                decision = codex_decision(answer)
                 await self._reply(identifier, {"decision": decision})
             elif method == "item/fileChange/requestApproval":
                 item = self.items.get(params.get("itemId")) or {}
@@ -380,15 +380,14 @@ class CodexAgent:
                     paths.append(params["grantRoot"])
                 diff = "\n".join(str(change.get("diff") or "") for change in changes)
                 answer = await self._edit(turn, paths, diff, params.get("reason"))
-                decision = {"allow": "accept", "always": "acceptForSession"}.get(answer, "decline")
+                decision = codex_decision(answer)
                 await self._reply(identifier, {"decision": decision})
             elif method == "item/permissions/requestApproval":
                 requested = params.get("permissions") or {}
                 answer = await self._permissions(turn, requested, params.get("reason"))
                 granted = {key: value for key, value in requested.items()
                            if key in ("network", "fileSystem") and value} if answer in ("allow", "always") else {}
-                await self._reply(identifier, {"permissions": granted,
-                                               "scope": "session" if answer == "always" else "turn"})
+                await self._reply(identifier, {"permissions": granted, "scope": "turn"})
             elif method == "execCommandApproval":
                 command = params.get("command")
                 command = shlex.join(command) if isinstance(command, list) else str(command or "")
@@ -466,9 +465,14 @@ def mcp_overrides(mcp):
             "-c", f'{key}.default_tools_approval_mode="approve"']
 
 
+# "Allow for this conversation" is the service's own memory (Turn.decide):
+# Codex hears only this once, so it asks again and every later edit still
+# gets its snapshot for Undo and every later command its policy check.
+def codex_decision(answer):
+    return "accept" if answer in ("allow", "always") else "decline"
+
+
 def review_decision(answer):
-    if answer == "allow":
+    if answer in ("allow", "always"):
         return "approved"
-    if answer == "always":
-        return "approved_for_session"
     return {"denied": {"rejection": "The person declined this action."}}
