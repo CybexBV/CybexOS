@@ -469,8 +469,9 @@ PanelWindow {
         property bool pending: false
         property double pendingSince: 0
         property var pendingPoint: null
-        // A reading arrived during this run of hyprctl.
+        // A reading arrived during this run of hyprctl, counted by run.
         property bool read: false
+        property int run: 0
         // The last reading, in layout coordinates as hyprctl gave it.
         property var lastGlobal: null
         // Until the next reading (AssistantHelpers.fadePollMs).
@@ -496,6 +497,7 @@ PanelWindow {
         function poll() {
             if ((root.faded || pending) && !cursorReader.running) {
                 read = false;
+                run += 1;
                 cursorReader.running = true;
             }
         }
@@ -524,9 +526,10 @@ PanelWindow {
         }
 
         // hyprctl failed, is missing or printed nothing: he comes back, and
-        // a pass waiting to fade him does not.
-        function ended() {
-            if (read)
+        // a pass waiting to fade him does not. An end reported after the
+        // next run has started is that earlier run's (fadeReadMissed).
+        function ended(endedRun) {
+            if (!AssistantHelpers.fadeReadMissed(endedRun, run, read))
                 return;
             pending = false;
             if (root.faded)
@@ -544,9 +547,10 @@ PanelWindow {
                     cursorProbe.seen(parseFloat(match[1]), parseFloat(match[2]));
             }
         }
+        // The output can still be on its way as the process ends.
         onRunningChanged: {
             if (!running)
-                Qt.callLater(cursorProbe.ended);
+                Qt.callLater(cursorProbe.ended, cursorProbe.run);
         }
     }
 

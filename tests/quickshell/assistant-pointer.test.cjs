@@ -190,6 +190,19 @@ test("faded, a pointer that lands on him after lingering near him is read fast a
     assert.equal(A.fadePollMs(null, 0), A.FADE_POLL_FAR_MS);
 });
 
+test("a reader's end counts as no reading only for the latest run", () => {
+    // [ended run, latest run, read during the latest run, missed]
+    const rows = [
+        [3, 3, false, true],
+        [3, 3, true, false],
+        // Reported after the next run started: that run has read nothing yet.
+        [2, 3, false, false],
+        [2, 3, true, false],
+    ];
+    for (const [ended, latest, read, missed] of rows)
+        assert.equal(A.fadeReadMissed(ended, latest, read), missed, JSON.stringify({ ended, latest, read }));
+});
+
 test("back under a still pointer, the nudge goes a pixel towards his middle, never after a moved pointer", () => {
     const area = { x: 1820, y: 100, width: 100, height: 100 };
     // [name, live, stored, expected step or null]
@@ -293,7 +306,9 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     // The probe: faster while the pointer has just come near him, and every way out of a fade.
     assert.match(window, /interval: cursorProbe\.interval\s*repeat: true\s*running: \(root\.faded \|\| cursorProbe\.pending\) && root\.visible/);
     assert.match(window, /interval = AssistantHelpers\.fadePollMs\(state, now\);/);
-    assert.match(window, /function ended\(\) \{\s*if \(read\)\s*return;\s*pending = false;\s*if \(root\.faded\)\s*root\.unfade\("unread"\);/);
+    assert.match(window, /function ended\(endedRun\) \{\s*if \(!AssistantHelpers\.fadeReadMissed\(endedRun, run, read\)\)\s*return;\s*pending = false;\s*if \(root\.faded\)\s*root\.unfade\("unread"\);/);
+    assert.match(window, /read = false;\s*run \+= 1;\s*cursorReader\.running = true;/);
+    assert.match(window, /onRunningChanged: \{\s*if \(!running\)\s*Qt\.callLater\(cursorProbe\.ended, cursorProbe\.run\);/);
     assert.match(window, /id: readWatch\s*interval: AssistantHelpers\.FADE_READ_TIMEOUT_MS\s*running: root\.faded\s*onTriggered: root\.unfade\("unread"\)/);
     assert.match(window, /readonly property bool fadeBlocked: !Settings\.assistantFade \|\| boxOpen/);
     assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked\)\s*cursorProbe\.pending = false;\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);

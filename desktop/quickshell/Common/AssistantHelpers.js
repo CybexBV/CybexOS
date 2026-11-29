@@ -250,6 +250,14 @@ function fadePollMs(state, now) {
     return state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
 }
 
+// A run of the pointer reader (hyprctl) has ended: whether it read nothing,
+// which brings him back. Only for the run that is still the latest: its end
+// can be reported after the next run has started, and that one has not
+// read anything yet.
+function fadeReadMissed(endedRun, currentRun, read) {
+    return endedRun === currentRun && !read;
+}
+
 // One reading while faded: `point` in output coordinates (null when it could
 // not be read), `area` his hitArea. Returns the next state and whether he
 // comes back, with why.
@@ -1365,6 +1373,7 @@ var exported = {
     FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,
     FADE_POLL_FAST_FOR_MS: FADE_POLL_FAST_FOR_MS,
     fadePollMs: fadePollMs,
+    fadeReadMissed: fadeReadMissed,
     refocusStep: refocusStep,
     REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
     REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
