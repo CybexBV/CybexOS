@@ -540,8 +540,9 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual(run.kinds(), ["failed", "summary"])
                 self.assertEqual(run.events[0]["id"], "")
                 self.assertEqual(run.events[0]["reason"], "unavailable")
+                # The same summary shape as every other run's.
                 self.assertEqual(run.events[1], {"event": "summary", "installed": 0,
-                                                 "failed": 1, "needsReboot": False})
+                                                 "failed": 1, "needsReboot": False, "needsShutdown": False})
                 self.assertEqual(client.installs, [])
 
 class ClassificationTests(unittest.TestCase):

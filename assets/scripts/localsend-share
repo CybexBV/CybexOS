@@ -26,7 +26,17 @@ candidates() {
 case "$mode" in
   file|folder)
     if [ "$#" -gt 0 ]; then
-      systemd-run --user --quiet --collect localsend "$@"
+      # LocalSend runs as its own user unit, whose working folder is the
+      # home folder: name each path in full, and say here when one is missing.
+      paths=()
+      for path in "$@"; do
+        resolved=$(realpath -e -- "$path" 2>/dev/null) || {
+          echo "localsend-share: $path does not exist" >&2
+          exit 2
+        }
+        paths+=("$resolved")
+      done
+      systemd-run --user --quiet --collect localsend "${paths[@]}"
       exit 0
     fi
 

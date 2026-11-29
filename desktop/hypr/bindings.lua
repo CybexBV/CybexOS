@@ -78,8 +78,9 @@ bind(mainMod .. " + M", hl.dsp.exec_cmd(web_app("slack")), { description = "Web 
 if features.private_portal then
   bind(mainMod .. " + P", hl.dsp.exec_cmd(home .. "/.local/bin/portal-launcher"), { description = "Apps: Portal" }, "apps.portal")
 end
-bind(mainMod .. " + S", hl.dsp.exec_cmd("spotify"), { description = "Apps: Spotify" }, "apps.spotify")
+-- Spotify and 1Password come with the proprietary applications.
 if features.proprietary_apps then
+  bind(mainMod .. " + S", hl.dsp.exec_cmd("spotify"), { description = "Apps: Spotify" }, "apps.spotify")
   bind(mainMod .. " + SHIFT + SLASH", hl.dsp.exec_cmd("1password"), { description = "Apps: 1Password" }, "apps.1password")
 end
 if features.developer_tools then
