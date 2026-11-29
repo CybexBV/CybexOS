@@ -775,7 +775,8 @@ def main():
             session.wait(lambda: session.shell_state().get('shown') is False, 'him hidden before another tuck')
             # Past his vanishing poof (Assistant.leaving), so his window goes.
             time.sleep(1.2)
-            session.ipc('show')
+            # `qs ipc call assistant show` lists the target instead of calling it.
+            session.ipc('toggle')
             session.wait(lambda: session.shell_state().get('shown'), 'him shown again')
             time.sleep(1.5)
             session.ipc('setting', 'assistantTuck', '"right"')
