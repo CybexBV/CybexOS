@@ -1,3 +1,5 @@
+.import "AgentModels.js" as AgentModels
+
 // Pure rules for the Cybex OS Assistant (docs/assistant.md): where the
 // character stands, which side of it the box opens on, which agent answers,
 // and how a turn snapshot from the service reads on screen. Shared by QML and
@@ -968,13 +970,11 @@ function tuckedX(side, size, width) {
 }
 
 // ---- agent and model ------------------------------------------------------------------
-var CLAUDE_MODELS = [{ value: "default", label: "Default" }, { value: "fable", label: "Fable" },
-    { value: "sonnet", label: "Sonnet" }, { value: "opus", label: "Opus" }];
-var CODEX_MODELS = [{ value: "default", label: "Default" }, { value: "gpt-5.6-luna", label: "Luna" },
-    { value: "gpt-5.6-terra", label: "Terra" }, { value: "gpt-5.6-sol", label: "Sol" }];
-
-function modelChoices(agent) {
-    return agent === "codex" ? CODEX_MODELS : CLAUDE_MODELS;
+// The models come from AgentModels.js, which Settings and Notes read too.
+// `current`, a chosen model the list does not have (a vendor renamed it),
+// is offered as itself (`unknown: true`) rather than as nothing.
+function modelChoices(agent, current) {
+    return AgentModels.choices(agent, current);
 }
 
 function modelLabel(agent, value) {
@@ -986,19 +986,12 @@ function modelLabel(agent, value) {
     return value || "Default";
 }
 
-// How hard the agent thinks. "default" leaves it to the agent's own
-// configuration; Codex also has "none". `short` fits the picker's segments.
-var EFFORT_LEVELS = [
-    { value: "default", label: "Auto", short: "Auto" },
-    { value: "none", label: "None", short: "None" },
-    { value: "low", label: "Low", short: "Low" },
-    { value: "medium", label: "Medium", short: "Med" },
-    { value: "high", label: "High", short: "High" },
-    { value: "xhigh", label: "XHigh", short: "XHigh" },
-    { value: "max", label: "Max", short: "Max" }
-];
-var CLAUDE_EFFORTS = EFFORT_LEVELS.filter(function(choice) { return choice.value !== "none"; });
-var CODEX_EFFORTS = EFFORT_LEVELS;
+// How hard the agent thinks (AgentModels.js). "default" leaves it to the
+// agent's own configuration; Codex also has "none". `short` fits the
+// picker's segments.
+var AUTO_EFFORT = { value: "default", label: "Auto", short: "Auto" };
+var CLAUDE_EFFORTS = [AUTO_EFFORT].concat(AgentModels.efforts("claude"));
+var CODEX_EFFORTS = [AUTO_EFFORT].concat(AgentModels.efforts("codex"));
 
 function effortChoices(agent) {
     return agent === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS;

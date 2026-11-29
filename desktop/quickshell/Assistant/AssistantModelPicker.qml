@@ -138,7 +138,8 @@ AssistantSurface {
                     width: modelList.width
 
                     Repeater {
-                        model: AssistantHelpers.modelChoices(root.agent)
+                        // A chosen model the list does not have shows as itself.
+                        model: AssistantHelpers.modelChoices(root.agent, Assistant.askModel)
 
                         delegate: Choice {
                             required property var modelData
@@ -146,8 +147,10 @@ AssistantSurface {
                             width: modelRows.width
                             radius: Theme.assistantRowRadius
                             label: modelData.value === "default" ? I18n.tr("Default") : modelData.label
-                            // The default is the agent's own choice; the others need no gloss.
-                            detail: modelData.value === "default" ? I18n.format("%1's own", [Assistant.askAgentLabel]) : ""
+                            // The default is the agent's own choice; a name from Settings
+                            // the list does not have says so; the others need no gloss.
+                            detail: modelData.value === "default" ? I18n.format("%1's own", [Assistant.askAgentLabel])
+                                : modelData.unknown ? I18n.tr("Not in the list") : ""
                             checked: (Assistant.askModel === "" ? "default" : Assistant.askModel) === modelData.value
                             onChosen: Assistant.modelOverride = modelData.value
                         }

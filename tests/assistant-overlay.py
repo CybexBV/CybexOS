@@ -933,6 +933,14 @@ def main():
             session.ipc('setting', 'themeMode', '"light"')
             session.screenshot("assistant-composer-picker-light.png")
             session.ipc('setting', 'themeMode', '"dark"')
+            # A saved model the list does not have (a vendor renamed it) is
+            # kept and offered as itself, ticked, instead of turning into
+            # the default.
+            session.ipc('setting', 'assistantClaudeModel', '"claude-x"')
+            session.wait(lambda: session.item("assistantModel_claude-x").get("visible"), "the saved model in the picker")
+            session.screenshot("assistant-composer-picker-unknown-model.png")
+            session.ipc('setting', 'assistantClaudeModel', '"default"')
+            session.wait(lambda: not session.item("assistantModel_claude-x").get("visible"), "the list without it")
             session.press("-k", "Escape")
             session.wait(lambda: not session.item("assistantModelPicker").get("visible"), "the composer's picker to close")
             assert session.shell_state().get("composing"), "Esc closed the picker, not the box"

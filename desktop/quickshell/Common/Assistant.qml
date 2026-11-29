@@ -250,6 +250,15 @@ Singleton {
     // which the service empties once the question is answered.
     property var attachments: []
     property int attachmentSerial: 0
+    // A dropped image is copied before it can go: its chip says "Attaching…"
+    // (`status: "pending"`) until the copy is there, or why it is not
+    // (`status: "failed"`). Neither is sent; Send waits for the one and asks
+    // to remove the other.
+    readonly property bool attachmentsPending: attachments.some(item => item.status === "pending")
+    readonly property bool attachmentsFailed: attachments.some(item => item.status === "failed")
+    readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed
+    // Drops whose images are still to be copied, one batch per drop, in turn.
+    property var imageCopies: []
 
     // ---- the suggestion that fits the moment ------------------------------------------
     property var updateFailedAt: null
@@ -760,6 +769,14 @@ Singleton {
             refreshAuth();
             return;
         }
+        // An image still being copied, or one that could not be, never goes.
+        if (!attachmentsReady) {
+            if (text !== undefined)
+                draft = prompt;
+            notice = attachmentsPending ? I18n.tr("Wait a moment: an image is still being attached.")
+                : I18n.tr("Remove the image that could not be attached, then send.");
+            return;
+        }
         stopSpeaking();
         const context = { output: screenName, speak: Settings.assistantSpeak, language: I18n.language };
         if (prompt === systemCheckQuestion)
@@ -774,8 +791,10 @@ Singleton {
             fast: root.askFast,
             conversation: continued,
             screenshot: screenAttached ? screenPath : "",
-            attachments: sent.map(item => ({ kind: item.kind, label: item.label, path: item.path || "",
-                text: item.text || "" })),
+            // Each image says whether it is a screenshot Wiz took of the
+            // desktop; a pasted or dropped picture is the person's own.
+            attachments: sent.map(item => Object.assign({ kind: item.kind, label: item.label, path: item.path || "",
+                text: item.text || "" }, item.kind === "image" ? { screenshot: item.screenshot === true } : {})),
             context: context
         };
         // The service owns the screenshot and images from here and deletes them.
@@ -1368,10 +1387,12 @@ Singleton {
             notice = I18n.tr("That is as much as one question can carry.");
             if (item.kind === "image" && item.path)
                 Quickshell.execDetached(["rm", "-f", "--", item.path]);
-            return;
+            return "";
         }
         attachmentSerial++;
-        attachments = others.concat([Object.assign({ id: "a" + attachmentSerial, detail: "" }, item)]);
+        const id = "a" + attachmentSerial;
+        attachments = others.concat([Object.assign({ id: id, detail: "", status: "" }, item)]);
+        return id;
     }
 
     function removeAttachment(id) {
@@ -1438,18 +1459,23 @@ Singleton {
             return;
         if (!composing && !busy)
             openFresh(true);
+        const copies = [];
         for (const path of paths) {
             const name = path.split("/").pop();
             if (AssistantHelpers.isImagePath(path)) {
                 attachmentSerial++;
                 const copy = scratchDir + "/drop-" + Date.now() + "-" + attachmentSerial + "."
                     + name.split(".").pop().toLowerCase();
-                Quickshell.execDetached(["sh", "-c", 'mkdir -p -m 0700 "$1" && cp -- "$2" "$3"', "sh",
-                    scratchDir, path, copy]);
-                attach({ kind: "image", label: name, path: copy });
+                // Its chip shows at once, copying; it is ready once the copy is.
+                if (attach({ kind: "image", label: name, path: copy, status: "pending" }) !== "")
+                    copies.push({ from: path, to: copy });
             } else {
                 attach({ kind: "file", label: name, path: path });
             }
+        }
+        if (copies.length > 0) {
+            imageCopies = imageCopies.concat([copies]);
+            copyNextImages();
         }
         fileSizes.paths = paths;
         fileSizes.running = false;
@@ -1470,6 +1496,51 @@ Singleton {
                 root.attachments = root.attachments.map(item => item.path === path || item.label === path.split("/").pop()
                     && item.kind === "image" ? Object.assign({}, item, { detail: AssistantHelpers.sizeLabel(size) }) : item);
             }
+        }
+    }
+
+    // The next drop's images, copied into the scratch folder one by one.
+    function copyNextImages() {
+        if (imageCopy.running || imageCopies.length === 0)
+            return;
+        imageCopy.batch = imageCopies[0];
+        imageCopies = imageCopies.slice(1);
+        imageCopy.running = true;
+    }
+
+    // A copy that finished: its chip is ready, or says it failed. A chip
+    // removed meanwhile leaves the copy behind, which goes too.
+    function imageCopied(copy, ok) {
+        const item = attachments.find(entry => entry.kind === "image" && entry.path === copy);
+        if (!item || item.status !== "pending") {
+            if (ok)
+                Quickshell.execDetached(["rm", "-f", "--", copy]);
+            return;
+        }
+        attachments = attachments.map(entry => entry !== item ? entry
+            : Object.assign({}, entry, { status: ok ? "" : "failed" }));
+    }
+
+    Process {
+        id: imageCopy
+        property var batch: []
+        command: ["sh", "-c", 'mkdir -p -m 0700 "$1" || exit 1; shift; '
+            + 'while [ "$#" -ge 2 ]; do if cp -- "$1" "$2" 2>/dev/null; then echo "ok $2"; '
+            + 'else rm -f -- "$2"; echo "failed $2"; fi; shift 2; done', "sh", root.scratchDir]
+            .concat([].concat.apply([], batch.map(copy => [copy.from, copy.to])))
+        stdout: SplitParser {
+            onRead: line => {
+                const space = line.indexOf(" ");
+                if (space > 0)
+                    root.imageCopied(line.slice(space + 1), line.slice(0, space) === "ok");
+            }
+        }
+        onExited: {
+            // Whatever the copy did not report on (no scratch folder) failed.
+            for (const copy of batch)
+                root.imageCopied(copy.to, false);
+            batch = [];
+            Qt.callLater(root.copyNextImages);
         }
     }
 

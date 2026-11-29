@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { shellDir, load } = require("./shell.cjs");
 
 const A = load("AssistantHelpers.js");
@@ -160,6 +161,13 @@ test("a setting change is named as Settings names it, with its resolved values",
     const changes = read("Assistant/AssistantChanges.qml");
     assert.match(changes, /AssistantHelpers\.changeRow\(change, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
     assert.match(changes, /case "On": return I18n\.tr\("On"\);/, "values read in the person's language");
+    // Settings → Assistant lists the same changes, with the same defaults:
+    // "Off → On", never "default → On".
+    const page = read("Settings/AssistantPage.qml");
+    assert.match(page, /AssistantHelpers\.changeRow\(modelData, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
+    assert.doesNotMatch(page, /changeRow\([^)]*SettingsSearchData\.ROWS\)/, "every change row resolves defaults");
+    assert.match(page, /function valueWord\(text\)[\s\S]*?case "Off": return I18n\.tr\("Off"\);/);
+    assert.match(page, /page\.valueWord\(row\.before\) \+ " → " \+ page\.valueWord\(row\.after\)/);
 });
 
 test("one suggestion fits the moment: a failure, then a kept update, then a repeated warning", () => {
@@ -178,6 +186,82 @@ test("one suggestion fits the moment: a failure, then a kept update, then a repe
     assert.equal(A.looksLikeFailure("Backup failed", ""), true);
     assert.equal(A.looksLikeFailure("Song changed", "Now playing"), false);
     assert.equal(A.looksLikeFailure("Meeting", "in 5 minutes", true), true, "critical counts");
+});
+
+test("Send is offered exactly when Enter would send, and while Wiz works too", () => {
+    const assistant = read("Common/Assistant.qml");
+    const composer = read("Assistant/AssistantComposer.qml");
+    // Enter calls Assistant.send(), which refuses only when a question already
+    // waits Up next beside one asked alongside.
+    assert.match(assistant, /function send\(text\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
+    const send = /objectName: "assistantComposerSend"[\s\S]*?onTriggered: Assistant\.send\(\)/.exec(composer)[0];
+    assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
+    assert.doesNotMatch(send, /&& !Assistant\.busy\b/, "being busy alone does not disable it");
+    assert.match(composer, /Assistant\.send\(\);\s*event\.accepted = true;/, "Enter sends through the same function");
+});
+
+test("the first suggestions show what Wiz does here, and change nothing until asked", () => {
+    const composer = read("Assistant/AssistantComposer.qml");
+    const block = /readonly property var suggestions: \{[\s\S]*?\n    \}/.exec(composer)[0];
+    const texts = [...block.matchAll(/I18n\.tr\("([^"]+)"\)/g)].map(match => match[1]);
+    assert.deepEqual(texts, ["Show me where to change the wallpaper", "Explain the latest notification",
+        "Check this computer", "Find an app for editing photos", "Explain what is on my screen"]);
+    assert.ok(!texts.includes("What can you do?"));
+    // Each is something his tools do (desktop.py): settings_show, doctor_run, software_search.
+    const tools = repo("desktop/assistant/cybexos_assistant/desktop.py");
+    for (const tool of ["settings_show", "doctor_run", "software_search"])
+        assert.match(tools, new RegExp(`"${tool}": \\{`), tool);
+    // The notification one only when there is one, sent with it attached.
+    assert.match(block, /if \(root\.lastNotification\)\s*list\.push\(\{ text: I18n\.tr\("Explain the latest notification"\), notification: true \}\)/);
+    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?entry\.appName === "Wiz"[\s\S]*?AssistantHelpers\.SITUATION_MS/);
+    assert.match(composer, /function explainNotification\(\) \{[\s\S]*?Assistant\.attach\(\{ kind: "text"[\s\S]*?Assistant\.send\(/);
+    assert.match(composer, /else if \(chip\.modelData\.notification\)\s*root\.explainNotification\(\);/);
+    assert.match(block, /return root\.situational \? \[root\.situational\]\.concat\(list\.slice\(0, 3\)\) : list;/);
+});
+
+test("a dropped image is attached once its copy is there, and says so when the copy fails", () => {
+    const assistant = read("Common/Assistant.qml");
+    const composer = read("Assistant/AssistantComposer.qml");
+    // No copy left running detached while its chip already looks ready.
+    assert.doesNotMatch(assistant, /execDetached\(\["sh", "-c", 'mkdir -p -m 0700 "\$1" && cp/);
+    assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/);
+    assert.match(assistant, /readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed/);
+    assert.match(assistant, /function send\(text\) \{[\s\S]*?if \(!attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
+        "Send never takes an image still copying or one that failed");
+    assert.match(assistant, /Object\.assign\(\{\}, entry, \{ status: ok \? "" : "failed" \}\)/);
+    assert.match(assistant, /if \(!item \|\| item\.status !== "pending"\) \{\s*if \(ok\)\s*Quickshell\.execDetached\(\["rm"/,
+        "a copy for a chip removed meanwhile is deleted");
+    assert.match(composer, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
+    assert.match(composer, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+
+    // The copy itself: one line per image, ok or failed, and no half copy left.
+    const fragments = /id: imageCopy[\s\S]*?command: \["sh", "-c", ((?:'[^']*'\s*\+?\s*)+), "sh"/.exec(assistant)[1];
+    const script = [...fragments.matchAll(/'([^']*)'/g)].map(match => match[1]).join("");
+    const base = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "wiz-copy-"));
+    try {
+        const scratch = path.join(base, "scratch");
+        fs.writeFileSync(path.join(base, "a.png"), "png");
+        const run = spawnSync("sh", ["-c", script, "sh", scratch, path.join(base, "a.png"), path.join(scratch, "a.png"),
+            path.join(base, "missing.png"), path.join(scratch, "b.png")], { encoding: "utf8" });
+        assert.equal(run.stdout, `ok ${path.join(scratch, "a.png")}\nfailed ${path.join(scratch, "b.png")}\n`);
+        assert.equal(fs.readFileSync(path.join(scratch, "a.png"), "utf8"), "png");
+        assert.equal(fs.existsSync(path.join(scratch, "b.png")), false);
+        assert.equal((fs.statSync(scratch).mode & 0o777).toString(8), "700");
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test("each image says whether it is a screenshot Wiz took of the desktop", () => {
+    const assistant = read("Common/Assistant.qml");
+    // The desktop screenshot keeps its own field; every attached image carries
+    // an explicit `screenshot` flag, false for one pasted or dropped.
+    assert.match(assistant, /screenshot: screenAttached \? screenPath : "",/);
+    assert.match(assistant, /attachments: sent\.map\(item => Object\.assign\(\{ kind: item\.kind, label: item\.label, path: item\.path \|\| "",\s*text: item\.text \|\| "" \}, item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}\)\)/);
+    for (const made of [/root\.attach\(\{ kind: "image", label: I18n\.tr\("Pasted image"\), path: imagePaste\.target \}\)/,
+        /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/])
+        assert.match(assistant, made, "pasted and dropped images are not marked as screenshots");
+    assert.doesNotMatch(assistant, /kind: "image"[^}]*screenshot: true/);
 });
 
 test("a drop near a corner or a side lands there; past a side edge he tucks away", () => {
@@ -236,10 +320,59 @@ test("a routine's finding lights the star amber, and the agent model choice hold
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /function startNew\(\) \{[\s\S]*?agentOverride = "";\s*modelOverride = "";/);
     assert.deepEqual(A.modelChoices("claude").map(choice => choice.value), ["default", "fable", "sonnet", "opus"]);
-    // The same models Settings offers.
+    // The same models Settings offers: both read the one list, none of its own.
     const page = read("Settings/AssistantPage.qml");
+    assert.match(page, /model: page\.modelChoices\("claude", Settings\.assistantClaudeModel\)/);
+    assert.match(page, /model: page\.modelChoices\("codex", Settings\.assistantCodexModel\)/);
+    assert.match(page, /function modelChoices\(agent, current\) \{\s*return AssistantHelpers\.modelChoices\(agent, current\)/);
     for (const choice of A.modelChoices("claude").concat(A.modelChoices("codex")).filter(c => c.value !== "default"))
-        assert.match(page, new RegExp(`value: "${choice.value}"`));
+        assert.doesNotMatch(page, new RegExp(`value: "${choice.value}"`), `${choice.value} is listed once, in AgentModels.js`);
+});
+
+test("one model list: the picker, Settings and Notes read AgentModels.js, and a renamed model shows as itself", () => {
+    const M = load("AgentModels.js");
+    const H = load("SettingsHelpers.js");
+    const values = choices => choices.map(choice => choice.value);
+    assert.deepEqual(values(A.modelChoices("claude")), ["default"].concat(values(M.models("claude"))));
+    assert.deepEqual(values(A.modelChoices("codex")), ["default"].concat(values(M.models("codex"))));
+    assert.deepEqual(values(H.NOTE_CLAUDE_MODEL_CHOICES), values(M.models("claude")));
+    assert.deepEqual(values(H.NOTE_CODEX_MODEL_CHOICES), values(M.models("codex")));
+    assert.deepEqual(values(A.effortChoices("codex")).slice(1), values(M.efforts("codex")));
+    assert.deepEqual(values(H.NOTE_CLAUDE_EFFORT_CHOICES), values(M.efforts("claude")));
+    assert.deepEqual(H.ASSISTANT_CLAUDE_MODELS, ["default"].concat(values(M.models("claude"))));
+    // Notes' default models are listed ones.
+    assert.ok(M.listed("claude", H.defaultModOpts().notes.claudeModel));
+    assert.ok(M.listed("codex", H.defaultModOpts().notes.codexModel));
+    for (const file of ["Common/AssistantHelpers.js", "Common/SettingsHelpers.js"]) {
+        const source = read(file);
+        assert.match(source, /^\.import "AgentModels\.js" as AgentModels$/m, file);
+        for (const model of ["gpt-5.6-terra", "gpt-5.6-sol", "\"sonnet\"", "\"opus\""])
+            assert.ok(!source.includes(model), `${file} lists ${model} itself`);
+    }
+    // A name the list does not have (a vendor renamed a model) is kept and
+    // offered as itself, not silently reset to the default.
+    assert.equal(H.merge({ v: 30, assistantClaudeModel: "claude-x" }).assistantClaudeModel, "claude-x");
+    assert.equal(H.normalizeKey("assistantCodexModel", "gpt-6-nova"), "gpt-6-nova");
+    assert.deepEqual(A.modelChoices("claude", "claude-x").slice(-1), [{ value: "claude-x", label: "claude-x", unknown: true }]);
+    assert.equal(A.modelChoices("claude", "opus").length, 4, "a listed model adds nothing");
+    assert.equal(A.modelChoices("claude", "").length, 4);
+    assert.equal(A.modelChoices("claude", "default").length, 4);
+    assert.equal(A.modelLabel("claude", "claude-x"), "claude-x");
+    // Still refused: the other agent's models, and anything the service would refuse.
+    for (const bad of ["gpt-5.6-sol", "", "bad name", "-x", "a\nb", 3, null, "x".repeat(81)])
+        assert.equal(H.merge({ v: 30, assistantClaudeModel: bad }).assistantClaudeModel, "default", String(bad));
+    assert.equal(H.merge({ v: 30, assistantCodexModel: "opus" }).assistantCodexModel, "default");
+    // Efforts the service does not know still fall back, as it refuses them.
+    assert.equal(H.merge({ v: 30, assistantClaudeEffort: "turbo" }).assistantClaudeEffort, "default");
+    // The service's own pattern for a model name.
+    const server = repo("desktop/assistant/cybexos_assistant/server.py");
+    const pattern = /^MODEL = re\.compile\(r"(.*)"\)$/m.exec(server)[1];
+    assert.equal(M.MODEL_PATTERN.source.replace(/\\\//g, "/"), pattern);
+    // The picker and Settings name it.
+    const picker = read("Assistant/AssistantModelPicker.qml");
+    assert.match(picker, /AssistantHelpers\.modelChoices\(root\.agent, Assistant\.askModel\)/);
+    assert.match(picker, /modelData\.unknown \? I18n\.tr\("Not in the list"\)/);
+    assert.match(read("Settings/AssistantPage.qml"), /choice\.unknown \? I18n\.format\("%1 \(not in the list\)", \[choice\.value\]\)/);
 });
 
 test("the desktop tools the shell carries out never touch the assistant's own settings", () => {
