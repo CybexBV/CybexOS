@@ -118,6 +118,27 @@ class ProgressTests(unittest.TestCase):
             # An unused answer is not kept at all, except in the bounded tail.
             self.assertEqual(runner(sys.executable, '-c', script, capture=False), '')
 
+    def test_real_runner_feeds_input_while_reading_a_long_answer(self):
+        # More than a pipe buffer each way: writing all of stdin before
+        # reading would leave both processes waiting on each other.
+        data = b'/nix/store/' + b'x' * 32 + b'-path\n'
+        data *= 20000
+        self.assertEqual(Runner()(sys.executable, '-c', 'import sys; sys.stdout.write(sys.stdin.read())',
+                                  input=data, timeout=60), data.decode())
+        self.assertEqual(Runner()(sys.executable, '-c', 'import sys; print(sys.stdin.read().strip())',
+                                  input=b'secret\n', sensitive=True), 'secret\n')
+
+    def test_installer_passes_only_arguments_the_runner_accepts(self):
+        import ast
+        import inspect
+        accepted = set(inspect.signature(Runner.__call__).parameters) - {'self', 'args'}
+        source = (Path(__file__).resolve().parents[2] / 'installer/cybexos-install').read_text()
+        used = {keyword.arg for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name) and node.func.id in ('run', 'runner')
+                for keyword in node.keywords if keyword.arg}
+        self.assertIn('input', used)
+        self.assertLessEqual(used, accepted)
+
     def test_tail_keeps_the_end_of_a_line_longer_than_the_limit(self):
         tail = Tail(10)
         for chunk in (b'first\n', b'0123456789' * 5, b'end\n'):
