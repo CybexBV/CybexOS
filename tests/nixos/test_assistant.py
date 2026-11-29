@@ -802,7 +802,8 @@ class TextTest(unittest.TestCase):
         self.assertTrue(noted.endswith("]\nWhy?"))
         check = prompt.turn_text("Check this computer", {"purpose": "system-check", "speak": True})
         self.assertTrue(check.startswith("[Cybex OS: The person asked you to check this computer. "
-                                         "Run `cybex doctor --json` first"), check)
+                                         "Run the doctor_run tool first"), check)
+        self.assertIn("`cybex doctor --json`", check)
         self.assertIn("change nothing until the person agrees. Your reply will be read aloud.]\n", check)
         self.assertTrue(check.endswith("]\nCheck this computer"))
         for purpose in ("other", ["system-check"], None):

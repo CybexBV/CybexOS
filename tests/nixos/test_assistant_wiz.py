@@ -226,6 +226,29 @@ class PromptTest(unittest.TestCase):
                       prompt.INSTRUCTIONS)
         self.assertEqual(prompt.turn_text("plain"), "plain")
 
+    def test_he_knows_his_name_and_what_can_be_undone(self):
+        from cybexos_assistant import NAME
+        self.assertEqual(NAME, "Whiz")
+        self.assertTrue(prompt.INSTRUCTIONS.startswith("You are Whiz, the Cybex OS assistant"))
+        self.assertIn("Your name is Whiz", prompt.INSTRUCTIONS)
+        self.assertNotIn("Wiz", prompt.INSTRUCTIONS.replace("Whiz", ""))
+        for tool in ("settings_show", "routine_list", "routine_create"):
+            self.assertIn("Whiz", desktop.TOOLS[tool]["description"])
+        self.assertFalse(any("Wiz" in spec["description"].replace("Whiz", "") for spec in desktop.TOOLS.values()))
+        # Only what the change log records can be undone; window actions cannot.
+        self.assertNotIn("every change they\n  make can be undone", prompt.INSTRUCTIONS)
+        self.assertIn("acting on windows and workspaces\n  cannot be undone", prompt.INSTRUCTIONS)
+        self.assertIn("window_close always asks the person first", prompt.INSTRUCTIONS)
+        self.assertTrue(desktop.TOOLS["window_close"]["always_ask"])
+
+    def test_he_uses_the_public_commands_and_the_doctor_tool(self):
+        self.assertIn("cybex apps install --json APP", prompt.INSTRUCTIONS)
+        self.assertNotIn("cybex software", prompt.INSTRUCTIONS)
+        self.assertNotIn("cybex software", " ".join(spec["description"] for spec in desktop.TOOLS.values()))
+        self.assertIn("doctor_run", prompt.PURPOSE_NOTES["system-check"])
+        self.assertIn(prompt.SKILL, prompt.INSTRUCTIONS)
+        self.assertEqual(prompt.SKILL, "/run/current-system/sw/share/cybexos/skill/SKILL.md")
+
 
 class ChangeLogTest(unittest.TestCase):
     def setUp(self):
