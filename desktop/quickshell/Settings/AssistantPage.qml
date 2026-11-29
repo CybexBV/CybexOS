@@ -60,6 +60,15 @@ SettingsPage {
         }
     }
 
+    // The models Wiz's picker offers too (AgentModels.js): the agent's own
+    // default first, and a saved name the list does not have as itself.
+    function modelChoices(agent, current) {
+        return AssistantHelpers.modelChoices(agent, current).map(choice => ({ value: choice.value,
+            label: choice.value === "default"
+                ? (agent === "codex" ? I18n.tr("Codex's default") : I18n.tr("Claude Code's default"))
+                : choice.unknown ? I18n.format("%1 (not in the list)", [choice.value]) : choice.label }));
+    }
+
     // Words a setting's value can be, in the person's language, as Wiz's
     // own list of changes says them (AssistantChanges.qml).
     function valueWord(text) {
@@ -277,9 +286,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Claude Code model")
                 settingKey: "assistantClaudeModel"
-                model: [{ value: "default", label: I18n.tr("Claude Code's default") },
-                    { value: "fable", label: "Fable" }, { value: "sonnet", label: "Sonnet" },
-                    { value: "opus", label: "Opus" }]
+                model: page.modelChoices("claude", Settings.assistantClaudeModel)
                 hint: page.installedLabel(page.claudeInstalled)
             }
             SelectRow {
@@ -293,9 +300,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Codex model")
                 settingKey: "assistantCodexModel"
-                model: [{ value: "default", label: I18n.tr("Codex's default") },
-                    { value: "gpt-5.6-luna", label: "Luna" }, { value: "gpt-5.6-terra", label: "Terra" },
-                    { value: "gpt-5.6-sol", label: "Sol" }]
+                model: page.modelChoices("codex", Settings.assistantCodexModel)
                 hint: page.installedLabel(page.codexInstalled)
             }
             SelectRow {

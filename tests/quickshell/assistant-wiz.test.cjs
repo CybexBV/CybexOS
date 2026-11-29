@@ -243,10 +243,60 @@ test("a routine's finding lights the star amber, and the agent model choice hold
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /function startNew\(\) \{[\s\S]*?agentOverride = "";\s*modelOverride = "";/);
     assert.deepEqual(A.modelChoices("claude").map(choice => choice.value), ["default", "fable", "sonnet", "opus"]);
-    // The same models Settings offers.
+    // The same models Settings offers: both read the one list, none of its own.
     const page = read("Settings/AssistantPage.qml");
+    assert.match(page, /model: page\.modelChoices\("claude", Settings\.assistantClaudeModel\)/);
+    assert.match(page, /model: page\.modelChoices\("codex", Settings\.assistantCodexModel\)/);
+    assert.match(page, /function modelChoices\(agent, current\) \{\s*return AssistantHelpers\.modelChoices\(agent, current\)/);
     for (const choice of A.modelChoices("claude").concat(A.modelChoices("codex")).filter(c => c.value !== "default"))
-        assert.match(page, new RegExp(`value: "${choice.value}"`));
+        assert.doesNotMatch(page, new RegExp(`value: "${choice.value}"`), `${choice.value} is listed once, in AgentModels.js`);
+});
+
+test("one model list: the picker, Settings and Notes read AgentModels.js, and a renamed model shows as itself", () => {
+    const M = load("AgentModels.js");
+    const H = load("SettingsHelpers.js");
+    const values = choices => choices.map(choice => choice.value);
+    assert.deepEqual(values(A.modelChoices("claude")), ["default"].concat(values(M.models("claude"))));
+    assert.deepEqual(values(A.modelChoices("codex")), ["default"].concat(values(M.models("codex"))));
+    assert.deepEqual(values(H.NOTE_CLAUDE_MODEL_CHOICES), values(M.models("claude")));
+    assert.deepEqual(values(H.NOTE_CODEX_MODEL_CHOICES), values(M.models("codex")));
+    assert.deepEqual(values(A.effortChoices("codex")).slice(1), values(M.efforts("codex")));
+    assert.deepEqual(values(H.NOTE_CLAUDE_EFFORT_CHOICES), values(M.efforts("claude")));
+    assert.deepEqual(H.ASSISTANT_CLAUDE_MODELS, ["default"].concat(values(M.models("claude"))));
+    for (const agent of ["claude", "codex"])
+        assert.ok(M.listed(agent, M.QUICK_MODELS[agent]), `${agent}'s quick model is listed`);
+    assert.deepEqual([H.defaultModOpts().notes.claudeModel, H.defaultModOpts().notes.codexModel],
+        [M.QUICK_MODELS.claude, M.QUICK_MODELS.codex]);
+    for (const file of ["Common/AssistantHelpers.js", "Common/SettingsHelpers.js"]) {
+        const source = read(file);
+        assert.match(source, /^\.import "AgentModels\.js" as AgentModels$/m, file);
+        for (const model of ["gpt-5.6-luna", "\"fable\"", "\"opus\""])
+            assert.ok(!source.includes(model), `${file} names ${model} itself`);
+    }
+    // A name the list does not have (a vendor renamed a model) is kept and
+    // offered as itself, not silently reset to the default.
+    assert.equal(H.merge({ v: 30, assistantClaudeModel: "claude-x" }).assistantClaudeModel, "claude-x");
+    assert.equal(H.normalizeKey("assistantCodexModel", "gpt-6-nova"), "gpt-6-nova");
+    assert.deepEqual(A.modelChoices("claude", "claude-x").slice(-1), [{ value: "claude-x", label: "claude-x", unknown: true }]);
+    assert.equal(A.modelChoices("claude", "opus").length, 4, "a listed model adds nothing");
+    assert.equal(A.modelChoices("claude", "").length, 4);
+    assert.equal(A.modelChoices("claude", "default").length, 4);
+    assert.equal(A.modelLabel("claude", "claude-x"), "claude-x");
+    // Still refused: the other agent's models, and anything the service would refuse.
+    for (const bad of ["gpt-5.6-sol", "", "bad name", "-x", "a\nb", 3, null, "x".repeat(81)])
+        assert.equal(H.merge({ v: 30, assistantClaudeModel: bad }).assistantClaudeModel, "default", String(bad));
+    assert.equal(H.merge({ v: 30, assistantCodexModel: "opus" }).assistantCodexModel, "default");
+    // Efforts the service does not know still fall back, as it refuses them.
+    assert.equal(H.merge({ v: 30, assistantClaudeEffort: "turbo" }).assistantClaudeEffort, "default");
+    // The service's own pattern for a model name.
+    const server = repo("desktop/assistant/cybexos_assistant/server.py");
+    const pattern = /^MODEL = re\.compile\(r"(.*)"\)$/m.exec(server)[1];
+    assert.equal(M.MODEL_PATTERN.source.replace(/\\\//g, "/"), pattern);
+    // The picker and Settings name it.
+    const picker = read("Assistant/AssistantModelPicker.qml");
+    assert.match(picker, /AssistantHelpers\.modelChoices\(root\.agent, Assistant\.askModel\)/);
+    assert.match(picker, /modelData\.unknown \? I18n\.tr\("Not in the list"\)/);
+    assert.match(read("Settings/AssistantPage.qml"), /choice\.unknown \? I18n\.format\("%1 \(not in the list\)", \[choice\.value\]\)/);
 });
 
 test("the desktop tools the shell carries out never touch the assistant's own settings", () => {
