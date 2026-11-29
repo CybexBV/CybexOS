@@ -18,16 +18,21 @@ var CODEX_MODELS = [
     { value: "gpt-5.6-sol", label: "Sol" }
 ];
 
-// How hard the agent thinks. Codex alone has "none". `short` fits the
-// picker's narrow segments.
+// How hard the agent thinks. Codex alone has "none". `label` is the name
+// Settings, the picker's spoken name and its button's name use; `short`
+// fits the picker's narrow segments. Shown through I18n.tr (the English
+// is the catalog's key; tests/quickshell/i18n-keys.cjs lists them).
 var EFFORTS = [
     { value: "none", label: "None", short: "None" },
     { value: "low", label: "Low", short: "Low" },
     { value: "medium", label: "Medium", short: "Med" },
     { value: "high", label: "High", short: "High" },
-    { value: "xhigh", label: "XHigh", short: "XHigh" },
+    { value: "xhigh", label: "Extra high", short: "XHigh" },
     { value: "max", label: "Max", short: "Max" }
 ];
+// The picker's choice that leaves it to the agent's own configuration
+// (Settings names whose: "Claude Code's default", "Codex's default").
+var DEFAULT_EFFORT = { value: "default", label: "Default", short: "Default" };
 var CLAUDE_EFFORTS = EFFORTS.filter(function(choice) { return choice.value !== "none"; });
 var CODEX_EFFORTS = EFFORTS;
 
@@ -40,6 +45,17 @@ function models(agent) {
 
 function efforts(agent) {
     return agent === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS;
+}
+
+// An effort's English name by value, `short` for the picker's segments; a
+// value the list does not have is shown as itself.
+function effortLabel(value, short) {
+    var all = [DEFAULT_EFFORT].concat(EFFORTS);
+    for (var i = 0; i < all.length; i++) {
+        if (all[i].value === value)
+            return short ? all[i].short : all[i].label;
+    }
+    return String(value || "");
 }
 
 function values(choices) {
@@ -77,9 +93,11 @@ var exported = {
     CLAUDE_MODELS: CLAUDE_MODELS,
     CODEX_MODELS: CODEX_MODELS,
     EFFORTS: EFFORTS,
+    DEFAULT_EFFORT: DEFAULT_EFFORT,
     MODEL_PATTERN: MODEL_PATTERN,
     models: models,
     efforts: efforts,
+    effortLabel: effortLabel,
     listed: listed,
     savedModel: savedModel,
     choices: choices

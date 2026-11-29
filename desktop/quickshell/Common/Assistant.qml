@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Services.Notifications
 import "AssistantHelpers.js" as AssistantHelpers
 import "AssistantTurnViews.js" as AssistantTurnViews
+import "AgentModels.js" as AgentModels
 
 // The shell's side of the Cybex OS Assistant (docs/assistant.md). The
 // cybexos-assistant user service owns the agent processes and every turn, so
@@ -76,7 +77,7 @@ Singleton {
         && (fastOverride !== -1 ? fastOverride === 1 : Settings.assistantCodexFast === true)
     // "Codex · Terra · High effort · Fast": the logo button's name.
     readonly property string askSummary: [askAgentLabel, askModelLabel]
-        .concat(askEffort !== "" ? [I18n.format("%1 effort", [effortLabel(askEffort, false)])] : [])
+        .concat(askEffort !== "" ? [I18n.format("%1 effort", [I18n.tr(AgentModels.effortLabel(askEffort, false))])] : [])
         .concat(askFast ? [I18n.tr("Fast")] : []).join(" · ")
     readonly property string askAgentLabel: AssistantHelpers.AGENT_LABELS[askAgent] || askAgent
     readonly property bool askReady: !!(agents[askAgent] && agents[askAgent].available
@@ -643,20 +644,6 @@ Singleton {
         }
     }
 
-    // An effort as the picker and the logo button's name say it; `short` for
-    // the picker's narrow segments.
-    function effortLabel(value, short) {
-        switch (value) {
-        case "default": return I18n.tr("Auto");
-        case "none": return I18n.tr("None");
-        case "low": return I18n.tr("Low");
-        case "medium": return short ? I18n.tr("Med") : I18n.tr("Medium");
-        case "high": return I18n.tr("High");
-        case "xhigh": return short ? I18n.tr("XHigh") : I18n.tr("Extra high");
-        case "max": return I18n.tr("Max");
-        default: return value;
-        }
-    }
 
     // ---- drafts ------------------------------------------------------------------
     // Another conversation in view: the field leaves its words, chips and

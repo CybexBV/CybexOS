@@ -109,6 +109,13 @@ function dataKeys() {
     for (const [state, plugged, limited] of [["discharging", false, false], ["charging", true, false],
         ["full", true, false], ["pending-charge", true, true], ["pending-charge", true, false]])
         add(status.batteryStatus(state, plugged, limited));
+    // Effort names, whole and short (AssistantModelPicker.qml, the logo
+    // button's name in Assistant.qml).
+    const agentModels = load("AgentModels.js");
+    for (const effort of [agentModels.DEFAULT_EFFORT].concat(agentModels.EFFORTS)) {
+        add(effort.label);
+        add(effort.short);
+    }
     for (const plugin of load("CybexPlugins.js").PLUGINS)
         add(plugin.description);
     add("Action");
