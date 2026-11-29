@@ -555,11 +555,16 @@ AssistantSurface {
                     Item {
                         width: parent.width
                         visible: !exchange.active && exchange.modelData.finishedAt > 0
-                        height: !visible ? 0 : quietActions.visible ? Theme.scaled(28) : Theme.scaled(18)
+                        height: !visible ? 0 : quietActions.visible ? Math.max(Theme.scaled(28), quietActions.height)
+                            : Theme.scaled(18)
 
-                        Row {
+                        // Wraps beside who answered rather than run into it
+                        // (a stopped answer with words has all of them).
+                        Flow {
                             id: quietActions
+                            objectName: "assistantConversationActions"
                             x: -Theme.scaled(6)
+                            width: parent.width - answeredBy.width - Theme.scaled(2)
                             anchors.verticalCenter: parent.verticalCenter
                             visible: exchange.latest && (exchange.canCopy || exchange.canRetry)
                             spacing: Theme.scaled(2)
@@ -629,7 +634,8 @@ AssistantSurface {
                             // Beside Try again and Edit it would crowd who
                             // answered; the ••• menu still offers it.
                             AssistantButton {
-                                visible: exchange.canCopy && root.thread !== null && root.thread.resumable === true
+                                visible: exchange.canCopy && !exchange.canRetry && root.thread !== null
+                                    && root.thread.resumable === true
                                 glyph: "terminal"
                                 label: I18n.tr("Terminal")
                                 accessibleName: I18n.tr("Continue in a terminal")
@@ -641,8 +647,11 @@ AssistantSurface {
                         }
 
                         Row {
+                            id: answeredBy
+                            objectName: "assistantConversationAnsweredBy"
                             anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
+                            // Level with the first row of actions.
+                            y: Math.max(0, ((quietActions.visible ? Theme.scaled(28) : parent.height) - implicitHeight) / 2)
                             spacing: Theme.scaled(5)
 
                             BrandIcon {

@@ -426,6 +426,21 @@ def main():
                 if steps["height"] <= body["height"]:
                     assert not session.item("assistantMore").get("visible")
             session.screenshot("reply-stopped-steps-open.png")
+            # The same answer in its conversation: all its actions, wrapped
+            # beside who answered, never over it.
+            conversation = session.turn()["conversation"]
+            session.ipc("close")
+            session.ipc("open", conversation)
+            session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == conversation)(
+                session.shell_state()), "the stopped answer's conversation")
+            if check:
+                session.wait(lambda: session.item("assistantConversationRetry").get("visible"), "Try again there")
+                by = session.item("assistantConversationAnsweredBy")
+                for name in ("assistantConversationRetry", "assistantConversationEdit", "assistantCopyAnswer"):
+                    button = session.item(name)
+                    assert button.get("visible"), (name, button)
+                    assert button["x"] + button["width"] <= by["x"] + 0.5, (name, button, by)
+            session.screenshot("conversation-stopped-actions.png")
             session.ipc("close")
 
             if check:
@@ -435,7 +450,7 @@ def main():
                   "Try again and Edit on a failed answer, a widget already on the bar, and a conversation from History "
                   "with its steps, lost-context line, chips and Try again, chips per conversation, a refused question's "
                   "chips back in its own draft, an aside and a drop while he works, Ask Whiz without the draft's chips, "
-                  "and a stopped answer's wrapped actions and long steps passed")
+                  "and a stopped answer's wrapped actions and long steps, in the reply and its conversation, passed")
         finally:
             session.stop()
 
