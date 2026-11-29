@@ -398,7 +398,7 @@ test("the Ask Whiz row shows a listening Whiz, the quoted query and the Enter ke
 
     // Curious, hands out for what is handed to him: a pose that moves once
     // as it arrives, then holds still.
-    assert.match(askRow, /Whiz \{[\s\S]*?width: root\.askWizSize[\s\S]*?pose: "curious"/);
+    assert.match(askRow, /Wiz \{[\s\S]*?width: root\.askWizSize[\s\S]*?pose: "curious"/);
     assert.equal(load("WizRig.js").light("curious", false), "ready", "his star lit, not at work");
     assert.doesNotMatch(askRow, /recording:|animated:/,
         "he never loops, and keeps the shared motion gate");

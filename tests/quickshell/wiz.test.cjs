@@ -638,12 +638,12 @@ test("asleep, his z's stand still, and rise only where he is asked to snore", ()
 
 test("Whiz is the only character and holds still with reduced motion or nobody there", () => {
     assert.match(read("Assistant/Wiz.qml"), /property bool animated: !Theme\.reducedMotion && !Activity\.idle/);
-    assert.match(read("Assistant/qmldir"), /^Whiz Whiz\.qml$/m);
+    assert.match(read("Assistant/qmldir"), /^Wiz Wiz\.qml$/m);
     assert.doesNotMatch(read("Assistant/qmldir"), /AssistantCharacter/);
 
     const window = read("AssistantWindow.qml");
     assert.match(window, /readonly property real size: Assistant\.characterSize/);
-    assert.match(window, /Whiz \{\n\s*id: character/);
+    assert.match(window, /Wiz \{\n\s*id: character/);
     assert.match(window, /pose: Assistant\.pose/);
     assert.match(window, /recording: Assistant\.listening/);
     // Once per pointer move, both coordinates at once; Whiz swings himself.

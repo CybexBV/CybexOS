@@ -276,7 +276,7 @@ test("the wisp works beside him only while work runs or waits behind him, and tu
     assert.match(shared, /readonly property bool waiting: connected && turn !== null && turn\.status === "waiting"/);
     assert.match(shared, /readonly property int facing: Settings\.assistantTuck === "right" && !dragging \? -1 : 1/);
     const window = read("AssistantWindow.qml");
-    assert.match(window, /Whiz \{\s*id: character[\s\S]*?helper: Assistant\.helper\s*facing: Assistant\.facing/);
+    assert.match(window, /Wiz \{\s*id: character[\s\S]*?helper: Assistant\.helper\s*facing: Assistant\.facing/);
     assert.match(read("shell.qml"), /helper: Assistant\.helper, facing: Assistant\.facing/);
     // The service runs a routine in the main lane, marked on the snapshot.
     assert.match(repo("desktop/assistant/cybexos_assistant/server.py"), /Routines \(routines\.py\) run in the main lane/);
