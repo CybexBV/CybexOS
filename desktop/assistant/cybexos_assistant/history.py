@@ -33,7 +33,8 @@ SESSION = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
 AGENTS = ("claude", "codex")
 STATUSES = ("running", "waiting", "completed", "stopped", "failed")
 TURN = re.compile(r"^t-[0-9a-f]{1,64}$")
-# A model name as turn.start takes it (server.py), and an effort word.
+# A model name as turn.start takes it (server.py's MODEL; a test keeps them
+# the same), and an effort word.
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
 EFFORT = re.compile(r"^[a-z]{1,20}$")
 

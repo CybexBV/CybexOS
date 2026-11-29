@@ -30,6 +30,7 @@ import asyncio
 import contextlib
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -59,7 +60,7 @@ AGENTS = {"claude": ClaudeAgent, "codex": CodexAgent}
 LABELS = {"claude": "Claude Code", "codex": "Codex"}
 DISCOVERY_SECONDS = 30.0
 STOP_WAIT = 8.0
-MODEL = history_module.MODEL
+MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
 RESTARTED = "The assistant service restarted."
 LANES = ("main", "side")
 # Renewal after an update changed this service's unit: how often to look, how

@@ -1068,6 +1068,8 @@ class ClaudeTest(ServiceTest):
                          ("Plain again", "opus", "high", False))
         self.assertEqual({key: server.lanes["main"].turn.options[key] for key in ("model", "effort", "fast")},
                          {"model": "opus", "effort": "high", "fast": None})
+        from cybexos_assistant import history, server as server_module
+        self.assertEqual(history.MODEL.pattern, server_module.MODEL.pattern)
 
     async def test_effort_reaches_claude_code_and_a_new_one_restarts_it(self):
         first = await self.ask("Hi", effort="high")
