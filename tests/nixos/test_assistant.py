@@ -1114,7 +1114,7 @@ class CodexTest(ServiceTest):
         thread = entries[3]["params"]
         self.assertEqual((thread["sandbox"], thread["approvalPolicy"], thread["cwd"]),
                          ("read-only", "on-request", str(self.harness.home)))
-        self.assertIn("Cybex OS Assistant", thread["developerInstructions"])
+        self.assertIn("You are Whiz, the Cybex OS assistant", thread["developerInstructions"])
         handoff = await self.client.result("conversation.handoff")
         self.assertEqual(handoff["argv"][1:], ["resume", "th-1"])
 
