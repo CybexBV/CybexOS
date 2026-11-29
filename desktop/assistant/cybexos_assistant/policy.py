@@ -86,6 +86,7 @@ SHELLS = {"bash", "sh", "zsh", "dash"}
 SAFE_REDIRECT = re.compile(r"(?<!\S)(?:[12]?>\s*/dev/null|2>&1)(?!\S)")
 HOME_VARIABLE = re.compile(r"^\$(?:HOME|\{HOME\})(?:/|$)")
 OPERATORS = set(";&|<>()")
+SHELL_KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!", "time"}
 MAX_DIFF = 6000
 MAX_CHANGES = 16000
 
@@ -211,18 +212,55 @@ def operator(token):
     return bool(token) and all(character in OPERATORS for character in token)
 
 
+def without_comments(command):
+    """The command line without its comments: a # that starts a word, outside
+    quotes, to the end of its line, the way the shell reads it."""
+    kept, quote, index = [], "", 0
+    while index < len(command):
+        character = command[index]
+        if quote:
+            if character == "\\" and quote == '"' and index + 1 < len(command):
+                kept.append(command[index:index + 2])
+                index += 2
+                continue
+            if character == quote:
+                quote = ""
+        elif character == "\\" and index + 1 < len(command):
+            kept.append(command[index:index + 2])
+            index += 2
+            continue
+        elif character in "'\"":
+            quote = character
+        elif character == "#" and (index == 0 or command[index - 1] in " \t\r\n;&|()<>"):
+            end = command.find("\n", index)
+            index = len(command) if end < 0 else end
+            continue
+        kept.append(character)
+        index += 1
+    return "".join(kept)
+
+
 def segments(command):
     """Every command word list in a command line, for refusal; None if unparsable.
 
-    A line break ends a command like ;. A redirection and its target leave the
-    command's other words together. A substitution inside a quoted word is a
-    command of its own."""
+    A line break ends a command like ;, and a comment is no part of one. A
+    redirection and its target leave the command's other words together. A
+    substitution inside a quoted word is a command of its own. A line the
+    shell couldn't read (an open quote) stops it there, so the lines before
+    it are read on their own."""
+    command = without_comments(command)
     try:
         words = tokens(re.sub(r"[\r\n]", " ; ", command).replace("`", " ` ").replace("$(", " $( "))
     except ValueError:
-        return None
+        lines = command.splitlines()
+        if len(lines) < 2:
+            return None
+        return [argv for line in lines for argv in (segments(line) or [])]
     found, current, target = [], [], False
     for token in words:
+        for opening in ("$(", "`"):
+            if opening in token and token != opening:
+                found.extend(segments(token.split(opening, 1)[1].replace("`", " ; ")) or [])
         if target and not operator(token):
             target = False
             continue
@@ -236,9 +274,6 @@ def segments(command):
             current = []
         else:
             current.append(token)
-            for opening in ("$(", "`"):
-                if opening in token and token != opening:
-                    found.extend(segments(token.split(opening, 1)[1].replace("`", " ")) or [])
     if current:
         found.append(current)
     return found
@@ -293,7 +328,9 @@ def refusals(command, depth=0):
 
 def refusal(argv, depth=0):
     words = list(argv)
-    while words and "=" in words[0] and not words[0].startswith("="):
+    # Assignments and the shell's own words before a command (if, then, do,
+    # a group's {, !, time).
+    while words and (("=" in words[0] and not words[0].startswith("=")) or words[0] in SHELL_KEYWORDS):
         words.pop(0)
     if not words:
         return ""

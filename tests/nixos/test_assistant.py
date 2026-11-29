@@ -711,6 +711,17 @@ class PolicyTest(unittest.TestCase):
                         "echo \"`cybex apps remove --json obsidian`\"",
                         "cybex apps install --json >/tmp/log org.gimp.GIMP",
                         "cybex apps remove --json 2>/dev/null obsidian",
+                        # A comment is no part of the command, also one with an
+                        # apostrophe on a line before it; substitutions in a
+                        # redirection's target or side by side in one word, and
+                        # the shell's own words before a command.
+                        "cybex apps install --json org.gimp.GIMP # -h",
+                        "# don't\ncybex apps install --json org.gimp.GIMP",
+                        "echo hi > \"$(cybex apps remove --json obsidian)\"",
+                        "echo \"`echo hi` `cybex apps remove --json obsidian`\"",
+                        "if true; then cybex apps install --json org.gimp.GIMP; fi",
+                        "for app in a; do cybex apps remove --json obsidian; done",
+                        "{ cybex apps remove --json obsidian; }", "! cybex apps remove --json obsidian",
                         # Read the way the CLI's argparse reads it: a display name with
                         # spaces (matched against installed Flathub apps by name), --,
                         # the = form and unique abbreviations of --source.
@@ -767,7 +778,9 @@ class PolicyTest(unittest.TestCase):
                                   ("cybex update rollback --json", "Rollback"),
                                   ("env FOO=1 sudo id", "administrator"),
                                   ("sudo cybex apps install obsidian", "cybex apps install --json APP"),
-                                  ("cybex apps install obsidian && sudo nixos-rebuild switch", "administrator")):
+                                  ("cybex apps install obsidian && sudo nixos-rebuild switch", "administrator"),
+                                  ("# it's fine\nsudo whoami", "administrator"), ("time sudo ls", "administrator"),
+                                  ("echo \"# not a comment\"; sudo ls", "administrator")):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
