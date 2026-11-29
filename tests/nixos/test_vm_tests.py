@@ -30,13 +30,15 @@ watch = load('watch_full_check', 'scripts/watch-full-check')
 class TimeLimitTests(unittest.TestCase):
     def test_every_vm_test_fails_a_hang_within_half_an_hour(self):
         # The driver's default is an hour, and the full check runs a failed
-        # test once more: a hang cost two hours on 2026-11-28.
+        # test once more: a hang cost two hours on 2026-11-28. At least ten
+        # minutes, so a slow runner alone doesn't fail one.
         tests = vm_test.vm_tests()
         self.assertIn('nix/tests/hyprland-pointer.nix', tests)
         for path in tests:
             with self.subTest(path):
                 limits = re.findall(r'^  globalTimeout = (\d+);', (ROOT / path).read_text(), re.M)
                 self.assertEqual(len(limits), 1)
+                self.assertGreaterEqual(int(limits[0]), 600)
                 self.assertLessEqual(int(limits[0]), 1800)
 
 
