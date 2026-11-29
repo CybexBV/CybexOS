@@ -310,6 +310,7 @@ class Session:
             '\n        function frames(on: bool): int { const seen = shell.testFrames; shell.testFrames = 0;'
             ' shell.testCounting = on; return seen; }'
             '\n        function draft(): string { return Assistant.draft; }'
+            '\n        function clearDraft(): void { Assistant.draft = ""; }'
             '\n        function item(name: string): string { return shell.testItem(name); }'
             '\n        function setting(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }'
             '\n        function close(): void { Assistant.closeBox(); }'
@@ -823,8 +824,10 @@ def main():
             # click gives the box the keyboard) leaves it open.
             session.pointer.move(20, 880)
             time.sleep(0.3)
-            here = session.shell_state()
-            assert not here.get('hasDraft'), here
+            # An empty field, as a second click that closes the box needs.
+            session.ipc('clearDraft')
+            here = session.wait(lambda: (lambda s: s if s and not s.get('hasDraft') else None)(session.shell_state()),
+                                'the field emptied')
             session.pointer.move(here['x'] + here['size'] / 2, here['y'] + here['size'] / 2)
             session.wait(lambda: session.shell_state().get('composing'), 'the box opened by hovering')
             for _ in range(2):
