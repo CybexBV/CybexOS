@@ -30,7 +30,7 @@ SettingsRow {
     controlLeft: fieldLeft
 
     hint: hexColor && !inputValid && input.activeFocus
-        ? "Enter a six-digit hex color, such as #9ecbeb" : ""
+        ? "Enter a six-digit hex colour, such as #9ecbeb" : ""
     hintTone: hexColor && !inputValid ? "error" : "info"
 
     onValueChanged: {

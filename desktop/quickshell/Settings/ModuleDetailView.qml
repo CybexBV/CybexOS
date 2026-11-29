@@ -259,7 +259,7 @@ SettingsPage {
 
             SettingsGroup {
                 width: parent.width
-                title: I18n.tr("Behavior")
+                title: I18n.tr("Behaviour")
 
                 PickerRow {
                     width: parent.width
@@ -1111,7 +1111,7 @@ SettingsPage {
                 label: I18n.tr("Download updates automatically")
                 description: I18n.tr("Prepared in the background while plugged in and on an unmetered network. Installing still waits for you.")
                 checked: Updates.automatic.prepare === true
-                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingAutomatic ? I18n.tr("Waiting for authorization…") : ""
+                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingAutomatic ? I18n.tr("Waiting for authorisation…") : ""
                 dirty: false
                 resetKeys: []
                 onToggled: value => Updates.setAutomatic("prepare", value)
@@ -1122,7 +1122,7 @@ SettingsPage {
                 label: I18n.tr("Finish updates automatically after restarting")
                 description: I18n.tr("Keeps the new version once everything passes its checks after you sign in. When off, Software Update asks you first.")
                 checked: Updates.automatic.confirm === true
-                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingAutomatic ? I18n.tr("Waiting for authorization…") : ""
+                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingAutomatic ? I18n.tr("Waiting for authorisation…") : ""
                 dirty: false
                 resetKeys: []
                 onToggled: value => Updates.setAutomatic("confirm", value)
@@ -1135,7 +1135,7 @@ SettingsPage {
                 label: I18n.tr("Get beta releases")
                 description: I18n.tr("New Cybex OS releases arrive here first, before they reach everyone. Turning this off waits for the next stable release.")
                 checked: Updates.channel === "beta"
-                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingChannel ? I18n.tr("Waiting for authorization…") : ""
+                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingChannel ? I18n.tr("Waiting for authorisation…") : ""
                 dirty: false
                 resetKeys: []
                 onToggled: value => Updates.setChannel(value ? "beta" : "stable")

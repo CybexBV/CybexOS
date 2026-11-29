@@ -357,7 +357,7 @@ Item {
             spacing: Theme.scaled(18)
             Repeater {
                 model: root.page === "installing" ? [
-                    { label: I18n.tr("Authorize"), done: root.installStep > 0, active: root.installStep === 0 },
+                    { label: I18n.tr("Authorise"), done: root.installStep > 0, active: root.installStep === 0 },
                     { label: I18n.tr("Install and check"), done: false, active: root.installStep === 1 },
                     { label: I18n.tr("Restart to finish"), done: false, active: false }
                 ] : [
@@ -458,7 +458,7 @@ Item {
             visible: root.page === "installing" && root.deployment.state !== "firmware"
             width: parent.width
             text: root.installStep === 1 ? I18n.tr("Installing the new version and checking it…")
-                : I18n.tr("Waiting for authorization…")
+                : I18n.tr("Waiting for authorisation…")
             color: Theme.textHi
             horizontalAlignment: Text.AlignHCenter
             font.family: Theme.fontMenu
@@ -760,7 +760,7 @@ Item {
                     : root.problem === "recovery-failed" ? root.service.actions.rollback
                     : root.problem === "status" ? true
                     : root.service.actions.prepare)
-                text: root.service.requestPending && !root.service.runActive ? I18n.tr("Waiting for authorization…")
+                text: root.service.requestPending && !root.service.runActive ? I18n.tr("Waiting for authorisation…")
                     : root.page === "available" ? I18n.tr("Prepare update")
                     : root.page === "waiting" ? I18n.tr("Check again")
                     : root.page === "restart" ? (root.firmware.needsShutdown ? I18n.tr("Shut down now") : I18n.tr("Restart now"))

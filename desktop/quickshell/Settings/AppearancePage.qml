@@ -39,7 +39,7 @@ SettingsPage {
         { label: I18n.tr("Error"), color: Theme.red }
     ]
     readonly property string paletteStatus: Common.Palette.busy
-        ? I18n.tr("Generating colors from the current wallpaper…")
+        ? I18n.tr("Generating colours from the current wallpaper…")
         : Common.Palette.ready
         ? I18n.format("Generated from %1", [Settings.wall])
         : Common.Palette.error !== ""
@@ -182,7 +182,7 @@ SettingsPage {
                 }
                 hint: Themes.error !== "" ? Themes.error
                     : Themes.message !== "" ? Themes.message
-                    : page.themeState.label + " · " + I18n.tr("sets mode, colors, bar and font together")
+                    : page.themeState.label + " · " + I18n.tr("sets mode, colours, bar and font together")
                 hintTone: Themes.error !== "" ? "error" : "info"
                 disabledReason: !Themes.loaded && Themes.busy ? "Loading themes…" : ""
                 // Saving the current look is the gallery's last tile; a second
@@ -207,7 +207,7 @@ SettingsPage {
                         width: parent.width
                         label: I18n.tr("Theme name")
                         placeholder: I18n.tr("My theme")
-                        hint: I18n.tr("Keeps mode, colors, bar and font. The wallpaper is not included.")
+                        hint: I18n.tr("Keeps mode, colours, bar and font. The wallpaper is not included.")
                         onAccepted: page.saveTheme()
 
                         SettingsAction {
@@ -312,7 +312,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Colors")
+            title: I18n.tr("Colours")
 
             PickerRow {
                 width: parent.width
@@ -355,7 +355,7 @@ SettingsPage {
                             + (page.accentChoices.length - 1) * swatchFlow.spacing
 
                         width: parent.width
-                        label: I18n.tr("Accent color")
+                        label: I18n.tr("Accent colour")
                         settingKey: "accent"
                         resetLabel: "Accent"
                         hint: page.accentNames[Settings.accent]
@@ -503,7 +503,7 @@ SettingsPage {
                                     border.width: 1
                                     border.color: Theme.stroke
                                     Accessible.role: Accessible.StaticText
-                                    Accessible.name: I18n.format("%1 palette color", [modelData.label])
+                                    Accessible.name: I18n.format("%1 palette colour", [modelData.label])
 
                                     SettingsTooltip {
                                         visible: chipHover.hovered
@@ -654,9 +654,9 @@ SettingsPage {
 
                 SettingsTextRow {
                     width: borderColorReveal.width
-                    label: I18n.tr("Border color")
+                    label: I18n.tr("Border colour")
                     settingKey: "surfaceBorderColor"
-                    resetLabel: "Panel border color"
+                    resetLabel: "Panel border colour"
                     hexColor: true
                     placeholder: "#9ecbeb"
                 }

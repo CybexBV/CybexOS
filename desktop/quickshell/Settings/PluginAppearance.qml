@@ -80,9 +80,9 @@ SettingsGroup {
 
                 SettingsTextRow {
                     width: borderColorReveal.width
-                    label: I18n.tr("Border color")
+                    label: I18n.tr("Border colour")
                     settingKey: "pluginBorderColor"
-                    resetLabel: "Plugin border color"
+                    resetLabel: "Plugin border colour"
                     hexColor: true
                     placeholder: "#9ecbeb"
                 }

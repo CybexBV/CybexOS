@@ -337,7 +337,7 @@ Singleton {
         interval: 90000
         running: actionProc.running
         onTriggered: {
-            actionProc.errorText = "Authorization timed out. Try again.";
+            actionProc.errorText = "Authorisation timed out. Try again.";
             actionProc.running = false;
         }
     }

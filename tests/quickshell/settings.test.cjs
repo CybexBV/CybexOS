@@ -498,7 +498,7 @@ test("progressive disclosure hides inactive controls without discarding latent v
     // Three size controls stay in view under a live preview; the base size
     // they multiply is an advanced option that a search jump still opens.
     const sizing = appearance.slice(appearance.indexOf('title: "Text & size"'),
-        appearance.indexOf('title: "Colors"'));
+        appearance.indexOf('title: "Colours"'));
     assert.match(sizing, /^\s*TextSizePreview \{/m);
     assert.doesNotMatch(sizing, /Text renders at/);
     for (const [label, key] of [["Text size", "textScale"], ["Interface scale", "shellScale"],

@@ -306,7 +306,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Behavior")
+            title: I18n.tr("Behaviour")
 
             PickerRow {
                 width: parent.width

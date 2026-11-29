@@ -61,7 +61,7 @@ SettingsGroup {
                     width: Theme.settingsControlHeight; height: width
                     activeFocusOnTab: selected || (index === 0 && Settings.barColorMode === "")
                     Accessible.role: Accessible.RadioButton
-                    Accessible.name: I18n.format("%1 menubar color", [modelData.label])
+                    Accessible.name: I18n.format("%1 menubar colour", [modelData.label])
                     Accessible.description: previewHex.toUpperCase()
                     Accessible.checked: selected
                     Accessible.onPressAction: barColorRow.commit(modelData.id)
