@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import shlex
 
-from . import steps
+from . import shell, steps
 
 
 READ_ONLY_TOOLS = frozenset({
@@ -43,6 +43,8 @@ REBUILD_MESSAGE = ("Cybex OS applies only reviewed changes. Use cybex update sta
                    "cybex update apply TRANSACTION REVIEW_TOKEN instead of nixos-rebuild.")
 POWER_MESSAGE = ("The assistant never restarts, suspends or powers off the computer. Tell the "
                  "person what is needed so they can do it when they are ready.")
+NESTED_MESSAGE = ("This command nests substitutions too deeply for the assistant to check. Write it "
+                  "more plainly.")
 RECOVERY_MESSAGE = ("Rollback, boot confirmation and retrying a failed deployment are the "
                     "person's decision. Explain the command instead of running it.")
 
@@ -216,74 +218,25 @@ def operator(token):
     return bool(token) and all(character in OPERATORS for character in token)
 
 
-def without_comments(command):
-    """The command line without its comments: a # that starts a word, outside
-    quotes, to the end of its line, the way the shell reads it. An escaped
-    space does not start a word: `a\\ #b` is one word."""
-    kept, quote, index, start = [], "", 0, True
-    while index < len(command):
-        character = command[index]
-        if quote:
-            if character == "\\" and quote == '"' and index + 1 < len(command):
-                kept.append(command[index:index + 2])
-                index += 2
-                continue
-            if character == quote:
-                quote = ""
-        elif character == "\\" and index + 1 < len(command):
-            kept.append(command[index:index + 2])
-            index += 2
-            start = False
-            continue
-        elif character in "'\"":
-            quote = character
-        elif character == "#" and start:
-            end = command.find("\n", index)
-            index = len(command) if end < 0 else end
-            continue
-        kept.append(character)
-        start = not quote and character in " \t\r\n;&|()<>"
-        index += 1
-    return "".join(kept)
-
-
-def segments(command):
-    """Every command word list in a command line, for refusal; None if unparsable.
-
-    A line break ends a command like ;, and a comment is no part of one. A
-    redirection and its target leave the command's other words together. A
-    substitution inside a quoted word is a command of its own. A line the
-    shell couldn't read (an open quote) stops it there, so the lines before
-    it are read on their own."""
-    command = without_comments(command)
+def commands_in(command):
+    """Every command's word list in a command line (shell.commands). A line
+    the shell couldn't read (an open quote) stops it there, so the lines
+    before it are read on their own; None for a single such line."""
     try:
-        words = tokens(re.sub(r"[\r\n]", " ; ", command).replace("`", " ` ").replace("$(", " $( "))
-    except ValueError:
+        return shell.commands(command)
+    except shell.Unreadable:
         lines = command.splitlines()
         if len(lines) < 2:
             return None
-        return [argv for line in lines for argv in (segments(line) or [])]
-    found, current, target = [], [], False
-    for token in words:
-        for opening in ("$(", "`"):
-            if opening in token and token != opening:
-                found.extend(segments(token.split(opening, 1)[1].replace("`", " ; ")) or [])
-        if target and not operator(token):
-            target = False
-            continue
-        target = False
-        if operator(token) and set(token) <= set("<>&") and set(token) & set("<>"):
-            target = True
-            continue
-        if operator(token) or token in ("`", "$("):
-            if current:
-                found.append(current)
-            current = []
-        else:
-            current.append(token)
-    if current:
-        found.append(current)
-    return found
+        return [argv for line in lines for argv in (commands_in(line) or [])]
+
+
+def segments(command):
+    """commands_in, or None also when substitutions nest too deeply."""
+    try:
+        return commands_in(command)
+    except shell.TooDeep:
+        return None
 
 
 def command_list(command):
@@ -326,8 +279,12 @@ def program(argv):
 def refusals(command, depth=0):
     """The refusal for any command in a command line, every pipeline stage,
     chained command, subshell, substitution and shell -c script; "" if none."""
-    for argv in segments(command) or []:
-        message = refusal([argv[0].lstrip("`$(")] + argv[1:], depth)
+    try:
+        found = commands_in(command)
+    except shell.TooDeep:
+        return NESTED_MESSAGE
+    for argv in found or []:
+        message = refusal(argv, depth)
         if message:
             return message
     return ""

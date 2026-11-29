@@ -808,10 +808,31 @@ class PolicyTest(unittest.TestCase):
                                   ("# it's fine\nsudo whoami", "administrator"), ("time sudo ls", "administrator"),
                                   ("echo \"# not a comment\"; sudo ls", "administrator"),
                                   # An escaped space keeps the # inside its word.
-                                  ("echo a\\ #b; sudo ls", "administrator")):
+                                  ("echo a\\ #b; sudo ls", "administrator"),
+                                  # Quotes read the way the shell reads them: $'…' with an
+                                  # escaped quote, an apostrophe in a here-document, and
+                                  # double quotes inside a quoted substitution.
+                                  ("echo $'\\'' ; sudo ls #'", "administrator"),
+                                  ("cat <<EOF\nit's\nEOF\nsudo ls #'", "administrator"),
+                                  ("echo \"$(echo \"'\"; sudo ls; echo \"'\")\"", "administrator"),
+                                  ("cat <<EOF\nWritten $(reboot)\nEOF", "restarts"),
+                                  ("x=${HOME:-$(sudo ls)}", "administrator"),
+                                  ("echo $(case x in a) sudo ls;; esac)", "administrator"),
+                                  ("echo $((1 + 2)) && reboot", "restarts"),
+                                  # Nesting too deep to read is refused, not left unread.
+                                  ("echo " + "$(" * 2000 + "ls" + ")" * 2000, "nests")):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
+
+    def test_literal_text_is_not_a_command(self):
+        # What the shell keeps literal runs nothing: single quotes, a quoted
+        # here-document, and a here-document's lines, which are its text.
+        for command in ("git commit -m 'Explain `reboot` here'", "grep -n '$(sudo' script.sh",
+                        "printf '%s' '$(reboot)'", "cat > notes.txt <<'EOF'\nreboot when done\nEOF",
+                        "cat <<EOF\nsudo is needed\nEOF", "echo \"use sudo\"",
+                        "case $x in\n  sudo) echo admin;;\nesac"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
 
     def test_wrappers_refuse_what_they_run(self):
         # A command that runs the rest of its words (or hands them to a shell)
