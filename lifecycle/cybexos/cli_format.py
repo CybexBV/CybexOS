@@ -685,11 +685,8 @@ def format_assistant_status(data, *, style=None):
     each agent's installation and sign-in, and the question at work. The
     shell's choice of agent lives in its settings, not here."""
     style = style or Style()
-    available = data.get('available')
-    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running") if available is not False else style.warn("unavailable")}']
-    agent = data.get('agent') or data.get('selectedAgent')
-    if agent:
-        lines.append(f'  Agent      {agent}')
+    # Only a running service answers `hello`; cybex reports one that doesn't.
+    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running")}']
     agents = data.get('agents')
     ready = False
     if isinstance(agents, dict) and agents:
