@@ -208,7 +208,7 @@ class Fixture(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 patch.object(sys, "stdin", io.StringIO(stdin)):
             try:
-                status = backup.main(list(argv), program="cybexos-backup")
+                status = backup.main(list(argv))
             except SystemExit as error:
                 status = error.code
         return status, out.getvalue(), err.getvalue()
@@ -848,29 +848,7 @@ class Restoring(Fixture):
         self.assertEqual(snapshots[1]["host"], "other")
 
 
-class BrowserProfileBackup(Fixture):
-    def test_app_backup_keeps_its_age_recipient_contract(self):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = backup.main([], program="/home/tester/.local/bin/app-backup")
-        self.assertEqual(status, 2)
-        self.assertIn("Set AGE_RECIPIENT to an age public recipient.", err.getvalue())
-        (self.bin / "age").write_text(f"#!{shutil.which('sh')}\nprintf 'age %s\\n' \"$*\" >> \"$STUB_LOG\"\n"
-                                      "cat > /dev/null; : > \"$4\"\n")
-        (self.bin / "age").chmod(0o755)
-        environ = dict(os.environ, AGE_RECIPIENT="age1example")
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = backup.main([], environ=environ, program="browser-backup")
-        self.assertEqual(status, 1)
-        self.assertIn("No browser profiles found", err.getvalue())
-        (self.home / ".mozilla/firefox").mkdir(parents=True)
-        output = self.root / "profiles.tar.age"
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = backup.main([str(output)], environ=environ, program="app-backup")
-        self.assertEqual(status, 0)
-        self.assertIn(f"Encrypted opt-in browser backup: {output}", out.getvalue())
-        self.assertIn(f"age -r age1example -o {output}", self.calls())
-
+class CommandLine(Fixture):
     def test_the_command_line_runs_as_a_script(self):
         result = subprocess.run([sys.executable, "-I", str(HELPER), "status", "--json"],
                                 env=self.environ, capture_output=True, text=True, check=False)

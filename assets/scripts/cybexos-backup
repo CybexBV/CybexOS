@@ -26,9 +26,6 @@ session: it backs up at most once a day, quietly skips while the destination
 is unreachable, on battery below 30 % or on a metered network, and reminds
 once a day when the last backup is more than a week old.
 
-Invoked as app-backup or browser-backup it is the earlier opt-in browser
-profile export: an age-encrypted tarball for the recipient in AGE_RECIPIENT.
-
 The interpreter runs in isolated mode so a backup never imports modules from
 the user's site directory or the working directory.
 """
@@ -176,11 +173,6 @@ ANYWHERE_EXCLUDES = (
     ".parcel-cache",
     ".zig-cache",
     "zig-cache",
-)
-BROWSER_PROFILES = (
-    ".config/mozilla/firefox", ".mozilla/firefox", ".config/BraveSoftware/Brave",
-    ".config/BraveSoftware/Brave-Browser", ".config/BraveSoftware/Brave-Origin",
-    ".config/google-chrome",
 )
 
 
@@ -1357,36 +1349,6 @@ def restore(context, snapshot_id, relative, open_files, notify_user):
     return shown
 
 
-# ---- Compatibility: app-backup ---------------------------------------------
-
-def browser_profiles(context, output, environ):
-    """The earlier app-backup: an age-encrypted tar of the browser profiles."""
-    recipient = environ.get("AGE_RECIPIENT", "")
-    if not recipient:
-        print("Set AGE_RECIPIENT to an age public recipient.", file=sys.stderr)
-        return 2
-    if not shutil.which("age"):
-        print("age is required", file=sys.stderr)
-        return 1
-    home = context.home
-    output = output or str(home / "Downloads" / time.strftime("browser-profiles-%Y%m%d-%H%M%S.tar.age"))
-    paths = [path for path in BROWSER_PROFILES if os.path.lexists(home / path)]
-    if not paths:
-        print("No browser profiles found", file=sys.stderr)
-        return 1
-    previous = os.umask(0o077)
-    try:
-        tar = subprocess.Popen(["tar", "-C", str(home), "-cf", "-", *paths], stdout=subprocess.PIPE)
-        age = subprocess.run(["age", "-r", recipient, "-o", output], stdin=tar.stdout, check=False)
-        tar.stdout.close()
-        if tar.wait() != 0 or age.returncode != 0:
-            return 1
-    finally:
-        os.umask(previous)
-    print("Encrypted opt-in browser backup: " + output)
-    return 0
-
-
 # ---- Command line -----------------------------------------------------------
 
 def parser():
@@ -1422,8 +1384,6 @@ def parser():
     automatic_command = commands.add_parser("automatic", help="turn daily backups on or off")
     automatic_command.add_argument("state", choices=("on", "off"))
     commands.add_parser("excludes", help="list what backups leave out")
-    commands.add_parser("browser-profiles") \
-        .add_argument("output", nargs="?")
     return parser
 
 
@@ -1441,12 +1401,10 @@ def emit(arguments, data, text):
         print(text)
 
 
-def main(argv=None, environ=None, program=None):
+def main(argv=None, environ=None):
     environ = os.environ if environ is None else environ
     argv = sys.argv[1:] if argv is None else argv
     context = Context(environ)
-    if Path(program or sys.argv[0]).name in ("app-backup", "browser-backup"):
-        return browser_profiles(context, argv[0] if argv else "", environ)
     arguments = parser().parse_args(argv or ["status"])
     try:
         if arguments.command == "setup":
@@ -1514,8 +1472,6 @@ def main(argv=None, environ=None, program=None):
             for flag, value in zip(arguments_list, arguments_list[1:]):
                 if flag in ("--exclude", "--exclude-file"):
                     print(value if flag == "--exclude" else "patterns in " + value)
-        elif arguments.command == "browser-profiles":
-            return browser_profiles(context, arguments.output or "", environ)
     except Failure as error:
         if getattr(arguments, "json", False):
             print(json.dumps({"ok": False, "error": error.message,
