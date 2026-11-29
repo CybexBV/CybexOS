@@ -268,7 +268,8 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   which asks the same question again in the same conversation with its
   agent, model and effort, and **Edit**, which puts the question back in the
   field to change before sending. In a conversation from History only the
-  latest answer offers them.
+  latest answer offers them. Try again does not send the question's images
+  again (the service deleted them once used).
 - **Lost context.** When the agent could not pick the conversation's
   session up again (deleted, or made on another computer) and answered in a
   new one, the answer says "I lost track of our earlier messages, so I
@@ -280,6 +281,10 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   has its own. Sending empties only the field the words came from; Try again
   and a question asked alongside leave it alone. The 30 most recently left
   drafts are kept, in the shell's memory until it restarts.
+  Attachments, the screenshot and images still being attached belong to the
+  conversation they were added in too: another conversation shows its own,
+  and a question the service refuses brings them back to its own draft. A
+  question asked alongside while Whiz works carries none.
 - **What changed** is listed under the answer, one row each with its own
   Undo: a preference named as Settings names it, where it lives
   ("Appearance · Theme") and its old and new value ("Glass effect Off → On";

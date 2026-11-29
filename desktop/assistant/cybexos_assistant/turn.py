@@ -104,6 +104,9 @@ class Turn:
             "lookOnly": self.look_only, "needsChange": self.needs_change,
             "routine": self.routine, "attention": self.attention, "queued": self.queued,
             "contextLost": self.context_lost,
+            # What it was asked with, so Try again can ask the same way.
+            "model": self.options.get("model"), "effort": self.options.get("effort"),
+            "fast": bool(self.options.get("fast")),
         }
 
     def add_step(self, entry):

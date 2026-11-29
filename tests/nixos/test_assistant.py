@@ -996,6 +996,16 @@ class ClaudeTest(ServiceTest):
             self.assertEqual((await self.client.call("turn.start", params))["error"]["code"], -32602)
         self.assertEqual((await self.client.call("nope"))["error"]["code"], -32601)
 
+    async def test_a_turn_reports_what_it_was_asked_with(self):
+        # Try again in the shell asks the same way, so the turn says how it was asked.
+        await self.ask("Hi", model="opus", effort="high", fast=True)
+        done = await self.client.finished()
+        self.assertEqual((done["model"], done["effort"], done["fast"]), ("opus", "high", True))
+        self.client.notifications.clear()
+        await self.ask("Plain")
+        done = await self.client.finished()
+        self.assertEqual((done["model"], done["effort"], done["fast"]), (None, None, False))
+
     async def test_effort_reaches_claude_code_and_a_new_one_restarts_it(self):
         first = await self.ask("Hi", effort="high")
         await self.client.finished()
