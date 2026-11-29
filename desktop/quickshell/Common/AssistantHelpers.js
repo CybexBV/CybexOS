@@ -135,6 +135,14 @@ function hitArea(bubble, size, tuck, outputWidth, pad, minimum) {
     };
 }
 
+// The same rectangle where he rests on an output, tucked or not: `place`
+// is Assistant.restingPlace's. Not where a drag holds him, so what keeps
+// clear of him (NotifPolicy.assistantClearance) moves once he lands.
+function restingHitArea(place, size, tuck, outputWidth, pad, minimum) {
+    var x = tuck === "left" || tuck === "right" ? tuckedX(tuck, size, outputWidth) : place.x;
+    return hitArea({ x: x, y: place.y }, size, tuck, outputWidth, pad, minimum);
+}
+
 function within(point, area, margin) {
     var m = margin || 0;
     return !!point && !!area && point.x >= area.x - m && point.x < area.x + area.width + m
@@ -200,6 +208,10 @@ var FADE_POLL_NEAR_MS = 90;
 var FADE_POLL_FAR_MS = 250;
 // Without a reading for this long he returns.
 var FADE_READ_TIMEOUT_MS = 2000;
+// How much of him still shows while faded: enough to find him again on a
+// dark or busy wallpaper (0.22 all but lost him there), little enough that
+// he reads as stepped aside (compared at 0.22, 0.30 and 0.40, 2026-11-29).
+var FADED_OPACITY = 0.35;
 
 function fadeStart(now, point) {
     return { fadedAt: now, nearAt: now, stillSince: now, anchor: point || null, near: true };
@@ -1235,6 +1247,7 @@ var exported = {
     TUCK_TILT: TUCK_TILT,
     TUCK_MIN_TARGET: TUCK_MIN_TARGET,
     hitArea: hitArea,
+    restingHitArea: restingHitArea,
     within: within,
     PASS_MIN_MS: PASS_MIN_MS,
     PASS_MAX_MS: PASS_MAX_MS,
@@ -1246,6 +1259,7 @@ var exported = {
     FADE_REST_MS: FADE_REST_MS,
     FADE_JITTER: FADE_JITTER,
     FADE_HOLD_MS: FADE_HOLD_MS,
+    FADED_OPACITY: FADED_OPACITY,
     FADE_MAX_MS: FADE_MAX_MS,
     FADE_POLL_NEAR_MS: FADE_POLL_NEAR_MS,
     FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,

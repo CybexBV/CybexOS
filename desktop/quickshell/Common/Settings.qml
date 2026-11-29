@@ -138,6 +138,7 @@ Singleton {
     property bool assistantFade: defaults.assistantFade
     property bool assistantWindowContext: defaults.assistantWindowContext
     property string assistantTuck: defaults.assistantTuck
+    property bool assistantTuckHintSeen: defaults.assistantTuckHintSeen
     property string assistantSize: defaults.assistantSize
     property bool assistantShown: defaults.assistantShown
     property string assistantScreen: defaults.assistantScreen
@@ -390,13 +391,15 @@ Singleton {
         power: ["idleLockMins", "idleScreenOffMins", "idleSuspendMins",
             "idleSuspendBatteryOnly", "idleInhibitMode", "idleInhibitUntilMs"],
         region: ["clock24", "unit"],
-        // Where the character stands and whether it is out are runtime
-        // state, reset with the page as idle inhibition is with Power.
+        // Where the character stands, whether it is out and whether its tuck
+        // hint was seen are runtime state, reset with the page as idle
+        // inhibition is with Power.
         assistant: ["assistantAgent", "assistantApprovalPolicy", "assistantClaudeModel", "assistantCodexModel",
             "assistantClaudeEffort", "assistantCodexEffort", "assistantCodexFast",
             "assistantSpeak", "assistantScreenContext", "assistantHistory", "assistantNotify", "assistantHover",
             "assistantFade", "assistantWindowContext",
-            "assistantTuck", "assistantSize", "assistantShown", "assistantScreen", "assistantX", "assistantY"],
+            "assistantTuck", "assistantSize", "assistantShown", "assistantScreen", "assistantX", "assistantY",
+            "assistantTuckHintSeen"],
         backup: [],
         keyboard: [],
         home: []

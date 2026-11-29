@@ -319,6 +319,10 @@ class Session:
             ' AssistantTools.handle(name, JSON.parse(args), r => out = {ok: true, result: r},'
             ' e => out = {ok: false, error: String(e)}); return JSON.stringify(out); }'
             '\n        function dnd(on: bool): void { Notifs.setDnd(on); }'
+            '\n        function toast(summary: string): void { Notifs.send({ appName: "Backup", summary: summary,'
+            ' body: "Every file is safe.", expireTimeout: 30 }); }'
+            '\n        function toasts(): int { return Notifs.toasts.length; }'
+            '\n        function clearNotifications(): void { Notifs.clearAll(); }'
             '\n        function notifications(): string {'
             ' return JSON.stringify({count: Notifs.count, dnd: Notifs.dnd}); }'
             '\n        function launcher(): string { const rows = LauncherProviders.rows;'
@@ -648,6 +652,25 @@ def main():
             session.pointer.move(20, 880)
             session.wait(lambda: not session.shell_state().get('statusShown'), 'the status line to go')
 
+            # A toast on his output keeps off him (NotifPolicy.assistantClearance):
+            # near the top-right corner it shows below him, and a click on his
+            # hat, where the toast used to lie, reaches him, not the toast.
+            session.ipc('toast', 'Backup finished')
+            session.wait(lambda: session.ipc('toasts') == '1', 'the toast')
+            session.screenshot('assistant-toast.png')
+            session.pointer.move(state['x'] + state['size'] / 2, state['y'] + 8)
+            time.sleep(0.3)
+            session.pointer.button(True)
+            session.pointer.button(False)
+            session.wait(lambda: session.shell_state().get('composing'), 'his box opened by a click beside a toast')
+            assert session.ipc('toasts') == '1', 'the click reached the toast'
+            session.ipc('close')
+            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
+            session.ipc('clearNotifications')
+            session.wait(lambda: session.ipc('toasts') == '0', 'the toast cleared')
+            session.pointer.move(20, 880)
+            time.sleep(0.4)
+
             # A quick approach that stops on him, then a click: the box opens,
             # and he never faded (the clicks that used to fall through him).
             # 25 px steps 25 ms apart, ending past his middle, then a pause.
@@ -715,6 +738,7 @@ def main():
             session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
             session.cursor_at(20, 880)
             session.wait(lambda: session.shell_state().get('faded'), 'him to fade before switching it off', timeout=3)
+            session.screenshot('assistant-faded.png')
             session.ipc('setting', 'assistantFade', 'false')
             session.wait(lambda: not session.shell_state().get('faded'), 'him back with fading off', timeout=1)
             session.ipc('setting', 'assistantFade', 'true')
@@ -744,6 +768,24 @@ def main():
             session.pointer.move(20, 880)
             session.wait(lambda: (lambda s: (s['x'], s['y']) != (tucked['x'], tucked['y']))(session.shell_state()),
                          'him standing inside the edge')
+            # The hint said where he went once for good: hidden and shown
+            # again (a new window), the next tuck goes without it.
+            assert json.loads(session.preferences.read_text()).get('assistantTuckHintSeen') is True
+            session.ipc('hide')
+            session.wait(lambda: session.shell_state().get('shown') is False, 'him hidden before another tuck')
+            # Past his vanishing poof (Assistant.leaving), so his window goes.
+            time.sleep(1.2)
+            # `qs ipc call assistant show` lists the target instead of calling it.
+            session.ipc('toggle')
+            session.wait(lambda: session.shell_state().get('shown'), 'him shown again')
+            time.sleep(1.5)
+            session.ipc('setting', 'assistantTuck', '"right"')
+            session.wait(lambda: session.shell_state().get('tuck') == 'right', 'the tuck after showing him again')
+            time.sleep(0.6)
+            session.screenshot('assistant-tucked-again.png')
+            assert not session.item('assistantTuckHint').get('visible'), session.item('assistantTuckHint')
+            session.ipc('untuck')
+            session.wait(lambda: session.shell_state().get('tuck') == '', 'him out again')
             session.ipc('setting', 'assistantX', str(state['x']))
             session.ipc('setting', 'assistantY', str(state['y']))
             session.wait(lambda: (lambda s: (s['x'], s['y']) == (state['x'], state['y']))(session.shell_state()),

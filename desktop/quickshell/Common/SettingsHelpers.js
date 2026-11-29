@@ -520,6 +520,9 @@ function defaults() {
         // chip the person can remove.
         assistantWindowContext: true,
         assistantTuck: "",
+        // The first tuck says where he went (AssistantWindow's tuck hint),
+        // once per person, not once per session.
+        assistantTuckHintSeen: false,
         // His size: small, medium (the 88 points he always had) or large.
         assistantSize: "medium",
         // Where the character was left. Runtime state, persisted so a shell
@@ -1188,6 +1191,7 @@ function merge(raw) {
         assistantFade: boolIn(parsed.assistantFade, d.assistantFade),
         assistantWindowContext: boolIn(parsed.assistantWindowContext, d.assistantWindowContext),
         assistantTuck: enumIn(parsed.assistantTuck, ASSISTANT_TUCK, d.assistantTuck),
+        assistantTuckHintSeen: boolIn(parsed.assistantTuckHintSeen, d.assistantTuckHintSeen),
         assistantSize: enumIn(parsed.assistantSize, ASSISTANT_SIZE, d.assistantSize),
         assistantShown: boolIn(parsed.assistantShown, d.assistantShown),
         assistantScreen: textIn(parsed.assistantScreen, 64, d.assistantScreen),

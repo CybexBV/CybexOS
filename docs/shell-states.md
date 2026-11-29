@@ -230,6 +230,14 @@ A status pill (dot and label) sits beside its action.
   (`NotifPolicy.guideRoute`). A critical one still shows, below the guide's
   top bar or above its footer (`NotifPolicy.guideInset`). The drawer rule is
   unchanged.
+- **Whiz:** the assistant's character rests in the top-right corner by
+  default, where toasts appear, on the same overlay layer. On his output the
+  toast surface keeps off the area he takes the pointer in, where he rests,
+  tucked or not (`NotifPolicy.assistantClearance`): with room for a card
+  above him the stack ends short of him (a longer one scrolls), otherwise it
+  starts below him, and with room on neither side it stays put. A toast
+  never covers him or takes his clicks. Hidden, or on another display, he
+  changes nothing; fading moves nothing either, as he is back in seconds.
 - **Toast edge:** a toast floats over any window, so it always draws an
   edge: the panel border when one is set, otherwise a 1 px hairline, and a
   shadow while glass is off. Its × and the group buttons answer to a 32 px

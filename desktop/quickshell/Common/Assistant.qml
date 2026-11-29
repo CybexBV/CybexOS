@@ -140,6 +140,12 @@ Singleton {
 
     readonly property ShellScreen screen: Screens.byName(Settings.assistantScreen) ?? Screens.focused
     readonly property string screenName: screen ? screen.name : ""
+    // Where he takes the pointer at rest on that output, in its coordinates
+    // (AssistantWindow's hitArea): the notification toasts keep clear of it
+    // (NotifPolicy.assistantClearance).
+    readonly property var restingArea: screen ? AssistantHelpers.restingHitArea(
+        restingPlace(screen.width, screen.height), characterSize, Settings.assistantTuck, screen.width,
+        Theme.scaled(AssistantHelpers.HIT_PAD), Theme.scaled(AssistantHelpers.TUCK_MIN_TARGET)) : null
 
     // ---- box state -----------------------------------------------------------
     // The composer: a new conversation, or `continuing` with its transcript.
