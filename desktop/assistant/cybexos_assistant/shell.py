@@ -9,7 +9,10 @@ command line of its own. What the shell keeps literal (single quotes, a
 quoted here-document) runs nothing.
 
 Words come back without their quotes. A word that holds an expansion keeps a
-`$` in its place, so a reader can tell it does not know the word.
+`$` in its place, so a reader can tell it does not know the word; a process
+substitution keeps PROCESS. Each command also says whether its input is fed
+to it (`fed`): by a pipe, by a redirection of its standard input, or because
+it runs inside a group, loop or substitution that is fed.
 """
 
 from __future__ import annotations
@@ -27,6 +30,18 @@ MAX_DEPTH = 24
 BLANK = " \t\r"
 OPERATORS = set(";&|()<>")
 EXPANDED = "$()"
+PROCESS = "$<()"
+# Words that open and close a compound command, whose redirection or pipe
+# feeds every command inside it.
+OPENERS = {"{", "if", "while", "until", "for", "select"}
+CLOSERS = {"}", "fi", "done"}
+STDIN_REDIRECTIONS = {"<", "<<", "<<-", "<<<", "<&", "<>"}
+
+
+class Command(list):
+    """One command's words; `fed` when a pipe or redirection gives it input."""
+
+    fed = False
 
 
 def commands(text):
@@ -37,16 +52,24 @@ def commands(text):
 
 
 class _Parser:
-    def __init__(self, text, found, depth):
+    def __init__(self, text, found, depth, inherit=False):
         if depth > MAX_DEPTH:
             raise TooDeep("nested too deeply")
         self.text = text
         self.found = found
         self.depth = depth
+        # Every command here is fed: a substitution in a fed pipeline stage
+        # reads that stage's input.
+        self.inherit = inherit
+        self.piped = self.redirected = False
+        self.groups, self.closed = [], None
+
+    def feeding(self):
+        return self.inherit or self.piped
 
     def nested(self, start, closer):
         """A substitution's command line, from START to its CLOSER; the index after it."""
-        return _Parser(self.text, self.found, self.depth + 1).parse(start, closer)
+        return _Parser(self.text, self.found, self.depth + 1, self.feeding()).parse(start, closer)
 
     # ---- a command list ------------------------------------------------------
 
@@ -56,6 +79,11 @@ class _Parser:
         self.target = self.delimiter = False
         self.heredocs = []
         self.cases, self.pattern = 0, False
+        # A pipe waiting for the command it feeds; a redirection of the
+        # command's own input; open compound commands as (first command, fed);
+        # the first command of one just closed, which a redirection still feeds.
+        self.piped = self.redirected = False
+        self.groups, self.closed = [], None
         parens = 0
         while index < len(text):
             character = text[index]
@@ -83,11 +111,20 @@ class _Parser:
                     index += 1
                     continue
                 self.end_command()
+                if character == "|" and text.startswith("||", index):
+                    index += 2
+                    continue
+                if character == "|":
+                    self.piped = True
+                    index += 2 if text.startswith("|&", index) else 1
+                    continue
                 if character == "(":
                     parens += 1
+                    self.open_group()
                 elif character == ")":
                     if parens:
                         parens -= 1
+                        self.close_group()
                     elif closer == ")":
                         return index + 1
                 elif character == ";" and self.cases and text.startswith(";;", index):
@@ -122,9 +159,11 @@ class _Parser:
             self.delimiter = False
         else:
             self.words.append(word)
+            self.closed = None
         self.word, self.in_word, self.quoted = [], False, False
         # `case WORD in` starts patterns; `esac` in a pattern's place ends them.
         if self.words[:1] == ["case"] and len(self.words) == 3 and self.words[2] == "in":
+            self.open_group()
             self.end_command()
             self.cases += 1
             self.pattern = True
@@ -132,11 +171,39 @@ class _Parser:
             self.words = []
             self.cases -= 1
             self.pattern = False
+            self.close_group()
+        elif len(self.words) == 1 and self.words[0] in OPENERS:
+            self.open_group()
+        elif len(self.words) == 1 and self.words[0] in CLOSERS:
+            self.words = []
+            self.close_group()
 
     def end_command(self):
         if self.words:
-            self.found.append(self.words)
+            command = Command(self.words)
+            command.fed = self.inherit or self.piped or self.redirected
+            self.found.append(command)
+            self.piped = False
         self.words = []
+        self.redirected = False
+        self.closed = None
+
+    def open_group(self):
+        """A compound command starts: a pipe into it feeds all of it."""
+        self.groups.append((len(self.found), self.feeding()))
+        self.piped = False
+
+    def close_group(self):
+        if not self.groups:
+            return
+        start, fed = self.groups.pop()
+        if fed:
+            self.feed(start)
+        self.closed = start
+
+    def feed(self, start):
+        for command in self.found[start:]:
+            command.fed = True
 
     def process_substitution(self, index):
         text = self.text
@@ -146,12 +213,20 @@ class _Parser:
         """A redirection operator: its target is no word of the command; an
         fd number before it neither. Here-documents wait for their body."""
         text = self.text
+        number = None
         if self.in_word and not self.quoted and "".join(self.word).isdigit():
+            number = "".join(self.word)
             self.word, self.in_word = [], False
         self.end_word()
         for operator in ("<<<", "<<-", "&>>", "<<", ">>", "<&", ">&", "<>", ">|", "&>", "<", ">"):
             if text.startswith(operator, index):
                 break
+        if operator in STDIN_REDIRECTIONS and number in (None, "0"):
+            # `{ …; } < FILE` and `done <<< TEXT` feed the whole compound command.
+            if self.closed is not None and not self.words:
+                self.feed(self.closed)
+            else:
+                self.redirected = True
         if operator == "<<":
             self.delimiter = "keep"
         elif operator == "<<-":
@@ -186,7 +261,7 @@ class _Parser:
             if line[index] == "\\":
                 index += 2
             elif line[index] in "$`":
-                index = _Parser(line, self.found, self.depth).dollar_or_backtick(index, [])
+                index = _Parser(line, self.found, self.depth, self.inherit).dollar_or_backtick(index, [])
             else:
                 index += 1
 
@@ -223,7 +298,7 @@ class _Parser:
         if character in "$`":
             return self.dollar_or_backtick(index, self.word)
         if character in "<>" and text.startswith("(", index + 1):
-            self.word.append(EXPANDED)
+            self.word.append(PROCESS)
             return self.nested(index + 2, ")")
         self.word.append(character)
         return index + 1
@@ -266,7 +341,7 @@ class _Parser:
         if text[index] == "`":
             content, index = self.backtick(index + 1)
             word.append(EXPANDED)
-            self.found.extend(_nested_commands(content, self.depth + 1))
+            self.found.extend(_nested_commands(content, self.depth + 1, self.feeding()))
             return index
         if text.startswith("$(", index):
             word.append(EXPANDED)
@@ -329,7 +404,7 @@ class _Parser:
             self.word = saved
 
 
-def _nested_commands(text, depth):
+def _nested_commands(text, depth, inherit):
     found = []
-    _Parser(text, found, depth).parse(0, closer="")
+    _Parser(text, found, depth, inherit).parse(0, closer="")
     return found
