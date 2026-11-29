@@ -122,17 +122,17 @@ test("each icon name is searched once; names without an icon again once the appl
     assert.doesNotMatch(source, /property bool started/);
 });
 
-test("the launcher's hidden rows wait for the desktop's first frame", () => {
-    const launcher = read("LauncherView.qml");
-    assert.match(launcher, /model:\s*FirstFrame\.passed \|\| Launcher\.open \? root\.rows : \[\]/);
-    // Opening the launcher keeps its rows, so they don't vanish while it
-    // fades out before the first frame has passed.
-    assert.match(functionBody(launcher, "prepareOpen"), /FirstFrame\.passed = true;/);
+test("FirstFrame passes shortly after the wallpaper's first frame", () => {
+    // Icons asks again for missing icons only once it has passed (Icons.qml).
     const gate = read("Common/FirstFrame.qml");
     assert.match(gate, /readonly property bool drawn:\s*Welcome\.wallpaperDrawn/);
-    // Once passed (the launcher opened first), a late wallpaper starts nothing.
     assert.match(gate, /onDrawnChanged:\s*if \(drawn && !passed\) settle\.start\(\)/);
     assert.match(gate, /Component\.onCompleted:\s*if \(drawn\) settle\.start\(\)/);
-    // A shell whose wallpaper never draws still fills the launcher.
+    // A shell whose wallpaper never draws still passes it.
     assert.match(gate, /running:\s*!root\.passed\s+interval:\s*5000\s+onTriggered:\s*root\.passed = true/);
+    // The closed launcher keeps its rows from the start: making them after
+    // the first frame kept a VM's shell from answering for seconds (one
+    // missing app icon is a 2 s search there), just as tests and people
+    // began to use it.
+    assert.match(read("LauncherView.qml"), /model:\s*root\.rows\n/);
 });

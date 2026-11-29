@@ -2,10 +2,11 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// The wallpaper and the bar draw first. Work nobody sees until later, such as
-// the launcher's hidden result rows, waits for `passed`: shortly after the
-// wallpaper's first frame, or a few seconds after the shell starts if no
-// wallpaper ever draws.
+// Shortly after the wallpaper's first frame, or a few seconds after the shell
+// starts if no wallpaper ever draws, `passed`: work that can wait, such as
+// asking again for icons that were missing (Icons.qml), waits for it. The
+// closed launcher's rows don't: made after the first frame, they kept a VM's
+// shell from answering for seconds just as it began to be used.
 Singleton {
     id: root
 

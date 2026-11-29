@@ -76,8 +76,6 @@ Surface {
             if (Launcher.open)
                 root.focusInput();
         });
-        // Rows once shown stay, also while the launcher fades out (model).
-        FirstFrame.passed = true;
     }
 
     // A closed launcher shows nothing, but its query and tab still drive
@@ -472,10 +470,7 @@ Surface {
         ListView {
             id: resultList
             anchors.fill: parent
-            // The rows wait for the desktop's first frame unless the launcher
-            // opens before it: while the shell starts, the app list changes
-            // once per desktop entry, and each change rebuilt every row.
-            model: FirstFrame.passed || Launcher.open ? root.rows : []
+            model: root.rows
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
