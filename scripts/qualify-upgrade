@@ -62,6 +62,9 @@ FORWARD_BRANCHES_ONLY = version('1.0.33')
 # The first updater that keeps a machine on nixos-unstable when its packages are
 # newer than where the stable branch branched off (inputs.held_back).
 HELD_BACK = version('1.0.38')
+# The first installer whose plan has no secureBoot key; earlier ones require it
+# (False) and refuse a plan without it.
+NO_SECURE_BOOT_KEY = version('1.0.43')
 # The stand-in answers its own probes under this path.
 PROBE = '/cybexos-upgrade-test/'
 
@@ -595,6 +598,14 @@ def apply_update(harness, vm, prepared):
     return steps
 
 
+def installation_plan(harness, source_version, applications):
+    """The QA plan in the shape the source release's installer accepts."""
+    plan = harness.installation_plan(False, applications)
+    if version(source_version) < NO_SECURE_BOOT_KEY:
+        plan['secureBoot'] = False
+    return plan
+
+
 def upgrade(harness, iso, source, target, base, evidence, *, standin, applications, memory_gib, cpus):
     steps = evidence['steps']
     case = base / 'upgrade'
@@ -609,7 +620,7 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
         if medium.get('version') != source['version'] or medium.get('revision') != source['revision']:
             raise RuntimeError(f'The ISO is not {source["tag"]}: ' + json.dumps(medium))
         steps['medium'] = {'result': 'passed', 'release': medium}
-        harness.install_plan(vm, harness.installation_plan(False, applications))
+        harness.install_plan(vm, installation_plan(harness, source['version'], applications))
         vm.process.sendline('systemctl poweroff')
         vm.process.expect(harness.pexpect.EOF, timeout=90)
         vm.stop()

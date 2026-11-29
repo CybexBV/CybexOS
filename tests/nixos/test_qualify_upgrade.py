@@ -135,6 +135,15 @@ class UpdaterPathTests(unittest.TestCase):
         self.assertTrue(upgrade.combined_held('1.0.31', 'both', 'cybexos'))
         self.assertTrue(upgrade.combined_held('1.0.25', 'cybexos', 'cybexos'))
 
+    def test_the_plan_matches_the_source_release_installer(self):
+        loader = importlib.machinery.SourceFileLoader('qualify_installations', str(ROOT / 'scripts/qualify-installations'))
+        harness = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(harness)
+        # Installers before 1.0.43 refuse a plan without secureBoot.
+        self.assertIs(upgrade.installation_plan(harness, '1.0.42', 'minimal')['secureBoot'], False)
+        self.assertIs(upgrade.installation_plan(harness, '1.0.37', 'standard')['secureBoot'], False)
+        self.assertNotIn('secureBoot', upgrade.installation_plan(harness, '1.0.43', 'minimal'))
+
     def test_expected_nixpkgs(self):
         before = {'rev': 'b' * 40, 'lastModified': 100}
         staged = {'rev': 'd' * 40, 'lastModified': 300}
