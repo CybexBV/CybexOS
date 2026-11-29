@@ -60,14 +60,14 @@ support metadata lives at `/etc/cybexos/hardware-support.json`; the existing
 compares the detected profile with those declarations and reports the running
 kernel separately from the configured kernel. System Check suggests reviewing
 an available or mismatched profile through personal configuration and
-`cybex update local`; it does not enable settings automatically. A configured
+`cybex update stage local`; it does not enable settings automatically. A configured
 profile does not prove that the booted hardware behaves as expected.
 This does not migrate an installed machine or rewrite personal modules,
 explicit camera settings or machine-owned locks.
 
 For an existing Framework 13 AMD 7040 or ThinkPad T14 Gen 5 AMD, review the
 detected ID in `cybex hardware` before setting `cybexos.hardware.profile` in
-your personal NixOS module. Prepare the change with `cybex update local`,
+your personal NixOS module. Prepare the change with `cybex update stage local`,
 review the candidate, and use the normal trial boot and confirmation. The
 available profile is not enabled by a source update alone.
 
@@ -102,7 +102,7 @@ NVIDIA GPU without the proprietary driver (`cybexos.hardware.earlyNouveau`):
 - Other machines installed earlier have unknown graphics and keep nouveau.
   Without an NVIDIA GPU, set `cybexos.hardware.gpuVendors` (for example
   `[ "amd" ]`) or `cybexos.hardware.earlyNouveau = false;` in your personal
-  NixOS module and prepare the change with `cybex update local`.
+  NixOS module and prepare the change with `cybex update stage local`.
 - `earlyNouveau = true` brings it back, for example for an NVIDIA graphics
   card or eGPU added later. Without it nouveau still loads after disk unlock;
   until then the splash and the unlock prompt use the firmware framebuffer.

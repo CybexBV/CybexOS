@@ -12,7 +12,7 @@ import "SettingsHelpers.js" as SettingsHelpers
 // between the fixed and wallpaper palettes and applied its contrast floors, so
 // this exports those results rather than a second design. scripts/
 // theme-apply.py renders them into ~/.local/state/cybexos/theme and reloads
-// only the applications whose files changed (docs/system-theme.md).
+// only the applications whose files changed.
 Singleton {
     id: root
 

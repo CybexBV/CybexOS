@@ -1,4 +1,4 @@
-// Named appearance themes in Settings → Appearance (docs/shell-appearance.md).
+// Named appearance themes in Settings → Appearance (theme packages: docs/customization.md).
 // scripts/theme_packs.py owns the theme schema and maps each theme to the
 // shell.json values applying it sets — its "patch". The shell lists those
 // entries, tells which one the current settings show, and applies a patch as

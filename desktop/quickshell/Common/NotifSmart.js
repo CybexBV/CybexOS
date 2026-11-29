@@ -1,6 +1,6 @@
 // Adapted from Omarchy v4.5.0-rc1 Detect.js and Security.js,
 // 03ff1eff3812933f7088484533784d2f63eaf19a. Engine originally Omapager,
-// Copyright (c) 2026 Neil Jagdish Patel. See docs/desktop-notifications.md.
+// Copyright (c) 2026 Neil Jagdish Patel. The MIT licence follows.
 /*
 Copyright (c) David Heinemeier Hansson
 

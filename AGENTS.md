@@ -37,8 +37,9 @@
   ends with the failing step's last lines; the whole log is in `.git/fast-test/`.
 - A failing test runs once more before it counts as failing (fast-test does this itself). Never skip or weaken a test
   to make it pass.
-- `tests/run` includes the linters (`tests/lint`: Ruff, ShellCheck and actionlint, with the settings in
-  `pyproject.toml`, `.shellcheckrc` and `.github/actionlint.yaml`). `tests/shell-checks` runs the QML lint and every
+- `tests/run` includes the linters (`tests/lint`: Ruff, ShellCheck, actionlint and deadnix, with the settings in
+  `pyproject.toml`, `.shellcheckrc` and `.github/actionlint.yaml`) and the retired-name check
+  `scripts/check_leftovers.py`. `tests/shell-checks` runs the QML lint and every
   headless shell test (Settings, Software, Software Update, Welcome, shortcuts, wallpapers and more).
 - **The full check** is the `nixos.yml` workflow on The Beast's runners: two jobs, about 52 minutes cold and
   less once the runners' Nix cache holds earlier builds. A failing check runs once more before it counts.
