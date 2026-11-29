@@ -361,6 +361,27 @@ class GuidedFlowTests(unittest.TestCase):
             with patch.object(sys, 'argv', ['cybex', 'apps', 'install', 'foo', '--yes']):
                 cli.main()
 
+    def test_apps_remove_takes_only_this_accounts_flathub_apps(self):
+        inv = {'schema': 1, 'selected': [], 'desired': [], 'packages': []}
+        flathub_state = {'installed': [
+            {'id': 'org.gimp.GIMP', 'name': 'GIMP', 'installation': 'user'},
+            {'id': 'org.inkscape.Inkscape', 'name': 'Inkscape', 'installation': 'system'}]}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')))
+            stack.enter_context(patch.object(cli_flows, '_resolve_catalogue_app', return_value=None))
+            stack.enter_context(patch('cybexos.software.inventory', return_value=inv))
+            stack.enter_context(patch('cybexos.flathub.status', return_value=flathub_state))
+            start = stack.enter_context(patch('cybexos.flathub.start', return_value={'accepted': True, 'task': 'e' * 32}))
+            # `flatpak uninstall --user` would call a system app already gone.
+            for name in ('org.inkscape.Inkscape', 'Inkscape'):
+                with self.subTest(name=name), self.assertRaises(Failure):
+                    with patch.object(sys, 'argv', ['cybex', 'apps', 'remove', name, '--source', 'flathub', '--json']):
+                        cli.main()
+            start.assert_not_called()
+            code, out, _ = run_cli('apps', 'remove', 'GIMP', '--source', 'flathub', '--json')
+            self.assertEqual(code, 0)
+            start.assert_called_once_with('remove', ['org.gimp.GIMP'])
+
     def test_cleanup_guided_flow_previews_confirms_and_cleans(self):
         preview = {'state': 'ready', 'reviewId': '1' * 32, 'reviewToken': '2' * 64,
                    'estimatedBytes': 6 * 1024**3, 'candidates': ['3' * 32],

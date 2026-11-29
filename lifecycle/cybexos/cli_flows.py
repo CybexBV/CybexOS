@@ -662,11 +662,18 @@ def handle_apps(args, *, json_mode=False, style=None):
     if action == 'remove':
         inv = software.inventory()
         current_desired = list(inv.get('desired') or [])
-        fh_installed = {row['id']: row for row in (flathub.status().get('installed') or [])}
+        # Only this account's Flathub apps: removal runs `flatpak uninstall
+        # --user`, which treats an app it doesn't have as already gone.
+        rows = flathub.status().get('installed') or []
+        fh_installed = {row['id']: row for row in rows if row.get('installation') == 'user'}
+        fh_system = {row['id'] for row in rows if row.get('installation') == 'system'} - set(fh_installed)
         fh_by_name = {row.get('name', '').casefold(): row['id'] for row in fh_installed.values() if row.get('name')}
 
         fh_remove, nix_remove = [], []
         for raw in args.names:
+            if args.source in ('auto', 'flathub') and raw in fh_system:
+                raise Failure(f"'{raw}' is installed for every account on this computer, not from Software. "
+                              f"Remove it with 'flatpak uninstall --system {raw}'.")
             if args.source in ('auto', 'flathub') and raw in fh_installed:
                 fh_remove.append(raw)
                 continue
