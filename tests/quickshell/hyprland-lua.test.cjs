@@ -63,8 +63,12 @@ test('the compositor loads a development checkout only when cybexos-runtime acce
             fs.mkdirSync(path.dirname(path.join(checkout, file)), {recursive: true});
             fs.writeFileSync(path.join(checkout, file), '');
         }
+        // Absolute, so a test PATH without cybexos-runtime still finds Lua.
+        const luaPath = path.isAbsolute(lua) ? lua
+            : spawnSync('sh', ['-c', 'command -v -- "$1"', 'sh', lua], {encoding: 'utf8'}).stdout.trim();
+        assert.ok(path.isAbsolute(luaPath), `Lua not found: ${lua}`);
         const resolve = (env = {}) => {
-            const result = spawnSync(lua, ['-'], {encoding: 'utf8',
+            const result = spawnSync(luaPath, ['-'], {encoding: 'utf8',
                 input: `local find = dofile(${JSON.stringify(path.join(root, 'desktop/hypr/dev_source.lua'))})\n`
                     + `print(tostring(find(${JSON.stringify(config)}, ${JSON.stringify(installed)})))`,
                 env: {...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: base,
