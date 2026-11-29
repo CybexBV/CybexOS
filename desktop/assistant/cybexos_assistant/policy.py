@@ -15,6 +15,8 @@ import re
 import shlex
 import tempfile
 
+from . import steps
+
 
 READ_ONLY_TOOLS = frozenset({
     "Read", "Glob", "Grep", "LS", "NotebookRead", "WebSearch", "WebFetch",
@@ -81,7 +83,7 @@ APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
 # from Flathub under the auto source.
 FLATHUB_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}")
 APP_SOURCES = ("auto", "nix", "flathub")
-SHELLS = {"bash", "sh", "zsh", "dash"}
+SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "mksh"}
 # Redirections that cannot write anything a person would miss.
 SAFE_REDIRECT = re.compile(r"(?<!\S)(?:[12]?>\s*/dev/null|2>&1)(?!\S)")
 HOME_VARIABLE = re.compile(r"^\$(?:HOME|\{HOME\})(?:/|$)")
@@ -329,17 +331,88 @@ def refusals(command, depth=0):
     return ""
 
 
+# Commands that run the rest of their words as a command (`nohup sudo …`):
+# how many words before it are the wrapper's own (timeout's duration, flock's
+# file), and its options that take the next word as their value.
+WRAPPERS = {
+    "command": (0, set()), "builtin": (0, set()), "exec": (0, {"-a"}), "nohup": (0, set()),
+    "nice": (0, {"-n", "--adjustment"}), "setsid": (0, set()),
+    "ionice": (0, {"-c", "--class", "-n", "--classdata"}),
+    "stdbuf": (0, {"-i", "-o", "-e", "--input", "--output", "--error"}),
+    "timeout": (1, {"-k", "--kill-after", "-s", "--signal"}),
+    "xargs": (0, {"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "--max-lines", "-n",
+                  "--max-args", "-P", "--max-procs", "-s", "--max-chars", "--process-slot-var"}),
+    "flock": (1, {"-w", "--timeout", "-E", "--conflict-exit-code"}),
+    "chrt": (1, set()), "taskset": (1, set()),
+    "systemd-run": (0, {"-u", "--unit", "-p", "--property", "-E", "--setenv", "--description", "--slice",
+                        "--uid", "--gid", "--nice", "-M", "--machine", "-H", "--host", "--working-directory",
+                        "--on-active", "--on-boot", "--on-startup", "--on-unit-active", "--on-unit-inactive",
+                        "--on-calendar", "--timer-property", "--path-property", "--socket-property"}),
+    "busybox": (0, set()),
+}
+# Shells that take their command line as one string: eval, and watch's command.
+JOINED = {"eval", "watch"}
+WATCH_VALUE_OPTIONS = {"-n", "--interval", "-d", "--differences", "-q", "--equexit", "-s", "--shell"}
+SYSTEMCTL_POWER_JOBS = {"start", "restart", "try-restart", "reload-or-restart", "try-reload-or-restart", "isolate"}
+POWER_TARGETS = {verb + ".target" for verb in POWER_VERBS} | {"ctrl-alt-del.target"}
+
+
+def wrapped(name, args):
+    """The command a wrapper (WRAPPERS) runs, or None when it runs none
+    (`command -v sudo` only looks it up)."""
+    positionals, values = WRAPPERS[name]
+    args = list(args)
+    while args and args[0].startswith("-") and args[0] != "-":
+        option = args.pop(0)
+        if option == "--":
+            break
+        if name == "command" and option in ("-v", "-V"):
+            return None
+        if option in values and args:
+            args.pop(0)
+    return args[positionals:]
+
+
+def joined(name, args):
+    """The command line eval or watch hands a shell."""
+    args = list(args)
+    if name == "watch":
+        while args and args[0].startswith("-"):
+            option = args.pop(0)
+            if option == "--":
+                break
+            if option in WATCH_VALUE_OPTIONS and args:
+                args.pop(0)
+    return " ".join(args)
+
+
 def refusal(argv, depth=0):
     words = list(argv)
-    # Assignments and the shell's own words before a command (if, then, do,
-    # a group's {, !, time).
-    while words and (("=" in words[0] and not words[0].startswith("=")) or words[0] in SHELL_KEYWORDS):
+    # Assignments, env with its options, and the shell's own words before a
+    # command (if, then, do, a group's {, !, time).
+    while True:
+        words = steps.unwrapped(words)
+        if not words or words[0] not in SHELL_KEYWORDS:
+            break
         words.pop(0)
     if not words:
         return ""
     name = os.path.basename(words[0])
-    if name == "env":
-        return refusal(words[1:], depth)
+    if depth < 3 and name in WRAPPERS:
+        command = wrapped(name, words[1:])
+        message = refusal(command, depth + 1) if command else ""
+        if message:
+            return message
+    if depth < 3 and name in JOINED:
+        message = refusals(joined(name, words[1:]), depth + 1)
+        if message:
+            return message
+    if depth < 3 and name == "flock":
+        # flock FILE -c COMMAND hands COMMAND to a shell.
+        for option, script in zip(words[1:], words[2:], strict=False):
+            message = refusals(script, depth + 1) if option in ("-c", "--command") else ""
+            if message:
+                return message
     if name in SHELLS and depth < 3 and any(short_flags([word], "c") for word in words[1:]):
         # The script, and anything after it: a refusal is cheap to be wrong about.
         for word in words[1:]:
@@ -354,6 +427,10 @@ def refusal(argv, depth=0):
         return POWER_MESSAGE
     verbs = [word for word in words[1:] if not word.startswith("-")]
     if name in ("systemctl", "loginctl") and verbs and verbs[0] in POWER_VERBS:
+        return POWER_MESSAGE
+    # Starting a power target reboots or suspends as its verb would.
+    if name == "systemctl" and verbs and verbs[0] in SYSTEMCTL_POWER_JOBS \
+            and any(unit in POWER_TARGETS for unit in verbs[1:]):
         return POWER_MESSAGE
     if name == "cybex" and verbs[:1] == ["update"] and len(verbs) > 1 \
             and verbs[1] in ("rollback", "confirm", "retry-failed"):

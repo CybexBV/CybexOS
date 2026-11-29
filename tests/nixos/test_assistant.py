@@ -787,6 +787,36 @@ class PolicyTest(unittest.TestCase):
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
 
+    def test_wrappers_refuse_what_they_run(self):
+        # A command that runs the rest of its words (or hands them to a shell)
+        # does not hide a refused one; env's options, fish and power targets neither.
+        for command, fragment in (("env -i sudo ls", "administrator"), ("env -u HOME reboot", "restarts"),
+                                  ("env -- sudo ls", "administrator"), ("env -S 'sudo ls'", "administrator"),
+                                  ("command sudo ls", "administrator"), ("command -p sudo ls", "administrator"),
+                                  ("exec reboot", "restarts"), ("exec -a name sudo ls", "administrator"),
+                                  ("eval sudo ls", "administrator"), ("eval 'echo hi; reboot'", "restarts"),
+                                  ("nohup sudo ls", "administrator"), ("nohup nohup reboot", "restarts"),
+                                  ("nice -n 5 sudo ls", "administrator"), ("setsid reboot", "restarts"),
+                                  ("timeout 5 reboot", "restarts"), ("timeout -s KILL 5 sudo ls", "administrator"),
+                                  ("xargs sudo rm < /dev/null", "administrator"), ("xargs -n 1 sudo rm", "administrator"),
+                                  ("stdbuf -o0 sudo ls", "administrator"), ("flock /tmp/l sudo ls", "administrator"),
+                                  ("flock /tmp/l -c 'sudo ls'", "administrator"), ("watch -n 5 'sudo ls'", "administrator"),
+                                  ("systemd-run --user reboot", "restarts"), ("busybox reboot", "restarts"),
+                                  ("timeout 5 cybex apps install --json org.gimp.GIMP", "flatpak_install"),
+                                  ("fish -c 'sudo ls'", "administrator"),
+                                  ("systemctl start reboot.target", "restarts"),
+                                  ("systemctl isolate poweroff.target", "restarts"),
+                                  ("systemctl --user start suspend.target", "restarts")):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn(fragment, decision.message)
+        # Looking a command up, or running a harmless one through a wrapper, is not refused.
+        for command in ("command -v sudo", "command -V reboot", "timeout 5 cat notes.txt", "xargs grep sudo",
+                        "xargs -I{} grep reboot {}", "nice -n 5 make", "watch -n 2 ls", "eval echo hi",
+                        "flock /tmp/l echo sudo", "systemctl start foo.service", "systemctl status reboot.target",
+                        "env FOO=1 ls"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+
     def test_everything_else_asks(self):
         for command in ("rm -rf ~/x", "echo hi > /tmp/x", "find . -delete", "fd -x rm", "rg x --pre=sh",
                         "sort -o out in", "git push", "hyprctl dispatch exec kitty", "cat $FOO",
