@@ -301,7 +301,34 @@ class PublishTests(unittest.TestCase):
         self.assertIn('stable machines on v1.0.0 cannot install it: its configurationApi 2 differs', result.stderr)
         self.assertFalse(self.log.exists())
         self.assertNotIn('v1.0.1', self.git('ls-remote', '--tags', 'origin'))
-        # Beta machines take it; promotion checks stable again later.
+        # Beta machines on 1.0.0 run the same updater, which refuses it too.
+        result = self.publish('1.0.1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('machines on v1.0.0 cannot install it: its configurationApi 2 differs', result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_beta_machines_must_be_able_to_install_it(self):
+        # 1.0.0 is a beta whose updater provides API 1; 1.0.1 requires API 2.
+        self.git('tag', '--annotate', 'v1.0.0', '--message', 'Cybex OS 1.0.0')
+        self.git('push', '--quiet', 'origin', 'v1.0.0')
+        self.git('tag', '--delete', 'v1.0.0')
+        compatibility = json.loads((self.work / 'release/compatibility.json').read_text())
+        self.environment['GH_LISTING'] = json.dumps([{'tag_name': 'v1.0.0', 'prerelease': True, 'draft': False}])
+        for change, message in (({'minUpdater': 2}, 'it requires updater API 2, but v1.0.0 provides 1'),
+                                ({'architectures': ['aarch64-linux']}, 'it drops architectures x86_64-linux')):
+            with self.subTest(change=change):
+                (self.work / 'release/compatibility.json').write_text(json.dumps(compatibility | change))
+                self.git('commit', '--quiet', '-am', 'Incompatible')
+                self.git('push', '--quiet', 'origin', 'main')
+                result = self.publish('1.0.1')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('machines on v1.0.0 cannot install it: ' + message, result.stderr)
+                self.assertFalse(self.log.exists())
+                self.assertNotIn('v1.0.1', self.git('ls-remote', '--tags', 'origin'))
+        # The same declarations as 1.0.0: beta machines install it.
+        (self.work / 'release/compatibility.json').write_text(json.dumps(compatibility))
+        self.git('commit', '--quiet', '-am', 'Compatible')
+        self.git('push', '--quiet', 'origin', 'main')
         result = self.publish('1.0.1')
         self.assertEqual(result.returncode, 0, result.stderr)
 
