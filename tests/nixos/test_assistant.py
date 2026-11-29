@@ -704,6 +704,13 @@ class PolicyTest(unittest.TestCase):
                         "(cybex apps remove --json obsidian)", "echo $(cybex apps remove --json obsidian)",
                         "bash -c 'cybex apps remove --json obsidian' | cat",
                         "bash -lc 'echo hi; cybex apps install --json org.gimp.GIMP'",
+                        # A line break, a substitution inside quotes, and a redirection
+                        # before the last word don't hide the app command.
+                        "echo hi\ncybex apps install --json org.gimp.GIMP",
+                        "echo \"$(cybex apps remove --json obsidian)\"",
+                        "echo \"`cybex apps remove --json obsidian`\"",
+                        "cybex apps install --json >/tmp/log org.gimp.GIMP",
+                        "cybex apps remove --json 2>/dev/null obsidian",
                         # Read the way the CLI's argparse reads it: a display name with
                         # spaces (matched against installed Flathub apps by name), --,
                         # the = form and unique abbreviations of --source.

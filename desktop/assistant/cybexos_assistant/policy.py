@@ -212,19 +212,33 @@ def operator(token):
 
 
 def segments(command):
-    """Every command word list in a command line, for refusal; None if unparsable."""
+    """Every command word list in a command line, for refusal; None if unparsable.
+
+    A line break ends a command like ;. A redirection and its target leave the
+    command's other words together. A substitution inside a quoted word is a
+    command of its own."""
     try:
-        words = tokens(command.replace("`", " ` ").replace("$(", " $( "))
+        words = tokens(re.sub(r"[\r\n]", " ; ", command).replace("`", " ` ").replace("$(", " $( "))
     except ValueError:
         return None
-    found, current = [], []
+    found, current, target = [], [], False
     for token in words:
+        if target and not operator(token):
+            target = False
+            continue
+        target = False
+        if operator(token) and set(token) <= set("<>&") and set(token) & set("<>"):
+            target = True
+            continue
         if operator(token) or token in ("`", "$("):
             if current:
                 found.append(current)
             current = []
         else:
             current.append(token)
+            for opening in ("$(", "`"):
+                if opening in token and token != opening:
+                    found.extend(segments(token.split(opening, 1)[1].replace("`", " ")) or [])
     if current:
         found.append(current)
     return found
