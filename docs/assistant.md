@@ -99,8 +99,8 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   agent, model and effort. A click opens a small picker that floats over the
   box, its tail on the logo: above a reply's field, below a new box's. It
   holds the agent (Claude Code or Codex), a ticked list of its models
-  (Default leaves it to the agent's own setting), its effort (Auto, then Low
-  to Max; Codex also has None) and, for Codex signed in with ChatGPT,
+  (Default leaves it to the agent's own setting), its effort (Default, then Low
+  to Max, Extra high shown short as XHigh; Codex also has None) and, for Codex signed in with ChatGPT,
   **Fast**, which answers sooner and uses the plan's limits faster. A bolt on
   the logo says Fast is on. The answer and the field stay where they are
   under it. The choice is for this conversation only; Settings → Assistant
@@ -179,9 +179,11 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   detach.
 - **Ask Whiz where things go wrong.** A failure notification (critical, or one
   that reads as an error) carries an **Ask Whiz** action, and Software
-  Update's problem page an **Ask Whiz about this** button. Either opens the
-  box with what that place knows attached as a chip and the question typed;
-  nothing is sent until Enter. They show only while Whiz can answer.
+  Update's problem page an **Ask Whiz about this** button. Either opens a new
+  conversation with what that place knows attached as a chip and the question
+  typed; nothing is sent until Enter. A question you were still typing
+  elsewhere is kept, and while Whiz works on something else the question
+  appears in the working box's own field. They show only while Whiz can answer.
 - **Ask where a setting is.** "Where do I change the wallpaper?" or "where
   do I turn on the glass effect?" opens Settings on that page, scrolled to
   the row (a folded **Advanced** group unfolds), and a small Whiz stands
