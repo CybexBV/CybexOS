@@ -563,6 +563,7 @@ def main():
 
             # Assistant holds Whiz and Dictation; the old dictation link opens its tab.
             show('assistant', 'wiz')
+            screenshot('assistant-whiz.png')
             ipc('settings-test', 'showTab', 'assistant', 'dictation')
             wait(lambda: state().get('tab') == 'dictation', 'Assistant › Dictation tab')
             screenshot('assistant-dictation.png')
