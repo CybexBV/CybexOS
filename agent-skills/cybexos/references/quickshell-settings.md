@@ -16,62 +16,115 @@ Do not assume a schema version or copy defaults from another release. Read:
 `SettingsHelpers.js` is authoritative for `VERSION`, `defaults()`, accepted
 enums and ranges, module IDs, composite normalization, and migrations.
 `Settings.qml` identifies the persisted properties and the live watcher.
-`SettingsHelpers.js` can be loaded with Node through the shell's QML-JS loader
-because it exports its pure helpers (and imports `SettingsColorHelpers.js`,
-`SettingsDictationHelpers.js`, and `SettingsDocumentHelpers.js` via QML
-`.import` directives):
+Read them with ordinary tools (`grep -n 'VERSION\|pollMins' …`). Node is on
+`PATH` only with the developer tooling feature
+(`/etc/cybexos/developer-enabled`); with it, `SettingsHelpers.js` can be
+loaded through the shell's QML-JS loader, because it exports its pure helpers
+(and imports `SettingsColorHelpers.js`, `SettingsDictationHelpers.js`, and
+`SettingsDocumentHelpers.js` via QML `.import` directives):
 
 ```bash
-node -e 'const load=require("/etc/cybexos/runtime/quickshell/scripts/load-qml-js.cjs"); const s=load(process.argv[1]); console.log(JSON.stringify({version:s.VERSION,defaults:s.defaults(),modules:s.MODULE_IDS},null,2))' \
+command -v node && node -e 'const load=require("/etc/cybexos/runtime/quickshell/scripts/load-qml-js.cjs"); const s=load(process.argv[1]); console.log(JSON.stringify({version:s.VERSION,defaults:s.defaults(),modules:s.MODULE_IDS},null,2))' \
   /etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js
 ```
 
 The stable top-level setting families are:
 
 - Wallpaper: `wall`, `wallDir`, and `shuffle`.
-- Appearance: theme, glass, contrast, motion, text scale, density, bar color,
-  font, accent, and palette fields. `theme` and `themePalette` record the
-  named theme applied last; change them with `cybex theme apply ID`, which
-  sets every value a theme owns together.
+- Appearance: `themeMode`, `glassEnabled`, `highContrast`, `reducedMotion`,
+  text and shell scale (`textScale`, `shellFontSize`, `shellScale`),
+  `interfaceDensity`, bar color (`barColorMode`, `barCustom*`), `font`,
+  `accent` and `paletteMode`. `theme` and `themePalette` record the named
+  theme applied last; change them with `cybex theme apply ID`, which sets
+  every value a theme owns together.
+- Window and panel surfaces: `surfaceBorderMode`, `surfaceBorderColor`,
+  `surfaceBorderWidth`, `surfaceBorderOpacity` and `surfaceCornerRadius`.
+- Plugin widgets' look in the bar: `pluginScale`, `pluginBorderMode`,
+  `pluginBorderColor`, `pluginBorderWidth`, `pluginBorderOpacity`,
+  `pluginRadius` (`-1` follows the bar) and `pluginThemeOverrides`. A plugin's
+  own preferences are not here: use `cybex plugin set`.
 - Bar: `position`, `barStyle`, `gap`, `barHeight`, `barRadius`, `autoHide`, and
   `exclusive`; the optional dock's `dock`, `dockAutoHide`, and `dockPinned`
   (desktop entry ids, a complete ordered list).
-- System behavior: clock format, temperature unit, night-light warmth, OSD
-  edge, polling cap, touchpad scroll factor, night light, and idle inhibition.
-- Notifications: DND, quiet hours, duration, position, density, icons,
-  progress, and body-line limit.
+- The Control Center button: `controlIcon` and `controlIconPrompt` (the same
+  icon in the terminal prompt).
+- System behavior: `clock24`, `unit` (temperature), `warmth` and `nightLight`,
+  `osd` (its edge) and `scrollFactor` (touchpad).
+- Idle and sleep: `idleLockMins`, `idleScreenOffMins`, `idleSuspendMins`,
+  `idleSuspendBatteryOnly`, and the stay-awake state `idleInhibitMode` and
+  `idleInhibitUntilMs`.
+- Pointer: `pointerTheme`, `pointerSize`, `pointerLeftHanded`,
+  `pointerHideTyping` and `pointerHideIdle`.
+- Notifications: the `notif*` keys: do not disturb, quiet hours, duration,
+  position, density, icons, progress, body-line limit, history and grouping.
 - Composite layout: `drawerTabs`, `drawerOverview`, `drawerHover`,
-  `drawerWidth`, `mods`, and `modOpts`.
+  `drawerWidth`, `mods`, and `modOpts`. How often bar modules poll lives in
+  their options: `modOpts.clock.pollMins`, `modOpts.weather.pollMins` and
+  `modOpts.updates.pollMins`; there is no global polling cap.
+- The assistant: the `assistant*` keys (agent, models, efforts, tool
+  permissions, history, speech, placement). They belong to the person:
+  Whiz's own `settings_set` tool refuses every `assistant*` key by design, and
+  he does not edit them in the file either. See [Whiz](assistant.md).
+
+The interface language is not a `shell.json` key: it follows the session's
+locale (Settings → Region & language, or `cybex region set --locale`).
 
 Always consult the active `merge()` and option validators for exact accepted
 values. Arrays such as `mods` and `drawerTabs` are complete ordered structures,
 not partial patches. Do not set or lower the `v` field manually.
 
+## When you are Whiz
+
+Use the typed desktop tools instead of editing the file: `settings_search`
+finds the row and its key, `settings_get` reads values, and `settings_set`
+checks a value exactly as the Settings window does, applies it live and
+records it for Undo. Without the tools, edit only the requested keys with your
+file-editing tool; the assistant snapshots the file first, so the change can
+be undone, and the steps below are not needed.
+
 ## Merge safely
+
+The shell writes `shell.json` itself whenever a setting changes in Settings,
+through its own writer, `/etc/cybexos/runtime/quickshell/scripts/settings-store`.
+That writer takes a lock, merges three ways (what you read, what you want,
+what is on disk now) and refuses an edit that conflicts with a change made in
+the meantime instead of overwriting it. A plain read, edit and `mv` cannot see
+such a change and would silently undo it, so commit through the same writer:
 
 1. If a live shell will be checked, source the installed
    `/run/current-system/sw/share/cybexos/lib/quickshell-live` and call
    `qs_live_begin`. In a checkout use `tests/lib/quickshell-live`. Arrange cleanup
    so `qs_live_end` runs even after failure or interruption.
 2. Read the current file. If it exists, require a regular, valid JSON object;
-   stop on a symlink, non-regular file, malformed JSON, or read failure.
+   stop on a symlink, non-regular file, malformed JSON, or read failure. Its
+   `v` must equal the running shell's `VERSION`; if it does not, let the shell
+   migrate the file first (open Settings once) instead of editing it.
 3. Put only the requested keys in a JSON object patch. Preserve arrays in full.
-4. Create an exact, timestamped `cp -a` backup of the original before any
-   replacement. If the backup fails, do not edit the file.
-5. Build a candidate in the same directory with `jq -s '.[0] * .[1]'`, using
-   the existing object as the left input and the requested patch as the right
-   input. This recursively merges objects, replaces requested arrays, and
-   preserves every existing key—including keys unknown to the active schema.
-6. Require `jq -e 'type == "object"'` to accept the candidate. Then load the
-   candidate through the active `SettingsHelpers.merge()` and confirm that
-   every requested key retains the requested normalized value. Reject values
-   that the schema clamps, replaces, or drops instead of silently accepting a
-   different result.
-7. Preserve the original mode (or use `0600` for a new file), then atomically
-   replace it with `mv -T` from the same directory. Never stream partial JSON
-   into the live path.
+   Check each value against the active defaults and validators.
+4. Build the candidate with `jq -s '.[0] * .[1]'` from the text you read (left)
+   and the patch (right). This recursively merges objects, replaces requested
+   arrays, and preserves every existing key, including keys unknown to the
+   active schema.
+5. Hand both texts to the writer and require `"ok": true`:
 
-For the normalization check, a recursive containment assertion keeps unknown
+   ```bash
+   file="$HOME/.config/cybexos/shell.json"
+   store=/etc/cybexos/runtime/quickshell/scripts/settings-store
+   baseline=$(cat -- "$file")
+   candidate=$(jq -s '.[0] * .[1]' <(printf '%s' "$baseline") patch.json)
+   version=$(grep -m1 -oE 'VERSION = [0-9]+' /etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js | grep -oE '[0-9]+')
+   jq -cn --arg baseline "$baseline" --arg candidate "$candidate" --argjson version "$version" \
+     '{baseline: $baseline, candidate: $candidate, version: $version}' \
+     | python3 -B "$store" "$file"
+   ```
+
+   It prints `{"ok": true, "text": …}` once the file is replaced atomically,
+   or `{"ok": false, "error": …}`. On a conflict the error names a sidecar
+   file holding your candidate; read the file again and redo the edit rather
+   than forcing it. It never downgrades a file saved by a newer shell.
+
+With Node available (above), you can also check that the shell keeps every
+requested value as given. A recursive containment assertion keeps unknown
 pre-existing keys out of the decision while rejecting unsupported requested
 keys:
 
@@ -89,8 +142,9 @@ function contains(actual, expected) {
 if (!contains(schema.merge(candidate), requested)) process.exit(1);
 ```
 
-Run it with `node - <schema> <candidate> <patch>`; in that form the first path
-is `process.argv[2]`.
+Run it with `node - <schema> <candidate> <patch>` before committing; in that
+form the first path is `process.argv[2]`. Reject values that the schema
+clamps, replaces, or drops instead of silently accepting a different result.
 
 ## Verify live application
 
