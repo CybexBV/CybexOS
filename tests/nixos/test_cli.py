@@ -229,6 +229,16 @@ class ReadableOutputAndJsonParityTests(unittest.TestCase):
                     self.assertEqual(cli_flows._read_desktop_overview(),
                                      {'safeMode': False, 'reason': '', 'enabledPlugins': 0, 'theme': ''})
 
+    def test_status_overview_names_recovery_stale_and_rolled_back_updates(self):
+        from cybexos import cli_format
+        for state, shown in (('recovering', 'Restoring the previous system'), ('stale', 'out of date'),
+                             ('rolled-back', 'Rolled back')):
+            with self.subTest(state=state):
+                out = cli_format.format_status_overview({'updates': {'state': state, 'phase': 'Restoring the previous system'
+                                                                     if state == 'recovering' else ''}})
+                self.assertIn(shown, out)
+                self.assertNotIn('No pending changes', out)
+
     def test_shell_status_formats_human_and_forwards_json(self):
         fake = SimpleNamespace(returncode=0, stdout=json.dumps({'safe': True, 'active': False, 'reason': 'Repeated crashes', 'failures': [1, 2, 3], 'runtime': '/etc/cybexos/runtime/quickshell/safe-mode'}), stderr='')
         with patch.object(cli.subprocess, 'run', return_value=fake):

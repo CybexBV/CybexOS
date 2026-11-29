@@ -732,10 +732,14 @@ def format_status_overview(data, *, style=None):
         row('Updates', style.warn('Waiting for restart to finish update'))
     elif u_state == 'awaiting-login':
         row('Updates', style.warn('Boot confirmation pending'), 'run: cybex update confirm')
-    elif u_state in ('discovering', 'building', 'validating', 'activating', 'firmware'):
+    elif u_state in ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware'):
         row('Updates', style.accent(upd.get('phase') or f'In progress ({u_state})'), 'run: cybex update status')
     elif u_state in ('failed', 'interrupted', 'recovery-failed'):
         row('Updates', style.err(f'Last update {u_state}'), 'run: cybex update status')
+    elif u_state == 'stale':
+        row('Updates', style.warn('Prepared update is out of date'), 'run: cybex update')
+    elif u_state == 'rolled-back':
+        row('Updates', style.warn('Rolled back to the previous system'), 'run: cybex update status')
     elif u_state == 'unavailable':
         row('Updates', style.dim('Live environment (available after install)'))
     else:
