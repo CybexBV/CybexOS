@@ -187,9 +187,9 @@ Singleton {
             // `timeout` reports 124 when it had to stop Matugen and 127 when
             // Matugen itself is missing.
             error = exitCode === ProcHelpers.NOT_STARTED || exitCode === 127
-                ? "Matugen is not installed"
-                : exitCode === 124 ? "Matugen timed out"
-                : "Could not generate the wallpaper palette";
+                ? I18n.tr("Matugen is not installed")
+                : exitCode === 124 ? I18n.tr("Matugen timed out")
+                : I18n.tr("Could not generate the wallpaper palette");
             console.warn("wallpaper palette generation failed:", exitCode);
         }
         if ((!current && !ready) || queuedIdentity !== "")

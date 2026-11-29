@@ -383,9 +383,9 @@ Surface {
                             const tomorrow = new Date(today);
                             tomorrow.setDate(today.getDate() + 1);
                             const startDay = Calendar.dayStart(start);
-                            const day = eventCard.ongoing ? "Now"
-                                : startDay === today.getTime() ? "Today"
-                                : startDay === tomorrow.getTime() ? "Tomorrow"
+                            const day = eventCard.ongoing ? I18n.tr("Now")
+                                : startDay === today.getTime() ? I18n.tr("Today")
+                                : startDay === tomorrow.getTime() ? I18n.tr("Tomorrow")
                                 : Qt.formatDateTime(start, "ddd d MMM");
                             return day + " · " + eventCard.modelData.calendar;
                         }

@@ -17,7 +17,7 @@ Item {
     property bool interactive: false
     property bool dimmed: false
     property real step: 0.05
-    property string accessibleName: "Level"
+    property string accessibleName: I18n.tr("Level")
     signal moved(real value)
 
     implicitHeight: 10
@@ -25,8 +25,7 @@ Item {
     Accessible.ignored: !root.interactive
     Accessible.role: Accessible.Slider
     Accessible.name: root.accessibleName
-    Accessible.description: Math.round(Format.clamp01(root.value) * 100)
-        + " percent"
+    Accessible.description: I18n.format("%1 percent", [Math.round(Format.clamp01(root.value) * 100)])
     Accessible.onIncreaseAction: root.applyValue(root.value + root.step)
     Accessible.onDecreaseAction: root.applyValue(root.value - root.step)
 

@@ -21,8 +21,8 @@ BarModule {
         spacing: root.spacing
         idleColor: Audio.muted ? Theme.barRedText : Theme.barIcon
         hoverColor: Audio.muted ? Theme.barRedText : Theme.barTextHi
-        tooltip: "Volume " + Audio.volume + "%"
-            + (Audio.muted ? " · muted" : "") + " · wheel to adjust"
+        tooltip: Audio.muted ? I18n.format("Volume %1% · muted · wheel to adjust", [Audio.volume])
+            : I18n.format("Volume %1% · wheel to adjust", [Audio.volume])
         tooltipAlign: 1
 
         Sym {

@@ -25,15 +25,15 @@ Singleton {
         ? Math.max(0, Math.ceil((Settings.notifDndUntilMs - dndClockMs) / 1000)) : 0
     readonly property string dndStatus: {
         if (!dnd)
-            return "Off";
+            return I18n.tr("Off");
         if (Settings.notifDndUntilMs <= 0)
-            return "Until turned off";
+            return I18n.tr("Until turned off");
         const mins = Math.max(1, Math.ceil(dndRemainingSecs / 60));
         if (mins < 60)
-            return mins + " min left";
+            return I18n.format("%1 min left", [mins]);
         const remainder = mins % 60;
-        return Math.floor(mins / 60) + "h"
-            + (remainder === 0 ? "" : " " + remainder + "m") + " left";
+        return remainder === 0 ? I18n.format("%1h left", [Math.floor(mins / 60)])
+            : I18n.format("%1h %2m left", [Math.floor(mins / 60), remainder]);
     }
     property bool startupApplied: false
     readonly property bool quietActive: SettingsHelpers.quietActive(Settings.notifQuiet,
@@ -716,7 +716,7 @@ Singleton {
         if (!key || [15, 60, 480].indexOf(minutes) < 0)
             return;
         const now = Date.now();
-        snoozes = [{ key: key, label: label || "Notification", until: now + minutes * 60000 }]
+        snoozes = [{ key: key, label: label || I18n.tr("Notification"), until: now + minutes * 60000 }]
             .concat(Policy.activeSnoozes(snoozes, now).filter(item => item.key !== key)).slice(0, 64);
         for (const entry of toasts.filter(item => item.sourceKey === key))
             hideToast(entry, false);
@@ -997,10 +997,10 @@ Singleton {
         if (s < Format.MINUTE)
             return I18n.tr("now");
         if (s < Format.HOUR)
-            return Math.floor(s / Format.MINUTE) + "m";
+            return I18n.format("%1m", [Math.floor(s / Format.MINUTE)]);
         if (s < Format.DAY)
-            return Math.floor(s / Format.HOUR) + "h";
-        return Math.floor(s / Format.DAY) + "d";
+            return I18n.format("%1h", [Math.floor(s / Format.HOUR)]);
+        return I18n.format("%1d", [Math.floor(s / Format.DAY)]);
     }
 
     Component.onCompleted: applyStartupPolicy()

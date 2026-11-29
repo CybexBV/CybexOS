@@ -384,14 +384,17 @@ Rectangle {
                 statusColor: SysInfo.cpuTemp >= 80 ? Theme.redText
                     : SysInfo.cpuTemp >= 65 ? Theme.amber : Theme.textHi
                 severity: root.cpuSeverity
-                accessibleName: "CPU, " + (SysInfo.cpuUsageKnown
-                    ? Math.round(SysInfo.cpuUsage) + " percent utilization"
-                    : "utilization unavailable") + ", "
-                    + (SysInfo.cpuModel !== "" ? SysInfo.cpuModel
-                        : "processor model unavailable") + ", "
-                    + (SysInfo.cpuTempKnown
-                        ? SysInfo.cpuTemp + " degrees Celsius"
-                        : "temperature unavailable")
+                // Whole phrases, one per fact, so each reads in the session's language.
+                accessibleName: [
+                    I18n.tr("CPU"),
+                    SysInfo.cpuUsageKnown
+                        ? I18n.format("%1 percent utilization", [Math.round(SysInfo.cpuUsage)])
+                        : I18n.tr("utilization unavailable"),
+                    SysInfo.cpuModel !== "" ? SysInfo.cpuModel : I18n.tr("processor model unavailable"),
+                    SysInfo.cpuTempKnown
+                        ? I18n.format("%1 degrees Celsius", [SysInfo.cpuTemp])
+                        : I18n.tr("temperature unavailable")
+                ].join(", ")
             }
 
             MetricRow {
@@ -403,17 +406,16 @@ Rectangle {
                     : SysInfo.memUsage >= 95 ? Theme.red
                     : SysInfo.memUsage >= 85 ? Theme.amber : Theme.accent
                 severity: root.memorySeverity
-                accessibleName: "Memory, " + (SysInfo.memKnown
-                    ? Math.round(SysInfo.memUsage) + " percent, "
-                        + SysInfoHelpers.formatIecBytes(SysInfo.memUsedBytes)
-                            + " used of "
-                        + SysInfoHelpers.formatIecBytes(SysInfo.memTotalBytes)
-                    : "unavailable") + ", "
-                    + (!SysInfo.swapKnown ? "swap unavailable"
-                        : SysInfo.swapTotalBytes === 0 ? "no swap"
-                        : SysInfoHelpers.formatIecBytes(SysInfo.swapUsedBytes)
-                            + " swap used of "
-                            + SysInfoHelpers.formatIecBytes(SysInfo.swapTotalBytes))
+                accessibleName: [I18n.tr("Memory")].concat(SysInfo.memKnown ? [
+                    I18n.format("%1 percent", [Math.round(SysInfo.memUsage)]),
+                    I18n.format("%1 used of %2", [SysInfoHelpers.formatIecBytes(SysInfo.memUsedBytes),
+                        SysInfoHelpers.formatIecBytes(SysInfo.memTotalBytes)])
+                ] : [I18n.tr("unavailable")], [
+                    !SysInfo.swapKnown ? I18n.tr("swap unavailable")
+                        : SysInfo.swapTotalBytes === 0 ? I18n.tr("no swap")
+                        : I18n.format("%1 swap used of %2", [SysInfoHelpers.formatIecBytes(SysInfo.swapUsedBytes),
+                            SysInfoHelpers.formatIecBytes(SysInfo.swapTotalBytes)])
+                ]).join(", ")
             }
 
             MetricRow {
@@ -425,15 +427,14 @@ Rectangle {
                     : SysInfo.rootFsUsage >= 90 ? Theme.red
                     : SysInfo.rootFsUsage >= 80 ? Theme.amber : Theme.accent
                 severity: root.diskSeverity
-                accessibleName: "Disk, " + (SysInfo.rootFsKnown
-                    ? Math.round(SysInfo.rootFsUsage) + " percent, "
-                        + SysInfoHelpers.formatStorageBytes(SysInfo.rootFsUsedBytes)
-                            + " used of "
-                        + SysInfoHelpers.formatStorageBytes(SysInfo.rootFsTotalBytes) + ", "
-                        + SysInfoHelpers.formatStorageBytes(SysInfo.rootFsAvailableBytes)
-                            + " available, filesystem " + SysInfo.rootFsType
-                    : "unavailable" + (SysInfo.rootFsError !== ""
-                        ? ", " + SysInfo.rootFsError : ""))
+                accessibleName: [I18n.tr("Disk")].concat(SysInfo.rootFsKnown ? [
+                    I18n.format("%1 percent", [Math.round(SysInfo.rootFsUsage)]),
+                    I18n.format("%1 used of %2", [SysInfoHelpers.formatStorageBytes(SysInfo.rootFsUsedBytes),
+                        SysInfoHelpers.formatStorageBytes(SysInfo.rootFsTotalBytes)]),
+                    I18n.format("%1 available", [SysInfoHelpers.formatStorageBytes(SysInfo.rootFsAvailableBytes)]),
+                    I18n.format("filesystem %1", [SysInfo.rootFsType])
+                ] : [I18n.tr("unavailable")].concat(SysInfo.rootFsError !== "" ? [SysInfo.rootFsError] : []))
+                    .join(", ")
                 accessibleDescription: SysInfo.rootFsError
             }
         }

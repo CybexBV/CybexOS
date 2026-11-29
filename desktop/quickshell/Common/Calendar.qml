@@ -51,8 +51,8 @@ Singleton {
     }
 
     readonly property string partialWarning: sourceErrors.length === 0 ? ""
-        : sourceErrors.length === 1 ? "One calendar could not be read"
-        : sourceErrors.length + " calendars could not be read"
+        : sourceErrors.length === 1 ? I18n.tr("One calendar could not be read")
+        : I18n.format("%1 calendars could not be read", [sourceErrors.length])
 
     function dayStart(value) {
         const date = value instanceof Date ? value : new Date(value);

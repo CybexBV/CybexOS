@@ -78,8 +78,9 @@ Rectangle {
     height: contentHeight
     activeFocusOnTab: keyboardEnabled
     Accessible.role: actionable ? Accessible.Button : Accessible.StaticText
-    Accessible.name: (entry.displayAppName || "Notification")
-        + (entry.displaySummary ? ": " + entry.displaySummary : "")
+    Accessible.name: entry.displaySummary
+        ? I18n.format("%1: %2", [entry.displayAppName || I18n.tr("Notification"), entry.displaySummary])
+        : entry.displayAppName || I18n.tr("Notification")
     Accessible.description: (entry.displayBody || "")
         + ((entry.occurrences || 1) > 1
             ? " · " + I18n.format("Repeated %1 times", [entry.occurrences]) : "")
@@ -318,8 +319,8 @@ Rectangle {
 
                         Accessible.role: Accessible.Button
                         Accessible.name: card.textExpandedByUser
-                            ? "Collapse notification text"
-                            : "Show full notification"
+                            ? I18n.tr("Collapse notification text")
+                            : I18n.tr("Show full notification")
                         Accessible.onPressAction: card.toggleTextExpansion()
 
                         Keys.onPressed: event => {

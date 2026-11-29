@@ -157,7 +157,8 @@ test("overview rows show titles, fresh relative times, and stable contextual act
         "the list must not create a visibility/implicit-height cycle");
     assert.doesNotMatch(panel, /modelData\.body|ExternalUrl/,
         "the overview must expose only stored titles");
-    assert.match(panel, /NotesHelpers\.relativeTimeLabel\([\s\S]*?modelData\.updatedAt/);
+    assert.match(panel, /NotesHelpers\.relativeTimeLabel\([\s\S]*?modelData\.updatedAt, root\.relativeNow,\s*\(template, values\) => I18n\.format\(template, values\)\)/,
+        "the compact age is translated whole, unit and all");
     assert.match(panel, /id:\s*relativeTimeTimer[\s\S]*?interval:\s*60000[\s\S]*?repeat:\s*true/);
     assert.match(panel, /rowStatus:\s*titleBusy[\s\S]*?"Generating…"[\s\S]*?"Title failed"[\s\S]*?compactTime/);
     assert.match(panel,

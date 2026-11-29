@@ -197,8 +197,8 @@ Column {
             color: revealed ? Theme.chip : "transparent"
 
             Accessible.role: Accessible.StaticText
-            Accessible.name: row ? label + ", CPU " + ProcessListHelpers.formatCpu(row.cpu)
-                + ", memory " + SysInfoHelpers.formatIecBytes(row.memory) : ""
+            Accessible.name: row ? I18n.format("%1, CPU %2, memory %3", [label,
+                ProcessListHelpers.formatCpu(row.cpu), SysInfoHelpers.formatIecBytes(row.memory)]) : ""
 
             HoverHandler {
                 id: slotHover
@@ -285,10 +285,11 @@ Column {
             Text {
                 width: parent.width
                 text: ProcessList.confirming !== null
-                    ? "End " + ProcessList.confirming.name + " (" + ProcessList.confirming.pid
-                        + ")? Unsaved work in it may be lost."
+                    ? I18n.format("End %1 (%2)? Unsaved work in it may be lost.",
+                        [ProcessList.confirming.name, ProcessList.confirming.pid])
                     : root.stuck !== null
-                    ? root.stuck.name + " is still running. Force quit stops it at once; unsaved work is lost."
+                    ? I18n.format("%1 is still running. Force quit stops it at once; unsaved work is lost.",
+                        [root.stuck.name])
                     : ""
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontMenu
@@ -331,10 +332,10 @@ Column {
         leftPadding: Theme.scaled(8)
         wrapMode: Text.WordWrap
         text: ProcessList.notice !== "" ? ProcessList.notice
-            : ProcessList.ending !== null ? "Ending " + ProcessList.ending.name + "…" : ""
+            : ProcessList.ending !== null ? I18n.format("Ending %1…", [ProcessList.ending.name]) : ""
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
-        color: ProcessList.notice.indexOf("Couldn’t") === 0 ? Theme.redText : Theme.textMid
+        color: ProcessList.noticeError ? Theme.redText : Theme.textMid
         Accessible.role: Accessible.AlertMessage
         Accessible.name: text
     }

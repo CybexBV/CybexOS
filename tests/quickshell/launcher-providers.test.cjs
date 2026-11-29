@@ -370,6 +370,8 @@ test("argument actions validate their one value before Enter can run them", () =
         if (action.argument)
             for (const key of ["kind", "label", "placeholder", "hint", "submit"])
                 assert.ok(action.argument[key], `${action.id}.argument.${key}`);
+        if (action.argument)
+            assert.match(action.argument.submit, /^[^%]*%1[^%]*$/, `${action.id} submits one whole sentence`);
     }
 
     assert.deepEqual(P.argumentRows(install, ""), []);
@@ -379,6 +381,9 @@ test("argument actions validate their one value before Enter can run them", () =
     assert.equal(rows[0].kind, "argument");
     assert.equal(rows[0].value, "https://app.slack.com/", "a bare host gets https");
     assert.equal(rows[0].title, "Install web app from app.slack.com");
+    // A whole sentence the view translates: I18n.format(titleFormat, titleArgs).
+    assert.equal(rows[0].titleFormat, "Install web app from %1");
+    assert.deepEqual(rows[0].titleArgs, ["app.slack.com"]);
     for (const bad of ["ftp://example.com", "javascript:alert(1)", "https://user:pw@example.com",
         "https://exa mple.com", "https://example.com:99999", "file:///etc/passwd",
         "https://-bad.example", "https://x.com/\u0007"]) {

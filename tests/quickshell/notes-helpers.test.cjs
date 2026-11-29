@@ -12,6 +12,24 @@ function legacyNote(id, body, createdAt, updatedAt) {
     return { id, body, createdAt, updatedAt };
 }
 
+test("a note's age reads in compact whole units a view can translate", () => {
+    const now = Date.UTC(2026, 10, 29, 12);
+    const minute = 60000, hour = 60 * minute, day = 24 * hour;
+    const ages = [[30000, "now"], [5 * minute, "5m"], [3 * hour, "3h"], [4 * day, "4d"],
+        [62 * day, "2mo"], [800 * day, "2y"]];
+    for (const [age, label] of ages)
+        assert.equal(H.relativeTimeLabel(now - age, now), label, label);
+    assert.equal(H.relativeTimeLabel(undefined, now), "");
+    const seen = [];
+    const fill = (template, values) => {
+        seen.push(template);
+        return `<${template}|${values.join(",")}>`;
+    };
+    assert.deepEqual(ages.map(([age]) => H.relativeTimeLabel(now - age, now, fill)),
+        ["<now|>", "<%1m|5>", "<%1h|3>", "<%1d|4>", "<%1mo|2>", "<%1y|2>"]);
+    assert.deepEqual(seen, H.RELATIVE_TIME_FORMATS, "every template is listed for the catalog");
+});
+
 test("Notes state parsing is strict and preserves raw Markdown", () => {
     assert.equal(H.VERSION, 2);
     for (const empty of ["", "  \n", null, undefined])

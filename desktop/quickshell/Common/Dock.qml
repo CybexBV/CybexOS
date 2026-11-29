@@ -106,7 +106,7 @@ Singleton {
         const entry = entryFor(app);
         if (entry && entry.name !== "")
             return entry.name;
-        return app && app.appId !== "" ? app.appId : "Application";
+        return app && app.appId !== "" ? app.appId : I18n.tr("Application");
     }
 
     function iconFor(app) {

@@ -131,7 +131,7 @@ test("toast hover and a history disclosure reveal the full notification text", (
     assert.match(card, /width:\s*trailing\.target\s*\n\s*height:\s*width/);
     assert.match(card, /readonly property bool closeBeside:\s*card\.style\.closeAlways/);
     assert.match(card, /name:\s*card\.textExpandedByUser\s*\n\s*\? "expand_less" : "expand_more"/);
-    assert.match(card, /Accessible\.name:\s*card\.textExpandedByUser\s*\n\s*\? "Collapse notification text"\s*\n\s*:\s*"Show full notification"/);
+    assert.match(card, /Accessible\.name:\s*card\.textExpandedByUser\s*\n\s*\? I18n\.tr\("Collapse notification text"\)\s*\n\s*:\s*I18n\.tr\("Show full notification"\)/);
     assert.match(card, /onClicked:\s*\{[\s\S]*?card\.toggleTextExpansion\(\);[\s\S]*?\}/,
         "the disclosure must consume its own click instead of invoking the notification");
 });

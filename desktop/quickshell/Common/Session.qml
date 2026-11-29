@@ -53,6 +53,18 @@ Singleton {
         keysOpen = false;
     }
 
+    // One whole sentence per action, so each reads in the session's language.
+    function failureText(action) {
+        switch (action) {
+        case "lock": return I18n.tr("The screen could not be locked.");
+        case "suspend": return I18n.tr("The computer could not be put to sleep.");
+        case "reboot": return I18n.tr("The computer could not be restarted.");
+        case "shutdown": return I18n.tr("The computer could not be shut down.");
+        case "logout": return I18n.tr("You could not be logged out.");
+        default: return I18n.format("The %1 action could not be completed.", [action]);
+        }
+    }
+
     function run(action) {
         if (sessionAction.running)
             return false;
@@ -114,7 +126,7 @@ Singleton {
             const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
             if (code !== 0) {
                 const detail = root.actionError !== "" ? root.actionError
-                    : "The " + finishedAction + " action could not be completed.";
+                    : root.failureText(finishedAction);
                 root.actionError = detail;
                 Notifs.send({
                     appName: "Session",

@@ -42,7 +42,8 @@ test("workspace states restore the accent-number-and-dot hierarchy", () => {
     assert.equal(empty.length, 2);
     assert.equal(dim.length, 2);
     assert.ok(empty[0] > dim[0] && empty[1] > dim[1], `${empty} over ${dim}`);
-    assert.match(workspaces, /exists\s*\?\s*", occupied"\s*:\s*", empty"/,
+    assert.match(workspaces,
+        /exists \? I18n\.format\("Workspace %1, occupied", \[label\]\)\s*: I18n\.format\("Workspace %1, empty", \[label\]\)/,
         "assistive output must announce the same distinction shown visually");
     // Shape carries it too: an occupied place is filled, an empty one a ring.
     assert.match(workspaces, /border\.width: slot\.hollow \? 1\.5 : 0/);
