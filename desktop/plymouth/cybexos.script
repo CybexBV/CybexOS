@@ -384,9 +384,9 @@ fun desktop_refresh ()
 
 # glitch-1 to glitch-5 are a burst, glitch-6 a lone, weaker flicker
 # (scripts/export-brand.py draws them). The first burst comes a second or two
-# into the splash; after a burst, either the next comes 7 to 12 seconds later,
-# or, about every other time, a flicker 3 to 5 seconds later and the burst 4
-# to 7 seconds after that. A boot only: shutdown and restart keep the logo
+# into the splash; after a burst, either the next comes 4 to 6 seconds later,
+# or, about every other time, a flicker 2 to 3 seconds later and the burst 2
+# to 3 seconds after that. A boot only: shutdown and restart keep the logo
 # still. It settles for good when the desktop or the installer takes the
 # screen over, so the splash's last frame shows the plain logo.
 global.glitch_settled = 1;   # no glitches (yet, or any more)
@@ -419,7 +419,7 @@ fun glitch_after (seconds, first, frames)
 fun glitch_start ()
   {
     global.glitch_settled = 0;
-    glitch_after(1 + Math.Random() * 1.5, 0, 5);
+    glitch_after(1 + Math.Random(), 0, 5);
   }
 
 fun glitch_refresh ()
@@ -437,11 +437,11 @@ fun glitch_refresh ()
       }
     glitch_clear();
     if (global.glitch_frames == 1)
-      glitch_after(4 + Math.Random() * 3, 0, 5);
+      glitch_after(2 + Math.Random(), 0, 5);
     else if (Math.Random() < 0.5)
-      glitch_after(3 + Math.Random() * 2, 5, 1);
+      glitch_after(2 + Math.Random(), 5, 1);
     else
-      glitch_after(7 + Math.Random() * 5, 0, 5);
+      glitch_after(4 + Math.Random() * 2, 0, 5);
   }
 
 fun glitch_settle ()

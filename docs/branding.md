@@ -35,7 +35,7 @@ from its first frame, where the passphrase field would be
 While a system boots, the splash's logo glitches now and then, like a
 corrupted video signal: slices tear sideways, red and blue ghosts split
 apart, scanlines show and a few blocks flash, for under half a second. The
-first burst comes a second or two in, the next ones 7 to 12 seconds apart,
+first burst comes a second or two in, the next ones 4 to 6 seconds apart,
 sometimes with a single-frame flicker between them. The six frames
 (`desktop/plymouth/glitch-*.png`, 239×44, about 75 KB together) are drawn by
 `scripts/export-brand.py` from the same wordmark, in the brand red and the
