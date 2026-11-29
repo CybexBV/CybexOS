@@ -261,7 +261,14 @@ PanelWindow {
     property bool statusShown: false
     // He has faded and lets clicks through to the window underneath.
     property bool faded: false
-    onFadedChanged: Assistant.faded = faded
+    // Back under a resting pointer, he takes clicks only once Hyprland has
+    // told this surface the pointer is on it (the hover the nudge below
+    // brings). Until then he keeps his faded look, so he never looks back
+    // while a press would still reach the window underneath: until the
+    // hover arrives, the nudge is given up, or RETURN_SETTLE_MS at most.
+    property bool returning: false
+    readonly property bool looksFaded: faded || returning
+    onLooksFadedChanged: Assistant.faded = looksFaded
     // The pointer's way across him since it came onto him, for the decision
     // whether it passed through (AssistantHelpers.passedThrough).
     property var passSamples: []
@@ -362,6 +369,7 @@ PanelWindow {
         // Back under a pointer resting on him: he greets it as a hover would.
         if (reason === "rest") {
             rest.restart();
+            returning = !characterHover.hovered;
             startRefocus(cursorProbe.lastGlobal);
         }
     }
@@ -372,7 +380,8 @@ PanelWindow {
     // pointer already is, makes Hyprland look again: once his input region
     // is back (a frame or two), and once more should no hover follow. Each
     // try reads the pointer first and moves it only while it is still where
-    // it rested and nothing else has happened since (refocusStep): a person
+    // it rested and nothing else has happened since (refocusStep), and
+    // Hyprland checks that once more as it moves it (refocusLua): a person
     // who has moved on is never pulled back.
     property var refocusAt: null
     property int refocusTries: 0
@@ -383,13 +392,23 @@ PanelWindow {
         refocusAt = at;
         refocusTries = 0;
         refocus.interval = AssistantHelpers.REFOCUS_FIRST_MS;
-        if (at !== null)
+        if (at !== null && !refocusBlocked)
             refocus.restart();
+        else
+            stopRefocus();
     }
 
     function stopRefocus() {
         refocus.stop();
         refocusAt = null;
+        returning = false;
+    }
+
+    Timer {
+        id: returnSettle
+        interval: AssistantHelpers.RETURN_SETTLE_MS
+        running: root.returning
+        onTriggered: root.returning = false
     }
 
     onRefocusBlockedChanged: {
@@ -410,8 +429,7 @@ PanelWindow {
             return;
         }
         refocusCommand.command = ["hyprctl", "eval",
-            "hl.dispatch(hl.dsp.cursor.move({ x = " + (step.x + ox) + ", y = " + (step.y + oy) + " })) "
-            + "hl.dispatch(hl.dsp.cursor.move({ x = " + x + ", y = " + y + " }))"];
+            AssistantHelpers.refocusLua({ x: step.x + ox, y: step.y + oy }, { x: x, y: y })];
         refocusCommand.running = true;
         refocusTries += 1;
         if (refocusTries < AssistantHelpers.REFOCUS_TRIES) {
@@ -469,8 +487,9 @@ PanelWindow {
         property bool pending: false
         property double pendingSince: 0
         property var pendingPoint: null
-        // A reading arrived during this run of hyprctl.
+        // A reading arrived during this run of hyprctl, counted by run.
         property bool read: false
+        property int run: 0
         // The last reading, in layout coordinates as hyprctl gave it.
         property var lastGlobal: null
         // Until the next reading (AssistantHelpers.fadePollMs).
@@ -496,6 +515,7 @@ PanelWindow {
         function poll() {
             if ((root.faded || pending) && !cursorReader.running) {
                 read = false;
+                run += 1;
                 cursorReader.running = true;
             }
         }
@@ -524,9 +544,10 @@ PanelWindow {
         }
 
         // hyprctl failed, is missing or printed nothing: he comes back, and
-        // a pass waiting to fade him does not.
-        function ended() {
-            if (read)
+        // a pass waiting to fade him does not. An end reported after the
+        // next run has started is that earlier run's (fadeReadMissed).
+        function ended(endedRun) {
+            if (!AssistantHelpers.fadeReadMissed(endedRun, run, read))
                 return;
             pending = false;
             if (root.faded)
@@ -544,9 +565,10 @@ PanelWindow {
                     cursorProbe.seen(parseFloat(match[1]), parseFloat(match[2]));
             }
         }
+        // The output can still be on its way as the process ends.
         onRunningChanged: {
             if (!running)
-                Qt.callLater(cursorProbe.ended);
+                Qt.callLater(cursorProbe.ended, cursorProbe.run);
         }
     }
 
@@ -646,7 +668,7 @@ PanelWindow {
             boxAbove: root.dockPlace.above
             helper: Assistant.helper
             facing: Assistant.facing
-            opacity: root.faded ? AssistantHelpers.FADED_OPACITY : 1
+            opacity: root.looksFaded ? AssistantHelpers.FADED_OPACITY : 1
             rotation: root.tuck === "left" ? AssistantHelpers.TUCK_TILT
                 : root.tuck === "right" ? -AssistantHelpers.TUCK_TILT : 0
             scale: dragArea.pressed && !root.dragging ? 0.94 : root.dragging ? 1.06 : 1

@@ -235,14 +235,27 @@ var FADE_READ_TIMEOUT_MS = 2000;
 var FADED_OPACITY = 0.35;
 
 function fadeStart(now, point) {
-    return { fadedAt: now, nearAt: now, nearSince: now, stillSince: now, anchor: point || null, near: true };
+    return { fadedAt: now, nearAt: now, nearSince: now, stillSince: now, anchor: point || null,
+        near: true, over: false, still: false };
 }
 
 // How long until the next reading: often while the pointer has only just
-// come near him, so he returns promptly, less often otherwise.
+// come near him or onto him, and while it stands still on him (it may be
+// coming to rest there), so he returns promptly; less often otherwise.
 function fadePollMs(state, now) {
-    return state && state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS
-        ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
+    if (!state)
+        return FADE_POLL_FAR_MS;
+    if (state.still)
+        return FADE_POLL_NEAR_MS;
+    return state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
+}
+
+// A run of the pointer reader (hyprctl) has ended: whether it read nothing,
+// which brings him back. Only for the run that is still the latest: its end
+// can be reported after the next run has started, and that one has not
+// read anything yet.
+function fadeReadMissed(endedRun, currentRun, read) {
+    return endedRun === currentRun && !read;
 }
 
 // One reading while faded: `point` in output coordinates (null when it could
@@ -253,15 +266,19 @@ function fadeStep(state, point, area, now) {
         return { state: state, unfade: true, reason: "unread" };
     var near = within(point, area, FADE_NEAR);
     var over = within(point, area, 0);
+    // Arriving near him, or onto him, starts the fast readings again.
     var next = {
         fadedAt: state.fadedAt, nearAt: near ? now : state.nearAt,
-        nearSince: near && !state.near ? now : state.nearSince, stillSince: state.stillSince,
-        anchor: state.anchor, near: near
+        nearSince: (near && !state.near) || (over && !state.over) ? now : state.nearSince,
+        stillSince: state.stillSince, anchor: state.anchor, near: near, over: over, still: false
     };
     var moved = !next.anchor || Math.max(Math.abs(point.x - next.anchor.x), Math.abs(point.y - next.anchor.y)) > FADE_JITTER;
     if (moved || !over) {
         next.anchor = { x: point.x, y: point.y };
         next.stillSince = now;
+    } else {
+        // On him and where the last reading saw it.
+        next.still = true;
     }
     if (over && now - next.stillSince >= FADE_REST_MS)
         return { state: next, unfade: true, reason: "rest" };
@@ -292,11 +309,34 @@ function refocusStep(live, stored, area) {
         dx = live.x + 1 < area.x + area.width ? 1 : -1;
     return { x: live.x + dx, y: live.y + dy };
 }
+// The nudge as Hyprland runs it (hyprctl eval): Hyprland itself checks that
+// the pointer is still where the reading saw it (`at`, layout coordinates),
+// then moves it to `step` and back, all in one go. A check made only
+// before hyprctl starts leaves a moment in which a person can move on and
+// still be pulled back. Within REFOCUS_SLACK of `at`, for a reading printed
+// in whole pixels.
+var REFOCUS_SLACK = 1.5;
+
+function refocusLua(step, at) {
+    var move = function (p) {
+        return "hl.dispatch(hl.dsp.cursor.move({ x = " + p.x + ", y = " + p.y + " }))";
+    };
+    return "local p = hl.get_cursor_pos() "
+        + "if p and math.abs(p.x - " + at.x + ") <= " + REFOCUS_SLACK
+        + " and math.abs(p.y - " + at.y + ") <= " + REFOCUS_SLACK + " then "
+        + move(step) + " " + move(at) + " end";
+}
+
 // The first try once his input region is back (a frame or two after he
 // returns), and once more a little later should no hover have followed.
 var REFOCUS_FIRST_MS = 32;
 var REFOCUS_RETRY_MS = 150;
 var REFOCUS_TRIES = 2;
+// Back under a resting pointer, he keeps his faded look until this surface
+// has the pointer (the hover the nudge brings), so he never looks back while
+// a press would still reach the window underneath; for this long at most,
+// past both tries and their hyprctl runs.
+var RETURN_SETTLE_MS = 400;
 
 // His menu (a right click on him): beside where he takes the pointer, level
 // with his top, on the side with room (the right first), never over his
@@ -1356,10 +1396,14 @@ var exported = {
     FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,
     FADE_POLL_FAST_FOR_MS: FADE_POLL_FAST_FOR_MS,
     fadePollMs: fadePollMs,
+    fadeReadMissed: fadeReadMissed,
     refocusStep: refocusStep,
+    REFOCUS_SLACK: REFOCUS_SLACK,
+    refocusLua: refocusLua,
     REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
     REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
     REFOCUS_TRIES: REFOCUS_TRIES,
+    RETURN_SETTLE_MS: RETURN_SETTLE_MS,
     menuPlacement: menuPlacement,
     FADE_READ_TIMEOUT_MS: FADE_READ_TIMEOUT_MS,
     fadeStart: fadeStart,

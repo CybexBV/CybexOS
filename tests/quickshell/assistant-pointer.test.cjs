@@ -142,6 +142,67 @@ test("faded, the pointer is read often only while it has just come near him", ()
     assert.equal(A.fadePollMs(state, now + 250 + A.FADE_POLL_FAST_FOR_MS), A.FADE_POLL_FAR_MS);
 });
 
+test("faded, a pointer that lands on him after lingering near him is read fast again", () => {
+    const area = { x: 100, y: 100, width: 100, height: 100 };
+    const near = { x: 220, y: 150 };
+    const on = { x: 150, y: 150 };
+    // [what happened, the reading, ms after the last, poll wanted]
+    const rows = [
+        ["lingering near him", near, 0, A.FADE_POLL_NEAR_MS],
+        ["near him past the fast spell", near, A.FADE_POLL_FAST_FOR_MS + 100, A.FADE_POLL_FAR_MS],
+        ["lands on him", on, 250, A.FADE_POLL_NEAR_MS],
+        ["still on him", on, 90, A.FADE_POLL_NEAR_MS],
+    ];
+    let now = 1000;
+    let state = A.fadeStart(now, null);
+    state = A.fadeStep(state, { x: 900, y: 600 }, area, now).state;
+    for (const [what, at, after, wanted] of rows) {
+        now += after;
+        const step = A.fadeStep(state, at, area, now);
+        state = step.state;
+        assert.equal(A.fadePollMs(state, now), wanted, what);
+    }
+    // At the fast rate he is back within his rest and a reading of it.
+    const landed = now - 90;
+    let back = null;
+    while (back === null && now < 10000) {
+        now += A.fadePollMs(state, now);
+        const step = A.fadeStep(state, on, area, now);
+        state = step.state;
+        if (step.unfade)
+            back = now;
+    }
+    assert.equal(state.over, true);
+    assert.ok(back - landed <= A.FADE_REST_MS + A.FADE_POLL_NEAR_MS, `back after ${back - landed} ms`);
+    // Moving about on him (work in the window under him) slows down after
+    // the fast spell; it stopping there is read fast at once.
+    state = A.fadeStart(0, null);
+    now = 0;
+    for (let i = 0; now < 5000; i++) {
+        now += A.fadePollMs(state, now);
+        state = A.fadeStep(state, { x: 110 + (i * 9) % 80, y: 150 }, area, now).state;
+    }
+    assert.equal(A.fadePollMs(state, now), A.FADE_POLL_FAR_MS);
+    const resting = { x: state.anchor.x, y: state.anchor.y };
+    now += A.FADE_POLL_FAR_MS;
+    state = A.fadeStep(state, resting, area, now).state;
+    assert.equal(A.fadePollMs(state, now), A.FADE_POLL_NEAR_MS);
+    assert.equal(A.fadePollMs(null, 0), A.FADE_POLL_FAR_MS);
+});
+
+test("a reader's end counts as no reading only for the latest run", () => {
+    // [ended run, latest run, read during the latest run, missed]
+    const rows = [
+        [3, 3, false, true],
+        [3, 3, true, false],
+        // Reported after the next run started: that run has read nothing yet.
+        [2, 3, false, false],
+        [2, 3, true, false],
+    ];
+    for (const [ended, latest, read, missed] of rows)
+        assert.equal(A.fadeReadMissed(ended, latest, read), missed, JSON.stringify({ ended, latest, read }));
+});
+
 test("back under a still pointer, the nudge goes a pixel towards his middle, never after a moved pointer", () => {
     const area = { x: 1820, y: 100, width: 100, height: 100 };
     // [name, live, stored, expected step or null]
@@ -164,6 +225,16 @@ test("back under a still pointer, the nudge goes a pixel towards his middle, nev
             assert.ok(A.within(got, area, 0), `${name}: still on him`);
     }
     assert.ok(A.REFOCUS_FIRST_MS < 100 && A.REFOCUS_TRIES >= 2);
+});
+
+test("Hyprland moves the pointer for the nudge only while it is still where it was read", () => {
+    const lua = A.refocusLua({ x: 1871, y: 150 }, { x: 1870.5, y: 150 });
+    assert.equal(lua, "local p = hl.get_cursor_pos() "
+        + "if p and math.abs(p.x - 1870.5) <= 1.5 and math.abs(p.y - 150) <= 1.5 then "
+        + "hl.dispatch(hl.dsp.cursor.move({ x = 1871, y = 150 })) "
+        + "hl.dispatch(hl.dsp.cursor.move({ x = 1870.5, y = 150 })) end");
+    // Enough for a reading printed in whole pixels, far less than a move.
+    assert.ok(A.REFOCUS_SLACK >= 1 && A.REFOCUS_SLACK < A.FADE_JITTER, String(A.REFOCUS_SLACK));
 });
 
 test("his menu opens beside him, level with his top, never over his face", () => {
@@ -245,26 +316,36 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     // The probe: faster while the pointer has just come near him, and every way out of a fade.
     assert.match(window, /interval: cursorProbe\.interval\s*repeat: true\s*running: \(root\.faded \|\| cursorProbe\.pending\) && root\.visible/);
     assert.match(window, /interval = AssistantHelpers\.fadePollMs\(state, now\);/);
-    assert.match(window, /function ended\(\) \{\s*if \(read\)\s*return;\s*pending = false;\s*if \(root\.faded\)\s*root\.unfade\("unread"\);/);
+    assert.match(window, /function ended\(endedRun\) \{\s*if \(!AssistantHelpers\.fadeReadMissed\(endedRun, run, read\)\)\s*return;\s*pending = false;\s*if \(root\.faded\)\s*root\.unfade\("unread"\);/);
+    assert.match(window, /read = false;\s*run \+= 1;\s*cursorReader\.running = true;/);
+    assert.match(window, /onRunningChanged: \{\s*if \(!running\)\s*Qt\.callLater\(cursorProbe\.ended, cursorProbe\.run\);/);
     assert.match(window, /id: readWatch\s*interval: AssistantHelpers\.FADE_READ_TIMEOUT_MS\s*running: root\.faded\s*onTriggered: root\.unfade\("unread"\)/);
     assert.match(window, /readonly property bool fadeBlocked: !Settings\.assistantFade \|\| boxOpen/);
     assert.match(window, /onFadeBlockedChanged: \{\s*if \(fadeBlocked\)\s*cursorProbe\.pending = false;\s*if \(fadeBlocked && faded\)\s*unfade\(""\);/);
-    assert.match(window, /onFadedChanged: Assistant\.faded = faded/);
+    // Back under a resting pointer he looks faded, and reports so, until the
+    // pointer is his: the hover, the nudge given up, or a short cap.
+    assert.match(window, /readonly property bool looksFaded: faded \|\| returning\s*onLooksFadedChanged: Assistant\.faded = looksFaded/);
+    assert.doesNotMatch(window, /onFadedChanged/);
+    assert.match(window, /function stopRefocus\(\) \{\s*refocus\.stop\(\);\s*refocusAt = null;\s*returning = false;/);
+    assert.match(window, /if \(at !== null && !refocusBlocked\)\s*refocus\.restart\(\);\s*else\s*stopRefocus\(\);/);
+    assert.match(window, /id: returnSettle\s*interval: AssistantHelpers\.RETURN_SETTLE_MS\s*running: root\.returning\s*onTriggered: root\.returning = false/);
+    assert.ok(A.RETURN_SETTLE_MS > A.REFOCUS_FIRST_MS + A.REFOCUS_RETRY_MS && A.RETURN_SETTLE_MS <= 500,
+        String(A.RETURN_SETTLE_MS));
     // Faded, he stays findable on a dark or busy wallpaper: one named value.
-    assert.match(window, /opacity: root\.faded \? AssistantHelpers\.FADED_OPACITY : 1/);
+    assert.match(window, /opacity: root\.looksFaded \? AssistantHelpers\.FADED_OPACITY : 1/);
     assert.ok(A.FADED_OPACITY >= 0.3 && A.FADED_OPACITY <= 0.4, String(A.FADED_OPACITY));
     // Back under a still pointer, Hyprland is asked to look at the pointer
     // again, or the next click would still reach the window underneath:
     // read live first, a pixel towards his middle, and never once anything
     // else has happened.
-    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*startRefocus\(cursorProbe\.lastGlobal\);/);
+    assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*returning = !characterHover\.hovered;\s*startRefocus\(cursorProbe\.lastGlobal\);/);
     assert.match(window, /readonly property bool refocusBlocked: faded \|\| characterHover\.hovered \|\| boxOpen \|\| pressing \|\| dragging\s*\|\| menu\.opened \|\| !visible \|\| !Assistant\.shown/);
     assert.match(window, /onRefocusBlockedChanged: \{\s*if \(refocusBlocked\)\s*stopRefocus\(\);/);
     assert.match(window, /function fade\(lastPoint\) \{\s*faded = true;\s*stopRefocus\(\);/);
     assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);/);
     assert.match(window, /id: refocus\s*onTriggered: \{\s*if \(root\.refocusAt !== null && !root\.refocusBlocked && !refocusReader\.running\)\s*refocusReader\.running = true;/);
     assert.match(window, /const step = AssistantHelpers\.refocusStep\(\{ x: x - ox, y: y - oy \}, \{ x: at\.x - ox, y: at\.y - oy \},\s*root\.hitArea\);\s*if \(step === null\) \{\s*stopRefocus\(\);\s*return;/);
-    assert.match(window, /"hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ \(step\.x \+ ox\) \+ ", y = " \+ \(step\.y \+ oy\) \+ " \}\)\) "\s*\+ "hl\.dispatch\(hl\.dsp\.cursor\.move\(\{ x = " \+ x \+ ", y = " \+ y \+ " \}\)\)"/);
+    assert.match(window, /refocusCommand\.command = \["hyprctl", "eval",\s*AssistantHelpers\.refocusLua\(\{ x: step\.x \+ ox, y: step\.y \+ oy \}, \{ x: x, y: y \}\)\];/);
     assert.doesNotMatch(window, /at\.x \+ 1/);
     assert.match(read("shell.qml"), /faded: Assistant\.faded/);
     // A shaky click stays a click; the drag distance is the platform's.
