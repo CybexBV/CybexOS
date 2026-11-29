@@ -329,15 +329,19 @@ does not roll back a successfully activated OS. Reboots and shutdowns remain
 explicit. The optional terminal CLI is `cybexos-firmware-update interactive`;
 the desktop has no separate firmware button or terminal launch.
 
-`cybex update stage upstream|cybexos|both|local` pins and checks a selected
-release before evaluation, snapshots the entire personal configuration and
+`cybex update stage upstream|cybexos|both|local|firmware` pins and checks a
+selected release before evaluation, snapshots the entire personal configuration and
 updates only the chosen inputs. Cybex OS-only updates include its source-declared
 vendor dependency graph while preserving root upstream/personal inputs. They
 never select code from a moving branch. A failed combined preview normally
 prepares the release alone at once. NixOS packages alone (`cybex update stage
 upstream`) are only the installed release's revision; packages a newer release
 pins come only with it, so Software Update offers them only together and the
-CLI refuses them alone.
+CLI refuses them alone. `cybex update stage firmware` is the exception: it
+prepares device firmware alone from fwupd's cached metadata, changes no
+configuration, builds nothing, and stages the reviewed devices and versions
+for `cybex update apply`, as the Software Update app's firmware-only update
+does.
 
 Every stage/apply/discard/rollback/confirm request returns `accepted`, a
 `requestId` and its `cybexos-update@ID.service` unit. Acceptance means the request

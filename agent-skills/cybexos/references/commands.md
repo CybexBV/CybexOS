@@ -5,8 +5,8 @@ machine-readable JSON (and structured `{"error": ...}` errors on stderr).
 
 Commands marked *(admin)* ask for administrator authentication through the
 system dialog; the rest run as the person. `cybex --help` lists the public
-commands; `cybex software`, `cybex maintenance` and `cybex config` are the
-desktop's hidden plumbing, not for people or agents.
+commands; any other subcommand is the desktop apps' hidden plumbing, not for
+people or agents.
 
 ## Overview and this computer
 

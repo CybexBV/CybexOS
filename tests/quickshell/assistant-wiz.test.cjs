@@ -193,7 +193,7 @@ test("Send is offered exactly when Enter would send, and while Wiz works too", (
     const composer = read("Assistant/AssistantComposer.qml");
     // Enter calls Assistant.send(), which refuses only when a question already
     // waits Up next beside one asked alongside.
-    assert.match(assistant, /function send\(text\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
+    assert.match(assistant, /function send\(text, aside\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
     const send = /objectName: "assistantComposerSend"[\s\S]*?onTriggered: Assistant\.send\(\)/.exec(composer)[0];
     assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
     assert.doesNotMatch(send, /&& !Assistant\.busy\b/, "being busy alone does not disable it");
@@ -226,13 +226,18 @@ test("a dropped image is attached once its copy is there, and says so when the c
     assert.doesNotMatch(assistant, /execDetached\(\["sh", "-c", 'mkdir -p -m 0700 "\$1" && cp/);
     assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/);
     assert.match(assistant, /readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed/);
-    assert.match(assistant, /function send\(text\) \{[\s\S]*?if \(!attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
+    assert.match(assistant, /function send\(text, aside\) \{[\s\S]*?if \(!attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
         "Send never takes an image still copying or one that failed");
     assert.match(assistant, /Object\.assign\(\{\}, entry, \{ status: ok \? "" : "failed" \}\)/);
     assert.match(assistant, /if \(!item \|\| item\.status !== "pending"\) \{\s*if \(ok\)\s*Quickshell\.execDetached\(\["rm"/,
         "a copy for a chip removed meanwhile is deleted");
-    assert.match(composer, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
-    assert.match(composer, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+    // The composer and the reply show the same chips (AssistantAttachments).
+    const chips = read("Assistant/AssistantAttachments.qml");
+    assert.match(composer, /AssistantAttachments \{/);
+    assert.match(read("Assistant/AssistantReply.qml"), /AssistantAttachments \{/);
+    assert.match(chips, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
+    assert.match(chips, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+    assert.match(chips, /color: attachmentChip\.failed \? Theme\.redBgSoft : Theme\.chip/);
 
     // The copy itself: one line per image, ok or failed, and no half copy left.
     const fragments = /id: imageCopy[\s\S]*?command: \["sh", "-c", ((?:'[^']*'\s*\+?\s*)+), "sh"/.exec(assistant)[1];

@@ -7,7 +7,9 @@ import "../Common/AssistantHelpers.js" as AssistantHelpers
 // composer's and the reply's): the attached screenshot with its thumbnail,
 // then a chip per window, selection, file or image, each with its own
 // remove button. Both read the one list in Assistant, so what is attached in
-// one field is there in the other until it is sent.
+// one field is there in the other until it is sent. A dropped image is
+// copied first: its chip says "Attaching…" until the copy is there, or
+// "Could not be attached" in red; neither goes with the question.
 Column {
     id: root
 
@@ -93,15 +95,22 @@ Column {
             delegate: Rectangle {
                 id: attachmentChip
                 required property var modelData
+                readonly property bool pending: attachmentChip.modelData.status === "pending"
+                readonly property bool failed: attachmentChip.modelData.status === "failed"
+                readonly property string detail: attachmentChip.pending ? I18n.tr("Attaching…")
+                    : attachmentChip.failed ? I18n.tr("Could not be attached")
+                    : attachmentChip.modelData.detail || ""
+                objectName: "assistantAttachment_" + attachmentChip.modelData.id
                 height: Theme.scaled(26)
                 width: Math.min(chips.width * 0.8, chipRow.implicitWidth + Theme.scaled(6))
                 radius: height / 2
-                color: Theme.chip
+                color: attachmentChip.failed ? Theme.redBgSoft : Theme.chip
                 border.width: 1
-                border.color: Theme.hairline
+                border.color: attachmentChip.failed ? Theme.red : Theme.hairline
                 clip: true
                 Accessible.role: Accessible.StaticText
-                Accessible.name: attachmentChip.modelData.label
+                Accessible.name: attachmentChip.detail !== ""
+                    ? attachmentChip.modelData.label + ", " + attachmentChip.detail : attachmentChip.modelData.label
 
                 Row {
                     id: chipRow
@@ -112,9 +121,10 @@ Column {
 
                     Sym {
                         anchors.verticalCenter: parent.verticalCenter
-                        name: AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
+                        name: attachmentChip.pending ? "progress_activity" : attachmentChip.failed ? "error"
+                            : AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
                         size: Theme.iconSmall
-                        color: Theme.textLow
+                        color: attachmentChip.failed ? Theme.redText : Theme.textLow
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -128,9 +138,9 @@ Column {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: (attachmentChip.modelData.detail || "") !== ""
-                        text: attachmentChip.modelData.detail || ""
-                        color: Theme.textFaint
+                        visible: attachmentChip.detail !== ""
+                        text: attachmentChip.detail
+                        color: attachmentChip.failed ? Theme.redText : Theme.textFaint
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
                     }

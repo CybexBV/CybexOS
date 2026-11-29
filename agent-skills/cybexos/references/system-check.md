@@ -173,6 +173,16 @@ the shell fell back to recovery after repeated crashes or by request: read
 plugin with `cybex plugin disable ID` (with the person's agreement), then
 `cybex shell recover`. `unknown` outside a Hyprland session is expected.
 
+`facts.agentSkill.outdated` lists the person's own copies of this skill
+(`~/.claude/skills/cybexos`, `~/.codex/skills/cybexos` or
+`~/.agents/skills/cybexos` as a folder instead of the link to
+`/run/current-system/sw/share/cybexos/skill`) that have no `VERSION` stamp or
+an older one than `facts.agentSkill.installed`. That is a `suggestion`, also
+outside Hyprland: a coding agent reading such a copy follows old
+instructions. Cybex OS never replaces a copy. With the person's agreement,
+move it away (do not delete their edits) and log in again: each empty slot
+is then linked to the installed skill. Or compare the copy with that folder.
+
 ## laptop
 
 Model-specific faults of the matched laptops

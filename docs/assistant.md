@@ -33,7 +33,14 @@ or set up themselves.
   of the way while game mode is on. The welcome guide's own Wiz stands in for
   him while the guide covers the screen, and finishing the guide brings him
   out to his corner (docs/welcome.md).
-- **Check this computer.** The box's first suggestion, Settings → Assistant,
+- **First questions.** A new box suggests what Wiz does on this desktop:
+  **Show me where to change the wallpaper**, **Explain the latest
+  notification** (only when one that is not his own arrived in the last hour;
+  it goes with the question as a chip), **Check this computer**, **Find an app
+  for editing photos**, and with screen context on, **Explain what is on my
+  screen**. None of them changes anything until you say so. A suggestion that
+  fits the moment (below) comes first, followed by three of these.
+- **Check this computer.** One of the box's suggestions, Settings → Assistant,
   the welcome guide's Ready step and `cybexos-runtime ipc assistant check` all
   ask the same question. It tells the service this is a system check, so the
   agent starts from the read-only [`cybex doctor`](system-check.md), explains
@@ -69,6 +76,16 @@ or set up themselves.
     files as text, up to 256 KB, and the service refuses anything that is
     neither. Dropped and pasted images are copied to the scratch folder and
     deleted with the answer, like screenshots.
+
+  The new box and a reply's own field show the same chips
+  (`AssistantAttachments`): what is attached in one is there in the other
+  until it is sent. They stay while you hold the key to talk, since
+  push-to-talk sends at once and they go with what you say. A dropped image
+  says **Attaching…** until its copy is there, and **Could not be attached**
+  in red when the copy failed; neither is sent. Send waits for the one and
+  asks you to remove the other. Each image tells the agent whether it is a
+  desktop screenshot Wiz took or a picture of your own (`screenshot` under
+  [Protocol](#protocol)).
 - **Agent, model and effort.** The logo at the end of the field (in a new
   box and in a reply's own field) shows who answers; resting on it names the
   agent, model and effort. A click opens a small picker that floats over the
@@ -84,6 +101,12 @@ or set up themselves.
   An agent that is not signed in offers sign-in. In a short box the picker
   may cover the header, its closing note gives way and only the model list
   scrolls, so effort stays in reach. Esc closes the picker before the box.
+  The models and efforts come from one list, `Common/AgentModels.js`, which
+  the picker, Settings → Assistant and the Notes widget all read, so a
+  vendor's rename is made once. A saved model the list does not have (a
+  vendor renamed it, or the setting was written by hand) is kept and shown
+  as itself, marked **Not in the list**, instead of quietly falling back to
+  Default; anything the service would refuse falls back.
 - **A suggestion that fits the moment.** The new box's first suggestion can
   follow what just happened: an update that failed ("Why did the update
   fail?", with what Software Update knows attached), a Cybex OS update that
@@ -107,9 +130,11 @@ or set up themselves.
   fading into the box. A conversation still running says **Working**, one waiting for
   you **Your move**. Picking one shows its questions and answers above the
   field, laid out like a reply: each question in a bubble on the right, each
-  answer under it with its headline, and a quiet line under the answer with
-  Speak, Copy, Terminal and who answered in how long. A failed answer shows
-  as the reply's red block; only the latest offers its fix. What you type
+  answer under it with its headline, its **N steps** and a quiet line under
+  the answer with Speak, Copy, Terminal and who answered in how long. An
+  answer given without the earlier messages says so, as in a reply. A failed
+  answer shows as the reply's red block; only the latest offers its fix, and
+  a failed or stopped latest answer offers **Try again** and **Edit**. What you type
   continues it with the agent it started with, even if Settings now prefers
   the other. Its **⋯** button opens a small menu over the conversation:
   **Continue in a terminal**, **Copy conversation**, **New conversation** and
@@ -168,7 +193,11 @@ or set up themselves.
   searches an orb, writes on a scroll, casts a spell for a command or a
   change, brews an install, or hands work to a helper (see
   [The character](#the-character)). The star on his hat twinkles while he
-  works. Clicking the character while it works tucks the box away; his star
+  works. Under the step, the answer's latest lines show as they stream in:
+  plain text without Markdown's marks (`AssistantTurnViews.streamTail`),
+  the newest line at the foot and older ones fading out at the top. It
+  grows a line at a time to two to five lines, as the box's room allows, so
+  the box never jumps far. Clicking the character while it works tucks the box away; his star
   stays lit when the reply is ready. `Super+I` brings the box back with its
   **Ask something else…** field.
 - **How it ended.** A finished question gets a nod and a sparkle, a
@@ -219,7 +248,30 @@ or set up themselves.
   the reply); the microphone opens the box for that conversation and
   listens. A button drawn with only a glyph shows its name on hover or
   keyboard focus, and every button takes the pointer over at least 32 px.
-  Each code block has its own **Copy** button.
+  Each code block has its own **Copy** button. The reply's field carries
+  attachments as the new box does: its screen button (with screen context
+  on), `Ctrl+V` for an image, and a file dropped on the open reply, which
+  joins that conversation's next question, all shown as chips above it.
+- **What he did.** Under an answer, a quiet **N steps** toggle opens the
+  numbered list of the tools he used (the service keeps at most 60), each
+  with its file, command or place in grey (`AssistantSteps`). It starts
+  folded for every answer. The reply and History's conversations show it.
+- **Try again and Edit.** A failed or stopped answer offers **Try again**,
+  which asks the same question again in the same conversation with its
+  agent, model and effort, and **Edit**, which puts the question back in the
+  field to change before sending. In a conversation from History only the
+  latest answer offers them.
+- **Lost context.** When the agent could not pick the conversation's
+  session up again (deleted, or made on another computer) and answered in a
+  new one, the answer says "I lost track of our earlier messages, so I
+  answered this one on its own." The earlier questions still show; the agent
+  just did not know them (`contextLost` under [Protocol](#protocol)).
+- **A draft per conversation.** Words typed and not sent stay with their
+  conversation: closing the box, opening another conversation or starting a
+  new one keeps them, and going back brings them back. A new conversation
+  has its own. Sending empties only the field the words came from; Try again
+  and a question asked alongside leave it alone. The 30 most recently left
+  drafts are kept, in the shell's memory until it restarts.
 - **What changed** is listed under the answer, one row each with its own
   Undo: a preference named as Settings names it, where it lives
   ("Appearance · Theme") and its old and new value ("Glass effect Off → On";
@@ -254,7 +306,10 @@ or set up themselves.
   numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `fadeStep`).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
-  `cybex assistant status` prints the service's state as JSON.
+  `cybex assistant status` says whether the service runs, whether each
+  agent is installed and signed in (installed alone is not ready), and what
+  the question at work is doing; `--json` prints the service's own `hello`
+  answer.
 - **Screen context**, when enabled in Settings → Assistant, adds a screen
   button to the box. It attaches one screenshot of the display the character is
   on, taken with the character hidden, to that one question. The image is
@@ -413,8 +468,8 @@ never missed:
 | --- | --- | --- |
 | `assistantAgent` | `auto`, `claude`, `codex` | `auto` (the `cybex agent` default when it is Claude Code or Codex, else whichever is installed) |
 | `assistantApprovalPolicy` | `always` (Always allow), `ask` (Ask first) | `always` |
-| `assistantClaudeModel` | `default`, `fable`, `sonnet`, `opus` | `default` |
-| `assistantCodexModel` | `default`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol` | `default` |
+| `assistantClaudeModel` | `default`, `fable`, `sonnet`, `opus` (`Common/AgentModels.js`), or another name the agent accepts, kept as written | `default` |
+| `assistantCodexModel` | `default`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, or another name, as above | `default` |
 | `assistantClaudeEffort` | `default`, `low`, `medium`, `high`, `xhigh`, `max` | `default` |
 | `assistantCodexEffort` | `default`, `none`, `low`, `medium`, `high`, `xhigh`, `max` | `default` |
 | `assistantCodexFast` | Codex's Fast tier (only with a ChatGPT sign-in) | `false` |
@@ -426,6 +481,7 @@ never missed:
 | `assistantFade` | fade and let clicks through after a pointer passes right across him | `true` |
 | `assistantWindowContext` | a new question carries the focused window's app and title | `true` |
 | `assistantTuck` | the screen edge he is tucked behind: `""`, `left`, `right` | `""` |
+| `assistantSize` | Whiz's size: `small`, `medium`, `large` | `medium` |
 | `assistantShown` | the character is on screen | `false` |
 | `assistantScreen`, `assistantX`, `assistantY` | where it was left | primary display, top right |
 
@@ -716,7 +772,7 @@ Requests:
 | `hello` | `{client, protocol: 1}` | `{protocol, agents, turn, conversations, speech}` |
 | `auth.status` | `{}` | `{agents}` — refresh installation/sign-in status; Codex's entry carries `fast: true` for a ChatGPT sign-in, `fast: false` for any other, nothing when unknown |
 | `auth.login` | `{agent: "claude" \| "codex"}` | `{argv, cwd}` — the agent's own login command, which the shell runs in the background |
-| `turn.start` | `{text, agent, model?, effort?, fast?, conversation?, screenshot?, attachments?, context?}` | `{turn}` (its `lane` says whether it runs in the main lane or alongside), or `{queued}` when it waits; error `-32001` once one question already waits, `-32002` for a conversation no longer in the history. Without `conversation` the question starts a new one; with it, it continues that conversation with its own agent. `effort` is one of the agent's levels (`""` or `default` leaves it to the agent; a level only the other agent has is dropped); Claude Code gets `--effort`, and a new model or effort restarts its process on the same session. `fast` is for Codex only: `true` sends the `priority` service tier, `false` the `default` tier (standard speed even when `config.toml` asks for Fast), absent sends none; with a sign-in other than ChatGPT the service turns it off |
+| `turn.start` | `{text, agent, model?, effort?, fast?, conversation?, screenshot?, attachments?, context?}` | `{turn}` (its `lane` says whether it runs in the main lane or alongside), or `{queued}` when it waits. `attachments` is a list of `{kind, label, path?, text?}` (`kind` is `window`, `selection`, `text`, `file` or `image`), and an image also carries `screenshot`: `true` for a desktop screenshot Wiz took, `false` for the person's own picture (below); error `-32001` once one question already waits, `-32002` for a conversation no longer in the history. Without `conversation` the question starts a new one; with it, it continues that conversation with its own agent. `effort` is one of the agent's levels (`""` or `default` leaves it to the agent; a level only the other agent has is dropped); Claude Code gets `--effort`, and a new model or effort restarts its process on the same session. `fast` is for Codex only: `true` sends the `priority` service tier, `false` the `default` tier (standard speed even when `config.toml` asks for Fast), absent sends none; with a sign-in other than ChatGPT the service turns it off |
 | `turn.stop` | `{lane?}` | `{stopped}`; `lane` is `main` (default) or `side` |
 | `queue.remove`, `queue.run` | `{}` | `{ok}` — drop the waiting question, or stop the main one so it starts now |
 | `change.list` | `{}` | `{changes: [entry]}`, newest first, each with `status` (`applied`, `undone`, `blocked` with `blockedBy`, `changed`, `system`) and `undoable` |
@@ -727,7 +783,7 @@ Requests:
 | `approval.respond` | `{id, decision: "allow" \| "always" \| "deny"}` | `{ok}` |
 | `turn.undo` | `{id}` | `{restored: [path], skipped: [path]}` — every change of that answer that can still be undone |
 | `conversation.list` | `{query?}` | `{conversations: [summary]}`, newest first; `query` matches titles, questions and answers without case |
-| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt`, and `contextLost: true` on a turn that started a new agent session) and `resumable` |
+| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt, steps`, and `contextLost: true` on a turn that started a new agent session) and `resumable` |
 | `conversation.delete` | `{id}` | `{ok}`; stops its running question first |
 | `conversation.restore` | `{id}` | `{conversation: summary}` — the one deleted last only |
 | `conversation.clear` | `{}` | `{ok}`; stops a running question, removes every conversation and the kept answer |
