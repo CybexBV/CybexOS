@@ -890,9 +890,16 @@ A turn snapshot:
   "screenshot": false,
   "resumable": true,
   "conversation": "c-5d1e…",
-  "contextLost": false
+  "contextLost": false,
+  "model": "opus",
+  "effort": "high",
+  "fast": false
 }
 ```
+
+`model`, `effort` and `fast` are what the question was asked with (`null`
+when the agent's own default was used), so the shell's Try again can ask the
+same way.
 
 `contextLost` is true when the agent could not continue the conversation's
 session (Claude Code's `--resume` failed, or Codex's `thread/resume`) and the
