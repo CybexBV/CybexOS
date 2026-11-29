@@ -7,8 +7,11 @@ desktop.request and the MCP server) and routines.
 import asyncio
 import contextlib
 import datetime
+import io
 import json
 from pathlib import Path
+import re
+import shlex
 import sys
 import tempfile
 import unittest
@@ -248,6 +251,62 @@ class PromptTest(unittest.TestCase):
         self.assertIn("doctor_run", prompt.PURPOSE_NOTES["system-check"])
         self.assertIn(prompt.SKILL, prompt.INSTRUCTIONS)
         self.assertEqual(prompt.SKILL, "/run/current-system/sw/share/cybexos/skill/SKILL.md")
+
+
+class PromptSkillAgreementTest(unittest.TestCase):
+    """His instructions stay short and point at the skill for the details, so
+    the two must not drift apart: every command the prompt names is a real
+    public `cybex` command that the skill documents, and the skill's rules
+    for Whiz say the same as the prompt."""
+
+    SKILL = ROOT / "agent-skills" / "cybexos"
+
+    def prompt_commands(self):
+        text = prompt.INSTRUCTIONS + " ".join(prompt.PURPOSE_NOTES.values())
+        return sorted(set(re.findall(r"`(cybex [^`]+)`", text)))
+
+    def test_every_command_he_is_told_to_run_is_public_and_real(self):
+        sys.path.insert(0, str(ROOT / "lifecycle"))
+        try:
+            from cybexos import cli
+        finally:
+            sys.path.remove(str(ROOT / "lifecycle"))
+        commands = self.prompt_commands()
+        self.assertIn("cybex update apply TRANSACTION REVIEW_TOKEN", commands)
+        documented = (self.SKILL / "references" / "commands.md").read_text()
+        for command in commands:
+            with self.subTest(command=command):
+                words = shlex.split(command)[1:]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    args, extra = cli._build_parser().parse_known_args(words)
+                self.assertNotIn(args.command, cli.PLUMBING)
+                self.assertTrue(not extra or args.command in cli.PASSTHROUGH, extra)
+                verbs = [word for word in words if not word.startswith("-")][:2]
+                self.assertIn("`cybex " + " ".join(verbs), documented)
+
+    def test_the_skill_has_the_rules_the_prompt_points_at(self):
+        self.assertIn("references/assistant.md", prompt.INSTRUCTIONS)
+        rules = (self.SKILL / "references" / "assistant.md").read_text()
+        section = rules[rules.index("## When you are Whiz"):]
+        for command in ("cybex apps install --json APP", "cybex update stage local",
+                        "cybex update apply TRANSACTION REVIEW_TOKEN"):
+            self.assertIn(command, prompt.INSTRUCTIONS)
+            self.assertIn(command, section)
+        self.assertIn("doctor_run", section)
+        self.assertIn("window always asks the person", section)
+        self.assertIn("are not needed", section)
+        settings = (self.SKILL / "references" / "quickshell-settings.md").read_text()
+        self.assertIn("## When you are Whiz", settings)
+        # The skill's own entry points the assistant reference out.
+        self.assertIn("(references/assistant.md)", (self.SKILL / "SKILL.md").read_text())
+
+    def test_the_skills_links_resolve(self):
+        for document in [self.SKILL / "SKILL.md", *sorted((self.SKILL / "references").glob("*.md"))]:
+            for target in re.findall(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)", document.read_text()):
+                with self.subTest(document=document.name, target=target):
+                    # Links work in the installed copy too: none leaves the skill.
+                    self.assertFalse(target.startswith("../../"), target)
+                    self.assertTrue((document.parent / target).is_file(), target)
 
 
 class ChangeLogTest(unittest.TestCase):
