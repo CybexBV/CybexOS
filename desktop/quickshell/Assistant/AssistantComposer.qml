@@ -689,15 +689,23 @@ AssistantSurface {
             delegate: Rectangle {
                 id: attachmentChip
                 required property var modelData
+                // A dropped image is copied first; until then it is not sent.
+                readonly property bool pending: attachmentChip.modelData.status === "pending"
+                readonly property bool failed: attachmentChip.modelData.status === "failed"
+                readonly property string detail: attachmentChip.pending ? I18n.tr("Attaching…")
+                    : attachmentChip.failed ? I18n.tr("Could not be attached")
+                    : attachmentChip.modelData.detail || ""
+                objectName: "assistantAttachment_" + attachmentChip.modelData.id
                 height: Theme.scaled(26)
                 width: Math.min(attachmentFlow.width * 0.8, chipRow.implicitWidth + Theme.scaled(6))
                 radius: height / 2
-                color: Theme.chip
+                color: attachmentChip.failed ? Theme.redBgSoft : Theme.chip
                 border.width: 1
-                border.color: Theme.hairline
+                border.color: attachmentChip.failed ? Theme.red : Theme.hairline
                 clip: true
                 Accessible.role: Accessible.StaticText
-                Accessible.name: attachmentChip.modelData.label
+                Accessible.name: attachmentChip.detail !== ""
+                    ? attachmentChip.modelData.label + ", " + attachmentChip.detail : attachmentChip.modelData.label
 
                 Row {
                     id: chipRow
@@ -708,9 +716,10 @@ AssistantSurface {
 
                     Sym {
                         anchors.verticalCenter: parent.verticalCenter
-                        name: AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
+                        name: attachmentChip.pending ? "progress_activity" : attachmentChip.failed ? "error"
+                            : AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
                         size: Theme.iconSmall
-                        color: Theme.textLow
+                        color: attachmentChip.failed ? Theme.redText : Theme.textLow
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -724,9 +733,9 @@ AssistantSurface {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: (attachmentChip.modelData.detail || "") !== ""
-                        text: attachmentChip.modelData.detail || ""
-                        color: Theme.textFaint
+                        visible: attachmentChip.detail !== ""
+                        text: attachmentChip.detail
+                        color: attachmentChip.failed ? Theme.redText : Theme.textFaint
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
                     }
@@ -975,7 +984,10 @@ AssistantSurface {
                 glyph: "arrow_upward"
                 primary: true
                 accessibleName: I18n.tr("Send")
-                enabled: Assistant.draft.trim() !== "" && Assistant.connected && !Assistant.busy
+                // As Enter: while Wiz works, a question still goes alongside
+                // or waits Up next, until one already waits beside a second.
+                enabled: Assistant.draft.trim() !== "" && Assistant.connected && Assistant.attachmentsReady
+                    && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
                 onTriggered: Assistant.send()
             }
         }

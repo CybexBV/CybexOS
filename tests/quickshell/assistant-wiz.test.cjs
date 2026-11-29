@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { shellDir, load } = require("./shell.cjs");
 
 const A = load("AssistantHelpers.js");
@@ -187,6 +188,18 @@ test("one suggestion fits the moment: a failure, then a kept update, then a repe
     assert.equal(A.looksLikeFailure("Meeting", "in 5 minutes", true), true, "critical counts");
 });
 
+test("Send is offered exactly when Enter would send, and while Wiz works too", () => {
+    const assistant = read("Common/Assistant.qml");
+    const composer = read("Assistant/AssistantComposer.qml");
+    // Enter calls Assistant.send(), which refuses only when a question already
+    // waits Up next beside one asked alongside.
+    assert.match(assistant, /function send\(text\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
+    const send = /objectName: "assistantComposerSend"[\s\S]*?onTriggered: Assistant\.send\(\)/.exec(composer)[0];
+    assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
+    assert.doesNotMatch(send, /&& !Assistant\.busy\b/, "being busy alone does not disable it");
+    assert.match(composer, /Assistant\.send\(\);\s*event\.accepted = true;/, "Enter sends through the same function");
+});
+
 test("the first suggestions show what Wiz does here, and change nothing until asked", () => {
     const composer = read("Assistant/AssistantComposer.qml");
     const block = /readonly property var suggestions: \{[\s\S]*?\n    \}/.exec(composer)[0];
@@ -204,6 +217,39 @@ test("the first suggestions show what Wiz does here, and change nothing until as
     assert.match(composer, /function explainNotification\(\) \{[\s\S]*?Assistant\.attach\(\{ kind: "text"[\s\S]*?Assistant\.send\(/);
     assert.match(composer, /else if \(chip\.modelData\.notification\)\s*root\.explainNotification\(\);/);
     assert.match(block, /return root\.situational \? \[root\.situational\]\.concat\(list\.slice\(0, 3\)\) : list;/);
+});
+
+test("a dropped image is attached once its copy is there, and says so when the copy fails", () => {
+    const assistant = read("Common/Assistant.qml");
+    const composer = read("Assistant/AssistantComposer.qml");
+    // No copy left running detached while its chip already looks ready.
+    assert.doesNotMatch(assistant, /execDetached\(\["sh", "-c", 'mkdir -p -m 0700 "\$1" && cp/);
+    assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/);
+    assert.match(assistant, /readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed/);
+    assert.match(assistant, /function send\(text\) \{[\s\S]*?if \(!attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
+        "Send never takes an image still copying or one that failed");
+    assert.match(assistant, /Object\.assign\(\{\}, entry, \{ status: ok \? "" : "failed" \}\)/);
+    assert.match(assistant, /if \(!item \|\| item\.status !== "pending"\) \{\s*if \(ok\)\s*Quickshell\.execDetached\(\["rm"/,
+        "a copy for a chip removed meanwhile is deleted");
+    assert.match(composer, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
+    assert.match(composer, /name: attachmentChip\.pending \? "progress_activity" : attachmentChip\.failed \? "error"/);
+
+    // The copy itself: one line per image, ok or failed, and no half copy left.
+    const fragments = /id: imageCopy[\s\S]*?command: \["sh", "-c", ((?:'[^']*'\s*\+?\s*)+), "sh"/.exec(assistant)[1];
+    const script = [...fragments.matchAll(/'([^']*)'/g)].map(match => match[1]).join("");
+    const base = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "wiz-copy-"));
+    try {
+        const scratch = path.join(base, "scratch");
+        fs.writeFileSync(path.join(base, "a.png"), "png");
+        const run = spawnSync("sh", ["-c", script, "sh", scratch, path.join(base, "a.png"), path.join(scratch, "a.png"),
+            path.join(base, "missing.png"), path.join(scratch, "b.png")], { encoding: "utf8" });
+        assert.equal(run.stdout, `ok ${path.join(scratch, "a.png")}\nfailed ${path.join(scratch, "b.png")}\n`);
+        assert.equal(fs.readFileSync(path.join(scratch, "a.png"), "utf8"), "png");
+        assert.equal(fs.existsSync(path.join(scratch, "b.png")), false);
+        assert.equal((fs.statSync(scratch).mode & 0o777).toString(8), "700");
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
 });
 
 test("a drop near a corner or a side lands there; past a side edge he tucks away", () => {
