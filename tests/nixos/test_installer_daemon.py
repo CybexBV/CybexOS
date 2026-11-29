@@ -457,6 +457,51 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(PASSWORD in line for line in self.received))
         self.assertNotIn(PASSWORD, (self.root / 'run/draft.json').read_text())
 
+    async def test_only_the_answer_to_the_last_review_request_counts(self):
+        await self.setup_phase()
+        await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})
+        await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
+        service = self.service
+        # Hold the worker's answers, then deliver them late.
+        with patch.object(service, 'worker_send'):
+            # Two quick changes on the review page: the first answer is stale.
+            service.change_draft({'timezone': 'Europe/Kyiv'})
+            first = service.plan()
+            service.change_draft({'encrypted': False})
+            second = service.plan()
+            service.handle_event({'event': 'review', 'plan': first, 'token': 'stale'})
+            self.assertTrue(service.review_pending, 'Install stays disabled until the last answer')
+            self.assertEqual(service.token, '')
+            service.handle_event({'event': 'review', 'plan': second, 'token': 'latest'})
+            self.assertFalse(service.review_pending)
+            self.assertEqual((service.token, service.reviewed), ('latest', second))
+
+            # Back while a review is pending: its late answer must not bring the
+            # review back without the password that Back released.
+            service.change_draft({'encrypted': True})
+            service.back()
+            service.handle_event({'event': 'review', 'plan': service.plan(), 'token': 'after-back'})
+            self.assertEqual(service.state['phase'], 'setup')
+            self.assertEqual(service.token, '')
+            # A late validation error after Back is ignored as well.
+            service.password = PASSWORD
+            service.request_review()
+            service.back()
+            service.handle_event({'event': 'validation-error', 'message': 'late'})
+            self.assertEqual(service.state['error'], '')
+
+            # Continue again before the earlier answer arrives: only the new one counts.
+            service.password = PASSWORD
+            service.request_review()
+            service.back()
+            service.password = PASSWORD
+            service.request_review()
+            service.handle_event({'event': 'review', 'plan': first, 'token': 'old'})
+            self.assertTrue(service.review_pending)
+            service.handle_event({'event': 'review', 'plan': service.plan(), 'token': 'new'})
+            self.assertEqual((service.state['phase'], service.token), ('review', 'new'))
+
     async def test_software_step_follows_the_account_and_review_returns_to_it(self):
         await self.setup_phase()
         await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})

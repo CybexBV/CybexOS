@@ -286,6 +286,9 @@ class Daemon:
         self.token = ''
         self.reviewed = None
         self.review_pending = False
+        # Review requests the worker has not answered yet. It answers them in
+        # order, so only the answer to the last one may be shown and installed.
+        self.reviews_in_flight = 0
         self.started_at = None
         # A catalogue with entries the installer cannot offer still shows the
         # rest, but no plan is made from it, as in the terminal installer.
@@ -407,6 +410,7 @@ class Daemon:
         if self.worker is not None and self.worker.returncode is None:
             return
         self.password, self.token, self.reviewed, self.review_pending = '', '', None, False
+        self.reviews_in_flight = 0
         self.started_at = None
         self.update(phase='loading', message='Checking this installation medium…', error='', stage=0,
                     review=None, result=None, diskTouched=False)
@@ -471,6 +475,8 @@ class Daemon:
             self.update(error=self.catalogue_problem)
             if not self.region_attempted:
                 self.start_region()
+        elif kind in ('validation-error', 'review') and not self.latest_review():
+            return
         elif kind == 'validation-error':
             self.review_pending = False
             self.token, self.reviewed = '', None
@@ -505,6 +511,16 @@ class Daemon:
         elif kind == 'cancelled':
             self.password = ''
             self.update(phase='cancelled', error='')
+
+    def latest_review(self):
+        """Count one answer, and say whether it answers the last request still wanted.
+
+        An earlier answer would bind the final click to a plan the screen no
+        longer shows (the worker already holds the newer token), and an answer
+        after Back would bring back a review without its password.
+        """
+        self.reviews_in_flight = max(0, self.reviews_in_flight - 1)
+        return self.review_pending and self.reviews_in_flight == 0
 
     @staticmethod
     def disk_view(disk):
@@ -623,9 +639,10 @@ class Daemon:
 
     def request_review(self):
         plan = self.plan()
-        self.review_pending = True
         self.token, self.reviewed = '', None
         self.worker_send({'action': 'review', 'plan': plan})
+        self.review_pending = True
+        self.reviews_in_flight += 1
         self.push()
 
     # ── draft ────────────────────────────────────────────────────────────────
