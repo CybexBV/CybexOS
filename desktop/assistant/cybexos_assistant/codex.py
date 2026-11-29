@@ -142,22 +142,26 @@ class CodexAgent:
         await self._send({"method": "initialized"})
 
     async def _thread(self, model):
+        """Loads the conversation's thread, or starts one. True when the
+        thread could not be resumed and a new one started in its place."""
         if self.conversation_id and self.loaded == self.conversation_id:
-            return
+            return False
         params = {"cwd": self.home, "approvalPolicy": "on-request", "sandbox": "read-only",
                   "developerInstructions": self.instructions}
         if model:
             params["model"] = model
+        lost = False
         if self.conversation_id:
             try:
                 result = await self.request("thread/resume", dict(params, threadId=self.conversation_id),
                                             timeout=THREAD_TIMEOUT)
                 self.loaded = ((result or {}).get("thread") or {}).get("id") or self.conversation_id
                 self._record(self.loaded)
-                return
+                return False
             except CodexError as error:
                 # A thread removed from Codex's history starts over.
                 LOG.warning("could not resume Codex thread: %s", error)
+                lost = True
         result = await self.request("thread/start", params, timeout=THREAD_TIMEOUT)
         identifier = ((result or {}).get("thread") or {}).get("id")
         if not isinstance(identifier, str) or not identifier:
@@ -165,6 +169,7 @@ class CodexAgent:
         self.conversation_id = None
         self._record(identifier)
         self.loaded = identifier
+        return lost
 
     async def run(self, turn, text, images=None, model=None, effort=None, fast=None):
         """`effort` and `fast` hold for this turn and the thread's later ones.
@@ -175,7 +180,9 @@ class CodexAgent:
         loop = asyncio.get_running_loop()
         try:
             await self._start()
-            await self._thread(model or None)
+            if await self._thread(model or None):
+                # The new thread does not know the earlier questions; the shell says so.
+                turn.lose_context()
             self.turn, self.result = turn, loop.create_future()
             self.turn_id, self.items, self.message_item = None, {}, None
             self.final_text = self.last_message = None

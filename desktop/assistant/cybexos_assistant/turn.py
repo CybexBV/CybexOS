@@ -65,6 +65,12 @@ class Turn:
         self.look_only = look_only or bool(routine)
         self.routine = routine
         self.queued = queued
+        # The agent could not continue the conversation's session and
+        # started a new one: it no longer knows the earlier questions,
+        # though the person still sees them (claude.py, codex.py).
+        self.context_lost = False
+        # What the question was asked with (server._begin), for asking it again.
+        self.options = {}
         # A look-only question that wanted to change something: it runs
         # again in the main lane afterwards (server.py).
         self.needs_change = False
@@ -97,6 +103,7 @@ class Turn:
             "resumable": resumable, "conversation": self.conversation, "lane": self.lane,
             "lookOnly": self.look_only, "needsChange": self.needs_change,
             "routine": self.routine, "attention": self.attention, "queued": self.queued,
+            "contextLost": self.context_lost,
         }
 
     def add_step(self, entry):
@@ -109,6 +116,12 @@ class Turn:
 
     def updated(self):
         self._publish("updated", self)
+
+    def lose_context(self):
+        """The agent started over in a new session (see context_lost)."""
+        if not self.context_lost:
+            self.context_lost = True
+            self.updated()
 
     def delta(self, text):
         if text and not self.finished:

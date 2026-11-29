@@ -670,6 +670,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                         self.memories.setdefault(conversation, set()) if conversation else set(),
                         self._turn_event, screenshot=bool(stored.get("screenshot")), conversation=conversation)
             turn.text = str(stored.get("text") or "")
+            turn.context_lost = stored.get("contextLost") is True
             turn.started_at = int(stored.get("startedAt") or 0)
             if stored.get("status") in FINAL:
                 turn.status = stored["status"]

@@ -213,7 +213,10 @@ while True:
     if method == "initialize":
         emit({"id": identifier, "result": {"userAgent": "fake", "codexHome": str(home), "platformFamily": "unix", "platformOs": "linux"}})
     elif method == "thread/resume":
-        emit({"id": identifier, "result": {"thread": {"id": params["threadId"]}}})
+        if params["threadId"] == "gone":
+            emit({"id": identifier, "error": {"code": -32600, "message": "no rollout found for thread id gone"}})
+        else:
+            emit({"id": identifier, "result": {"thread": {"id": params["threadId"]}}})
     elif method == "thread/start":
         threads = home / ".fake-codex-threads"
         number = int(threads.read_text()) + 1 if threads.exists() else 1
@@ -1009,6 +1012,44 @@ class ClaudeTest(ServiceTest):
         self.assertEqual((done["status"], done["text"]), ("completed", "Hello world"))
         self.assertEqual(server.history.get("c-" + "1" * 16)["session"], "sess-1")
         self.assertEqual([entry["argv"].count("--resume") for entry in self.harness.entries()], [1, 0])
+        # The shell is told the agent no longer knows the earlier questions,
+        # in the turn and in the history, also after a restart.
+        self.assertTrue(done["contextLost"])
+        opened = (await self.client.result("conversation.open", {"id": "c-" + "1" * 16}))["conversation"]
+        self.assertEqual([turn.get("contextLost", False) for turn in opened["turns"]], [False, True])
+        stored = json.loads((self.harness.state / "conversations" / ("c-" + "1" * 16 + ".json")).read_text())
+        self.assertNotIn("contextLost", stored["turns"][0])
+        self.assertIs(stored["turns"][1]["contextLost"], True)
+        # The next question continues the new session: nothing more was lost.
+        self.client.notifications.clear()
+        await self.ask("Hi again", conversation="c-" + "1" * 16)
+        self.assertFalse((await self.client.finished())["contextLost"])
+        await self.client.close()
+        await self.harness.stop()
+        await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        hello = await self.client.result("hello")
+        self.assertFalse(hello["turn"]["contextLost"])
+        opened = (await self.client.result("conversation.open", {"id": "c-" + "1" * 16}))["conversation"]
+        self.assertEqual([turn.get("contextLost", False) for turn in opened["turns"]], [False, True, False])
+
+    async def test_a_lost_codex_thread_starts_over_and_says_so(self):
+        await self.client.close()
+        await self.harness.stop()
+        identifier = "c-" + "3" * 16
+        self.conversation_file({"id": identifier, "agent": "codex", "session": "gone", "title": "Old",
+                                "createdAt": 1, "updatedAt": 2 ** 50,
+                                "turns": [{"id": "t-1", "prompt": "Old", "text": "x", "status": "completed"}]})
+        server = await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        await self.ask("Hi", agent="codex", conversation=identifier)
+        done = await self.client.finished()
+        self.assertEqual((done["status"], done["text"], done["contextLost"]), ("completed", "Hi there", True))
+        self.assertEqual(server.history.get(identifier)["session"], "th-1")
+        self.assertTrue(server.history.get(identifier)["turns"][-1]["contextLost"])
+        self.client.notifications.clear()
+        await self.ask("More", agent="codex", conversation=identifier)
+        self.assertFalse((await self.client.finished())["contextLost"])
 
     async def test_running_turn_is_failed_after_a_restart(self):
         await self.client.close()
