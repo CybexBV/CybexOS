@@ -610,7 +610,13 @@ def _handle_update(args, *, json_mode):
     if action == 'discard':
         tx = cli_flows.resolve_transaction(args.transaction)
         accepted = cli_flows.run_privileged('discard', tx)
-        cli_flows.wait_for_update(accepted.get('requestId'), target_states=('idle', 'failed'))
+        result = cli_flows.wait_for_update(accepted.get('requestId'),
+                                           target_states=('idle', 'failed', 'interrupted', 'stale', 'rolled-back'))
+        # Dismissing a failure starts and may end in `failed`: only the
+        # request's own outcome says whether the discard happened.
+        outcome = request_status(accepted['requestId']) if accepted.get('requestId') else {}
+        if outcome.get('state') == 'failed' or result.get('state') != 'idle':
+            raise Failure(outcome.get('error') or result.get('error') or 'The prepared update could not be discarded.')
         print(style.ok('✓ Prepared update discarded.'))
         return
     if action == 'confirm':

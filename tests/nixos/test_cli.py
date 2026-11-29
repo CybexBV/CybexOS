@@ -472,6 +472,36 @@ class GuidedFlowTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, 'cybexos-region.service'):
             self.region_set_after([old], worker_stopped=True)
 
+    def discard(self, statuses, requests):
+        statuses, requests = list(statuses), list(requests)
+        take = lambda values: values.pop(0) if len(values) > 1 else values[0]
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+             patch.object(cli, 'update_status', side_effect=lambda: take(statuses)), \
+             patch.object(cli, 'request_status', side_effect=lambda *_: take(requests)), \
+             patch.object(cli_flows, 'run_privileged', return_value={'accepted': True, 'requestId': 'd' * 32}), \
+             patch.object(cli_flows.time, 'sleep'), \
+             patch.object(sys, 'argv', ['cybex', 'update', 'discard', 'a' * 32]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.main()
+        return out.getvalue()
+
+    def test_discard_reports_a_dismissal_that_failed(self):
+        failed = {'state': 'failed', 'transaction': 'a' * 32, 'error': 'The build failed.'}
+        with self.assertRaisesRegex(Failure, 'Refresh its status'):
+            self.discard([failed], [{'state': 'queued'}, {'state': 'failed', 'error': 'Only the current unapplied '
+                                     'preview or a finished failure can be dismissed. Refresh its status.'}])
+        # An interrupted preparation whose dismissal fails ends the wait too.
+        interrupted = {'state': 'interrupted', 'transaction': 'a' * 32}
+        with self.assertRaisesRegex(Failure, 'could not'):
+            self.discard([interrupted], [{'state': 'running'}, {'state': 'failed', 'error': 'could not'}])
+
+    def test_discard_succeeds_once_the_status_is_idle(self):
+        failed = {'state': 'failed', 'transaction': 'a' * 32}
+        out = self.discard([failed, failed, {'state': 'idle', 'transaction': None}],
+                           [{'state': 'queued'}, {'state': 'running'}, {'state': 'done'}])
+        self.assertIn('Prepared update discarded', out)
+
     def test_run_privileged_always_uses_absolute_pkexec_and_request_bin(self):
         ok = SimpleNamespace(returncode=0, stdout='{"accepted": true}', stderr='')
         with patch.dict(os.environ, {'PATH': '/tmp/hostile'}), \
