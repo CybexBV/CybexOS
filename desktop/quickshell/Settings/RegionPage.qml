@@ -141,7 +141,7 @@ SettingsPage {
                     { value: true, label: "24 h" },
                     { value: false, label: "12 h" }
                 ]
-                caption: "Now " + Qt.formatDateTime(clock.date, Settings.timeFormat)
+                caption: I18n.format("Now %1", [Qt.formatDateTime(clock.date, Settings.timeFormat)])
                 captionMono: false
             }
             PickerRow {

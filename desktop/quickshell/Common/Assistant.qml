@@ -64,7 +64,8 @@ Singleton {
     readonly property string askModel: modelOverride !== ""
         ? (modelOverride === "default" ? "" : modelOverride)
         : AssistantHelpers.modelFor(askAgent, Settings.assistantClaudeModel, Settings.assistantCodexModel)
-    readonly property string askModelLabel: AssistantHelpers.modelLabel(askAgent, askModel === "" ? "default" : askModel)
+    // "Default" translates; model names stay as their makers write them.
+    readonly property string askModelLabel: I18n.tr(AssistantHelpers.modelLabel(askAgent, askModel === "" ? "default" : askModel))
     // How hard the agent thinks; "" leaves it to the agent's own setting.
     readonly property string askEffort: effortOverride !== ""
         ? (effortOverride === "default" ? "" : effortOverride)

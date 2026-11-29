@@ -107,7 +107,7 @@ Rectangle {
             visible: root.showPreview && text !== ""
             text: root.status === "running" || root.status === "waiting"
                 ? (Assistant.turn && Assistant.turn.conversation === root.row.id
-                    ? Assistant.turn.step || "" : root.row.preview || "")
+                    ? I18n.tr(Assistant.turn.step || "") : root.row.preview || "")
                 : root.row.preview || ""
             textFormat: Text.PlainText
             elide: Text.ElideRight

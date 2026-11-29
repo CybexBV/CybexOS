@@ -562,7 +562,7 @@ SettingsPage {
                     width: parent.width
                     label: I18n.tr("Quick add")
                     model: [5, 15, 30, 60].map(minutes =>
-                        ({ value: minutes, label: minutes + " min" }))
+                        ({ value: minutes, label: I18n.format("%1 min", [minutes]) }))
                     current: view.opts.reminderMinutes
                     dirty: view.optDirty("reminderMinutes")
                     onPicked: value => view.setOpt("reminderMinutes", value)
