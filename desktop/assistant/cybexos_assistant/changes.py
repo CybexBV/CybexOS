@@ -328,10 +328,20 @@ class ChangeLog:
         same thing comes first: blockedBy), changed (changed since by
         something else), system (Software Update owns it)."""
         exists = exists or (lambda kind, identifier, op: True)
-        settings = self.current_settings()
+        settings = MISSING
         rows = []
         later = {}
         for entry in reversed(self.entries):
+            wanted = turn is None or entry["turn"] == turn
+            # What blocks an entry comes from every later one; whether it
+            # still holds (reading and hashing its files) only for the rows
+            # asked for: a turn's snapshot asks for its own.
+            if not wanted:
+                if entry["state"] == "applied" and entry["kind"] != "system":
+                    later.setdefault(entry["target"], {"id": entry["id"], "at": entry["at"]})
+                continue
+            if settings is MISSING:
+                settings = self.current_settings()
             row = {key: value for key, value in entry.items() if key != "files"}
             row["path"] = entry.get("path", "")
             if entry["kind"] == "system":
@@ -348,8 +358,7 @@ class ChangeLog:
             row["undoable"] = row["status"] == "applied"
             if entry["state"] == "applied" and entry["kind"] != "system":
                 later.setdefault(entry["target"], {"id": entry["id"], "at": entry["at"]})
-            if turn is None or entry["turn"] == turn:
-                rows.append(row)
+            rows.append(row)
         return rows
 
     # ---- undo --------------------------------------------------------------

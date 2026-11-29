@@ -410,6 +410,23 @@ class ChangeLogTest(unittest.TestCase):
         settings = json.loads(self.settings.read_text())
         self.assertEqual((settings["bar"], settings["assistantX"]), ("solid", 400))
 
+    def test_a_turns_rows_check_only_its_own_entries(self):
+        [first] = self.turn_writing("t-1", {"bar": "transparent"})
+        [second] = self.turn_writing("t-2", {"bar": "blur"})
+        [third] = self.turn_writing("t-3", {"clock24": True})
+        checked = []
+        holds = self.log._holds
+        self.log._holds = lambda entry, settings, exists: checked.append(entry["id"]) or holds(entry, settings, exists)
+        # A later turn's entry still blocks an earlier one it is not asked for.
+        [row] = self.log.summaries(turn="t-1")
+        self.assertEqual((row["id"], row["status"], row["blockedBy"]["id"]), (first["id"], "blocked", second["id"]))
+        self.assertEqual(checked, [])
+        [row] = self.log.summaries(turn="t-3")
+        self.assertEqual((row["id"], row["status"]), (third["id"], "applied"))
+        self.assertEqual(checked, [third["id"]])
+        self.assertEqual({row["id"]: row["status"] for row in self.log.summaries()},
+                         {first["id"]: "blocked", second["id"]: "applied", third["id"]: "applied"})
+
     def test_a_change_made_since_is_left_alone(self):
         [entry] = self.turn_writing("t-1", {"bar": "transparent"})
         self.settings.write_text(json.dumps({"bar": "blur"}))
