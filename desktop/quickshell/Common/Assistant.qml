@@ -1535,7 +1535,8 @@ Singleton {
             .filter(path => path !== "");
         if (paths.length === 0)
             return;
-        if (!composing && !busy)
+        // A file dropped on the open reply joins that conversation.
+        if (!composing && !busy && !replyOpen)
             openFresh(true);
         const copies = [];
         for (const path of paths) {
