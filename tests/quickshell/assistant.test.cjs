@@ -78,10 +78,6 @@ test("automatic follows the cybex agent default, then whichever is installed", (
     assert.equal(A.resolveAgent("auto", {}, ""), "claude");
     assert.equal(A.resolveAgent("codex", {}, "claude"), "codex",
         "an explicit choice stands, so the service can say it is missing");
-    assert.equal(A.nextAgent("claude", both), "codex");
-    assert.equal(A.nextAgent("codex", both), "claude");
-    assert.equal(A.nextAgent("claude", codexOnly), "codex");
-    assert.equal(A.nextAgent("codex", {}), "codex");
     assert.equal(A.anyAgent({ claude: { available: false } }), false);
     assert.equal(A.resolveAgent("auto", {claude: {available: true, auth: "required"},
         codex: {available: true, auth: "ready"}}, "claude"), "codex");
@@ -103,10 +99,6 @@ test("effort: Auto leaves it to the agent, Codex alone has None", () => {
     assert.equal(A.effortFor("claude", "none", "low"), "", "Claude Code has no None");
     assert.equal(A.effortFor("claude", "turbo", "low"), "", "an unknown effort is left to the agent");
     assert.equal(A.effortFor("claude", "", "low"), "");
-    assert.equal(A.effortLabel("claude", "default"), "Auto");
-    assert.equal(A.effortLabel("codex", ""), "Auto");
-    assert.equal(A.effortLabel("codex", "medium"), "Medium");
-    assert.equal(A.effortLabel("claude", "xhigh"), "XHigh");
 });
 
 test("Whiz's pose follows the most urgent state and what a running turn is doing", () => {

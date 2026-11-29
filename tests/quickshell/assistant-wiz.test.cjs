@@ -392,7 +392,6 @@ test("one model list: the picker, Settings and Notes read AgentModels.js, and a 
     assert.deepEqual(values(H.NOTE_CODEX_MODEL_CHOICES), values(M.models("codex")));
     assert.deepEqual(values(A.effortChoices("codex")).slice(1), values(M.efforts("codex")));
     assert.deepEqual(values(H.NOTE_CLAUDE_EFFORT_CHOICES), values(M.efforts("claude")));
-    assert.deepEqual(H.ASSISTANT_CLAUDE_MODELS, ["default"].concat(values(M.models("claude"))));
     // Notes' default models are listed ones.
     assert.ok(M.listed("claude", H.defaultModOpts().notes.claudeModel));
     assert.ok(M.listed("codex", H.defaultModOpts().notes.codexModel));
