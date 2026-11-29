@@ -53,13 +53,16 @@ def _turn(entry):
     status = entry.get("status") if entry.get("status") in STATUSES else "failed"
     steps = [step for step in entry.get("steps") or [] if isinstance(step, dict)
              and isinstance(step.get("label"), str)][:60] if isinstance(entry.get("steps"), list) else []
-    return {
+    stored = {
         "id": entry["id"], "prompt": str(entry.get("prompt") or ""), "text": str(entry.get("text") or ""),
         "status": status, "error": str(entry.get("error") or ""), "errorKind": str(entry.get("errorKind") or ""),
         "startedAt": int(entry.get("startedAt") or 0), "finishedAt": int(entry.get("finishedAt") or 0),
         "steps": [{"label": step["label"][:80], "detail": str(step.get("detail") or "")[:80],
                    "tool": bool(step.get("tool"))} for step in steps],
     }
+    if entry.get("contextLost") is True:
+        stored["contextLost"] = True
+    return stored
 
 
 def _routine(value):
@@ -236,9 +239,14 @@ class History:
 
     @staticmethod
     def entry(turn):
-        return {"id": turn.id, "prompt": turn.prompt, "text": turn.text, "status": turn.status,
-                "error": turn.error, "errorKind": turn.error_kind, "startedAt": turn.started_at,
-                "finishedAt": turn.finished_at, "steps": list(getattr(turn, "steps", []))}
+        """A turn as stored. `contextLost` is there only when true: the agent
+        started a new session at this question (missing means false)."""
+        entry = {"id": turn.id, "prompt": turn.prompt, "text": turn.text, "status": turn.status,
+                 "error": turn.error, "errorKind": turn.error_kind, "startedAt": turn.started_at,
+                 "finishedAt": turn.finished_at, "steps": list(getattr(turn, "steps", []))}
+        if getattr(turn, "context_lost", False):
+            entry["contextLost"] = True
+        return entry
 
     @staticmethod
     def matches(record, query):

@@ -7,8 +7,11 @@ desktop.request and the MCP server) and routines.
 import asyncio
 import contextlib
 import datetime
+import io
 import json
 from pathlib import Path
+import re
+import shlex
 import sys
 import tempfile
 import unittest
@@ -226,6 +229,85 @@ class PromptTest(unittest.TestCase):
                       prompt.INSTRUCTIONS)
         self.assertEqual(prompt.turn_text("plain"), "plain")
 
+    def test_he_knows_his_name_and_what_can_be_undone(self):
+        from cybexos_assistant import NAME
+        self.assertEqual(NAME, "Whiz")
+        self.assertTrue(prompt.INSTRUCTIONS.startswith("You are Whiz, the Cybex OS assistant"))
+        self.assertIn("Your name is Whiz", prompt.INSTRUCTIONS)
+        self.assertNotIn("Wiz", prompt.INSTRUCTIONS.replace("Whiz", ""))
+        for tool in ("settings_show", "routine_list", "routine_create"):
+            self.assertIn("Whiz", desktop.TOOLS[tool]["description"])
+        self.assertFalse(any("Wiz" in spec["description"].replace("Whiz", "") for spec in desktop.TOOLS.values()))
+        # Only what the change log records can be undone; window actions cannot.
+        self.assertNotIn("every change they\n  make can be undone", prompt.INSTRUCTIONS)
+        self.assertIn("acting on windows and workspaces\n  cannot be undone", prompt.INSTRUCTIONS)
+        self.assertIn("window_close always asks the person first", prompt.INSTRUCTIONS)
+        self.assertTrue(desktop.TOOLS["window_close"]["always_ask"])
+
+    def test_he_uses_the_public_commands_and_the_doctor_tool(self):
+        self.assertIn("cybex apps install --json APP", prompt.INSTRUCTIONS)
+        self.assertNotIn("cybex software", prompt.INSTRUCTIONS)
+        self.assertNotIn("cybex software", " ".join(spec["description"] for spec in desktop.TOOLS.values()))
+        self.assertIn("doctor_run", prompt.PURPOSE_NOTES["system-check"])
+        self.assertIn(prompt.SKILL, prompt.INSTRUCTIONS)
+        self.assertEqual(prompt.SKILL, "/run/current-system/sw/share/cybexos/skill/SKILL.md")
+
+
+class PromptSkillAgreementTest(unittest.TestCase):
+    """His instructions stay short and point at the skill for the details, so
+    the two must not drift apart: every command the prompt names is a real
+    public `cybex` command that the skill documents, and the skill's rules
+    for Whiz say the same as the prompt."""
+
+    SKILL = ROOT / "agent-skills" / "cybexos"
+
+    def prompt_commands(self):
+        text = prompt.INSTRUCTIONS + " ".join(prompt.PURPOSE_NOTES.values())
+        return sorted(set(re.findall(r"`(cybex [^`]+)`", text)))
+
+    def test_every_command_he_is_told_to_run_is_public_and_real(self):
+        sys.path.insert(0, str(ROOT / "lifecycle"))
+        try:
+            from cybexos import cli
+        finally:
+            sys.path.remove(str(ROOT / "lifecycle"))
+        commands = self.prompt_commands()
+        self.assertIn("cybex update apply TRANSACTION REVIEW_TOKEN", commands)
+        documented = (self.SKILL / "references" / "commands.md").read_text()
+        for command in commands:
+            with self.subTest(command=command):
+                words = shlex.split(command)[1:]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    args, extra = cli._build_parser().parse_known_args(words)
+                self.assertNotIn(args.command, cli.PLUMBING)
+                self.assertTrue(not extra or args.command in cli.PASSTHROUGH, extra)
+                verbs = [word for word in words if not word.startswith("-")][:2]
+                self.assertIn("`cybex " + " ".join(verbs), documented)
+
+    def test_the_skill_has_the_rules_the_prompt_points_at(self):
+        self.assertIn("references/assistant.md", prompt.INSTRUCTIONS)
+        rules = (self.SKILL / "references" / "assistant.md").read_text()
+        section = rules[rules.index("## When you are Whiz"):]
+        for command in ("cybex apps install --json APP", "cybex update stage local",
+                        "cybex update apply TRANSACTION REVIEW_TOKEN"):
+            self.assertIn(command, prompt.INSTRUCTIONS)
+            self.assertIn(command, section)
+        self.assertIn("doctor_run", section)
+        self.assertIn("window always asks the person", section)
+        self.assertIn("are not needed", section)
+        settings = (self.SKILL / "references" / "quickshell-settings.md").read_text()
+        self.assertIn("## When you are Whiz", settings)
+        # The skill's own entry points the assistant reference out.
+        self.assertIn("(references/assistant.md)", (self.SKILL / "SKILL.md").read_text())
+
+    def test_the_skills_links_resolve(self):
+        for document in [self.SKILL / "SKILL.md", *sorted((self.SKILL / "references").glob("*.md"))]:
+            for target in re.findall(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)", document.read_text()):
+                with self.subTest(document=document.name, target=target):
+                    # Links work in the installed copy too: none leaves the skill.
+                    self.assertFalse(target.startswith("../../"), target)
+                    self.assertTrue((document.parent / target).is_file(), target)
+
 
 class ChangeLogTest(unittest.TestCase):
     def setUp(self):
@@ -383,6 +465,50 @@ class LaneTest(ServiceTest):
                          "transparent")
         self.assertEqual([change["key"] for change in ran["changes"]], ["bar"])
 
+    async def test_a_question_asked_again_keeps_what_it_was_asked_with(self):
+        shots = self.harness.runtime / "cybexos" / "assistant"
+        shots.mkdir(parents=True, exist_ok=True)
+        shot, pasted = shots / "shot-1.png", shots / "paste-1.png"
+        for picture in (shot, pasted):
+            picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+        main = await self.ask("hang")
+        await self.client.until(lambda m: m["method"] == "turn.delta")
+        side = await self.ask("edit the bar", model="opus", effort="low", screenshot=str(shot),
+                              context={"output": "DP-1"},
+                              attachments=[{"kind": "image", "path": str(pasted), "label": "paste.png"}])
+        self.assertTrue(side["screenshot"])
+        await self.client.finished(lane="side")
+        await self.client.until(lambda m: m["method"] == "queue.updated" and m["params"]["queue"])
+        item = self.harness.server.queue
+        self.assertEqual((item["model"], item["effort"], item["context"], item["screenshot"]),
+                         ("opus", "low", {"output": "DP-1"}, True))
+        self.assertEqual(item["images"], [str(shot.resolve()), str(pasted.resolve())])
+        self.assertEqual([note["kind"] for note in item["notes"]], ["image"])
+        # The waiting question owns its images until it runs.
+        self.assertTrue(shot.exists() and pasted.exists())
+        self.client.notifications.clear()
+        await self.client.result("turn.stop", {"lane": "main"})
+        ran = await self.client.turn(lambda turn: turn["id"] != main["id"] and turn["status"] == "completed")
+        self.assertEqual((ran["queued"], ran["screenshot"]), (True, True))
+        argv = [entry["argv"] for entry in self.harness.entries() if entry.get("agent") == "claude"][-1]
+        self.assertEqual((argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1]), ("opus", "low"))
+        self.assertFalse(shot.exists() or pasted.exists())
+
+    async def test_a_side_question_that_needs_no_change_deletes_its_images(self):
+        shots = self.harness.runtime / "cybexos" / "assistant"
+        shots.mkdir(parents=True, exist_ok=True)
+        picture = shots / "paste-2.png"
+        picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+        await self.ask("hang")
+        await self.client.until(lambda m: m["method"] == "turn.delta")
+        # The fake answers "hang" to the look-only note's "change"; this one echoes.
+        await self.ask("look at it and echo me", attachments=[{"kind": "image", "path": str(picture)}])
+        done = await self.client.finished(lane="side")
+        self.assertEqual((done["status"], done["needsChange"]), ("completed", False))
+        self.assertIn("1 image the person attached", done["text"])
+        self.assertIsNone(self.harness.server.queue)
+        self.assertFalse(picture.exists())
+
     async def test_claude_gets_the_tool_server_and_a_side_question_cannot_edit(self):
         await self.ask("hang")
         await self.client.until(lambda m: m["method"] == "turn.delta")
@@ -436,6 +562,37 @@ class AttachmentTest(ServiceTest):
         await self.ask("image please", attachments=[{"kind": "image", "path": str(picture), "label": "paste.png"}])
         self.assertEqual((await self.client.finished())["text"], "image:image/png")
         self.assertFalse(picture.exists())
+
+    async def test_only_desktop_screenshots_are_called_screenshots(self):
+        shots = self.harness.runtime / "cybexos" / "assistant"
+        shots.mkdir(parents=True, exist_ok=True)
+        screenshot_note = "A screenshot of the display the person is looking at"
+        cases = (
+            # A dropped or pasted image, also from a shell that sends no flag.
+            ({"attachments": [{"kind": "image", "label": "paste.png"}]}, False, "1 image the person attached"),
+            ({"attachments": [{"kind": "image", "label": "drop.png", "screenshot": False}]}, False,
+             "1 image the person attached"),
+            # A desktop screenshot attached as an image.
+            ({"attachments": [{"kind": "image", "label": "Screenshot", "screenshot": True}]}, True, None),
+            # The screenshot button's own screenshot.
+            ({"screenshot": True}, True, None),
+        )
+        for number, (params, expected, attached) in enumerate(cases):
+            with self.subTest(params=params):
+                picture = shots / f"image-{number}.png"
+                picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+                if "attachments" in params:
+                    params = {"attachments": [dict(item, path=str(picture)) for item in params["attachments"]]}
+                else:
+                    params = {"screenshot": str(picture)}
+                self.client.notifications.clear()
+                started = await self.ask("echo me", context={"output": "DP-1"}, **params)
+                done = await self.client.finished()
+                self.assertEqual((started["screenshot"], screenshot_note in done["text"]), (expected, expected))
+                if attached:
+                    self.assertIn(attached, done["text"])
+                else:
+                    self.assertNotIn("the person attached", done["text"])
 
 
 class RefusalTest(ServiceTest):

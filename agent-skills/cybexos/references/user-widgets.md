@@ -3,8 +3,8 @@
 Create a widget for the installed user without changing the distro. The active
 release's authoritative API reference is installed at
 `/run/current-system/sw/share/cybexos/source/docs/architecture/user-widgets.md`;
-read it before implementing behavior. In a checkout, read
-[the widget contract](../../../docs/architecture/user-widgets.md).
+read it before implementing behavior. In a checkout, read the same contract at
+`docs/architecture/user-widgets.md`.
 
 ## Ownership and workflow
 
@@ -19,7 +19,12 @@ read it before implementing behavior. In a checkout, read
    hardcode a release path. Widgets run as trusted code with the user's access.
 4. Enable with `cybex plugin enable <id> --width 120 --order 0`.
    New packages are disabled until explicitly enabled. Enablement and settings
-   refresh within two seconds. QML code edits require a Quickshell restart.
+   refresh within two seconds. After editing an enabled widget's QML, run
+   `cybex plugin reload`: the shell rescans the plugin folders at once and
+   loads the revised snapshot in place, without a restart. (Without it the
+   next rescan comes within five minutes, or two seconds while Settings shows
+   the Bar or Plugins page.) `cybex plugin restart` restarts the whole shell;
+   use it only when a reload did not pick the change up.
 5. Set preferences with `cybex plugin set <id> <key> '<JSON value>'`.
    This merges one key under a lock. Never replace the whole registry or edit
    built-in `shell.json` module lists to register a plugin.

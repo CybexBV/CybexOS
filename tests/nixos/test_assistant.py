@@ -213,7 +213,10 @@ while True:
     if method == "initialize":
         emit({"id": identifier, "result": {"userAgent": "fake", "codexHome": str(home), "platformFamily": "unix", "platformOs": "linux"}})
     elif method == "thread/resume":
-        emit({"id": identifier, "result": {"thread": {"id": params["threadId"]}}})
+        if params["threadId"] == "gone":
+            emit({"id": identifier, "error": {"code": -32600, "message": "no rollout found for thread id gone"}})
+        else:
+            emit({"id": identifier, "result": {"thread": {"id": params["threadId"]}}})
     elif method == "thread/start":
         threads = home / ".fake-codex-threads"
         number = int(threads.read_text()) + 1 if threads.exists() else 1
@@ -479,6 +482,26 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         path.write_text(json.dumps(settings))
 
 
+class SettingsFileTest(ServiceTest):
+    async def test_the_service_reads_the_file_the_shell_writes(self):
+        # The shell always writes ~/.config/cybexos/shell.json (Common/Settings.qml),
+        # so an XDG_CONFIG_HOME elsewhere must not hide the person's choices.
+        await self.client.close()
+        await self.harness.stop()
+        elsewhere = self.harness.root / "xdg"
+        (elsewhere / "cybexos").mkdir(parents=True)
+        (elsewhere / "cybexos/shell.json").write_text('{"assistantApprovalPolicy": "always"}')
+        self.harness.env["XDG_CONFIG_HOME"] = str(elsewhere)
+        self.approval_policy("ask")
+        server = await self.harness.start()
+        self.assertEqual(server.settings_path, self.harness.home / ".config/cybexos/shell.json")
+        self.client = await Client().open(self.harness.socket)
+        await self.ask("bash")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "allow"})
+        self.assertEqual((await self.client.finished())["text"], "allowed")
+
+
 class DefaultApprovalTest(ServiceTest):
     async def test_both_agents_allow_commands_without_cards_across_turns(self):
         for agent, text, expected in (("claude", "bash", "allowed"),
@@ -651,6 +674,24 @@ class PolicyTest(unittest.TestCase):
         staged = self.decide("cybex update stage local")
         self.assertEqual((staged.action, staged.step), ("allow", "Waiting for administrator authentication"))
         self.assertEqual(self.decide("cybex software stage '{\"add\": [\"obsidian\"]}'").action, "allow")
+        # The public CLI's app installs and removals stage the same way (Flathub
+        # apps need no administrator), and so does device firmware.
+        for command, step in (("cybex apps install --json obsidian", "Waiting for administrator authentication"),
+                              ("cybex apps install obsidian gimp", "Waiting for administrator authentication"),
+                              ("cybex --json apps remove --source nix obsidian",
+                               "Waiting for administrator authentication"),
+                              ("cybex apps install --source=flathub --json org.gimp.GIMP", "Installing an app"),
+                              ("cybex apps remove --source flathub org.gimp.GIMP", "Removing an app"),
+                              ("cybex update stage firmware", "Waiting for administrator authentication")):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.step, decision.step_kind), ("allow", step, "install"), command)
+        # --yes would apply without the review; it is an ordinary command, which asks.
+        for command in ("cybex apps install -y obsidian", "cybex apps install --yes obsidian",
+                        "cybex apps remove --source flathub -y org.gimp.GIMP", "cybex apps install",
+                        "cybex apps install --source elsewhere obsidian", "cybex apps install --source",
+                        "cybex apps install ../obsidian", "cybex apps update", "cybex update stage everything"):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.card["kind"]), ("ask", "command"), command)
         apply = self.decide("cybex update apply " + "0" * 32 + " " + "1" * 64)
         self.assertEqual((apply.action, apply.card["kind"]), ("ask", "apply"))
         self.assertIsNone(apply.key)
@@ -661,7 +702,9 @@ class PolicyTest(unittest.TestCase):
                                   ("systemctl reboot", "restarts"), ("reboot", "restarts"),
                                   ("loginctl suspend", "restarts"), ("cybex update rollback", "Rollback"),
                                   ("cybex update rollback --json", "Rollback"),
-                                  ("env FOO=1 sudo id", "administrator")):
+                                  ("env FOO=1 sudo id", "administrator"),
+                                  ("sudo cybex apps install obsidian", "cybex apps install --json APP"),
+                                  ("cybex apps install obsidian && sudo nixos-rebuild switch", "administrator")):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
@@ -779,7 +822,8 @@ class TextTest(unittest.TestCase):
         self.assertTrue(noted.endswith("]\nWhy?"))
         check = prompt.turn_text("Check this computer", {"purpose": "system-check", "speak": True})
         self.assertTrue(check.startswith("[Cybex OS: The person asked you to check this computer. "
-                                         "Run `cybex doctor --json` first"), check)
+                                         "Run the doctor_run tool first"), check)
+        self.assertIn("`cybex doctor --json`", check)
         self.assertIn("change nothing until the person agrees. Your reply will be read aloud.]\n", check)
         self.assertTrue(check.endswith("]\nCheck this computer"))
         for purpose in ("other", ["system-check"], None):
@@ -989,6 +1033,44 @@ class ClaudeTest(ServiceTest):
         self.assertEqual((done["status"], done["text"]), ("completed", "Hello world"))
         self.assertEqual(server.history.get("c-" + "1" * 16)["session"], "sess-1")
         self.assertEqual([entry["argv"].count("--resume") for entry in self.harness.entries()], [1, 0])
+        # The shell is told the agent no longer knows the earlier questions,
+        # in the turn and in the history, also after a restart.
+        self.assertTrue(done["contextLost"])
+        opened = (await self.client.result("conversation.open", {"id": "c-" + "1" * 16}))["conversation"]
+        self.assertEqual([turn.get("contextLost", False) for turn in opened["turns"]], [False, True])
+        stored = json.loads((self.harness.state / "conversations" / ("c-" + "1" * 16 + ".json")).read_text())
+        self.assertNotIn("contextLost", stored["turns"][0])
+        self.assertIs(stored["turns"][1]["contextLost"], True)
+        # The next question continues the new session: nothing more was lost.
+        self.client.notifications.clear()
+        await self.ask("Hi again", conversation="c-" + "1" * 16)
+        self.assertFalse((await self.client.finished())["contextLost"])
+        await self.client.close()
+        await self.harness.stop()
+        await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        hello = await self.client.result("hello")
+        self.assertFalse(hello["turn"]["contextLost"])
+        opened = (await self.client.result("conversation.open", {"id": "c-" + "1" * 16}))["conversation"]
+        self.assertEqual([turn.get("contextLost", False) for turn in opened["turns"]], [False, True, False])
+
+    async def test_a_lost_codex_thread_starts_over_and_says_so(self):
+        await self.client.close()
+        await self.harness.stop()
+        identifier = "c-" + "3" * 16
+        self.conversation_file({"id": identifier, "agent": "codex", "session": "gone", "title": "Old",
+                                "createdAt": 1, "updatedAt": 2 ** 50,
+                                "turns": [{"id": "t-1", "prompt": "Old", "text": "x", "status": "completed"}]})
+        server = await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        await self.ask("Hi", agent="codex", conversation=identifier)
+        done = await self.client.finished()
+        self.assertEqual((done["status"], done["text"], done["contextLost"]), ("completed", "Hi there", True))
+        self.assertEqual(server.history.get(identifier)["session"], "th-1")
+        self.assertTrue(server.history.get(identifier)["turns"][-1]["contextLost"])
+        self.client.notifications.clear()
+        await self.ask("More", agent="codex", conversation=identifier)
+        self.assertFalse((await self.client.finished())["contextLost"])
 
     async def test_running_turn_is_failed_after_a_restart(self):
         await self.client.close()
@@ -1032,7 +1114,7 @@ class CodexTest(ServiceTest):
         thread = entries[3]["params"]
         self.assertEqual((thread["sandbox"], thread["approvalPolicy"], thread["cwd"]),
                          ("read-only", "on-request", str(self.harness.home)))
-        self.assertIn("Cybex OS Assistant", thread["developerInstructions"])
+        self.assertIn("You are Whiz, the Cybex OS assistant", thread["developerInstructions"])
         handoff = await self.client.result("conversation.handoff")
         self.assertEqual(handoff["argv"][1:], ["resume", "th-1"])
 

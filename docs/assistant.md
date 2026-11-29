@@ -260,7 +260,7 @@ while refusals and Undo remain in effect:
 | The system check (`cybex doctor`, `cybex doctor --json`; see [System check](system-check.md)) | Allowed |
 | Update history and build logs (`cybex update history`, `cybex update log ID`) | Allowed, without a password in the administrator's own session ([Updates](updates.md)) |
 | Editing desktop preferences (`~/.config/cybexos/…`) and personal plugins (`~/.local/share/cybexos/plugins/…`) | Allowed; the reply offers **Undo** |
-| Staging a system change (`cybex update stage local`, `cybex software stage …`) | Allowed; administrator authentication is still requested by polkit |
+| Staging a system change (`cybex update stage local` or another scope, `firmware` included; `cybex apps install …` and `cybex apps remove …` without `--yes`; the desktop's own `cybex software stage …`) | Allowed; administrator authentication is still requested by polkit. A Flathub app (`--source flathub`) installs for this account without it. With `--yes`, `cybex apps` would apply without the review, so it is an ordinary command |
 | Applying a staged change (`cybex update apply …`) | A review card with the actual package changes; **Apply…** then asks for the administrator password |
 | Vendor files (`/nix/store`, `/etc/cybexos`, `/run/current-system`) | Refused |
 | `nixos-rebuild`, `sudo`, rebooting or powering off | Refused |
@@ -280,7 +280,9 @@ enables it with `cybex plugin enable`.
 Both agents get Cybex OS's own tool server, `cybexos`
 (`desktop/assistant/cybexos_assistant/mcp.py`, started by the agent as
 `cybexos-assistant mcp` for the assistant's own processes only). Its tools
-apply live, check values, and record every change for Undo:
+apply live and check values. Changes to preferences, the wallpaper, routines
+and Flathub apps are recorded for Undo; opening an app, showing a setting and
+acting on windows and workspaces are not, and closing a window always asks:
 
 | Tool | What it does | Without asking |
 | --- | --- | --- |
@@ -381,7 +383,10 @@ the run. Routines are kept in `routines.json` beside the conversations, whatever
 
 ## Settings
 
-Settings → Assistant, stored in `~/.config/cybexos/shell.json`:
+Settings → Assistant, stored in `~/.config/cybexos/shell.json`. The service
+reads exactly the file the shell writes (`Common/Settings.qml`), under
+`$HOME`, whatever `XDG_CONFIG_HOME` says, so an approval or history choice is
+never missed:
 
 | Key | Values | Default |
 | --- | --- | --- |
@@ -641,7 +646,14 @@ the shortcut and the service; nothing in `shell.json` is lost.
     so the reply can follow along.
   - `prompt.py` — the instructions appended to the agent's own system
     prompt, and the per-question notes (attachments, looking only, a
-    routine).
+    routine). His name, Whiz, is one constant (`NAME` in `__init__.py`)
+    used there and in the desktop tools' descriptions. The instructions stay
+    short and point at the installed `cybexos` skill
+    (`/run/current-system/sw/share/cybexos/skill/SKILL.md`) for the details;
+    its `references/assistant.md` holds the rules for him. A test
+    (`PromptSkillAgreementTest` in `tests/nixos/test_assistant_wiz.py`) keeps
+    the two in agreement: every `cybex` command the prompt names must parse
+    as a public command of the real CLI and be documented in the skill.
   - `changes.py` — the change log behind Undo.
   - `routines.py` — routines and their schedules.
   - `desktop.py` — the desktop tools: schemas, kinds and step labels.
@@ -694,7 +706,7 @@ Requests:
 | `approval.respond` | `{id, decision: "allow" \| "always" \| "deny"}` | `{ok}` |
 | `turn.undo` | `{id}` | `{restored: [path], skipped: [path]}` — every change of that answer that can still be undone |
 | `conversation.list` | `{query?}` | `{conversations: [summary]}`, newest first; `query` matches titles, questions and answers without case |
-| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt`) and `resumable` |
+| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt`, and `contextLost: true` on a turn that started a new agent session) and `resumable` |
 | `conversation.delete` | `{id}` | `{ok}`; stops its running question first |
 | `conversation.restore` | `{id}` | `{conversation: summary}` — the one deleted last only |
 | `conversation.clear` | `{}` | `{ok}`; stops a running question, removes every conversation and the kept answer |
@@ -712,10 +724,23 @@ rejects an existing credential also marks that agent as requiring sign-in.
 was asked on, whether the reply will be spoken (the agent then keeps it short
 and avoids tables and code), and the shell's language. `purpose:
 "system-check"` marks a question asking the assistant to check this computer:
-the turn's note tells the agent to run `cybex doctor --json` first, follow the
-skill's system check reference, and propose fixes without changing anything
-until the person agrees. Any other `purpose` is ignored. The system prompt is
-the same for every turn.
+the turn's note tells the agent to run the `doctor_run` tool (`cybex doctor
+--json` without the desktop tools) first, follow the skill's system check
+reference, and propose fixes without changing anything until the person
+agrees. Any other `purpose` is ignored. The system prompt is the same for
+every turn.
+
+`screenshot` is the path of the screenshot button's capture of the desktop.
+An `attachments` image (`{kind: "image", path, label, screenshot?}`) carries
+`screenshot: true` only when it is a desktop screenshot too; without it (a
+dropped or pasted image, or a shell that does not send the flag) it is an
+image the person attached. The turn's note says which is which, and the
+snapshot's `screenshot` is true only with a desktop screenshot.
+
+A question answered alongside that needed a change is asked again in the main
+lane with everything it was asked with: the model, effort and `fast`, the
+`context`, the attachments and the images, which wait with it (and are
+deleted when it runs or is removed).
 
 Notifications:
 
@@ -766,9 +791,17 @@ A turn snapshot:
   "staged": "8f3a2c…",
   "screenshot": false,
   "resumable": true,
-  "conversation": "c-5d1e…"
+  "conversation": "c-5d1e…",
+  "contextLost": false
 }
 ```
+
+`contextLost` is true when the agent could not continue the conversation's
+session (Claude Code's `--resume` failed, or Codex's `thread/resume`) and the
+question went on in a new one, which does not know the earlier questions
+though the person still sees them. The turn keeps working; the flag is in
+the turn's events and in its history record, where it is stored only when
+true (missing means false).
 
 A conversation summary:
 
