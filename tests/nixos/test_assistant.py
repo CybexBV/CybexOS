@@ -843,6 +843,8 @@ class PolicyTest(unittest.TestCase):
                                   ("exec reboot", "restarts"), ("exec -a name sudo ls", "administrator"),
                                   ("eval sudo ls", "administrator"), ("eval 'echo hi; reboot'", "restarts"),
                                   ("nohup sudo ls", "administrator"), ("nohup nohup reboot", "restarts"),
+                                  ("nohup nohup nohup nohup nohup sudo ls", "administrator"),
+                                  ("watch -d sudo ls", "administrator"),
                                   ("nice -n 5 sudo ls", "administrator"), ("setsid reboot", "restarts"),
                                   ("timeout 5 reboot", "restarts"), ("timeout -s KILL 5 sudo ls", "administrator"),
                                   ("xargs sudo rm < /dev/null", "administrator"), ("xargs -n 1 sudo rm", "administrator"),

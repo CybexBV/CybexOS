@@ -311,7 +311,9 @@ WRAPPERS = {
 }
 # Shells that take their command line as one string: eval, and watch's command.
 JOINED = {"eval", "watch"}
-WATCH_VALUE_OPTIONS = {"-n", "--interval", "-d", "--differences", "-q", "--equexit", "-s", "--shell"}
+# -d/--differences takes its value only attached (-d=permanent), so the next
+# word is the command.
+WATCH_VALUE_OPTIONS = {"-n", "--interval", "-q", "--equexit", "-s", "--shell"}
 SYSTEMCTL_POWER_JOBS = {"start", "restart", "try-restart", "reload-or-restart", "try-reload-or-restart", "isolate"}
 POWER_TARGETS = {verb + ".target" for verb in POWER_VERBS} | {"ctrl-alt-del.target"}
 
@@ -357,9 +359,11 @@ def refusal(argv, depth=0):
     if not words:
         return ""
     name = os.path.basename(words[0])
-    if depth < 3 and name in WRAPPERS:
+    if name in WRAPPERS:
+        # The wrapped command is always shorter, so no depth limit is needed:
+        # `nohup nohup nohup nohup sudo …` is read to its end.
         command = wrapped(name, words[1:])
-        message = refusal(command, depth + 1) if command else ""
+        message = refusal(command, depth) if command else ""
         if message:
             return message
     if depth < 3 and name in JOINED:
