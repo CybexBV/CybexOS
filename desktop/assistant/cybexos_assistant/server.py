@@ -62,6 +62,8 @@ DISCOVERY_SECONDS = 30.0
 STOP_WAIT = 8.0
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
 RESTARTED = "The assistant service restarted."
+# turn.start's error when the agent is not signed in (the shell refreshes sign-in).
+SIGN_IN = -32004
 LANES = ("main", "side")
 # Renewal after an update changed this service's unit: how often to look, how
 # long nothing must have run first, and the exit status systemd answers with
@@ -430,8 +432,15 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             return {"queued": self.queue_summary()}
         else:
             lane = side
-        turn = await self._begin(lane, text, requested, continued, model, context, notes, images,
-                                 effort=effort, fast=fast, screenshot=screenshot)
+        try:
+            turn = await self._begin(lane, text, requested, continued, model, context, notes, images,
+                                     effort=effort, fast=fast, screenshot=screenshot)
+        except RpcFault as fault:
+            # The shell keeps the draft of a question asked now; a queued one
+            # or a routine is not kept, so only this answer says so.
+            if fault.code == SIGN_IN:
+                raise RpcFault(SIGN_IN, fault.message + " Your question has been kept.") from None
+            raise
         return {"turn": self.snapshot(turn)}
 
     async def _begin(self, lane, text, requested, continued, model, context, notes, images, routine=None,
@@ -449,7 +458,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         agent = record["agent"] if record else (routine.get("agent") if routine and routine.get("agent")
                                                 else self.resolve(requested, statuses))
         if statuses[agent]['available'] and statuses[agent]['auth'] != 'ready':
-            raise RpcFault(-32004, f'Sign in to {LABELS[agent]} before asking the assistant. Your question has been kept.')
+            raise RpcFault(SIGN_IN, f'Sign in to {LABELS[agent]} before asking the assistant.')
         if record is None:
             record = self.history.create(agent, routine={"id": routine["id"], "title": routine["title"]}
                                          if routine else None)

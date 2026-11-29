@@ -593,6 +593,7 @@ class AuthenticationTest(ServiceTest):
         self.assertEqual(hello['agents']['claude']['auth'], 'required')
         reply = await self.client.call('turn.start', {'text': 'Keep my question', 'agent': 'claude'})
         self.assertEqual(reply['error']['code'], -32004)
+        self.assertIn('Your question has been kept.', reply['error']['message'])
         self.assertIsNone(self.harness.server.turn)
         self.assertEqual(self.harness.entries(), [])
         self.assertNotIn('private-account-details', json.dumps(hello))
@@ -614,6 +615,17 @@ class AuthenticationTest(ServiceTest):
             self.assertFalse(marker.exists())
         await self.ask('A question after sign-in')
         self.assertEqual((await self.client.finished())['status'], 'completed')
+
+    async def test_a_routine_that_cannot_start_does_not_claim_its_question_was_kept(self):
+        (self.harness.home / 'signed-out-claude').write_text('out')
+        routine = (await self.client.result('routine.create', {
+            'question': 'Check this computer', 'agent': 'claude',
+            'schedule': {'kind': 'daily', 'time': '09:00'}}))['routine']
+        reply = await self.client.call('routine.run', {'id': routine['id']})
+        self.assertEqual(reply['error']['code'], -32004)
+        self.assertNotIn('kept', reply['error']['message'])
+        last = self.harness.server.routines.get(routine['id'])['last']
+        self.assertEqual(last['summary'], 'Sign in to Claude Code before asking the assistant.')
 
     async def test_automatic_uses_a_signed_in_agent_and_login_validates_its_target(self):
         (self.harness.home / 'signed-out-claude').write_text('out')
