@@ -1583,6 +1583,10 @@ Singleton {
         }
         pendingScreenQuestion = question;
         attachScreen();
+        // No capture started (screen context off, no output, not ready): a
+        // later screenshot must not send this question by itself.
+        if (!capturing)
+            pendingScreenQuestion = "";
     }
 
     function detachScreen() {

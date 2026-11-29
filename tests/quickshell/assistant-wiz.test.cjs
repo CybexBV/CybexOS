@@ -467,3 +467,8 @@ test("Settings offers the new behaviour, the change log and routines", () => {
     assert.equal("assistantExpanded" in d || "assistantExpandedWidth" in d, false, "the wide view is gone");
     assert.equal(H.merge({ assistantTuck: "top" }).assistantTuck, "");
 });
+
+test("a screen question no capture took is not kept for a later screenshot", () => {
+    const source = read("Common/Assistant.qml");
+    assert.match(source, /function askAboutScreen\(question\) \{[\s\S]*?pendingScreenQuestion = question;\s*attachScreen\(\);[\s\S]*?if \(!capturing\)\s*pendingScreenQuestion = "";\s*\}/);
+});
