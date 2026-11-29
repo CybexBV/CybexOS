@@ -285,7 +285,10 @@ or set up themselves.
   under Wiz**, on by default).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
-  `cybex assistant status` prints the service's state as JSON.
+  `cybex assistant status` says whether the service runs, whether each
+  agent is installed and signed in (installed alone is not ready), and what
+  the question at work is doing; `--json` prints the service's own `hello`
+  answer.
 - **Screen context**, when enabled in Settings → Assistant, adds a screen
   button to the box. It attaches one screenshot of the display the character is
   on, taken with the character hidden, to that one question. The image is
