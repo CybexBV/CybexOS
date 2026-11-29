@@ -410,10 +410,16 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         if shot is not None:
             images.insert(0, shot)
         main, side = self.lanes["main"], self.lanes["side"]
-        if not main.busy():
+
+        def runs(lane):
+            # One conversation runs in one lane at a time: its agent session
+            # can only be continued by one process.
+            return continued is not None and lane.busy() and lane.turn is not None \
+                and lane.turn.conversation == continued
+
+        if not main.busy() and not runs(side):
             lane = main
-        elif side.busy() or (continued is not None and main.turn is not None
-                             and main.turn.conversation == continued):
+        elif side.busy() or runs(main):
             if self.queue is not None:
                 raise RpcFault(BUSY, "The assistant is still working on the previous question.")
             self.queue = {"id": "q-" + secrets.token_hex(6), "text": text, "agent": requested, "model": model,

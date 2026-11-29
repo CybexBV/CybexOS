@@ -522,6 +522,23 @@ class LaneTest(ServiceTest):
                          "transparent")
         self.assertEqual([change["key"] for change in ran["changes"]], ["bar"])
 
+    async def test_a_conversation_runs_in_one_lane_at_a_time(self):
+        main = await self.ask("hang")
+        await self.client.until(lambda m: m["method"] == "turn.delta")
+        side = await self.ask("hang")
+        self.assertEqual(side["lane"], "side")
+        await self.client.result("turn.stop", {"lane": "main"})
+        # The main lane is free, but the side one still answers that conversation.
+        started = await self.client.result("turn.start", {"text": "and then?", "agent": "claude",
+                                                          "conversation": side["conversation"]})
+        self.assertEqual((started.get("turn"), started["queued"]["conversation"]), (None, side["conversation"]))
+        self.assertFalse(self.harness.server.lanes["main"].busy())
+        self.client.notifications.clear()
+        await self.client.result("turn.stop", {"lane": "side"})
+        ran = await self.client.turn(lambda turn: turn["id"] not in (main["id"], side["id"]))
+        self.assertEqual((ran["conversation"], ran["queued"], ran["lane"]), (side["conversation"], True, "main"))
+        await self.client.result("turn.stop", {"lane": "main"})
+
     async def test_a_question_asked_again_keeps_what_it_was_asked_with(self):
         shots = self.harness.runtime / "cybexos" / "assistant"
         shots.mkdir(parents=True, exist_ok=True)
