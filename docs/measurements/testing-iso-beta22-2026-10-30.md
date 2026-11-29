@@ -1,7 +1,7 @@
 # Testing ISO beta.22: Wiz everywhere — 2026-10-30
 
 Wiz, the assistant's character, now shows the system's state beyond the
-assistant ([assistant](../assistant.md#wiz-elsewhere)): the installer's system
+assistant ([assistant](../assistant.md#whiz-elsewhere)): the installer's system
 check, installation, done, stopped and failed screens; the welcome guide's
 Hello (a new `greeting` pose and his only words), Connect (asleep until an
 agent is signed in) and Ready (the system check), then a hop to his corner;

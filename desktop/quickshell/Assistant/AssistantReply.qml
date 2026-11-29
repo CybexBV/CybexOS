@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
+import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 
 // The answer, under the question it answers (2026-11-26 redesign,
 // docs/assistant.md). It stays until closed. The question keeps its own
@@ -9,15 +10,22 @@ import "../Common/AssistantHelpers.js" as AssistantHelpers
 // first sentence (AssistantMarkdown `lead`). What the turn left behind
 // follows it in raised blocks: a failure and its one fix, a staged system
 // change to review and apply, a routine it created, what it changed, each
-// with its own Undo (AssistantChanges), and a new widget to add to the bar.
+// with its own Undo (AssistantChanges), and a new widget to add to the bar,
+// or that it is on the bar already. Under the answer, "N steps" opens what
+// he did (AssistantSteps); a reply he gave without the conversation's earlier
+// messages says so above it.
 // Answer and blocks scroll together within `room`, the height the box may
 // use on this side of the character, their cut edge fading with More to
-// read on. Quiet actions follow, then a field to answer
-// in right here: Enter continues this conversation without the composer, and
-// the agent's logo there picks who answers and how (AssistantModelPicker),
-// in a popup over the answer, as in the mockup.
+// read on. Quiet actions follow (Try again and Edit on a failed or stopped
+// answer), then a field to answer in right here: Enter continues this
+// conversation without the composer, and the agent's logo there picks who
+// answers and how (AssistantModelPicker), in a popup over the answer, as in
+// the mockup. The field is the conversation's draft (Assistant.draft), kept
+// when the box closes, and takes a pasted image, a dropped file or the screen
+// as the composer does (AssistantAttachments).
 AssistantSurface {
     id: root
+    objectName: "assistantReply"
 
     property real room: 400
     property bool pickerOpen: false
@@ -29,6 +37,9 @@ AssistantSurface {
     readonly property var plugins: turn && turn.plugins ? turn.plugins : []
     readonly property var changes: turn && turn.changes ? turn.changes.filter(change => change.kind !== "system") : []
     readonly property var routinesMade: turn && turn.routines ? turn.routines : []
+    readonly property var steps: turn && turn.steps ? turn.steps : []
+    readonly property bool contextLost: AssistantTurnViews.contextLost(turn)
+    readonly property var widgetsOnBar: UserPlugins.enabledWidgets.map(widget => widget.id)
     // The answer is longer than the box shows: its edge fades and More reads on.
     readonly property bool overflowing: bodyFlick.contentHeight > bodyFlick.height + 1
     readonly property bool atEnd: bodyFlick.contentY + bodyFlick.height >= bodyFlick.contentHeight - 1
@@ -43,8 +54,9 @@ AssistantSurface {
     readonly property bool canSpeak: Assistant.speechAvailable && !failed && answerText !== ""
     readonly property bool canCopy: !failed && answerText !== ""
     readonly property bool canHandoff: turn !== null && turn.resumable === true
+    readonly property bool canRetry: AssistantTurnViews.retryable(turn)
     readonly property bool hasExtras: failed || staged || routinesMade.length > 0 || changes.length > 0
-        || plugins.length > 0 || Assistant.notice !== ""
+        || plugins.length > 0
     // Everything but the answer and its blocks, which take what is left of
     // the room, and never less than a few lines.
     readonly property real chromeHeight: padding * 2 + header.height
@@ -52,6 +64,8 @@ AssistantSurface {
         + (body.visible ? spacing : 0)
         + (actions.visible ? actions.height + spacing : 0)
         + (speechBar.visible ? speechBar.height + spacing : 0)
+        + (attached.visible ? attached.height + spacing : 0)
+        + (replyNotice.visible ? replyNotice.height + spacing : 0)
         + field.height + spacing
     // Everything above the field but the open picker's room, and where the
     // picker's top may reach: under the header, which keeps its Close, unless
@@ -61,6 +75,8 @@ AssistantSurface {
         + (body.visible ? body.height + spacing : 0)
         + (actions.visible ? actions.height + spacing : 0)
         + (speechBar.visible ? speechBar.height + spacing : 0)
+        + (attached.visible ? attached.height + spacing : 0)
+        + (replyNotice.visible ? replyNotice.height + spacing : 0)
     readonly property real pickerGap: Theme.scaled(8)
     readonly property real pickerTop: room - padding * 2 - header.height - spacing - pickerGap - field.height
         >= picker.naturalHeight ? header.height + spacing : 0
@@ -68,12 +84,29 @@ AssistantSurface {
     readonly property real pickerRoom: pickerOpen ? Math.max(0, pickerTop + picker.height + pickerGap - aboveField) : 0
 
     onTurnIdChanged: bodyFlick.contentY = 0
+    // Shown, the field is this conversation's draft again; hidden (the box
+    // closed, History open), it keeps its words for when it is back.
     onVisibleChanged: {
         pickerOpen = false;
         if (visible)
             Assistant.followReply();
-        else
-            replyInput.text = "";
+    }
+
+    Connections {
+        target: Assistant
+
+        function onDraftChanged() {
+            root.syncField();
+        }
+    }
+
+    function syncField() {
+        if (replyInput.text === Assistant.draft)
+            return;
+        replyInput.syncing = true;
+        replyInput.text = Assistant.draft;
+        replyInput.cursorPosition = replyInput.text.length;
+        replyInput.syncing = false;
     }
 
     function sendReply() {
@@ -81,9 +114,17 @@ AssistantSurface {
         if (text === "")
             return;
         pickerOpen = false;
-        // The field empties once the reply has gone (onVisibleChanged); a
-        // question that could not go keeps its words here.
+        // Sent, the draft empties; a question that could not go keeps its
+        // words.
         Assistant.replyWith(text);
+    }
+
+    // The question back in the field, to change and send again.
+    function editQuestion() {
+        pickerOpen = false;
+        Assistant.editQuestion();
+        replyInput.forceActiveFocus();
+        replyInput.cursorPosition = replyInput.text.length;
     }
 
     // Spoken, the reply goes through the composer, which listens.
@@ -101,6 +142,13 @@ AssistantSurface {
         }
         Assistant.followReply();
         pickerOpen = !pickerOpen;
+    }
+
+    // The opened steps are the body's last block: scroll down to them, their
+    // first step at the top when they are longer than the box shows.
+    function showSteps() {
+        scroller.to = Math.max(0, Math.min(stepsView.y, bodyFlick.contentHeight - bodyFlick.height));
+        scroller.restart();
     }
 
     function readOn() {
@@ -125,7 +173,7 @@ AssistantSurface {
             Text {
                 id: who
                 anchors.verticalCenter: parent.verticalCenter
-                text: I18n.tr("Wiz")
+                text: I18n.tr("Whiz")
                 color: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
@@ -209,11 +257,12 @@ AssistantSurface {
     Item {
         id: body
         width: parent.width
-        visible: root.answerText !== "" || root.hasExtras
+        visible: root.answerText !== "" || root.hasExtras || root.steps.length > 0 || root.contextLost
         height: visible ? bodyFlick.height : 0
 
         Flickable {
             id: bodyFlick
+            objectName: "assistantReplyBody"
             width: parent.width
             height: Math.min(bodyColumn.implicitHeight,
                 Math.max(Theme.scaled(72), root.room - root.chromeHeight))
@@ -227,6 +276,31 @@ AssistantSurface {
                 id: bodyColumn
                 width: bodyFlick.width
                 spacing: root.spacing
+
+                // The service could not pick the conversation up again and
+                // asked this one afresh: what he answered did not know the
+                // earlier messages.
+                Row {
+                    objectName: "assistantContextLost"
+                    width: parent.width
+                    visible: root.contextLost
+                    spacing: Theme.scaled(7)
+
+                    Sym {
+                        id: lostGlyph
+                        name: "history"
+                        size: Theme.iconSmall
+                        color: Theme.amber
+                    }
+                    Text {
+                        width: parent.width - lostGlyph.width - parent.spacing
+                        text: I18n.tr("I lost track of our earlier messages, so I answered this one on its own.")
+                        wrapMode: Text.WordWrap
+                        color: Theme.textMid
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                    }
+                }
 
                 AssistantMarkdown {
                     id: answer
@@ -450,6 +524,9 @@ AssistantSurface {
                         delegate: Rectangle {
                             id: pluginRow
                             required property var modelData
+                            // Added here, in Settings or with `cybex plugin enable`.
+                            readonly property bool onBar: AssistantTurnViews.widgetOnBar(modelData.id,
+                                Assistant.addedWidgets, root.widgetsOnBar)
                             width: extras.width
                             height: Theme.scaled(44)
                             radius: root.innerRadius
@@ -470,7 +547,7 @@ AssistantSurface {
                             Column {
                                 anchors.left: pluginGlyph.right
                                 anchors.leftMargin: Theme.scaled(9)
-                                anchors.right: addButton.left
+                                anchors.right: pluginRow.onBar ? onBarLabel.left : addButton.left
                                 anchors.rightMargin: Theme.scaled(8)
                                 anchors.verticalCenter: parent.verticalCenter
 
@@ -484,7 +561,8 @@ AssistantSurface {
                                 }
                                 Text {
                                     width: parent.width
-                                    text: I18n.format("%1 · off until added", [pluginRow.modelData.id])
+                                    text: pluginRow.onBar ? pluginRow.modelData.id
+                                        : I18n.format("%1 · off until added", [pluginRow.modelData.id])
                                     elide: Text.ElideRight
                                     color: Theme.textLow
                                     font.family: Theme.fontMono
@@ -494,26 +572,57 @@ AssistantSurface {
 
                             AssistantButton {
                                 id: addButton
+                                objectName: "assistantAddWidget"
                                 anchors.right: parent.right
                                 anchors.rightMargin: Theme.scaled(7)
                                 anchors.verticalCenter: parent.verticalCenter
+                                visible: !pluginRow.onBar
                                 label: I18n.tr("Add to bar")
                                 primary: true
                                 controlHeight: Theme.scaled(28)
                                 onTriggered: Assistant.addWidget(pluginRow.modelData.id)
                             }
+
+                            Row {
+                                id: onBarLabel
+                                objectName: "assistantWidgetOnBar"
+                                anchors.right: parent.right
+                                anchors.rightMargin: Theme.scaled(12)
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: pluginRow.onBar
+                                spacing: Theme.scaled(5)
+
+                                Sym {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "check"
+                                    size: Theme.iconSmall
+                                    color: Theme.ok
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: I18n.tr("On the bar")
+                                    color: Theme.textMid
+                                    font.family: Theme.fontMenu
+                                    font.pixelSize: Theme.typography.secondary
+                                }
+                            }
                         }
                     }
 
-                    Text {
-                        width: parent.width
-                        visible: Assistant.notice !== ""
-                        text: Assistant.notice
-                        wrapMode: Text.WordWrap
-                        color: Theme.textMid
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                    }
+                }
+
+                // What he did, folded until asked for, under what the turn
+                // left to act on, which stays in view above the fade. Its
+                // toggle sits with the actions below.
+                AssistantSteps {
+                    id: stepsView
+                    toggleShown: false
+                    width: parent.width
+                    // Opened, the list grows at the end: follow it into view.
+                    onHeightChanged: if (open) Qt.callLater(root.showSteps)
+                    blockRadius: root.innerRadius
+                    steps: root.steps
+                    turnId: root.turnId
                 }
             }
         }
@@ -553,12 +662,48 @@ AssistantSurface {
     }
 
     // ---- quiet actions ---------------------------------------------------------------
-    // Ghost buttons, their words lined up with the answer's.
-    Row {
+    // Ghost buttons, their words lined up with the answer's. Too many for
+    // one line (a stopped answer offers them all, and Dutch words are long),
+    // they wrap within the card.
+    Flow {
         id: actions
+        objectName: "assistantReplyActions"
         x: -Theme.scaled(6)
-        visible: root.canSpeak || root.canCopy || root.canHandoff
+        width: parent.width + Theme.scaled(6)
+        visible: root.canSpeak || root.canCopy || root.canHandoff || root.canRetry || stepsView.count > 0
         spacing: Theme.scaled(2)
+
+        // A failed or stopped answer: the same question again, in this
+        // conversation with the agent, model and effort it first went with
+        // and without its images (Assistant.retry); or back in the field to
+        // change first.
+        AssistantButton {
+            objectName: "assistantRetry"
+            visible: root.canRetry
+            glyph: "refresh"
+            label: I18n.tr("Try again")
+            accessibleName: I18n.tr("Ask the same question again")
+            tip: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
+            controlHeight: Theme.scaled(28)
+            color: "transparent"
+            enabled: Assistant.connected && !Assistant.busy
+            onTriggered: {
+                root.pickerOpen = false;
+                Assistant.retry();
+            }
+        }
+
+        AssistantButton {
+            objectName: "assistantEditQuestion"
+            visible: root.canRetry
+            glyph: "edit"
+            label: I18n.tr("Edit")
+            accessibleName: I18n.tr("Edit the question")
+            tip: I18n.tr("Edit the question")
+            controlHeight: Theme.scaled(28)
+            color: "transparent"
+            onTriggered: root.editQuestion()
+        }
 
         AssistantButton {
             id: speakButton
@@ -599,6 +744,18 @@ AssistantSurface {
             controlHeight: Theme.scaled(28)
             color: "transparent"
             onTriggered: Assistant.handoff()
+        }
+
+        AssistantButton {
+            objectName: "assistantStepsToggle"
+            visible: stepsView.count > 0
+            glyph: stepsView.open ? "expand_less" : "expand_more"
+            label: stepsView.count === 1 ? I18n.tr("1 step") : I18n.format("%1 steps", [stepsView.count])
+            accessibleName: stepsView.open ? I18n.tr("Hide what Whiz did") : I18n.tr("Show what Whiz did")
+            tip: accessibleName
+            controlHeight: Theme.scaled(28)
+            color: "transparent"
+            onTriggered: stepsView.open = !stepsView.open
         }
     }
 
@@ -648,6 +805,28 @@ AssistantSurface {
         onCloseRequested: root.pickerOpen = false
     }
 
+    // ---- what goes with the reply --------------------------------------------------------
+    AssistantAttachments {
+        id: attached
+        width: parent.width
+        blockRadius: root.innerRadius
+    }
+
+    // What just happened to the reply ("Wait a moment…", why it could not
+    // go), by the field it is about, where the answer's scrolling never
+    // takes it out of view.
+    Text {
+        id: replyNotice
+        objectName: "assistantReplyNotice"
+        width: parent.width
+        visible: Assistant.notice !== ""
+        text: Assistant.notice
+        wrapMode: Text.WordWrap
+        color: Theme.textMid
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.metadata
+    }
+
     // ---- the reply field ---------------------------------------------------------------
     Rectangle {
         id: field
@@ -677,6 +856,8 @@ AssistantSurface {
 
             TextEdit {
                 id: replyInput
+                property bool syncing: false
+
                 objectName: "assistantReplyField"
                 width: replyFlick.width
                 height: Math.max(replyFlick.height, contentHeight)
@@ -687,8 +868,14 @@ AssistantSurface {
                 selectedTextColor: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
-                Accessible.name: I18n.tr("Reply to Wiz…")
+                Accessible.name: I18n.tr("Reply to Whiz…")
                 Accessible.description: I18n.tr("Enter sends. Shift Enter inserts a newline.")
+                Component.onCompleted: text = Assistant.draft
+
+                onTextChanged: {
+                    if (!syncing)
+                        Assistant.draft = text;
+                }
 
                 onCursorRectangleChanged: {
                     if (cursorRectangle.y + cursorRectangle.height > replyFlick.contentY + replyFlick.height)
@@ -711,13 +898,16 @@ AssistantSurface {
                         else
                             root.sendReply();
                         event.accepted = true;
+                    } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
+                        // A picture on the clipboard is attached; text pastes as usual.
+                        Assistant.pasteImage();
                     }
                 }
 
                 Text {
                     visible: replyInput.text === ""
                     width: parent.width
-                    text: I18n.tr("Reply to Wiz…")
+                    text: I18n.tr("Reply to Whiz…")
                     elide: Text.ElideRight
                     color: Theme.textFaint
                     font: replyInput.font
@@ -740,6 +930,17 @@ AssistantSurface {
             }
 
             AssistantButton {
+                objectName: "assistantReplyScreen"
+                visible: Settings.assistantScreenContext
+                glyph: "photo"
+                accessibleName: Assistant.screenAttached ? I18n.tr("Remove the screenshot")
+                    : I18n.tr("Attach the screen")
+                color: Assistant.screenAttached ? Theme.chipHover : "transparent"
+                enabled: !Assistant.capturing
+                onTriggered: Assistant.toggleScreen()
+            }
+
+            AssistantButton {
                 visible: Assistant.voiceAvailable
                 glyph: "mic"
                 accessibleName: I18n.tr("Talk instead of typing")
@@ -754,7 +955,22 @@ AssistantSurface {
                 primary: true
                 accessibleName: I18n.tr("Send")
                 enabled: replyInput.text.trim() !== "" && Assistant.connected && !Assistant.busy
+                    && Assistant.attachmentsReady
                 onTriggered: root.sendReply()
+            }
+        }
+    }
+
+    // Dropped files and images go with the reply, as with the composer's question.
+    DropArea {
+        parent: root
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onDropped: drop => {
+            if (drop.hasUrls) {
+                Assistant.followReply();
+                Assistant.attachUrls(drop.urls);
+                drop.accept();
             }
         }
     }

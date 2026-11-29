@@ -1,4 +1,4 @@
-"""Routines: questions Wiz asks on a schedule (docs/assistant.md).
+"""Routines: questions Whiz asks on a schedule (docs/assistant.md).
 
 The person creates one by asking ("every Monday morning, check this
 computer"), through the routine_create desktop tool, or in Settings →

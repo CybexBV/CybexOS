@@ -141,7 +141,7 @@ def format_help(*, installed=True, release_version='', style=None):
             ('region', 'Timezone and language settings'),
         ]),
         ('AI', [
-            ('ask', 'Ask Wiz from the terminal'),
+            ('ask', 'Ask Whiz from the terminal'),
             ('agent', 'Open your coding CLI (Claude, Codex, OpenCode)'),
         ]),
     ])
@@ -664,21 +664,47 @@ def format_shell_status(data, *, style=None):
     return '\n'.join(lines)
 
 
+def _assistant_agent_state(info, style):
+    """How one agent stands, from the service's own `agents` entry
+    (`{available, label, auth}`, docs/assistant.md): installed is not
+    signed in; only `auth: ready` is."""
+    if not isinstance(info, dict) or info.get('available') is not True or info.get('auth') == 'missing':
+        return style.dim('not installed')
+    auth = info.get('auth')
+    if auth == 'ready':
+        return style.ok('signed in')
+    if auth == 'required':
+        return style.warn('not signed in')
+    return style.warn('sign-in not known')
+
+
 def format_assistant_status(data, *, style=None):
+    """`cybex assistant status`: the service's `hello` answer, which reports
+    each agent's installation and sign-in, and the question at work. The
+    shell's choice of agent lives in its settings, not here."""
     style = style or Style()
     available = data.get('available')
-    agent = data.get('agent') or data.get('selectedAgent') or 'auto'
-    lines = [f'{style.bold("Cybex OS Assistant (Wiz):")} {style.ok("running") if available is not False else style.warn("unavailable")}']
-    lines.append(f'  Agent      {agent}')
+    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running") if available is not False else style.warn("unavailable")}']
+    agent = data.get('agent') or data.get('selectedAgent')
+    if agent:
+        lines.append(f'  Agent      {agent}')
     agents = data.get('agents')
-    if isinstance(agents, dict):
-        summary = ', '.join(
-            f'{name} ({"ready" if isinstance(info, dict) and info.get("available") else "off"})'
-            for name, info in agents.items()
-        )
-        if summary:
-            lines.append(f'  Backends   {summary}')
-    lines.extend(['', style.dim("Ask a question: cybex ask \"<question>\"")])
+    ready = False
+    if isinstance(agents, dict) and agents:
+        for index, (name, info) in enumerate(agents.items()):
+            label = info.get('label') if isinstance(info, dict) and info.get('label') else name
+            heading = 'Agents' if index == 0 else ''
+            lines.append(f'  {heading:<10} {label}: {_assistant_agent_state(info, style)}')
+            ready = ready or (isinstance(info, dict) and info.get('available') is True and info.get('auth') == 'ready')
+    turn = data.get('turn')
+    if isinstance(turn, dict) and turn.get('status') in ('running', 'waiting'):
+        doing = 'waiting for your answer' if turn['status'] == 'waiting' else (turn.get('step') or 'working')
+        lines.append(f'  Now        {doing}')
+    lines.append('')
+    if isinstance(agents, dict) and not ready:
+        lines.append(style.dim('No agent is signed in: sign in from Settings → Assistant.'))
+    else:
+        lines.append(style.dim('Ask a question: cybex ask "<question>"'))
     return '\n'.join(lines)
 
 

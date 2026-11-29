@@ -1,3 +1,5 @@
+.import "AgentModels.js" as AgentModels
+
 // Pure rules for the Cybex OS Assistant (docs/assistant.md): where the
 // character stands, which side of it the box opens on, which agent answers,
 // and how a turn snapshot from the service reads on screen. Shared by QML and
@@ -8,8 +10,6 @@ var EDGE = 12;
 var GAP = 10;
 // The box opens below unless it would get less than this and above has more.
 var MIN_BELOW = 300;
-// A press that moves less than this is a click, not a drag.
-var DRAG_THRESHOLD = 4;
 // Super+I held this long is push-to-talk; a shorter press is a tap.
 var HOLD_MS = 280;
 
@@ -79,8 +79,292 @@ function outputAt(outputs, x, y) {
     return -1;
 }
 
-function dragged(dx, dy) {
-    return Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD;
+// ---- the pointer on the character ------------------------------------------------------
+// A press turns into a drag once it has moved the platform's drag distance
+// (Application.styleHints.startDragDistance, 10 by default), never less than this.
+var DRAG_THRESHOLD = 6;
+// A press this short that comes up this close to where it went down (twice
+// the drag distance) is a click, even if a shaky hand crossed the distance.
+var CLICK_MS = 250;
+
+function dragThreshold(platformDistance) {
+    return Math.max(DRAG_THRESHOLD, Number(platformDistance) || 0);
+}
+
+function dragged(dx, dy, threshold) {
+    var limit = typeof threshold === "number" ? threshold : DRAG_THRESHOLD;
+    return Math.abs(dx) > limit || Math.abs(dy) > limit;
+}
+
+function pressIsClick(dx, dy, ms, threshold) {
+    var limit = typeof threshold === "number" ? threshold : DRAG_THRESHOLD;
+    return ms <= CLICK_MS && Math.sqrt(dx * dx + dy * dy) <= limit * 2;
+}
+
+// Where he takes the pointer, in output coordinates. His box, grown by
+// HIT_PAD for the hat and star that reach past it in some poses; tucked,
+// the box of his tilted drawing. Kept on the output, and tucked at least
+// TUCK_MIN_TARGET wide, so the strip that shows is easy to hit. The input
+// mask and the press test both use this one rectangle.
+var HIT_PAD = 6;
+// Degrees he leans out from behind the edge he is tucked behind.
+var TUCK_TILT = 12;
+var TUCK_MIN_TARGET = 40;
+
+function hitArea(bubble, size, tuck, outputWidth, pad, minimum) {
+    var grow = typeof pad === "number" ? pad : HIT_PAD;
+    var least = typeof minimum === "number" ? minimum : TUCK_MIN_TARGET;
+    var span = size;
+    if (tuck === "left" || tuck === "right") {
+        var angle = TUCK_TILT * Math.PI / 180;
+        span = size * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
+    }
+    var x = bubble.x - (span - size) / 2 - grow;
+    var y = bubble.y - (span - size) / 2 - grow;
+    var left = Math.max(0, x);
+    var right = Math.min(Math.max(0, outputWidth || 0), x + span + grow * 2);
+    if (tuck === "left" && right - left < least)
+        right = left + least;
+    else if (tuck === "right" && right - left < least)
+        left = right - least;
+    return {
+        x: Math.round(left),
+        y: Math.round(y),
+        width: Math.max(0, Math.round(right - left)),
+        height: Math.round(span + grow * 2)
+    };
+}
+
+// The same rectangle where he rests on an output, tucked or not: `place`
+// is Assistant.restingPlace's. Not where a drag holds him, so what keeps
+// clear of him (NotifPolicy.assistantClearance) moves once he lands.
+function restingHitArea(place, size, tuck, outputWidth, pad, minimum) {
+    var x = tuck === "left" || tuck === "right" ? tuckedX(tuck, size, outputWidth) : place.x;
+    return hitArea({ x: x, y: place.y }, size, tuck, outputWidth, pad, minimum);
+}
+
+function within(point, area, margin) {
+    var m = margin || 0;
+    return !!point && !!area && point.x >= area.x - m && point.x < area.x + area.width + m
+        && point.y >= area.y - m && point.y < area.y + area.height + m;
+}
+
+// ---- stepping aside (Settings: assistantFade) --------------------------------------------
+// He fades and lets clicks through only for a pointer that passed across
+// him: in and out quickly, across a good part of him, without slowing. It
+// is decided as the pointer leaves, so a pointer that comes to rest on him
+// (to click him) never fades him. The speed is the pass's whole path over
+// its whole time, never one motion over the milliseconds since the last
+// (events delivered together look infinitely fast that way), and a pass
+// seen in a burst of a few milliseconds is no pass at all. Where the
+// platform gives the events' own velocity, the last one must not have
+// slowed down.
+var PASS_MIN_MS = 12;
+var PASS_MAX_MS = 450;
+// A pause this long between motions over him is slowing down.
+var PASS_GAP_MS = 80;
+// How far across him, as a share of his size, first to last sample.
+var PASS_SHARE = 0.4;
+// Pixels per millisecond.
+var PASS_MIN_SPEED = 0.6;
+
+// samples: [{ x, y, t, v }] while the pointer was on him, in order; v is the
+// speed in px/ms from the event's velocity, 0 when the platform gave none.
+function passedThrough(samples, leftAt, size) {
+    if (!samples || samples.length < 2)
+        return false;
+    var first = samples[0];
+    var last = samples[samples.length - 1];
+    var duration = leftAt - first.t;
+    if (!(duration >= PASS_MIN_MS && duration <= PASS_MAX_MS) || leftAt - last.t > PASS_GAP_MS)
+        return false;
+    var path = 0;
+    for (var i = 1; i < samples.length; i++) {
+        var a = samples[i - 1];
+        var b = samples[i];
+        if (b.t - a.t > PASS_GAP_MS)
+            return false;
+        path += Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2));
+    }
+    var across = Math.sqrt(Math.pow(last.x - first.x, 2) + Math.pow(last.y - first.y, 2));
+    if (across < size * PASS_SHARE)
+        return false;
+    if (path / Math.max(PASS_MIN_MS, last.t - first.t) < PASS_MIN_SPEED)
+        return false;
+    return !(last.v > 0) || last.v >= PASS_MIN_SPEED / 2;
+}
+
+// A pass fades him only once the pointer has gone on out of his
+// surroundings (FADE_NEAR). His default place is by the screen's edge and
+// the bar, where a quick approach easily overshoots his far side by a few
+// pixels and comes straight back to click him: that pointer never got far,
+// so he stays and takes the click. A pass on its way somewhere else is
+// that far within a reading or two, and a return trip to click what is
+// under him comes much later. Waited on for PASS_CONFIRM_MS at most; a
+// pointer back on him, or one that cannot be read, is no pass.
+var PASS_CONFIRM_MS = 600;
+
+function passConfirm(point, area, since, now) {
+    if (!point || within(point, area, 0))
+        return "cancel";
+    if (!within(point, area, FADE_NEAR))
+        return "fade";
+    return now - since >= PASS_CONFIRM_MS ? "cancel" : "wait";
+}
+
+// Faded, he reads the pointer from the compositor (hyprctl cursorpos) and
+// returns when it rests on him, when it has stayed out of his surroundings
+// for a while (so a return trip can still click what is under him), or after
+// FADE_MAX_MS with the pointer off him. No reading at all brings him back.
+var FADE_NEAR = 48;
+var FADE_REST_MS = 250;
+var FADE_JITTER = 4;
+var FADE_HOLD_MS = 2500;
+var FADE_MAX_MS = 20000;
+// How often the pointer is read: near him often, so he returns promptly.
+var FADE_POLL_NEAR_MS = 90;
+var FADE_POLL_FAR_MS = 250;
+// Near him only for this long: a pointer working in the window under him
+// is read at the slower rate after that, not ten times a second.
+var FADE_POLL_FAST_FOR_MS = 1500;
+// Without a reading for this long he returns.
+var FADE_READ_TIMEOUT_MS = 2000;
+// How much of him still shows while faded: enough to find him again on a
+// dark or busy wallpaper (0.22 all but lost him there), little enough that
+// he reads as stepped aside (compared at 0.22, 0.30 and 0.40, 2026-11-29).
+var FADED_OPACITY = 0.35;
+
+function fadeStart(now, point) {
+    return { fadedAt: now, nearAt: now, nearSince: now, stillSince: now, anchor: point || null,
+        near: true, over: false, still: false };
+}
+
+// How long until the next reading: often while the pointer has only just
+// come near him or onto him, and while it stands still on him (it may be
+// coming to rest there), so he returns promptly; less often otherwise.
+function fadePollMs(state, now) {
+    if (!state)
+        return FADE_POLL_FAR_MS;
+    if (state.still)
+        return FADE_POLL_NEAR_MS;
+    return state.near && now - state.nearSince < FADE_POLL_FAST_FOR_MS ? FADE_POLL_NEAR_MS : FADE_POLL_FAR_MS;
+}
+
+// A run of the pointer reader (hyprctl) has ended: whether it read nothing,
+// which brings him back. Only for the run that is still the latest: its end
+// can be reported after the next run has started, and that one has not
+// read anything yet.
+function fadeReadMissed(endedRun, currentRun, read) {
+    return endedRun === currentRun && !read;
+}
+
+// One reading while faded: `point` in output coordinates (null when it could
+// not be read), `area` his hitArea. Returns the next state and whether he
+// comes back, with why.
+function fadeStep(state, point, area, now) {
+    if (!point)
+        return { state: state, unfade: true, reason: "unread" };
+    var near = within(point, area, FADE_NEAR);
+    var over = within(point, area, 0);
+    // Arriving near him, or onto him, starts the fast readings again.
+    var next = {
+        fadedAt: state.fadedAt, nearAt: near ? now : state.nearAt,
+        nearSince: (near && !state.near) || (over && !state.over) ? now : state.nearSince,
+        stillSince: state.stillSince, anchor: state.anchor, near: near, over: over, still: false
+    };
+    var moved = !next.anchor || Math.max(Math.abs(point.x - next.anchor.x), Math.abs(point.y - next.anchor.y)) > FADE_JITTER;
+    if (moved || !over) {
+        next.anchor = { x: point.x, y: point.y };
+        next.stillSince = now;
+    } else {
+        // On him and where the last reading saw it.
+        next.still = true;
+    }
+    if (over && now - next.stillSince >= FADE_REST_MS)
+        return { state: next, unfade: true, reason: "rest" };
+    if (!near && now - next.nearAt >= FADE_HOLD_MS)
+        return { state: next, unfade: true, reason: "away" };
+    if (!over && now - next.fadedAt >= FADE_MAX_MS)
+        return { state: next, unfade: true, reason: "timeout" };
+    return { state: next, unfade: false, reason: "" };
+}
+
+// Back under a still pointer, Hyprland is asked to move it a pixel and back
+// so it looks at his surface again (AssistantWindow's refocus). Only while
+// the pointer is still where the reading that brought him back saw it
+// (`stored`, FADE_JITTER) and on him: a person who has moved on is never
+// pulled back. The pixel is towards his middle, so it stays on him and on
+// his output, also at the output's last column and beside another display.
+// Output coordinates; returns the point to move to, or null.
+function refocusStep(live, stored, area) {
+    if (!live || !stored || !within(live, area, 0))
+        return null;
+    if (Math.max(Math.abs(live.x - stored.x), Math.abs(live.y - stored.y)) > FADE_JITTER)
+        return null;
+    var cx = area.x + area.width / 2;
+    var cy = area.y + area.height / 2;
+    var dx = cx > live.x + 0.5 ? 1 : cx < live.x - 0.5 ? -1 : 0;
+    var dy = dx !== 0 ? 0 : cy > live.y + 0.5 ? 1 : cy < live.y - 0.5 ? -1 : 0;
+    if (dx === 0 && dy === 0)
+        dx = live.x + 1 < area.x + area.width ? 1 : -1;
+    return { x: live.x + dx, y: live.y + dy };
+}
+// The nudge as Hyprland runs it (hyprctl eval): Hyprland itself checks that
+// the pointer is still where the reading saw it (`at`, layout coordinates),
+// then moves it to `step` and back, all in one go. A check made only
+// before hyprctl starts leaves a moment in which a person can move on and
+// still be pulled back. Within REFOCUS_SLACK of `at`, for a reading printed
+// in whole pixels.
+var REFOCUS_SLACK = 1.5;
+
+function refocusLua(step, at) {
+    var move = function (p) {
+        return "hl.dispatch(hl.dsp.cursor.move({ x = " + p.x + ", y = " + p.y + " }))";
+    };
+    return "local p = hl.get_cursor_pos() "
+        + "if p and math.abs(p.x - " + at.x + ") <= " + REFOCUS_SLACK
+        + " and math.abs(p.y - " + at.y + ") <= " + REFOCUS_SLACK + " then "
+        + move(step) + " " + move(at) + " end";
+}
+
+// The first try once his input region is back (a frame or two after he
+// returns), and once more a little later should no hover have followed.
+var REFOCUS_FIRST_MS = 32;
+var REFOCUS_RETRY_MS = 150;
+var REFOCUS_TRIES = 2;
+// Back under a resting pointer, he keeps his faded look until this surface
+// has the pointer (the hover the nudge brings), so he never looks back while
+// a press would still reach the window underneath; for this long at most,
+// past both tries and their hyprctl runs.
+var RETURN_SETTLE_MS = 400;
+
+// His menu (a right click on him): beside where he takes the pointer, level
+// with his top, on the side with room (the right first), never over his
+// face; tucked, beside the strip that still shows. Kept on the output and
+// below the bar's band. `menu` is { width, height }.
+function menuPlacement(area, menu, output, tuck, strip, gap, topReserve) {
+    var width = output.width || 0;
+    var height = output.height || 0;
+    var x;
+    if (tuck === "left")
+        x = strip + gap;
+    else if (tuck === "right")
+        x = width - strip - gap - menu.width;
+    else if (area.x + area.width + gap + menu.width <= width - EDGE)
+        x = area.x + area.width + gap;
+    else
+        x = area.x - gap - menu.width;
+    var top = Math.max(EDGE, topReserve || 0);
+    return {
+        x: Math.round(clamp(x, EDGE, Math.max(EDGE, width - menu.width - EDGE))),
+        y: Math.round(clamp(area.y, top, Math.max(top, height - menu.height - EDGE)))
+    };
+}
+
+// A click on him right after one that opened something (a habitual double
+// click) leaves it open instead of closing it again.
+function clickIgnored(openedAt, now, interval) {
+    return openedAt > 0 && now - openedAt >= 0 && now - openedAt < (interval || 400);
 }
 
 // "auto" follows the `cybex agent` default when it is one of ours and
@@ -142,7 +426,7 @@ function finished(turn) {
     return !!turn && FINISHED_STATUSES.indexOf(turn.status) !== -1;
 }
 
-// What Wiz does for each kind of step the service reports (`stepKind`,
+// What Whiz does for each kind of step the service reports (`stepKind`,
 // docs/assistant.md): a command and a desktop change are both spells.
 var STEP_POSES = {
     think: "thinking", read: "reading", search: "searching", write: "writing", run: "casting",
@@ -188,7 +472,7 @@ function replyOffers(turn, deployment, added, onBar) {
     return widget || review;
 }
 
-// Wiz's pose (Assistant/Wiz.qml), the most urgent state first: being
+// Whiz's pose (Assistant/Wiz.qml), the most urgent state first: being
 // dragged, no service, a file held over him, the microphone, a question
 // waiting, a turn at work (by the kind of its step), a routine's finding, a
 // finished turn's celebration or another happy moment, a long quiet while, a
@@ -356,7 +640,7 @@ function opensLastConversation(state) {
 }
 
 // ---- replies ------------------------------------------------------------------
-// A reply as blocks Wiz draws one by one (AssistantMarkdown.qml), so each has
+// A reply as blocks Whiz draws one by one (AssistantMarkdown.qml), so each has
 // its own spacing and look rather than Qt's Markdown defaults (paragraphs
 // without space between them, deep list indents):
 //   {kind: "text", text}             a paragraph; single newlines break the line
@@ -877,7 +1161,7 @@ var REPEATS = 3;
 // update, then a warning repeated in notifications. `state` holds the
 // moments the shell noticed: {now, updateFailed: {at, version}, kept: {at,
 // version}, warnings: [{key, summary, at}], dismissedAt}. Each lasts an hour
-// and ends once used or when Wiz is asked something else (dismissedAt).
+// and ends once used or when Whiz is asked something else (dismissedAt).
 function situation(state) {
     var s = state || {};
     var now = s.now || 0;
@@ -906,7 +1190,7 @@ function situation(state) {
 }
 
 // Whether a notification reads as something going wrong, which earns it an
-// Ask Wiz action and counts toward a repeated warning.
+// Ask Whiz action and counts toward a repeated warning.
 function looksLikeFailure(summary, body, critical) {
     if (critical)
         return true;
@@ -968,13 +1252,11 @@ function tuckedX(side, size, width) {
 }
 
 // ---- agent and model ------------------------------------------------------------------
-var CLAUDE_MODELS = [{ value: "default", label: "Default" }, { value: "fable", label: "Fable" },
-    { value: "sonnet", label: "Sonnet" }, { value: "opus", label: "Opus" }];
-var CODEX_MODELS = [{ value: "default", label: "Default" }, { value: "gpt-5.6-luna", label: "Luna" },
-    { value: "gpt-5.6-terra", label: "Terra" }, { value: "gpt-5.6-sol", label: "Sol" }];
-
-function modelChoices(agent) {
-    return agent === "codex" ? CODEX_MODELS : CLAUDE_MODELS;
+// The models come from AgentModels.js, which Settings and Notes read too.
+// `current`, a chosen model the list does not have (a vendor renamed it),
+// is offered as itself (`unknown: true`) rather than as nothing.
+function modelChoices(agent, current) {
+    return AgentModels.choices(agent, current);
 }
 
 function modelLabel(agent, value) {
@@ -986,19 +1268,12 @@ function modelLabel(agent, value) {
     return value || "Default";
 }
 
-// How hard the agent thinks. "default" leaves it to the agent's own
-// configuration; Codex also has "none". `short` fits the picker's segments.
-var EFFORT_LEVELS = [
-    { value: "default", label: "Auto", short: "Auto" },
-    { value: "none", label: "None", short: "None" },
-    { value: "low", label: "Low", short: "Low" },
-    { value: "medium", label: "Medium", short: "Med" },
-    { value: "high", label: "High", short: "High" },
-    { value: "xhigh", label: "XHigh", short: "XHigh" },
-    { value: "max", label: "Max", short: "Max" }
-];
-var CLAUDE_EFFORTS = EFFORT_LEVELS.filter(function(choice) { return choice.value !== "none"; });
-var CODEX_EFFORTS = EFFORT_LEVELS;
+// How hard the agent thinks (AgentModels.js). "default" leaves it to the
+// agent's own configuration; Codex also has "none". `short` fits the
+// picker's segments.
+var AUTO_EFFORT = { value: "default", label: "Auto", short: "Auto" };
+var CLAUDE_EFFORTS = [AUTO_EFFORT].concat(AgentModels.efforts("claude"));
+var CODEX_EFFORTS = [AUTO_EFFORT].concat(AgentModels.efforts("codex"));
 
 function effortChoices(agent) {
     return agent === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS;
@@ -1026,6 +1301,17 @@ function effortLabel(agent, value) {
 // ---- telling the person ----------------------------------------------------------------
 // A question that took this long earns a notification when it finishes out of sight.
 var NOTIFY_AFTER_MS = 20000;
+
+// The app name Whiz sends his notifications under, and every name that marks
+// one as his own: before the rename he sent them under his old name, and
+// saved notification history still holds those (docs/assistant.md).
+var NOTIFY_APP_NAME = "Whiz";
+var OWN_APP_NAMES = [NOTIFY_APP_NAME, "Wiz"];
+
+// Whether a notification with this app name is one Whiz sent himself.
+function ownNotification(appName) {
+    return OWN_APP_NAMES.indexOf(String(appName || "")) !== -1;
+}
 
 // Whether a turn's moment ("finished" or "waiting") becomes a notification.
 function notifies(setting, moment, boxVisible, durationMs) {
@@ -1083,6 +1369,46 @@ var exported = {
     GAP: GAP,
     MIN_BELOW: MIN_BELOW,
     DRAG_THRESHOLD: DRAG_THRESHOLD,
+    CLICK_MS: CLICK_MS,
+    dragThreshold: dragThreshold,
+    pressIsClick: pressIsClick,
+    HIT_PAD: HIT_PAD,
+    TUCK_TILT: TUCK_TILT,
+    TUCK_MIN_TARGET: TUCK_MIN_TARGET,
+    hitArea: hitArea,
+    restingHitArea: restingHitArea,
+    within: within,
+    PASS_MIN_MS: PASS_MIN_MS,
+    PASS_MAX_MS: PASS_MAX_MS,
+    PASS_GAP_MS: PASS_GAP_MS,
+    PASS_SHARE: PASS_SHARE,
+    PASS_MIN_SPEED: PASS_MIN_SPEED,
+    passedThrough: passedThrough,
+    PASS_CONFIRM_MS: PASS_CONFIRM_MS,
+    passConfirm: passConfirm,
+    FADE_NEAR: FADE_NEAR,
+    FADE_REST_MS: FADE_REST_MS,
+    FADE_JITTER: FADE_JITTER,
+    FADE_HOLD_MS: FADE_HOLD_MS,
+    FADED_OPACITY: FADED_OPACITY,
+    FADE_MAX_MS: FADE_MAX_MS,
+    FADE_POLL_NEAR_MS: FADE_POLL_NEAR_MS,
+    FADE_POLL_FAR_MS: FADE_POLL_FAR_MS,
+    FADE_POLL_FAST_FOR_MS: FADE_POLL_FAST_FOR_MS,
+    fadePollMs: fadePollMs,
+    fadeReadMissed: fadeReadMissed,
+    refocusStep: refocusStep,
+    REFOCUS_SLACK: REFOCUS_SLACK,
+    refocusLua: refocusLua,
+    REFOCUS_FIRST_MS: REFOCUS_FIRST_MS,
+    REFOCUS_RETRY_MS: REFOCUS_RETRY_MS,
+    REFOCUS_TRIES: REFOCUS_TRIES,
+    RETURN_SETTLE_MS: RETURN_SETTLE_MS,
+    menuPlacement: menuPlacement,
+    FADE_READ_TIMEOUT_MS: FADE_READ_TIMEOUT_MS,
+    fadeStart: fadeStart,
+    fadeStep: fadeStep,
+    clickIgnored: clickIgnored,
     HOLD_MS: HOLD_MS,
     AGENT_IDS: AGENT_IDS,
     AGENT_LABELS: AGENT_LABELS,
@@ -1145,6 +1471,9 @@ var exported = {
     effortFor: effortFor,
     effortLabel: effortLabel,
     NOTIFY_AFTER_MS: NOTIFY_AFTER_MS,
+    NOTIFY_APP_NAME: NOTIFY_APP_NAME,
+    OWN_APP_NAMES: OWN_APP_NAMES,
+    ownNotification: ownNotification,
     notifies: notifies,
     isImagePath: isImagePath,
     localPath: localPath,

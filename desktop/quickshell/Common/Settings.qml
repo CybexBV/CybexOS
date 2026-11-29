@@ -138,6 +138,8 @@ Singleton {
     property bool assistantFade: defaults.assistantFade
     property bool assistantWindowContext: defaults.assistantWindowContext
     property string assistantTuck: defaults.assistantTuck
+    property bool assistantTuckHintSeen: defaults.assistantTuckHintSeen
+    property string assistantSize: defaults.assistantSize
     property bool assistantShown: defaults.assistantShown
     property string assistantScreen: defaults.assistantScreen
     property int assistantX: defaults.assistantX
@@ -245,7 +247,7 @@ Singleton {
         { id: "assistant", group: "System", label: I18n.tr("Assistant"), glyph: "assistant",
             description: I18n.tr("Agent, sign-in, voice, screen context, character and dictation"),
             tabs: [
-                { id: "wiz", label: I18n.tr("Wiz"), description: I18n.tr("Agent, sign-in, voice, screen context and character") },
+                { id: "wiz", label: I18n.tr("Whiz"), description: I18n.tr("Agent, sign-in, voice, screen context and character") },
                 { id: "dictation", label: I18n.tr("Dictation"), description: I18n.tr("Speech model, words, tidy-up and history") }
             ] },
         { id: "applications", group: "System", label: I18n.tr("Applications"), glyph: "apps",
@@ -389,13 +391,15 @@ Singleton {
         power: ["idleLockMins", "idleScreenOffMins", "idleSuspendMins",
             "idleSuspendBatteryOnly", "idleInhibitMode", "idleInhibitUntilMs"],
         region: ["clock24", "unit"],
-        // Where the character stands and whether it is out are runtime
-        // state, reset with the page as idle inhibition is with Power.
+        // Where the character stands, whether it is out and whether its tuck
+        // hint was seen are runtime state, reset with the page as idle
+        // inhibition is with Power.
         assistant: ["assistantAgent", "assistantApprovalPolicy", "assistantClaudeModel", "assistantCodexModel",
             "assistantClaudeEffort", "assistantCodexEffort", "assistantCodexFast",
             "assistantSpeak", "assistantScreenContext", "assistantHistory", "assistantNotify", "assistantHover",
             "assistantFade", "assistantWindowContext",
-            "assistantTuck", "assistantShown", "assistantScreen", "assistantX", "assistantY"],
+            "assistantTuck", "assistantSize", "assistantShown", "assistantScreen", "assistantX", "assistantY",
+            "assistantTuckHintSeen"],
         backup: [],
         keyboard: [],
         home: []
@@ -441,7 +445,7 @@ Singleton {
     // ---- Show me where (docs/assistant.md) ----------------------------------
     // The assistant's settings_show: Settings opens at one row of the search
     // index (SettingsSearchData.ROWS) and, when the row has a key or an
-    // anchor to find it by, a small Wiz points at it
+    // anchor to find it by, a small Whiz points at it
     // (Settings/SettingsGuide.qml) until the person changes that setting,
     // leaves its page or tab, closes Settings or guideTimeout passes. One
     // guide at a time; another call moves him. `guideState` is "" (none),
@@ -466,7 +470,7 @@ Singleton {
         return Object.prototype.hasOwnProperty.call(defaults, key) ? JSON.stringify(root[key]) : "";
     }
 
-    // Returns whether Wiz will point. A row with neither a key nor an anchor
+    // Returns whether Whiz will point. A row with neither a key nor an anchor
     // cannot be found on its page: its page (and tab, or widget dialog)
     // opens without him, and a guide that was running ends.
     function showGuide(row) {
@@ -498,7 +502,7 @@ Singleton {
         return true;
     }
 
-    // The window found the row and Wiz stands beside it: the time runs from here.
+    // The window found the row and Whiz stands beside it: the time runs from here.
     function guideShown() {
         if (guideKey === "")
             return;

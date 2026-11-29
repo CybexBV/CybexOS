@@ -5,7 +5,7 @@ import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 import "../Common/NotesHelpers.js" as NotesHelpers
 
-// A reply as Wiz shows it (docs/assistant.md), block by block
+// A reply as Whiz shows it (docs/assistant.md), block by block
 // (AssistantHelpers.markdownBlocks): paragraphs with room between them, a
 // short line that introduces a list as a small label, a bullet list whose
 // items start with a bold title as a grouped tile of rows, other lists with

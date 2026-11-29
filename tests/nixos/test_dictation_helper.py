@@ -221,8 +221,8 @@ class ApplyTests(HelperTest):
         self.write_config('[whisper]\nmodel = "base"\nlanguage = "en"\nstreaming = true\n'
                           'on_demand_loading = false\n[streaming]\nrevision_mode = true\n')
         calls, runner = self.recorder()
-        MODULE.apply("base", "en", True, "Cybex,\n Hyprland\t Wiz", runner)
-        self.assertEqual(calls[0][4:], ["set", "whisper.initial_prompt", "Cybex, Hyprland Wiz"])
+        MODULE.apply("base", "en", True, "Cybex,\n Hyprland\t Voxtype", runner)
+        self.assertEqual(calls[0][4:], ["set", "whisper.initial_prompt", "Cybex, Hyprland Voxtype"])
 
         self.write_config('[whisper]\nmodel = "base"\nlanguage = "en"\nstreaming = true\n'
                           'on_demand_loading = false\ninitial_prompt = "Cybex"\n[streaming]\nrevision_mode = true\n')
@@ -401,14 +401,14 @@ class ParakeetApplyTests(HelperTest):
 
 
 class CorrectionTests(unittest.TestCase):
-    RULES = [{"heard": "cyber os", "write": "Cybex OS"}, {"heard": "whiz", "write": "Wiz"}]
+    RULES = [{"heard": "cyber os", "write": "Cybex OS"}, {"heard": "voxtipe", "write": "Voxtype"}]
 
     def test_whole_words_in_any_case_and_spacing(self) -> None:
-        self.assertEqual(MODULE.correct("Install Cyber   OS and ask whiz.", self.RULES),
-                         "Install Cybex OS and ask Wiz.")
+        self.assertEqual(MODULE.correct("Install Cyber   OS and start voxtipe.", self.RULES),
+                         "Install Cybex OS and start Voxtype.")
 
     def test_parts_of_words_are_left_alone(self) -> None:
-        self.assertEqual(MODULE.correct("cyberosis and whizzing", self.RULES), "cyberosis and whizzing")
+        self.assertEqual(MODULE.correct("cyberosis and voxtipes", self.RULES), "cyberosis and voxtipes")
 
     def test_broken_rules_are_skipped(self) -> None:
         self.assertEqual(MODULE.correct("a b", [{"heard": "", "write": "x"}, "nonsense", {"heard": "a"}]), "a b")
@@ -553,17 +553,17 @@ class DeliverTests(HelperTest):
                               polisher or (lambda *a, **k: self.fail("no polish")))
 
     def test_corrections_and_basic_tidy_are_typed_and_kept(self) -> None:
-        code = self.deliver("um, ask whiz about cyber os", corrections=[{"heard": "whiz", "write": "Wiz"},
+        code = self.deliver("um, start voxtipe on cyber os", corrections=[{"heard": "voxtipe", "write": "Voxtype"},
                                                                         {"heard": "cyber os", "write": "Cybex OS"}])
         self.assertEqual(code, 0)
-        self.assertEqual(self.typed, ["Ask Wiz about Cybex OS."])
+        self.assertEqual(self.typed, ["Start Voxtype on Cybex OS."])
         self.assertEqual([event["event"] for event in self.events], ["tidying", "typing", "result"])
         result = self.events[-1]
         self.assertEqual((result["status"], result["original"], result["tidied"], result["app"]),
-                         ("typed", "um, ask Wiz about Cybex OS", True, "Thunderbird"))
+                         ("typed", "um, start Voxtype on Cybex OS", True, "Thunderbird"))
         entry = MODULE.load_entries()[0]
         self.assertEqual((entry["text"], entry["status"], entry["tidy"], entry["words"]),
-                         ("Ask Wiz about Cybex OS.", "typed", "basic", 5))
+                         ("Start Voxtype on Cybex OS.", "typed", "basic", 5))
         self.assertEqual(oct(MODULE.history_path().stat().st_mode & 0o777), "0o600")
 
     def test_terminals_get_the_words_as_heard(self) -> None:
@@ -662,7 +662,7 @@ class HistoryTests(HelperTest):
         self.assertEqual(MODULE.suggestions(), [])
 
     def test_changed_words_are_short_replacements_and_case_fixes(self) -> None:
-        self.assertEqual(MODULE.changed_words("ask whiz now", "ask Wiz now"), [("whiz", "Wiz")])
+        self.assertEqual(MODULE.changed_words("start voxtipe now", "start Voxtype now"), [("voxtipe", "Voxtype")])
         self.assertEqual(MODULE.changed_words("cybex is fine", "Cybex is fine"), [("cybex", "Cybex")])
         self.assertEqual(MODULE.changed_words("one", "a completely different sentence of many words"), [])
 

@@ -233,7 +233,7 @@ Column {
 
             // One message per state (2026-11-24 review): how many are new,
             // or "Nothing new" over older ones. An empty list says it once,
-            // under Wiz, so the header stays quiet.
+            // under Whiz, so the header stays quiet.
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: text !== ""
@@ -326,7 +326,7 @@ Column {
             delegate: HistoryRow {}
         }
 
-        // Nothing kept at all: Wiz rests where the cards would be, asleep
+        // Nothing kept at all: Whiz rests where the cards would be, asleep
         // while Focus holds notifications back, over one line. Idle he holds
         // still between a blink or a glance, so an open, empty centre draws
         // next to nothing.
@@ -396,7 +396,7 @@ Column {
         }
     }
 
-    // Nothing kept, nothing to say or clear: Wiz's empty state ends the tab.
+    // Nothing kept, nothing to say or clear: Whiz's empty state ends the tab.
     DrawerFooter {
         visible: Notifs.count > 0
         info: Notifs.count === 0 ? ""

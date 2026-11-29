@@ -1,4 +1,4 @@
-// "Show me where": where Settings' guide puts the small Wiz beside a row
+// "Show me where": where Settings' guide puts the small Whiz beside a row
 // (Common/SettingsGuide.js), and how the pieces around it are wired: the
 // assistant's settings_show tool, the guide's state in Settings and the row
 // that stays marked while he points.
@@ -213,7 +213,7 @@ test("only a known key that is not the assistant's own can be changed", () => {
     assert.match(TOOLS, /return Guide\.searchResult\(SearchData\.ROWS, query, SettingsHelpers\.defaults\(\), key => Settings\[key\],\s*key => blockedKey\(key\)\);/);
 });
 
-test("a row Wiz cannot point at opens its page and says so", () => {
+test("a row Whiz cannot point at opens its page and says so", () => {
     const show = TOOLS.match(/function showSetting\(text, respond, fail\) \{[\s\S]*?\n    \}/)[0];
     assert.match(show, /const row = Guide\.rowFor\(SearchData\.ROWS, text\);/);
     assert.match(show, /if \(!Guide\.pointable\(row\)\) \{\s*Settings\.showGuide\(row\);[\s\S]*?return respond\(Object\.assign\(place, \{ shown: false,\s*note: "Settings is open on " \+ page/);

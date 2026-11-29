@@ -51,7 +51,13 @@ def validate_screenshot(shots_dir, value):
 
 
 def collect_attachments(shots_dir, value, validate=None):
-    """(text attachments for the note, images): what the person attached."""
+    """(text attachments for the note, images): what the person attached.
+
+    An image's `screenshot` is true only for a screenshot of the desktop;
+    an image without it (dropped, pasted, or from an older shell) is one
+    the person attached. Its note keeps the flag, so prompt.turn_text tells
+    the agent which is which, also when the question is asked again later.
+    """
     if value in (None, ""):
         return [], []
     if not isinstance(value, list) or len(value) > MAX_ATTACHMENTS:
@@ -64,8 +70,14 @@ def collect_attachments(shots_dir, value, validate=None):
         kind = item["kind"]
         label = " ".join(str(item.get("label") or "").split())[:200]
         if kind == "image":
-            images.append(check_screenshot(item.get("path")))
-            notes.append({"kind": "image", "label": label})
+            # Said of the image, so the shell keeps a good screenshot that
+            # goes with it (a refused "screenshot" is deleted there).
+            try:
+                images.append(check_screenshot(item.get("path")))
+            except RpcFault as fault:
+                raise RpcFault(fault.code, "An attached image is no longer available, or is not a PNG or JPEG.") \
+                    from None
+            notes.append({"kind": "image", "label": label, "screenshot": item.get("screenshot") is True})
         elif kind == "file":
             path = item.get("path")
             if not isinstance(path, str) or not os.path.isabs(path):
@@ -125,6 +137,13 @@ class Client:
         self.task.cancel()
         with contextlib.suppress(Exception):
             self.writer.close()
+
+
+def has_screenshot(shot, notes):
+    """Whether a desktop screenshot goes with the question: the screenshot
+    button's (turn.start's `screenshot`) or an attached image marked as one."""
+    return shot is not None or any(note.get("kind") == "image" and note.get("screenshot") is True
+                                   for note in notes or [])
 
 
 class Lane:

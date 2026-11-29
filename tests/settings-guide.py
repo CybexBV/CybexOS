@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """"Show me where" in the real Settings window, under a private headless Sway:
 the assistant's settings_show tool (Common/AssistantTools.qml) opens Settings
-at a row and a small Wiz points at it (Settings/SettingsGuide.qml). Never
+at a row and a small Whiz points at it (Settings/SettingsGuide.qml). Never
 touches a session, the user's config or the host.
 
 Run through nix develop with grim and wtype on PATH, e.g.
@@ -11,7 +11,7 @@ It checks the tool's answer and its failures (a row this computer does not
 show among them); that every row of the search index with a key or an
 anchor is found and pointed at, and a row with neither opens its page and
 tab without him; that a row on a page's second tab opens on that tab and a
-row found by its search anchor is pointed at like a keyed one; that Wiz
+row found by its search anchor is pointed at like a keyed one; that Whiz
 stands at the row and
 covers neither its label nor its control at a wide and a narrow window, for
 a row near the top and the bottom of a page, inside a folded Advanced group
@@ -159,7 +159,7 @@ def main():
         assert laptop in battery.read_text()
         battery.write_text(battery.read_text().replace(laptop, 'readonly property bool isLaptop: false'))
 
-        # The handle of every row of the search index that Wiz can point at.
+        # The handle of every row of the search index that Whiz can point at.
         pointable = json.loads(subprocess.run(
             ['node', '-e', 'const { load } = require(process.argv[1]); const G = load("SettingsGuide.js");'
              ' process.stdout.write(JSON.stringify(load("SettingsSearchData.js").ROWS'
@@ -255,10 +255,10 @@ def main():
             return reply
 
         def pointing(key, label):
-            """Wiz settled at KEY's row: in the area, clear of its label and controls."""
+            """Whiz settled at KEY's row: in the area, clear of its label and controls."""
             s = wait(lambda: (s := state()).get('state') == 'pointing' and s.get('key') == key
                      and s.get('wiz') and s['wiz']['opacity'] == 1 and not s['wiz']['animating'] and s,
-                     f'Wiz settled at {key} ({label})', 12)
+                     f'Whiz settled at {key} ({label})', 12)
             wiz, spot = s['wiz'], s['spot']
             assert s['inView'] and wiz['visible'] and wiz['pose'] == 'pointing', s
             assert spot['fits'], (label, s)
@@ -284,7 +284,7 @@ def main():
                      f'the guide ended: {reason}')
             # He leaves: nothing of him is left once he has gone.
             return wait(lambda: (s := state()).get('wiz') is None and not s.get('shown') and s,
-                        f'Wiz gone after {reason}')
+                        f'Whiz gone after {reason}')
 
         try:
             (base / 'sway.conf').write_text('output HEADLESS-1 mode 1440x900\nseat seat0 fallback true\n'
@@ -346,7 +346,7 @@ def main():
             assert state()['ended'] == 'missing', state()
 
             # A row with neither a key nor an anchor: Settings opens its page
-            # and tab without Wiz, and the answer says so and where to look.
+            # and tab without Whiz, and the answer says so and where to look.
             # A guide that was pointing on that page ends.
             assert show('shortcuts-add')['ok']
             pointing('shortcuts-add', 'before a row he cannot point at')
@@ -355,7 +355,7 @@ def main():
                 'row': 'keyboard:hand-written-shortcuts', 'label': 'Hand-written shortcuts', 'page': 'Keyboard',
                 'tab': 'Shortcuts', 'group': 'Keyboard shortcuts', 'widget': '',
                 'where': 'Keyboard › Shortcuts › Hand-written shortcuts', 'shown': False,
-                'note': 'Settings is open on Keyboard › Shortcuts, but Wiz cannot point at this row there. '
+                'note': 'Settings is open on Keyboard › Shortcuts, but Whiz cannot point at this row there. '
                         'Tell the person where to look on that page: Keyboard shortcuts › Hand-written shortcuts.'}}, reply
             s = ended('other')
             assert (s['open'], s['page'], s['tab'], s['state']) == (True, 'keyboard', 'shortcuts', ''), s
@@ -369,7 +369,7 @@ def main():
             ipc('guide-test', 'close')
 
             # A row near the top of a page, in a wide window: the answer says
-            # where it is in Settings' words, and Wiz stands in the margin
+            # where it is in Settings' words, and Whiz stands in the margin
             # before the label, pointing at it.
             reply = show('glassEnabled')
             assert reply['ok'], reply
@@ -388,7 +388,7 @@ def main():
             reply = show('shellFontSize')
             assert reply['ok'] and reply['result']['label'] == 'Base font size', reply
             pointing('shellFontSize', 'inside Advanced')
-            # A second call moves the same Wiz to another row of the page.
+            # A second call moves the same Whiz to another row of the page.
             reply = show('themeMode')
             assert reply['ok'], reply
             moved = pointing('themeMode', 'moved on the same page')
@@ -443,7 +443,7 @@ def main():
             assert show('pointerHideIdle')['ok']
             pointing('pointerHideIdle', 'before scrolling')
             ipc('guide-test', 'scrollPage', '0')
-            wait(lambda: not state().get('inView'), 'Wiz hidden with the row scrolled away')
+            wait(lambda: not state().get('inView'), 'Whiz hidden with the row scrolled away')
             assert state()['state'] == 'pointing'
 
             # The time runs out.

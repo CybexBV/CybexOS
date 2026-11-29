@@ -1,6 +1,6 @@
 # Cybex OS Assistant
 
-The assistant is Wiz, a small character who floats above every window. Ask
+The assistant is Whiz, a small character who floats above every window. Ask
 him about Cybex OS by typing or by holding a key and talking; he answers in a
 small box under himself. It can change desktop preferences, create personal widgets,
 prepare system changes for review, write small programs and answer general
@@ -11,6 +11,14 @@ The assistant is summoned, never proactive. It does not watch the screen,
 listen or speak unless asked to for one question. Its notifications, its
 situational suggestion and its routines all follow something the person did
 or set up themselves.
+
+He was called Wiz before. Only the name people see changed: his files
+(`Assistant/Wiz.qml`, `assets/wiz/`), the Settings keys and tab id, the IPC
+target and the `cybex ask` command keep theirs, and searching Settings for
+"wiz" still finds him. He sends his notifications as "Whiz" and counts the
+ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
+`Common/AssistantHelpers.js`). A personal dictation correction that turns
+"whiz" into "Wiz" (Settings → Dictation → Corrections) should be removed.
 
 ## Using it
 
@@ -30,10 +38,17 @@ or set up themselves.
   of smoke, and hiding him makes him vanish the same way — poof. With reduced
   motion he appears and goes at once. Drag the character anywhere, including to
   another display. It stays where it was left, across sessions, and keeps out
-  of the way while game mode is on. The welcome guide's own Wiz stands in for
+  of the way while game mode is on. The welcome guide's own Whiz stands in for
   him while the guide covers the screen, and finishing the guide brings him
   out to his corner (docs/welcome.md).
-- **Check this computer.** The box's first suggestion, Settings → Assistant,
+- **First questions.** A new box suggests what Whiz does on this desktop:
+  **Show me where to change the wallpaper**, **Explain the latest
+  notification** (only when one that is not his own arrived in the last hour;
+  it goes with the question as a chip), **Check this computer**, **Find an app
+  for editing photos**, and with screen context on, **Explain what is on my
+  screen**. None of them changes anything until you say so. A suggestion that
+  fits the moment (below) comes first, followed by three of these.
+- **Check this computer.** One of the box's suggestions, Settings → Assistant,
   the welcome guide's Ready step and `cybexos-runtime ipc assistant check` all
   ask the same question. It tells the service this is a system check, so the
   agent starts from the read-only [`cybex doctor`](system-check.md), explains
@@ -43,22 +58,42 @@ or set up themselves.
 - **Ask** by clicking the character or tapping `Super+I`, then type and press
   Enter. Resting the pointer on him for half a second shows a one-line status
   under him: a reply ready, what he is working on, a question waiting for
-  you, a routine's finding, or "Ask me anything". A pointer passing over him
-  does nothing. Settings → Assistant → **When the pointer rests on Wiz**
-  chooses Show status (default), Open the box (the box opens without taking
-  the keyboard, as before) or Nothing.
+  you, a routine's finding, or "Ask me anything". The line stays while the
+  pointer moves onto it, and a click on it opens the box. A pointer that
+  only passes over him shows nothing (but see **Keeping out of the way**).
+  Settings → Assistant → **When the pointer rests on Whiz** chooses Show
+  status (default), Open the box (the box opens without taking the keyboard,
+  as before) or Nothing.
+- **Clicking him.** He takes the pointer wherever he is drawn, his hat and
+  star included, and tucked, the strip that shows is at least 40 pixels
+  wide. A press that moves less than the system's drag distance is a click,
+  and so is a short press that ends near where it began, so a shaky hand
+  does not drag him. A second click right after the one that opened his box
+  (a double click) leaves the box open. A right click opens his menu: New
+  question, History, Tuck away (or Bring out), Assistant settings and Hide
+  Whiz. Screen readers press him as a click does.
 - **Context besides the screenshot.** What goes with a question shows as
   removable chips above the field, and goes with that one question only:
   - the focused window's app and title, added when a new box opens
     (Settings → **Include the focused window**, on by default);
   - selected text: `Super+Shift+I` opens the box with the primary
     selection attached;
-  - files and images dropped on Wiz (a ring shows where, and he is curious,
+  - files and images dropped on Whiz (a ring shows where, and he is curious,
     hands out to catch it, while one is held over him) or on the box, and
     images pasted with `Ctrl+V`. Images go to the agent as images; other
     files as text, up to 256 KB, and the service refuses anything that is
     neither. Dropped and pasted images are copied to the scratch folder and
     deleted with the answer, like screenshots.
+
+  The new box and a reply's own field show the same chips
+  (`AssistantAttachments`): what is attached in one is there in the other
+  until it is sent. They stay while you hold the key to talk, since
+  push-to-talk sends at once and they go with what you say. A dropped image
+  says **Attaching…** until its copy is there, and **Could not be attached**
+  in red when the copy failed; neither is sent. Send waits for the one and
+  asks you to remove the other. Each image tells the agent whether it is a
+  desktop screenshot Whiz took or a picture of your own (`screenshot` under
+  [Protocol](#protocol)).
 - **Agent, model and effort.** The logo at the end of the field (in a new
   box and in a reply's own field) shows who answers; resting on it names the
   agent, model and effort. A click opens a small picker that floats over the
@@ -74,20 +109,26 @@ or set up themselves.
   An agent that is not signed in offers sign-in. In a short box the picker
   may cover the header, its closing note gives way and only the model list
   scrolls, so effort stays in reach. Esc closes the picker before the box.
+  The models and efforts come from one list, `Common/AgentModels.js`, which
+  the picker, Settings → Assistant and the Notes widget all read, so a
+  vendor's rename is made once. A saved model the list does not have (a
+  vendor renamed it, or the setting was written by hand) is kept and shown
+  as itself, marked **Not in the list**, instead of quietly falling back to
+  Default; anything the service would refuse falls back.
 - **A suggestion that fits the moment.** The new box's first suggestion can
   follow what just happened: an update that failed ("Why did the update
   fail?", with what Software Update knows attached), a Cybex OS update that
   was kept ("What's new in 1.0.10?"), or a warning repeated three times in an
   hour in the notifications ("Why does "Wi-Fi disconnected" keep
   happening?"). A grey line says why it is there. It lasts an hour, until it
-  is used, or until Wiz is asked something else; there is never more than
+  is used, or until Whiz is asked something else; there is never more than
   one.
 - **Each box is a conversation.** Clicking the character, tapping `Super+I`,
-  Ask Wiz in the launcher and `cybex assistant ask` start a new conversation
+  Ask Whiz in the launcher and `cybex assistant ask` start a new conversation
   once the box has closed (a click elsewhere, `Esc`, the close button or the
   menubar button). The exception keeps an answer from getting lost: while a
   question is still running or waiting for your answer, or its answer has not
-  been seen, Wiz opens that one instead. Hovering opens the box as it was
+  been seen, Whiz opens that one instead. Hovering opens the box as it was
   left. **Reply** under an answer, or a conversation picked from History,
   continues it.
 - **History.** The new box lists your three most recent conversations under
@@ -97,13 +138,15 @@ or set up themselves.
   fading into the box. A conversation still running says **Working**, one waiting for
   you **Your move**. Picking one shows its questions and answers above the
   field, laid out like a reply: each question in a bubble on the right, each
-  answer under it with its headline, and a quiet line under the answer with
-  Speak, Copy, Terminal and who answered in how long. A failed answer shows
-  as the reply's red block; only the latest offers its fix. What you type
+  answer under it with its headline, its **N steps** and a quiet line under
+  the answer with Speak, Copy, Terminal and who answered in how long. An
+  answer given without the earlier messages says so, as in a reply. A failed
+  answer shows as the reply's red block; only the latest offers its fix, and
+  a failed or stopped latest answer offers **Try again** and **Edit**. What you type
   continues it with the agent it started with, even if Settings now prefers
   the other. Its **⋯** button opens a small menu over the conversation:
   **Continue in a terminal**, **Copy conversation**, **New conversation** and
-  **Delete conversation**. History can be read while Wiz works on another question
+  **Delete conversation**. History can be read while Whiz works on another question
   (the clock button on the working pill); a new question waits until he is
   free.
 - **Corners and focus.** The box keeps its mockup's round corners rather
@@ -119,12 +162,12 @@ or set up themselves.
   button; the conversation goes at once and **Undo** brings it back until the
   box closes or another is deleted. **Clear history…** asks once, inside the
   box, and removes every conversation, stopping one still running (a change
-  it already staged stays in Software Update). Only Wiz's history is
+  it already staged stays in Software Update). Only Whiz's history is
   cleared: Claude Code's and Codex's own session files stay, so their own
   `--resume` lists are untouched. Settings → Assistant → Conversations shows
   the count and opens or clears the history too.
-- **Ask Wiz from the launcher.** When what you type in the launcher
-  (`Super+Space`) matches no app or action, its one row is **Ask Wiz**, with
+- **Ask Whiz from the launcher.** When what you type in the launcher
+  (`Super+Space`) matches no app or action, its one row is **Ask Whiz**, with
   your words quoted under him. Enter or a click closes the launcher and asks
   them, as typing them into the box would; the character comes out if it was
   hidden. Without a signed-in agent the question waits in the box behind the
@@ -134,14 +177,14 @@ or set up themselves.
   and game mode off. Nothing about the screen is sent; if the box already
   holds a screenshot, the question waits there with it for you to send or
   detach.
-- **Ask Wiz where things go wrong.** A failure notification (critical, or one
-  that reads as an error) carries an **Ask Wiz** action, and Software
-  Update's problem page an **Ask Wiz about this** button. Either opens the
+- **Ask Whiz where things go wrong.** A failure notification (critical, or one
+  that reads as an error) carries an **Ask Whiz** action, and Software
+  Update's problem page an **Ask Whiz about this** button. Either opens the
   box with what that place knows attached as a chip and the question typed;
-  nothing is sent until Enter. They show only while Wiz can answer.
+  nothing is sent until Enter. They show only while Whiz can answer.
 - **Ask where a setting is.** "Where do I change the wallpaper?" or "where
   do I turn on the glass effect?" opens Settings on that page, scrolled to
-  the row (a folded **Advanced** group unfolds), and a small Wiz stands
+  the row (a folded **Advanced** group unfolds), and a small Whiz stands
   beside the row and points at it while the row stays lit. The answer says
   where it is in Settings' own words ("Appearance › Glass effect"). He
   leaves when you change that setting, go to another page, close Settings,
@@ -158,7 +201,11 @@ or set up themselves.
   searches an orb, writes on a scroll, casts a spell for a command or a
   change, brews an install, or hands work to a helper (see
   [The character](#the-character)). The star on his hat twinkles while he
-  works. Clicking the character while it works tucks the box away; his star
+  works. Under the step, the answer's latest lines show as they stream in:
+  plain text without Markdown's marks (`AssistantTurnViews.streamTail`),
+  the newest line at the foot and older ones fading out at the top. It
+  grows a line at a time to two to five lines, as the box's room allows, so
+  the box never jumps far. Clicking the character while it works tucks the box away; his star
   stays lit when the reply is ready. `Super+I` brings the box back with its
   **Ask something else…** field.
 - **How it ended.** A finished question gets a nod and a sparkle, a
@@ -173,23 +220,23 @@ or set up themselves.
 - **A second question meanwhile** is answered alongside, in its own
   conversation, with permission only to look: read, search, the web, and
   read-only commands and desktop tools. If it needs to change something, it
-  says what it would change and waits as **Up next**; Wiz asks it again,
+  says what it would change and waits as **Up next**; Whiz asks it again,
   with changes allowed, as soon as the current question is done. **Run now**
   stops the current question first (after asking); × removes the waiting
   one. At most one question runs alongside and one waits; a question that
   continues the running conversation waits too. While either is there, a
-  small wisp works beside Wiz; it also shows while a routine runs.
+  small wisp works beside Whiz; it also shows while a routine runs.
 - **A notification** says when a question that took longer than 20 seconds
   has finished, or when a question needs your answer, while the box was not
   in view on the screen you are using (hidden, tucked, another display, game
   mode). Its buttons are the reply's own (Add to bar, Review change…, Open);
-  Open brings Wiz out with that conversation. Settings → **Notify when Wiz
+  Open brings Whiz out with that conversation. Settings → **Notify when Whiz
   finishes**: When the box is closed (default), Always, Never. Focus and
   game mode keep it in the notification centre, as any notification.
 - **Replies** stay beside the character until closed. The box points at him
   with a small tail, and a faint light at the tail takes his mood: the accent
   normally, amber while he waits for you, red after a failure (every box has
-  the tail, the light and the same raised look). The header says **Wiz**,
+  the tail, the light and the same raised look). The header says **Whiz**,
   who answered and how long it took; your question sits in a bubble on the
   right, up to three lines. The answer leads with its first sentence as a
   headline (`AssistantMarkdown`'s `lead`), and is laid out block by block: a
@@ -209,7 +256,40 @@ or set up themselves.
   the reply); the microphone opens the box for that conversation and
   listens. A button drawn with only a glyph shows its name on hover or
   keyboard focus, and every button takes the pointer over at least 32 px.
-  Each code block has its own **Copy** button.
+  Each code block has its own **Copy** button. The reply's field carries
+  attachments as the new box does: its screen button (with screen context
+  on), `Ctrl+V` for an image, and a file dropped on the open reply, which
+  joins that conversation's next question, all shown as chips above it.
+- **What he did.** Under an answer, a quiet **N steps** toggle opens the
+  numbered list of the tools he used (the service keeps at most 60), each
+  with its file, command or place in grey (`AssistantSteps`). It starts
+  folded for every answer. The reply and History's conversations show it.
+- **Try again and Edit.** A failed or stopped answer offers **Try again**,
+  which asks the same question again in the same conversation with its
+  agent, model and effort, and **Edit**, which puts the question back in the
+  field to change before sending. In a conversation from History only the
+  latest answer offers them. Try again does not send the question's images
+  again (the service deleted them once used).
+- **Lost context.** When the agent could not pick the conversation's
+  session up again (deleted, or made on another computer) and answered in a
+  new one, the answer says "I lost track of our earlier messages, so I
+  answered this one on its own." The earlier questions still show; the agent
+  just did not know them (`contextLost` under [Protocol](#protocol)).
+- **A draft per conversation.** Words typed and not sent stay with their
+  conversation: closing the box, opening another conversation or starting a
+  new one keeps them, and going back brings them back. A new conversation
+  has its own. Sending empties only the field the words came from; Try again
+  and a question asked alongside leave it alone. The 30 most recently left
+  drafts are kept, in the shell's memory until it restarts.
+  Attachments, the screenshot and images still being attached belong to the
+  conversation they were added in too: another conversation shows its own,
+  and a question the service refuses brings them back to its own draft. A
+  question asked alongside while Whiz works carries none.
+  A question asked from elsewhere (Ask Whiz in the launcher, `cybex
+  assistant ask`, Check this computer) starts a new conversation on its own
+  and never takes the chips or screenshot waiting in the new question's
+  draft. A file dropped on Whiz while he works waits in the draft of the
+  conversation he is working in.
 - **What changed** is listed under the answer, one row each with its own
   Undo: a preference named as Settings names it, where it lives
   ("Appearance · Theme") and its old and new value ("Glass effect Off → On";
@@ -227,13 +307,37 @@ or set up themselves.
   (behind the right edge he faces left, so it does), resting on him shows
   his status, and a click or `Super+I` brings him out; picked up, he turns
   back.
-  A pointer that sweeps across him without stopping makes him fade to a
-  ghost and lets its clicks through to the window underneath, until it moves
-  away or rests on him for half a second (Settings → **Fade while working
-  under Wiz**, on by default).
+  The first time he is tucked, a note beside him says where he went and
+  that a click on his hat brings him back; it shows once
+  (`assistantTuckHintSeen`), not again after he is hidden and shown.
+  Notification toasts on his display keep clear of him: they end above him,
+  or start below him when he sits near their corner
+  (`NotifPolicy.assistantClearance`).
+  A pointer that passes right across him, in and out quickly over a good
+  part of him without slowing, makes him fade to a ghost and lets its clicks
+  through to the window underneath. This is decided as the pointer leaves
+  him, and he fades only once it has gone on out of his surroundings (48
+  pixels), so a pointer that comes to rest on him, or overshoots him a
+  little and comes straight back to click him, never fades him. Faded, he comes back once the pointer rests on him for a quarter
+  second, a few seconds after it has gone elsewhere (so a return trip can
+  still click what is under him), when fading is switched off, or at once
+  if the pointer's position cannot be read (Settings → **Fade while working
+  under Whiz**, on by default). Back under a still pointer, he asks Hyprland
+  to move the pointer a pixel towards his middle and back
+  (`hl.dsp.cursor.move`), only while it is still where it rested: Hyprland
+  only sends a surface the pointer once it moves, so without that the next
+  click would still reach the window underneath.
+  Hyprland checks that the pointer is still there as it moves it. Until
+  the pointer is his again (0.4 s at most) he keeps his faded look, so he
+  never looks back while a click would still miss him. The rules and their
+  numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `passConfirm`,
+  `fadeStep`, `fadePollMs`, `refocusStep`, `refocusLua`).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
-  `cybex assistant status` prints the service's state as JSON.
+  `cybex assistant status` says whether the service runs, whether each
+  agent is installed and signed in (installed alone is not ready), and what
+  the question at work is doing; `--json` prints the service's own `hello`
+  answer.
 - **Screen context**, when enabled in Settings → Assistant, adds a screen
   button to the box. It attaches one screenshot of the display the character is
   on, taken with the character hidden, to that one question. The image is
@@ -260,7 +364,8 @@ while refusals and Undo remain in effect:
 | The system check (`cybex doctor`, `cybex doctor --json`; see [System check](system-check.md)) | Allowed |
 | Update history and build logs (`cybex update history`, `cybex update log ID`) | Allowed, without a password in the administrator's own session ([Updates](updates.md)) |
 | Editing desktop preferences (`~/.config/cybexos/…`) and personal plugins (`~/.local/share/cybexos/plugins/…`) | Allowed; the reply offers **Undo** |
-| Staging a system change (`cybex update stage local`, `cybex software stage …`) | Allowed; administrator authentication is still requested by polkit |
+| Staging a system change (`cybex update stage local` or another scope, `firmware` included; `cybex apps install --json …` with NixOS apps and `cybex apps remove --json --source nix …`; the desktop's own `cybex software stage …`) | Allowed; administrator authentication is still requested by polkit. With `--yes` (applies without the review) or without `--json` (waits to confirm), `cybex apps` is an ordinary command |
+| `cybex apps install` or `remove` that may change a Flathub app (a Flathub ID such as `org.gimp.GIMP`, `--source flathub`, a removal without `--source nix`, which may match a Flathub app by ID or display name, or a word a shell expansion makes) | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools: `cybex apps` would change the account at once, without the approval card or Undo those tools give. The policy reads the words the way the CLI's argparse does (options anywhere, `--source=…` and unique abbreviations, `--`, quoted names with spaces) and checks every command of a pipeline, `&&`/`;` chain, subshell, substitution and `sh -c` script, like the other refusals |
 | Applying a staged change (`cybex update apply …`) | A review card with the actual package changes; **Apply…** then asks for the administrator password |
 | Vendor files (`/nix/store`, `/etc/cybexos`, `/run/current-system`) | Refused |
 | `nixos-rebuild`, `sudo`, rebooting or powering off | Refused |
@@ -280,7 +385,9 @@ enables it with `cybex plugin enable`.
 Both agents get Cybex OS's own tool server, `cybexos`
 (`desktop/assistant/cybexos_assistant/mcp.py`, started by the agent as
 `cybexos-assistant mcp` for the assistant's own processes only). Its tools
-apply live, check values, and record every change for Undo:
+apply live and check values. Changes to preferences, the wallpaper, routines
+and Flathub apps are recorded for Undo; opening an app, showing a setting and
+acting on windows and workspaces are not, and closing a window always asks:
 
 | Tool | What it does | Without asking |
 | --- | --- | --- |
@@ -288,7 +395,7 @@ apply live, check values, and record every change for Undo:
 | `settings_set`, `wallpaper_set` | Change a preference (checked exactly as the Settings window checks it; the assistant's own settings are refused) or the wallpaper (a Wallhaven image is downloaded into the wallpaper folder) | Yes; listed under Changed |
 | `routine_create`, `routine_delete` | Create or remove a routine | Yes; listed under Changed |
 | `app_open`, `window_focus`, `window_move`, `workspace_switch` | Open an app, focus or move a window, show a workspace | Yes |
-| `settings_show` | Open Settings at one row, where a small Wiz points at it, or on its page (see below) | Yes, but not alongside or in routines: opening a window is not looking. Nothing to undo |
+| `settings_show` | Open Settings at one row, where a small Whiz points at it, or on its page (see below) | Yes, but not alongside or in routines: opening a window is not looking. Nothing to undo |
 | `window_close` | Close a window | **Always asks**, even under Always allow: the app may have unsaved work |
 | `flatpak_install`, `flatpak_remove` | Install or remove a Flathub app for this account (`cybex software flathub`), waiting until it is done | Asks under Ask first; listed under Changed, and Undo removes or reinstalls it |
 
@@ -315,19 +422,19 @@ else its search anchor, else its page and label (`keyboard:keyboard-layouts`;
 it when the person asks where a setting is or how to find it, and to change
 a setting with `settings_set` when asked to change it. For a row with a key
 or an anchor, Settings opens at the row (its own tab, a widget's dialog, an
-unfolded **Advanced** group), and the tool answers once Wiz stands there,
+unfolded **Advanced** group), and the tool answers once Whiz stands there,
 with where it is in the words the window shows: `{"row", "label", "page",
 "tab", "group", "widget", "where": "Appearance › Glass effect", "shown":
 true}`. A row with neither cannot be found on its page: Settings opens that
-page and tab (or the widget's dialog) without Wiz, ends a guide that was
+page and tab (or the widget's dialog) without Whiz, ends a guide that was
 running, and answers at once with `"shown": false` and a `note` that says
 where on the page to look, which the agent passes on. An unknown row, a
 setting no row shows, and a row this computer does not show (Settings looks
 for four seconds) fail with a sentence for the agent. Its step reads
 "Showing a setting" and its `stepKind` is `change`: like `app_open` it acts
-on the desktop, so the corner Wiz casts while the window opens.
+on the desktop, so the corner Whiz casts while the window opens.
 
-In Settings (`Settings/SettingsGuide.qml`), a 48 px Wiz in the `pointing`
+In Settings (`Settings/SettingsGuide.qml`), a 48 px Whiz in the `pointing`
 pose stands beside the row, facing it, and points with his wand; the row
 keeps its search wash and gets a 2 px accent ring for as long as he points.
 Where he stands is plain geometry (`Common/SettingsGuide.js`): the first of
@@ -344,51 +451,54 @@ view. The guide ends, and he leaves, when the person changes that setting,
 leaves the page or tab, closes Settings, another jump lands (search, a Home
 link), the row goes away (a dialog closed, a group folded) or after 30
 seconds. One guide at a time. Nothing of him exists between guides; the
-corner Wiz is not involved.
+corner Whiz is not involved.
 
 ## Changes and Undo
 
-Everything Wiz changes is recorded in a change log
+Everything Whiz changes is recorded in a change log
 (`desktop/assistant/cybexos_assistant/changes.py`). A preference changed
 in `shell.json` becomes one entry per key, by its value rather than its
 bytes, so the shell rewriting the file does not stop Undo; a widget is one
 entry for its folder; other files one entry each, with the earlier version
 kept on disk (0600) so Undo survives a restart of the service. Apps, routines
 and staged system changes (which Software Update owns and undoes) are entries
-too. Settings → Assistant → **Changes Wiz made** lists them by day, links each
+too. Settings → Assistant → **Changes Whiz made** lists them by day, links each
 to its conversation, and offers Undo, Remove or Delete while it can still be
 undone. The log follows **Keep conversations**: 30 days, forever, or nothing
 saved; clearing the history clears it too.
 
 ## Routines
 
-A routine is a question Wiz asks on a schedule: every day, every week on a
+A routine is a question Whiz asks on a schedule: every day, every week on a
 day, every month on a day (1–28) at a time, or after each kept Cybex OS
 update. Create one by asking ("every Monday morning, check this computer"),
 which the agent does with `routine_create` and the reply shows as a
 **Routine created** card, or in Settings → Assistant → **Routines**, where
 each can also be run now, paused, edited or removed.
 
-A routine runs only while the person is logged in, when Wiz is free; one
+A routine runs only while the person is logged in, when Whiz is free; one
 missed while the computer was off runs once at the next chance. It only
 looks: its question may not change anything, and fixes wait for the person
 in its conversation, which History marks with a calendar. Its reply starts
 with a verdict line the service reads and removes. With a finding, or always
-when the routine says so, a notification follows and Wiz's star stays amber
+when the routine says so, a notification follows and Whiz's star stays amber
 until the conversation is opened; with nothing to report, only History has
 the run. Routines are kept in `routines.json` beside the conversations, whatever
 **Keep conversations** says.
 
 ## Settings
 
-Settings → Assistant, stored in `~/.config/cybexos/shell.json`:
+Settings → Assistant, stored in `~/.config/cybexos/shell.json`. The service
+reads exactly the file the shell writes (`Common/Settings.qml`), under
+`$HOME`, whatever `XDG_CONFIG_HOME` says, so an approval or history choice is
+never missed:
 
 | Key | Values | Default |
 | --- | --- | --- |
 | `assistantAgent` | `auto`, `claude`, `codex` | `auto` (the `cybex agent` default when it is Claude Code or Codex, else whichever is installed) |
 | `assistantApprovalPolicy` | `always` (Always allow), `ask` (Ask first) | `always` |
-| `assistantClaudeModel` | `default`, `fable`, `sonnet`, `opus` | `default` |
-| `assistantCodexModel` | `default`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol` | `default` |
+| `assistantClaudeModel` | `default`, `fable`, `sonnet`, `opus` (`Common/AgentModels.js`), or another name the agent accepts, kept as written | `default` |
+| `assistantCodexModel` | `default`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, or another name, as above | `default` |
 | `assistantClaudeEffort` | `default`, `low`, `medium`, `high`, `xhigh`, `max` | `default` |
 | `assistantCodexEffort` | `default`, `none`, `low`, `medium`, `high`, `xhigh`, `max` | `default` |
 | `assistantCodexFast` | Codex's Fast tier (only with a ChatGPT sign-in) | `false` |
@@ -396,16 +506,18 @@ Settings → Assistant, stored in `~/.config/cybexos/shell.json`:
 | `assistantScreenContext` | offer the screen button | `false` |
 | `assistantHistory` | keep conversations and the change log: `month` (30 days), `forever`, `session` (until you log out; nothing saved) | `month` |
 | `assistantNotify` | notify when a question finishes or waits: `closed` (while the box is not in view), `always`, `never` | `closed` |
-| `assistantHover` | resting the pointer on Wiz: `status`, `open` (the box), `nothing` | `status` |
-| `assistantFade` | fade and let clicks through while the pointer sweeps over him | `true` |
+| `assistantHover` | resting the pointer on Whiz: `status`, `open` (the box), `nothing` | `status` |
+| `assistantFade` | fade and let clicks through after a pointer passes right across him | `true` |
 | `assistantWindowContext` | a new question carries the focused window's app and title | `true` |
 | `assistantTuck` | the screen edge he is tucked behind: `""`, `left`, `right` | `""` |
+| `assistantSize` | Whiz's size: `small`, `medium`, `large` | `medium` |
+| `assistantTuckHintSeen` | the first tuck's hint was shown | `false` |
 | `assistantShown` | the character is on screen | `false` |
 | `assistantScreen`, `assistantX`, `assistantY` | where it was left | primary display, top right |
 
 ### The character
 
-Wiz is a small figure in a charcoal cloak and cape under an oversized,
+Whiz is a small figure in a charcoal cloak and cape under an oversized,
 slightly crooked hat with the red Cybex band. His face stays in shadow; two
 glowing ice-white eyes, with eyelids, carry the expression. He has pale
 mittens on sleeves that stretch, a wand, boots, and a star that hangs from the
@@ -443,7 +555,7 @@ first: carried, asleep, curious, listening to your voice, needs input, the
 work pose (thinking while your words are transcribed), a routine's finding,
 the celebration (shrug, proud or finished), happy, drowsy, sorry, listening
 to the box, pointing, idle. Greeting is there for the welcome guide; other
-surfaces use the rest as [Wiz elsewhere](#wiz-elsewhere) says.
+surfaces use the rest as [Whiz elsewhere](#whiz-elsewhere) says.
 
 The star on his hat is his one status light. It replaces the amber and the
 blue pip he used to carry:
@@ -462,7 +574,7 @@ A ring round the star fills as a job reports how far it is (`progress`, 0 to
 pose. Only Software Update's status page sets `progress`, from the same
 measured fraction as its progress bar: a download whose size is known, or
 the firmware's percent. A turn reports only steps, never how far it is, so
-the assistant's Wiz has no ring.
+the assistant's Whiz has no ring.
 `helper` puts the wisp beside him in any pose but asleep: the assistant sets
 it while a second question is answered alongside, one waits Up next, or a
 routine runs (`Assistant.helper`), and only then, as the wisp keeps him
@@ -499,7 +611,7 @@ after he is put down. Dropped, he lands with a thud, eyes squeezed shut and a
 puff of dust, harder the faster he was moving; his hat lands a beat later,
 crooked, and he shakes it straight.
 
-Wiz is cheap to keep on screen. He is drawn from still layers
+Whiz is cheap to keep on screen. He is drawn from still layers
 (`desktop/quickshell/assets/wiz/`), each rendered once at its final size and
 then only moved: no canvas, and no per-frame script except while he is being
 dragged. A sleeve is one picture, turned and stretched from the shoulder.
@@ -507,7 +619,7 @@ Only what every pose shows is always there: his body, face, hat, hands and
 star. What a pose or a moment adds (the runes, whatever he works with, the
 wisp, the z's, the sparkles, the progress ring, his legs and all that a drag
 throws about) is made as it fades in and let go once it has faded out, which
-takes the main thread about half a millisecond. A Wiz that never works, like
+takes the main thread about half a millisecond. A Whiz that never works, like
 the one in the empty notification centre, holds none of it.
 
 The overlay covers the whole display, so every frame he draws is a frame of
@@ -536,14 +648,14 @@ Animator moves from the file and fails for one that is not put back.
 
 The accent costs nothing per frame either. The layers that carry magic are
 drawn again from the rig once per accent (a few milliseconds) and shared by
-every Wiz on screen (`Common/WizArt.qml`); a change of theme redraws them
+every Whiz on screen (`Common/WizArt.qml`); a change of theme redraws them
 once. The ring's arc is drawn again only when `progress` moves a sixtieth.
 Qt loads a picture in the accent off the main thread, so the first time a pose
 needs one it shows a frame or two into the pose's fade. `WizArt` also holds
 the one copy of the rig: a script imported by `Wiz.qml` itself would be loaded
-again for every Wiz and every part he is built of.
+again for every Whiz and every part he is built of.
 
-Measured against the Wiz he replaced (2026-11-26), each pair at the same
+Measured against the Whiz he replaced (2026-11-26), each pair at the same
 moment, in a private headless Sway with Quickshell drawing on Mesa's llvmpipe,
 where the processor does the graphics card's work too: idle and a waiting
 question draw the same few frames a second as before (about 10 and 14,
@@ -551,12 +663,12 @@ averaged over 80 s) for the same processor time, and every kind of work draws
 the display's 60 frames a second, as the old working pose did, for up to a
 tenth more time on the main and render threads together.
 
-He holds less memory than that Wiz did. Counted as the difference between nine
+He holds less memory than that Whiz did. Counted as the difference between nine
 of him on screen and one (the shell's private memory, three runs each, all
-within 0.1 MB), a resting Wiz holds 0.9 MB, where the old one held 4.4 MB,
+within 0.1 MB), a resting Whiz holds 0.9 MB, where the old one held 4.4 MB,
 2.7 MB of it his own copy of the rig's script. After every pose and a drag he
 holds 2.0 MB (5.7 MB before): what has run once keeps that much, and further
-turns add nothing. The first Wiz on screen also brings the rig and the
+turns add nothing. The first Whiz on screen also brings the rig and the
 pictures, 5.3 MB in all (11.6 MB before), and each further size he is shown
 at brings its own pictures, about 0.5 MB. The shell's total says little about
 him: its allocator hands freed memory back late, so the total moves by tens of
@@ -567,7 +679,9 @@ run `scripts/export-wiz` to rebuild the layers, the still poses in
 `assets/wiz/` and the installer's pictures; the tests fail while they are out
 of date.
 
-### Wiz elsewhere
+<a id="wiz-elsewhere"></a>
+
+### Whiz elsewhere
 
 The same character shows the state of the system's other long or uncertain
 moments, and each pose means the same thing everywhere: thinking is checking,
@@ -581,7 +695,7 @@ only once, in the welcome guide's hello; everywhere else he only shows.
 | Installer ([installation](installation.md)) | the system check (thinking, then happy, or the amber star), the Software step (the amber star), the installation (brewing), done (finished), stopped (the amber star) or failed (sorry) |
 | Welcome guide ([welcome](welcome.md)) | a greeting on Hello, asleep on Connect until an agent is signed in, the system check on Ready, then the hop to his corner |
 | Software Update ([updates](updates.md)) | every status page: thinking while checking, brewing while preparing, installing or restoring, with the ring round his star when a download or the firmware reports how far it is; a thumbs-up for a kept Cybex OS version and its What's New |
-| Launcher | **Ask Wiz** when nothing matches: curious, hands out for your words |
+| Launcher | **Ask Whiz** when nothing matches: curious, hands out for your words |
 | Notifications | the empty notification centre; asleep under Focus |
 | Notes | the empty notes popover, pointing at **Write a note** |
 | Settings | only when asked where a setting is: beside its row, pointing at it ([Desktop tools](#desktop-tools)) |
@@ -593,7 +707,7 @@ review, Settings pages (he appears there only when asked to show a
 setting), the update review, the menubar, other notification toasts, the
 boot menu, the boot splash and its disk unlock, the lock screen and the
 recovery desktop. While the welcome guide fills the
-screen, its Wiz is the only one: the corner Wiz waits and takes over when the
+screen, its Whiz is the only one: the corner Whiz waits and takes over when the
 guide closes.
 
 The menubar, boot splash and documents use the corresponding logo assets
@@ -641,7 +755,14 @@ the shortcut and the service; nothing in `shell.json` is lost.
     so the reply can follow along.
   - `prompt.py` — the instructions appended to the agent's own system
     prompt, and the per-question notes (attachments, looking only, a
-    routine).
+    routine). His name, Whiz, is one constant (`NAME` in `__init__.py`)
+    used there and in the desktop tools' descriptions. The instructions stay
+    short and point at the installed `cybexos` skill
+    (`/run/current-system/sw/share/cybexos/skill/SKILL.md`) for the details;
+    its `references/assistant.md` holds the rules for him. A test
+    (`PromptSkillAgreementTest` in `tests/nixos/test_assistant_wiz.py`) keeps
+    the two in agreement: every `cybex` command the prompt names must parse
+    as a public command of the real CLI and be documented in the skill.
   - `changes.py` — the change log behind Undo.
   - `routines.py` — routines and their schedules.
   - `desktop.py` — the desktop tools: schemas, kinds and step labels.
@@ -683,7 +804,7 @@ Requests:
 | `hello` | `{client, protocol: 1}` | `{protocol, agents, turn, conversations, speech}` |
 | `auth.status` | `{}` | `{agents}` — refresh installation/sign-in status; Codex's entry carries `fast: true` for a ChatGPT sign-in, `fast: false` for any other, nothing when unknown |
 | `auth.login` | `{agent: "claude" \| "codex"}` | `{argv, cwd}` — the agent's own login command, which the shell runs in the background |
-| `turn.start` | `{text, agent, model?, effort?, fast?, conversation?, screenshot?, attachments?, context?}` | `{turn}` (its `lane` says whether it runs in the main lane or alongside), or `{queued}` when it waits; error `-32001` once one question already waits, `-32002` for a conversation no longer in the history. Without `conversation` the question starts a new one; with it, it continues that conversation with its own agent. `effort` is one of the agent's levels (`""` or `default` leaves it to the agent; a level only the other agent has is dropped); Claude Code gets `--effort`, and a new model or effort restarts its process on the same session. `fast` is for Codex only: `true` sends the `priority` service tier, `false` the `default` tier (standard speed even when `config.toml` asks for Fast), absent sends none; with a sign-in other than ChatGPT the service turns it off |
+| `turn.start` | `{text, agent, model?, effort?, fast?, conversation?, screenshot?, attachments?, context?}` | `{turn}` (its `lane` says whether it runs in the main lane or alongside), or `{queued}` when it waits. `attachments` is a list of `{kind, label, path?, text?}` (`kind` is `window`, `selection`, `text`, `file` or `image`), and an image also carries `screenshot`: `true` for a desktop screenshot Whiz took, `false` for the person's own picture (below); error `-32001` once one question already waits, `-32002` for a conversation no longer in the history. Without `conversation` the question starts a new one; with it, it continues that conversation with its own agent. `effort` is one of the agent's levels (`""` or `default` leaves it to the agent; a level only the other agent has is dropped); Claude Code gets `--effort`, and a new model or effort restarts its process on the same session. `fast` is for Codex only: `true` sends the `priority` service tier, `false` the `default` tier (standard speed even when `config.toml` asks for Fast), absent sends none; with a sign-in other than ChatGPT the service turns it off |
 | `turn.stop` | `{lane?}` | `{stopped}`; `lane` is `main` (default) or `side` |
 | `queue.remove`, `queue.run` | `{}` | `{ok}` — drop the waiting question, or stop the main one so it starts now |
 | `change.list` | `{}` | `{changes: [entry]}`, newest first, each with `status` (`applied`, `undone`, `blocked` with `blockedBy`, `changed`, `system`) and `undoable` |
@@ -694,7 +815,7 @@ Requests:
 | `approval.respond` | `{id, decision: "allow" \| "always" \| "deny"}` | `{ok}` |
 | `turn.undo` | `{id}` | `{restored: [path], skipped: [path]}` — every change of that answer that can still be undone |
 | `conversation.list` | `{query?}` | `{conversations: [summary]}`, newest first; `query` matches titles, questions and answers without case |
-| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt`) and `resumable` |
+| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt, steps, model, effort, fast`, and `contextLost: true` on a turn that started a new agent session) and `resumable`. `model`, `effort` and `fast` are what the question was asked with, always present and `null` for the agent's default (`fast` is `true`, `false`, or `null` for Codex's own setting), so Try again from History asks the same way |
 | `conversation.delete` | `{id}` | `{ok}`; stops its running question first |
 | `conversation.restore` | `{id}` | `{conversation: summary}` — the one deleted last only |
 | `conversation.clear` | `{}` | `{ok}`; stops a running question, removes every conversation and the kept answer |
@@ -712,10 +833,23 @@ rejects an existing credential also marks that agent as requiring sign-in.
 was asked on, whether the reply will be spoken (the agent then keeps it short
 and avoids tables and code), and the shell's language. `purpose:
 "system-check"` marks a question asking the assistant to check this computer:
-the turn's note tells the agent to run `cybex doctor --json` first, follow the
-skill's system check reference, and propose fixes without changing anything
-until the person agrees. Any other `purpose` is ignored. The system prompt is
-the same for every turn.
+the turn's note tells the agent to run the `doctor_run` tool (`cybex doctor
+--json` without the desktop tools) first, follow the skill's system check
+reference, and propose fixes without changing anything until the person
+agrees. Any other `purpose` is ignored. The system prompt is the same for
+every turn.
+
+`screenshot` is the path of the screenshot button's capture of the desktop.
+An `attachments` image (`{kind: "image", path, label, screenshot?}`) carries
+`screenshot: true` only when it is a desktop screenshot too; without it (a
+dropped or pasted image, or a shell that does not send the flag) it is an
+image the person attached. The turn's note says which is which, and the
+snapshot's `screenshot` is true only with a desktop screenshot.
+
+A question answered alongside that needed a change is asked again in the main
+lane with everything it was asked with: the model, effort and `fast`, the
+`context`, the attachments and the images, which wait with it (and are
+deleted when it runs or is removed).
 
 Notifications:
 
@@ -766,9 +900,29 @@ A turn snapshot:
   "staged": "8f3a2c…",
   "screenshot": false,
   "resumable": true,
-  "conversation": "c-5d1e…"
+  "conversation": "c-5d1e…",
+  "contextLost": false,
+  "model": "opus",
+  "effort": "high",
+  "fast": false
 }
 ```
+
+`model`, `effort` and `fast` are what the question was asked with (`null`
+when the agent's own default was used; for `fast`, `null` is Codex's own
+setting and `false` standard speed), so the
+shell's Try again can ask the same way. The history keeps them on each turn
+(`turns[].model`, `turns[].effort`, `turns[].fast`, always stored, `null` for
+the default), and after a restart the service restores them on the last
+answer from its conversation's record, so Try again after a restart, or from
+History, asks as the person first did.
+
+`contextLost` is true when the agent could not continue the conversation's
+session (Claude Code's `--resume` failed, or Codex's `thread/resume`) and the
+question went on in a new one, which does not know the earlier questions
+though the person still sees them. The turn keeps working; the flag is in
+the turn's events and in its history record, where it is stored only when
+true (missing means false).
 
 A conversation summary:
 

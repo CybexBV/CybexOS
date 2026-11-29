@@ -507,7 +507,7 @@ def interactive(release):
         print('\n3 of 5 · Software\n')
         print('What will you use this computer for? Choose as many as you like. Every app is')
         print('prebuilt, so nothing compiles here. Add or remove apps later in Software.')
-        print('Always included: Firefox, Files, LocalSend, Codex, the Wiz assistant and')
+        print('Always included: Firefox, Files, LocalSend, Codex, the Whiz assistant and')
         print('terminal tools, plus Google Chrome, 1Password and Claude Code with')
         print('proprietary applications.\n')
         profiles = [profile['id'] for profile in catalogue['profiles']

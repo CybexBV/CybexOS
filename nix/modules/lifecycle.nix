@@ -126,7 +126,7 @@ in {
             && subject.local && subject.active && subject.isInGroup("wheel")) {
           return polkit.Result.YES;
         }
-        // Reading update history and build logs changes nothing. Wiz runs
+        // Reading update history and build logs changes nothing. Whiz runs
         // each command on its own, so a prompt per read meant typing the
         // password again and again; changes still ask every time.
         if (action.id == "org.cybexos.update-records"

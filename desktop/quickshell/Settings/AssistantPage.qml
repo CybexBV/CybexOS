@@ -60,9 +60,31 @@ SettingsPage {
         }
     }
 
+    // The models Whiz's picker offers too (AgentModels.js): the agent's own
+    // default first, and a saved name the list does not have as itself.
+    function modelChoices(agent, current) {
+        return AssistantHelpers.modelChoices(agent, current).map(choice => ({ value: choice.value,
+            label: choice.value === "default"
+                ? (agent === "codex" ? I18n.tr("Codex's default") : I18n.tr("Claude Code's default"))
+                : choice.unknown ? I18n.format("%1 (not in the list)", [choice.value]) : choice.label }));
+    }
+
+    // Words a setting's value can be, in the person's language, as Whiz's
+    // own list of changes says them (AssistantChanges.qml).
+    function valueWord(text) {
+        switch (text) {
+        case "On": return I18n.tr("On");
+        case "Off": return I18n.tr("Off");
+        case "default": return I18n.tr("Default");
+        case "none": return I18n.tr("None");
+        case "empty": return I18n.tr("Empty");
+        default: return text;
+        }
+    }
+
     function changeValue(row) {
         const time = Qt.formatTime(new Date(row.at), Settings.clock24 ? "HH:mm" : "h:mm AP");
-        const what = row.kind === "setting" ? row.before + " → " + row.after
+        const what = row.kind === "setting" ? page.valueWord(row.before) + " → " + page.valueWord(row.after)
             : row.detail === "created" ? I18n.tr("created")
             : row.detail === "installed" ? I18n.tr("installed")
             : row.detail === "removed" || row.detail === "deleted" ? I18n.tr("removed")
@@ -264,9 +286,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Claude Code model")
                 settingKey: "assistantClaudeModel"
-                model: [{ value: "default", label: I18n.tr("Claude Code's default") },
-                    { value: "fable", label: "Fable" }, { value: "sonnet", label: "Sonnet" },
-                    { value: "opus", label: "Opus" }]
+                model: page.modelChoices("claude", Settings.assistantClaudeModel)
                 hint: page.installedLabel(page.claudeInstalled)
             }
             SelectRow {
@@ -280,9 +300,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Codex model")
                 settingKey: "assistantCodexModel"
-                model: [{ value: "default", label: I18n.tr("Codex's default") },
-                    { value: "gpt-5.6-luna", label: "Luna" }, { value: "gpt-5.6-terra", label: "Terra" },
-                    { value: "gpt-5.6-sol", label: "Sol" }]
+                model: page.modelChoices("codex", Settings.assistantCodexModel)
                 hint: page.installedLabel(page.codexInstalled)
             }
             SelectRow {
@@ -303,7 +321,7 @@ SettingsPage {
             }
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("Wiz's model button changes these for one conversation.")
+                text: I18n.tr("Whiz's model button changes these for one conversation.")
             }
         }
 
@@ -357,7 +375,17 @@ SettingsPage {
 
             PickerRow {
                 width: parent.width
-                label: I18n.tr("When the pointer rests on Wiz")
+                label: I18n.tr("Whiz’s size")
+                settingKey: "assistantSize"
+                model: [
+                    { value: "small", label: I18n.tr("Small") },
+                    { value: "medium", label: I18n.tr("Medium") },
+                    { value: "large", label: I18n.tr("Large") }
+                ]
+            }
+            PickerRow {
+                width: parent.width
+                label: I18n.tr("When the pointer rests on Whiz")
                 settingKey: "assistantHover"
                 model: [
                     { value: "status", label: I18n.tr("Show status") },
@@ -367,7 +395,7 @@ SettingsPage {
             }
             PickerRow {
                 width: parent.width
-                label: I18n.tr("Notify when Wiz finishes")
+                label: I18n.tr("Notify when Whiz finishes")
                 settingKey: "assistantNotify"
                 model: [
                     { value: "closed", label: I18n.tr("When the box is closed") },
@@ -381,7 +409,7 @@ SettingsPage {
             }
             SwitchRow {
                 width: parent.width
-                label: I18n.tr("Fade while working under Wiz")
+                label: I18n.tr("Fade while working under Whiz")
                 settingKey: "assistantFade"
                 description: I18n.tr("When the pointer sweeps over him, he fades and clicks go to the window underneath. Resting on him brings him back.")
             }
@@ -395,12 +423,12 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Changes Wiz made")
+            title: I18n.tr("Changes Whiz made")
             property string searchAnchor: "assistant-changes"
 
             SettingsHint {
                 width: parent.width
-                text: page.changes.length === 0 ? I18n.tr("Nothing yet. Every preference, file, widget, app and routine Wiz changes is listed here and can be undone.")
+                text: page.changes.length === 0 ? I18n.tr("Nothing yet. Every preference, file, widget, app and routine Whiz changes is listed here and can be undone.")
                     : I18n.tr("Undo restores what was there before. A change that something later changed again waits for that to be undone first.")
             }
 
@@ -419,7 +447,8 @@ SettingsPage {
                         delegate: ValueRow {
                             id: changeRowItem
                             required property var modelData
-                            readonly property var row: AssistantHelpers.changeRow(modelData, SettingsSearchData.ROWS)
+                            readonly property var row: AssistantHelpers.changeRow(modelData, SettingsSearchData.ROWS,
+                                Settings.defaults)
                             width: parent.width
                             label: row.label
                             labelMono: row.kind === "file"
@@ -468,7 +497,7 @@ SettingsPage {
 
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("Questions Wiz asks on a schedule while you're logged in. A routine only looks and reports; fixes wait for you in its conversation. Ask Wiz for one (“every Monday morning, check this computer”) or add one here.")
+                text: I18n.tr("Questions Whiz asks on a schedule while you're logged in. A routine only looks and reports; fixes wait for you in its conversation. Ask Whiz for one (“every Monday morning, check this computer”) or add one here.")
             }
 
             Repeater {

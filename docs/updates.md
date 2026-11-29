@@ -114,7 +114,7 @@ column. Times such as
 menubar does. Release notes are prose: at most 72 characters a line, at
 `Theme.proseLineHeight`, in the interface font.
 
-Wiz, the assistant's character, heads every status page in the pose language
+Whiz, the assistant's character, heads every status page in the pose language
 he uses everywhere ([the assistant](assistant.md)); `UpdatesHelpers.statusPose`
 maps the page to it. He thinks while checking and while finishing after the
 restart, brews (stirs his cauldron) while preparing, installing or
@@ -175,7 +175,7 @@ dismissed.
 
 When a confirmed update, kept by the person or by automatic confirmation,
 moved Cybex OS to a new version, the up-to-date page reads **You're on Cybex OS
-VERSION**. Wiz gives a thumbs-up and sparkles once as the page comes into
+VERSION**. Whiz gives a thumbs-up and sparkles once as the page comes into
 view and settles into happy, and **What's new** opens a page in the same
 window with that release's notes and its important changes (component
 versions, old to new).
@@ -281,7 +281,7 @@ install, rollback or policy change, still requires authorization.
 Reading is the same: `cybex update history` and `cybex update log ID` run a
 helper of their own, `cybexos-update-records`, which only lists deployments and
 prints one build log. Its polkit action (`org.cybexos.update-records`) asks no
-password in an active local session of a `wheel` member, so Wiz can look into
+password in an active local session of a `wheel` member, so Whiz can look into
 an update problem without a prompt per command; anyone else authenticates as
 administrator. Build logs can hold private module diagnostics: they reach only
 that administrator, never world-readable status.
@@ -329,15 +329,19 @@ does not roll back a successfully activated OS. Reboots and shutdowns remain
 explicit. The optional terminal CLI is `cybexos-firmware-update interactive`;
 the desktop has no separate firmware button or terminal launch.
 
-`cybex update stage upstream|cybexos|both|local` pins and checks a selected
-release before evaluation, snapshots the entire personal configuration and
+`cybex update stage upstream|cybexos|both|local|firmware` pins and checks a
+selected release before evaluation, snapshots the entire personal configuration and
 updates only the chosen inputs. Cybex OS-only updates include its source-declared
 vendor dependency graph while preserving root upstream/personal inputs. They
 never select code from a moving branch. A failed combined preview normally
 prepares the release alone at once. NixOS packages alone (`cybex update stage
 upstream`) are only the installed release's revision; packages a newer release
 pins come only with it, so Software Update offers them only together and the
-CLI refuses them alone.
+CLI refuses them alone. `cybex update stage firmware` is the exception: it
+prepares device firmware alone from fwupd's cached metadata, changes no
+configuration, builds nothing, and stages the reviewed devices and versions
+for `cybex update apply`, as the Software Update app's firmware-only update
+does.
 
 Every stage/apply/discard/rollback/confirm request returns `accepted`, a
 `requestId` and its `cybexos-update@ID.service` unit. Acceptance means the request
@@ -556,7 +560,7 @@ computer by design:
   package list reaches (Voxtype with its dictation patch, the automatic-login
   encryption check: the internal `cybexos.updates.ownBuilds`). These include
   Codex and Claude Code, the agent CLIs
-  Wiz drives: Cybex OS packages the vendors' own release builds and keeps
+  Whiz drives: Cybex OS packages the vendors' own release builds and keeps
   them current itself ([vendor updates](releasing.md#vendor-updates)),
   so they do not wait for NixOS's build farm and do not update themselves;
 - unfree vendor downloads, which NixOS never caches: Google Chrome,

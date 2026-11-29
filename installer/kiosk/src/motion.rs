@@ -1,4 +1,4 @@
-//! Reduced motion: Wiz holds still and the activity marks stop blinking.
+//! Reduced motion: Whiz holds still and the activity marks stop blinking.
 //!
 //! The menu's Reduce motion switch sets it for this installer session. It
 //! starts on when `QS_REDUCED_MOTION` asks for it, the desktop's own override

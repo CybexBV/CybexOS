@@ -2,6 +2,7 @@
 .import "SettingsColorHelpers.js" as ColorHelpers
 .import "SettingsDictationHelpers.js" as DictationHelpers
 .import "SettingsDocumentHelpers.js" as DocumentHelpers
+.import "AgentModels.js" as AgentModels
 
 // Pure settings-schema helpers shared by QML and Node tests.
 // Keep this file free of Qt APIs so persistence stays deterministic.
@@ -212,30 +213,16 @@ function dictationVocabularyIn(value, fallback) {
     return DictationHelpers.dictationVocabularyIn(value, fallback);
 }
 
-// Notes title generation deliberately uses a small, reviewed model catalog.
-// Besides making the settings selectable, this prevents a typo from reaching
-// either CLI. Claude's aliases are the ones advertised by the installed CLI;
-// the Codex tiers and effort support come from the OpenAI model catalog.
-var NOTE_CODEX_MODEL_CHOICES = [
-    { value: "gpt-5.6-luna", label: "Luna" },
-    { value: "gpt-5.6-terra", label: "Terra" },
-    { value: "gpt-5.6-sol", label: "Sol" }
-];
-var NOTE_CLAUDE_MODEL_CHOICES = [
-    { value: "fable", label: "Fable" },
-    { value: "sonnet", label: "Sonnet" },
-    { value: "opus", label: "Opus" }
-];
-var NOTE_CODEX_EFFORT_CHOICES = [
-    { value: "none", label: "None" },
-    { value: "low", label: "Low" },
-    { value: "medium", label: "Medium" },
-    { value: "high", label: "High" },
-    { value: "xhigh", label: "XHigh" },
-    { value: "max", label: "Max" }
-];
-var NOTE_CLAUDE_EFFORT_CHOICES = NOTE_CODEX_EFFORT_CHOICES.filter(
-    function(choice) { return choice.value !== "none"; });
+// Notes title generation deliberately uses a small, reviewed model catalog:
+// the one the Assistant uses (AgentModels.js). Besides making the settings
+// selectable, this prevents a typo from reaching either CLI.
+function catalogChoices(choices) {
+    return choices.map(function(choice) { return { value: choice.value, label: choice.label }; });
+}
+var NOTE_CODEX_MODEL_CHOICES = catalogChoices(AgentModels.models("codex"));
+var NOTE_CLAUDE_MODEL_CHOICES = catalogChoices(AgentModels.models("claude"));
+var NOTE_CODEX_EFFORT_CHOICES = catalogChoices(AgentModels.efforts("codex"));
+var NOTE_CLAUDE_EFFORT_CHOICES = catalogChoices(AgentModels.efforts("claude"));
 var NOTE_CODEX_MODELS = NOTE_CODEX_MODEL_CHOICES.map(
     function(choice) { return choice.value; });
 var NOTE_CLAUDE_MODELS = NOTE_CLAUDE_MODEL_CHOICES.map(
@@ -247,20 +234,25 @@ var NOTE_CLAUDE_EFFORTS = NOTE_CLAUDE_EFFORT_CHOICES.map(
 
 // The Cybex OS Assistant (docs/assistant.md). "auto" follows the `cybex agent`
 // default when it is one of the two, else whichever is installed. The model
-// and effort lists reuse the reviewed Notes catalogs; "default" leaves the
-// choice to the agent's own configuration.
+// and effort lists are the same catalog; "default" leaves the choice to the
+// agent's own configuration. A saved model the list no longer has (a vendor
+// renamed it) is kept and shown as itself (AgentModels.savedModel) instead of
+// quietly falling back to the default; an unknown effort still does, as the
+// service refuses it.
 var ASSISTANT_AGENTS = ["auto", "claude", "codex"];
 var ASSISTANT_CLAUDE_MODELS = ["default"].concat(NOTE_CLAUDE_MODELS);
 var ASSISTANT_CODEX_MODELS = ["default"].concat(NOTE_CODEX_MODELS);
 var ASSISTANT_CLAUDE_EFFORTS = ["default"].concat(NOTE_CLAUDE_EFFORTS);
 var ASSISTANT_CODEX_EFFORTS = ["default"].concat(NOTE_CODEX_EFFORTS);
 var ASSISTANT_HISTORY = ["month", "forever", "session"];
-// When Wiz says a question finished or needs an answer (notifications):
+// When Whiz says a question finished or needs an answer (notifications):
 // only while the box is closed, always, or never.
 var ASSISTANT_NOTIFY = ["closed", "always", "never"];
-// What resting the pointer on Wiz does: a status line, the box, or nothing.
+// What resting the pointer on Whiz does: a status line, the box, or nothing.
 var ASSISTANT_HOVER = ["status", "open", "nothing"];
-// The screen edge Wiz is tucked behind; "" when he stands free.
+// How big Whiz stands on the desktop (Assistant.characterSize).
+var ASSISTANT_SIZE = ["small", "medium", "large"];
+// The screen edge Whiz is tucked behind; "" when he stands free.
 var ASSISTANT_TUCK = ["", "left", "right"];
 
 // Group kinds that rest on a visible pill fill rather than transparent
@@ -514,13 +506,13 @@ function defaults() {
         // Off until enabled: the screen button attaches a screenshot only
         // to the question it was pressed for.
         assistantScreenContext: false,
-        // How long Wiz keeps conversations (cybexos_assistant/history.py):
+        // How long Whiz keeps conversations (cybexos_assistant/history.py):
         // "month" (30 days), "forever", or "session" (never saved to disk).
         assistantHistory: "month",
         // A notification for a question that finished or needs an answer
         // while the box was not on screen (ASSISTANT_NOTIFY).
         assistantNotify: "closed",
-        // Resting the pointer on Wiz shows his status; a click opens the box.
+        // Resting the pointer on Whiz shows his status; a click opens the box.
         assistantHover: "status",
         // He fades and lets clicks through while the pointer works under him.
         assistantFade: true,
@@ -528,6 +520,11 @@ function defaults() {
         // chip the person can remove.
         assistantWindowContext: true,
         assistantTuck: "",
+        // The first tuck says where he went (AssistantWindow's tuck hint),
+        // once per person, not once per session.
+        assistantTuckHintSeen: false,
+        // His size: small, medium (the 88 points he always had) or large.
+        assistantSize: "medium",
         // Where the character was left. Runtime state, persisted so a shell
         // reload or a new session finds it there; -1 is the default corner.
         assistantShown: false,
@@ -1177,9 +1174,9 @@ function merge(raw) {
         assistantAgent: enumIn(parsed.assistantAgent, ASSISTANT_AGENTS, d.assistantAgent),
         assistantApprovalPolicy: enumIn(parsed.assistantApprovalPolicy, ["always", "ask"],
             d.assistantApprovalPolicy),
-        assistantClaudeModel: enumIn(parsed.assistantClaudeModel, ASSISTANT_CLAUDE_MODELS,
+        assistantClaudeModel: AgentModels.savedModel("claude", parsed.assistantClaudeModel,
             d.assistantClaudeModel),
-        assistantCodexModel: enumIn(parsed.assistantCodexModel, ASSISTANT_CODEX_MODELS,
+        assistantCodexModel: AgentModels.savedModel("codex", parsed.assistantCodexModel,
             d.assistantCodexModel),
         assistantClaudeEffort: enumIn(parsed.assistantClaudeEffort, ASSISTANT_CLAUDE_EFFORTS,
             d.assistantClaudeEffort),
@@ -1194,6 +1191,8 @@ function merge(raw) {
         assistantFade: boolIn(parsed.assistantFade, d.assistantFade),
         assistantWindowContext: boolIn(parsed.assistantWindowContext, d.assistantWindowContext),
         assistantTuck: enumIn(parsed.assistantTuck, ASSISTANT_TUCK, d.assistantTuck),
+        assistantTuckHintSeen: boolIn(parsed.assistantTuckHintSeen, d.assistantTuckHintSeen),
+        assistantSize: enumIn(parsed.assistantSize, ASSISTANT_SIZE, d.assistantSize),
         assistantShown: boolIn(parsed.assistantShown, d.assistantShown),
         assistantScreen: textIn(parsed.assistantScreen, 64, d.assistantScreen),
         assistantX: intIn(parsed.assistantX, -1, 32768, 1, d.assistantX),

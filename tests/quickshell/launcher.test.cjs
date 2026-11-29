@@ -62,7 +62,7 @@ test("the app directory keeps every match in a fixed scrolling viewport", () => 
     assert.doesNotMatch(appRows, /slice\(0, root\.maxResults\)/,
         "the provider must not discard apps below the first viewport");
     // At most eight rows tall; a selected clipboard image adds its preview
-    // inside that viewport rather than growing the card, as Wiz's taller
+    // inside that viewport rather than growing the card, as Whiz's taller
     // row and the Apps/Actions group labels do.
     assert.match(results,
         /height:\s*Math\.min\(Math\.min\(root\.maxResults \* root\.rowHeight, root\.rows\.length \* root\.rowHeight\s*\+ \(root\.selectedPreview \? root\.previewRowHeight - root\.rowHeight : 0\)\s*\+ \(root\.asking \? root\.askRowHeight - root\.rowHeight : 0\)\s*\+ root\.groupLabelSpace\),/);
@@ -323,7 +323,7 @@ test("the password-manager hint keeps a secret out of the history", () => {
     assert.ok(store.indexOf("CLIPBOARD_STATE") < store.indexOf("exec cliphist"));
 });
 
-test("a plain query nothing matches offers Ask Wiz, reading the assistant only then", () => {
+test("a plain query nothing matches offers Ask Whiz, reading the assistant only then", () => {
     const providers = read("Common/LauncherProviders.qml");
     const rows = providers.slice(providers.indexOf("readonly property var rows:"),
         providers.indexOf("readonly property bool busy:"));
@@ -342,7 +342,7 @@ test("a plain query nothing matches offers Ask Wiz, reading the assistant only t
     assert.match(state, /away: GameMode\.active/);
 });
 
-test("Ask Wiz closes the launcher, then asks as Super+I and Enter would", () => {
+test("Ask Whiz closes the launcher, then asks as Super+I and Enter would", () => {
     const providers = read("Common/LauncherProviders.qml");
     const shell = read("shell.qml");
     const activate = providers.slice(providers.indexOf("function activate(row"),
@@ -373,7 +373,7 @@ test("Ask Wiz closes the launcher, then asks as Super+I and Enter would", () => 
     assert.doesNotMatch(ask, /attachScreen|askAboutScreen|screenPath|screenshot/);
 });
 
-test("the Ask Wiz row shows a listening Wiz, the quoted query and the Enter key", () => {
+test("the Ask Whiz row shows a listening Whiz, the quoted query and the Enter key", () => {
     const view = read("LauncherView.qml");
     const results = view.slice(view.indexOf("// ---- Results"),
         view.indexOf("// ---- Empty state"));
@@ -383,13 +383,13 @@ test("the Ask Wiz row shows a listening Wiz, the quoted query and the Enter key"
     assert.match(view, /readonly property bool asking: rows\.length === 1 && rows\[0\]\.kind === "ask"/);
     assert.match(view, /askRowHeight: Theme\.scaled\(58\)/);
     assert.match(view, /askWizSize: Theme\.scaled\(52\)/);
-    // The ordinary row stays single-line. Wiz exists only while his row is
+    // The ordinary row stays single-line. Whiz exists only while his row is
     // listed, drawn over it rather than in the delegate: every key rebuilds
     // the delegates, and must not rebuild him.
     assert.match(results, /height: asking \? root\.askRowHeight\s*: previewing \? root\.previewRowHeight : root\.rowHeight/);
     assert.equal((view.match(/visible: !resultRow\.asking/g) || []).length, 2,
-        "the icon and the one-line title step aside for Wiz's row");
-    const delegate = results.slice(results.indexOf("delegate:"), results.indexOf("// Wiz over the list"));
+        "the icon and the one-line title step aside for Whiz's row");
+    const delegate = results.slice(results.indexOf("delegate:"), results.indexOf("// Whiz over the list"));
     assert.ok(delegate.length > 0);
     assert.doesNotMatch(delegate, /AskWiz|\bWiz \{/);
     assert.match(results,
@@ -402,7 +402,7 @@ test("the Ask Wiz row shows a listening Wiz, the quoted query and the Enter key"
     assert.equal(load("WizRig.js").light("curious", false), "ready", "his star lit, not at work");
     assert.doesNotMatch(askRow, /recording:|animated:/,
         "he never loops, and keeps the shared motion gate");
-    assert.match(askRow, /text: "Ask Wiz"/);
+    assert.match(askRow, /text: "Ask Whiz"/);
     // A typed "<b>" is shown, not interpreted.
     assert.match(askRow, /text: "“" \+ root\.askQuote\s*textFormat: Text\.PlainText[\s\S]*?elide: Text\.ElideRight/);
     assert.match(askRow, /id: closingQuote\s*text: "”"/);

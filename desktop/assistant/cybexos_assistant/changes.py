@@ -1,4 +1,4 @@
-"""Everything Wiz changed, so any of it can be undone later (docs/assistant.md).
+"""Everything Whiz changed, so any of it can be undone later (docs/assistant.md).
 
 A turn's file snapshots (policy.Snapshots) become entries when it finishes:
 
@@ -12,7 +12,7 @@ removed ("routine"), and a system change staged for review ("system", which
 Software Update owns and undoes).
 
 An entry can be undone while what it changed still holds its value: a
-preference still has the value Wiz gave it, a file still has the content Wiz
+preference still has the value Whiz gave it, a file still has the content Whiz
 left. A later entry that touched the same thing blocks it ("undo that
 first"); a change made since by anyone else leaves it as it is ("changed
 since"). Pre-images of files are kept on disk beside the log (0700, files
@@ -41,9 +41,11 @@ MAX_ENTRIES = 1000
 MAX_BLOB = policy.MAX_SNAPSHOT
 SETTINGS_FILE = ".config/cybexos/shell.json"
 PLUGINS = ".local/share/cybexos/plugins"
-# Where the character stands, how his box is shown, and the file's schema
-# number: runtime state, not something a person would undo.
-RUNTIME_KEYS = frozenset({"v", "assistantShown", "assistantScreen", "assistantX", "assistantY", "assistantTuck"})
+# Where the character stands, how his box is shown, whether his tuck hint was
+# seen, and the file's schema number: runtime state, not something a person
+# would undo.
+RUNTIME_KEYS = frozenset({"v", "assistantShown", "assistantScreen", "assistantX", "assistantY", "assistantTuck",
+                          "assistantTuckHintSeen"})
 ENTRY = re.compile(r"^ch-[0-9a-f]{16}$")
 KINDS = ("setting", "file", "plugin", "app", "routine", "system")
 MISSING = object()

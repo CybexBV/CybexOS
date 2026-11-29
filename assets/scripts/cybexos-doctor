@@ -683,8 +683,56 @@ def hyprland_signature():
     return signature if signature and runtime and (Path(runtime) / 'hypr' / signature).is_dir() else ''
 
 
+SKILL_SLOTS = ('.claude/skills/cybexos', '.codex/skills/cybexos', '.agents/skills/cybexos')
+SKILL_LINK = '/run/current-system/sw/share/cybexos/skill'
+
+
+def skill_version(path):
+    """A skill folder's release stamp as numbers, or None without a readable one."""
+    try:
+        return tuple(int(part) for part in read(path / 'VERSION').strip().split('.'))
+    except ValueError:
+        return None
+
+
+def outdated_skills(home):
+    """The person's own copies of the Cybex OS skill older than the installed one.
+
+    A slot linked to the installed skill follows every release; a copy put in
+    its place stays as it is (cybexos-personal-init never replaces it). A copy
+    without a stamp predates stamped skills. Reads only; never touches a copy.
+    """
+    installed = RUN / 'current-system/sw/share/cybexos/skill'
+    current = skill_version(installed)
+    if current is None:
+        return None, []
+    stale = []
+    for relative in SKILL_SLOTS:
+        slot = home / relative
+        try:
+            if slot.is_symlink() and os.readlink(slot) in (SKILL_LINK, str(installed)):
+                continue
+            if not slot.is_dir():
+                continue
+        except OSError:
+            continue
+        version = skill_version(slot)
+        if version is None or version < current:
+            stale.append('~/' + relative)
+    return '.'.join(map(str, current)), stale
+
+
 def check_desktop(scrub):
     facts = {'hyprland': {'session': False, 'configErrors': None}, 'shell': {'safeMode': None, 'reason': ''}}
+    installed, stale = outdated_skills(Path.home())
+    facts['agentSkill'] = {'installed': installed, 'outdated': stale}
+    copies = 'copy' if len(stale) == 1 else 'copies'
+    note = (f"Your own {copies} of the Cybex OS skill in {listing(stale)} {'is' if len(stale) == 1 else 'are'} "
+            f"older than the installed one ({installed}); coding agents read the old text." if stale else '')
+    advice = (f'Cybex OS never replaces a copy you made. To follow the installed skill again, move the {copies} '
+              f'away, then run systemctl --user start cybexos-agent-skills.service: each empty slot is then '
+              f'linked to {SKILL_LINK}. Or compare with that folder.'
+              if stale else '')
     problems, unknown = [], []
     signature = hyprland_signature()
     if signature:
@@ -718,9 +766,13 @@ def check_desktop(scrub):
         if facts['shell']['safeMode']:
             detail.append('`journalctl --user -b -u quickshell` shows why it stopped; `cybex shell recover` '
                           'retries the full desktop.')
-        return finding('problem', ' '.join(problems), ' '.join(detail), **facts)
+        return finding('problem', ' '.join(problems + [note] if note else problems),
+                       ' '.join(detail + [advice] if advice else detail), **facts)
+    partial = f"Could not check everything: {'; '.join(unknown)}." if unknown else ''
+    if stale:
+        return finding('suggestion', ' '.join(filter(None, (note, partial))), advice, **facts)
     if unknown:
-        return finding('unknown', f"Could not check everything: {'; '.join(unknown)}.", **facts)
+        return finding('unknown', partial, **facts)
     return finding('ok', 'Hyprland and the desktop shell report no errors.', **facts)
 
 

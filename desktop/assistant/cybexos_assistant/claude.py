@@ -142,6 +142,8 @@ class ClaudeAgent:
             self.resume_failed = False
             self.conversation_id = None
             self.on_conversation(self.name, None)
+            # The new session does not know the earlier questions; the shell says so.
+            turn.lose_context()
             outcome = await self._attempt(turn, text, images, model, effort)
         return outcome
 

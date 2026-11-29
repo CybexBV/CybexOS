@@ -7,6 +7,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "Common"
 import "Assistant"
+import "Popovers/Drawer"
 import "Common/AssistantHelpers.js" as AssistantHelpers
 
 // The Cybex OS Assistant on screen (docs/assistant.md): the character, and the
@@ -24,8 +25,11 @@ import "Common/AssistantHelpers.js" as AssistantHelpers
 //
 // He keeps out of the way: dragged near a corner or side he lands there,
 // pushed past a side edge he tucks away with only his hat showing, and a
-// pointer that sweeps over him without stopping makes him fade and lets its
-// clicks through to the window underneath (assistantFade).
+// pointer that passes right across him without slowing, on out of his
+// surroundings, makes him fade and lets clicks through to the window
+// underneath (assistantFade): until the pointer comes to rest on him, or a
+// few seconds after it has gone elsewhere. A pointer that comes to rest on
+// him never fades him. A right click offers a short menu beside him.
 PanelWindow {
     id: root
 
@@ -34,8 +38,8 @@ PanelWindow {
     readonly property real topReserve: Settings.position === "top"
         ? Theme.barHeight + Theme.barTopMargin : 0
     readonly property var resting: Assistant.restingPlace(root.width, root.height)
-    // One Wiz at a time: while the welcome guide covers the screen, its own
-    // Wiz stands in for this one, which is hidden and takes no input.
+    // One Whiz at a time: while the welcome guide covers the screen, its own
+    // Whiz stands in for this one, which is hidden and takes no input.
     readonly property bool covered: Welcome.coversAssistant
     readonly property string tuck: Settings.assistantTuck
 
@@ -44,11 +48,11 @@ PanelWindow {
     property bool pressing: false
     property real dragX: 0
     property real dragY: 0
-    // Both at once, once per pointer move: Wiz reads its velocity from this.
+    // Both at once, once per pointer move: Whiz reads its velocity from this.
     property point dragPoint: Qt.point(0, 0)
     property point pressWindow: Qt.point(0, 0)
     property point pressBubble: Qt.point(0, 0)
-    // Shown, he appears at his place in a puff of smoke (Wiz.poofIn). A
+    // Shown, he appears at his place in a puff of smoke (Whiz.poofIn). A
     // surface maps before the compositor sizes it, so until the size has
     // arrived he waits just past the top-right corner and nothing animates:
     // otherwise a zero width would put him at the left edge first.
@@ -108,6 +112,7 @@ PanelWindow {
     // draws the whole window twice a second for nothing. The box's surfaces
     // take focus back themselves as they open.
     onBoxOpenChanged: {
+        stopRefocus();
         if (!boxOpen)
             root.contentItem.forceActiveFocus();
     }
@@ -130,7 +135,8 @@ PanelWindow {
     WlrLayershell.namespace: "qs-assistant"
     // Follows the open box, not its drawing: a drag that hides the box
     // must not change the surface's keyboard mode under the held button.
-    WlrLayershell.keyboardFocus: !root.boxOpen ? WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: menu.opened ? WlrKeyboardFocus.OnDemand
+        : !root.boxOpen ? WlrKeyboardFocus.None
         : root.keyboardWanted && !grab.active ? WlrKeyboardFocus.Exclusive
         : WlrKeyboardFocus.OnDemand
 
@@ -149,24 +155,30 @@ PanelWindow {
             item: statusMask
         }
 
+        Region {
+            item: menuMask
+        }
+
         // Nothing at all while covered: an empty region intersected last.
         Region {
             intersection: root.covered ? Intersection.Intersect : Intersection.Combine
         }
     }
 
+    // Also while his menu is open: a click anywhere else closes it.
     HyprlandFocusGrab {
         id: grab
-        active: root.keyboardWanted && root.grabReady && root.visible
+        active: ((root.keyboardWanted && root.grabReady) || menu.opened) && root.visible
         windows: [root]
         onCleared: {
+            menu.close();
             root.grabReady = false;
             Assistant.focusRequested = false;
             Assistant.focusLost();
         }
     }
 
-    // The welcome guide's Wiz hopped here and hands over: this one lands.
+    // The welcome guide's Whiz hopped here and hands over: this one lands.
     // Later, once showing him has made him live.
     Connections {
         target: Welcome
@@ -184,6 +196,8 @@ PanelWindow {
             settled = false;
             entered = false;
             faded = false;
+            cursorProbe.pending = false;
+            stopRefocus();
             Assistant.fileOver = false;
         }
         Qt.callLater(root.enter);
@@ -197,7 +211,7 @@ PanelWindow {
         if (entered || !visible || width <= 0 || height <= 0 || !Settings.loaded)
             return;
         // Into his place unanimated, then the poof there. Under the welcome
-        // guide its own Wiz makes the hop, so this one only takes the place.
+        // guide its own Whiz makes the hop, so this one only takes the place.
         entered = true;
         if (!covered)
             character.poofIn();
@@ -237,16 +251,39 @@ PanelWindow {
     }
 
     // ---- hover ---------------------------------------------------------------
-    readonly property bool pointerInside: characterHover.hovered || dockHover.hovered
+    // Where he takes the pointer, in output coordinates: the input mask, the
+    // hover and the press test all use this (AssistantHelpers.hitArea).
+    readonly property var hitArea: AssistantHelpers.hitArea({ x: character.x, y: character.y }, root.size, root.tuck,
+        root.width, Theme.scaled(AssistantHelpers.HIT_PAD), Theme.scaled(AssistantHelpers.TUCK_MIN_TARGET))
+    readonly property bool pointerInside: characterHover.hovered || dockHover.hovered || statusHover.hovered
     // The status line while the pointer rests on him (assistantHover
     // "status"); Assistant.statusShown reports whether it is on screen.
     property bool statusShown: false
-    // A sweep is two quick samples in a row; a pointer warped in is one.
-    property int fastSamples: 0
     // He has faded and lets clicks through to the window underneath.
     property bool faded: false
-    property point lastHover: Qt.point(0, 0)
-    property double lastHoverAt: 0
+    // Back under a resting pointer, he takes clicks only once Hyprland has
+    // told this surface the pointer is on it (the hover the nudge below
+    // brings). Until then he keeps his faded look, so he never looks back
+    // while a press would still reach the window underneath: until the
+    // hover arrives, the nudge is given up, or RETURN_SETTLE_MS at most.
+    property bool returning: false
+    readonly property bool looksFaded: faded || returning
+    onLooksFadedChanged: Assistant.faded = looksFaded
+    // The pointer's way across him since it came onto him, for the decision
+    // whether it passed through (AssistantHelpers.passedThrough).
+    property var passSamples: []
+    // A press goes down this far from where it was, before it is a drag.
+    readonly property real dragDistance: AssistantHelpers.dragThreshold(Application.styleHints.startDragDistance)
+    // Nothing fades him while any of these holds, and one that starts
+    // brings him back at once.
+    readonly property bool fadeBlocked: !Settings.assistantFade || boxOpen || dragging || pressing || tuck !== ""
+        || Assistant.waiting || menu.opened || !Assistant.shown
+    onFadeBlockedChanged: {
+        if (fadeBlocked)
+            cursorProbe.pending = false;
+        if (fadeBlocked && faded)
+            unfade("");
+    }
 
     // Resting means staying put this long; a pass does nothing.
     Timer {
@@ -260,6 +297,17 @@ PanelWindow {
                 Assistant.openComposer(false);
             else if (Settings.assistantHover !== "nothing" || root.tuck !== "")
                 root.statusShown = true;
+        }
+    }
+
+    // The status line stays while the pointer crosses the gap to it, and
+    // while it rests on the line itself.
+    Timer {
+        id: statusGrace
+        interval: 350
+        onTriggered: {
+            if (!characterHover.hovered && !statusHover.hovered)
+                root.statusShown = false;
         }
     }
 
@@ -279,70 +327,232 @@ PanelWindow {
             leaveGrace.restart();
     }
 
-    function pointerMoved(point) {
-        const now = Date.now();
-        // The first point after entering only sets where he was entered.
-        if (lastHoverAt === 0) {
-            lastHover = point;
-            lastHoverAt = now;
-            return;
-        }
-        const dx = point.x - lastHover.x;
-        const dy = point.y - lastHover.y;
-        const elapsed = Math.max(1, now - lastHoverAt);
-        const speed = Math.sqrt(dx * dx + dy * dy) / elapsed;
-        lastHover = point;
-        lastHoverAt = now;
-        if (Math.abs(dx) + Math.abs(dy) > 2) {
+    // Each motion over him, in output coordinates, with its speed from the
+    // event's own timing (px/s from Qt, kept as px/ms).
+    function pointerMoved(x, y, velocity) {
+        const samples = passSamples;
+        const last = samples.length > 0 ? samples[samples.length - 1] : null;
+        samples.push({ x: x, y: y, t: Date.now(),
+            v: velocity ? Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y) / 1000 : 0 });
+        if (samples.length > 64)
+            samples.shift();
+        // Moving on him starts the rest again until his status shows; once
+        // it shows it stays while the pointer is on him or on it.
+        if (!statusShown && last && Math.abs(x - last.x) + Math.abs(y - last.y) > 2)
             rest.restart();
-            statusShown = false;
-        }
-        fastSamples = speed > 0.9 && elapsed < 60 ? fastSamples + 1 : 0;
-        // A sweep across him on the way somewhere: step aside.
-        if (Settings.assistantFade && fastSamples >= 2 && !boxOpen && !dragging && !pressing && tuck === ""
-                && !Assistant.waiting)
-            fade();
     }
 
-    function fade() {
+    // Decided as the pointer leaves: only a pass right across him fades
+    // him, and only once the pointer has gone on out of his surroundings
+    // (AssistantHelpers.passConfirm), so an approach that overshoots him
+    // and comes straight back still clicks him.
+    function pointerLeft() {
+        const samples = passSamples;
+        passSamples = [];
+        if (!fadeBlocked && !faded && AssistantHelpers.passedThrough(samples, Date.now(), root.size))
+            cursorProbe.confirm(samples[samples.length - 1]);
+    }
+
+    function fade(lastPoint) {
         faded = true;
+        stopRefocus();
         rest.stop();
+        statusGrace.stop();
         statusShown = false;
-        cursorProbe.poll();
+        cursorProbe.start(lastPoint);
+    }
+
+    function unfade(reason) {
+        if (!faded)
+            return;
+        faded = false;
+        // Back under a pointer resting on him: he greets it as a hover would.
+        if (reason === "rest") {
+            rest.restart();
+            returning = !characterHover.hovered;
+            startRefocus(cursorProbe.lastGlobal);
+        }
+    }
+
+    // Back under a still pointer, the compositor does not tell this surface
+    // the pointer is on it until the pointer moves, so the next click would
+    // still reach the window underneath. A pixel's move and back, where the
+    // pointer already is, makes Hyprland look again: once his input region
+    // is back (a frame or two), and once more should no hover follow. Each
+    // try reads the pointer first and moves it only while it is still where
+    // it rested and nothing else has happened since (refocusStep), and
+    // Hyprland checks that once more as it moves it (refocusLua): a person
+    // who has moved on is never pulled back.
+    property var refocusAt: null
+    property int refocusTries: 0
+    readonly property bool refocusBlocked: faded || characterHover.hovered || boxOpen || pressing || dragging
+        || menu.opened || !visible || !Assistant.shown
+
+    function startRefocus(at) {
+        refocusAt = at;
+        refocusTries = 0;
+        refocus.interval = AssistantHelpers.REFOCUS_FIRST_MS;
+        if (at !== null && !refocusBlocked)
+            refocus.restart();
+        else
+            stopRefocus();
+    }
+
+    function stopRefocus() {
+        refocus.stop();
+        refocusAt = null;
+        returning = false;
+    }
+
+    Timer {
+        id: returnSettle
+        interval: AssistantHelpers.RETURN_SETTLE_MS
+        running: root.returning
+        // Settled: a nudge's late reading moves nothing either.
+        onTriggered: root.stopRefocus()
+    }
+
+    onRefocusBlockedChanged: {
+        if (refocusBlocked)
+            stopRefocus();
+    }
+
+    function refocusRead(x, y) {
+        const at = refocusAt;
+        if (at === null || refocusBlocked || !root.screen || refocusCommand.running)
+            return;
+        const ox = root.screen.x;
+        const oy = root.screen.y;
+        const step = AssistantHelpers.refocusStep({ x: x - ox, y: y - oy }, { x: at.x - ox, y: at.y - oy },
+            root.hitArea);
+        if (step === null) {
+            stopRefocus();
+            return;
+        }
+        refocusCommand.command = ["hyprctl", "eval",
+            AssistantHelpers.refocusLua({ x: step.x + ox, y: step.y + oy }, { x: x, y: y })];
+        refocusCommand.running = true;
+        refocusTries += 1;
+        if (refocusTries < AssistantHelpers.REFOCUS_TRIES) {
+            refocus.interval = AssistantHelpers.REFOCUS_RETRY_MS;
+            refocus.restart();
+        }
+    }
+
+    Timer {
+        id: refocus
+        onTriggered: {
+            if (root.refocusAt !== null && !root.refocusBlocked && !refocusReader.running)
+                refocusReader.running = true;
+        }
+    }
+
+    Process {
+        id: refocusReader
+        command: ["hyprctl", "cursorpos"]
+        stdout: SplitParser {
+            onRead: line => {
+                const match = /^\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(line);
+                if (match)
+                    root.refocusRead(parseFloat(match[1]), parseFloat(match[2]));
+            }
+        }
+    }
+
+    Process {
+        id: refocusCommand
+        stderr: SplitParser {
+            onRead: line => console.warn("assistant: hyprctl eval:", line)
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                if (line.trim() !== "" && line.trim() !== "ok")
+                    console.warn("assistant: hyprctl eval:", line);
+            }
+        }
     }
 
     // ---- where the pointer is while he is faded --------------------------------------
     // Faded, he takes no input, so the pointer is read from Hyprland: he
-    // returns once it leaves his surroundings, or rests on him.
+    // returns once it rests on him for a moment, once it has stayed away from
+    // his surroundings for a few seconds, or when it cannot be read at all
+    // (AssistantHelpers.fadeStep). hyprctl reports layout coordinates, the
+    // same logical space as the output's x and y, also with fractional
+    // scaling, so a pointer on another output is simply far from him.
+    // Before he fades, the same reader waits for a pass to go on out of
+    // his surroundings (pending, AssistantHelpers.passConfirm).
     QtObject {
         id: cursorProbe
-        property double stillSince: 0
-        property point last: Qt.point(-1, -1)
+        property var state: AssistantHelpers.fadeStart(0, null)
+        // A pass has left him; he fades once the pointer is well past him.
+        property bool pending: false
+        property double pendingSince: 0
+        property var pendingPoint: null
+        // A reading arrived during this run of hyprctl, counted by run.
+        property bool read: false
+        property int run: 0
+        // The last reading, in layout coordinates as hyprctl gave it.
+        property var lastGlobal: null
+        // Until the next reading (AssistantHelpers.fadePollMs).
+        property int interval: AssistantHelpers.FADE_POLL_NEAR_MS
+
+        function confirm(lastPoint) {
+            pending = true;
+            pendingSince = Date.now();
+            pendingPoint = lastPoint || null;
+            interval = AssistantHelpers.FADE_POLL_NEAR_MS;
+            poll();
+        }
+
+        function start(lastPoint) {
+            pending = false;
+            state = AssistantHelpers.fadeStart(Date.now(), lastPoint || null);
+            interval = AssistantHelpers.fadePollMs(state, state.fadedAt);
+            lastGlobal = null;
+            readWatch.restart();
+            poll();
+        }
 
         function poll() {
-            if (root.faded && !cursorReader.running)
+            if ((root.faded || pending) && !cursorReader.running) {
+                read = false;
+                run += 1;
                 cursorReader.running = true;
+            }
         }
 
         function seen(x, y) {
-            if (!root.faded || !root.screen)
+            if (!root.screen || !(root.faded || pending))
                 return;
-            const localX = x - root.screen.x;
-            const localY = y - root.screen.y;
-            const margin = Theme.scaled(48);
-            const near = localX > character.x - margin && localX < character.x + root.size + margin
-                && localY > character.y - margin && localY < character.y + root.size + margin;
-            const over = localX > character.x && localX < character.x + root.size
-                && localY > character.y && localY < character.y + root.size;
-            const moved = Math.abs(localX - last.x) + Math.abs(localY - last.y) > 3;
-            last = Qt.point(localX, localY);
-            if (moved || !over)
-                stillSince = Date.now();
-            if (!near || (over && Date.now() - stillSince > 500)) {
-                root.faded = false;
-                if (over)
-                    rest.restart();
+            read = true;
+            lastGlobal = { x: x, y: y };
+            const now = Date.now();
+            const at = { x: x - root.screen.x, y: y - root.screen.y };
+            if (pending) {
+                const verdict = AssistantHelpers.passConfirm(at, root.hitArea, pendingSince, now);
+                if (verdict === "fade" && !root.fadeBlocked)
+                    root.fade(pendingPoint);
+                else if (verdict !== "wait")
+                    pending = false;
+                return;
             }
+            readWatch.restart();
+            const step = AssistantHelpers.fadeStep(state, at, root.hitArea, now);
+            state = step.state;
+            interval = AssistantHelpers.fadePollMs(state, now);
+            if (step.unfade)
+                root.unfade(step.reason);
+        }
+
+        // hyprctl failed, is missing or printed nothing: he comes back, and
+        // a pass waiting to fade him does not. An end reported after the
+        // next run has started is that earlier run's (fadeReadMissed).
+        function ended(endedRun) {
+            if (!AssistantHelpers.fadeReadMissed(endedRun, run, read))
+                return;
+            pending = false;
+            if (root.faded)
+                root.unfade("unread");
         }
     }
 
@@ -356,16 +566,36 @@ PanelWindow {
                     cursorProbe.seen(parseFloat(match[1]), parseFloat(match[2]));
             }
         }
+        // The output can still be on its way as the process ends.
+        onRunningChanged: {
+            if (!running)
+                Qt.callLater(cursorProbe.ended, cursorProbe.run);
+        }
     }
 
-    // Each read starts hyprctl, and a pointer resting beside him keeps him
-    // faded, so this repeats for as long as it rests there: a quarter second
-    // keeps his return prompt without a process every frame.
+    // Each read starts hyprctl: often while the pointer has just come near
+    // him, so he returns promptly, less often while it is away or has
+    // stayed near him a while (AssistantHelpers.fadePollMs).
     Timer {
-        interval: 250
+        interval: cursorProbe.interval
         repeat: true
-        running: root.faded && root.visible
+        running: (root.faded || cursorProbe.pending) && root.visible
         onTriggered: cursorProbe.poll()
+    }
+
+    // A pass waiting on a reader that hangs fades nothing.
+    Timer {
+        interval: AssistantHelpers.PASS_CONFIRM_MS + AssistantHelpers.FADE_POLL_NEAR_MS
+        running: cursorProbe.pending
+        onTriggered: cursorProbe.pending = false
+    }
+
+    // A reader that hangs brings him back too.
+    Timer {
+        id: readWatch
+        interval: AssistantHelpers.FADE_READ_TIMEOUT_MS
+        running: root.faded
+        onTriggered: root.unfade("unread")
     }
 
     // ---- snapping and tucking --------------------------------------------------------
@@ -439,8 +669,9 @@ PanelWindow {
             boxAbove: root.dockPlace.above
             helper: Assistant.helper
             facing: Assistant.facing
-            opacity: root.faded ? 0.22 : 1
-            rotation: root.tuck === "left" ? 12 : root.tuck === "right" ? -12 : 0
+            opacity: root.looksFaded ? AssistantHelpers.FADED_OPACITY : 1
+            rotation: root.tuck === "left" ? AssistantHelpers.TUCK_TILT
+                : root.tuck === "right" ? -AssistantHelpers.TUCK_TILT : 0
             scale: dragArea.pressed && !root.dragging ? 0.94 : root.dragging ? 1.06 : 1
             dragPoint: root.dragPoint
             grab: Qt.point(root.pressWindow.x - root.pressBubble.x, root.pressWindow.y - root.pressBubble.y)
@@ -448,6 +679,8 @@ PanelWindow {
             Accessible.name: I18n.tr("Cybex OS Assistant")
             Accessible.description: Assistant.busy ? I18n.tr("Working. Click to tuck the box away.")
                 : I18n.tr("Click to ask a question. Drag to move.")
+            // Pressed by assistive technology: what a click does.
+            Accessible.onPressAction: Assistant.characterClicked()
 
             Behavior on x {
                 enabled: root.settled && !root.dragging && !Theme.reducedMotion
@@ -472,28 +705,6 @@ PanelWindow {
             Behavior on rotation {
                 enabled: !Theme.reducedMotion
                 NumberAnimation { duration: Theme.expandDuration; easing.type: Easing.OutCubic }
-            }
-
-            HoverHandler {
-                id: characterHover
-                onHoveredChanged: {
-                    root.lastHoverAt = 0;
-                    root.fastSamples = 0;
-                    if (hovered) {
-                        Assistant.stir();
-                        rest.restart();
-                    } else {
-                        rest.stop();
-                        root.statusShown = false;
-                    }
-                }
-                onPointChanged: {
-                    character.lookX = AssistantHelpers.clamp(
-                        (point.position.x - character.width / 2) / (character.width / 2), -1, 1);
-                    character.lookY = AssistantHelpers.clamp(
-                        (point.position.y - character.height / 2) / (character.height / 2), -1, 1);
-                    root.pointerMoved(point.position);
-                }
             }
 
             // Held over him, he is curious, hands out to catch it.
@@ -533,6 +744,45 @@ PanelWindow {
             }
         }
 
+        // Where he takes the pointer (root.hitArea): the input mask is this
+        // too, so the hover, the press test and the mask agree, tilted and
+        // tucked alike, and his hat and star are inside it.
+        Item {
+            id: hitBox
+            x: root.hitArea.x
+            y: root.hitArea.y
+            width: root.hitArea.width
+            height: root.hitArea.height
+
+            HoverHandler {
+                id: characterHover
+                onHoveredChanged: {
+                    if (hovered) {
+                        root.passSamples = [];
+                        Assistant.stir();
+                        cursorProbe.pending = false;
+                        statusGrace.stop();
+                        rest.restart();
+                    } else {
+                        rest.stop();
+                        statusGrace.restart();
+                        root.pointerLeft();
+                    }
+                }
+                onPointChanged: {
+                    if (!hovered)
+                        return;
+                    const x = hitBox.x + point.position.x;
+                    const y = hitBox.y + point.position.y;
+                    character.lookX = AssistantHelpers.clamp(
+                        (x - character.x - character.width / 2) / (character.width / 2), -1, 1);
+                    character.lookY = AssistantHelpers.clamp(
+                        (y - character.y - character.height / 2) / (character.height / 2), -1, 1);
+                    root.pointerMoved(x, y, point.velocity);
+                }
+            }
+        }
+
         // Keep pointer coordinates on the stationary output, independent of
         // the character's movement, press scale and playful drag rotation.
         // Moving the MouseArea with the character feeds those transforms back
@@ -541,31 +791,37 @@ PanelWindow {
             id: dragArea
             anchors.fill: parent
             preventStealing: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+            property double pressedAt: 0
 
             onPressed: mouse => {
-                const local = character.mapFromItem(dragArea, mouse.x, mouse.y);
-                if (!character.contains(local) || root.faded) {
+                root.stopRefocus();
+                if (!AssistantHelpers.within(Qt.point(mouse.x, mouse.y), root.hitArea, 0) || root.faded) {
                     // A press that never came up (released on another
                     // output) leaves no full-output region behind.
                     root.pressing = false;
                     mouse.accepted = false;
                     return;
                 }
+                if (mouse.button === Qt.RightButton)
+                    return;
                 root.pressing = true;
+                statusGrace.stop();
                 root.statusShown = false;
+                pressedAt = Date.now();
                 root.pressWindow = Qt.point(mouse.x, mouse.y);
                 root.pressBubble = Qt.point(character.x, character.y);
                 root.lastPointer = root.pressWindow;
             }
             onPositionChanged: mouse => {
-                if (!pressed)
+                if (!pressed || !root.pressing)
                     return;
                 // In window coordinates; the press keeps the pointer, so
                 // positions beyond this output still arrive here.
                 const dx = mouse.x - root.pressWindow.x;
                 const dy = mouse.y - root.pressWindow.y;
-                if (!root.dragging && !AssistantHelpers.dragged(dx, dy))
+                if (!root.dragging && !AssistantHelpers.dragged(dx, dy, root.dragDistance))
                     return;
                 if (!root.dragging) {
                     root.dragX = root.pressBubble.x;
@@ -580,8 +836,20 @@ PanelWindow {
                 root.dragPoint = Qt.point(root.dragX, root.dragY);
                 root.lastPointer = Qt.point(mouse.x, mouse.y);
             }
-            onReleased: {
+            onReleased: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    root.openMenu();
+                    return;
+                }
                 root.pressing = false;
+                // A quick press that came up about where it went down is a
+                // click, also when a shaky hand started a drag on the way.
+                const click = AssistantHelpers.pressIsClick(mouse.x - root.pressWindow.x,
+                    mouse.y - root.pressWindow.y, Date.now() - pressedAt, root.dragDistance);
+                if (root.dragging && click) {
+                    root.dragging = false;
+                    Assistant.dragging = false;
+                }
                 if (root.dragging)
                     root.finishDrag();
                 else
@@ -597,6 +865,7 @@ PanelWindow {
         // ---- the status line ---------------------------------------------------
         AssistantStatus {
             id: statusCard
+            objectName: "assistantStatus"
             readonly property bool shown: root.statusShown && !root.boxOpen && !root.dragging && !root.faded
             onShownChanged: Assistant.statusShown = shown
             width: Math.min(Theme.scaled(240), root.width - AssistantHelpers.EDGE * 2)
@@ -609,9 +878,26 @@ PanelWindow {
             Behavior on opacity {
                 NumberAnimation { duration: Theme.popoutFadeInDuration }
             }
+        }
+
+        // Over the card, not in it: what an AssistantSurface holds goes into
+        // its Column, and an anchored child there stops the Column laying
+        // out its lines (the card shrank to its padding).
+        Item {
+            x: statusCard.x
+            y: statusCard.y
+            width: statusCard.width
+            height: statusCard.height
+            visible: statusCard.visible
 
             HoverHandler {
                 id: statusHover
+                onHoveredChanged: {
+                    if (hovered)
+                        statusGrace.stop();
+                    else
+                        statusGrace.restart();
+                }
             }
 
             MouseArea {
@@ -701,22 +987,33 @@ PanelWindow {
             height: root.dockShown ? dock.height : 0
         }
 
-        // The character's own region; none while he is faded or poofing
-        // away, so clicks reach the window underneath.
+        // The character's own region (root.hitArea); none while he is faded
+        // or poofing away, so clicks reach the window underneath.
         Item {
             id: characterMask
-            x: character.x
-            y: character.y
-            width: root.faded || !Assistant.shown ? 0 : character.width
-            height: root.faded || !Assistant.shown ? 0 : character.height
+            x: root.hitArea.x
+            y: root.hitArea.y
+            width: root.faded || !Assistant.shown ? 0 : root.hitArea.width
+            height: root.faded || !Assistant.shown ? 0 : root.hitArea.height
+        }
+
+        // The status line and the gap between him and it, so the pointer
+        // stays on this surface on its way across.
+        Item {
+            id: statusMask
+            readonly property real gap: Theme.scaled(8)
+            x: statusCard.x
+            y: root.dockPlace.above ? statusCard.y : statusCard.y - gap
+            width: statusCard.shown ? statusCard.width : 0
+            height: statusCard.shown ? statusCard.height + gap : 0
         }
 
         Item {
-            id: statusMask
-            x: statusCard.x
-            y: statusCard.y
-            width: statusCard.shown ? statusCard.width : 0
-            height: statusCard.shown ? statusCard.height : 0
+            id: menuMask
+            x: menu.x
+            y: menu.y
+            width: menu.opened ? menu.width : 0
+            height: menu.opened ? menu.height : 0
         }
 
         // While the button is held the whole output takes the pointer, so
@@ -726,6 +1023,127 @@ PanelWindow {
             id: pressMask
             width: root.pressing ? stage.width : 0
             height: root.pressing ? stage.height : 0
+        }
+
+        // ---- his menu (a right click on him) -------------------------------------
+        Item {
+            id: menuAnchor
+        }
+
+        DrawerMenu {
+            id: menu
+            opener: menuAnchor
+            accessibleName: I18n.tr("Whiz")
+            // Beside him, never over his face (AssistantHelpers.menuPlacement).
+            readonly property var place: AssistantHelpers.menuPlacement(root.hitArea, { width: width, height: height },
+                { width: root.width, height: root.height }, root.tuck, Math.round(root.size * AssistantHelpers.TUCK_VISIBLE),
+                Theme.scaled(8), root.topReserve)
+            x: place.x
+            y: place.y
+            entries: [
+                { id: "new", glyph: "edit", label: I18n.tr("New question") },
+                { id: "history", glyph: "history", label: I18n.tr("History") },
+                root.tuck !== ""
+                    ? { id: "untuck", glyph: root.outArrow, label: I18n.tr("Bring out") }
+                    : { id: "tuck", glyph: root.asideArrow, label: I18n.tr("Tuck away") },
+                { id: "settings", glyph: "settings", label: I18n.tr("Assistant settings") },
+                { id: "hide", glyph: "visibility_off", label: I18n.tr("Hide Whiz") }
+            ]
+            onChosen: id => root.menuChosen(id)
+            // Found by tests/assistant-overlay.py.
+            Component.onCompleted: contentItem.objectName = "assistantMenu"
+        }
+
+        // ---- the first tuck: where he went -------------------------------------
+        // Shown once ever (Settings.assistantTuckHintSeen), the first time he
+        // is tucked away, beside what still shows of him.
+        AssistantSurface {
+            id: tuckHint
+            objectName: "assistantTuckHint"
+            readonly property bool shown: tuckHintTimer.running && root.tuck !== "" && !root.dragging && !root.covered
+            readonly property real strip: Math.round(root.size * AssistantHelpers.TUCK_VISIBLE)
+            width: Math.min(Theme.scaled(230), root.width - strip - AssistantHelpers.EDGE * 3)
+            x: root.tuck === "left" ? strip + AssistantHelpers.EDGE : root.width - strip - AssistantHelpers.EDGE - width
+            y: AssistantHelpers.clamp(character.y + root.size / 2 - height / 2, AssistantHelpers.EDGE,
+                root.height - height - AssistantHelpers.EDGE)
+            padding: Theme.scaled(9)
+            spacing: Theme.scaled(1)
+            opacity: shown ? 1 : 0
+            visible: opacity > 0.01
+
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.popoutFadeInDuration }
+            }
+
+            Text {
+                width: parent.width
+                text: I18n.tr("Whiz is tucked away here")
+                wrapMode: Text.Wrap
+                color: Theme.textHi
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightSemibold
+            }
+
+            Text {
+                width: parent.width
+                text: I18n.tr("Click his hat to bring him back")
+                wrapMode: Text.Wrap
+                color: Theme.textLow
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+            }
+        }
+    }
+
+    Timer {
+        id: tuckHintTimer
+        interval: 6000
+    }
+    onTuckChanged: {
+        if (tuck !== "" && settled && !Settings.assistantTuckHintSeen) {
+            Settings.set("assistantTuckHintSeen", true);
+            tuckHintTimer.restart();
+        } else if (tuck === "") {
+            tuckHintTimer.stop();
+        }
+    }
+
+    // The side he would tuck behind from the menu: the nearer one.
+    readonly property string nearSide: character.x + root.size / 2 < root.width / 2 ? "left" : "right"
+    // His menu's arrows: out from behind his edge, or towards the nearer one.
+    readonly property string outArrow: tuck === "left" ? "chevron_right" : "chevron_left"
+    readonly property string asideArrow: nearSide === "left" ? "chevron_left" : "chevron_right"
+    function openMenu() {
+        rest.stop();
+        statusGrace.stop();
+        statusShown = false;
+        menu.open();
+    }
+
+    function menuChosen(id) {
+        Assistant.stir();
+        switch (id) {
+        case "new":
+            Assistant.newQuestion();
+            break;
+        case "history":
+            Assistant.untuck();
+            Assistant.openHistory();
+            break;
+        case "untuck":
+            Assistant.untuck();
+            break;
+        case "tuck":
+            Assistant.moveTo(root.screen.name, root.nearSide === "left" ? 0 : root.width - root.size, root.bubbleY);
+            Assistant.tuckTo(root.nearSide);
+            break;
+        case "settings":
+            Settings.showPanel("assistant", Assistant.screenName);
+            break;
+        case "hide":
+            Assistant.hide();
+            break;
         }
     }
 

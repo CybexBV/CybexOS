@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Notifications
 import "AssistantHelpers.js" as AssistantHelpers
+import "AssistantTurnViews.js" as AssistantTurnViews
 
 // The shell's side of the Cybex OS Assistant (docs/assistant.md). The
 // cybexos-assistant user service owns the agent processes and every turn, so
@@ -32,10 +33,10 @@ Singleton {
     // A question asked while the main one runs, answered alongside; it may
     // only look (docs/assistant.md).
     property var side: null
-    // The question waiting until Wiz is free ("Up next"), or null.
+    // The question waiting until Whiz is free ("Up next"), or null.
     property var queue: null
     property var routines: []
-    // The conversation a routine found something in: Wiz's star is amber
+    // The conversation a routine found something in: Whiz's star is amber
     // until it is opened.
     property string attentionConversation: ""
     // Bumped whenever the change log changes, so Settings reloads it.
@@ -139,13 +140,27 @@ Singleton {
 
     readonly property ShellScreen screen: Screens.byName(Settings.assistantScreen) ?? Screens.focused
     readonly property string screenName: screen ? screen.name : ""
+    // Where he takes the pointer at rest on that output, in its coordinates
+    // (AssistantWindow's hitArea): the notification toasts keep clear of it
+    // (NotifPolicy.assistantClearance).
+    readonly property var restingArea: screen ? AssistantHelpers.restingHitArea(
+        restingPlace(screen.width, screen.height), characterSize, Settings.assistantTuck, screen.width,
+        Theme.scaled(AssistantHelpers.HIT_PAD), Theme.scaled(AssistantHelpers.TUCK_MIN_TARGET)) : null
 
     // ---- box state -----------------------------------------------------------
     // The composer: a new conversation, or `continuing` with its transcript.
     property bool composing: false
     // The box was opened by the keyboard or a click, so it takes the keyboard.
     property bool focusRequested: false
+    // What the field of the conversation in view holds: the composer's and
+    // the reply's, which continue the same one. Each conversation keeps its
+    // own (AssistantTurnViews.storeDraft), "" a new one's, until it is sent.
     property string draft: ""
+    property var drafts: ({})
+    // The conversation `draft` belongs to.
+    property string draftKey: ""
+    // The standalone question waiting in the field behind sign-in (startTurn).
+    property string setupQuestion: ""
     // Clicking the character while it works tucks the box away.
     property bool tucked: false
     property bool replyOpen: false
@@ -155,6 +170,9 @@ Singleton {
     property bool dragging: false
     // The status line under him while the pointer rests on him.
     property bool statusShown: false
+    // He has stepped aside for a pointer passing across him and lets its
+    // clicks through (AssistantWindow.qml; reported by `status`).
+    property bool faded: false
     readonly property bool failed: turn !== null && turn.status === "failed" && replyOpen
 
     // A file or image is held over the character, about to be dropped on him.
@@ -190,8 +208,10 @@ Singleton {
     // Tucked behind the right edge he faces left, so his star still shows;
     // picked up, he turns back.
     readonly property int facing: Settings.assistantTuck === "right" && !dragging ? -1 : 1
-    // Wiz stands on his own and needs the room.
-    readonly property real characterSize: Theme.scaled(88)
+    // Whiz stands on his own and needs the room: Small, Medium (the 88 he
+    // always had) or Large (Settings: assistantSize). His window, snap zones,
+    // tuck and box all follow it.
+    readonly property real characterSize: Theme.scaled(({ small: 72, medium: 88, large: 112 })[Settings.assistantSize] || 88)
 
     // ---- drowsy --------------------------------------------------------------
     // After a long while in which nobody used the assistant (no hover, click,
@@ -250,6 +270,28 @@ Singleton {
     // which the service empties once the question is answered.
     property var attachments: []
     property int attachmentSerial: 0
+    // A dropped image is copied before it can go: its chip says "Attaching…"
+    // (`status: "pending"`) until the copy is there, or why it is not
+    // (`status: "failed"`). Neither is sent; Send waits for the one and asks
+    // to remove the other. A paste holds Send only once it turns out to be a
+    // picture (its chip); a send before that waits for the answer (heldSend).
+    readonly property bool attachmentsPending: attachments.some(item => item.status === "pending")
+    readonly property bool attachmentsFailed: attachments.some(item => item.status === "failed")
+    readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed
+    // Drops whose images are still to be copied, one batch per drop, in turn.
+    property var imageCopies: []
+    // The chips, the screenshot and its output above are the draft in view's
+    // (`draftKey`). Every other draft keeps its own here, under the same key
+    // as its words (AssistantTurnViews.extrasFor), so nothing attached to one
+    // question goes with another; a copy or capture that finishes after its
+    // draft left the view lands in that draft.
+    property var parkedExtras: ({})
+    // A question sent while a paste into its draft was still finding out
+    // whether the clipboard holds a picture: it goes once that is known
+    // ({ prompt, how, owner }; pasteSettled).
+    property var heldSend: null
+    // What each recent question was asked with, by turn id, for Try again.
+    property var askedWithByTurn: ({})
 
     // ---- the suggestion that fits the moment ------------------------------------------
     property var updateFailedAt: null
@@ -276,6 +318,8 @@ Singleton {
         I18n.tr("Check this computer for missing drivers and other problems.")
 
     signal focusComposer()
+    // A question asked alongside that could not go: back to its field.
+    signal asideReturned(string text)
 
     // ---- presence ------------------------------------------------------------
     function show(outputName) {
@@ -332,7 +376,7 @@ Singleton {
             show(Screens.focused ? Screens.focused.name : "");
         tucked = false;
         // While a question runs, the box is its pill; another conversation
-        // can still be read (and answered once Wiz is free).
+        // can still be read (and answered once Whiz is free).
         if (busy && (continuing === "" || continuing === busyConversation))
             return;
         composing = true;
@@ -378,7 +422,8 @@ Singleton {
         openComposer(withFocus);
     }
 
-    // The next question starts a new conversation.
+    // The next question starts a new conversation. Its draft keeps its words,
+    // chips and screenshot; only the focused window's chip is taken afresh.
     function startNew() {
         continuing = "";
         thread = null;
@@ -389,7 +434,7 @@ Singleton {
         modelOverride = "";
         effortOverride = "";
         fastOverride = -1;
-        clearAttachments();
+        attachments = attachments.filter(item => item.kind !== "window");
         stopSpeaking();
         if (Settings.assistantWindowContext)
             attachWindow();
@@ -459,14 +504,36 @@ Singleton {
         Qt.callLater(Updates.show);
     }
 
+    // His menu's New question: an empty box for a new conversation, also
+    // over a reply not yet seen. While a question runs, its box, as a click.
+    function newQuestion() {
+        untuck();
+        if (busy) {
+            openFresh(true);
+            return;
+        }
+        startNew();
+        openComposer(true);
+    }
+
+    // When a click on him last opened something: a second click right after
+    // it (a habitual double click) leaves that open (clickIgnored).
+    property double clickOpenedAt: 0
+
     function characterClicked() {
         stir();
+        const now = Date.now();
+        if (AssistantHelpers.clickIgnored(clickOpenedAt, now, Application.styleHints.mouseDoubleClickInterval))
+            return;
+        clickOpenedAt = 0;
         if (Settings.assistantTuck !== "") {
             untuck();
+            clickOpenedAt = now;
             return;
         }
         if (attentionConversation !== "" && !busy) {
             openFresh(true);
+            clickOpenedAt = now;
             return;
         }
         if (unread && hasReply) {
@@ -474,6 +541,7 @@ Singleton {
             closeComposer();
             closeHistory();
             replyOpen = true;
+            clickOpenedAt = now;
             return;
         }
         unread = false;
@@ -483,15 +551,21 @@ Singleton {
         }
         if (busy && !composing) {
             tucked = !tucked;
+            if (!tucked)
+                clickOpenedAt = now;
             return;
         }
         if (composing && focusRequested && draft.trim() === "")
             closeComposer();
-        else if (composing)
-            // The box a hover opened takes the keyboard, as it was.
+        else if (composing) {
+            // The box a hover opened takes the keyboard, as it was, and a
+            // double click's second click leaves it open.
             openComposer(true);
-        else
+            clickOpenedAt = now;
+        } else {
             openFresh(true);
+            clickOpenedAt = now;
+        }
     }
 
     // Continues the conversation of the answer on screen.
@@ -521,6 +595,35 @@ Singleton {
         send(text);
     }
 
+    // "Try again" on a failed or stopped answer: the same question, in the
+    // same conversation, asked of the agent, model, effort and Fast it first
+    // went with (AssistantTurnViews.askedWith), whatever the picker says now.
+    // It carries no chips or screenshot (the service deleted the first ones)
+    // and leaves the field's draft as it is.
+    // `shown`: an answer of the conversation the composer shows (History's),
+    // asked again in that conversation; without it, the latest answer.
+    function retry(shown) {
+        const last = shown || turn;
+        if (busy || !AssistantTurnViews.retryable(last) || (shown && continuing === ""))
+            return;
+        if (!shown && (last.conversation || "") !== "")
+            followReply();
+        const again = AssistantTurnViews.askedWith(last, askedWithByTurn[last.id],
+            { agent: askAgent, model: askModel, effort: askEffort, fast: askFast });
+        startTurn(String(last.prompt).trim(), { again: again });
+    }
+
+    // "Edit": the answer's question back in its field, to change and send;
+    // `shown` as for retry.
+    function editQuestion(shown) {
+        const last = shown || turn;
+        if (!last || (last.prompt || "") === "")
+            return;
+        if (!shown)
+            followReply();
+        draft = last.prompt;
+    }
+
     // A failed answer's heading in its red block; the agent's own message
     // follows it.
     function failureTitle(kind, agentId) {
@@ -545,6 +648,105 @@ Singleton {
         case "max": return I18n.tr("Max");
         default: return value;
         }
+    }
+
+    // ---- drafts ------------------------------------------------------------------
+    // Another conversation in view: the field leaves its words, chips and
+    // screenshot with the one it was in and shows the new one's.
+    onContinuingChanged: {
+        if (continuing === draftKey)
+            return;
+        drafts = AssistantTurnViews.storeDraft(drafts, draftKey, draft);
+        parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, draftKey, { attachments: attachments,
+            screenPath: screenAttached ? screenPath : "", screenOutput: screenOutput });
+        draftKey = continuing;
+        const extras = AssistantTurnViews.extrasFor(parkedExtras, continuing);
+        parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, continuing, null);
+        attachments = extras.attachments;
+        screenPath = extras.screenPath;
+        screenOutput = extras.screenOutput;
+        screenAttached = extras.screenPath !== "";
+        draft = AssistantTurnViews.draftFor(drafts, continuing);
+    }
+
+    // The chips of draft `key`, in view or not, and setting them.
+    function attachmentsOf(key) {
+        return key === draftKey ? attachments : AssistantTurnViews.extrasFor(parkedExtras, key).attachments;
+    }
+
+    function setAttachmentsOf(key, list) {
+        if (key === draftKey) {
+            attachments = list;
+            return;
+        }
+        const extras = AssistantTurnViews.extrasFor(parkedExtras, key);
+        extras.attachments = list;
+        parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, key, extras);
+    }
+
+    // The draft whose chips hold the image copied to `path`, or null.
+    function imageOwner(path) {
+        const holds = list => list.some(entry => entry.kind === "image" && entry.path === path);
+        if (holds(attachments))
+            return draftKey;
+        return Object.keys(parkedExtras).find(key => holds(parkedExtras[key].attachments || [])) ?? null;
+    }
+
+    // A conversation gone from the history: what its draft carried goes too.
+    function discardExtras(key) {
+        const extras = AssistantTurnViews.extrasFor(parkedExtras, key);
+        for (const item of extras.attachments) {
+            if (item.kind === "image" && item.path)
+                Quickshell.execDetached(["rm", "-f", "--", item.path]);
+        }
+        if (extras.screenPath !== "")
+            Quickshell.execDetached(["rm", "-f", "--", extras.screenPath]);
+        parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, key, null);
+    }
+
+    // The words in conversation `id`'s field, in view or not.
+    function draftOf(id) {
+        return (id || "") === draftKey ? draft : AssistantTurnViews.draftFor(drafts, id || "");
+    }
+
+    // Whether conversation `id`'s draft holds words, chips or a screenshot.
+    function draftHolds(id) {
+        const key = id || "";
+        const shot = key === draftKey ? (screenAttached ? screenPath : "")
+            : AssistantTurnViews.extrasFor(parkedExtras, key).screenPath;
+        // The focused window's chip comes by itself; it is not the person's.
+        return draftOf(key).trim() !== "" || attachmentsOf(key).some(item => item.kind !== "window") || shot !== "";
+    }
+
+    // Words for conversation `id`'s field, in view or not.
+    function setDraftFor(id, text) {
+        if ((id || "") === draftKey)
+            draft = text;
+        else
+            drafts = AssistantTurnViews.storeDraft(drafts, id, text);
+    }
+
+    // A screenshot back with draft `key`, in view or not, unless that draft
+    // has one again; then the returned one goes.
+    function giveScreenBack(key, path, output) {
+        if (key === draftKey) {
+            if (screenAttached && screenPath !== "") {
+                Quickshell.execDetached(["rm", "-f", "--", path]);
+                return;
+            }
+            screenPath = path;
+            screenOutput = output;
+            screenAttached = true;
+            return;
+        }
+        const extras = AssistantTurnViews.extrasFor(parkedExtras, key);
+        if (extras.screenPath !== "") {
+            Quickshell.execDetached(["rm", "-f", "--", path]);
+            return;
+        }
+        extras.screenPath = path;
+        extras.screenOutput = output;
+        parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, key, extras);
     }
 
     // ---- the history -------------------------------------------------------------
@@ -667,6 +869,7 @@ Singleton {
                 root.continuing = "";
                 root.thread = null;
             }
+            root.discardExtras(id);
             if (root.turn && root.turn.conversation === id)
                 root.closeReply();
         });
@@ -695,6 +898,10 @@ Singleton {
             root.deletedConversation = null;
             root.continuing = "";
             root.thread = null;
+            for (const key of Object.keys(root.parkedExtras)) {
+                if (key !== "")
+                    root.discardExtras(key);
+            }
             root.closeReply();
         });
     }
@@ -745,47 +952,117 @@ Singleton {
     }
 
     // ---- asking ----------------------------------------------------------------
-    function send(text) {
-        stir();
+    // `aside`: asked in the working box, alongside the question at work. It
+    // shows no chips, so it carries none: what is attached stays with the
+    // draft it was added to.
+    function send(text, aside) {
         const prompt = String(text === undefined ? draft : text).trim();
+        // Sending empties the field it came from: the draft, unless the words
+        // came from elsewhere (asked alongside, Ask Whiz).
+        startTurn(prompt, { aside: aside === true,
+            fromDraft: !aside && (text === undefined || prompt === draft.trim()) });
+    }
+
+    // Asks `prompt`. `how.fromDraft`: it is the draft's words; `how.aside`:
+    // as for send; `how.again`: Try again's question, with what it was
+    // first asked with ({ agent, model, effort, fast }) and without chips
+    // or a screenshot (the service deleted the first ones);
+    // `how.standalone`: a question of its own from elsewhere (Ask Whiz, the
+    // system check), in a new conversation, which carries nothing the new
+    // question's draft holds: the person never saw it go.
+    // An aside or a standalone question leaves the conversation in view and
+    // its draft as they are.
+    function startTurn(prompt, how) {
+        stir();
+        const aside = how.aside === true;
+        const again = how.again || null;
+        const standalone = how.standalone === true;
+        const fromDraft = how.fromDraft === true && !standalone;
+        // What is attached goes only with the draft's own question.
+        const carries = !aside && !again && !standalone;
         if (prompt === "" || (busy && queue !== null && sideBusy))
             return;
         if (!connected) {
             notice = I18n.tr("The assistant service is not running.");
             return;
         }
-        if (!askReady) {
-            draft = prompt;
+        const agentId = again ? again.agent || askAgent : askAgent;
+        const ready = !!(agents[agentId] && agents[agentId].available && agents[agentId].auth === "ready");
+        if (!ready) {
+            if (aside) {
+                asideReturned(prompt);
+                refreshAuth();
+                return;
+            }
+            // It waits in the field behind the sign-in prompt. A standalone
+            // one (ask(), the system check) takes the field only when it is
+            // empty or holds the last such question: typed words, chips and a
+            // screenshot are the person's own, for another question.
+            if (standalone && draftHolds(draftKey) && (draft !== setupQuestion
+                    || attachments.some(item => item.kind !== "window") || screenAttached))
+                notice = I18n.tr("Sign in first, then ask again.");
+            else if (!again) {
+                draft = prompt;
+                setupQuestion = standalone ? prompt : "";
+            }
             openComposer(true);
             refreshAuth();
+            return;
+        }
+        // A paste that may still be a picture for this question: it is asked
+        // with it, or without it, once that is known (pasteSettled).
+        if (carries && imagePaste.running && imagePaste.owner === draftKey && !imagePaste.announced) {
+            heldSend = { prompt: prompt, how: how, owner: draftKey };
+            return;
+        }
+        heldSend = null;
+        // An image still being copied, or one that could not be, never goes.
+        if (carries && !attachmentsReady) {
+            if (!fromDraft)
+                draft = prompt;
+            notice = attachmentsPending ? I18n.tr("Wait a moment: an image is still being attached.")
+                : I18n.tr("Remove the image that could not be attached, then send.");
             return;
         }
         stopSpeaking();
         const context = { output: screenName, speak: Settings.assistantSpeak, language: I18n.language };
         if (prompt === systemCheckQuestion)
             context.purpose = "system-check";
-        const continued = continuing;
-        const sent = attachments;
+        // A question of its own (alongside, up next, or from elsewhere)
+        // starts a new conversation; the one in view stays in view.
+        const continued = aside || standalone ? "" : continuing;
+        // A standalone question takes the focused window's chip afresh, as a
+        // new question's draft does (Settings.assistantWindowContext).
+        const fresh = standalone && Settings.assistantWindowContext ? windowChip() : null;
+        const sent = carries ? attachments : fresh !== null ? [fresh] : [];
+        const shot = carries && screenAttached ? screenPath : "";
+        const shotOutput = screenOutput;
+        const asked = again ? { agent: agentId, model: again.model || "", effort: again.effort || "",
+            fast: typeof again.fast === "boolean" ? again.fast : null } : { agent: askAgent, model: askModel, effort: askEffort, fast: askFast };
         const params = {
             text: prompt,
-            agent: root.askAgent,
-            model: root.askModel,
-            effort: root.askEffort,
-            fast: root.askFast,
+            agent: asked.agent,
+            model: asked.model,
+            effort: asked.effort,
+            fast: asked.fast,
             conversation: continued,
-            screenshot: screenAttached ? screenPath : "",
-            attachments: sent.map(item => ({ kind: item.kind, label: item.label, path: item.path || "",
-                text: item.text || "" })),
+            screenshot: shot,
+            // Each image says whether it is a screenshot Whiz took of the
+            // desktop; a pasted or dropped picture is the person's own.
+            attachments: sent.map(item => Object.assign({ kind: item.kind, label: item.label, path: item.path || "",
+                text: item.text || "" }, item.kind === "image" ? { screenshot: item.screenshot === true } : {})),
             context: context
         };
         // The service owns the screenshot and images from here and deletes them.
-        const shot = screenAttached ? screenPath : "";
-        screenAttached = false;
-        screenPath = "";
-        attachments = [];
+        if (carries) {
+            screenAttached = false;
+            screenPath = "";
+            attachments = [];
+        }
         // Asking anything ends the moment's suggestion.
         situationDismissedAt = Date.now();
-        draft = "";
+        if (fromDraft)
+            draft = "";
         notice = "";
         composing = false;
         focusRequested = false;
@@ -796,31 +1073,69 @@ Singleton {
         const wasBusy = busy;
         request("turn.start", params, (result, error) => {
             if (error) {
-                // Refused before the service took the screenshot: remove it
-                // here, so it does not outlive the question it was for.
-                if (shot !== "")
-                    Quickshell.execDetached(["rm", "-f", "--", shot]);
-                // The chips come back with the words, images and all.
-                root.attachments = sent;
-                root.draft = prompt;
                 root.notice = error.code === -32001
-                    ? I18n.tr("Wiz is still working on another question.")
+                    ? I18n.tr("Whiz is still working on another question.")
                     : error.message || I18n.tr("The assistant could not start.");
                 // A conversation deleted meanwhile: the question starts a new one.
-                if (error.code === -32002 && root.continuing === continued) {
+                const gone = error.code === -32002;
+                if (gone && root.continuing === continued) {
                     root.continuing = "";
                     root.thread = null;
                 }
-                root.composing = true;
+                if (aside) {
+                    root.asideReturned(prompt);
+                    return;
+                }
+                // The words, chips and screenshot go back to the draft they
+                // came from, whichever is in view now: refused, the service
+                // took none of them. Typed words, or a screenshot taken there
+                // meanwhile, are not replaced.
+                const owner = gone ? "" : continued;
+                // Its conversation gone, a new question's draft that holds
+                // something else meanwhile keeps its own: the words come back
+                // only to an empty field, and the images and screenshot this
+                // one carried go, rather than join a question they weren't for.
+                const lost = gone && root.draftHolds("");
+                // One the service turned down itself (gone, or not its own)
+                // goes: sent again, it would only be refused again.
+                const badShot = error.code === -32602 && /screenshot/i.test(error.message || "");
+                if (shot !== "" && (badShot || lost))
+                    Quickshell.execDetached(["rm", "-f", "--", shot]);
+                else if (shot !== "")
+                    root.giveScreenBack(owner, shot, shotOutput);
+                if (lost) {
+                    for (const item of sent) {
+                        if (item.kind === "image" && item.path)
+                            Quickshell.execDetached(["rm", "-f", "--", item.path]);
+                    }
+                } else if (carries && sent.length > 0) {
+                    const back = AssistantTurnViews.returnAttachments(root.attachmentsOf(owner), sent,
+                        AssistantHelpers.MAX_ATTACHMENTS);
+                    for (const item of back.dropped) {
+                        if (item.kind === "image" && item.path)
+                            Quickshell.execDetached(["rm", "-f", "--", item.path]);
+                    }
+                    root.setAttachmentsOf(owner, back.attachments);
+                }
+                if (!again && !lost && root.draftOf(owner).trim() === "")
+                    root.setDraftFor(owner, prompt);
+                if (lost)
+                    root.notice = I18n.tr("That conversation was deleted. Ask the question again in a new one.");
+                // The working box stays while Whiz works on another question
+                // in the conversation in view.
+                if (!root.busy || (root.continuing !== "" && root.continuing !== root.busyConversation))
+                    root.composing = true;
                 if (error.code === -32004)
                     root.refreshAuth();
                 return;
             }
             if (result.queued) {
                 root.queue = result.queued;
-                root.notice = I18n.tr("Up next: Wiz asks this once he is free.");
+                root.notice = I18n.tr("Up next: Whiz asks this once he is free.");
                 return;
             }
+            if (result.turn)
+                root.askedWithByTurn = AssistantTurnViews.noteAsked(root.askedWithByTurn, result.turn.id, asked);
             if (result.turn && result.turn.lane === "side") {
                 root.adoptSide(result.turn);
                 return;
@@ -863,24 +1178,26 @@ Singleton {
     // Asks the assistant to check this computer, from the welcome guide or
     // the box's first suggestion. Without a signed-in agent the question
     // waits in the box while setup is shown, like any other.
+    // It goes on its own: what the new question's draft holds stays there.
     function checkSystem() {
         if (!available || busy)
             return;
         if (!Settings.assistantShown)
             show(Screens.focused ? Screens.focused.name : "");
         startNew();
-        send(systemCheckQuestion);
+        startTurn(systemCheckQuestion, { standalone: true });
     }
 
-    // `cybexos-runtime ipc assistant ask` and the launcher's Ask Wiz: a
-    // question of its own, in a new conversation.
+    // `cybexos-runtime ipc assistant ask` and the launcher's Ask Whiz: a
+    // question of its own, in a new conversation, without the chips or
+    // screenshot a draft holds.
     function ask(text) {
         if (!available)
             return;
         if (!busy)
             startNew();
         openComposer(false);
-        send(text);
+        startTurn(String(text === undefined ? "" : text).trim(), { standalone: true });
     }
 
     function respond(approvalId, decision) {
@@ -947,7 +1264,7 @@ Singleton {
             if (error)
                 root.notice = error.message;
             else if (result.waiting)
-                root.notice = I18n.tr("Wiz runs it as soon as he is free.");
+                root.notice = I18n.tr("Whiz runs it as soon as he is free.");
         });
     }
 
@@ -1254,6 +1571,7 @@ Singleton {
         if (!Settings.assistantScreenContext || capturing || screenName === "" || !askReady)
             return;
         capturing = true;
+        capture.owner = draftKey;
         captureDelay.restart();
     }
 
@@ -1315,12 +1633,26 @@ Singleton {
         id: capture
         property string path: ""
         property string output: ""
+        // The draft the screenshot is for, which may leave the view meanwhile.
+        property string owner: ""
         onExited: (code) => {
             captureTimeout.stop();
             if (!root.capturing)
                 return;
             root.capturing = false;
-            if (code === 0) {
+            if (code === 0 && capture.owner !== root.draftKey) {
+                // Taken for a draft no longer in view: it waits there, with
+                // the question it was for, unless that draft has words.
+                const extras = AssistantTurnViews.extrasFor(root.parkedExtras, capture.owner);
+                if (extras.screenPath !== "" && extras.screenPath !== capture.path)
+                    Quickshell.execDetached(["rm", "-f", "--", extras.screenPath]);
+                extras.screenPath = capture.path;
+                extras.screenOutput = capture.output;
+                root.parkedExtras = AssistantTurnViews.parkExtras(root.parkedExtras, capture.owner, extras);
+                if (root.pendingScreenQuestion !== ""
+                        && AssistantTurnViews.draftFor(root.drafts, capture.owner).trim() === "")
+                    root.setDraftFor(capture.owner, root.pendingScreenQuestion);
+            } else if (code === 0) {
                 if (root.screenPath !== "" && root.screenPath !== capture.path)
                     Quickshell.execDetached(["rm", "-f", "--", root.screenPath]);
                 root.screenPath = capture.path;
@@ -1361,17 +1693,23 @@ Singleton {
     }
 
     // ---- attachments ------------------------------------------------------------------
-    function attach(item) {
+    // A chip for the draft in view, or for draft `key`; its id, or "" when
+    // the question carries as much as it can already.
+    function attach(item, key) {
+        const owner = key === undefined ? draftKey : key;
+        const present = attachmentsOf(owner);
         const others = item.kind === "window" || item.kind === "selection"
-            ? attachments.filter(entry => entry.kind !== item.kind) : attachments.slice();
+            ? present.filter(entry => entry.kind !== item.kind) : present.slice();
         if (others.length >= AssistantHelpers.MAX_ATTACHMENTS) {
             notice = I18n.tr("That is as much as one question can carry.");
             if (item.kind === "image" && item.path)
                 Quickshell.execDetached(["rm", "-f", "--", item.path]);
-            return;
+            return "";
         }
         attachmentSerial++;
-        attachments = others.concat([Object.assign({ id: "a" + attachmentSerial, detail: "" }, item)]);
+        const id = "a" + attachmentSerial;
+        setAttachmentsOf(owner, others.concat([Object.assign({ id: id, detail: "", status: "" }, item)]));
+        return id;
     }
 
     function removeAttachment(id) {
@@ -1389,16 +1727,23 @@ Singleton {
         attachments = [];
     }
 
-    // The focused window's app and title, as Wiz's box opens over it. The box
+    // The focused window's app and title, as Whiz's box opens over it. The box
     // is a layer, not a window, so the focus is still the person's window.
     function attachWindow() {
+        const chip = windowChip();
+        if (chip !== null)
+            attach(chip);
+    }
+
+    // That window's chip, or null without a titled window.
+    function windowChip() {
         const window = Hyprland.activeToplevel;
         if (!window || (window.title || "") === "")
-            return;
+            return null;
         const ipc = window.lastIpcObject || {};
         const app = String(ipc.class || "").replace(/^.*\./, "");
         const label = (app !== "" ? app.charAt(0).toUpperCase() + app.slice(1) + " · " : "") + window.title;
-        attach({ kind: "window", label: label.length > 160 ? label.slice(0, 159) + "…" : label });
+        return { kind: "window", label: label.length > 160 ? label.slice(0, 159) + "…" : label };
     }
 
     // Super+Shift+I: the box, with the selected text attached.
@@ -1428,7 +1773,7 @@ Singleton {
         }
     }
 
-    // Files dropped on Wiz or the box. Images travel as pictures, copied to
+    // Files dropped on Whiz or the box. Images travel as pictures, copied to
     // the scratch folder the service empties; anything else as text, which
     // the service reads and refuses when it is not.
     function attachUrls(urls) {
@@ -1436,30 +1781,62 @@ Singleton {
             .filter(path => path !== "");
         if (paths.length === 0)
             return;
-        if (!composing && !busy)
+        // A file dropped on the open reply joins that conversation. Dropped
+        // on him while he works, it waits with the draft of the conversation
+        // at work, for the next question there, whatever is in view; the
+        // working box shows no chips and a question asked in it carries none
+        // (send).
+        const working = busy && !composing && !replyOpen && !historyOpen;
+        if (replyOpen && !composing && !historyOpen)
+            followReply();
+        if (!composing && !busy && !replyOpen)
             openFresh(true);
+        // (A routine's run answers in its own conversation, not shown: the
+        // draft in view keeps the drop then.)
+        const owner = working && busyConversation !== "" && !turn.routine ? busyConversation : draftKey;
+        const copies = [];
+        // Each chip by the file it was made from, for its size.
+        const chips = [];
         for (const path of paths) {
             const name = path.split("/").pop();
+            let id = "";
             if (AssistantHelpers.isImagePath(path)) {
                 attachmentSerial++;
                 const copy = scratchDir + "/drop-" + Date.now() + "-" + attachmentSerial + "."
                     + name.split(".").pop().toLowerCase();
-                Quickshell.execDetached(["sh", "-c", 'mkdir -p -m 0700 "$1" && cp -- "$2" "$3"', "sh",
-                    scratchDir, path, copy]);
-                attach({ kind: "image", label: name, path: copy });
+                // Its chip shows at once, copying; it is ready once the copy is.
+                id = attach({ kind: "image", label: name, path: copy, status: "pending" }, owner);
+                if (id !== "")
+                    copies.push({ from: path, to: copy });
             } else {
-                attach({ kind: "file", label: name, path: path });
+                id = attach({ kind: "file", label: name, path: path }, owner);
             }
+            if (id !== "")
+                chips.push({ id: id, path: path });
         }
-        fileSizes.paths = paths;
+        if (copies.length > 0) {
+            imageCopies = imageCopies.concat([copies]);
+            copyNextImages();
+        }
+        // Only for what it took: a question that carries all it can says so
+        // itself (attach).
+        if (working && owner === busyConversation && chips.length === paths.length)
+            notice = I18n.tr("Attached to your next question in this conversation.");
+        if (chips.length === 0)
+            return;
+        fileSizes.owner = owner;
+        fileSizes.chips = chips;
         fileSizes.running = false;
         fileSizes.running = true;
     }
 
     Process {
         id: fileSizes
-        property var paths: []
-        command: ["stat", "--printf=%s\t%n\n", "--"].concat(paths)
+        // The draft the drop went to, which may have left the view meanwhile,
+        // and its chips: their sizes go there and nowhere else.
+        property string owner: ""
+        property var chips: []
+        command: ["stat", "--printf=%s\t%n\n", "--"].concat(chips.map(chip => chip.path))
         stdout: SplitParser {
             onRead: line => {
                 const tab = line.indexOf("\t");
@@ -1467,35 +1844,128 @@ Singleton {
                     return;
                 const size = parseInt(line.slice(0, tab), 10);
                 const path = line.slice(tab + 1);
-                root.attachments = root.attachments.map(item => item.path === path || item.label === path.split("/").pop()
-                    && item.kind === "image" ? Object.assign({}, item, { detail: AssistantHelpers.sizeLabel(size) }) : item);
+                const ids = fileSizes.chips.filter(chip => chip.path === path).map(chip => chip.id);
+                if (ids.length === 0)
+                    return;
+                root.setAttachmentsOf(fileSizes.owner, root.attachmentsOf(fileSizes.owner).map(item =>
+                    ids.indexOf(item.id) !== -1 ? Object.assign({}, item, { detail: AssistantHelpers.sizeLabel(size) })
+                        : item));
             }
         }
     }
 
-    // A pasted image (Ctrl+V with a picture on the clipboard).
+    // The next drop's images, copied into the scratch folder one by one.
+    function copyNextImages() {
+        if (imageCopy.running || imageCopies.length === 0)
+            return;
+        imageCopy.batch = imageCopies[0];
+        imageCopies = imageCopies.slice(1);
+        imageCopy.running = true;
+    }
+
+    // A copy that finished: its chip is ready, or says it failed, in the
+    // draft it was added to, in view or not. A chip removed meanwhile leaves
+    // the copy behind, which goes too.
+    function imageCopied(copy, ok) {
+        const owner = imageOwner(copy);
+        const list = owner === null ? [] : attachmentsOf(owner);
+        const item = list.find(entry => entry.kind === "image" && entry.path === copy);
+        if (!item || item.status !== "pending") {
+            if (ok)
+                Quickshell.execDetached(["rm", "-f", "--", copy]);
+            return;
+        }
+        setAttachmentsOf(owner, list.map(entry => entry !== item ? entry
+            : Object.assign({}, entry, { status: ok ? "" : "failed" })));
+    }
+
+    Process {
+        id: imageCopy
+        property var batch: []
+        command: ["sh", "-c", 'mkdir -p -m 0700 "$1" || exit 1; shift; '
+            + 'while [ "$#" -ge 2 ]; do if cp -- "$1" "$2" 2>/dev/null; then echo "ok $2"; '
+            + 'else rm -f -- "$2"; echo "failed $2"; fi; shift 2; done', "sh", root.scratchDir]
+            .concat([].concat.apply([], batch.map(copy => [copy.from, copy.to])))
+        stdout: SplitParser {
+            onRead: line => {
+                const space = line.indexOf(" ");
+                if (space > 0)
+                    root.imageCopied(line.slice(space + 1), line.slice(0, space) === "ok");
+            }
+        }
+        onExited: {
+            // Whatever the copy did not report on (no scratch folder) failed,
+            // once its last lines are read: the exit can come before them.
+            const done = batch;
+            batch = [];
+            Qt.callLater(() => {
+                for (const copy of done)
+                    root.imageCopied(copy.to, false);
+                root.copyNextImages();
+            });
+        }
+    }
+
+    // A pasted image (Ctrl+V with a picture on the clipboard). As soon as
+    // the clipboard turns out to hold a picture, its chip says "Attaching…"
+    // as a dropped one's does, and Send waits until the picture is there or
+    // could not be (attachmentsPending). Plain text leaves Send as it is; a
+    // question sent before the clipboard answered waits for it (heldSend).
+    // One paste at a time.
     function pasteImage() {
+        if (imagePaste.running)
+            return;
         attachmentSerial++;
         imagePaste.target = scratchDir + "/paste-" + Date.now() + "-" + attachmentSerial + ".png";
-        imagePaste.running = false;
+        imagePaste.owner = draftKey;
+        imagePaste.announced = false;
         imagePaste.running = true;
+    }
+
+    // The paste knows whether it is a picture: a question held for it goes,
+    // with the picture's chip (and so waits for it: startTurn) or without,
+    // if it is still the draft in view and its words are still there.
+    function pasteSettled() {
+        const held = heldSend;
+        heldSend = null;
+        if (!held || held.owner !== draftKey || (held.how.fromDraft && draft.trim() !== held.prompt))
+            return;
+        startTurn(held.prompt, held.how);
     }
 
     Process {
         id: imagePaste
         property string target: ""
-        command: ["sh", "-c", 'wl-paste --list-types 2>/dev/null | grep -qx "image/png" || exit 3; '
-            + 'mkdir -p -m 0700 "$1" && wl-paste --no-newline --type image/png > "$2" && echo pasted', "sh",
-            root.scratchDir, target]
+        // The draft the paste is for, which may leave the view meanwhile.
+        property string owner: ""
+        // The clipboard holds a picture, and its chip is there.
+        property bool announced: false
+        command: ["sh", "-c", 'wl-paste --list-types 2>/dev/null | grep -qx "image/png" || exit 3; echo image; '
+            + 'if mkdir -p -m 0700 "$1" && wl-paste --no-newline --type image/png > "$2"; then echo pasted; '
+            + 'else rm -f -- "$2"; exit 1; fi', "sh", root.scratchDir, target]
         stdout: SplitParser {
             onRead: line => {
-                if (line.trim() === "pasted")
-                    root.attach({ kind: "image", label: I18n.tr("Pasted image"), path: imagePaste.target });
+                if (line.trim() === "image") {
+                    root.attach({ kind: "image", label: I18n.tr("Pasted image"), path: imagePaste.target,
+                        status: "pending" }, imagePaste.owner);
+                    imagePaste.announced = true;
+                    root.pasteSettled();
+                } else if (line.trim() === "pasted") {
+                    root.imageCopied(imagePaste.target, true);
+                }
             }
+        }
+        onExited: {
+            // A picture that did not arrive says so, once the last lines are read.
+            const target = imagePaste.target;
+            Qt.callLater(() => {
+                root.imageCopied(target, false);
+                root.pasteSettled();
+            });
         }
     }
 
-    // "Ask Wiz" from a notification, Software Update or the system check:
+    // "Ask Whiz" from a notification, Software Update or the system check:
     // the box opens with what that place knows attached and the question
     // typed, ready to send or change. Nothing is sent yet.
     function askWith(question, item) {
@@ -1510,7 +1980,7 @@ Singleton {
         focusComposer();
     }
 
-    // Whether Ask Wiz may be offered: the service can take a question now.
+    // Whether Ask Whiz may be offered: the service can take a question now.
     readonly property bool canAsk: available && connected && !GameMode.active
 
     // ---- the suggestion that fits the moment --------------------------------------------
@@ -1518,7 +1988,7 @@ Singleton {
         if (!entry || !AssistantHelpers.looksLikeFailure(entry.summary, entry.body, critical))
             return;
         const summary = String(entry.displaySummary || entry.summary || "").replace(/\s+/g, " ").trim();
-        if (summary === "" || entry.appName === "Wiz")
+        if (summary === "" || AssistantHelpers.ownNotification(entry.appName))
             return;
         const now = Date.now();
         warnings = warnings.filter(item => now - item.at < AssistantHelpers.SITUATION_MS).slice(-40)
@@ -1567,7 +2037,7 @@ Singleton {
         }
     }
 
-    // The update that failed, for Ask Wiz: what Software Update knows of it.
+    // The update that failed, for Ask Whiz: what Software Update knows of it.
     function updateFailureText() {
         const deployment = Updates.deployment || {};
         return [I18n.format("State: %1", [deployment.state || ""]),
@@ -1745,7 +2215,10 @@ Singleton {
         if (next.conversation === continuing)
             thread = null;
         if (next.status === "stopped") {
-            draft = next.prompt || "";
+            // The stopped question back in its field, unless words were typed
+            // there meanwhile (Try again leaves the field as it was).
+            if (draftOf(next.conversation || "").trim() === "")
+                setDraftFor(next.conversation || "", next.prompt || "");
             notice = next.undo && next.undo.length > 0
                 ? I18n.tr("Stopped. Undo reverts what it had changed.")
                 : I18n.tr("Stopped. Nothing was changed.");
@@ -1803,8 +2276,8 @@ Singleton {
         }
         actions.push("--action=open=" + I18n.tr("Open"));
         const failed = snapshot.status === "failed";
-        const title = moment === "waiting" ? I18n.tr("Wiz needs your answer")
-            : failed ? I18n.format("Wiz could not finish: %1", [snapshot.prompt || ""])
+        const title = moment === "waiting" ? I18n.tr("Whiz needs your answer")
+            : failed ? I18n.format("Whiz could not finish: %1", [snapshot.prompt || ""])
             : I18n.format("Done: %1", [snapshot.prompt || ""]);
         const card = (snapshot.approvals || [])[0];
         const body = moment === "waiting" ? (card ? card.title || "" : I18n.tr("A question is waiting for you."))
@@ -1812,7 +2285,7 @@ Singleton {
         const pose = moment === "waiting" ? "needs-input" : failed ? "sorry" : "finished";
         turnNotice.conversation = snapshot.conversation || "";
         turnNotice.running = false;
-        turnNotice.command = ["notify-send", "--app-name=Wiz", "--icon=" + posesDir + pose + ".png",
+        turnNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME, "--icon=" + posesDir + pose + ".png",
             "--urgency=" + (moment === "waiting" ? "critical" : "normal")].concat(actions, [title, body]);
         turnNotice.running = true;
     }
@@ -1866,7 +2339,7 @@ Singleton {
         const routine = params.routine || {};
         routineNotice.conversation = conversation;
         routineNotice.running = false;
-        routineNotice.command = ["notify-send", "--app-name=Wiz",
+        routineNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME,
             "--icon=" + posesDir + (params.attention ? "needs-input" : "finished") + ".png",
             "--action=open=" + I18n.tr("Open"),
             params.attention ? I18n.format("%1: something needs you", [routine.title || I18n.tr("Routine")])
@@ -1885,6 +2358,13 @@ Singleton {
             thread = null;
         } else if (continuing !== "" && composing)
             loadThread();
+        // What the drafts of those conversations carried goes with them; the
+        // ones at work stay, listed or not yet.
+        const kept = [draftKey, turn ? turn.conversation || "" : "", side ? side.conversation || "" : ""];
+        for (const key of Object.keys(parkedExtras)) {
+            if (key !== "" && kept.indexOf(key) === -1 && !rows.some(row => row.id === key))
+                discardExtras(key);
+        }
     }
 
     function hello() {
@@ -1912,8 +2392,14 @@ Singleton {
         });
     }
 
-    // Opening or closing the box, and typing in it, is using him.
-    onReplyOpenChanged: stir()
+    // Opening or closing the box, and typing in it, is using him. The reply
+    // on screen answers in its own conversation: its field is that one's
+    // draft, whatever was in view before (an aside, History).
+    onReplyOpenChanged: {
+        stir();
+        if (replyOpen && !composing && !historyOpen)
+            followReply();
+    }
     onHistoryOpenChanged: stir()
     onDraftChanged: stir()
 

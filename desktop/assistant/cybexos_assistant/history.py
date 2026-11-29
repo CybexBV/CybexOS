@@ -1,4 +1,4 @@
-"""Wiz's conversation history: one JSON file per conversation.
+"""Whiz's conversation history: one JSON file per conversation.
 
 A conversation is the questions asked in one box, their answers, and the
 agent session that continues them. Records live in memory while the service
@@ -33,6 +33,10 @@ SESSION = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
 AGENTS = ("claude", "codex")
 STATUSES = ("running", "waiting", "completed", "stopped", "failed")
 TURN = re.compile(r"^t-[0-9a-f]{1,64}$")
+# A model name as turn.start takes it (server.py's MODEL), and the effort
+# words it takes (the agents' efforts); a test keeps them the same.
+MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
+EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 
 
 def collapse(text, limit):
@@ -46,6 +50,16 @@ def retention(settings):
     return value if value in RETENTION else DEFAULT_RETENTION
 
 
+def asked_with(entry):
+    """The model, effort and fast a turn was asked with; None for each the
+    agent's own default (fast: True, False, or None for Codex's setting)."""
+    entry = entry if isinstance(entry, dict) else {}
+    model, effort, fast = entry.get("model"), entry.get("effort"), entry.get("fast")
+    return {"model": model if isinstance(model, str) and MODEL.fullmatch(model) else None,
+            "effort": effort if effort in EFFORTS else None,
+            "fast": fast if isinstance(fast, bool) else None}
+
+
 def _turn(entry):
     """A stored turn, or None when it is not one."""
     if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not TURN.fullmatch(entry["id"]):
@@ -53,13 +67,16 @@ def _turn(entry):
     status = entry.get("status") if entry.get("status") in STATUSES else "failed"
     steps = [step for step in entry.get("steps") or [] if isinstance(step, dict)
              and isinstance(step.get("label"), str)][:60] if isinstance(entry.get("steps"), list) else []
-    return {
+    stored = {
         "id": entry["id"], "prompt": str(entry.get("prompt") or ""), "text": str(entry.get("text") or ""),
         "status": status, "error": str(entry.get("error") or ""), "errorKind": str(entry.get("errorKind") or ""),
         "startedAt": int(entry.get("startedAt") or 0), "finishedAt": int(entry.get("finishedAt") or 0),
         "steps": [{"label": step["label"][:80], "detail": str(step.get("detail") or "")[:80],
                    "tool": bool(step.get("tool"))} for step in steps],
-    }
+    } | asked_with(entry)
+    if entry.get("contextLost") is True:
+        stored["contextLost"] = True
+    return stored
 
 
 def _routine(value):
@@ -236,9 +253,17 @@ class History:
 
     @staticmethod
     def entry(turn):
-        return {"id": turn.id, "prompt": turn.prompt, "text": turn.text, "status": turn.status,
-                "error": turn.error, "errorKind": turn.error_kind, "startedAt": turn.started_at,
-                "finishedAt": turn.finished_at, "steps": list(getattr(turn, "steps", []))}
+        """A turn as stored. `contextLost` is there only when true: the agent
+        started a new session at this question (missing means false). `model`,
+        `effort` and `fast` are always there, null for the agent's default, so
+        Try again asks the same way from History and after a restart."""
+        entry = {"id": turn.id, "prompt": turn.prompt, "text": turn.text, "status": turn.status,
+                 "error": turn.error, "errorKind": turn.error_kind, "startedAt": turn.started_at,
+                 "finishedAt": turn.finished_at, "steps": list(getattr(turn, "steps", []))} \
+            | asked_with(getattr(turn, "options", None))
+        if getattr(turn, "context_lost", False):
+            entry["contextLost"] = True
+        return entry
 
     @staticmethod
     def matches(record, query):

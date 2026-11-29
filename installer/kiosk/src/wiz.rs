@@ -1,9 +1,9 @@
-//! Wiz's pictures for ui/wiz.slint, each drawn once at the size it is shown.
+//! Whiz's pictures for ui/wiz.slint, each drawn once at the size it is shown.
 //!
 //! `assets/wiz` holds the poses the installer shows, cut into the parts it
 //! moves; `scripts/export-wiz` writes them from the desktop's rig. Slint's
 //! software renderer rasterises an SVG image again on every repaint that
-//! touches it, and Wiz moves over his larger pictures. So each picture is
+//! touches it, and Whiz moves over his larger pictures. So each picture is
 //! rasterised here, once per size, at exactly its physical size, and the screen
 //! only places, fades and swaps them: a repaint then copies pixels.
 
@@ -66,7 +66,7 @@ fn rasterise(svg: &str, width: u32, height: u32) -> Image {
 /// centre, and that centre in physical pixels from the rig's origin.
 pub fn art(name: &str, ppu: f32, size: f32) -> WizArt {
     let Some(&(name, svg)) = ART.iter().find(|(n, _)| *n == name) else {
-        eprintln!("cybexos-installer: no Wiz picture {name}");
+        eprintln!("cybexos-installer: no Whiz picture {name}");
         return WizArt::default();
     };
     let Some([x, y, w, h]) = view_box(svg) else { return WizArt::default() };

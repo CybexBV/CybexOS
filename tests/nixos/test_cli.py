@@ -198,6 +198,51 @@ class ReadableOutputAndJsonParityTests(unittest.TestCase):
         self.assertEqual(execvp.call_args.args[1], ['cybexos-runtime', 'shell', 'status'])
 
 
+class AssistantStatusTests(unittest.TestCase):
+    """`cybex assistant status` says what the service's `hello` reports:
+    an installed agent is not ready until it is signed in."""
+
+    def status(self, payload):
+        result = subprocess.CompletedProcess([], 0, stdout=json.dumps(payload), stderr='')
+        with patch.object(cli.subprocess, 'run', return_value=result) as ran:
+            code, out, err = run_cli('assistant', 'status')
+        self.assertEqual(ran.call_args.args[0], ['cybexos-assistant', 'status'])
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_installed_but_signed_out_is_not_ready(self):
+        out = self.status({'protocol': 1, 'turn': None, 'agents': {
+            'claude': {'available': True, 'label': 'Claude Code', 'auth': 'required'},
+            'codex': {'available': False, 'label': 'Codex', 'auth': 'missing'}}})
+        self.assertIn('Claude Code: not signed in', out)
+        self.assertIn('Codex: not installed', out)
+        self.assertNotIn('ready', out)
+        self.assertIn('No agent is signed in', out)
+        self.assertNotIn('cybex ask', out)
+        # The service does not know the shell's chosen agent; nothing claims one.
+        self.assertNotIn('Agent ', out)
+
+    def test_signed_in_and_unknown_and_the_question_at_work(self):
+        out = self.status({'protocol': 1, 'agents': {
+            'claude': {'available': True, 'label': 'Claude Code', 'auth': 'ready'},
+            'codex': {'available': True, 'label': 'Codex', 'auth': 'unknown', 'fast': True}},
+            'turn': {'status': 'running', 'step': 'Reading shell.json'}})
+        self.assertIn('Claude Code: signed in', out)
+        self.assertIn('Codex: sign-in not known', out)
+        self.assertIn('Now        Reading shell.json', out)
+        self.assertIn('cybex ask', out)
+
+    def test_waiting_question_and_json_passthrough(self):
+        out = self.status({'agents': {'claude': {'available': True, 'auth': 'ready'}},
+                           'turn': {'status': 'waiting', 'step': 'Run a command'}})
+        self.assertIn('claude: signed in', out)
+        self.assertIn('Now        waiting for your answer', out)
+        with patch.object(cli.os, 'execvpe', side_effect=SystemExit(0)) as execvpe:
+            code, _, _ = run_cli('assistant', 'status', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(execvpe.call_args.args[1], ['cybexos-assistant', 'status'])
+
+
 class GuidedFlowTests(unittest.TestCase):
     def test_guided_update_checks_stages_shows_highlights_and_applies_on_confirm(self):
         discovery = {

@@ -49,6 +49,17 @@ Scope {
 
     onGuideChanged: retireUnderGuide()
 
+    // ---- the assistant (NotifPolicy.assistantClearance) -------------------
+    // He rests where toasts appear, on the same overlay layer: on his output
+    // the stack keeps off where he takes the pointer, so a toast neither
+    // covers him nor takes his clicks. Hidden, or stood in for by the guide's
+    // own character, he needs no room.
+    readonly property var assistant: ({
+        shown: Assistant.shown && !Welcome.coversAssistant,
+        screen: Assistant.screenName,
+        area: Assistant.restingArea
+    })
+
     // The windows below never draw these; retiring them waits a turn so the
     // service is not written from inside its own change signal.
     Connections {
@@ -86,6 +97,24 @@ Scope {
             readonly property int guideInset: guideCovers
                 ? NotifPolicy.guideInset(root.modelData.screen ? root.modelData.screen.height : 0,
                     Guide.Kiosk.zoom, root.onTop) : 0
+            // How far in from its edge the surface starts: past the guide's
+            // bar, or a bar on the same edge.
+            readonly property int edgeInset: root.guideCovers ? root.guideInset
+                : root.barSameEdge ? Theme.barTopMargin + Theme.barHeight : 0
+            readonly property int outputWidth: root.modelData.screen ? root.modelData.screen.width : 0
+            readonly property int outputHeight: root.modelData.screen ? root.modelData.screen.height : 0
+            // The list's band, as distances from the surface's edge, kept off
+            // the assistant's character on this output. The surface adds the
+            // list's padding and the shadow room around it.
+            readonly property var band: NotifPolicy.assistantClearance(toasts.assistant, {
+                screen: root.screenName,
+                left: root.onLeft ? 0 : root.outputWidth - root.implicitWidth,
+                right: root.onLeft ? root.implicitWidth : root.outputWidth,
+                start: root.edgeInset + root.listPad,
+                end: root.outputHeight - root.listPad - root.shadowRoom,
+                height: root.outputHeight,
+                atTop: root.onTop
+            }, root.listPad + root.shadowRoom, Theme.scaled(NotifPolicy.ASSISTANT_MIN_ROOM))
             // Density scales the card's inner padding and content gap.
             readonly property int padV: Theme.scaled(Settings.notifDensity === "compact" ? 8
                 : Settings.notifDensity === "roomy" ? 15 : 11)
@@ -123,14 +152,10 @@ Scope {
             }
             // PanelWindow.margins is a Quickshell group qmllint cannot resolve. The
             // card carries its own stable 10px edge gutter; these margins only clear
-            // a bar on the same edge.
+            // a bar on the same edge, the guide, or the assistant's character.
             // qmllint disable unqualified
-            margins.top: root.onTop
-                ? (root.guideCovers ? root.guideInset
-                    : root.barSameEdge ? Theme.barTopMargin + Theme.barHeight : 0) : 0
-            margins.bottom: !root.onTop
-                ? (root.guideCovers ? root.guideInset
-                    : root.barSameEdge ? Theme.barTopMargin + Theme.barHeight : 0) : 0
+            margins.top: root.onTop ? root.band.start - root.listPad : 0
+            margins.bottom: !root.onTop ? root.band.start - root.listPad : 0
             // qmllint enable unqualified
 
             // end-4's two current notification styles land around 344–390 logical px.
@@ -138,9 +163,11 @@ Scope {
             // Keep a little more room than the compact reference while still adapting
             // to unusually narrow outputs.
             readonly property int edgeMargin: Math.max(10, Theme.barSideMargin)
-            // Room beside and below the stack for the cards' shadow.
+            // Room beside and below the stack for the cards' shadow, and the
+            // list's own gap to the surface's edges.
             readonly property int windowPad: 16
             readonly property int shadowRoom: 8
+            readonly property int listPad: 12
             readonly property int cardWidth: Math.max(1, Math.min(Theme.scaled(380, Theme.contentScale),
                 root.screen ? root.screen.width - edgeMargin - windowPad : 380))
             implicitWidth: cardWidth + edgeMargin + windowPad
@@ -148,8 +175,11 @@ Scope {
             // Without this reserve the layer surface shrinks before the departing
             // delegate can paint its slide/fade.
             property real reservedListHeight: 0
-            implicitHeight: Math.min(reservedListHeight + 24 + shadowRoom,
-                root.screen ? root.screen.height - Theme.barHeight - 32 : 800)
+            // Never below zero: before the screen attaches the band has no
+            // height yet (outputHeight 0) while its inset already counts.
+            implicitHeight: Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
+                root.screen ? root.screen.height - Theme.barHeight - 32 : 800,
+                band.end - band.start + listPad * 2 + shadowRoom))
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
 
@@ -192,15 +222,15 @@ Scope {
             ListView {
                 id: toastList
                 anchors.top: root.onTop ? parent.top : undefined
-                anchors.topMargin: 12
+                anchors.topMargin: root.listPad
                 anchors.bottom: root.onTop ? undefined : parent.bottom
-                anchors.bottomMargin: 12
+                anchors.bottomMargin: root.listPad
                 anchors.left: root.onLeft ? parent.left : undefined
                 anchors.leftMargin: root.edgeMargin
                 anchors.right: root.onLeft ? undefined : parent.right
                 anchors.rightMargin: root.edgeMargin
                 width: root.cardWidth
-                height: Math.min(root.reservedListHeight, root.height - 24 - root.shadowRoom)
+                height: Math.min(root.reservedListHeight, root.height - root.listPad * 2 - root.shadowRoom)
                 spacing: 8
                 interactive: contentHeight > height
                 // Only a stack taller than the screen scrolls and needs its

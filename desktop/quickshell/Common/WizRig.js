@@ -1,4 +1,4 @@
-// Wiz, the Cybex OS Assistant's character: his artwork, poses and timing.
+// Whiz, the Cybex OS Assistant's character: his artwork, poses and timing.
 // Shared by Assistant/Wiz.qml, Common/WizArt.qml, scripts/export-wiz and the
 // Node tests, so plain JavaScript with no Qt or DOM APIs. Geometry lives in a
 // 120 × 120 unit box.
@@ -41,16 +41,26 @@ var WizRig = (function () {
     amber: "#F5B83D", bad: "#FF5D73", starOff: "#5B6472",
     page: "#EEF2F8", pageLo: "#C3CCD9", ink: "#64708A", cover: "#8E1223", coverHi: "#DC1E37",
     pot: "#1B1E24", potHi: "#707B8C", orb: "#0F1C2E", dust: "#8A919C",
-    smoke: "#A9B1BE", smokeHi: "#CBD2DC"
+    smoke: "#A9B1BE", smokeHi: "#CBD2DC",
+    halo: "#DCE4F0"
   };
+  // A faint light rim just outside his silhouette (cloak, brim and cone),
+  // drawn under each shape so only its outer half shows: it keeps the
+  // charcoal cloak apart from a dark or busy wallpaper and is lost against
+  // a light one, where he needs no help. Part of the still layers, never
+  // drawn per frame.
+  var RIM = [{ lw: 3.6, a: 0.1 }, { lw: 2.4, a: 0.14 }];
 
   // What the star on his hat says: its colour ([red, green, blue], or null
-  // for the accent), how bright it is and how it moves.
+  // for the accent), how bright it is and how it moves. `mark` adds a shape
+  // beside the star, so the light does not rest on colour alone: "!" while
+  // he waits for the person, which still shows tucked behind an edge and at
+  // the smallest size.
   var LIGHT = {
     rest: { c: [190, 214, 240], k: 0.28, beat: "none" },    // nothing to say
     busy: { c: null, k: 1, beat: "twinkle" },               // at work
     ready: { c: null, k: 1, beat: "none" },                 // a reply, or attentive
-    ask: { c: [245, 184, 61], k: 1, beat: "pulse" },        // your move
+    ask: { c: [245, 184, 61], k: 1, beat: "pulse", mark: "bang" },   // your move
     bad: { c: [255, 93, 115], k: 0.9, beat: "none" },       // it failed
     off: { c: [91, 100, 114], k: 0, beat: "none" }          // asleep
   };
@@ -156,6 +166,10 @@ var WizRig = (function () {
     [["M", 0, -3.2], ["L", 2.6, 0], ["L", 0, 3.2], ["L", -2.6, 0], ["Z"]],
     [["M", -2, -3], ["L", -2, 3], ["M", 2, -3], ["L", 2, 3], ["M", -2, 1], ["L", 2, -1]]
   ];
+  // The "!" beside the star while he waits for the person, a little apart
+  // from it on the side away from his hat: a tapered bar and a dot.
+  var MARK = { bar: [["M", 8.8, -5.6], ["Q", 8.8, -7.4, 11, -7.4], ["Q", 13.2, -7.4, 13.2, -5.6], ["L", 12.1, 1.2],
+    ["Q", 11, 2.3, 9.9, 1.2], ["Z"]], dot: [11, 5, 1.85] };
   var STAR = [["M", 0, -5], ["Q", 0.9, -0.9, 5, 0], ["Q", 0.9, 0.9, 0, 5], ["Q", -0.9, 0.9, -5, 0], ["Q", -0.9, -0.9, 0, -5], ["Z"]];
   // [x, y, delay s, size] of the five sparkles a finished turn shows.
   var SPARKS = [[96, 2, 0, 1.2], [22, 30, 0.1, 0.85], [104, 44, 0.2, 0.75], [15, 66, 0.3, 0.65], [58, -3.5, 0.06, 0.6]];
@@ -204,7 +218,7 @@ var WizRig = (function () {
     // The lines he writes on the scroll, in the scroll's own turned frame:
     // where the first starts, how far apart they are and how long.
     scroll: { turn: -5, size: 1.1, left: -7, top: -2.6, step: 2.7, length: 14 },
-    // The z's of a sleeping Wiz when nothing moves: [x, y, size, strength].
+    // The z's of a sleeping Whiz when nothing moves: [x, y, size, strength].
     zzz: [[93, 33.5, 0.78, 0.71], [94.3, 27, 0.95, 1], [95, 20.5, 1.13, 0.71]],
     // Pointing at the box under him, or over him: the hand, the wand and
     // where he looks. The pose itself points sideways.
@@ -331,6 +345,27 @@ var WizRig = (function () {
     }
     return segs;
   }
+  // An elliptical arc from a0 to a1 (radians, y down), as straight steps.
+  function ellArc(cx, cy, rx, ry, a0, a1, d) {
+    var n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 24)));
+    d = d || [];
+    for (var i = 0; i <= n; i++) {
+      var a = a0 + (a1 - a0) * i / n;
+      d.push([i || d.length ? "L" : "M", cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+    }
+    return d;
+  }
+  // The cubic from p0 through p1, p2 to p3, cut at t: [first part's controls
+  // and end, second part's controls and end].
+  function split(p0, p1, p2, p3, t) {
+    function at(a, b) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+    var a = at(p0, p1), b = at(p1, p2), c = at(p2, p3), d = at(a, b), e = at(b, c), f = at(d, e);
+    return [[a, d, f], [e, c, p3]];
+  }
+  function rim(O, d) {
+    for (var i = 0; i < RIM.length; i++)
+      O.push(P(d, { stroke: C.halo, lw: RIM[i].lw, cap: "round", join: "round", a: RIM[i].a }));
+  }
   function P(d, s) { var o = { k: "path", d: d }; for (var key in s) o[key] = s[key]; return o; }
   function G(t, a) { return { k: "g", t: t, a: a == null ? 1 : a }; }
   var END = { k: "end" };
@@ -392,6 +427,7 @@ var WizRig = (function () {
     this.accent = C.magic;
     this.shine = { c: LIGHT.rest.c.slice(), k: LIGHT.rest.k };
     this.beat = "none";
+    this.mark = "";
     // The star swings on its thread, and the hat's tip follows, a beat late.
     this.swing = 0; this.swingV = 0; this.last = 0;
   }
@@ -430,6 +466,7 @@ var WizRig = (function () {
     this.shine.c = mix(this.shine.c, L.c || rgb(this.accent), r);
     this.shine.k += (L.k - this.shine.k) * r;
     this.beat = L.beat;
+    this.mark = L.mark || "";
     // The star on its thread: a damped spring pulled by how the hat moves.
     var lead = this.cur.hatRot + this.cur.lean * 1.5 + this.cur.tip * 2;
     var push = dt > 0 ? (lead - this.last) / dt : 0;
@@ -591,8 +628,10 @@ var WizRig = (function () {
     }
 
     // The cloak, the face that fills its hood, and its outline over both: a
-    // darker edge with a lit rim on his left, so he stands off a dark wallpaper.
+    // darker edge with a lit rim on his left, so he stands off a dark
+    // wallpaper, and the faint halo (RIM) all round under it.
     O.push(M("body"));
+    rim(O, cloak());
     O.push(P(cloak(), { fill: C.cloak }));
     O.push(P([["M", 60, 59], ["C", 73, 59, 79.5, 67, 79.5, 77], ["C", 79.5, 88, 84, 98, 88, 104.5], ["Q", 81, 108.8, 74, 107.6],
       ["C", 70, 96, 69, 76, 60, 59], ["Z"]], { fill: "#000000", a: 0.2 }));
@@ -659,6 +698,10 @@ var WizRig = (function () {
       if (sn > 0) front = front.concat(rune); else O = O.concat(rune);
     }
     O.push(M("brim"));
+    // Round its back, and under it only where no hood lies beneath.
+    var brimRim = ellArc(60, 57.9, 36, 7.3, Math.PI * 2 / 3, Math.PI);
+    ellArc(60, 57, 36, 7.3, Math.PI, Math.PI * 2, brimRim);
+    rim(O, ellArc(60, 57.9, 36, 7.3, Math.PI * 2, Math.PI * 7 / 3, brimRim));
     O.push(P(ell(60, 57.9, 36, 7.3), { fill: C.brimUnder, stroke: C.edge, lw: 1.1 }));
     O.push(P(ell(60, 57, 36, 7.3), { fill: C.brim }));
     O.push(P([["M", 24.6, 56.2], ["C", 24.6, 48.5, 95.4, 48.5, 95.4, 56.2]], { stroke: C.brimHi, lw: 1.1 }));
@@ -670,6 +713,11 @@ var WizRig = (function () {
       ["C", 79.5 + w * 1.2, 5.3 + w * .4, 83 + w * 1.4, 7.4 + w * .6, tipX + 0.6, tipY],
       ["C", 78 + w * 1.1, 10 + w * .5, 71.5 + w * .6, 13.5 + w * .2, 69.5 + w * .4, 19.5],
       ["C", 68 + w * .2, 27.5, 72.5, 43, 79.5, 57], ["Q", 60, 63, 40.5, 57], ["Z"]];
+    // Its rim stops where the cone meets the brim, so none of it lies on the brim.
+    var up = split([40.5, 57], cone[1].slice(1, 3), cone[1].slice(3, 5), cone[1].slice(5, 7), 0.19);
+    var down = split(cone[4].slice(5, 7), cone[5].slice(1, 3), cone[5].slice(3, 5), cone[5].slice(5, 7), 0.79)[0];
+    rim(O, [["M", up[0][2][0], up[0][2][1]], ["C"].concat(up[1][0], up[1][1], up[1][2]), cone[2], cone[3], cone[4],
+      ["C"].concat(down[0], down[1], down[2])]);
     O.push(P(cone, { fill: C.hat }));
     O.push(P([["M", 69.5 + w * .4, 19.5], ["C", 68 + w * .2, 27.5, 72.5, 43, 79.5, 57], ["Q", 70, 60.8, 63, 60.2], ["C", 62.5, 47, 64, 31, 69.5 + w * .4, 19.5], ["Z"]], { fill: "#000000", a: 0.22 }));
     O.push(P([["M", 57.5 + w * .25, 21.8], ["Q", 63 + w * .5, 18.6, 69 + w * .4, 20]], { stroke: C.crease, lw: 1, cap: "round" }));
@@ -712,6 +760,11 @@ var WizRig = (function () {
     O.push(M("star"));
     O.push(G([["t", 0, drop], ["r", beat === "twinkle" ? (t * 40) % 360 : 0, 0, 0], ["s", 0.92, 0.92]]));
     O.push(P(STAR, { fill: starFill, stroke: k > 0.5 ? lit : C.hatEdge, lw: 0.9, join: "round", glow: k > 0.25 ? { c: lit, o: clamp(k), s: 1.8 } : null }));
+    // Steady while the star pulses, with a dark edge for a light wallpaper.
+    if (this.mark === "bang") {
+      O.push(P(MARK.bar.concat(ell(MARK.dot[0], MARK.dot[1], MARK.dot[2], MARK.dot[2])),
+        { fill: lit, stroke: C.face, lw: 1.1, join: "round", a: clamp(this.shine.k) }));
+    }
     O.push(END); O.push(END);
     O.push(END); // hat
 
@@ -1151,6 +1204,8 @@ var WizRig = (function () {
     POSES: POSES,
     META: META,
     LIGHT: LIGHT,
+    MARK: MARK,
+    RIM: RIM,
     LAYOUT: LAYOUT,
     LAYERS: LAYERS,
     COLORS: C

@@ -53,7 +53,7 @@ def desktop_kind(name):
         return SEARCH if name in DESKTOP_SEARCH else READ
     # Acting on the desktop is a change too, though nothing is recorded:
     # opening an app, moving a window, opening Settings at a row for
-    # settings_show. Wiz casts while the window opens; the small Wiz in
+    # settings_show. Whiz casts while the window opens; the small Whiz in
     # Settings does the pointing.
     if kind in (desktop.CHANGE, desktop.ACT):
         return CHANGE
@@ -246,7 +246,7 @@ def codex_item(item):
     return ""
 
 
-# ---- the step list ("What Wiz did") -----------------------------------------
+# ---- the step list ("What Whiz did") ----------------------------------------
 # One entry per tool the agent used, in plain words, with what it was pointed
 # at in grey: {"label": "Read a file", "detail": "shell.json", "tool": False}.
 # `tool` marks Cybex OS's own desktop tools (desktop.py).

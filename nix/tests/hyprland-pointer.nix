@@ -8,7 +8,15 @@
 # its box, on an empty workspace and with a focused window, and in a few
 # steps longer than its own radius; each drag must land where the pointer let
 # go. A click on it must still open the box, and the desktop must still
-# receive clicks once it is put away.
+# receive clicks once it is put away. Over a window, a quick approach that
+# stops on him and clicks must open his box and never reach the window (with
+# either hover setting); a pass right across him must fade him so a click
+# there reaches the window, and once he is back under the resting pointer a
+# click without moving, at once, must reach him again, also one pressed the
+# moment he reports back. An approach that overshoots him and comes straight
+# back must not fade him; a pointer that rests on him and moves on is never
+# pulled back; and at a fractional scale the pointer Hyprland reports and the
+# shell's output agree.
 #
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
@@ -38,13 +46,15 @@
 let
   python = pkgs.python3.interpreter;
   # Moves the character while the shell is stopped: it reads shell.json as it
-  # starts. Every other preference is left alone.
+  # starts. A third argument, a JSON object, sets more preferences; every
+  # other preference is left alone.
   place = pkgs.writeText "cybexos-assistant-place.py" ''
     import json, os, sys
     path = os.path.expanduser("~/.config/cybexos/shell.json")
     with open(path) as source:
         data = json.load(source)
     data.update(assistantShown=True, assistantX=int(sys.argv[1]), assistantY=int(sys.argv[2]))
+    data.update(json.loads(sys.argv[3]) if len(sys.argv) > 3 else {})
     with open(path + ".pointer-test", "w") as target:
         json.dump(data, target, indent=2)
     os.replace(path + ".pointer-test", path)
@@ -189,13 +199,13 @@ in pkgs.testers.runNixOSTest {
         # Not --user-unit: for root that also matches _UID=0.
         return machine.succeed(f"journalctl _SYSTEMD_USER_UNIT=quickshell.service -b --no-pager -o short-monotonic{after}")
 
-    def wait(predicate, timeout=10):
+    def wait(predicate, timeout=10, every=0.25):
         deadline = time.monotonic() + timeout
         while True:
             value = predicate()
             if value or time.monotonic() >= deadline:
                 return value
-            time.sleep(0.25)
+            time.sleep(every)
 
     # ---- real pointer input -------------------------------------------------
     # The USB tablet's absolute axes span the whole output, 0..32767. USB polls
@@ -416,10 +426,10 @@ in pkgs.testers.runNixOSTest {
     move(*park, 0.5)
     machine.screenshot("placed")
 
-    def place(x, y):
-        """Start the shell again with the character at (x, y)."""
+    def place(x, y, settings=None):
+        """Start the shell again with the character at (x, y), and `settings`."""
         user("systemctl --user stop quickshell.service")
-        user(f"${python} ${place} {x} {y}")
+        user(f"${python} ${place} {x} {y} " + (shlex.quote(json.dumps(settings)) if settings else ""))
         user("systemctl --user start quickshell.service")
         def starting():
             status, output = machine.execute(f"runuser -u tester -- env {session} cybexos-runtime ipc assistant status")
@@ -548,6 +558,219 @@ in pkgs.testers.runNixOSTest {
     machine.log("d-clicks: " + ("passed" if clicks["passed"] else "FAILED") + " " + json.dumps(
         {key: clicks[key] for key in ("clickOpensBox", "boxClosedByDesktopClick", "windowReceivesClick", "windowFocused")}))
 
+    # ---- quick approaches and passes over a window -------------------------
+    # He stands over the probe window, so a click that falls through him is
+    # seen there. Approaches are a person's: about 25 px every 25 ms, ending
+    # past his middle, a short stop and a click. A pass is 25 px every 16 ms
+    # right across him.
+    over = (300, 200)
+    approaches = {}
+
+    def glide(x0, y0, x1, y1, steps, every):
+        """Motions paced by the clock, not by sleeps after each: a QMP call
+        takes time of its own. Returns the milliseconds a step really took."""
+        start = time.monotonic()
+        for step in range(steps + 1):
+            move(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps, 0)
+            time.sleep(max(0.0, start + (step + 1) * every - time.monotonic()))
+        return round((time.monotonic() - start) * 1000 / (steps + 1), 1)
+
+    def box_closed():
+        if assistant()["composing"]:
+            click(*desktop)
+        return bool(wait(lambda: not assistant()["composing"]))
+
+    for hover in ("status", "open"):
+        name = f"f-approach-{hover}"
+        place(*over, {"assistantHover": hover})
+        journal_start = journal_cursor()
+        state = assistant()
+        size = state["size"]
+        centre = (state["x"] + size / 2, state["y"] + size / 2)
+        before = presses()
+        move(centre[0] - 300, centre[1], 0.4)
+        step_ms = glide(centre[0] + 20 - 11 * 25, centre[1], centre[0] + 20, centre[1], 11, 0.025)
+        time.sleep(0.15)
+        record = {"scenario": name, "stepMs": step_ms, "fadedBeforeClick": assistant().get("faded")}
+        button(True)
+        button(False, 0.3)
+        record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
+        record["fadedAfter"] = assistant().get("faded")
+        time.sleep(0.5)
+        record["probeGotClick"] = presses() != before
+        machine.screenshot(name)
+        record["boxClosed"] = box_closed()
+        record["journal"] = shell_journal(journal_start).splitlines()
+        record["passed"] = record["composing"] and not record["probeGotClick"] and not record["fadedBeforeClick"]
+        approaches[name] = record
+        machine.log(f"{name}: " + ("passed" if record["passed"] else "FAILED") + " " + json.dumps(
+            {key: record[key] for key in ("stepMs", "fadedBeforeClick", "composing", "probeGotClick", "fadedAfter")}))
+
+    # Swept across, he fades and a click where he stands reaches the window;
+    # resting on him brings him back, and the very next click, without a
+    # motion between, is his again.
+    name = "g-sweep-click-under"
+    journal_start = journal_cursor()
+    state = assistant()
+    size = state["size"]
+    centre = (state["x"] + size / 2, state["y"] + size / 2)
+    sweep = {"scenario": name}
+    move(centre[0] - 220, centre[1], 0.5)
+    sweep["stepMs"] = glide(centre[0] - 220, centre[1], centre[0] + 220, centre[1], 18, 0.016)
+    sweep["faded"] = bool(wait(lambda: assistant().get("faded"), 2))
+    machine.screenshot(f"{name}-faded")
+    before = presses()
+    move(*centre, 0.05)
+    button(True)
+    button(False, 0.1)
+    sweep["probeGotClickWhileFaded"] = bool(wait(lambda: presses() != before, 3))
+    sweep["composingWhileFaded"] = assistant()["composing"]
+    sweep["back"] = bool(wait(lambda: not assistant().get("faded"), 3))
+    # At once: the pointer is his again as soon as he is back.
+    before = presses()
+    button(True)
+    button(False, 0.3)
+    sweep["clickAfterReturnOpens"] = bool(wait(lambda: assistant()["composing"], 3))
+    time.sleep(0.3)
+    sweep["clickAfterReturnReachedProbe"] = presses() != before
+    machine.screenshot(f"{name}-back")
+    sweep["boxClosed"] = box_closed()
+    sweep["journal"] = shell_journal(journal_start).splitlines()
+    # What the character's request to Hyprland answers, for the record.
+    sweep["cursorMove"] = machine.execute(f"runuser -u tester -- env {session} hyprctl -i 0 eval"
+                                          f" 'hl.dispatch(hl.dsp.cursor.move({{ x = {round(centre[0]) + 30}, y = {round(centre[1])} }}))' 2>&1")
+    sweep["cursorAfterMove"] = cursor()
+    sweep["passed"] = (sweep["faded"] and sweep["probeGotClickWhileFaded"] and not sweep["composingWhileFaded"]
+                       and sweep["back"] and sweep["clickAfterReturnOpens"] and not sweep["clickAfterReturnReachedProbe"])
+    approaches[name] = sweep
+    machine.log(f"{name}: " + ("passed" if sweep["passed"] else "FAILED") + " " + json.dumps(
+        {key: sweep[key] for key in ("stepMs", "faded", "probeGotClickWhileFaded", "composingWhileFaded", "back",
+                                     "clickAfterReturnOpens", "clickAfterReturnReachedProbe", "cursorMove",
+                                     "cursorAfterMove")}))
+    for line in sweep["journal"]:
+        if "assistant" in line.lower() or "hyprctl" in line:
+            machine.log("g journal: " + line)
+
+    def report(record, keys):
+        approaches[record["scenario"]] = record
+        machine.log(f"{record['scenario']}: " + ("passed" if record["passed"] else "FAILED") + " "
+                    + json.dumps({key: record.get(key) for key in keys}))
+
+    def sweep_fade(centre):
+        """A pass right across him; whether he faded."""
+        move(centre[0] - 220, centre[1], 0.5)
+        glide(centre[0] - 220, centre[1], centre[0] + 220, centre[1], 18, 0.016)
+        return bool(wait(lambda: assistant().get("faded"), 2))
+
+    # A quick approach that overshoots his far side by 25 px and comes
+    # straight back to click him is no pass: he never fades, and the click
+    # at once opens his box and never reaches the window.
+    name = "h-overshoot-return"
+    journal_start = journal_cursor()
+    state = assistant()
+    size = state["size"]
+    centre = (state["x"] + size / 2, state["y"] + size / 2)
+    far = state["x"] + size + 6 + 25
+    before = presses()
+    move(centre[0] - 300, centre[1], 0.4)
+    record = {"scenario": name, "stepMs": glide(centre[0] - 250, centre[1], far, centre[1], 12, 0.025)}
+    glide(far, centre[1], centre[0], centre[1], 3, 0.025)
+    button(True)
+    button(False, 0.3)
+    record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
+    record["fadedAfter"] = assistant().get("faded")
+    time.sleep(0.5)
+    record["probeGotClick"] = presses() != before
+    machine.screenshot(name)
+    record["boxClosed"] = box_closed()
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = record["composing"] and not record["probeGotClick"] and not record["fadedAfter"]
+    report(record, ("stepMs", "composing", "probeGotClick", "fadedAfter"))
+
+    # Back under a resting pointer that then moves on, whenever it moves on,
+    # the pointer is never pulled back to where it rested.
+    name = "i-return-move-away"
+    journal_start = journal_cursor()
+    record = {"scenario": name, "tries": []}
+    away = (round(centre[0] - 160), round(centre[1] + 60))
+    for delay in (0.26, 0.32, 0.38, 0.45):
+        faded = sweep_fade(centre)
+        move(*centre, 0)
+        time.sleep(delay)
+        move(*away, 0)
+        time.sleep(0.8)
+        at = cursor()
+        record["tries"].append({"delay": delay, "faded": faded, "cursor": at,
+                                "kept": abs(at["x"] - away[0]) <= 1 and abs(at["y"] - away[1]) <= 1})
+        # Back once the pointer has stayed away, for the next try.
+        wait(lambda: not assistant().get("faded"), 5)
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = all(t["faded"] and t["kept"] for t in record["tries"])
+    report(record, ("tries",))
+
+    # With fractional scaling, hyprctl's pointer and the shell's output agree:
+    # faded by a pass, back under the resting pointer, and the click at once
+    # is his.
+    name = "j-fractional-return"
+    journal_start = journal_cursor()
+    record = {"scenario": name}
+    output = monitor["name"]
+    user(f"hyprctl -i 0 eval 'hl.monitor({{ output = \"{output}\", mode = \"preferred\", position = \"0x0\", scale = 1.25 }})'")
+    scaled = wait(lambda: (lambda m: m if abs(m["scale"] - 1.25) < 0.01 else None)(hypr("monitors")[0]), 10)
+    record["monitor"] = scaled or hypr("monitors")[0]
+    if scaled:
+        width, height = round(scaled["width"] / scaled["scale"]), round(scaled["height"] / scaled["scale"])
+        time.sleep(2)
+        state = assistant()
+        centre = (state["x"] + size / 2, state["y"] + size / 2)
+        record["faded"] = sweep_fade(centre)
+        before = presses()
+        move(*centre, 0.05)
+        record["back"] = bool(wait(lambda: not assistant().get("faded"), 3))
+        button(True)
+        button(False, 0.3)
+        record["clickOpens"] = bool(wait(lambda: assistant()["composing"], 3))
+        time.sleep(0.3)
+        record["probeGotClick"] = presses() != before
+        machine.screenshot(name)
+        record["boxClosed"] = box_closed()
+    user(f"hyprctl -i 0 eval 'hl.monitor({{ output = \"{output}\", mode = \"preferred\", position = \"0x0\", scale = 1 }})'")
+    assert wait(lambda: abs(hypr("monitors")[0]["scale"] - 1) < 0.01, 10), hypr("monitors")
+    width, height = 1280, 800
+    time.sleep(2)
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = bool(scaled) and record["faded"] and record["back"] and record["clickOpens"] \
+        and not record["probeGotClick"]
+    report(record, ("monitor", "faded", "back", "clickOpens", "probeGotClick"))
+
+    # Pressed the moment he reports back under the resting pointer, the
+    # press is his: he looks back, and reports back, only once the pointer
+    # is his again. Hovering shows the status line here, so only the press
+    # opens his box.
+    name = "k-press-on-return"
+    place(*over, {"assistantHover": "status"})
+    journal_start = journal_cursor()
+    state = assistant()
+    size = state["size"]
+    centre = (state["x"] + size / 2, state["y"] + size / 2)
+    record = {"scenario": name}
+    record["faded"] = sweep_fade(centre)
+    move(*centre, 0)
+    rested = time.monotonic()
+    record["back"] = bool(wait(lambda: not assistant().get("faded"), 3, every=0.02))
+    record["backAfterMs"] = round((time.monotonic() - rested) * 1000)
+    before = presses()
+    button(True)
+    button(False, 0.3)
+    record["composing"] = bool(wait(lambda: assistant()["composing"], 3))
+    time.sleep(0.3)
+    record["probeGotClick"] = presses() != before
+    machine.screenshot(name)
+    record["boxClosed"] = box_closed()
+    record["journal"] = shell_journal(journal_start).splitlines()
+    record["passed"] = record["faded"] and record["back"] and record["composing"] and not record["probeGotClick"]
+    report(record, ("faded", "back", "backAfterMs", "composing", "probeGotClick"))
+
     # ---- default apps -------------------------------------------------------
     # Every job Software offers, with Cybex OS's picks from the machine's
     # mimeapps.list and terminal list; a web mail handler chosen and reset;
@@ -616,8 +839,10 @@ in pkgs.testers.runNixOSTest {
     errors = [line for line in warnings if QML_ERRORS.search(line) and "Assistant" in line]
     (out / "quickshell.log").write_text(log)
     (out / "pointer-results.json").write_text(json.dumps({"output": monitor, "drags": results, "clicks": clicks,
-                                                          "warnings": warnings, "assistantQmlErrors": errors}, indent=2) + "\n")
-    failed = [r["scenario"] for r in results if not r["passed"]] + ([] if clicks["passed"] else ["d-clicks"])
+                                                          "approaches": approaches, "warnings": warnings,
+                                                          "assistantQmlErrors": errors}, indent=2) + "\n")
+    failed = [r["scenario"] for r in results if not r["passed"]] + ([] if clicks["passed"] else ["d-clicks"]) \
+        + [name for name, r in approaches.items() if not r["passed"]]
     assert not failed, "Pointer scenarios failed: " + ", ".join(failed) + "\n" + json.dumps(
         [{key: r[key] for key in ("scenario", "target", "moved", "after")} for r in results], indent=1)
     assert not errors, "\n".join(errors)

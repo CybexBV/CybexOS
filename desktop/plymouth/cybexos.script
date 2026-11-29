@@ -142,7 +142,7 @@ entry.image = Image("entry.png");
 bullet.image = Image("bullet.png");
 
 # The field sits 40 pixels under the logo. The unlock prompt draws no
-# character: Wiz stays in the desktop.
+# character: Whiz stays in the desktop.
 global.entry_gap = 40;
 
 entry.sprite = Sprite(entry.image);

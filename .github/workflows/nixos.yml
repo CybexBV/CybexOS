@@ -62,6 +62,7 @@ jobs:
       # QML lint and the shell's runtime tests in private headless Sways.
       - run: scripts/once-more nix develop -c tests/shell-checks
       - run: scripts/once-more nix develop -c python3 -B tests/assistant-overlay.py
+      - run: scripts/once-more nix develop -c python3 -B tests/assistant-reply-views.py
       - run: scripts/once-more nix develop -c python3 -B tests/nixos-native
       # Every flake check is built, in two builds. The desktop VM tests (up to
       # 8 GiB each) go second, three at a time; everything else goes first, so

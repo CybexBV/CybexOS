@@ -11,7 +11,7 @@ import "../Common"
 // Depth without blur (2026-11-26 redesign): the card is a step lighter at
 // its top than at its foot, its top edge catches a 1 px sheen, and a soft
 // shadow of a few stacked translucent corners sits under it, none of which
-// the compositor has to blur. A tail points at Wiz from the edge nearest
+// the compositor has to blur. A tail points at Whiz from the edge nearest
 // him (`tailX`, `tailSide`, set by AssistantWindow), and his light falls on
 // the card around it in the colour of his mood (`glow`): the accent, amber
 // while he waits on the person, red after a failure.
@@ -30,10 +30,10 @@ Rectangle {
     // The card's own colour; a card raised inside the box takes the menus'.
     property color fill: Theme.popBg
     // Where the tail leaves the card, in its own coordinates, and from which
-    // edge: "top" with Wiz above, "bottom" with him below, "" for none.
+    // edge: "top" with Whiz above, "bottom" with him below, "" for none.
     property real tailX: width / 2
     property string tailSide: ""
-    // Wiz's light around the tail; transparent draws none.
+    // Whiz's light around the tail; transparent draws none.
     property color glow: "transparent"
     property bool shadow: true
     // Room a popup floating inside the card needs below its content (the
@@ -84,7 +84,7 @@ Rectangle {
         }
     }
 
-    // Wiz's light, drawn in the card's own shape so none of it spills past
+    // Whiz's light, drawn in the card's own shape so none of it spills past
     // the corners.
     Shape {
         anchors.fill: parent

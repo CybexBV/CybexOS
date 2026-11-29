@@ -13,7 +13,7 @@ Nothing is asked twice. A value the guide could not read says **Not
 available** beside a neutral mark, never the tick that says the installer set
 it; the time follows the clock's 12/24-hour setting. Faint copy (captions,
 details) is the installer's faint tone lifted to 4.5:1 on the card
-(`Kiosk.faintText`). Wiz, the assistant's character
+(`Kiosk.faintText`). Whiz, the assistant's character
 ([assistant](assistant.md)), stands on that card, lifts his hat for a moment
 and says hello in a speech bubble: the only place he speaks. With the
 assistant on the system he adds that he lives in the corner of the screen
@@ -56,7 +56,7 @@ assistant. Each opens windows, so the guide steps aside while you use them:
   pointer to Software). The guide comes
   back by itself once the agent reports you are signed in, and
   **Cancel sign-in** stops a sign-in you abandoned. Your sign-in stays with
-  the agent; Cybex OS never stores it. Wiz stands in the card's corner:
+  the agent; Cybex OS never stores it. Whiz stands in the card's corner:
   asleep while the service is not running or no agent is signed in;
   attentive while you sign in; happy once you have; sorry when the sign-in
   could not be checked. Asleep, he snores here: his z's rise beside his hat
@@ -112,7 +112,7 @@ from the same data as Settings, including changes made there or in
 Shortcuts, and shows what the [system check](system-check.md)
 found. It runs `cybex doctor` while you go through the guide: drivers,
 services, sound, Secure Boot, firmware updates, storage, battery, the clock
-and the desktop. Nothing leaves the computer for that. Wiz stands in the
+and the desktop. Nothing leaves the computer for that. Whiz stands in the
 check's card: thinking while it runs, sorry when it could not run, happy
 when it found nothing and waiting for you when there is something to look
 at. Each finding is listed (two and a count when there are more than three)
@@ -120,7 +120,7 @@ with the place that fixes it, as on Settings' Home: **Software Update…** for
 firmware updates, and **Disk space…**, **Power…**, **Sound…** or
 **Region…** for storage, the battery, sound and the clock; the guide steps
 aside. Drivers and the rest have no page of their own. With the assistant
-signed in, **Ask Wiz** hands the whole check to it: the guide steps aside,
+signed in, **Ask Whiz** hands the whole check to it: the guide steps aside,
 and the assistant explains what it found and proposes fixes, which change
 nothing until you agree. Without it, **Connect the assistant** goes back to
 Connect. **Start using Cybex OS** is the screen's one primary button.
@@ -141,19 +141,19 @@ The guide covers the screen, so it steps aside when you open Settings, an
 app or a shortcut, and leaves a **Resume** pill at the bottom of the screen.
 After the launcher or the overview it comes back by itself.
 
-There is one Wiz at a time. While the guide covers the screen, the
-assistant's own Wiz is hidden, also from the pointer, and the guide's stands
+There is one Whiz at a time. While the guide covers the screen, the
+assistant's own Whiz is hidden, also from the pointer, and the guide's stands
 in for him; he is back while the guide stands aside, and while you hold Space
 to look at the desktop. Super+I opens the assistant's box over the guide like
 the launcher: the guide steps aside and comes back when the box closes,
 unless the assistant is still working on a question you asked there.
 **Start using Cybex OS** hands him over: the assistant comes out (on the
-guide's display, unless he already has a place), and Wiz shrinks and hops
+guide's display, unless he already has a place), and Whiz shrinks and hops
 from Ready to his resting place while the guide fades, where the assistant's
-Wiz lands, his hat a beat late. On another display or with reduced motion
-there is no flight; the guide closes and the assistant's Wiz appears in his
+Whiz lands, his hat a beat late. On another display or with reduced motion
+there is no flight; the guide closes and the assistant's Whiz appears in his
 corner. Closed any other way, the guide leaves the assistant as it was, and
-his Wiz simply reappears.
+his Whiz simply reappears.
 
 Use Tab and Enter to operate controls, and Ctrl+PageUp / Ctrl+PageDown to move
 between steps. Every step is optional. Escape, the close button and **Not
@@ -196,13 +196,13 @@ with a test-only IPC target. Shortcut state is served by a fake `hyprctl`
 (remapped launcher and assistant keys, disabled Close window). It runs through
 `nix develop` and checks:
 
-- Wiz: Hello's greeting, then idle, and its bubble naming the remapped
-  assistant key; the assistant's own Wiz hidden and still while the guide
+- Whiz: Hello's greeting, then idle, and its bubble naming the remapped
+  assistant key; the assistant's own Whiz hidden and still while the guide
   covers the screen, back while it stands aside, for the box Super+I opens
   and after a dismissal; his poses on Connect (asleep signed out, listening
   while signing in, happy after) and on Ready (needs-input for the fixture's
   findings); and the hand-off on Finish, its states in order, the flight
-  ending on the assistant's resting place at his size and his Wiz drawn
+  ending on the assistant's resting place at his size and his Whiz drawn
   there, with a frame taken mid-flight (`welcome-handoff-en.png`), and no
   flight with reduced motion;
 - the full-screen canvas at the installer's zoom, centred, on 1440×900,
@@ -240,7 +240,7 @@ with a test-only IPC target. Shortcut state is served by a fake `hyprctl`
   closes meanwhile; Finish asks to close exactly the sign-in's windows,
   1Password's among them, and not one the person opened;
 - Ready's system-check card from a fixture `cybex doctor` report, and
-  **Ask Wiz** sending the system-check question to the service;
+  **Ask Whiz** sending the system-check question to the service;
 - a tour of every step, sheet (including the question about unapplied
   shortcut changes) and the resume pill in English and Dutch at
   1440×900 and 1024×600, saved as `tour-<language>-<size>-<name>.png`.

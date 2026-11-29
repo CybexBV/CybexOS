@@ -3,13 +3,13 @@ import QtQuick
 import QtQuick.Window
 import "../Common"
 
-// Wiz, the assistant's character (docs/assistant.md).
+// Whiz, the assistant's character (docs/assistant.md).
 //
 // Still layers, each drawn once at the size it is shown (assets/wiz/,
 // exported from Common/WizRig.js by scripts/export-wiz), moved by declarative
 // animation: no Canvas, no offscreen layer, and no script per frame except
 // while he is being dragged. A change of pose glides once. Idle holds still
-// between blinks, glances and a rare wobble of the hat, so a resting Wiz
+// between blinks, glances and a rare wobble of the hat, so a resting Whiz
 // draws a few frames a second at most. Loops run only while the assistant
 // works (the runes, the spell, his hands, the star's twinkle) and a waiting
 // question pulses only briefly; they are Animators, which the threaded
@@ -75,7 +75,7 @@ Item {
     // shows him inherits this.
     property bool animated: !Theme.reducedMotion && !Activity.idle
 
-    // The rig, through WizArt: one copy for every Wiz and every part of him.
+    // The rig, through WizArt: one copy for every Whiz and every part of him.
     // Imported here, each layer and each loop below would get its own.
     readonly property var wiz: WizArt.wiz
     readonly property var layout: wiz.LAYOUT
@@ -1570,6 +1570,8 @@ Item {
 
                                                     // The dim star over the lit one: a twinkle
                                                     // while he works, a pulse while he waits.
+                                                    // It covers the star alone: the "!" beside
+                                                    // the amber one (WizRig.MARK) stays steady.
                                                     Item {
                                                         id: dimmer
                                                         opacity: 0

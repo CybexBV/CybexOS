@@ -305,7 +305,7 @@ test("a typed Apps query blends at most three marked actions after the apps", ()
         row.action.id === "game-mode"));
 });
 
-test("a query nothing matches is offered to Wiz while the assistant can take it", () => {
+test("a query nothing matches is offered to Whiz while the assistant can take it", () => {
     const ready = { available: true, connected: true, busy: false, away: false };
     const [row, ...rest] = P.askRows("  connect my printer ", ready);
     assert.deepEqual(rest, [], "exactly one row");

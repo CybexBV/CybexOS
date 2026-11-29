@@ -230,6 +230,49 @@ function guideInset(screenHeight, zoom, atTop) {
     return Math.ceil(margin + (atTop ? GUIDE_HEADER_HEIGHT : GUIDE_FOOTER_HEIGHT) * scale);
 }
 
+// ---- the assistant (2026-11) -------------------------------------------------
+// The assistant's character rests in the top-right corner by default, where
+// the toasts appear, and both are overlay surfaces: a toast drew over him and
+// took the clicks meant for him while it showed. So on his output the toast
+// surface keeps off the rectangle he takes the pointer in, where he rests,
+// tucked or not (Assistant.restingArea). With at least `minRoom` before him
+// the stack stays at its edge and ends short of him; a longer stack scrolls,
+// as one taller than the screen does. Otherwise it starts past him, given
+// that much room there; with room on neither side it stays where it was, as
+// a toast that cannot be read is worse. Fading changes nothing: he is back
+// within seconds, and a stack that jumped each time would be worse. A drag
+// moves the stack once he lands. This sits beside the drawer and guide rules.
+//
+// `assistant` is { shown, screen, area }: whether he is out, his output's
+// name, and his rectangle { x, y, width, height } in output coordinates.
+// `column` is { screen, left, right, start, end, height, atTop }: the toast
+// surface's output and horizontal extent, the band its list may use as
+// distances from the edge it is anchored to (`atTop`: the top edge, else
+// the bottom), and the output's height. `gap` is what the surface adds past
+// the list (padding and shadow room), so the surface itself stays off him.
+// Returns the band { start, end } the list uses.
+var ASSISTANT_MIN_ROOM = 120;
+
+function assistantClearance(assistant, column, gap, minRoom) {
+    var band = { start: column.start, end: column.end };
+    var area = assistant && assistant.shown === true ? assistant.area : null;
+    if (!area || !column.screen || assistant.screen !== column.screen || !(area.width > 0) || !(area.height > 0))
+        return band;
+    if (area.x >= column.right || area.x + area.width <= column.left)
+        return band;
+    var g = Math.max(0, Number(gap) || 0);
+    var least = typeof minRoom === "number" ? minRoom : ASSISTANT_MIN_ROOM;
+    var near = column.atTop ? area.y : column.height - (area.y + area.height);
+    var far = column.atTop ? area.y + area.height : column.height - area.y;
+    if (far + g <= band.start || near - g >= band.end)
+        return band;
+    if (near - g - band.start >= least)
+        return { start: band.start, end: Math.round(near - g) };
+    if (band.end - (far + g) >= least)
+        return { start: Math.round(far + g), end: band.end };
+    return band;
+}
+
 // Keys still present in `entries`, in entry order. Unread and pinned marks
 // name entries by key; a dismissed or evicted entry drops out on its own.
 function presentKeys(entries, keys) {
@@ -284,5 +327,6 @@ if (typeof module !== "undefined" && module.exports)
         toastSide: toastSide, notificationsTabEnabled: notificationsTabEnabled,
         drawerCovers: drawerCovers, drawerRoute: drawerRoute,
         guideCovers: guideCovers, guideRoute: guideRoute, guideInset: guideInset,
+        ASSISTANT_MIN_ROOM: ASSISTANT_MIN_ROOM, assistantClearance: assistantClearance,
         presentKeys: presentKeys, markKey: markKey,
         overflowCounts: overflowCounts, liveOverflow: liveOverflow };

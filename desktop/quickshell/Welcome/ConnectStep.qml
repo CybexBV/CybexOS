@@ -14,7 +14,7 @@ import "../Common/AssistantHelpers.js" as AssistantHelpers
 // has an account, counted in its own database, and whether Chrome's profile
 // is signed in to Google, from its Local State.
 //
-// The assistant's card shows Wiz himself: asleep until the agent is signed
+// The assistant's card shows Whiz himself: asleep until the agent is signed
 // in, attentive while it signs in, happy once it has, sorry when its state
 // could not be checked.
 //
@@ -69,7 +69,7 @@ Item {
         property string title: ""
         property string body: ""
         property string glyph: ""
-        // A Wiz pose: the card shows him instead of its icon badge.
+        // A Whiz pose: the card shows him instead of its icon badge.
         property string character: ""
         property string status: ""
         // accent (done), amber (needs something) or fog (waiting).
@@ -86,7 +86,7 @@ Item {
             Row {
                 width: parent.width
                 spacing: Kiosk.px(16)
-                // The icon badge, or the room Wiz stands in: the kicker and
+                // The icon badge, or the room Whiz stands in: the kicker and
                 // title move right, the text below starts under his feet.
                 Item {
                     id: badge
@@ -174,8 +174,8 @@ Item {
             width: card.width - Kiosk.px(56)
             spacing: Kiosk.px(12)
         }
-        // Wiz in the card's top-left corner. Asleep, he snores: his own z's
-        // rise beside his hat (Wiz.snoring, asked for only here; everywhere
+        // Whiz in the card's top-left corner. Asleep, he snores: his own z's
+        // rise beside his hat (Whiz.snoring, asked for only here; everywhere
         // else they stand still). With reduced motion they stand still too.
         Loader {
             active: card.character !== ""

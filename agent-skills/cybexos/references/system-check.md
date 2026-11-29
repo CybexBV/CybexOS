@@ -1,12 +1,17 @@
 # System check
 
 `cybex doctor --json` is a read-only snapshot of this computer: no root, no
-network, no writes. Run it first, then explain the result in plain words,
+network, no writes. Whiz runs it with his `doctor_run` tool, which returns the
+same report. Run it first, then explain the result in plain words,
 most important first. `problem` needs attention, `suggestion` is worth doing,
 `info` and `unknown` are context, not faults. Keep a reply that will be read
 aloud to the problems and suggestions. A finding is not hardware
 qualification: never say a device, driver or model is qualified or fully
 supported because a check passed.
+
+The documents linked below are installed with the running release under
+`/run/current-system/sw/share/cybexos/source/docs/`; read them there, not in a
+checkout.
 
 Propose fixes and wait for the person's agreement before changing anything.
 Every system change follows the skill's lifecycle: a narrowly scoped module in
@@ -111,7 +116,8 @@ shown as "Bluetooth audio device" to keep the person's device names private.
 
 ## secure-boot
 
-Cybex OS currently installs without Secure Boot (`docs/hardware-security.md`):
+Cybex OS currently installs without Secure Boot
+(`/run/current-system/sw/share/cybexos/source/docs/hardware-security.md`):
 `info` with `secureBoot: false` is the expected state. Never advise turning
 it on in the firmware: the GRUB boot loader (`facts.bootLoader: "grub"`) is
 unsigned and the computer would not start. Do not offer key enrollment;
@@ -121,30 +127,36 @@ signed media and enrollment are not yet qualified. Legacy BIOS mode is `info`.
 
 From fwupd's cached metadata (`cybexos-firmware-update plan`); nothing is
 downloaded. `facts.updates` lists `{name, vendor, from, to, needsReboot}`.
-Installation uses the Update drawer's firmware action, which runs
-`cybexos-firmware-update interactive` in a terminal: it refreshes metadata,
-shows the plan and asks for confirmation. Firmware writes are outside Nix
-generations and are not undone by a rollback; capsule updates finish during
-the next restart. Do not run `fwupdmgr update` yourself.
+Device firmware is part of the regular Software Update app
+(`cybexos-software-update`): checking refreshes fwupd's signed metadata, and
+a firmware update uses the same **Prepare update → Install update** steps, on
+its own or after an operating system update. From a terminal or as Whiz,
+`cybex update stage firmware` prepares it; review the devices and versions in
+`cybex update status`, then apply the reviewed transaction with `cybex update
+apply TRANSACTION REVIEW_TOKEN`. Keep external power connected. Firmware
+writes are outside Nix generations and are not undone by a rollback; capsule
+updates finish during the next restart. Do not run `fwupdmgr update`
+yourself.
 
 ## storage
 
 `facts.filesystems` gives size, free bytes and percentage for `/`, and for
 `/home` or `/nix` when separate. Below 5 % or 5 GiB is a `problem`, below
-15 % a `suggestion`. Settings → Storage & cleanup reviews which old system
-versions can go (`cybex maintenance status` is read-only; the cleanup preview
-asks for administrator authentication). Never run `nix-collect-garbage` or
-delete store paths. Suggest `du -sh ~/Downloads
+15 % a `suggestion`. Settings → Backup & storage → Disk space reviews which
+old system versions can go (`cybex cleanup status` is read-only; `cybex
+cleanup preview` asks for administrator authentication). Never run
+`nix-collect-garbage` or delete store paths. Suggest `du -sh ~/Downloads
 ~/.cache ~/.local/share/Trash` to find personal space, and delete personal
 files only on request.
 
 ## battery
 
-Capacity is `energy_full / energy_full_design` (or `charge_*`): the battery
-menu's Capacity (Wh) against the design value. Below 60 % is a `suggestion`: normal wear,
-not a fault. `chargeLimit` is the firmware charge threshold, which the
-battery menu's Battery health switch manages through UPower when supported.
-No battery is `ok`.
+Capacity is `energy_full / energy_full_design` (or `charge_*`): the Control
+Center's Power tab shows the battery's capacity against the design value.
+Below 60 % is a `suggestion`: normal wear, not a fault. `chargeLimit` is the
+firmware charge threshold, which the Power tab's **Preserve battery health**
+switch manages through UPower when the battery supports it. No battery is
+`ok`.
 
 ## time
 
@@ -161,9 +173,24 @@ the shell fell back to recovery after repeated crashes or by request: read
 plugin with `cybex plugin disable ID` (with the person's agreement), then
 `cybex shell recover`. `unknown` outside a Hyprland session is expected.
 
+`facts.agentSkill.outdated` lists the person's own copies of this skill
+(`~/.claude/skills/cybexos`, `~/.codex/skills/cybexos` or
+`~/.agents/skills/cybexos` as a folder instead of the link to
+`/run/current-system/sw/share/cybexos/skill`) that have no `VERSION` stamp or
+an older one than `facts.agentSkill.installed`. That is a `suggestion`, also
+outside Hyprland: a coding agent reading such a copy follows old
+instructions. Cybex OS never replaces a copy. With the person's agreement,
+move it away (do not delete their edits) and run
+`systemctl --user start cybexos-agent-skills.service`: each empty slot is
+then linked to the installed skill. That unit runs by itself only when the
+person's user manager starts (the first login of a boot, or at boot with
+lingering), so logging in again over SSH while another session is open does
+not relink. Or compare the copy with that folder.
+
 ## laptop
 
-Model-specific faults of the [matched laptops](../../../docs/laptop-support.md),
+Model-specific faults of the matched laptops
+(`/run/current-system/sw/share/cybexos/source/docs/laptop-support.md`),
 which run stock kernels with per-model fixes. `suggestion`: a recognised laptop
 without its hardware profile; `detail` names the exact line for the
 `cybexos = { … }` section of `/etc/nixos/machine.nix`, which goes through the
@@ -172,3 +199,23 @@ read `journalctl -k -b | grep -i cs35l56`. `problem` on the ZBook Ultra G1a:
 Pluton or the BIOS version, both settings only the person can change in the
 firmware setup (F10 at start-up) or through Firmware updates; never suggest
 kernel parameters for them. `info` items are expected states.
+
+## hardware-support
+
+From `cybex hardware --json`: the hardware profile this computer matched
+(`facts.support`: `profileName`, `profileId`, `status`, `summary`,
+`limitations`), what the machine configuration selects
+(`facts.configuration`) and the running kernel. `status` is `generic` (no
+profile: a generic PC), `experimental`, `unsupported` or `qualified`.
+`suggestion` means an unsupported model, or a configuration that does not
+select the profile that matched (`configuration.state` `available` or
+`mismatch`); `detail` and `configuration.guidance` say what to change, through
+the normal lifecycle. Otherwise it is `info`.
+
+This check reports detection and declarations, not physical qualification.
+Never tell the person their computer, or a feature on it, is supported or
+works because of this check; name the `limitations` (for example a built-in
+camera a profile declares unsupported) and say what has actually been
+exercised on this computer. Hardware support targets Intel and AMD x86_64
+UEFI PCs, not Apple hardware
+(`/run/current-system/sw/share/cybexos/source/docs/hardware-support.md`).

@@ -63,8 +63,9 @@ test("a drag that ends past the edge finds the display under the pointer", () =>
     assert.equal(A.outputAt(outputs, 2000, -100), 1);
     assert.equal(A.outputAt(outputs, 1919, 1079), 0);
     assert.equal(A.outputAt(outputs, 1920, 1300), -1, "between displays is no display");
-    assert.equal(A.dragged(4, -4), false, "a press that wobbles is still a click");
-    assert.equal(A.dragged(5, 0), true);
+    assert.equal(A.dragged(6, -6), false, "a press that wobbles is still a click");
+    assert.equal(A.dragged(7, 0), true);
+    assert.equal(A.dragged(9, 0, 10), false, "the platform's drag distance");
 });
 
 test("automatic follows the cybex agent default, then whichever is installed", () => {
@@ -108,7 +109,7 @@ test("effort: Auto leaves it to the agent, Codex alone has None", () => {
     assert.equal(A.effortLabel("claude", "xhigh"), "XHigh");
 });
 
-test("Wiz's pose follows the most urgent state and what a running turn is doing", () => {
+test("Whiz's pose follows the most urgent state and what a running turn is doing", () => {
     const base = { connected: true };
     const pose = state => A.characterPose(Object.assign({}, base, state));
     assert.equal(A.characterPose({}), "asleep");
@@ -159,7 +160,7 @@ test("Wiz's pose follows the most urgent state and what a running turn is doing"
     assert.equal(pose({ fileOver: true, waiting: true }), "curious");
     assert.equal(pose({ fileOver: true, dragging: true }), "carried");
     assert.equal(A.characterPose({ fileOver: true }), "asleep");
-    // Drowsy after a long quiet while: over an idle Wiz, an open box, a
+    // Drowsy after a long quiet while: over an idle Whiz, an open box, a
     // pointed-at reply and a seen failure, never over a question at work or
     // waiting, a routine's finding, a celebration or speech.
     assert.equal(A.DROWSY_AFTER_MS, 600000);
@@ -184,7 +185,7 @@ test("Wiz's pose follows the most urgent state and what a running turn is doing"
         { ...base, speaking: true }, { ...base, failed: true }, { ...base, dragging: true },
         { ...base, offers: true }, { ...base, fileOver: true }, { ...base, drowsy: true }]
         .concat(Object.keys(kinds).map(kind => ({ ...base, busy: true, stepKind: kind }))))
-        assert.ok(W.STATES.includes(A.characterPose(state)), "every pose is one Wiz can show");
+        assert.ok(W.STATES.includes(A.characterPose(state)), "every pose is one Whiz can show");
     const shared = read("Common/Assistant.qml");
     assert.doesNotMatch(shared, /\bmood\b/);
     assert.match(shared, /readonly property string pose: AssistantHelpers\.characterPose\(characterState\)/);
@@ -200,7 +201,7 @@ test("Wiz's pose follows the most urgent state and what a running turn is doing"
         ["CHANGE", "DELEGATE", "INSTALL", "READ", "RUN", "SEARCH", "THINK", "TOOL", "WRITE"]);
 });
 
-test("Wiz points at a reply that offers something to act on", () => {
+test("Whiz points at a reply that offers something to act on", () => {
     const done = { status: "completed", plugins: [], staged: "" };
     assert.equal(A.replyOffers(null, {}, []), false);
     assert.equal(A.replyOffers(done, {}, []), false, "a plain answer offers nothing to act on");
@@ -240,7 +241,7 @@ test("Wiz points at a reply that offers something to act on", () => {
     assert.match(reply, /visible: root\.deploymentState === "ready"[\s\S]*?label: I18n\.tr\("Review change…"\)/);
 });
 
-test("Wiz gets drowsy after ten quiet minutes, on one timer, and wakes when used", () => {
+test("Whiz gets drowsy after ten quiet minutes, on one timer, and wakes when used", () => {
     const shared = read("Common/Assistant.qml");
     assert.match(shared, /property int drowsyAfter: AssistantHelpers\.DROWSY_AFTER_MS/);
     // Never while something runs or waits for the person.
@@ -253,14 +254,16 @@ test("Wiz gets drowsy after ten quiet minutes, on one timer, and wakes when used
     assert.equal((shared.match(/id: dozing/g) || []).length, 1, "one timer");
     // Every way of using him stirs him: a click, a question, the box, typing.
     assert.match(shared, /function characterClicked\(\) \{\s*stir\(\);/);
-    assert.match(shared, /function send\(text\) \{\s*stir\(\);/);
-    for (const change of ["onReplyOpenChanged: stir()", "onHistoryOpenChanged: stir()", "onDraftChanged: stir()"])
+    assert.match(shared, /function send\(text, aside\) \{[^}]*?startTurn\(prompt, /);
+    assert.match(shared, /function startTurn\(prompt, how\) \{\s*stir\(\);/);
+    for (const change of ["onHistoryOpenChanged: stir()", "onDraftChanged: stir()"])
         assert.ok(shared.includes(change), change);
+    assert.match(shared, /onReplyOpenChanged: \{\s*stir\(\);/);
     assert.match(shared, /onComposingChanged: \{\s*stir\(\);/);
     assert.match(shared, /drowsy: root\.drowsy/);
     // Hovering him or the box, and a file held over him.
     const window = read("AssistantWindow.qml");
-    assert.match(window, /id: characterHover\s*onHoveredChanged: \{[\s\S]*?if \(hovered\) \{\s*Assistant\.stir\(\);/);
+    assert.match(window, /id: characterHover\s*onHoveredChanged: \{[\s\S]*?if \(hovered\) \{\s*root\.passSamples = \[\];\s*Assistant\.stir\(\);/);
     assert.match(window, /id: dockHover\s*onHoveredChanged: Assistant\.stir\(\)/);
     assert.match(window, /onContainsDragChanged: \{\s*Assistant\.fileOver = containsDrag;\s*Assistant\.stir\(\);/);
 });
@@ -268,7 +271,7 @@ test("Wiz gets drowsy after ten quiet minutes, on one timer, and wakes when used
 test("the wisp works beside him only while work runs or waits behind him, and tucked right he faces left", () => {
     const shared = read("Common/Assistant.qml");
     // Never without the service: what it last said about its questions
-    // stays in turn, side and queue, and an asleep Wiz draws nothing.
+    // stays in turn, side and queue, and an asleep Whiz draws nothing.
     assert.match(shared, /readonly property bool helper: connected && \(sideBusy \|\| queue !== null \|\| \(busy && !!turn\.routine\)\)/);
     assert.match(shared, /readonly property bool busy: connected && AssistantHelpers\.active\(turn\)/);
     assert.match(shared, /readonly property bool sideBusy: connected && AssistantHelpers\.active\(side\)/);
@@ -347,14 +350,15 @@ test("the overlay takes input only on the character and the box, and the keyboar
     assert.match(window, /WlrLayershell\.layer: WlrLayer\.Overlay/);
     assert.match(window, /mask: Region \{\s*item: characterMask\s*Region \{\s*item: dockMask\s*\}\s*Region \{\s*item: pressMask/);
     // Faded, he takes no input at all, so clicks reach the window under him.
-    assert.match(window, /id: characterMask[\s\S]*?width: root\.faded \|\| !Assistant\.shown \? 0 : character\.width/);
+    assert.match(window, /id: characterMask[\s\S]*?width: root\.faded \|\| !Assistant\.shown \? 0 : root\.hitArea\.width/);
     // A held button on the character takes the whole output until it comes
     // up, and a drag never changes the keyboard mode under it.
     assert.match(window, /id: pressMask\s*width: root\.pressing \? stage\.width : 0\s*height: root\.pressing \? stage\.height : 0/);
-    for (const handler of ["onReleased", "onCanceled"])
-        assert.match(window, new RegExp(handler + ": \\{\\s*root\\.pressing = false;"));
+    assert.match(window, /onCanceled: \{\s*root\.pressing = false;/);
+    // A right click opens his menu and never held the whole output.
+    assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(\);\s*return;\s*\}\s*root\.pressing = false;/);
     assert.match(window, /readonly property bool dockShown: boxOpen && !dragging/);
-    assert.match(window, /keyboardFocus: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
+    assert.match(window, /keyboardFocus: menu\.opened \? WlrKeyboardFocus\.OnDemand\s*: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
     assert.match(window, /readonly property bool keyboardWanted: Assistant\.focusRequested/);
     assert.match(window, /HyprlandFocusGrab \{\s*id: grab/);
     assert.match(window, /Assistant\.openComposer\(false\)/, "hovering opens the box without the keyboard");
@@ -378,7 +382,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     // No flight and no slide: into his place unanimated, then the poof
     // there, and the position animations stay off until the entrance has
     // settled, so a surface sized again or a place read back late is a jump
-    // behind the smoke, never a glide. Under the welcome guide its own Wiz
+    // behind the smoke, never a glide. Under the welcome guide its own Whiz
     // makes the hop, so no poof.
     assert.match(window, /entered = true;\s*if \(!covered\)\s*character\.poofIn\(\);\s*settle\.restart\(\);/);
     assert.match(window, /id: settle\s*interval: (\d+)\s*onTriggered: root\.settled = true/);
@@ -392,7 +396,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     // The window now outlives the box and the character, so a closing box
     // takes its cursor with it: a text field left focused would flash its
     // cursor unseen and draw the window twice a second for nothing.
-    assert.match(window, /onBoxOpenChanged: \{\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
+    assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
     // The surface and the window outlive the poof, and only them: the box
     // closes and his region empties the moment he is hidden.
     assert.match(window, /visible: \(Assistant\.shown \|\| Assistant\.leaving\) && Assistant\.screen !== null/);
@@ -400,7 +404,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /onShownChanged: \{\s*if \(shown\) \{\s*leave\.stop\(\);\s*leaving = false;\s*\} else if \(!Theme\.reducedMotion && !Activity\.idle\) \{\s*leaving = true;\s*leave\.restart\(\);\s*\}\s*\}/);
     // Longer than the poof itself, so nothing is cut short; without motion
-    // he goes at once instead, and the poof never plays (Wiz.poofOut).
+    // he goes at once instead, and the poof never plays (Whiz.poofOut).
     const linger = Number(assistant.match(/id: leave\s*interval: (\d+)/)[1]);
     const wiz = read("Assistant/Wiz.qml");
     for (const pop of ["popIn", "popOut"]) {
@@ -495,7 +499,7 @@ test("a click opens a new conversation unless the last one still needs the perso
     const assistant = read("Common/Assistant.qml");
     // A click, Super+I and the launcher open fresh; hovering opens the box as left.
     assert.match(assistant, /function openFresh\(withFocus\) \{[\s\S]*?if \(AssistantHelpers\.opensLastConversation\(\{ busy: busy, unread: unread, hasReply: hasReply \}\)\) \{[\s\S]*?return;\s*\}\s*startNew\(\);\s*openComposer\(withFocus\);/);
-    assert.match(assistant, /else\s*openFresh\(true\);\s*\}\s*\/\/ Continues the conversation of the answer on screen\./,
+    assert.match(assistant, /else \{\s*openFresh\(true\);\s*clickOpenedAt = now;\s*\}\s*\}\s*\/\/ Continues the conversation of the answer on screen\./,
         "characterClicked opens fresh when the box is closed");
     assert.match(assistant, /function toggleComposer\(\) \{[\s\S]*?else\s*openFresh\(true\);\s*\}/);
     assert.match(assistant, /function ask\(text\) \{[\s\S]*?startNew\(\);/);

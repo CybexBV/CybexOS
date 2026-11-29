@@ -4,13 +4,13 @@ import "../Common"
 import "../Common/Format.js" as Format
 import "../Assistant" as AssistantUi
 
-// A centred status: Wiz showing how things stand, what is happening, and
+// A centred status: Whiz showing how things stand, what is happening, and
 // what to do next. The page's buttons, facts and choices follow as its own
 // content; its primary button carries the tone.
 Flickable {
     id: root
 
-    // Wiz's pose (UpdatesHelpers.statusPose), and whether his star stays lit for news.
+    // Whiz's pose (UpdatesHelpers.statusPose), and whether his star stays lit for news.
     property string pose: "idle"
     property bool unread: false
     property string title: ""

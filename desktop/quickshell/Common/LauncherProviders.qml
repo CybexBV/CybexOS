@@ -75,7 +75,7 @@ Singleton {
     property string webAppsError: ""
     // argv of the catalogue command waiting for the launcher to fade out.
     property var pendingCommand: []
-    // The question for Wiz waiting for the same.
+    // The question for Whiz waiting for the same.
     property string pendingQuestion: ""
 
     readonly property var appRows: {
@@ -215,7 +215,7 @@ Singleton {
         default: {
             // A typed query also offers up to three matching actions after
             // the apps, so Super+Space is the one palette. One that matches
-            // nothing is offered to Wiz as a question; the assistant's state
+            // nothing is offered to Whiz as a question; the assistant's state
             // is read only then, so it never rebuilds a list of matches.
             const matches = ProviderHelpers.blendRows(root.appRows, root.actions, root.term);
             return matches.length > 0 ? matches
@@ -822,7 +822,7 @@ Singleton {
         }
     }
 
-    // ---- Ask Wiz ----------------------------------------------------------
+    // ---- Ask Whiz ---------------------------------------------------------
     // What the assistant can take now (ProviderHelpers.askRows, askHandoff).
     function assistantState() {
         return {

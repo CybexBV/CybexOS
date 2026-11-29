@@ -1,4 +1,4 @@
-"""Wiz's desktop tools: what the Cybex OS tool server (mcp.py) offers the agent.
+"""Whiz's desktop tools: what the Cybex OS tool server (mcp.py) offers the agent.
 
 Each tool has a JSON schema for the agent, a kind and the plain words the
 step list shows. The kinds decide what may run without asking:
@@ -21,6 +21,8 @@ permission prompt for these tools is always answered yes (policy.py).
 """
 
 from __future__ import annotations
+
+from . import NAME
 
 
 SERVER = "cybexos"
@@ -79,11 +81,11 @@ TOOLS = {
     },
     "settings_show": {
         "kind": ACT, "where": "shell", "label": "Showed a setting",
-        "description": "Opens Settings at one row, where a small Wiz points at it until the person changes it, "
+        "description": f"Opens Settings at one row, where a small {NAME} points at it until the person changes it, "
                        "leaves the page or closes Settings. Use it when the person asks where a setting is or "
                        "how to find it; it changes nothing. row is the row of a settings_search result. The "
                        "answer says where the row is in Settings' own words (page, tab, group, label). When "
-                       "shown is false, Wiz could not point at that row: Settings opened on its page, and the "
+                       f"shown is false, {NAME} could not point at that row: Settings opened on its page, and the "
                        "answer's note says where to look on it, so tell the person.",
         "schema": _schema({"row": {"type": "string"}}, ["row"]),
     },
@@ -134,7 +136,7 @@ TOOLS = {
     "flatpak_install": {
         "kind": INSTALL, "where": "service", "label": "Installed an app",
         "description": "Installs a Flathub app for this account only (no administrator needed) and waits "
-                       "until it is done. System packages still go through cybex software stage.",
+                       "until it is done. NixOS apps go through cybex apps install --json instead.",
         "schema": _schema({"id": {"type": "string"}, "name": {"type": "string"}}, ["id"]),
     },
     "flatpak_remove": {
@@ -149,12 +151,12 @@ TOOLS = {
     },
     "routine_list": {
         "kind": LOOK, "where": "service", "label": "Looked at your routines",
-        "description": "The person's routines: saved questions Wiz asks on a schedule.",
+        "description": f"The person's routines: saved questions {NAME} asks on a schedule.",
         "schema": _schema(),
     },
     "routine_create": {
         "kind": CHANGE, "where": "service", "label": "Created a routine",
-        "description": "Creates a routine: a question Wiz asks on a schedule while the person is logged in. "
+        "description": f"Creates a routine: a question {NAME} asks on a schedule while the person is logged in. "
                        "A routine only looks and reports; fixes wait for the person. notify is "
                        "\"attention\" (tell the person only when something needs attention) or \"always\".",
         "schema": _schema({"question": {"type": "string"}, "title": {"type": "string"},

@@ -37,7 +37,7 @@ HIGHLIGHTS = {'schema': 1,
     'tools': [{'name': 'hello', 'kind': 'updated', 'before': '1', 'after': '2'}],
     'background': 213, 'sizeChange': 40000000}
 # A kept Cybex OS release as the worker's completed record keeps it.
-NOTES = ('## Highlights\n- **Wiz** now shows how an update is going.\n'
+NOTES = ('## Highlights\n- **Whiz** now shows how an update is going.\n'
          '- Software Update opens [What\'s New](https://example.com/notes) after an update is kept.\n'
          '![screenshot](https://example.com/never-fetched.png)\n\n'
          '## Fixes\n- The menubar clock no longer skips a minute.')
@@ -389,10 +389,10 @@ def main():
                     and title['dark'] == (mode == 'dark') and title['color'] == title['expected'],
                     mode + ' readable title')
                 shot('software-update-available-' + mode + '.png')
-            # Something new: Wiz idles with his star lit; the accent button.
+            # Something new: Whiz idles with his star lit; the accent button.
             assert session.pose()==('idle',True) and not session.state()['primary']['amber'], session.state()
 
-            # Checking: Wiz thinks while the sources are checked.
+            # Checking: Whiz thinks while the sources are checked.
             session.fixture(checkDelay=8)
             session.status(state='idle', installedIdentity='moved-lock')
             session.wait(lambda:session.state().get('page')=='checking','checking for updates')
@@ -523,7 +523,7 @@ def main():
             telemetry['components'] = []
             session.status(state='building',transaction='a'*32,elapsedSeconds=300,progress=telemetry)
             session.wait(lambda:session.state().get('progress')=='25%','measured download progress')
-            # The ring round Wiz's star fills with the same fraction.
+            # The ring round Whiz's star fills with the same fraction.
             assert session.state()['wiz']['progress']==0.25, session.state()
             shot('software-update-progress.png')
             session.status(state='idle')
@@ -643,7 +643,7 @@ def main():
                 and not any(arg.startswith('--action=') for arg in toast)], session.toasts()
 
             # Kept with the app open: the up-to-date page names the release and
-            # offers What's New. Wiz celebrates once, then settles. No toast.
+            # offers What's New. Whiz celebrates once, then settles. No toast.
             current = {'upstream':{'state':'current'},'cybexos':{'state':'current'}}
             session.fixture(sources=current)
             toasts = len(session.toasts())
@@ -657,8 +657,8 @@ def main():
             state = session.state()
             assert state['primary']=={'label':"What's new",'enabled':True,'amber':False}, state
             assert state['stance']=='proud', state
-            session.wait(lambda:session.state().get('celebrated')=='kept 1.0.0-beta.21','Wiz celebrates the kept release')
-            session.wait(lambda:session.pose()==('happy',False),'Wiz settles into happy')
+            session.wait(lambda:session.state().get('celebrated')=='kept 1.0.0-beta.21','Whiz celebrates the kept release')
+            session.wait(lambda:session.pose()==('happy',False),'Whiz settles into happy')
             assert len(session.toasts())==toasts, ('an open app shows the kept release, not a toast', session.toasts()[toasts:])
             record = session.home/'.local/state/cybexos/software-update.json'
             assert json.loads(record.read_text())=={'schema':1,'announced':'1.0.0-beta.21'}, record.read_text()
@@ -670,10 +670,10 @@ def main():
                 "What's New")
             state = session.state()
             assert state['title']['text']=="What's new in Cybex OS 1.0.0-beta.21" and state['back'] and state['close'], state
-            assert state['stance']=='proud' and 'Wiz' in state['notes'] and 'https://example.com/notes' in state['notes'], state
+            assert state['stance']=='proud' and 'Whiz' in state['notes'] and 'https://example.com/notes' in state['notes'], state
             assert 'never-fetched' not in state['notes'], 'release notes never load images'
             session.wait(lambda:session.state().get('celebrated')=='whats-new 1.0.0-beta.21' and session.pose()==('happy',False),
-                "Wiz celebrates What's New")
+                "Whiz celebrates What's New")
             shot('software-update-whats-new.png')
             session.trigger('updateBack')
             session.wait(lambda:not session.state().get('whatsNew') and session.state().get('page')=='current',
@@ -849,7 +849,7 @@ def main():
                   'shell restart, durable package waits without duplicate indicators, newer-candidate discovery, '
                   'readable review, install once, reopening after the activation restart, restart '
                   '(also from Control Center, confirmed in its session row), '
-                  'automatic and manual confirmation, Wiz\'s pose on every status page, a kept release with Wiz '
+                  'automatic and manual confirmation, Whiz\'s pose on every status page, a kept release with Whiz '
                   'celebrating and What\'s New, one toast whose action opens What\'s New and is never repeated, '
                   'NixOS packages alone just up to date, '
                   'automatic download policy and single background request, discovery error, recovery, dismissal '

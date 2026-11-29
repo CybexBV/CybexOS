@@ -12,7 +12,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 thread_local! {
     // Slint's clock stands still unless a test advances it, so timers and
-    // Wiz's motion run only when a test asks for them.
+    // Whiz's motion run only when a test asks for them.
     static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
@@ -309,7 +309,7 @@ fn network_panel_stays_available_while_installation_waits_for_reconnection() {
     draw(&surface);
     assert_eq!(store.get_sheet(), "wifi", "a background snapshot closed network recovery");
     assert_eq!(store.get_stages().row_data(3).unwrap().detail, state.message);
-    assert_eq!(store.get_install_pose(), "thinking", "Wiz should check while the network is away");
+    assert_eq!(store.get_install_pose(), "thinking", "Whiz should check while the network is away");
     state.message = "Connection restored. Resuming installation…".into();
     app.borrow_mut().apply_state(state);
     assert_eq!(store.get_install_pose(), "brewing");
@@ -398,7 +398,7 @@ fn wiz_moves_only_while_he_checks_or_works_and_never_under_a_sheet() {
     // A sheet over him holds him still; only the 1 Hz activity tick repaints.
     store.invoke_open_sheet("keyboard".into());
     draw(&surface);
-    assert!(frames_over(&surface, 2000) <= 3, "Wiz moved under a sheet");
+    assert!(frames_over(&surface, 2000) <= 3, "Whiz moved under a sheet");
     store.invoke_close_sheet();
     draw(&surface);
     // Every check passed: happy, and still, with no blinks.
@@ -417,7 +417,7 @@ fn wiz_moves_only_while_he_checks_or_works_and_never_under_a_sheet() {
     app.borrow_mut().apply_state(ready.clone());
     draw(&surface);
     assert_eq!(store.get_check_pose(), "happy");
-    assert_eq!(frames_over(&surface, 10_000), 0, "a happy Wiz should hold still");
+    assert_eq!(frames_over(&surface, 10_000), 0, "a happy Whiz should hold still");
     // Offline is your move: blinks and a few pulses, not a loop.
     ready.network.connected = false;
     app.borrow_mut().apply_state(ready);
@@ -895,7 +895,7 @@ fn reduced_motion_holds_wiz_still_and_keeps_progress_readable() {
     assert!(store.get_reduced_motion());
     draw(&surface);
     // Only the once-a-second status may repaint.
-    assert!(frames_over(&surface, 3000) <= 3, "Wiz moved with reduced motion on");
+    assert!(frames_over(&surface, 3000) <= 3, "Whiz moved with reduced motion on");
     app.borrow_mut().apply_state(State { phase: "installing".into(), stage: 2, ..State::default() });
     draw(&surface);
     assert!(frames_over(&surface, 3000) <= 4, "the brew moved with reduced motion on");

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 def initialize(home, defaults, share, proprietary, developer=False):
     def seed(relative, content, mode=0o644):
@@ -52,14 +53,37 @@ def initialize(home, defaults, share, proprietary, developer=False):
     seed('.config/user-dirs.dirs', 'XDG_DESKTOP_DIR="$HOME/"\nXDG_DOCUMENTS_DIR="$HOME/Documents"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\nXDG_PICTURES_DIR="$HOME/Pictures"\nXDG_VIDEOS_DIR="$HOME/Videos"\nXDG_MUSIC_DIR="$HOME/Music"\n')
     for name in ('Code', 'Documents', 'Downloads', 'Pictures', 'Videos', 'Music'):
         (home / name).mkdir(exist_ok=True)
+    link_skills(home, share)
+
+
+SKILL = '/run/current-system/sw/share/cybexos/skill'
+
+
+def link_skills(home, share):
+    """Point each agent's cybexos skill at the installed one, unless the person has their own.
+
+    Also run on its own when the user manager starts (cybexos-agent-skills.service):
+    it only adds these three links. Each agent's link is independent: a
+    personal path that is in the way for one is left alone and the others are
+    still made.
+    """
     for base in ('.agents', '.claude', '.codex'):
         slot = home / base / 'skills/cybexos'
-        slot.parent.mkdir(parents=True, exist_ok=True)
-        # A stable system path follows the selected generation, including rollback.
-        if not slot.exists() and not slot.is_symlink():
-            slot.symlink_to('/run/current-system/sw/share/cybexos/skill')
-        elif not slot.is_symlink() or str(slot.readlink()) != '/run/current-system/sw/share/cybexos/skill':
-            print(f'Preserved personal skill at {slot}; vendor skill: {share / "skill"}')
+        try:
+            slot.parent.mkdir(parents=True, exist_ok=True)
+            # A stable system path follows the selected generation, including rollback.
+            if not slot.exists() and not slot.is_symlink():
+                try:
+                    slot.symlink_to(SKILL)
+                except FileExistsError:
+                    pass  # Made a moment ago by the other unit; the next login checks it again.
+            elif not slot.is_symlink() or str(slot.readlink()) != SKILL:
+                # cybex doctor says when this copy is older than the installed skill.
+                print(f'Preserved personal skill at {slot}; vendor skill: {share / "skill"}')
+        except OSError as error:
+            # A file, a dangling link or a folder without access in the way:
+            # the person's, so it stays as it is.
+            print(f'Left {slot} alone ({error.strerror or error}); vendor skill: {share / "skill"}', file=sys.stderr)
 
 
 def has_remote(home, name):
@@ -89,6 +113,11 @@ def flathub(home, enabled, repository, run=subprocess.run):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--skills']:
+        link_skills(Path.home(), Path(os.environ['CYBEXOS_UPDATER_SHARE']))
+        sys.exit()
+    if sys.argv[1:]:
+        sys.exit('usage: cybexos-personal-init [--skills]')
     initialize(Path.home(), Path('/run/current-system/sw/share/cybexos/defaults'),
                Path(os.environ['CYBEXOS_UPDATER_SHARE']), Path('/etc/cybexos/proprietary-enabled').exists(),
                Path('/etc/cybexos/developer-enabled').exists())

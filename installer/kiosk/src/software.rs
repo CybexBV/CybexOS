@@ -20,7 +20,7 @@ const ALWAYS: [(&str, bool); 14] = [
     ("1Password", true),
     ("Claude Code", true),
     ("Codex", false),
-    ("Wiz assistant", false),
+    ("Whiz assistant", false),
     ("terminal tools", false),
 ];
 
@@ -267,6 +267,6 @@ mod tests {
         assert!(free.starts_with("Firefox"));
         assert!(!free.contains("Chrome") && !free.contains("1Password") && !free.contains("Claude Code"));
         assert!(!always_included(true).contains("Brave"), "Brave is an option in Software, not included");
-        assert!(free.contains("Codex · Wiz assistant"));
+        assert!(free.contains("Codex · Whiz assistant"));
     }
 }

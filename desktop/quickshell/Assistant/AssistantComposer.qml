@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell.Services.Pipewire
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
+import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 
 // Where a question is typed or spoken. Enter sends, Shift+Enter breaks the
 // line and Esc closes (a recording is cancelled first). While listening, the
@@ -29,7 +30,7 @@ AssistantSurface {
     // As many of the three as fit in the room on this side of the character.
     readonly property real recentRowHeight: Theme.scaled(38)
     readonly property real baseHeight: header.height + field.height + suggestionFlow.height
-        + (agentLine.visible ? agentLine.height : 0)
+        + (agentLine.visible ? agentLine.height : 0) + (attached.visible ? attached.height + root.spacing : 0)
         + root.spacing * 5 + root.padding * 2 + Theme.scaled(64)
     // The picker opens towards the room: up over a conversation, down in a
     // new one, whose field is near the top.
@@ -41,8 +42,7 @@ AssistantSurface {
     readonly property real aboveField: (setup.visible ? setup.height + root.spacing : 0)
         + (header.visible ? header.height + root.spacing : 0)
         + (transcriptFlick.visible ? transcriptFlick.height + root.spacing : 0)
-        + (screenChip.visible ? screenChip.height + root.spacing : 0)
-        + (attachmentFlow.visible ? attachmentFlow.height + root.spacing : 0)
+        + (attached.visible ? attached.height + root.spacing : 0)
     readonly property real pickerTop: header.visible && root.room - root.padding * 2 - header.height
         - root.spacing - root.popupGap - field.height >= picker.naturalHeight ? header.height + root.spacing : 0
     readonly property real pickerRoom: root.pickerOpen && root.pickerAbove && picker.visible
@@ -92,17 +92,42 @@ AssistantSurface {
             : I18n.format("%1 minutes ago", [minutes]);
     }
 
+    // The newest notification of the last hour that is not Whiz's own, for
+    // "Explain the latest notification".
+    readonly property var lastNotification: {
+        const entry = (Notifs.entries || [])[0];
+        if (!entry || AssistantHelpers.ownNotification(entry.appName) || (entry.displaySummary || entry.summary || "") === "")
+            return null;
+        return Assistant.now - (entry.lastArrived || entry.arrived || 0) < AssistantHelpers.SITUATION_MS
+            ? entry : null;
+    }
+
+    // First questions that show what Whiz does on this desktop: point at a
+    // setting, explain what just happened, check the computer, find an app.
+    // None of them changes anything until the person says so.
     readonly property var suggestions: {
-        const list = [
-            { text: I18n.tr("Check this computer"), check: true },
-            { text: I18n.tr("What can you do?"), screen: false },
-            { text: I18n.tr("Make the menubar transparent"), screen: false },
-            { text: I18n.tr("Create a CPU temperature widget"), screen: false }
-        ];
+        const list = [{ text: I18n.tr("Show me where to change the wallpaper") }];
+        if (root.lastNotification)
+            list.push({ text: I18n.tr("Explain the latest notification"), notification: true });
+        list.push({ text: I18n.tr("Check this computer"), check: true },
+            { text: I18n.tr("Find an app for editing photos") });
         if (Settings.assistantScreenContext)
             list.push({ text: I18n.tr("Explain what is on my screen"), screen: true });
         // Only three fixed ones after the moment's own.
         return root.situational ? [root.situational].concat(list.slice(0, 3)) : list;
+    }
+
+    // The latest notification goes with the question, as its own Ask Whiz
+    // button sends it (Notifs.qml).
+    function explainNotification() {
+        const entry = root.lastNotification;
+        if (!entry)
+            return;
+        const app = entry.displayAppName || entry.appName || "";
+        Assistant.attach({ kind: "text", label: I18n.format("Notification · %1", [app]),
+            text: [app, entry.displaySummary || entry.summary || "", entry.displayBody || entry.body || ""]
+                .filter(line => line !== "").join("\n") });
+        Assistant.send(I18n.tr("Explain this notification: what happened, and do I need to do anything?"));
     }
 
     function focusInput() {
@@ -360,6 +385,7 @@ AssistantSurface {
     Flickable {
         id: transcriptFlick
         readonly property real chrome: header.height + field.height + (agentLine.visible ? agentLine.height : 0)
+            + (attached.visible ? attached.height + root.spacing : 0)
             + root.spacing * 4 + root.padding * 2 + Theme.scaled(24)
         readonly property var turns: root.thread ? root.thread.turns || [] : []
         readonly property string agent: root.thread ? root.thread.agent || "" : ""
@@ -391,6 +417,9 @@ AssistantSurface {
                     readonly property bool active: modelData.status === "running" || modelData.status === "waiting"
                     readonly property bool latest: index === transcriptFlick.turns.length - 1
                     readonly property string answer: modelData.text || ""
+                    readonly property bool canCopy: !exchange.failed && exchange.answer !== ""
+                    // The latest answer, failed or stopped, can be asked again.
+                    readonly property bool canRetry: exchange.latest && AssistantTurnViews.retryable(exchange.modelData)
                     width: transcript.width
                     spacing: Theme.scaled(8)
 
@@ -425,6 +454,30 @@ AssistantSurface {
                         }
                     }
 
+                    // Answered without the conversation's earlier messages,
+                    // as the reply says it.
+                    Row {
+                        objectName: "assistantConversationContextLost"
+                        width: parent.width
+                        visible: AssistantTurnViews.contextLost(exchange.modelData)
+                        spacing: Theme.scaled(7)
+
+                        Sym {
+                            id: lostGlyph
+                            name: "history"
+                            size: Theme.iconSmall
+                            color: Theme.amber
+                        }
+                        Text {
+                            width: parent.width - lostGlyph.width - parent.spacing
+                            text: I18n.tr("I lost track of our earlier messages, so I answered this one on its own.")
+                            wrapMode: Text.WordWrap
+                            color: Theme.textMid
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                        }
+                    }
+
                     // The answer as the reply box shows it, led by its headline.
                     AssistantMarkdown {
                         width: parent.width
@@ -446,7 +499,16 @@ AssistantSurface {
                         offersFix: exchange.latest
                     }
 
-                    // Still running: quiet words and Wiz's three dots.
+                    // What he did for it, folded until asked for.
+                    AssistantSteps {
+                        width: parent.width
+                        blockRadius: root.innerRadius
+                        visible: count > 0 && !exchange.active
+                        steps: exchange.modelData.steps || []
+                        turnId: exchange.modelData.id || ""
+                    }
+
+                    // Still running: quiet words and Whiz's three dots.
                     Row {
                         visible: exchange.active
                         spacing: Theme.scaled(8)
@@ -481,7 +543,7 @@ AssistantSurface {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Wiz is working on this…")
+                            text: I18n.tr("Whiz is working on this…")
                             color: Theme.textLow
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.secondary
@@ -493,17 +555,58 @@ AssistantSurface {
                     Item {
                         width: parent.width
                         visible: !exchange.active && exchange.modelData.finishedAt > 0
-                        height: !visible ? 0 : quietActions.visible ? Theme.scaled(28) : Theme.scaled(18)
+                        height: !visible ? 0 : quietActions.visible ? Math.max(Theme.scaled(28), quietActions.height)
+                            : Theme.scaled(18)
 
-                        Row {
+                        // Wraps beside who answered rather than run into it
+                        // (a stopped answer with words has all of them).
+                        Flow {
                             id: quietActions
+                            objectName: "assistantConversationActions"
                             x: -Theme.scaled(6)
+                            width: parent.width - answeredBy.width - Theme.scaled(2)
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: exchange.latest && !exchange.failed && exchange.answer !== ""
+                            visible: exchange.latest && (exchange.canCopy || exchange.canRetry)
                             spacing: Theme.scaled(2)
 
+                            // As the reply offers them: the same question
+                            // again in this conversation, or back in the
+                            // field to change first.
                             AssistantButton {
-                                visible: Assistant.speechAvailable
+                                objectName: "assistantConversationRetry"
+                                visible: exchange.canRetry
+                                glyph: "refresh"
+                                label: I18n.tr("Try again")
+                                accessibleName: I18n.tr("Ask the same question again")
+                                tip: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
+                                controlHeight: Theme.scaled(28)
+                                color: "transparent"
+                                enabled: Assistant.connected && !Assistant.busy
+                                onTriggered: {
+                                    root.pickerOpen = false;
+                                    root.menuOpen = false;
+                                    Assistant.retry(exchange.modelData);
+                                }
+                            }
+
+                            AssistantButton {
+                                objectName: "assistantConversationEdit"
+                                visible: exchange.canRetry
+                                glyph: "edit"
+                                label: I18n.tr("Edit")
+                                accessibleName: I18n.tr("Edit the question")
+                                tip: I18n.tr("Edit the question")
+                                controlHeight: Theme.scaled(28)
+                                color: "transparent"
+                                onTriggered: {
+                                    Assistant.editQuestion(exchange.modelData);
+                                    input.forceActiveFocus();
+                                    input.cursorPosition = input.text.length;
+                                }
+                            }
+
+                            AssistantButton {
+                                visible: Assistant.speechAvailable && exchange.canCopy
                                 label: Assistant.speaking ? I18n.tr("Stop") : I18n.tr("Speak")
                                 glyph: Assistant.speaking ? "stop" : "volume_up"
                                 controlHeight: Theme.scaled(28)
@@ -518,6 +621,7 @@ AssistantSurface {
 
                             AssistantButton {
                                 objectName: "assistantCopyAnswer"
+                                visible: exchange.canCopy
                                 glyph: "content_copy"
                                 label: I18n.tr("Copy")
                                 accessibleName: I18n.tr("Copy the reply")
@@ -527,8 +631,11 @@ AssistantSurface {
                                 onTriggered: Assistant.copyReply(exchange.modelData)
                             }
 
+                            // Beside Try again and Edit it would crowd who
+                            // answered; the ••• menu still offers it.
                             AssistantButton {
-                                visible: root.thread !== null && root.thread.resumable === true
+                                visible: exchange.canCopy && !exchange.canRetry && root.thread !== null
+                                    && root.thread.resumable === true
                                 glyph: "terminal"
                                 label: I18n.tr("Terminal")
                                 accessibleName: I18n.tr("Continue in a terminal")
@@ -540,8 +647,11 @@ AssistantSurface {
                         }
 
                         Row {
+                            id: answeredBy
+                            objectName: "assistantConversationAnsweredBy"
                             anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
+                            // Level with the first row of actions.
+                            y: Math.max(0, ((quietActions.visible ? Theme.scaled(28) : parent.height) - implicitHeight) / 2)
                             spacing: Theme.scaled(5)
 
                             BrandIcon {
@@ -589,133 +699,14 @@ AssistantSurface {
         }
     }
 
-    // ---- the attached screenshot ------------------------------------------------
-    Rectangle {
-        id: screenChip
-        width: parent.width
-        height: visible ? Theme.scaled(46) : 0
-        visible: Assistant.screenAttached && !Assistant.setupRequired
-        radius: root.innerRadius
-        color: Theme.chip
-
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(6)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.scaled(10)
-
-            Rectangle {
-                width: Theme.scaled(56)
-                height: Theme.scaled(34)
-                radius: Theme.concentricRadius(root.innerRadius, Theme.scaled(6))
-                color: Theme.well
-                clip: true
-
-                Image {
-                    anchors.fill: parent
-                    source: Assistant.screenAttached ? "file://" + Assistant.screenPath : ""
-                    sourceSize.width: Theme.scaled(112)
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
-                }
-            }
-
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    text: I18n.format("Screen · %1", [Assistant.screenOutput])
-                    color: Theme.textHi
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                }
-                Text {
-                    text: I18n.tr("Sent with this question only")
-                    color: Theme.textLow
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
-                }
-            }
-        }
-
-        AssistantButton {
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(6)
-            anchors.verticalCenter: parent.verticalCenter
-            glyph: "close"
-            accessibleName: I18n.tr("Remove the screenshot")
-            controlHeight: Theme.scaled(26)
-            color: "transparent"
-            onTriggered: Assistant.detachScreen()
-        }
-    }
-
     // ---- what goes with the question ----------------------------------------------
-    Flow {
-        id: attachmentFlow
+    // The screenshot and the chips, as the reply shows them. They stay while
+    // listening: push-to-talk sends at once, and they go with what is said.
+    AssistantAttachments {
+        id: attached
         width: parent.width
-        spacing: Theme.scaled(5)
-        visible: Assistant.attachments.length > 0 && !Assistant.setupRequired && !root.listening
-
-        Repeater {
-            model: Assistant.attachments
-
-            delegate: Rectangle {
-                id: attachmentChip
-                required property var modelData
-                height: Theme.scaled(26)
-                width: Math.min(attachmentFlow.width * 0.8, chipRow.implicitWidth + Theme.scaled(6))
-                radius: height / 2
-                color: Theme.chip
-                border.width: 1
-                border.color: Theme.hairline
-                clip: true
-                Accessible.role: Accessible.StaticText
-                Accessible.name: attachmentChip.modelData.label
-
-                Row {
-                    id: chipRow
-                    anchors.left: parent.left
-                    anchors.leftMargin: Theme.scaled(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.scaled(5)
-
-                    Sym {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
-                        size: Theme.iconSmall
-                        color: Theme.textLow
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, attachmentFlow.width * 0.8 - Theme.scaled(80))
-                        text: attachmentChip.modelData.label
-                        elide: Text.ElideMiddle
-                        textFormat: Text.PlainText
-                        color: Theme.textMid
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: (attachmentChip.modelData.detail || "") !== ""
-                        text: attachmentChip.modelData.detail || ""
-                        color: Theme.textFaint
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                    }
-                    AssistantButton {
-                        anchors.verticalCenter: parent.verticalCenter
-                        glyph: "close"
-                        accessibleName: I18n.format("Remove %1", [attachmentChip.modelData.label])
-                        controlHeight: Theme.scaled(18)
-                        color: "transparent"
-                        onTriggered: Assistant.removeAttachment(attachmentChip.modelData.id)
-                    }
-                }
-            }
-        }
+        blockRadius: root.innerRadius
+        visible: hasAny && !Assistant.setupRequired
     }
 
     // What a short conversation lacks to hold the open picker above the field.
@@ -813,7 +804,7 @@ AssistantSurface {
                         visible: input.text === ""
                         width: parent.width
                         text: !Assistant.connected ? I18n.tr("The assistant service is not running.")
-                            : root.continuing ? I18n.tr("Reply to Wiz…")
+                            : root.continuing ? I18n.tr("Reply to Whiz…")
                             : I18n.tr("Ask Cybex OS anything…")
                         elide: Text.ElideRight
                         color: Theme.textFaint
@@ -950,7 +941,10 @@ AssistantSurface {
                 glyph: "arrow_upward"
                 primary: true
                 accessibleName: I18n.tr("Send")
-                enabled: Assistant.draft.trim() !== "" && Assistant.connected && !Assistant.busy
+                // As Enter: while Whiz works, a question still goes alongside
+                // or waits Up next, until one already waits beside a second.
+                enabled: Assistant.draft.trim() !== "" && Assistant.connected && Assistant.attachmentsReady
+                    && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
                 onTriggered: Assistant.send()
             }
         }
@@ -1035,6 +1029,8 @@ AssistantSurface {
                             Assistant.useSituation();
                         if (chip.modelData.check)
                             Assistant.checkSystem();
+                        else if (chip.modelData.notification)
+                            root.explainNotification();
                         else if (chip.modelData.update)
                             Assistant.askAboutUpdate();
                         else if (chip.modelData.screen)
@@ -1141,7 +1137,7 @@ AssistantSurface {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: Assistant.notice !== "" ? Assistant.notice
-                : Assistant.busy ? I18n.tr("Wiz is still working on another question.")
+                : Assistant.busy ? I18n.tr("Whiz is still working on another question.")
                 // The logo says who continues; the keys are as in a new box.
                 : root.continuing && !root.listening && !root.transcribing ? ""
                 : root.listening ? (Assistant.voiceLatched ? I18n.tr("Tap the microphone to send")
