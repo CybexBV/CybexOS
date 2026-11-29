@@ -38,7 +38,7 @@ so a fresh installation should not show a problem.
 | `storage` | Free space on `/`, and on `/home` and `/nix` when separate | Under 5 % or 5 GiB free (`problem`), under 15 % (`suggestion`) |
 | `battery` | `/sys/class/power_supply/BAT*` full-charge against design capacity | Under 60 % (`suggestion`); no battery is `ok` |
 | `time` | `timedatectl` NTP state, NetworkManager connectivity, uptime | Automatic time off, or unsynchronized after 15 minutes online (`suggestion`); offline or just booted is `info` |
-| `desktop` | `hyprctl -j configerrors`, `cybex shell status` | Hyprland configuration errors or the shell in safe mode (`problem`); outside a Hyprland session it is `unknown` |
+| `desktop` | `hyprctl -j configerrors`, `cybex shell status`, and the Cybex OS skill's slots for coding agents (`~/.claude/skills/cybexos`, `~/.codex/skills/cybexos`, `~/.agents/skills/cybexos`) against the installed skill's `VERSION` | Hyprland configuration errors or the shell in safe mode (`problem`); a personal copy of the skill (a folder in a slot instead of the link to the installed skill) without a release stamp or older than the installed one (`suggestion`, also outside Hyprland: Cybex OS never replaces a copy, so the advice is to move it away and log in again, which links the slot); outside a Hyprland session with nothing else to report it is `unknown` |
 | `laptop` | The [matched laptop](laptop-support.md) this is (DMI vendor, product, SKU, board, CPU), `/etc/cybexos/hardware-profile.json`, and that model's known faults in sysfs | No profile for a matched laptop (`suggestion`, with the exact line to add). XPS 14/16: a SoundWire speaker amplifier without a driver (`problem`). ZBook Ultra G1a: Pluton off, so no `MSFT0201` ACPI device (`problem`); BIOS 01.04.03 or 01.04.05 (`problem`); camera off in the BIOS (`info`). XPS 13 Panther Lake on the codec speaker path (`info`). Other computers are `ok` |
 | `hardware-support` | Shared `cybex hardware` profile assessment | `info` for generic, experimental or qualified status; `suggestion` for unsupported scope or an available/mismatched configured profile, `unknown` when information is unavailable. Known limitations remain visible in text and JSON |
 
@@ -112,7 +112,7 @@ may gain keys:
 | `storage` | `filesystems: [{mount, sizeBytes, freeBytes, freePercent, state}]` |
 | `battery` | `batteries: [{name, capacityPercent, cycleCount, model, manufacturer, status, chargeLimit}]` |
 | `time` | `ntpEnabled`, `ntpSynchronized`, `connectivity`, `uptimeMinutes` |
-| `desktop` | `hyprland: {session, configErrors: [text] \| null}`, `shell: {safeMode: bool \| null, reason}` |
+| `desktop` | `hyprland: {session, configErrors: [text] \| null}`, `shell: {safeMode: bool \| null, reason}`, `agentSkill: {installed: version \| null, outdated: [path]}` (`installed` is null without a readable installed stamp; `outdated` lists the out-of-date personal copies as `~/…` paths) |
 | `laptop` | `model: name \| null`, `sku`, `profile: bool`, `issues: [{state, summary}]` |
 | `hardware-support` | `support: {profileId, profileName, status, summary, limitations, sources}`, `configuration` (detected/configured profile comparison and configured kernel), `kernel` (running), `release`, `nixpkgs` (available exact revision/NAR identity only) |
 
