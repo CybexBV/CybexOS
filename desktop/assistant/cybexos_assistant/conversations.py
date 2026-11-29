@@ -248,6 +248,9 @@ class ConversationsMixin:
         routine, error = self.routines.update(params.get("id"), changes)
         if error:
             raise RpcFault(-32602 if routine is None and "exists" not in error else NOT_FOUND, error)
+        if not routine["enabled"] and routine["id"] in self.waiting_routines:
+            # Paused while it waited for the main lane: it does not run.
+            self.waiting_routines.remove(routine["id"])
         self.publish_routines()
         return {"routine": routine}
 
@@ -305,15 +308,23 @@ class ConversationsMixin:
         await asyncio.sleep(5)
         while not self.closing:
             try:
-                version = prompt.release(self.release_path)
-                before = json.dumps(self.routines.items, sort_keys=True)
-                for routine in self.routines.due(now_ms(), version):
-                    if routine["id"] not in self.waiting_routines:
-                        self.waiting_routines.append(routine["id"])
-                if json.dumps(self.routines.items, sort_keys=True) != before:
-                    self.routines.save()
-                if self.waiting_routines and not self.lanes["main"].busy() and self.queue is None:
-                    await self._next()
+                await self._routine_tick()
             except Exception:
                 LOG.exception("routine scheduling failed")
             await asyncio.sleep(_server_attr("ROUTINE_TICK", ROUTINE_TICK))
+
+    async def _routine_tick(self):
+        """Queues the routines whose time came and starts the first when the
+        main lane is free. A routine still running stays due until it
+        finishes (Routines.ran), so it is not queued again meanwhile."""
+        version = prompt.release(self.release_path)
+        running = {lane.turn.routine["id"] for lane in self.lanes.values()
+                   if lane.busy() and lane.turn is not None and lane.turn.routine}
+        before = json.dumps(self.routines.items, sort_keys=True)
+        for routine in self.routines.due(now_ms(), version):
+            if routine["id"] not in self.waiting_routines and routine["id"] not in running:
+                self.waiting_routines.append(routine["id"])
+        if json.dumps(self.routines.items, sort_keys=True) != before:
+            self.routines.save()
+        if self.waiting_routines and not self.lanes["main"].busy() and self.queue is None:
+            await self._next()

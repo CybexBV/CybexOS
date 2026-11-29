@@ -897,6 +897,36 @@ class RoutineServiceTest(ServiceTest):
         await self.client.result("routine.delete", {"id": created["id"]})
         self.assertEqual((await self.client.result("routine.list"))["routines"], [])
 
+    async def overdue(self, question):
+        routine = (await self.client.result("routine.create", {
+            "question": question, "agent": "claude", "schedule": {"kind": "daily", "time": "00:01"}}))["routine"]
+        stored = self.harness.server.routines.get(routine["id"])
+        stored["createdAt"] = routines.to_ms(datetime.datetime.now() - datetime.timedelta(days=3))
+        return routine
+
+    async def test_a_routine_that_takes_a_while_runs_once(self):
+        server = self.harness.server
+        routine = await self.overdue("hang")
+        await server._routine_tick()
+        self.assertEqual(server.lanes["main"].turn.routine["id"], routine["id"])
+        # Still due while it runs (its last run is recorded when it ends).
+        await server._routine_tick()
+        self.assertEqual(server.waiting_routines, [])
+        await self.client.result("turn.stop")
+        await self.client.until(lambda m: m["method"] == "routine.finished")
+        await asyncio.sleep(0.2)
+        self.assertFalse(server.lanes["main"].busy())
+        self.assertEqual(sum(1 for record in server.history.records.values() if record.get("routine")), 1)
+
+    async def test_a_paused_routine_no_longer_waits(self):
+        server = self.harness.server
+        await self.ask("hang")
+        routine = await self.overdue("Send the routine report")
+        await server._routine_tick()
+        self.assertEqual(server.waiting_routines, [routine["id"]])
+        await self.client.result("routine.update", {"id": routine["id"], "enabled": False})
+        self.assertEqual(server.waiting_routines, [])
+
     async def test_a_routine_waits_for_a_busy_wiz(self):
         created = (await self.client.result("routine.create", {
             "question": "Send the routine report", "schedule": {"kind": "daily", "time": "08:00"}}))["routine"]
