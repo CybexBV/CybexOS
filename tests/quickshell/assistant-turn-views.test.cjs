@@ -271,7 +271,7 @@ test("only the draft's own question carries what is attached", () => {
     assert.match(source, /if \(carries\) \{\s*screenAttached = false;\s*screenPath = "";\s*attachments = \[\];\s*\}/);
     // Dropped on him while he works: it waits for the next question there,
     // and says so only when it took the drop.
-    assert.match(source, /if \(working && chips\.length === paths\.length\)\s*notice = I18n\.tr\("Attached to your next question in this conversation\."\);/);
+    assert.match(source, /if \(working && owner === busyConversation && chips\.length === paths\.length\)\s*notice = I18n\.tr\("Attached to your next question in this conversation\."\);/);
     // Try again is labelled for what it does.
     for (const file of ["Assistant/AssistantReply.qml", "Assistant/AssistantComposer.qml"])
         assert.match(read(file), /tip: I18n\.tr\("Ask the same question again, with the same model\. Attached images are not sent again\."\)/, file);
@@ -354,7 +354,10 @@ test("a refused question gives back only what its draft lacks now", () => {
     const source = read("Common/Assistant.qml");
     const start = /function startTurn\(prompt, how\) \{[^]*?\n    \}\n/.exec(source)[0];
     // Newer words in that draft stay, also for a conversation gone meanwhile.
-    assert.match(start, /if \(!again && root\.draftOf\(owner\)\.trim\(\) === ""\)\s*root\.setDraftFor\(owner, prompt\);/);
+    // Lost, the words don't join the other question's chips; it says why.
+    assert.match(start, /if \(!again && !lost && root\.draftOf\(owner\)\.trim\(\) === ""\)\s*root\.setDraftFor\(owner, prompt\);\s*if \(lost\)\s*root\.notice = /);
+    // The working box stays while Whiz works on the conversation in view.
+    assert.match(start, /if \(!root\.busy \|\| \(root\.continuing !== "" && root\.continuing !== root\.busyConversation\)\)\s*root\.composing = true;/);
     assert.doesNotMatch(start, /fromDraft \|\| present\.trim\(\)/);
     // The screenshot goes back to its draft unless the service turned it
     // down itself, or its conversation is gone and the new question's draft

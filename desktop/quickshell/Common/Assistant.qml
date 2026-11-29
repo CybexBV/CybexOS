@@ -1117,9 +1117,14 @@ Singleton {
                     }
                     root.setAttachmentsOf(owner, back.attachments);
                 }
-                if (!again && root.draftOf(owner).trim() === "")
+                if (!again && !lost && root.draftOf(owner).trim() === "")
                     root.setDraftFor(owner, prompt);
-                root.composing = true;
+                if (lost)
+                    root.notice = I18n.tr("That conversation was deleted. Ask the question again in a new one.");
+                // The working box stays while Whiz works on another question
+                // in the conversation in view.
+                if (!root.busy || (root.continuing !== "" && root.continuing !== root.busyConversation))
+                    root.composing = true;
                 if (error.code === -32004)
                     root.refreshAuth();
                 return;
@@ -1815,7 +1820,7 @@ Singleton {
         }
         // Only for what it took: a question that carries all it can says so
         // itself (attach).
-        if (working && chips.length === paths.length)
+        if (working && owner === busyConversation && chips.length === paths.length)
             notice = I18n.tr("Attached to your next question in this conversation.");
         if (chips.length === 0)
             return;

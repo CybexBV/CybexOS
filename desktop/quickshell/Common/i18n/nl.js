@@ -2469,6 +2469,7 @@ var MESSAGES = {
     "Text size": "Tekstgrootte",
     "Thai": "Thai",
     "Thailand": "Thailand",
+    "That conversation was deleted. Ask the question again in a new one.": "Dat gesprek is verwijderd. Stel de vraag opnieuw in een nieuw gesprek.",
     "That image is not in the wallpaper folder.": "Die afbeelding staat niet in de map met achtergronden.",
     "That is as much as one question can carry.": "Meer kan één vraag niet meenemen.",
     "That is not a workspace number.": "Dat is geen werkbladnummer.",

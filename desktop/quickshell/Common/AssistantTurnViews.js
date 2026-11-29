@@ -159,7 +159,7 @@ function noteAsked(asked, id, how) {
     });
     if (String(id || "") !== "")
         next[String(id)] = { agent: String(how.agent || ""), model: String(how.model || ""),
-            effort: String(how.effort || ""), fast: how.fast === true };
+            effort: String(how.effort || ""), fast: typeof how.fast === "boolean" ? how.fast : null };
     var names = Object.keys(next);
     for (var i = 0; i < names.length - MAX_ASKED; i++)
         delete next[names[i]];
