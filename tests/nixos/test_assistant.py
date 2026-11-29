@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "desktop" / "assistant"))
 
 from cybexos_assistant import auth, policy, prompt  # noqa: E402
+from cybexos_assistant.codex import review_decision  # noqa: E402
 from cybexos_assistant.protocol import encode, iter_lines, parse_json  # noqa: E402
 from cybexos_assistant.server import RESTARTED, Server  # noqa: E402
 from cybexos_assistant.turn import Turn  # noqa: E402
@@ -1438,11 +1439,53 @@ class CodexTest(ServiceTest):
 
     async def test_command_approval_and_session_grant(self):
         self.approval_policy("ask")
-        await self.ask("run a command")
+        started = await self.ask("run a command")
         card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
         self.assertEqual((card["kind"], card["command"], card["detail"]), ("command", "rm -rf ~/x", "Clean up"))
         await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
-        self.assertEqual((await self.client.finished())["text"], "decision:acceptForSession")
+        # Codex hears "accept" for this request only; the conversation's own
+        # memory answers its next one without a card.
+        first = await self.client.finished()
+        self.assertEqual(first["text"], "decision:accept")
+        self.client.notifications.clear()
+        await self.ask("run a command again", conversation=started["conversation"])
+        done = await self.client.finished()
+        self.assertEqual((done["text"], done["approvals"]), ("decision:accept", []))
+        self.assertFalse(any(m["params"]["turn"]["approvals"]
+                             for m in self.client.notifications if m["method"] == "turn.updated"))
+
+    async def test_an_edit_allowed_for_the_conversation_still_gets_its_snapshot(self):
+        # Allowed for the conversation, a later edit of the same file comes
+        # back through the policy, is allowed without a card, and can be undone.
+        self.approval_policy("ask")
+        started = await self.ask("edit an ordinary file")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
+        first = await self.client.finished()
+        self.assertEqual((first["text"], first["undo"]), ("decision:accept", ["~/notes.txt"]))
+        notes = self.harness.home / "notes.txt"
+        notes.write_text("mine\n")
+        self.client.notifications.clear()
+        turn = await self.ask("edit an ordinary file again", conversation=started["conversation"])
+        done = await self.client.finished()
+        self.assertEqual((done["text"], done["approvals"], done["undo"]),
+                         ("decision:accept", [], ["~/notes.txt"]))
+        self.assertFalse(any(m["params"]["turn"]["approvals"]
+                             for m in self.client.notifications if m["method"] == "turn.updated"))
+        self.assertEqual(notes.read_text(), "{}\n")
+        await self.client.result("turn.undo", {"id": turn["id"]})
+        self.assertEqual(notes.read_text(), "mine\n")
+
+    async def test_permissions_are_granted_for_the_turn_only(self):
+        self.approval_policy("ask")
+        await self.ask("request permissions")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
+        self.assertEqual(json.loads((await self.client.finished())["text"])["scope"], "turn")
+        # The older review requests (execCommandApproval, applyPatchApproval) likewise.
+        self.assertEqual([review_decision(answer) for answer in ("allow", "always")],
+                         ["approved", "approved"])
+        self.assertIn("denied", review_decision("deny"))
 
     async def test_unsupported_requests_are_declined(self):
         await self.ask("elicit something")
