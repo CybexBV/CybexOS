@@ -95,12 +95,12 @@ AssistantSurface {
     // The newest notification of the last hour that is not Whiz's own, for
     // "Explain the latest notification".
     readonly property var lastNotification: {
-        const entry = (Notifs.entries || []).find(item => !AssistantHelpers.ownNotification(item.appName)
-            && (item.displaySummary || item.summary || "") !== "");
-        if (!entry)
+        const latest = (Notifs.entries || []).find(entry => !AssistantHelpers.ownNotification(entry.appName)
+            && (entry.displaySummary || entry.summary || "") !== "");
+        if (!latest)
             return null;
-        return Assistant.now - (entry.lastArrived || entry.arrived || 0) < AssistantHelpers.SITUATION_MS
-            ? entry : null;
+        return Assistant.now - (latest.lastArrived || latest.arrived || 0) < AssistantHelpers.SITUATION_MS
+            ? latest : null;
     }
 
     // First questions that show what Whiz does on this desktop: point at a
