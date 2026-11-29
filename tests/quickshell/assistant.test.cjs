@@ -256,8 +256,9 @@ test("Whiz gets drowsy after ten quiet minutes, on one timer, and wakes when use
     assert.match(shared, /function characterClicked\(\) \{\s*stir\(\);/);
     assert.match(shared, /function send\(text, aside\) \{[^}]*?startTurn\(prompt, /);
     assert.match(shared, /function startTurn\(prompt, how\) \{\s*stir\(\);/);
-    for (const change of ["onReplyOpenChanged: stir()", "onHistoryOpenChanged: stir()", "onDraftChanged: stir()"])
+    for (const change of ["onHistoryOpenChanged: stir()", "onDraftChanged: stir()"])
         assert.ok(shared.includes(change), change);
+    assert.match(shared, /onReplyOpenChanged: \{\s*stir\(\);/);
     assert.match(shared, /onComposingChanged: \{\s*stir\(\);/);
     assert.match(shared, /drowsy: root\.drowsy/);
     // Hovering him or the box, and a file held over him.

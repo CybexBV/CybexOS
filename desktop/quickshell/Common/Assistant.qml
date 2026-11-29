@@ -271,9 +271,9 @@ Singleton {
     // A dropped image is copied before it can go: its chip says "Attaching…"
     // (`status: "pending"`) until the copy is there, or why it is not
     // (`status: "failed"`). Neither is sent; Send waits for the one and asks
-    // to remove the other.
+    // to remove the other. A paste holds Send only once it turns out to be a
+    // picture (its chip); a send before that waits for the answer (heldSend).
     readonly property bool attachmentsPending: attachments.some(item => item.status === "pending")
-        || (imagePaste.running && imagePaste.owner === draftKey)
     readonly property bool attachmentsFailed: attachments.some(item => item.status === "failed")
     readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed
     // Drops whose images are still to be copied, one batch per drop, in turn.
@@ -284,6 +284,10 @@ Singleton {
     // question goes with another; a copy or capture that finishes after its
     // draft left the view lands in that draft.
     property var parkedExtras: ({})
+    // A question sent while a paste into its draft was still finding out
+    // whether the clipboard holds a picture: it goes once that is known
+    // ({ prompt, how, owner }; pasteSettled).
+    property var heldSend: null
     // What each recent question was asked with, by turn id, for Try again.
     property var askedWithByTurn: ({})
 
@@ -416,7 +420,8 @@ Singleton {
         openComposer(withFocus);
     }
 
-    // The next question starts a new conversation.
+    // The next question starts a new conversation. Its draft keeps its words,
+    // chips and screenshot; only the focused window's chip is taken afresh.
     function startNew() {
         continuing = "";
         thread = null;
@@ -427,7 +432,7 @@ Singleton {
         modelOverride = "";
         effortOverride = "";
         fastOverride = -1;
-        clearAttachments();
+        attachments = attachments.filter(item => item.kind !== "window");
         stopSpeaking();
         if (Settings.assistantWindowContext)
             attachWindow();
@@ -705,6 +710,29 @@ Singleton {
             drafts = AssistantTurnViews.storeDraft(drafts, id, text);
     }
 
+    // A screenshot back with draft `key`, in view or not, unless that draft
+    // has one again; then the returned one goes.
+    function giveScreenBack(key, path, output) {
+        if (key === draftKey) {
+            if (screenAttached && screenPath !== "") {
+                Quickshell.execDetached(["rm", "-f", "--", path]);
+                return;
+            }
+            screenPath = path;
+            screenOutput = output;
+            screenAttached = true;
+            return;
+        }
+        const extras = AssistantTurnViews.extrasFor(parkedExtras, key);
+        if (extras.screenPath !== "") {
+            Quickshell.execDetached(["rm", "-f", "--", path]);
+            return;
+        }
+        extras.screenPath = path;
+        extras.screenOutput = output;
+        parkedExtras = AssistantTurnViews.parkExtras(parkedExtras, key, extras);
+    }
+
     // ---- the history -------------------------------------------------------------
     function continueConversation(id) {
         if (continuing !== id || thread === null || thread.id !== id) {
@@ -922,14 +950,20 @@ Singleton {
     // Asks `prompt`. `how.fromDraft`: it is the draft's words; `how.aside`:
     // as for send; `how.again`: Try again's question, with what it was
     // first asked with ({ agent, model, effort, fast }) and without chips
-    // or a screenshot (the service deleted the first ones).
+    // or a screenshot (the service deleted the first ones);
+    // `how.standalone`: a question of its own from elsewhere (Ask Whiz, the
+    // system check), in a new conversation, which carries nothing the new
+    // question's draft holds: the person never saw it go.
+    // An aside or a standalone question leaves the conversation in view and
+    // its draft as they are.
     function startTurn(prompt, how) {
         stir();
         const aside = how.aside === true;
         const again = how.again || null;
-        const fromDraft = how.fromDraft === true;
+        const standalone = how.standalone === true;
+        const fromDraft = how.fromDraft === true && !standalone;
         // What is attached goes only with the draft's own question.
-        const carries = !aside && !again;
+        const carries = !aside && !again && !standalone;
         if (prompt === "" || (busy && queue !== null && sideBusy))
             return;
         if (!connected) {
@@ -950,6 +984,13 @@ Singleton {
             refreshAuth();
             return;
         }
+        // A paste that may still be a picture for this question: it is asked
+        // with it, or without it, once that is known (pasteSettled).
+        if (carries && imagePaste.running && imagePaste.owner === draftKey && !imagePaste.announced) {
+            heldSend = { prompt: prompt, how: how, owner: draftKey };
+            return;
+        }
+        heldSend = null;
         // An image still being copied, or one that could not be, never goes.
         if (carries && !attachmentsReady) {
             if (!fromDraft)
@@ -959,17 +1000,15 @@ Singleton {
             return;
         }
         stopSpeaking();
-        // A question of its own: alongside, or up next.
-        if (aside) {
-            continuing = "";
-            thread = null;
-        }
         const context = { output: screenName, speak: Settings.assistantSpeak, language: I18n.language };
         if (prompt === systemCheckQuestion)
             context.purpose = "system-check";
-        const continued = continuing;
+        // A question of its own (alongside, up next, or from elsewhere)
+        // starts a new conversation; the one in view stays in view.
+        const continued = aside || standalone ? "" : continuing;
         const sent = carries ? attachments : [];
         const shot = carries && screenAttached ? screenPath : "";
+        const shotOutput = screenOutput;
         const asked = again ? { agent: agentId, model: again.model || "", effort: again.effort || "",
             fast: again.fast === true } : { agent: askAgent, model: askModel, effort: askEffort, fast: askFast };
         const params = {
@@ -1006,10 +1045,6 @@ Singleton {
         const wasBusy = busy;
         request("turn.start", params, (result, error) => {
             if (error) {
-                // Refused before the service took the screenshot: remove it
-                // here, so it does not outlive the question it was for.
-                if (shot !== "")
-                    Quickshell.execDetached(["rm", "-f", "--", shot]);
                 root.notice = error.code === -32001
                     ? I18n.tr("Whiz is still working on another question.")
                     : error.message || I18n.tr("The assistant could not start.");
@@ -1023,9 +1058,18 @@ Singleton {
                     root.asideReturned(prompt);
                     return;
                 }
-                // The words and chips go back to the draft they came from,
-                // whichever is in view now; typed words are not replaced.
+                // The words, chips and screenshot go back to the draft they
+                // came from, whichever is in view now: refused, the service
+                // took none of them. Typed words, or a screenshot taken there
+                // meanwhile, are not replaced.
                 const owner = gone ? "" : continued;
+                // One the service turned down itself (gone, or not its own)
+                // goes: sent again, it would only be refused again.
+                const badShot = error.code === -32602 && /screenshot/i.test(error.message || "");
+                if (shot !== "" && badShot)
+                    Quickshell.execDetached(["rm", "-f", "--", shot]);
+                else if (shot !== "")
+                    root.giveScreenBack(owner, shot, shotOutput);
                 if (sent.length > 0) {
                     const back = AssistantTurnViews.returnAttachments(root.attachmentsOf(owner), sent,
                         AssistantHelpers.MAX_ATTACHMENTS);
@@ -1038,7 +1082,7 @@ Singleton {
                 if (!again) {
                     const present = owner === root.draftKey ? root.draft
                         : AssistantTurnViews.draftFor(root.drafts, owner);
-                    if (fromDraft || present.trim() === "")
+                    if (present.trim() === "")
                         root.setDraftFor(owner, prompt);
                 }
                 root.composing = true;
@@ -1095,24 +1139,26 @@ Singleton {
     // Asks the assistant to check this computer, from the welcome guide or
     // the box's first suggestion. Without a signed-in agent the question
     // waits in the box while setup is shown, like any other.
+    // It goes on its own: what the new question's draft holds stays there.
     function checkSystem() {
         if (!available || busy)
             return;
         if (!Settings.assistantShown)
             show(Screens.focused ? Screens.focused.name : "");
         startNew();
-        send(systemCheckQuestion);
+        startTurn(systemCheckQuestion, { standalone: true });
     }
 
     // `cybexos-runtime ipc assistant ask` and the launcher's Ask Whiz: a
-    // question of its own, in a new conversation.
+    // question of its own, in a new conversation, without the chips or
+    // screenshot a draft holds.
     function ask(text) {
         if (!available)
             return;
         if (!busy)
             startNew();
         openComposer(false);
-        send(text);
+        startTurn(String(text === undefined ? "" : text).trim(), { standalone: true });
     }
 
     function respond(approvalId, decision) {
@@ -1691,40 +1737,60 @@ Singleton {
             return;
         // A file dropped on the open reply joins that conversation. Dropped
         // on him while he works, it waits with the draft of the conversation
-        // in view, for the next question there; the working box shows no
-        // chips and a question asked in it carries none (send).
+        // at work, for the next question there, whatever is in view; the
+        // working box shows no chips and a question asked in it carries none
+        // (send).
         const working = busy && !composing && !replyOpen && !historyOpen;
+        if (replyOpen && !composing && !historyOpen)
+            followReply();
         if (!composing && !busy && !replyOpen)
             openFresh(true);
+        // (A routine's run answers in its own conversation, not shown: the
+        // draft in view keeps the drop then.)
+        const owner = working && busyConversation !== "" && !turn.routine ? busyConversation : draftKey;
         const copies = [];
+        // Each chip by the file it was made from, for its size.
+        const chips = [];
         for (const path of paths) {
             const name = path.split("/").pop();
+            let id = "";
             if (AssistantHelpers.isImagePath(path)) {
                 attachmentSerial++;
                 const copy = scratchDir + "/drop-" + Date.now() + "-" + attachmentSerial + "."
                     + name.split(".").pop().toLowerCase();
                 // Its chip shows at once, copying; it is ready once the copy is.
-                if (attach({ kind: "image", label: name, path: copy, status: "pending" }) !== "")
+                id = attach({ kind: "image", label: name, path: copy, status: "pending" }, owner);
+                if (id !== "")
                     copies.push({ from: path, to: copy });
             } else {
-                attach({ kind: "file", label: name, path: path });
+                id = attach({ kind: "file", label: name, path: path }, owner);
             }
+            if (id !== "")
+                chips.push({ id: id, path: path });
         }
         if (copies.length > 0) {
             imageCopies = imageCopies.concat([copies]);
             copyNextImages();
         }
-        if (working)
+        // Only for what it took: a question that carries all it can says so
+        // itself (attach).
+        if (working && chips.length === paths.length)
             notice = I18n.tr("Attached to your next question in this conversation.");
-        fileSizes.paths = paths;
+        if (chips.length === 0)
+            return;
+        fileSizes.owner = owner;
+        fileSizes.chips = chips;
         fileSizes.running = false;
         fileSizes.running = true;
     }
 
     Process {
         id: fileSizes
-        property var paths: []
-        command: ["stat", "--printf=%s\t%n\n", "--"].concat(paths)
+        // The draft the drop went to, which may have left the view meanwhile,
+        // and its chips: their sizes go there and nowhere else.
+        property string owner: ""
+        property var chips: []
+        command: ["stat", "--printf=%s\t%n\n", "--"].concat(chips.map(chip => chip.path))
         stdout: SplitParser {
             onRead: line => {
                 const tab = line.indexOf("\t");
@@ -1732,11 +1798,12 @@ Singleton {
                     return;
                 const size = parseInt(line.slice(0, tab), 10);
                 const path = line.slice(tab + 1);
-                const sized = list => list.map(item => item.path === path || item.label === path.split("/").pop()
-                    && item.kind === "image" ? Object.assign({}, item, { detail: AssistantHelpers.sizeLabel(size) }) : item);
-                // The draft dropped on may have left the view meanwhile.
-                for (const key of [root.draftKey].concat(Object.keys(root.parkedExtras)))
-                    root.setAttachmentsOf(key, sized(root.attachmentsOf(key)));
+                const ids = fileSizes.chips.filter(chip => chip.path === path).map(chip => chip.id);
+                if (ids.length === 0)
+                    return;
+                root.setAttachmentsOf(fileSizes.owner, root.attachmentsOf(fileSizes.owner).map(item =>
+                    ids.indexOf(item.id) !== -1 ? Object.assign({}, item, { detail: AssistantHelpers.sizeLabel(size) })
+                        : item));
             }
         }
     }
@@ -1793,17 +1860,31 @@ Singleton {
         }
     }
 
-    // A pasted image (Ctrl+V with a picture on the clipboard). Send waits
-    // from the paste on (attachmentsPending): as soon as the clipboard turns
-    // out to hold a picture, its chip says "Attaching…" as a dropped one's
-    // does, until the picture is there or could not be. One paste at a time.
+    // A pasted image (Ctrl+V with a picture on the clipboard). As soon as
+    // the clipboard turns out to hold a picture, its chip says "Attaching…"
+    // as a dropped one's does, and Send waits until the picture is there or
+    // could not be (attachmentsPending). Plain text leaves Send as it is; a
+    // question sent before the clipboard answered waits for it (heldSend).
+    // One paste at a time.
     function pasteImage() {
         if (imagePaste.running)
             return;
         attachmentSerial++;
         imagePaste.target = scratchDir + "/paste-" + Date.now() + "-" + attachmentSerial + ".png";
         imagePaste.owner = draftKey;
+        imagePaste.announced = false;
         imagePaste.running = true;
+    }
+
+    // The paste knows whether it is a picture: a question held for it goes,
+    // with the picture's chip (and so waits for it: startTurn) or without,
+    // if it is still the draft in view and its words are still there.
+    function pasteSettled() {
+        const held = heldSend;
+        heldSend = null;
+        if (!held || held.owner !== draftKey || (held.how.fromDraft && draft.trim() !== held.prompt))
+            return;
+        startTurn(held.prompt, held.how);
     }
 
     Process {
@@ -1811,22 +1892,30 @@ Singleton {
         property string target: ""
         // The draft the paste is for, which may leave the view meanwhile.
         property string owner: ""
+        // The clipboard holds a picture, and its chip is there.
+        property bool announced: false
         command: ["sh", "-c", 'wl-paste --list-types 2>/dev/null | grep -qx "image/png" || exit 3; echo image; '
             + 'if mkdir -p -m 0700 "$1" && wl-paste --no-newline --type image/png > "$2"; then echo pasted; '
             + 'else rm -f -- "$2"; exit 1; fi', "sh", root.scratchDir, target]
         stdout: SplitParser {
             onRead: line => {
-                if (line.trim() === "image")
+                if (line.trim() === "image") {
                     root.attach({ kind: "image", label: I18n.tr("Pasted image"), path: imagePaste.target,
                         status: "pending" }, imagePaste.owner);
-                else if (line.trim() === "pasted")
+                    imagePaste.announced = true;
+                    root.pasteSettled();
+                } else if (line.trim() === "pasted") {
                     root.imageCopied(imagePaste.target, true);
+                }
             }
         }
         onExited: {
             // A picture that did not arrive says so, once the last lines are read.
             const target = imagePaste.target;
-            Qt.callLater(() => root.imageCopied(target, false));
+            Qt.callLater(() => {
+                root.imageCopied(target, false);
+                root.pasteSettled();
+            });
         }
     }
 
@@ -2220,6 +2309,13 @@ Singleton {
             thread = null;
         } else if (continuing !== "" && composing)
             loadThread();
+        // What the drafts of those conversations carried goes with them; the
+        // ones at work stay, listed or not yet.
+        const kept = [draftKey, turn ? turn.conversation || "" : "", side ? side.conversation || "" : ""];
+        for (const key of Object.keys(parkedExtras)) {
+            if (key !== "" && kept.indexOf(key) === -1 && !rows.some(row => row.id === key))
+                discardExtras(key);
+        }
     }
 
     function hello() {
@@ -2247,8 +2343,14 @@ Singleton {
         });
     }
 
-    // Opening or closing the box, and typing in it, is using him.
-    onReplyOpenChanged: stir()
+    // Opening or closing the box, and typing in it, is using him. The reply
+    // on screen answers in its own conversation: its field is that one's
+    // draft, whatever was in view before (an aside, History).
+    onReplyOpenChanged: {
+        stir();
+        if (replyOpen && !composing && !historyOpen)
+            followReply();
+    }
     onHistoryOpenChanged: stir()
     onDraftChanged: stir()
 

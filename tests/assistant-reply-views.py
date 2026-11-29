@@ -20,7 +20,13 @@ for what the box shows around one answer:
 - chips stay with the conversation they were added to: a new conversation
   has none of them, and they are back when theirs is opened again;
 - a question the service refuses brings its chips back to its own
-  conversation's draft, with its words, and nowhere else.
+  conversation's draft, with its words, and nowhere else;
+- asked alongside while he works, the conversation at work stays the one in
+  view, and a file dropped on him meanwhile waits in its draft;
+- Ask Whiz goes without what the new question's draft holds, which keeps
+  its chips, also when a new conversation is started again;
+- a stopped answer's many actions wrap inside the card, and its long list
+  of steps opens at its first step.
 
 With --screenshots DIR the moments are saved there. --tree PATH runs another
 checkout's desktop/ (only for taking "before" pictures; its checks are then
@@ -55,7 +61,21 @@ STREAMED = ("Here is what I found on your Wi-Fi.\n\n"
 
 # Before the overlay test's own questions: one that streams while held.
 SCENES = r'''
-    if "wi-fi" in text:
+    if "stop me" in text:
+        # Many steps and a few words, then nothing until it is stopped.
+        for number in range(1, 25):
+            emit({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": f"s{number}", "name": "Read",
+                 "input": {"file_path": f"/var/log/app-{number}.log"}}]}})
+        reply_start = "I have read the logs so far and found nothing yet."
+        emit({"type": "stream_event", "event": {"type": "message_start"}})
+        for word in reply_start.split(" "):
+            emit({"type": "stream_event", "event": {"type": "content_block_delta",
+                                                    "delta": {"type": "text_delta", "text": word + " "}}})
+        hold("go-never")
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": reply_start,
+              "session_id": session})
+    elif "wi-fi" in text:
         for number, (tool, tool_input) in enumerate([
                 ("Read", {"file_path": "/etc/NetworkManager/NetworkManager.conf"}),
                 ("Grep", {"pattern": "iwlwifi", "path": "/var/log"}),
@@ -110,7 +130,12 @@ IPC = ('target: "assistant"'
        '\n        function clearAttachments(): void { Assistant.clearAttachments(); }'
        '\n        function attached(): string { return JSON.stringify(Assistant.attachments.map(item => item.id)); }'
        '\n        function notice(): string { return Assistant.notice; }'
-       '\n        function setDraft(text: string): void { Assistant.draft = text; }')
+       '\n        function setDraft(text: string): void { Assistant.draft = text; }'
+       '\n        function aside(text: string): void { Assistant.send(text, true); }'
+       '\n        function drop(url: string): void { Assistant.attachUrls([url]); }'
+       '\n        function stop(): void { Assistant.stop(); }'
+       '\n        function parked(key: string): string {'
+       ' return JSON.stringify(Assistant.attachmentsOf(key).map(item => item.id)); }')
 
 
 def fake_claude():
@@ -182,11 +207,33 @@ def main():
                 box = session.item("assistantWorking")
                 assert preview["height"] <= box["height"], (preview, box)
             session.screenshot("working-streaming.png")
+
+            # ---- asked alongside, and a file dropped on him, while he works ----
+            at_work = session.turn()["conversation"]
+            note = session.base / "note.txt"
+            note.write_text("The router is in the hall.\n")
+            if check:
+                assert session.shell_state().get("continuing") == at_work, session.shell_state()
+                (session.base / "go-side").touch()
+                session.ipc("aside", "Anything alongside?")
+                session.wait(lambda: session.shell_state().get("side") == "completed", "the answer alongside")
+                assert session.shell_state().get("continuing") == at_work, session.shell_state()
+                session.ipc("drop", "file://" + str(note))
+                assert session.ipc("notice") == "Attached to your next question in this conversation.", \
+                    session.ipc("notice")
+                dropped = json.loads(session.ipc("parked", at_work) or "[]")
+                assert len(dropped) == 1, dropped
+                assert json.loads(session.ipc("parked", "") or "[]") == [], session.ipc("parked", "")
             (session.base / "go-stream").touch()
             done = session.finished("Why is my Wi-Fi slow?")
             assert done["status"] == "completed", done
             assert len(done["steps"]) == 3, done["steps"]
             session.wait(lambda: session.shell_state().get("turn") == "completed", "the reply")
+            if check:
+                # The reply is the conversation at work, with the dropped file.
+                assert session.shell_state().get("continuing") == at_work, session.shell_state()
+                assert json.loads(session.ipc("attached") or "[]") == dropped, session.ipc("attached")
+                session.ipc("clearAttachments")
             session.screenshot("reply-with-steps.png")
 
             # ---- what he did ---------------------------------------------------
@@ -217,6 +264,9 @@ def main():
             if check:
                 assert session.ipc("draft") == "", session.ipc("draft")
             session.press("Something else")
+            # A chip for the new question, which Ask Whiz below does not take.
+            kept_chip = session.ipc("attach", json.dumps({"kind": "file", "label": "note.txt", "path": str(note)}))
+            assert kept_chip, kept_chip
             session.ipc("open", conversation)
             session.wait(lambda: session.shell_state().get("continuing") == conversation, "the conversation again")
             if check:
@@ -230,10 +280,14 @@ def main():
             session.wait(lambda: not session.shell_state().get("composing"), "the box to close")
 
             # ---- a failed answer: Try again and Edit ----------------------------
+            # Asked from elsewhere, it carries nothing of the new question's
+            # draft, which keeps its words and chip.
             session.ipc("ask", "Connect my printer")
             failed = session.finished("Connect my printer")
             assert failed["status"] == "failed", failed
             session.wait(lambda: session.shell_state().get("turn") == "failed", "the failed reply")
+            if check:
+                assert json.loads(session.ipc("parked", "") or "[]") == [kept_chip], session.ipc("parked", "")
             session.screenshot("reply-failed.png")
             if check:
                 session.click_item("assistantRetry")
@@ -276,6 +330,8 @@ def main():
                     session.shell_state()), "a new conversation")
                 attached = json.loads(session.ipc("attached") or "[]")
                 assert pending not in attached and broken not in attached, attached
+                # Starting a new conversation again keeps that draft's chip.
+                assert kept_chip in attached, attached
                 assert not session.item(f"assistantAttachment_{pending}").get("visible")
                 session.ipc("open", SEEDED)
                 session.wait(lambda: session.shell_state().get("continuing") == SEEDED, "the stored conversation again")
@@ -337,13 +393,49 @@ def main():
                 assert not session.item("assistantAddWidget").get("visible")
             session.screenshot("reply-widget.png")
 
+            # ---- a stopped answer: its actions wrap, its steps open at the top ----
+            session.ipc("close")
+            session.ipc("ask", "Stop me partway, please")
+            session.wait(lambda: (lambda t: t if t and t["status"] == "running" and len(t["steps"]) >= 24
+                                  and t["text"].strip().endswith("yet.") else None)(session.turn()),
+                         "the long question at work")
+            session.ipc("stop")
+            session.wait(lambda: session.shell_state().get("turn") == "stopped", "the stopped reply")
+            if check:
+                session.wait(lambda: session.item("assistantRetry").get("visible"), "Try again on the stopped reply")
+                card = session.item("assistantReply")
+                field = session.item("assistantReplyField")
+                right = card["x"] + card["width"]
+                shown = [name for name in ("assistantRetry", "assistantEditQuestion", "assistantCopyReply",
+                                           "assistantHandoff", "assistantStepsToggle")
+                         if session.item(name).get("visible")]
+                assert len(shown) >= 4, shown
+                for name in shown:
+                    button = session.item(name)
+                    assert button["x"] + button["width"] <= right + 0.5, (name, button, card)
+                    assert button["y"] + button["height"] <= field["y"], (name, button, field)
+            session.screenshot("reply-stopped-actions.png")
+            if check:
+                session.click_item("assistantStepsToggle")
+                session.wait(lambda: session.item("assistantStepsList").get("visible"), "the long steps list")
+                time.sleep(0.8)
+                body = session.item("assistantReplyBody")
+                steps = session.item("assistantStepsList")
+                # Its first step in view, at the top of what the answer shows.
+                assert body["y"] - 1 <= steps["y"] <= body["y"] + body["height"], (steps, body)
+                if steps["height"] <= body["height"]:
+                    assert not session.item("assistantMore").get("visible")
+            session.screenshot("reply-stopped-steps-open.png")
+            session.ipc("close")
+
             if check:
                 errors = [line for line in session.log().splitlines() if OVERLAY.QML_ERRORS.search(line)]
                 assert not errors, "\n".join(errors)
             print("Whiz's streamed answer while he works, the steps toggle, drafts per conversation, "
                   "Try again and Edit on a failed answer, a widget already on the bar, and a conversation from History "
-                  "with its steps, lost-context line, chips and Try again, chips per conversation and a refused question's "
-                  "chips back in its own draft passed")
+                  "with its steps, lost-context line, chips and Try again, chips per conversation, a refused question's "
+                  "chips back in its own draft, an aside and a drop while he works, Ask Whiz without the draft's chips, "
+                  "and a stopped answer's wrapped actions and long steps passed")
         finally:
             session.stop()
 

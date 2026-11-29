@@ -224,7 +224,7 @@ test("a dropped image is attached once its copy is there, and says so when the c
     const composer = read("Assistant/AssistantComposer.qml");
     // No copy left running detached while its chip already looks ready.
     assert.doesNotMatch(assistant, /execDetached\(\["sh", "-c", 'mkdir -p -m 0700 "\$1" && cp/);
-    assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/);
+    assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}, owner\)/);
     assert.match(assistant, /readonly property bool attachmentsReady: !attachmentsPending && !attachmentsFailed/);
     assert.match(assistant, /function startTurn\(prompt, how\) \{[\s\S]*?if \(carries && !attachmentsReady\) \{[\s\S]*?return;\s*\}\s*stopSpeaking\(\);/,
         "Send never takes an image still copying or one that failed");
@@ -266,7 +266,7 @@ test("each image says whether it is a screenshot Whiz took of the desktop", () =
     assert.match(assistant, /screenshot: shot,/);
     assert.match(assistant, /attachments: sent\.map\(item => Object\.assign\(\{ kind: item\.kind, label: item\.label, path: item\.path \|\| "",\s*text: item\.text \|\| "" \}, item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}\)\)/);
     for (const made of [/root\.attach\(\{ kind: "image", label: I18n\.tr\("Pasted image"\), path: imagePaste\.target,\s*status: "pending" \}, imagePaste\.owner\)/,
-        /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}\)/])
+        /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}, owner\)/])
         assert.match(assistant, made, "pasted and dropped images are not marked as screenshots");
     assert.doesNotMatch(assistant, /kind: "image"[^}]*screenshot: true/);
 });
