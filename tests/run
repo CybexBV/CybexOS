@@ -27,6 +27,8 @@ node_jobs=$((jobs / 4))
 ((node_jobs < 1)) && node_jobs=1
 ((node_jobs > 8)) && node_jobs=8
 check tests/lint tests/lint
+# The retired product name, only where its allowlist gives a reason.
+check scripts/check_leftovers.py python3 -B scripts/check_leftovers.py --repo . --allowlist scripts/rename-leftovers-allowlist.txt
 
 check tests/quickshell node --test "--test-concurrency=$node_jobs" tests/quickshell/*.test.cjs
 check tests/qml-tests tests/qml-tests

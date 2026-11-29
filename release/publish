@@ -103,9 +103,10 @@ if python3 -c 'import sys; sys.path.insert(0, "lifecycle"); from cybexos.trust i
 fi
 # Every release keeps each NixOS branch the newest published one lists: a
 # machine that installed a release alone keeps its branch, and a beta that
-# dropped it would refuse that machine. With --stable, also the check
-# release/promote makes before a release reaches stable. Only the tags it
-# compares with are fetched.
+# dropped it would refuse that machine. Machines on the newest release must
+# be able to install it (release/promote's check: updater and configuration
+# APIs, architectures, NixOS branches); with --stable, machines on the
+# current stable release too. Only the tags it compares with are fetched.
 problems=$(python3 -c '
 import importlib.machinery, importlib.util, json, sys
 loader = importlib.machinery.SourceFileLoader("promote", "release/promote")
@@ -127,9 +128,14 @@ if newest:
         print("it drops NixOS " + ", ".join(sorted(have - wanted)) + ", which " + newest["tag_name"]
               + " supports and machines that installed a release alone may still run")
         sys.exit()
-problems = promote.compatible(candidate, current["tag_name"]) if stable and current else []
+problems, machines = [], ""
+if stable and current:
+    problems, machines = promote.compatible(candidate, current["tag_name"]), "stable machines on " + current["tag_name"]
+# Machines on the newest release, beta ones included, run its updater.
+if not problems and newest and not (stable and current and current["tag_name"] == newest["tag_name"]):
+    problems, machines = promote.compatible(candidate, newest["tag_name"]), "machines on " + newest["tag_name"]
 if problems:
-    print("stable machines on " + current["tag_name"] + " cannot install it: " + "; ".join(problems))
+    print(machines + " cannot install it: " + "; ".join(problems))
 ' "$revision" "$stable" "$version") || fail 'cannot check what machines can install; nothing was published'
 [[ -z $problems ]] || fail "$problems"
 drafts=0

@@ -217,6 +217,8 @@ class RefusedImageTest(unittest.TestCase):
                 self.assertEqual(raised.exception.code, -32602)
                 self.assertIn("image", raised.exception.message)
                 self.assertNotIn("screenshot", raised.exception.message.lower())
+                # It names every kind of image the service takes.
+                self.assertIn("WebP", raised.exception.message)
 
 
 class PromptTest(unittest.TestCase):
@@ -410,10 +412,50 @@ class ChangeLogTest(unittest.TestCase):
         settings = json.loads(self.settings.read_text())
         self.assertEqual((settings["bar"], settings["assistantX"]), ("solid", 400))
 
+    def test_a_turns_rows_check_only_its_own_entries(self):
+        [first] = self.turn_writing("t-1", {"bar": "transparent"})
+        [second] = self.turn_writing("t-2", {"bar": "blur"})
+        [third] = self.turn_writing("t-3", {"clock24": True})
+        checked = []
+        holds = self.log._holds
+        self.log._holds = lambda entry, settings, exists: checked.append(entry["id"]) or holds(entry, settings, exists)
+        # A later turn's entry still blocks an earlier one it is not asked for.
+        [row] = self.log.summaries(turn="t-1")
+        self.assertEqual((row["id"], row["status"], row["blockedBy"]["id"]), (first["id"], "blocked", second["id"]))
+        self.assertEqual(checked, [])
+        [row] = self.log.summaries(turn="t-3")
+        self.assertEqual((row["id"], row["status"]), (third["id"], "applied"))
+        self.assertEqual(checked, [third["id"]])
+        self.assertEqual({row["id"]: row["status"] for row in self.log.summaries()},
+                         {first["id"]: "blocked", second["id"]: "applied", third["id"]: "applied"})
+
     def test_a_change_made_since_is_left_alone(self):
         [entry] = self.turn_writing("t-1", {"bar": "transparent"})
         self.settings.write_text(json.dumps({"bar": "blur"}))
         self.assertEqual(self.status()[entry["id"]]["status"], "changed")
+
+    def test_a_file_that_became_a_link_is_changed_since(self):
+        # A dotfile manager may link a file the assistant changed; the log
+        # still lists, and calls it changed since, rather than failing.
+        notes = self.home / "notes.txt"
+        notes.write_text("before")
+        [entry] = self.turn_writing("t-1", files={notes: "after"})
+        real = self.home / "real-notes.txt"
+        real.write_text("after")
+        notes.unlink()
+        notes.symlink_to(real)
+        self.assertEqual(self.status()[entry["id"]]["status"], "changed")
+
+    def test_state_files_are_private_and_a_failed_write_leaves_nothing(self):
+        from cybexos_assistant import protocol
+        folder = self.root / "state"
+        protocol.write_private(folder / "state.json", b"{}")
+        self.assertEqual((folder.stat().st_mode & 0o777, (folder / "state.json").stat().st_mode & 0o777),
+                         (0o700, 0o600))
+        with self.assertRaises(TypeError):
+            protocol.write_private(folder / "state.json", "not bytes")
+        self.assertEqual([path.name for path in folder.iterdir()], ["state.json"])
+        self.assertEqual((folder / "state.json").read_bytes(), b"{}")
 
     def test_a_new_key_is_removed_again(self):
         [entry] = self.turn_writing("t-1", {"clock24": True})
@@ -509,6 +551,23 @@ class LaneTest(ServiceTest):
         self.assertEqual(json.loads((self.harness.home / ".config/cybexos/shell.json").read_text())["bar"],
                          "transparent")
         self.assertEqual([change["key"] for change in ran["changes"]], ["bar"])
+
+    async def test_a_conversation_runs_in_one_lane_at_a_time(self):
+        main = await self.ask("hang")
+        await self.client.until(lambda m: m["method"] == "turn.delta")
+        side = await self.ask("hang")
+        self.assertEqual(side["lane"], "side")
+        await self.client.result("turn.stop", {"lane": "main"})
+        # The main lane is free, but the side one still answers that conversation.
+        started = await self.client.result("turn.start", {"text": "and then?", "agent": "claude",
+                                                          "conversation": side["conversation"]})
+        self.assertEqual((started.get("turn"), started["queued"]["conversation"]), (None, side["conversation"]))
+        self.assertFalse(self.harness.server.lanes["main"].busy())
+        self.client.notifications.clear()
+        await self.client.result("turn.stop", {"lane": "side"})
+        ran = await self.client.turn(lambda turn: turn["id"] not in (main["id"], side["id"]))
+        self.assertEqual((ran["conversation"], ran["queued"], ran["lane"]), (side["conversation"], True, "main"))
+        await self.client.result("turn.stop", {"lane": "main"})
 
     async def test_a_question_asked_again_keeps_what_it_was_asked_with(self):
         shots = self.harness.runtime / "cybexos" / "assistant"
@@ -867,6 +926,36 @@ class RoutineServiceTest(ServiceTest):
         self.assertFalse(paused["enabled"])
         await self.client.result("routine.delete", {"id": created["id"]})
         self.assertEqual((await self.client.result("routine.list"))["routines"], [])
+
+    async def overdue(self, question):
+        routine = (await self.client.result("routine.create", {
+            "question": question, "agent": "claude", "schedule": {"kind": "daily", "time": "00:01"}}))["routine"]
+        stored = self.harness.server.routines.get(routine["id"])
+        stored["createdAt"] = routines.to_ms(datetime.datetime.now() - datetime.timedelta(days=3))
+        return routine
+
+    async def test_a_routine_that_takes_a_while_runs_once(self):
+        server = self.harness.server
+        routine = await self.overdue("hang")
+        await server._routine_tick()
+        self.assertEqual(server.lanes["main"].turn.routine["id"], routine["id"])
+        # Still due while it runs (its last run is recorded when it ends).
+        await server._routine_tick()
+        self.assertEqual(server.waiting_routines, [])
+        await self.client.result("turn.stop")
+        await self.client.until(lambda m: m["method"] == "routine.finished")
+        await asyncio.sleep(0.2)
+        self.assertFalse(server.lanes["main"].busy())
+        self.assertEqual(sum(1 for record in server.history.records.values() if record.get("routine")), 1)
+
+    async def test_a_paused_routine_no_longer_waits(self):
+        server = self.harness.server
+        await self.ask("hang")
+        routine = await self.overdue("Send the routine report")
+        await server._routine_tick()
+        self.assertEqual(server.waiting_routines, [routine["id"]])
+        await self.client.result("routine.update", {"id": routine["id"], "enabled": False})
+        self.assertEqual(server.waiting_routines, [])
 
     async def test_a_routine_waits_for_a_busy_wiz(self):
         created = (await self.client.result("routine.create", {

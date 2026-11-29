@@ -194,8 +194,9 @@ function qmlRoot() {
 
 function enumValues(file, component) {
     const source = fs.readFileSync(file, "utf8");
-    const block = source.slice(source.indexOf(`name: "${component}"`));
-    assert.ok(block !== "", `${component} missing from ${file}`);
+    const start = source.indexOf(`name: "${component}"`);
+    assert.ok(start >= 0, `${component} missing from ${file}`);
+    const block = source.slice(start);
     const match = block.match(/values:\s*\[([^\]]*)\]/);
     assert.ok(match, `${component} declares no plain enum value list`);
     const names = match[1].match(/"([^"]+)"/g).map(name => name.slice(1, -1));

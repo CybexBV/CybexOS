@@ -100,8 +100,7 @@ end
 const lua = require("./keybindings-support.cjs").luaBinary();
 
 test("every shipped vendor group is ordered and the sheet reads well", { skip: !lua && "Lua is not installed" }, () => {
-    const full = vendorBinds("podman = true, developer_tools = true, connected_widgets = true, "
-        + "proprietary_apps = true, private_portal = true");
+    const full = vendorBinds("developer_tools = true, connected_widgets = true, proprietary_apps = true");
     const minimal = vendorBinds("");
     for (const binds of [full, minimal]) {
         const groups = H.groupsFromBinds(binds);

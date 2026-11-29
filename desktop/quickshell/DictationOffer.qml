@@ -245,7 +245,7 @@ PanelWindow {
                 }
 
                 Text {
-                    text: I18n.format(I18n.tr("Downloading the speech model… %1%"), [Dictation.downloadProgress])
+                    text: I18n.format("Downloading the speech model… %1%", [Dictation.downloadProgress])
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.metadata
                     color: Theme.textLow
@@ -274,7 +274,7 @@ PanelWindow {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !root.ready && !root.downloading
-                    text: I18n.format(I18n.tr("%1 download"), [root.sizeText])
+                    text: I18n.format("%1 download", [root.sizeText])
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.metadata
                     color: Theme.textLow

@@ -35,9 +35,17 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // with no binding allowed on the lock screen (8f3239cd), and
         // Super+Ctrl+Shift+X opens its history beside Super+Ctrl+X. The
         // Control Panel took the shell's one name, Control Center (2026-11-10),
-        // and Exit Hyprland the Control Center's Log out (2026-11-24).
+        // and Exit Hyprland the Control Center's Log out (2026-11-24). The
+        // Nix, Arch and Debian shells and the Portal launcher, commands no
+        // Cybex OS release installs, are gone, and Spotify, like 1Password,
+        // comes with the proprietary applications (2026-11-29).
         const renamed = {'Shell: Control Panel': 'Shell: Control Center', 'Shell: Exit Hyprland': 'Shell: Log out'};
+        const removed = new Set(['Development: Nix development shell', 'Development: Arch container shell',
+            'Development: Debian container shell', 'Apps: Portal']);
+        const proprietary = features.includes('proprietary_apps=true');
         const expected = old.flatMap(row => {
+            if (removed.has(row.options.description)) return [];
+            if (row.options.description === 'Apps: Spotify' && !proprietary) return [];
             if (renamed[row.options.description])
                 return [{...row, options: {...row.options, description: renamed[row.options.description]}}];
             if (row.options.description === 'Dictation: Dictate in Dutch') return [];

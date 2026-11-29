@@ -57,7 +57,7 @@ SettingsRow {
         max: 1
         step: 0.01
         value: root.audio ? Math.min(1, root.audio.volume) : 0
-        accessibleName: root.label + " volume"
+        accessibleName: I18n.format("%1 volume", [root.label])
         onMoved: value => root.moved(value)
     }
 

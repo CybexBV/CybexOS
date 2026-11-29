@@ -83,13 +83,13 @@ PanelWindow {
         case "finishing": return I18n.tr("Finishing…");
         case "tidying":
             return Dictation.tidyMode === "polish"
-                ? I18n.format(I18n.tr("Polishing with %1… Click to type it as said"), [agentName])
+                ? I18n.format("Polishing with %1… Click to type it as said", [agentName])
                 : I18n.tr("Tidying…");
         case "typing": return I18n.tr("Typing…");
         case "done":
             return result.polishFailed === true
-                ? I18n.format(I18n.tr("Typed with basic tidy-up: %1 did not answer"), [agentName])
-                : I18n.format(I18n.tr("Typed %1 words · tidied"), [result.words || 0]);
+                ? I18n.format("Typed with basic tidy-up: %1 did not answer", [agentName])
+                : I18n.format("Typed %1 words · tidied", [result.words || 0]);
         case "copied": return I18n.tr("Copied to the clipboard. Paste with Ctrl+V.");
         case "empty": return I18n.tr("No speech heard");
         case "failed":

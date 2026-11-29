@@ -395,17 +395,6 @@ function resolveAgent(setting, agents, preferred) {
     return "claude";
 }
 
-// The agent chip cycles through the installed agents only.
-function nextAgent(current, agents) {
-    var installed = AGENT_IDS.filter(function(id) {
-        return !!(agents && agents[id] && agents[id].available);
-    });
-    if (installed.length === 0)
-        return current;
-    var index = installed.indexOf(current);
-    return installed[(index + 1) % installed.length];
-}
-
 function anyAgent(agents) {
     return AGENT_IDS.some(function(id) {
         return !!(agents && agents[id] && agents[id].available);
@@ -1047,8 +1036,8 @@ function humanizeKey(key) {
     return words === "" ? "" : words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
 
-// A setting's value as a change row shows it: On/Off, 80%, a short text.
-// `kind` hints how a number reads ("percent" for 0–1 opacities).
+// A setting's value as a change row shows it: On/Off, 80% for a 0–1
+// opacity, a short text.
 function formatValue(value, present) {
     if (present === false)
         return "default";
@@ -1067,12 +1056,6 @@ function formatValue(value, present) {
         return value === "" ? "empty" : value.length > 28 ? value.slice(0, 27) + "…" : value;
     var text = JSON.stringify(value);
     return text.length > 28 ? text.slice(0, 27) + "…" : text;
-}
-
-// The label of a settings key from the search index's rows, else humanized.
-function settingLabel(key, rows) {
-    var found = settingRow(key, rows);
-    return found ? found.label : humanizeKey(key);
 }
 
 function settingRow(key, rows) {
@@ -1268,15 +1251,31 @@ function modelLabel(agent, value) {
     return value || "Default";
 }
 
-// How hard the agent thinks (AgentModels.js). "default" leaves it to the
-// agent's own configuration; Codex also has "none". `short` fits the
-// picker's segments.
-var AUTO_EFFORT = { value: "default", label: "Auto", short: "Auto" };
-var CLAUDE_EFFORTS = [AUTO_EFFORT].concat(AgentModels.efforts("claude"));
-var CODEX_EFFORTS = [AUTO_EFFORT].concat(AgentModels.efforts("codex"));
+// How hard the agent thinks (AgentModels.js, its labels too). "default"
+// leaves it to the agent's own configuration; Codex also has "none".
+var CLAUDE_EFFORTS = [AgentModels.DEFAULT_EFFORT].concat(AgentModels.efforts("claude"));
+var CODEX_EFFORTS = [AgentModels.DEFAULT_EFFORT].concat(AgentModels.efforts("codex"));
 
 function effortChoices(agent) {
     return agent === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS;
+}
+
+// The picker's segment widths in a track `room` wide with `gap` between
+// them, each needing `needed[i]` for its whole label: equal while every
+// label fits its share; else each label's own width and the rest of the room
+// shared equally, so a longer word ("Default") is not cut off; equal again
+// when even that does not fit, and the labels elide.
+function segmentWidths(room, gap, needed) {
+    var count = needed.length;
+    if (count === 0)
+        return [];
+    var inner = Math.max(0, room - gap * (count - 1));
+    var equal = inner / count;
+    var total = needed.reduce(function(sum, width) { return sum + width; }, 0);
+    if (needed.every(function(width) { return width <= equal; }) || total > inner)
+        return needed.map(function() { return equal; });
+    var share = (inner - total) / count;
+    return needed.map(function(width) { return width + share; });
 }
 
 // The effort sent with a turn: "" leaves it to the agent, like modelFor.
@@ -1285,17 +1284,6 @@ function effortFor(agent, claudeEffort, codexEffort) {
     if (!value || value === "default")
         return "";
     return effortChoices(agent).some(function(choice) { return choice.value === value; }) ? value : "";
-}
-
-function effortLabel(agent, value) {
-    if (!value || value === "default")
-        return "Auto";
-    var choices = effortChoices(agent);
-    for (var i = 0; i < choices.length; i++) {
-        if (choices[i].value === value)
-            return choices[i].label;
-    }
-    return value;
 }
 
 // ---- telling the person ----------------------------------------------------------------
@@ -1420,7 +1408,6 @@ var exported = {
     outputAt: outputAt,
     dragged: dragged,
     resolveAgent: resolveAgent,
-    nextAgent: nextAgent,
     anyAgent: anyAgent,
     modelFor: modelFor,
     active: active,
@@ -1438,6 +1425,7 @@ var exported = {
     errorAction: errorAction,
     copyText: copyText,
     RECENT_LIMIT: RECENT_LIMIT,
+    startOfDay: startOfDay,
     historyGroup: historyGroup,
     historyTime: historyTime,
     groupConversations: groupConversations,
@@ -1451,7 +1439,6 @@ var exported = {
     LEAD_SENTENCE_MAX: LEAD_SENTENCE_MAX,
     humanizeKey: humanizeKey,
     formatValue: formatValue,
-    settingLabel: settingLabel,
     settingRow: settingRow,
     settingValue: settingValue,
     changeRow: changeRow,
@@ -1468,8 +1455,8 @@ var exported = {
     modelChoices: modelChoices,
     modelLabel: modelLabel,
     effortChoices: effortChoices,
+    segmentWidths: segmentWidths,
     effortFor: effortFor,
-    effortLabel: effortLabel,
     NOTIFY_AFTER_MS: NOTIFY_AFTER_MS,
     NOTIFY_APP_NAME: NOTIFY_APP_NAME,
     OWN_APP_NAMES: OWN_APP_NAMES,

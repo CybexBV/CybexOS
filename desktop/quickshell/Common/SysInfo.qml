@@ -57,13 +57,13 @@ Singleton {
         ? Math.max(0, Math.ceil((idleInhibitUntilMs - idleInhibitClockMs) / 1000)) : 0
     readonly property string idleInhibitStatus: {
         if (!idleInhibited)
-            return "Off";
+            return I18n.tr("Off");
         if (idleInhibitMode === "always")
-            return "Until turned off";
+            return I18n.tr("Until turned off");
         if (idleInhibitMode === "unplugged")
-            return "Until unplugged";
+            return I18n.tr("Until unplugged");
         const mins = Math.max(1, Math.ceil(idleInhibitRemainingSecs / 60));
-        return mins + " min left";
+        return I18n.format("%1 min left", [mins]);
     }
     property bool idleInhibitPending: false
     property bool idleInhibitEffective: false
@@ -122,8 +122,8 @@ Singleton {
             root.idleInhibitPending = false;
             root.idleInhibitLifecycle = "error";
             root.idleInhibitError = exitSeen && lastExit >= 0
-                ? "Idle inhibitor exited with status " + lastExit
-                : "Idle inhibitor could not be started";
+                ? I18n.format("Idle inhibitor exited with status %1", [lastExit])
+                : I18n.tr("Idle inhibitor could not be started");
             idleInhibitRetry.interval = root.idleInhibitRetrySecs * 1000;
             root.idleInhibitRetrySecs = Math.min(root.idleInhibitRetrySecs * 2, 60);
             idleInhibitRetry.restart();
@@ -161,8 +161,8 @@ Singleton {
                 root.nightLightLifecycle = "error";
                 root.nightLightPending = false;
                 root.nightLightError = exitSeen && lastExit >= 0
-                    ? "Night light exited with status " + lastExit
-                    : "Night light could not be started";
+                    ? I18n.format("Night light exited with status %1", [lastExit])
+                    : I18n.tr("Night light could not be started");
                 nightLightRetry.interval = root.nightLightRetrySecs * 1000;
                 root.nightLightRetrySecs = Math.min(root.nightLightRetrySecs * 2, 60);
                 nightLightRetry.restart();
@@ -507,7 +507,7 @@ Singleton {
                 root.idleTimeoutsApplied = key;
                 root.idleTimeoutsError = "";
             } else {
-                root.idleTimeoutsError = "The idle service could not be restarted";
+                root.idleTimeoutsError = I18n.tr("The idle service could not be restarted");
                 console.warn("could not restart hypridle.service:", code);
             }
             if (root.persistedIdleTimeouts() !== root.idleTimeoutsApplied && code === 0)

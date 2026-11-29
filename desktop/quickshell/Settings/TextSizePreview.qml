@@ -20,7 +20,7 @@ Item {
     readonly property int popoverWidth: Theme.scaled(250)
     readonly property int framePad: Theme.scaled(12)
     readonly property int gap: Theme.scaled(10)
-    readonly property string caption: "Preview · text renders at " + Theme.metrics.fontBase + " px"
+    readonly property string caption: I18n.format("Preview · text renders at %1 px", [Theme.metrics.fontBase])
     // The caption shares the popover's line while the room beside it holds
     // the whole caption, and drops under it otherwise.
     readonly property bool captionBeside: content.width - popover.width - Theme.controlSpacing
@@ -110,7 +110,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Qt.formatDateTime(clock.date, Settings.clock24 ? "HH:mm" : "h:mm AP")
+                        text: Qt.formatDateTime(clock.date, Settings.timeFormat)
                         font.family: Theme.fontNumeric
                         font.pixelSize: Theme.typography.bar
                         font.weight: Theme.weightBold

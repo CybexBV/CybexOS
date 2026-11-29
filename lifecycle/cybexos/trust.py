@@ -175,6 +175,8 @@ def next_page(link):
 PAGE_SIZE = 30
 PAGE_LIMIT = 8 * 1024 * 1024
 MAX_PAGES = 20
+# The most of a release's notes an update shows, below GitHub's 125,000.
+NOTES_LIMIT = 100000
 
 
 def discover(fetch, channel, installed):
@@ -232,7 +234,7 @@ def discover(fetch, channel, installed):
             if channel == 'beta':
                 # Beta lists every release itself; what promotion added for stable would repeat them.
                 notes = without_promotion(notes)
-            eligible.append((key, tag, notes[:100000]))
+            eligible.append((key, tag, notes[:NOTES_LIMIT]))
         reached = reached and versioned
     if not eligible:
         raise NoPublishedRelease('No Cybex OS release has been published for this channel yet.')
@@ -248,9 +250,6 @@ def discover(fetch, channel, installed):
     included = sorted({item[0]: item for item in eligible if current < item[0] <= key}.values(), reverse=True)
     return {'version': tag[1:], 'revision': revision, 'notes': combined_notes(included) if included else notes,
             'releases': [item[1][1:] for item in included]}
-
-
-NOTES_LIMIT = 100000
 
 
 def without_promotion(notes):

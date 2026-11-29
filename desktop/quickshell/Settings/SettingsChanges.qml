@@ -30,7 +30,6 @@ QtObject {
     }
     readonly property int count: items.length
     readonly property var pages: Model.pagesOf(items)
-    readonly property bool hasSystem: items.some(item => item.system)
 
     // A deployment already on its way: the updater takes one at a time.
     readonly property bool systemBusy: Updates.runActive || Updates.ready || Updates.rebootRecommended

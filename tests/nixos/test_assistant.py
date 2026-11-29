@@ -6,6 +6,7 @@ same stream-json control protocol and app-server JSON-RPC as the real CLIs.
 
 import asyncio
 import contextlib
+import datetime
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "desktop" / "assistant"))
 
 from cybexos_assistant import auth, policy, prompt  # noqa: E402
+from cybexos_assistant.codex import review_decision  # noqa: E402
 from cybexos_assistant.protocol import encode, iter_lines, parse_json  # noqa: E402
 from cybexos_assistant.server import RESTARTED, Server  # noqa: E402
 from cybexos_assistant.turn import Turn  # noqa: E402
@@ -593,6 +595,7 @@ class AuthenticationTest(ServiceTest):
         self.assertEqual(hello['agents']['claude']['auth'], 'required')
         reply = await self.client.call('turn.start', {'text': 'Keep my question', 'agent': 'claude'})
         self.assertEqual(reply['error']['code'], -32004)
+        self.assertIn('Your question has been kept.', reply['error']['message'])
         self.assertIsNone(self.harness.server.turn)
         self.assertEqual(self.harness.entries(), [])
         self.assertNotIn('private-account-details', json.dumps(hello))
@@ -614,6 +617,17 @@ class AuthenticationTest(ServiceTest):
             self.assertFalse(marker.exists())
         await self.ask('A question after sign-in')
         self.assertEqual((await self.client.finished())['status'], 'completed')
+
+    async def test_a_routine_that_cannot_start_does_not_claim_its_question_was_kept(self):
+        (self.harness.home / 'signed-out-claude').write_text('out')
+        routine = (await self.client.result('routine.create', {
+            'question': 'Check this computer', 'agent': 'claude',
+            'schedule': {'kind': 'daily', 'time': '09:00'}}))['routine']
+        reply = await self.client.call('routine.run', {'id': routine['id']})
+        self.assertEqual(reply['error']['code'], -32004)
+        self.assertNotIn('kept', reply['error']['message'])
+        last = self.harness.server.routines.get(routine['id'])['last']
+        self.assertEqual(last['summary'], 'Sign in to Claude Code before asking the assistant.')
 
     async def test_automatic_uses_a_signed_in_agent_and_login_validates_its_target(self):
         (self.harness.home / 'signed-out-claude').write_text('out')
@@ -667,7 +681,9 @@ class PolicyTest(unittest.TestCase):
                         "cybex update status --json", "cybex update channel",
                         "cybex apps list", "cybex apps search vim", "cybex cleanup status",
                         "cybex region", "cybex region timezones",
-                        "hyprctl -j configerrors", "cybex shell status"):
+                        "hyprctl -j configerrors", "cybex shell status",
+                        "sort -r notes.txt", "sort --check notes.txt", "journalctl --cursor=s=1 -n 5",
+                        "file -b notes.txt"):
             self.assertEqual(self.decide(command).action, "allow", command)
 
     def test_staging_is_allowed_and_applying_needs_review(self):
@@ -732,10 +748,21 @@ class PolicyTest(unittest.TestCase):
                         "cybex apps remove --source nix --source auto obsidian",
                         # A shell expansion could make any word a Flathub ID or option.
                         "cybex apps install --json $APP", "cybex apps install --json --source nix $MORE obsidian",
-                        "cybex apps install --json 'org.gimp.{GIMP,x}'", "cybex apps $VERB org.gimp.GIMP"):
+                        "cybex apps install --json 'org.gimp.{GIMP,x}'", "cybex apps $VERB org.gimp.GIMP",
+                        # What the flatpak tools and Software run, and Flatpak itself,
+                        # change the account at once just the same.
+                        "cybex software flathub install org.gimp.GIMP",
+                        "cybex --json software flathub remove --names {} org.gimp.GIMP",
+                        "cybex software flathub update", "cybex software flathub $ACTION org.gimp.GIMP",
+                        "flatpak install -y flathub org.gimp.GIMP", "flatpak --user uninstall org.gimp.GIMP",
+                        "flatpak remove org.gimp.GIMP", "nohup flatpak install org.gimp.GIMP"):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn("flatpak_install", decision.message)
+        # Looking at Flathub is still allowed or asks, as before.
+        for command in ("cybex software flathub status", "cybex software flathub search gimp",
+                        "flatpak list", "flatpak info org.gimp.GIMP"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
         # The certain NixOS staging reads options anywhere and -- the same way.
         for command in ("cybex apps install --json --source nix -- obsidian",
                         "cybex apps remove --so=nix --json -- obsidian"):
@@ -780,14 +807,121 @@ class PolicyTest(unittest.TestCase):
                                   ("sudo cybex apps install obsidian", "cybex apps install --json APP"),
                                   ("cybex apps install obsidian && sudo nixos-rebuild switch", "administrator"),
                                   ("# it's fine\nsudo whoami", "administrator"), ("time sudo ls", "administrator"),
-                                  ("echo \"# not a comment\"; sudo ls", "administrator")):
+                                  ("echo \"# not a comment\"; sudo ls", "administrator"),
+                                  # An escaped space keeps the # inside its word.
+                                  ("echo a\\ #b; sudo ls", "administrator"),
+                                  # Quotes read the way the shell reads them: $'…' with an
+                                  # escaped quote, an apostrophe in a here-document, and
+                                  # double quotes inside a quoted substitution.
+                                  ("echo $'\\'' ; sudo ls #'", "administrator"),
+                                  ("cat <<EOF\nit's\nEOF\nsudo ls #'", "administrator"),
+                                  ("echo \"$(echo \"'\"; sudo ls; echo \"'\")\"", "administrator"),
+                                  ("cat <<EOF\nWritten $(reboot)\nEOF", "restarts"),
+                                  ("x=${HOME:-$(sudo ls)}", "administrator"),
+                                  ("echo $(case x in a) sudo ls;; esac)", "administrator"),
+                                  ("echo $((1 + 2)) && reboot", "restarts"),
+                                  # Nesting too deep to read is refused, not left unread.
+                                  ("echo " + "$(" * 2000 + "ls" + ")" * 2000, "nests")):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
 
+    def test_literal_text_is_not_a_command(self):
+        # What the shell keeps literal runs nothing: single quotes, a quoted
+        # here-document, and a here-document's lines, which are its text.
+        for command in ("git commit -m 'Explain `reboot` here'", "grep -n '$(sudo' script.sh",
+                        "printf '%s' '$(reboot)'", "cat > notes.txt <<'EOF'\nreboot when done\nEOF",
+                        "cat <<EOF\nsudo is needed\nEOF", "echo \"use sudo\"",
+                        "case $x in\n  sudo) echo admin;;\nesac"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+
+    def test_wrappers_refuse_what_they_run(self):
+        # A command that runs the rest of its words (or hands them to a shell)
+        # does not hide a refused one; env's options, fish and power targets neither.
+        for command, fragment in (("env -i sudo ls", "administrator"), ("env -u HOME reboot", "restarts"),
+                                  ("env -- sudo ls", "administrator"), ("env -S 'sudo ls'", "administrator"),
+                                  ("command sudo ls", "administrator"), ("command -p sudo ls", "administrator"),
+                                  ("exec reboot", "restarts"), ("exec -a name sudo ls", "administrator"),
+                                  ("eval sudo ls", "administrator"), ("eval 'echo hi; reboot'", "restarts"),
+                                  ("nohup sudo ls", "administrator"), ("nohup nohup reboot", "restarts"),
+                                  ("nohup nohup nohup nohup nohup sudo ls", "administrator"),
+                                  ("watch -d sudo ls", "administrator"),
+                                  ("nice -n 5 sudo ls", "administrator"), ("setsid reboot", "restarts"),
+                                  ("timeout 5 reboot", "restarts"), ("timeout -s KILL 5 sudo ls", "administrator"),
+                                  ("xargs sudo rm < /dev/null", "administrator"), ("xargs -n 1 sudo rm", "administrator"),
+                                  ("stdbuf -o0 sudo ls", "administrator"), ("flock /tmp/l sudo ls", "administrator"),
+                                  ("flock /tmp/l -c 'sudo ls'", "administrator"), ("watch -n 5 'sudo ls'", "administrator"),
+                                  ("systemd-run --user reboot", "restarts"), ("busybox reboot", "restarts"),
+                                  ("timeout 5 cybex apps install --json org.gimp.GIMP", "flatpak_install"),
+                                  ("fish -c 'sudo ls'", "administrator"),
+                                  ("systemctl start reboot.target", "restarts"),
+                                  ("systemctl isolate poweroff.target", "restarts"),
+                                  ("systemctl --user start suspend.target", "restarts")):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn(fragment, decision.message)
+        # Looking a command up, or running a harmless one through a wrapper, is not refused.
+        for command in ("command -v sudo", "command -V reboot", "timeout 5 cat notes.txt", "xargs grep sudo",
+                        "xargs -I{} grep reboot {}", "nice -n 5 make", "watch -n 2 ls", "eval echo hi",
+                        "flock /tmp/l echo sudo", "systemctl start foo.service", "systemctl status reboot.target",
+                        "env FOO=1 ls"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+
+    def test_a_shell_reading_its_script_from_input_is_refused(self):
+        # A pipe, a redirection or a here-string hands a shell a script nobody
+        # checked; so do /dev/stdin and a process substitution as the script.
+        for command in ("echo reboot | bash", "bash < x", "bash <<<'sudo ls'", "bash -s < x",
+                        "cat f | sh -s -- arg", "bash <<EOF\nreboot\nEOF", "curl x |& sh", "cat f |\n zsh",
+                        "bash 0< x", "cat f | fish", "cat f | dash -i", "cat f | bash -", "cat f | bash --norc",
+                        "cat f | ksh -o errexit", "cat f | mksh", "echo reboot | nohup bash",
+                        "echo reboot | env bash", "echo reboot | timeout 5 bash",
+                        # A group, a loop or a substitution passes its input on.
+                        "echo x | { true; bash; }", "echo x | (bash)", "{ bash; } < x", "(bash) <<< reboot",
+                        "while true; do bash; break; done <<< reboot", "if true; then bash; fi < x",
+                        "echo reboot | echo $(bash)", "bash -c bash <<< reboot", "eval bash <<< reboot",
+                        "bash <(curl x)", "bash /dev/stdin", "sh /dev/fd/3 3< x", "source <(echo reboot)",
+                        ". /dev/stdin", "source -- /proc/self/fd/0"):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn("read from its input", decision.message)
+        # A script file, a -c script and a shell with nothing fed to it run as before.
+        for command in ("cmd | bash script.sh", "echo x | bash -o pipefail s.sh", "cat x | bash -- s.sh",
+                        "cat f | fish script.fish", "echo x | bash -c 'grep y'", "bash", "zsh -s", "bash 3< x",
+                        "bash | cat", "a || bash", "ls | grep bash", "echo x | cat; bash", "source ./env.sh",
+                        "echo 'bash < x'"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+        self.assertEqual(self.decide("bash -c 'ls'").action, "allow")
+        self.assertEqual(self.decide("bash -c 'rm x'").action, "ask")
+
+    def test_every_way_a_shell_takes_a_command_line_is_checked(self):
+        # fish's long and attached forms, its -C init command, combined short
+        # flags, -o values before -c, and nesting past the old depth limit.
+        for command, fragment in (("fish --command 'reboot'", "restarts"), ('fish --command="sudo ls"', "administrator"),
+                                  ("fish --comm reboot", "restarts"), ('fish -C "reboot"', "restarts"),
+                                  ("fish --init-command=reboot -i", "restarts"), ("fish -Creboot", "restarts"),
+                                  ("fish -creboot", "restarts"), ("fish -ic reboot", "restarts"),
+                                  ("fish -l -c 'sudo ls'", "administrator"), ("bash -lc reboot", "restarts"),
+                                  ("bash -ec 'sudo ls'", "administrator"), ("bash -o pipefail -c reboot", "restarts"),
+                                  ("sh -c 'x' _ 'sudo ls'", "administrator"), ("zsh --command reboot", "restarts"),
+                                  ("bash -c \"bash -c 'bash -c \\\"bash -c reboot\\\"'\"", "restarts"),
+                                  ("eval " + "'eval " * 3 + "reboot" + "'" * 3, "restarts"),
+                                  ("bash -c " + "'bash -c " * 1 + "\"eval eval eval eval eval eval eval eval "
+                                   "eval reboot\"'", "nests")):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn(fragment, decision.message)
+        for command in ("fish -C 'set x 1' script.fish", "fish --profile=/tmp/p -c 'ls'", "fish --debug=x -c ls",
+                        "bash --rcfile ./rc -i", "bash script.sh -c reboot"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+
     def test_everything_else_asks(self):
         for command in ("rm -rf ~/x", "echo hi > /tmp/x", "find . -delete", "fd -x rm", "rg x --pre=sh",
-                        "sort -o out in", "git push", "hyprctl dispatch exec kitty", "cat $FOO",
+                        "sort -o out in", "git push",
+                        # Read-only programs whose options write a file or run a program,
+                        # also as getopt's abbreviations.
+                        "sort --out=/tmp/x in", "sort --compress-program=sh in", "sort --co=sh in",
+                        "journalctl --cursor-file=/tmp/x -n 1", "journalctl --cursor-fi=/tmp/x",
+                        "file -C -m magic", "file --compile -m magic", "hyprctl dispatch exec kitty", "cat $FOO",
                         "ls & rm x", "ls && rm x", "bash -c 'rm x'", "journalctl --vacuum-size=1M",
                         "./ls", "cybex plugin enable personal.x", "yq -i .a f", "uniq a b",
                         "cybex doctor --json > /tmp/doctor.json", "cybex doctor --fix", "cybex shell recover",
@@ -1116,6 +1250,27 @@ class ClaudeTest(ServiceTest):
             await self.client.finished()
             self.assertNotIn("--effort", self.harness.entries()[-1]["argv"])
 
+    async def test_a_new_day_restarts_claude_code_with_current_instructions(self):
+        first = await self.ask("Hi")
+        await self.client.finished()
+        # A process started on an earlier day (or before an update) still has
+        # that day's date in its instructions.
+        adapter = self.harness.server.lanes["main"].adapters["claude"]
+        adapter.instructions = adapter.instructions.replace("Today is", "Today was")
+        self.client.notifications.clear()
+        await self.ask("Again", conversation=first["conversation"])
+        await self.client.finished()
+        self.assertEqual(len(self.harness.entries()), 2)
+        argv = self.harness.entries()[-1]["argv"]
+        instructions = argv[argv.index("--append-system-prompt") + 1]
+        self.assertIn(datetime.date.today().strftime("Today is %A %d %B %Y."), instructions)
+        self.assertEqual(argv[argv.index("--resume") + 1], "sess-1")
+        # The same day keeps the process.
+        self.client.notifications.clear()
+        await self.ask("Once more", conversation=first["conversation"])
+        await self.client.finished()
+        self.assertEqual(len(self.harness.entries()), 2)
+
     async def test_resume_after_restart(self):
         first = await self.ask("Hi")
         await self.client.finished()
@@ -1284,11 +1439,53 @@ class CodexTest(ServiceTest):
 
     async def test_command_approval_and_session_grant(self):
         self.approval_policy("ask")
-        await self.ask("run a command")
+        started = await self.ask("run a command")
         card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
         self.assertEqual((card["kind"], card["command"], card["detail"]), ("command", "rm -rf ~/x", "Clean up"))
         await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
-        self.assertEqual((await self.client.finished())["text"], "decision:acceptForSession")
+        # Codex hears "accept" for this request only; the conversation's own
+        # memory answers its next one without a card.
+        first = await self.client.finished()
+        self.assertEqual(first["text"], "decision:accept")
+        self.client.notifications.clear()
+        await self.ask("run a command again", conversation=started["conversation"])
+        done = await self.client.finished()
+        self.assertEqual((done["text"], done["approvals"]), ("decision:accept", []))
+        self.assertFalse(any(m["params"]["turn"]["approvals"]
+                             for m in self.client.notifications if m["method"] == "turn.updated"))
+
+    async def test_an_edit_allowed_for_the_conversation_still_gets_its_snapshot(self):
+        # Allowed for the conversation, a later edit of the same file comes
+        # back through the policy, is allowed without a card, and can be undone.
+        self.approval_policy("ask")
+        started = await self.ask("edit an ordinary file")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
+        first = await self.client.finished()
+        self.assertEqual((first["text"], first["undo"]), ("decision:accept", ["~/notes.txt"]))
+        notes = self.harness.home / "notes.txt"
+        notes.write_text("mine\n")
+        self.client.notifications.clear()
+        turn = await self.ask("edit an ordinary file again", conversation=started["conversation"])
+        done = await self.client.finished()
+        self.assertEqual((done["text"], done["approvals"], done["undo"]),
+                         ("decision:accept", [], ["~/notes.txt"]))
+        self.assertFalse(any(m["params"]["turn"]["approvals"]
+                             for m in self.client.notifications if m["method"] == "turn.updated"))
+        self.assertEqual(notes.read_text(), "{}\n")
+        await self.client.result("turn.undo", {"id": turn["id"]})
+        self.assertEqual(notes.read_text(), "mine\n")
+
+    async def test_permissions_are_granted_for_the_turn_only(self):
+        self.approval_policy("ask")
+        await self.ask("request permissions")
+        card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        await self.client.result("approval.respond", {"id": card["id"], "decision": "always"})
+        self.assertEqual(json.loads((await self.client.finished())["text"])["scope"], "turn")
+        # The older review requests (execCommandApproval, applyPatchApproval) likewise.
+        self.assertEqual([review_decision(answer) for answer in ("allow", "always")],
+                         ["approved", "approved"])
+        self.assertIn("denied", review_decision("deny"))
 
     async def test_unsupported_requests_are_declined(self):
         await self.ask("elicit something")
@@ -1423,6 +1620,22 @@ class HistoryTest(ServiceTest):
         self.assertIsNone(json.loads((self.harness.state / "state.json").read_text())["turn"])
         self.assertTrue((self.harness.home / ".fake-claude-sessions").exists(),
                         "the agents' own session files are left alone")
+
+    async def test_damaged_times_cost_the_times_not_the_service(self):
+        damaged = {"id": "c-" + "4" * 16, "agent": "claude", "session": None, "title": "Damaged",
+                   "createdAt": "yesterday", "updatedAt": [1], "turns": [
+                       {"id": "t-2", "prompt": "Damaged", "text": "x", "status": "completed",
+                        "startedAt": "soon", "finishedAt": 1e400}]}
+        await self.client.close()
+        await self.harness.stop()
+        directory = self.harness.state / "conversations"
+        directory.mkdir(parents=True)
+        (directory / (damaged["id"] + ".json")).write_text(json.dumps(damaged))
+        self.settings(assistantHistory="forever")
+        await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        [row] = (await self.client.result("hello"))["conversations"]
+        self.assertEqual((row["title"], row["createdAt"], row["updatedAt"]), ("Damaged", 0, 0))
 
     async def test_retention(self):
         old = {"id": "c-" + "3" * 16, "agent": "claude", "session": "sess-old", "title": "Old",
@@ -1599,6 +1812,19 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.speechd.spoken, ["Done.", "The bar is clear."])
             self.assertIn("SET self LANGUAGE en", self.speechd.commands)
             self.assertTrue(any(command.startswith("SET self CLIENT_NAME") for command in self.speechd.commands))
+        finally:
+            await client.close()
+            await self.speechd.stop()
+
+    async def test_a_sentence_without_its_end_event_times_out(self):
+        from cybexos_assistant import speech
+        self.speechd.hold = True
+        await self.speechd.start()
+        client = speech.Ssip()
+        try:
+            await client.connect(self.speechd.path)
+            message = await client.speak("No end event comes.")
+            self.assertEqual(await client.wait_end(message, 0.05), "timeout")
         finally:
             await client.close()
             await self.speechd.stop()

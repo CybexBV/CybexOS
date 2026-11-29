@@ -32,7 +32,7 @@ function waitingTimeout(message) {
 
 function errorMessage(code, message, privileged) {
     if (privileged && (code === 126 || code === 127))
-        return "Authorization was cancelled or denied. Try again to connect.";
+        return "Authorisation was cancelled or denied. Try again to connect.";
     if (/failed to connect to local tailscaled|tailscaled.*not running|connection refused/i.test(message))
         return "The Tailscale service is unavailable. Start it and try again.";
     if (code === 124 || waitingTimeout(message))

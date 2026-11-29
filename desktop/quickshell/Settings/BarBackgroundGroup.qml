@@ -32,9 +32,9 @@ SettingsGroup {
         label: I18n.tr("Bar background")
         settingKey: "barColorMode"
         resetKeys: ["barColorMode", "barCustomHue", "barCustomSaturation", "barCustomLightness"]
-        hint: barColorControls.barColorLabel + " · "
-            + (barColorControls.adaptive ? "adapts to the theme · " : "")
-            + Settings.effectiveBarColor.toUpperCase()
+        hint: barColorControls.adaptive
+            ? I18n.format("%1 · adapts to the theme · %2", [barColorControls.barColorLabel, Settings.effectiveBarColor.toUpperCase()])
+            : barColorControls.barColorLabel + " · " + Settings.effectiveBarColor.toUpperCase()
         narrowHeight: Theme.settingsStackOffset + swatches.height
         wideHeight: Math.max(Theme.panelRowHeight, swatches.height) + barColorRow.rowPad * 2
         narrowLabelInset: barColorRow.undoWidth
@@ -61,7 +61,7 @@ SettingsGroup {
                     width: Theme.settingsControlHeight; height: width
                     activeFocusOnTab: selected || (index === 0 && Settings.barColorMode === "")
                     Accessible.role: Accessible.RadioButton
-                    Accessible.name: modelData.label + " menubar color"
+                    Accessible.name: I18n.format("%1 menubar colour", [modelData.label])
                     Accessible.description: previewHex.toUpperCase()
                     Accessible.checked: selected
                     Accessible.onPressAction: barColorRow.commit(modelData.id)

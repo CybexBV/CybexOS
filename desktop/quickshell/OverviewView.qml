@@ -828,8 +828,9 @@ FocusScope {
                                 opacity: dragged ? 0.35 : matches ? 1 : 0.3
 
                                 Accessible.role: Accessible.Button
-                                Accessible.name: (info ? info.title || info.appClass : "Window")
-                                    + ", workspace " + tile.modelData.name
+                                Accessible.name: I18n.format("%1, workspace %2", [
+                                    info ? info.title || info.appClass : I18n.tr("Window"),
+                                    tile.modelData.name])
                                 Accessible.onPressAction: root.activateWindow(thumb.address)
 
                                 Rectangle {
@@ -960,8 +961,9 @@ FocusScope {
                 }
 
                 Accessible.role: Accessible.Button
-                Accessible.name: tile.modelData.isNew ? "New workspace"
-                    : "Workspace " + tile.modelData.name + (tile.current ? ", current" : "")
+                Accessible.name: tile.modelData.isNew ? I18n.tr("New workspace")
+                    : tile.current ? I18n.format("Workspace %1, current", [tile.modelData.name])
+                    : I18n.format("Workspace %1", [tile.modelData.name])
                 Accessible.onPressAction: root.activateWorkspace(tile.modelData)
             }
         }

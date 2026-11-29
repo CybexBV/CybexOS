@@ -43,7 +43,7 @@ def nix_lock(config, nixpkgs=None):
 def plan():
     return {'disk': '/dev/vda', 'serial': 'QA-DISK', 'hostname': 'cybexos-test', 'username': 'tester',
             'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us',
-            'encrypted': True, 'autoLogin': True, 'secureBoot': False, 'nvidiaOpen': True}
+            'encrypted': True, 'autoLogin': True, 'nvidiaOpen': True}
 
 
 class PlanTests(unittest.TestCase):
@@ -152,6 +152,21 @@ class InstallationDetailsTests(unittest.TestCase):
             install.assert_not_called()
 
 
+class PrivilegeTests(unittest.TestCase):
+    def test_a_non_root_start_is_refused_without_sudo_or_the_lock(self):
+        # The medium has no sudo; its services and recovery shell are root.
+        with tempfile.TemporaryDirectory(prefix='cybexos-privilege-') as directory:
+            etc = Path(directory)
+            (etc / 'installer').touch()
+            with patch.object(installer, 'ETC', etc), patch.object(installer.os, 'geteuid', return_value=1000), \
+                    patch.object(sys, 'argv', ['cybexos-install', '--terminal']), patch.object(installer.os, 'umask'), \
+                    patch.object(installer.os, 'execv') as execute, patch.object(installer, 'LOCK') as lock, \
+                    self.assertRaisesRegex(installer.Failure, 'Run the installer as root'):
+                installer.main()
+            execute.assert_not_called()
+            lock.open.assert_not_called()
+
+
 class InteractiveTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix='cybexos-installer-interactive-')
@@ -200,6 +215,13 @@ class InteractiveTests(unittest.TestCase):
         self.assertIn('Review your installation', output)
         self.assertIn('Software: Development · 4 apps', output)
         self.assertIn('Local network discovery services: included', output)
+
+    def test_console_keymap_suggests_its_own_desktop_layout(self):
+        # Swedish: the console keymap sv-latin1 is the desktop layout se.
+        answers = ['1', 'cybexqa', '', '', '', 'sv-latin1', '', '', *[''] * 7, 'n', 'no', 'continue', 'yes']
+        (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
+        self.assertEqual((choice['keyboard'], choice['desktopKeyboard']), ('sv-latin1', 'se'))
+        self.assertIn('Keyboard: console sv-latin1 · desktop se', output)
 
     def test_review_changes_preserve_choices_and_encryption_gate(self):
         answers = ['1', 'cybexqa', '', '', '', '', 'Ada Lovelace', '', *[''] * 7, 'n', 'n', 'change',
@@ -269,7 +291,7 @@ class InteractiveTests(unittest.TestCase):
 
 
 class GraphicalProtocolTests(unittest.TestCase):
-    def run_protocol(self, requests):
+    def run_protocol(self, requests, **source):
         directory = tempfile.TemporaryDirectory(prefix='cybexos-ui-protocol-')
         self.addCleanup(directory.cleanup)
         etc = Path(directory.name)
@@ -296,8 +318,19 @@ class GraphicalProtocolTests(unittest.TestCase):
                 stack.enter_context(fixture)
             stack.enter_context(contextlib.redirect_stdout(output))
             self.output = output
-            installer.graphical_session(installer.argparse.Namespace(serial_console=False, development_source=None), Mock(return_value=''))
+            installer.graphical_session(installer.argparse.Namespace(serial_console=False, development_source=None, **source), Mock(return_value=''))
         return [json.loads(line) for line in output.getvalue().splitlines()]
+
+    def test_ready_says_whether_the_source_is_unreleased(self):
+        # resolve_source marks the medium's own verified release as bundled;
+        # every other source is an unreleased test build.
+        def ready(**source):
+            with self.assertRaises(installer.Cancelled):
+                self.run_protocol([], **source)
+            return next(e for e in map(json.loads, self.output.getvalue().splitlines()) if e['event'] == 'ready')
+        self.assertIs(ready()['unreleased'], True)
+        self.assertNotIn('development', ready())
+        self.assertIs(ready(bundled_source=True)['unreleased'], False)
 
     def test_final_confirmation_binds_review_and_never_echoes_password(self):
         # An encrypted plan signs in automatically after disk unlock.

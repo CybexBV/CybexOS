@@ -1,9 +1,11 @@
 """Tests for the friendly `cybex` CLI, formatting, guided flows, `--json` and completions."""
 
+import argparse
 import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -65,6 +67,26 @@ class HelpAndDispatchTests(unittest.TestCase):
             code, _, _ = run_cli('ask', '--agent', 'claude', 'why', 'is', 'the', 'fan', 'loud')
         self.assertEqual(code, 0)
         self.assertEqual(execvp.call_args.args[1], ['cybexos-assistant', 'ask', '--agent', 'claude', 'why', 'is', 'the', 'fan', 'loud'])
+
+    def test_help_lists_every_public_command(self):
+        from cybexos import cli_format
+        parser = cli._build_parser()
+        commands = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+        public = set(commands.choices) - set(cli.PLUMBING) - {'help', 'install'}
+        listed = {line.split()[0] for line in cli_format.format_help(installed=True).splitlines()
+                  if line.startswith('  ') and line.split()}
+        self.assertEqual(public - listed, set())
+        self.assertIn('install', {line.split()[0] for line in cli_format.format_help(installed=False).splitlines()
+                                  if line.startswith('  ') and line.split()})
+
+    def test_yes_counts_before_or_after_the_subcommand(self):
+        parser = cli._build_parser()
+        for argv, yes in ((['update', '-y', 'apply'], True), (['update', 'apply', '--yes'], True),
+                          (['update', 'apply'], False), (['cleanup', '-y', 'run'], True),
+                          (['cleanup', 'run', '-y'], True), (['cleanup', '--yes', 'policy'], True),
+                          (['cleanup', 'policy'], False), (['cleanup'], False)):
+            with self.subTest(argv=argv):
+                self.assertIs(parser.parse_args(argv).yes, yes)
 
     def test_errors_are_plain_text_for_humans_and_json_for_json_or_plumbing(self):
         stderr = io.StringIO()
@@ -183,6 +205,61 @@ class ReadableOutputAndJsonParityTests(unittest.TestCase):
             code, out_json, _ = run_cli('status', '--json')
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out_json), sample)
+
+    def test_backup_overview_reads_the_backup_helpers_own_state(self):
+        """cybexos-backup keeps ~/.local/state/cybexos/backup.json with
+        lastSuccess, lastAttempt, lastResult and lastError."""
+        from datetime import UTC, datetime, timedelta
+        stamp = lambda days: (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec='seconds')
+        with tempfile.TemporaryDirectory() as tmp:
+            config, state = Path(tmp, 'config/cybexos'), Path(tmp, 'state/cybexos')
+            config.mkdir(parents=True)
+            state.mkdir(parents=True)
+            (config / 'backup.json').write_text(json.dumps(
+                {'destination': {'type': 'sftp', 'display': 'nas:/backups'}, 'recoveryKeyConfirmed': True}))
+            environment = {'XDG_CONFIG_HOME': str(Path(tmp, 'config')), 'XDG_STATE_HOME': str(Path(tmp, 'state'))}
+
+            def overview(value):
+                (state / 'backup.json').write_text(json.dumps(value))
+                with patch.dict(os.environ, environment):
+                    return cli_flows._read_backup_overview()
+
+            self.assertEqual(overview({}), {'state': 'configured', 'destination': 'nas:/backups'})
+            recent = stamp(1)
+            self.assertEqual(overview({'lastSuccess': recent, 'lastAttempt': recent, 'lastResult': 'ok'}),
+                             {'state': 'ok', 'destination': 'nas:/backups', 'lastTime': recent})
+            self.assertEqual(overview({'lastSuccess': stamp(9), 'lastResult': 'partial'})['state'], 'overdue')
+            failed = overview({'lastSuccess': stamp(3), 'lastAttempt': recent, 'lastResult': 'failed',
+                               'lastError': 'The backup drive is not connected.'})
+            self.assertEqual(failed, {'state': 'failed', 'destination': 'nas:/backups', 'lastTime': recent,
+                                      'error': 'The backup drive is not connected.'})
+            # A failure older than the last success no longer stands.
+            self.assertEqual(overview({'lastSuccess': recent, 'lastAttempt': stamp(3), 'lastResult': 'failed'})['state'], 'ok')
+
+    def test_status_overview_survives_damaged_personal_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config, state = Path(tmp, 'config/cybexos'), Path(tmp, 'state/cybexos')
+            config.mkdir(parents=True)
+            state.mkdir(parents=True)
+            environment = {'XDG_CONFIG_HOME': str(Path(tmp, 'config')), 'XDG_STATE_HOME': str(Path(tmp, 'state'))}
+            for text in ('{"v": 1, "plugins": {', '[]', '"text"'):
+                for path in (config / 'backup.json', config / 'plugins.json', config / 'shell.json',
+                             state / 'shell-recovery.json'):
+                    path.write_text(text)
+                with self.subTest(text=text), patch.dict(os.environ, environment):
+                    self.assertEqual(cli_flows._read_backup_overview(), {'state': 'unconfigured'})
+                    self.assertEqual(cli_flows._read_desktop_overview(),
+                                     {'safeMode': False, 'reason': '', 'enabledPlugins': 0, 'theme': ''})
+
+    def test_status_overview_names_recovery_stale_and_rolled_back_updates(self):
+        from cybexos import cli_format
+        for state, shown in (('recovering', 'Restoring the previous system'), ('stale', 'out of date'),
+                             ('rolled-back', 'Rolled back')):
+            with self.subTest(state=state):
+                out = cli_format.format_status_overview({'updates': {'state': state, 'phase': 'Restoring the previous system'
+                                                                     if state == 'recovering' else ''}})
+                self.assertIn(shown, out)
+                self.assertNotIn('No pending changes', out)
 
     def test_shell_status_formats_human_and_forwards_json(self):
         fake = SimpleNamespace(returncode=0, stdout=json.dumps({'safe': True, 'active': False, 'reason': 'Repeated crashes', 'failures': [1, 2, 3], 'runtime': '/etc/cybexos/runtime/quickshell/safe-mode'}), stderr='')
@@ -331,6 +408,39 @@ class GuidedFlowTests(unittest.TestCase):
             with patch.object(sys, 'argv', ['cybex', 'apps', 'install', 'foo', '--yes']):
                 cli.main()
 
+    def test_apps_remove_takes_only_this_accounts_flathub_apps(self):
+        inv = {'schema': 1, 'selected': [], 'desired': [], 'packages': []}
+        flathub_state = {'installed': [
+            {'id': 'org.gimp.GIMP', 'name': 'GIMP', 'installation': 'user'},
+            {'id': 'org.inkscape.Inkscape', 'name': 'Inkscape', 'installation': 'system'}]}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')))
+            stack.enter_context(patch.object(cli_flows, '_resolve_catalogue_app', return_value=None))
+            stack.enter_context(patch('cybexos.software.inventory', return_value=inv))
+            stack.enter_context(patch('cybexos.flathub.status', return_value=flathub_state))
+            start = stack.enter_context(patch('cybexos.flathub.start', return_value={'accepted': True, 'task': 'e' * 32}))
+            # `flatpak uninstall --user` would call a system app already gone.
+            for name in ('org.inkscape.Inkscape', 'Inkscape'):
+                with self.subTest(name=name), self.assertRaises(Failure):
+                    with patch.object(sys, 'argv', ['cybex', 'apps', 'remove', name, '--source', 'flathub', '--json']):
+                        cli.main()
+            start.assert_not_called()
+            code, out, _ = run_cli('apps', 'remove', 'GIMP', '--source', 'flathub', '--json')
+            self.assertEqual(code, 0)
+            start.assert_called_once_with('remove', ['org.gimp.GIMP'])
+
+    def test_flathub_wait_reads_only_the_task_record(self):
+        tasks = [{'id': 'e' * 32, 'state': 'queued'}, {'id': 'e' * 32, 'state': 'running'},
+                 {'id': 'e' * 32, 'state': 'done', 'error': ''}]
+        with patch('cybexos.flathub.current_task', side_effect=tasks) as current, \
+             patch('cybexos.flathub.status', side_effect=AssertionError('lists every app')), \
+             patch.object(cli_flows.time, 'sleep'):
+            self.assertEqual(cli_flows.wait_for_flathub('e' * 32)['state'], 'done')
+        self.assertEqual(current.call_count, 3)
+        with patch('cybexos.flathub.current_task', return_value={'id': 'e' * 32, 'state': 'failed', 'error': 'No space.'}), \
+             self.assertRaisesRegex(Failure, 'No space'):
+            cli_flows.wait_for_flathub('e' * 32)
+
     def test_cleanup_guided_flow_previews_confirms_and_cleans(self):
         preview = {'state': 'ready', 'reviewId': '1' * 32, 'reviewToken': '2' * 64,
                    'estimatedBytes': 6 * 1024**3, 'candidates': ['3' * 32],
@@ -377,6 +487,80 @@ class GuidedFlowTests(unittest.TestCase):
         self.assertEqual(calls[1], ('apply', 'a' * 32, 'b' * 64))
         self.assertIn('Europe/Amsterdam', out)
 
+    def region_set_after(self, statuses, worker_stopped=False):
+        """`cybex region set --yes` through the real wait_for_update, with
+        update_status answering from `statuses` (the last one repeats)."""
+        statuses, calls = list(statuses), []
+
+        def status():
+            return statuses.pop(0) if len(statuses) > 1 else statuses[0]
+
+        def fake_priv(action, *extra, **kwargs):
+            calls.append((action, *extra))
+            return {'accepted': True} if action == 'region' else {'accepted': True, 'requestId': 'd' * 32}
+
+        clock = iter(range(0, 10**6, 5))
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+             patch.object(cli_flows, 'read_region_state', return_value={'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'localeValues': ['LANG=en_US.UTF-8']}), \
+             patch.object(cli_flows, '_list_timezones', return_value=['Europe/Amsterdam', 'UTC']), \
+             patch.object(cli, 'update_status', side_effect=status), \
+             patch.object(cli, 'request_status', return_value={'state': 'done'}), \
+             patch.object(cli_flows, 'run_privileged', side_effect=fake_priv), \
+             patch.object(cli_flows, 'worker_stopped', return_value=worker_stopped), \
+             patch.object(cli_flows.time, 'monotonic', side_effect=lambda: next(clock)), \
+             patch.object(cli_flows.time, 'sleep'):
+            code, out, err = run_cli('region', 'set', '--timezone', 'Europe/Amsterdam', '--yes')
+        return code, out, err, calls
+
+    def test_region_set_waits_past_the_finished_update_before_it(self):
+        # After any confirmed update the status is `done` and names that
+        # update's finished request: it is not this change's preview.
+        old = {'state': 'done', 'transaction': 'a' * 32, 'phase': 'Boot, login … passed health checks.',
+               'request': {'id': 'f' * 32, 'state': 'done'}}
+        building = {'state': 'building', 'transaction': 'c' * 32, 'phase': 'Building', 'request': {}}
+        ready = {'state': 'ready', 'transaction': 'c' * 32, 'reviewToken': 'b' * 64, 'highlights': None, 'request': {}}
+        done = {'state': 'done', 'transaction': 'c' * 32, 'request': {'id': 'd' * 32, 'state': 'done'}}
+        code, out, err, calls = self.region_set_after([old, old, old, building, ready, done])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(calls[0][0], 'region')
+        self.assertEqual(calls[1], ('apply', 'c' * 32, 'b' * 64))
+        self.assertIn('Applied and active', out)
+
+    def test_region_set_stops_when_its_worker_ends_without_a_preview(self):
+        old = {'state': 'done', 'transaction': 'a' * 32, 'request': {'id': 'f' * 32, 'state': 'done'}}
+        with self.assertRaisesRegex(Failure, 'cybexos-region.service'):
+            self.region_set_after([old], worker_stopped=True)
+
+    def discard(self, statuses, requests):
+        statuses, requests = list(statuses), list(requests)
+        take = lambda values: values.pop(0) if len(values) > 1 else values[0]
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+             patch.object(cli, 'update_status', side_effect=lambda: take(statuses)), \
+             patch.object(cli, 'request_status', side_effect=lambda *_: take(requests)), \
+             patch.object(cli_flows, 'run_privileged', return_value={'accepted': True, 'requestId': 'd' * 32}), \
+             patch.object(cli_flows.time, 'sleep'), \
+             patch.object(sys, 'argv', ['cybex', 'update', 'discard', 'a' * 32]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.main()
+        return out.getvalue()
+
+    def test_discard_reports_a_dismissal_that_failed(self):
+        failed = {'state': 'failed', 'transaction': 'a' * 32, 'error': 'The build failed.'}
+        with self.assertRaisesRegex(Failure, 'Refresh its status'):
+            self.discard([failed], [{'state': 'queued'}, {'state': 'failed', 'error': 'Only the current unapplied '
+                                     'preview or a finished failure can be dismissed. Refresh its status.'}])
+        # An interrupted preparation whose dismissal fails ends the wait too.
+        interrupted = {'state': 'interrupted', 'transaction': 'a' * 32}
+        with self.assertRaisesRegex(Failure, 'could not'):
+            self.discard([interrupted], [{'state': 'running'}, {'state': 'failed', 'error': 'could not'}])
+
+    def test_discard_succeeds_once_the_status_is_idle(self):
+        failed = {'state': 'failed', 'transaction': 'a' * 32}
+        out = self.discard([failed, failed, {'state': 'idle', 'transaction': None}],
+                           [{'state': 'queued'}, {'state': 'running'}, {'state': 'done'}])
+        self.assertIn('Prepared update discarded', out)
+
     def test_run_privileged_always_uses_absolute_pkexec_and_request_bin(self):
         ok = SimpleNamespace(returncode=0, stdout='{"accepted": true}', stderr='')
         with patch.dict(os.environ, {'PATH': '/tmp/hostile'}), \
@@ -414,6 +598,35 @@ class FishCompletionTests(unittest.TestCase):
             self.assertEqual(query.returncode, 0, query.stderr)
             words = {line.split('\t', 1)[0] for line in query.stdout.splitlines() if line}
             self.assertTrue({'status', 'update', 'apps', 'cleanup', 'region', 'ask', 'doctor', 'theme'} <= words, words)
+
+    def test_completions_offer_the_parsers_subcommands_flags_and_choices(self):
+        """Without fish: the file's own words against cli.py's parser."""
+        text = (ROOT / 'lifecycle/completions/cybex.fish').read_text()
+        parser = cli._build_parser()
+        sub = lambda p: next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
+        top = sub(parser).choices
+        for command in ('update', 'apps', 'cleanup', 'region'):
+            helped = {action.dest for action in sub(top[command])._choices_actions}
+            offered = set(re.findall(rf"__cybex_using_subcommand {command}; and test \(__cybex_arg_count\) -eq 1' -a ([a-z-]+)", text))
+            with self.subTest(command=command):
+                self.assertEqual(offered, helped)
+            for name, child in [('', top[command]), *sub(top[command]).choices.items()]:
+                if name and name not in helped:
+                    continue
+                for action in child._actions:
+                    # Each option's first long name; aliases such as --tz need no entry.
+                    flag = next((option for option in action.option_strings if option.startswith('--')), None)
+                    if flag in (None, '--help', '--json'):
+                        continue
+                    with self.subTest(command=command, subcommand=name, flag=flag):
+                        pattern = rf"__cybex_using_subcommand {command}{f'( {name})?' if name else ''}\b[^\n]* -l {flag[2:]}\b"
+                        self.assertTrue(re.search(pattern, text), f'no completion for {command} {name} {flag}')
+                    if '--source' in action.option_strings:
+                        lines = [line for line in text.splitlines()
+                                 if f'__cybex_using_subcommand {command} {name}' in line and '-l source' in line]
+                        with self.subTest(command=command, subcommand=name, flag='--source'):
+                            self.assertEqual(len(lines), 1, lines)
+                            self.assertEqual(set(re.search(r"-xa '([^']*)'", lines[0])[1].split()), set(action.choices))
 
 if __name__ == '__main__':
     unittest.main()

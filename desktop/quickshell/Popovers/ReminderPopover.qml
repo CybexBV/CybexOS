@@ -40,7 +40,8 @@ Surface {
     }
 
     function remainingLabel(due) {
-        return Countdown.remainingLabel(Number(due) * 1000 - nowMs);
+        return Countdown.remainingLabel(Number(due) * 1000 - nowMs,
+            (template, values) => I18n.format(template, values));
     }
 
     onVisibleChanged: scheduleTick()
@@ -103,12 +104,12 @@ Surface {
                 color: root.selectedMinutes === modelData ? Theme.accent
                     : presetMouse.containsMouse ? Theme.chipHover : Theme.tile
                 Accessible.role: Accessible.Button
-                Accessible.name: modelData + " minutes"
+                Accessible.name: I18n.format("%1 minutes", [modelData])
                 Accessible.onPressAction: minutesInput.text = String(modelData)
 
                 Text {
                     anchors.centerIn: parent
-                    text: preset.modelData + "m"
+                    text: I18n.format("%1m", [preset.modelData])
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.typography.control
                     font.weight: Theme.weightSemibold
@@ -249,8 +250,8 @@ Surface {
 
         Text {
             width: parent.width - (clearAction.visible ? clearAction.width : 0)
-            text: Reminders.count === 0 ? "No pending reminders"
-                : Reminders.count + (Reminders.count === 1 ? " pending" : " pending")
+            text: Reminders.count === 0 ? I18n.tr("No pending reminders")
+                : I18n.format("%1 pending", [Reminders.count])
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightSemibold
@@ -323,7 +324,7 @@ Surface {
                             width: parent.width
                             text: root.remainingLabel(reminderRow.modelData.due) + " · "
                                 + Qt.formatDateTime(new Date(Number(reminderRow.modelData.due) * 1000),
-                                    Settings.clock24 ? "HH:mm" : "h:mm AP")
+                                    Settings.timeFormat)
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.typography.secondary
                             color: Theme.textLow
@@ -339,7 +340,9 @@ Surface {
                         radius: 17
                         color: cancelMouse.containsMouse ? Theme.redBg : "transparent"
                         Accessible.role: Accessible.Button
-                        Accessible.name: "Cancel " + reminderRow.modelData.message
+                        Accessible.name: reminderRow.modelData.message
+                            ? I18n.format("Cancel %1", [reminderRow.modelData.message])
+                            : I18n.tr("Cancel reminder")
                         Accessible.onPressAction: Reminders.cancel(reminderRow.modelData.id)
 
                         Sym {

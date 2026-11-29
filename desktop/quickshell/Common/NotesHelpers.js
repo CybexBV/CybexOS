@@ -116,21 +116,34 @@ function validTimestamp(value) {
 // Compact enough for the trailing edge of an overview row. Future values are
 // treated as clock skew rather than exposing a negative age; malformed inputs
 // stay empty so a damaged value can never render "NaNy" in the shell.
-function relativeTimeLabel(updatedAt, nowMs) {
+// `format(template, values)` fills each whole template; a view passes
+// I18n.format so the units read in the session's language
+// (tests/quickshell/i18n-keys.cjs lists RELATIVE_TIME_FORMATS).
+function relativeTimeLabel(updatedAt, nowMs, format) {
     if (!validTimestamp(updatedAt) || !validTimestamp(nowMs))
         return "";
+    var fill = format || fillTemplate;
     var age = Math.max(0, nowMs - updatedAt);
     if (age < MINUTE_MS)
-        return "now";
+        return fill("now", []);
     if (age < HOUR_MS)
-        return Math.floor(age / MINUTE_MS) + "m";
+        return fill("%1m", [Math.floor(age / MINUTE_MS)]);
     if (age < DAY_MS)
-        return Math.floor(age / HOUR_MS) + "h";
+        return fill("%1h", [Math.floor(age / HOUR_MS)]);
     if (age < 30 * DAY_MS)
-        return Math.floor(age / DAY_MS) + "d";
+        return fill("%1d", [Math.floor(age / DAY_MS)]);
     if (age < 365 * DAY_MS)
-        return Math.floor(age / (30 * DAY_MS)) + "mo";
-    return Math.floor(age / (365 * DAY_MS)) + "y";
+        return fill("%1mo", [Math.floor(age / (30 * DAY_MS))]);
+    return fill("%1y", [Math.floor(age / (365 * DAY_MS))]);
+}
+
+var RELATIVE_TIME_FORMATS = ["now", "%1m", "%1h", "%1d", "%1mo", "%1y"];
+
+function fillTemplate(template, values) {
+    return template.replace(/%([1-9])/g, function (match, digit) {
+        var value = values[Number(digit) - 1];
+        return value === undefined ? match : String(value);
+    });
 }
 
 function validRecord(record) {
@@ -570,6 +583,7 @@ var exported = {
     validId: validId,
     validTimestamp: validTimestamp,
     relativeTimeLabel: relativeTimeLabel,
+    RELATIVE_TIME_FORMATS: RELATIVE_TIME_FORMATS,
     validRecord: validRecord,
     compareRecords: compareRecords,
     sortRecords: sortRecords,

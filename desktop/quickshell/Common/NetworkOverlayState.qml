@@ -89,7 +89,7 @@ Singleton {
                 if (device.ssid)
                     details.push(device.ssid);
                 if (Number(device.signal) >= 0)
-                    details.push(Math.round(Number(device.signal)) + "% signal");
+                    details.push(I18n.format("%1% signal", [Math.round(Number(device.signal))]));
             } else {
                 if (device.connection)
                     details.push(device.connection);

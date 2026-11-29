@@ -536,7 +536,10 @@ def check_secure_boot():
     if enabled is None:
         return finding('unknown', 'The Secure Boot state could not be read.', **facts)
     if enabled:
-        return finding('ok', 'Secure Boot is on.', **facts)
+        # Cybex OS does not support Secure Boot (docs/hardware-security.md):
+        # its boot loader and kernels are unsigned.
+        return finding('info', 'Secure Boot is on, which Cybex OS doesn\'t support.',
+                       'An update\'s unsigned boot files may not start while it is on.', **facts)
     detail = 'Cybex OS currently installs without Secure Boot, so this is expected.'
     if loader == 'grub':
         detail += (' Do not turn it on in the firmware settings: this installation\'s boot loader is not signed, '
@@ -776,8 +779,6 @@ def check_desktop(scrub):
     return finding('ok', 'Hyprland and the desktop shell report no errors.', **facts)
 
 
-# ---- report ------------------------------------------------------------
-
 # ---- laptop ------------------------------------------------------------
 
 # The matched laptops (docs/laptop-support.md). Keep these in step with the
@@ -885,7 +886,7 @@ def check_laptop():
 
 
 def check_hardware_support():
-    code, output, _ = run(['cybex', 'hardware', '--json'])
+    code, output, _ = run([tool('cybex'), 'hardware', '--json'])
     inventory = json_or_none(output) if code == 0 else None
     support = inventory.get('support') if isinstance(inventory, dict) else None
     if not isinstance(support, dict) or support.get('status') not in ('generic', 'experimental', 'unsupported', 'qualified'):

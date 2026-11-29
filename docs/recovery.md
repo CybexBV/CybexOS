@@ -107,8 +107,7 @@ retained previous system using its `switch-to-configuration boot` inside
 `nixos-enter`, followed by `cybexos-boot-trial --restore SYSTEM` so the boot
 selection pins it. Restore `/etc/nixos` to that record's retained configuration
 as well. This is an offline repair requiring explicit administrator intent, not a
-routine update shortcut. Keep backups of ESP contents and enrolled Secure Boot
-public certificates.
+routine update shortcut. Keep backups of ESP contents.
 
 Regular configuration Git metadata remains persistent outside source snapshots;
 selected writable trees reference the retained metadata directory. Follow the
@@ -168,9 +167,10 @@ have been released.
 
 A durable cleanup journal and the updater's operation lock serialize profile
 pruning, boot-entry regeneration, root release and Nix garbage collection.
-Boot entries are regenerated from the confirmed running system before old
-kernels can be collected; its confirmed boot selection is restored. Secure Boot
-configuration is unchanged. An interruption keeps the journal and blocks new
+When cleanup deletes system generations, boot entries are regenerated from the
+confirmed running system before old kernels can be collected, and its confirmed
+boot selection is restored; a cleanup that only releases roots leaves the boot
+loader alone. An interruption keeps the journal and blocks new
 deployments. **Resume cleanup**, `cybex maintenance resume`, or boot recovery
 continues idempotently from the initiating confirmed system. Inspect the private
 `/var/lib/cybexos/maintenance.log` and the supervised system service on failure.

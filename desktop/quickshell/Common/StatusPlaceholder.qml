@@ -20,7 +20,6 @@ Item {
     property string fontFamily: Theme.fontMenu
     property color accentColor: Theme.accentText
     property color accentFill: Theme.accentBgSoft
-    property color outlineColor: Theme.hairlineSoft
     property color primaryTextColor: Theme.textMid
     property color secondaryTextColor: Theme.textDim
     property color errorColor: Theme.redText

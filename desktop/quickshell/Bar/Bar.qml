@@ -278,7 +278,7 @@ PanelWindow {
     function currentOverflowItems() {
         return overflowIds.map(id => ({
             id: id,
-            label: WidgetCatalog.widgetName(id),
+            label: I18n.tr(WidgetCatalog.widgetName(id)),
             panel: PanelRegistry.panelForModule(id)
         }));
     }
@@ -291,11 +291,6 @@ PanelWindow {
         const next = currentOverflowItems();
         if (JSON.stringify(next) !== JSON.stringify(BarOverflow.items))
             BarOverflow.items = next;
-    }
-
-    function toggleOverflow(item) {
-        prepareOverflow();
-        togglePopout("overflow", "right", item);
     }
 
     // ---- fit pass ------------------------------------------------------
@@ -1072,7 +1067,8 @@ PanelWindow {
                 isle: "right"
                 hPadding: 6
                 preparePanel: () => barWindow.prepareOverflow()
-                tooltip: barWindow.overflowIds.length + " hidden widgets"
+                tooltip: barWindow.overflowIds.length === 1 ? I18n.tr("1 hidden widget")
+                    : I18n.format("%1 hidden widgets", [barWindow.overflowIds.length])
                 tooltipAlign: 1
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.tr("More widgets")
@@ -1183,7 +1179,7 @@ PanelWindow {
                 id: proxyRow
                 anchors.centerIn: parent
                 text: barWindow.dragWidget
-                    ? (barWindow.dragWidget.name || WidgetCatalog.widgetName(barWindow.dragWidget.id)) : ""
+                    ? (barWindow.dragWidget.name || I18n.tr(WidgetCatalog.widgetName(barWindow.dragWidget.id))) : ""
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.bar
                 font.weight: Theme.weightMedium

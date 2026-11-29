@@ -157,7 +157,8 @@ test("overview rows show titles, fresh relative times, and stable contextual act
         "the list must not create a visibility/implicit-height cycle");
     assert.doesNotMatch(panel, /modelData\.body|ExternalUrl/,
         "the overview must expose only stored titles");
-    assert.match(panel, /NotesHelpers\.relativeTimeLabel\([\s\S]*?modelData\.updatedAt/);
+    assert.match(panel, /NotesHelpers\.relativeTimeLabel\([\s\S]*?modelData\.updatedAt, root\.relativeNow,\s*\(template, values\) => I18n\.format\(template, values\)\)/,
+        "the compact age is translated whole, unit and all");
     assert.match(panel, /id:\s*relativeTimeTimer[\s\S]*?interval:\s*60000[\s\S]*?repeat:\s*true/);
     assert.match(panel, /rowStatus:\s*titleBusy[\s\S]*?"Generating…"[\s\S]*?"Title failed"[\s\S]*?compactTime/);
     assert.match(panel,
@@ -168,7 +169,7 @@ test("overview rows show titles, fresh relative times, and stable contextual act
     assert.ok((panel.match(/actionName:\s*"Delete note"/g) || []).length >= 2,
         "both contextual rows and the editor expose deletion");
     assert.match(panel, /new Date\(updatedAt\)\.toLocaleString\(\)/);
-    assert.match(panel, /Accessible\.description:\s*exactModified/,
+    assert.match(panel, /Accessible\.description: titleBusy\s*\? I18n\.format\("%1\. Generating title", \[exactModified\]\)[\s\S]*?\[exactModified, titleFailure\]\)\s*: exactModified/,
         "each row exposes its exact local modified time");
     // Empty, Whiz and one line stand in for the list, and "Write a note"
     // takes over from the header's Add (and its first focus).
@@ -244,8 +245,10 @@ test("editor navigation, shortcuts, and lifecycle commits are explicit", () => {
 test("Notes widget settings expose provider-specific model and effort selectors", () => {
     const detail = read("Settings/ModuleDetailView.qml");
     const search = read("Common/SettingsSearchData.js");
-    const notesOptions = detail.slice(detail.indexOf("id: notesOptions"),
-        detail.indexOf("id: t3Options"));
+    const notesStart = detail.indexOf("id: notesOptions");
+    const notesEnd = detail.indexOf("id: controlOptions");
+    assert.ok(notesStart >= 0 && notesEnd > notesStart, "the Notes options precede the Control Center's");
+    const notesOptions = detail.slice(notesStart, notesEnd);
     assert.match(detail, /case "notes": return notesOptions/);
     assert.match(detail,
         /id:\s*notesOptions[\s\S]*?label:\s*"Title provider"[\s\S]*?value:\s*"off", label:\s*"Off"[\s\S]*?value:\s*"codex", label:\s*"Codex CLI"[\s\S]*?value:\s*"claude", label:\s*"Claude Code CLI"/);

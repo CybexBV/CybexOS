@@ -30,11 +30,10 @@ import os
 from pathlib import Path
 import re
 import secrets
-import tempfile
 
 from . import policy
 from .history import MONTH_MS, retention
-from .protocol import LOG, encode, now_ms
+from .protocol import LOG, encode, now_ms, write_atomic, write_private
 
 
 MAX_ENTRIES = 1000
@@ -141,12 +140,7 @@ class ChangeLog:
         if self.mode == "session":
             return
         try:
-            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".changes-", dir=self.directory)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(encode({"version": 1, "entries": self.entries}))
-            os.replace(temporary, self.index)
+            write_private(self.index, encode({"version": 1, "entries": self.entries}), ".changes-")
         except OSError as error:
             LOG.warning("could not save the change log: %s", error)
 
@@ -156,13 +150,9 @@ class ChangeLog:
             self.blobs[name] = data
             return
         try:
-            folder = self.directory / "blobs"
-            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".blob-", dir=folder)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(data)
-            os.replace(temporary, self._blob_path(name))
+            # Both folders private: write_private makes only the blobs one 0700.
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            write_private(self._blob_path(name), data, ".blob-")
         except OSError as error:
             LOG.warning("could not keep a file for undo: %s", error)
             self.blobs[name] = data
@@ -319,7 +309,10 @@ class ChangeLog:
             return entry["key"] not in settings
         if kind in ("file", "plugin"):
             for item in entry.get("files") or []:
-                if state_digest(policy.file_state(item["path"])) != item.get("afterHash"):
+                # A file that became a link, a folder, unreadable or too
+                # large no longer holds what the entry left.
+                state = policy.file_state(item["path"])
+                if state is policy.UNSNAPSHOTTABLE or state_digest(state) != item.get("afterHash"):
                     return False
             return True
         if kind == "routine":
@@ -335,10 +328,20 @@ class ChangeLog:
         same thing comes first: blockedBy), changed (changed since by
         something else), system (Software Update owns it)."""
         exists = exists or (lambda kind, identifier, op: True)
-        settings = self.current_settings()
+        settings = MISSING
         rows = []
         later = {}
         for entry in reversed(self.entries):
+            wanted = turn is None or entry["turn"] == turn
+            # What blocks an entry comes from every later one; whether it
+            # still holds (reading and hashing its files) only for the rows
+            # asked for: a turn's snapshot asks for its own.
+            if not wanted:
+                if entry["state"] == "applied" and entry["kind"] != "system":
+                    later.setdefault(entry["target"], {"id": entry["id"], "at": entry["at"]})
+                continue
+            if settings is MISSING:
+                settings = self.current_settings()
             row = {key: value for key, value in entry.items() if key != "files"}
             row["path"] = entry.get("path", "")
             if entry["kind"] == "system":
@@ -355,8 +358,7 @@ class ChangeLog:
             row["undoable"] = row["status"] == "applied"
             if entry["state"] == "applied" and entry["kind"] != "system":
                 later.setdefault(entry["target"], {"id": entry["id"], "at": entry["at"]})
-            if turn is None or entry["turn"] == turn:
-                rows.append(row)
+            rows.append(row)
         return rows
 
     # ---- undo --------------------------------------------------------------
@@ -377,7 +379,7 @@ class ChangeLog:
             except OSError:
                 mode = 0o644
             try:
-                policy.write_atomic(str(self.settings_path), data, mode)
+                write_atomic(str(self.settings_path), data, mode)
             except OSError as error:
                 return str(error)
             return ""
@@ -389,7 +391,7 @@ class ChangeLog:
                     data = self._read_blob(item["blob"])
                     if data is None:
                         return "The earlier version is no longer kept."
-                    policy.write_atomic(path, data, item.get("mode", 0o644))
+                    write_atomic(path, data, item.get("mode", 0o644))
                 else:
                     with contextlib.suppress(FileNotFoundError):
                         os.unlink(path)

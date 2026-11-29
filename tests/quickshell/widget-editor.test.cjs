@@ -62,6 +62,7 @@ function membershipHarness() {
     const path = require('node:path');
     const vm = require('node:vm');
     const { shellDir } = require('./shell.cjs');
+    const I18nHelpers = load('I18nHelpers.js');
     const editor = untranslated(fs.readFileSync(path.join(shellDir,'Settings/ModulesPage.qml'), 'utf8'));
     const settings = untranslated(fs.readFileSync(path.join(shellDir,'Common/Settings.qml'), 'utf8'));
     const timer = { restart() {}, stop() {} };
@@ -69,6 +70,7 @@ function membershipHarness() {
         mods: structuredClone(mods), clearUndo() {}, markExplicit() {}, migrationPending: false,
         LayoutHelpers: L, membershipBusy: false, subPage: '', search: { text: '' }, detailPage: { contentY: 0 },
         pendingMembership: null, undoRemoved: null, notice: '', announcement: '',
+        I18n: { tr: text => text, format: (text, args) => I18nHelpers.format({}, text, args) },
         membershipTimeout: timer, noticeTimer: timer, membershipFocus: { ...timer },
         UserPlugins: { configureWidget() {}, moveWidget() {} }, entries: [],
         sectionEntries: section => E.sectionEntries(entries, section)

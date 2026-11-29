@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 import re
 import shlex
-import tempfile
+
+from . import shell, steps
 
 
 READ_ONLY_TOOLS = frozenset({
@@ -34,7 +35,7 @@ ADMIN_MESSAGE = ("The assistant does not run commands as administrator. Stage ap
                  "cybex apps install --json APP or cybex apps remove --json --source nix APP, "
                  "and other system changes with cybex update stage local; the person reviews and "
                  "authenticates the staged change.")
-FLATHUB_MESSAGE = ("cybex apps changes Flathub apps at once, without the person's review or Undo. "
+FLATHUB_MESSAGE = ("This command changes Flathub apps at once, without the person's review or Undo. "
                    "Install or remove a Flathub app with the flatpak_install or flatpak_remove "
                    "tool. Stage a NixOS app with cybex apps install --json --source nix APP or "
                    "cybex apps remove --json --source nix APP.")
@@ -42,6 +43,10 @@ REBUILD_MESSAGE = ("Cybex OS applies only reviewed changes. Use cybex update sta
                    "cybex update apply TRANSACTION REVIEW_TOKEN instead of nixos-rebuild.")
 POWER_MESSAGE = ("The assistant never restarts, suspends or powers off the computer. Tell the "
                  "person what is needed so they can do it when they are ready.")
+NESTED_MESSAGE = ("This command nests substitutions too deeply for the assistant to check. Write it "
+                  "more plainly.")
+STDIN_MESSAGE = ("This shell runs a script read from its input or from another command, which "
+                 "can't be checked first. Run the commands themselves instead.")
 RECOVERY_MESSAGE = ("Rollback, boot confirmation and retrying a failed deployment are the "
                     "person's decision. Explain the command instead of running it.")
 
@@ -71,8 +76,9 @@ SYSTEMCTL_READ = {"status", "is-active", "is-enabled", "is-failed", "list-units"
                   "show", "cat", "show-environment"}
 SYSTEMCTL_VALUE_OPTIONS = {"-t", "--type", "--state", "-n", "--lines", "-p", "--property",
                            "-o", "--output"}
+# --cursor-file (also abbreviated, --cursor-f) writes the last cursor to a file.
 JOURNAL_WRITES = ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish-var",
-                  "--smart-relinquish-var", "--setup-keys", "--update-catalog")
+                  "--smart-relinquish-var", "--setup-keys", "--update-catalog", "--cursor-")
 STAGE_SCOPES = {"local", "upstream", "cybexos", "both", "firmware"}
 # `cybex apps install|remove` (lifecycle/cybexos/cli.py): app names, and
 # Flathub ids for --source flathub.
@@ -81,7 +87,26 @@ APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
 # from Flathub under the auto source.
 FLATHUB_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}")
 APP_SOURCES = ("auto", "nix", "flathub")
-SHELLS = {"bash", "sh", "zsh", "dash"}
+# Flatpak's own verbs that install or remove apps (remove is uninstall's alias).
+FLATPAK_CHANGES = {"install", "uninstall", "remove"}
+SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "mksh"}
+# How deep the refusals follow command lines handed on (bash -c, eval, flock
+# -c); a line nested deeper is refused.
+MAX_NESTING = 8
+# A script path that is a shell's input or a file descriptor (bash /dev/stdin).
+STDIN_SCRIPT = re.compile(r"/dev/stdin|/dev/fd/\d+|/proc/[^/]+/fd/\d+")
+# The POSIX shells' short options that take the next word (-o NAME, -O NAME,
+# mksh -T TTY, ksh -R FILE; counting one too many only makes a script read
+# as standard input), and bash's long ones.
+SHELL_VALUE_LETTERS = set("oORT")
+SHELL_VALUE_LONG = ("--rcfile", "--init-file")
+# fish's options that take a value (also attached, -cCMD, --command=CMD),
+# and those whose value is a command line it runs: -c, and -C before its
+# script, its input or an interactive session.
+FISH_VALUE_LETTERS = set("cCpdfDo")
+FISH_VALUE_LONG = ("--command", "--init-command", "--debug", "--debug-output",
+                   "--debug-stack-frames", "--features", "--profile", "--profile-startup")
+FISH_COMMAND_LONG = ("--command", "--init-command")
 # Redirections that cannot write anything a person would miss.
 SAFE_REDIRECT = re.compile(r"(?<!\S)(?:[12]?>\s*/dev/null|2>&1)(?!\S)")
 HOME_VARIABLE = re.compile(r"^\$(?:HOME|\{HOME\})(?:/|$)")
@@ -212,71 +237,25 @@ def operator(token):
     return bool(token) and all(character in OPERATORS for character in token)
 
 
-def without_comments(command):
-    """The command line without its comments: a # that starts a word, outside
-    quotes, to the end of its line, the way the shell reads it."""
-    kept, quote, index = [], "", 0
-    while index < len(command):
-        character = command[index]
-        if quote:
-            if character == "\\" and quote == '"' and index + 1 < len(command):
-                kept.append(command[index:index + 2])
-                index += 2
-                continue
-            if character == quote:
-                quote = ""
-        elif character == "\\" and index + 1 < len(command):
-            kept.append(command[index:index + 2])
-            index += 2
-            continue
-        elif character in "'\"":
-            quote = character
-        elif character == "#" and (index == 0 or command[index - 1] in " \t\r\n;&|()<>"):
-            end = command.find("\n", index)
-            index = len(command) if end < 0 else end
-            continue
-        kept.append(character)
-        index += 1
-    return "".join(kept)
-
-
-def segments(command):
-    """Every command word list in a command line, for refusal; None if unparsable.
-
-    A line break ends a command like ;, and a comment is no part of one. A
-    redirection and its target leave the command's other words together. A
-    substitution inside a quoted word is a command of its own. A line the
-    shell couldn't read (an open quote) stops it there, so the lines before
-    it are read on their own."""
-    command = without_comments(command)
+def commands_in(command):
+    """Every command's word list in a command line (shell.commands). A line
+    the shell couldn't read (an open quote) stops it there, so the lines
+    before it are read on their own; None for a single such line."""
     try:
-        words = tokens(re.sub(r"[\r\n]", " ; ", command).replace("`", " ` ").replace("$(", " $( "))
-    except ValueError:
+        return shell.commands(command)
+    except shell.Unreadable:
         lines = command.splitlines()
         if len(lines) < 2:
             return None
-        return [argv for line in lines for argv in (segments(line) or [])]
-    found, current, target = [], [], False
-    for token in words:
-        for opening in ("$(", "`"):
-            if opening in token and token != opening:
-                found.extend(segments(token.split(opening, 1)[1].replace("`", " ; ")) or [])
-        if target and not operator(token):
-            target = False
-            continue
-        target = False
-        if operator(token) and set(token) <= set("<>&") and set(token) & set("<>"):
-            target = True
-            continue
-        if operator(token) or token in ("`", "$("):
-            if current:
-                found.append(current)
-            current = []
-        else:
-            current.append(token)
-    if current:
-        found.append(current)
-    return found
+        return [argv for line in lines for argv in (commands_in(line) or [])]
+
+
+def segments(command):
+    """commands_in, or None also when substitutions nest too deeply."""
+    try:
+        return commands_in(command)
+    except shell.TooDeep:
+        return None
 
 
 def command_list(command):
@@ -316,33 +295,193 @@ def program(argv):
     return name
 
 
-def refusals(command, depth=0):
+def refusals(command, depth=0, fed=False):
     """The refusal for any command in a command line, every pipeline stage,
-    chained command, subshell, substitution and shell -c script; "" if none."""
-    for argv in segments(command) or []:
-        message = refusal([argv[0].lstrip("`$(")] + argv[1:], depth)
+    chained command, subshell, substitution and shell -c script; "" if none.
+    FED: the line's input is fed to it, so a shell in it may read a script."""
+    try:
+        found = commands_in(command)
+    except shell.TooDeep:
+        return NESTED_MESSAGE
+    for argv in found or []:
+        message = refusal(argv, depth, fed or getattr(argv, "fed", False))
         if message:
             return message
     return ""
 
 
-def refusal(argv, depth=0):
+def nested_refusals(lines, depth, fed):
+    """refusals() of the command lines a command hands on (bash -c, eval)."""
+    for line in lines:
+        if depth >= MAX_NESTING:
+            return NESTED_MESSAGE
+        message = refusals(line, depth + 1, fed)
+        if message:
+            return message
+    return ""
+
+
+def names_option(flag, options):
+    """Whether long FLAG is one of OPTIONS or a getopt abbreviation of one."""
+    return len(flag) > 2 and any(option.startswith(flag) for option in options)
+
+
+def shell_call(name, args):
+    """How shell NAME runs ARGS: the command lines it runs (-c, fish's -C;
+    every word after -c too, since a refusal is cheap to be wrong about), its
+    script word, and whether it reads its script from standard input (no
+    -c and no script, or -s)."""
+    fish = name == "fish"
+    lines, command_mode, stdin_mode = [], False, False
+    index = 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if word in ("--", "-"):
+            break
+        if word.startswith("--"):
+            flag, has_value, value = word.partition("=")
+            runs = names_option(flag, FISH_COMMAND_LONG if fish else ("--command",))
+            if runs or names_option(flag, FISH_VALUE_LONG if fish else SHELL_VALUE_LONG):
+                if not has_value:
+                    value = args[index] if index < len(args) else ""
+                    index += 1
+            if runs:
+                lines.append(value)
+                command_mode = command_mode or "--command".startswith(flag)
+            continue
+        if word[:1] in "-+" and len(word) > 1:
+            letters = word[1:]
+            for position, letter in enumerate(letters):
+                rest = letters[position + 1:]
+                if fish and letter in FISH_VALUE_LETTERS:
+                    if not rest:
+                        rest = args[index] if index < len(args) else ""
+                        index += 1
+                    if letter in "cC":
+                        lines.append(rest)
+                    command_mode = command_mode or letter == "c"
+                    break
+                if fish:
+                    continue
+                if letter == "c":
+                    command_mode = True
+                elif letter == "s":
+                    stdin_mode = True
+                elif letter in SHELL_VALUE_LETTERS:
+                    # Its value is the rest of the word, or the next one.
+                    index += 0 if rest else 1
+                    break
+            continue
+        index -= 1
+        break
+    positionals = args[index:]
+    if command_mode:
+        return lines + positionals, None, False
+    script = None if stdin_mode or not positionals else positionals[0]
+    return lines, script, script is None
+
+
+# Commands that run the rest of their words as a command (`nohup sudo …`):
+# how many words before it are the wrapper's own (timeout's duration, flock's
+# file), and its options that take the next word as their value.
+WRAPPERS = {
+    "command": (0, set()), "builtin": (0, set()), "exec": (0, {"-a"}), "nohup": (0, set()),
+    "nice": (0, {"-n", "--adjustment"}), "setsid": (0, set()),
+    "ionice": (0, {"-c", "--class", "-n", "--classdata"}),
+    "stdbuf": (0, {"-i", "-o", "-e", "--input", "--output", "--error"}),
+    "timeout": (1, {"-k", "--kill-after", "-s", "--signal"}),
+    "xargs": (0, {"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "--max-lines", "-n",
+                  "--max-args", "-P", "--max-procs", "-s", "--max-chars", "--process-slot-var"}),
+    "flock": (1, {"-w", "--timeout", "-E", "--conflict-exit-code"}),
+    "chrt": (1, set()), "taskset": (1, set()),
+    "systemd-run": (0, {"-u", "--unit", "-p", "--property", "-E", "--setenv", "--description", "--slice",
+                        "--uid", "--gid", "--nice", "-M", "--machine", "-H", "--host", "--working-directory",
+                        "--on-active", "--on-boot", "--on-startup", "--on-unit-active", "--on-unit-inactive",
+                        "--on-calendar", "--timer-property", "--path-property", "--socket-property"}),
+    "busybox": (0, set()),
+}
+# Shells that take their command line as one string: eval, and watch's command.
+JOINED = {"eval", "watch"}
+# -d/--differences takes its value only attached (-d=permanent), so the next
+# word is the command.
+WATCH_VALUE_OPTIONS = {"-n", "--interval", "-q", "--equexit", "-s", "--shell"}
+SYSTEMCTL_POWER_JOBS = {"start", "restart", "try-restart", "reload-or-restart", "try-reload-or-restart", "isolate"}
+POWER_TARGETS = {verb + ".target" for verb in POWER_VERBS} | {"ctrl-alt-del.target"}
+
+
+def wrapped(name, args):
+    """The command a wrapper (WRAPPERS) runs, or None when it runs none
+    (`command -v sudo` only looks it up)."""
+    positionals, values = WRAPPERS[name]
+    args = list(args)
+    while args and args[0].startswith("-") and args[0] != "-":
+        option = args.pop(0)
+        if option == "--":
+            break
+        if name == "command" and option in ("-v", "-V"):
+            return None
+        if option in values and args:
+            args.pop(0)
+    return args[positionals:]
+
+
+def joined(name, args):
+    """The command line eval or watch hands a shell."""
+    args = list(args)
+    if name == "watch":
+        while args and args[0].startswith("-"):
+            option = args.pop(0)
+            if option == "--":
+                break
+            if option in WATCH_VALUE_OPTIONS and args:
+                args.pop(0)
+    return " ".join(args)
+
+
+def refusal(argv, depth=0, fed=False):
     words = list(argv)
-    # Assignments and the shell's own words before a command (if, then, do,
-    # a group's {, !, time).
-    while words and (("=" in words[0] and not words[0].startswith("=")) or words[0] in SHELL_KEYWORDS):
+    # Assignments, env with its options, and the shell's own words before a
+    # command (if, then, do, a group's {, !, time).
+    while True:
+        words = steps.unwrapped(words)
+        if not words or words[0] not in SHELL_KEYWORDS:
+            break
         words.pop(0)
     if not words:
         return ""
     name = os.path.basename(words[0])
-    if name == "env":
-        return refusal(words[1:], depth)
-    if name in SHELLS and depth < 3 and any(short_flags([word], "c") for word in words[1:]):
-        # The script, and anything after it: a refusal is cheap to be wrong about.
-        for word in words[1:]:
-            message = "" if word.startswith("-") else refusals(word, depth + 1)
-            if message:
-                return message
+    if name in WRAPPERS:
+        # The wrapped command is always shorter, so no depth limit is needed:
+        # `nohup nohup nohup nohup sudo …` is read to its end.
+        command = wrapped(name, words[1:])
+        message = refusal(command, depth, fed) if command else ""
+        if message:
+            return message
+    if name in JOINED:
+        message = nested_refusals([joined(name, words[1:])], depth, fed)
+        if message:
+            return message
+    if name == "flock":
+        # flock FILE -c COMMAND hands COMMAND to a shell.
+        scripts = [script for option, script in zip(words[1:], words[2:], strict=False)
+                   if option in ("-c", "--command")]
+        message = nested_refusals(scripts, depth, fed)
+        if message:
+            return message
+    if name in SHELLS:
+        lines, script, reads_input = shell_call(name, words[1:])
+        message = nested_refusals(lines, depth, fed)
+        if message:
+            return message
+        # `echo reboot | bash`, `bash <<< TEXT`, `bash /dev/stdin`, `bash <(curl …)`.
+        if (fed and reads_input) or (script is not None and STDIN_SCRIPT.fullmatch(script)) \
+                or any(shell.PROCESS in word for word in words[1:]):
+            return STDIN_MESSAGE
+    if name in ("source", ".") and len(words) > 1:
+        script = words[2] if words[1] == "--" and len(words) > 2 else words[1]
+        if STDIN_SCRIPT.fullmatch(script) or shell.PROCESS in script:
+            return STDIN_MESSAGE
     if name in ADMIN_COMMANDS:
         return ADMIN_MESSAGE
     if name == "nixos-rebuild":
@@ -352,12 +491,27 @@ def refusal(argv, depth=0):
     verbs = [word for word in words[1:] if not word.startswith("-")]
     if name in ("systemctl", "loginctl") and verbs and verbs[0] in POWER_VERBS:
         return POWER_MESSAGE
+    # Starting a power target reboots or suspends as its verb would.
+    if name == "systemctl" and verbs and verbs[0] in SYSTEMCTL_POWER_JOBS \
+            and any(unit in POWER_TARGETS for unit in verbs[1:]):
+        return POWER_MESSAGE
     if name == "cybex" and verbs[:1] == ["update"] and len(verbs) > 1 \
             and verbs[1] in ("rollback", "confirm", "retry-failed"):
         return RECOVERY_MESSAGE
-    if name == "cybex" and may_touch_flathub(app_change(words[1:])):
+    if name == "cybex" and (may_touch_flathub(app_change(words[1:])) or flathub_change(verbs)):
+        return FLATHUB_MESSAGE
+    if name == "flatpak" and verbs[:1] and verbs[0] in FLATPAK_CHANGES:
         return FLATHUB_MESSAGE
     return ""
+
+
+def flathub_change(verbs):
+    """Whether `cybex software flathub …` installs, removes or updates apps
+    (what Software and the flatpak tools run), or a shell expansion hides
+    which it does."""
+    if verbs[:2] != ["software", "flathub"] or len(verbs) < 3:
+        return False
+    return verbs[2] in ("install", "remove", "update") or bool(EXPANSIONS & set(verbs[2]))
 
 
 def short_flags(args, letters):
@@ -424,6 +578,13 @@ def cybex_read_only(args):
             or head[:1] == ["assistant"] and head[1:] == ["status"])
 
 
+def abbreviates(word, option, shortest):
+    """Whether WORD names the long OPTION or a getopt abbreviation of it at
+    least SHORTEST characters long (with or without =VALUE)."""
+    flag = word.split("=", 1)[0]
+    return len(flag) >= shortest and flag.startswith("--") and option.startswith(flag)
+
+
 def read_only(argv):
     name = program(argv)
     args = argv[1:]
@@ -438,7 +599,12 @@ def read_only(argv):
         if name == "rg":
             return not any(arg == "--pre" or arg.startswith("--pre=") for arg in args)
         if name == "sort":
-            return not any(arg.startswith("--output") for arg in args) and not short_flags(args, "o")
+            # GNU sort takes unique abbreviations: --out=FILE writes FILE, and
+            # --compress-program runs a program on the data.
+            return not any(abbreviates(arg, "--output", 3) or abbreviates(arg, "--compress-program", 4)
+                           for arg in args) and not short_flags(args, "o")
+        if name == "file":
+            return not any(abbreviates(arg, "--compile", 4) for arg in args) and not short_flags(args, "C")
         if name == "uniq":
             return len([arg for arg in args if not arg.startswith("-")]) <= 1
         if name == "tree":
@@ -670,23 +836,6 @@ def file_state(path):
 
 def content(state):
     return None if state is None else state[0]
-
-
-def write_atomic(path, data, mode):
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=".cybexos-assistant-", dir=directory)
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            os.fchmod(stream.fileno(), mode)
-            stream.write(data)
-        os.replace(temporary, path)
-    except BaseException:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
 
 
 class Snapshots:

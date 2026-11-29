@@ -99,8 +99,13 @@ test("the working box streams the answer under the step, inside its room", () =>
     assert.match(working, /cap: Math\.max\(lineHeight \* 2, Math\.min\(lineHeight \* 5, root\.room \* 0\.3\)\)/);
     assert.match(working, /height: visible \? Math\.min\(streamText\.implicitHeight, cap\) : 0/);
     assert.match(working, /textFormat: Text\.PlainText/);
-    // A refused question asked alongside comes back to that field only.
-    assert.match(working, /function onAsideReturned\(text\)/);
+    // A refused question asked alongside comes back to that field only:
+    // its words when the field is empty, and its chips first.
+    assert.match(working, /function onAsideDraftChanged\(\)/);
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /function returnAside\(prompt, chips\) \{\s*if \(asideDraft\.trim\(\) === ""\)\s*asideDraft = prompt;/);
+    assert.match(assistant, /if \(aside\) \{\s*root\.returnAside\(prompt, sent\);/);
+    assert.doesNotMatch(assistant, /asideReturned/);
     assert.match(working, /Assistant\.send\(text, true\)/);
     assert.doesNotMatch(working, /function onDraftChanged/);
 });
@@ -174,7 +179,8 @@ test("the composer shows what goes with the question as the reply does", () => {
     assert.match(chips, /objectName: "assistantScreenChip"/);
     assert.match(chips, /objectName: "assistantAttachment_" \+ attachmentChip\.modelData\.id/);
     assert.match(chips, /onTriggered: Assistant\.detachScreen\(\)/);
-    assert.match(chips, /onTriggered: Assistant\.removeAttachment\(attachmentChip\.modelData\.id\)/);
+    assert.match(chips, /property var remove: id => Assistant\.removeAttachment\(id\)/);
+    assert.match(chips, /onTriggered: root\.remove\(attachmentChip\.modelData\.id\)/);
     // Each image still says whether it is a desktop screenshot when it is sent.
     assert.match(read("Common/Assistant.qml"),
         /item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}/);
@@ -267,7 +273,8 @@ test("only the draft's own question carries what is attached", () => {
     const source = read("Common/Assistant.qml");
     assert.match(source, /const carries = !aside && !again && !standalone;/);
     // Besides the focused window's chip, taken afresh for a standalone one.
-    assert.match(source, /const sent = carries \? attachments : fresh !== null \? \[fresh\] : \[\];/);
+    // Asked alongside, what Ask Whiz attached to the working box's field.
+    assert.match(source, /const sent = carries \? attachments : aside \? asideAttachments : fresh !== null \? \[fresh\] : \[\];/);
     assert.match(source, /if \(carries\) \{\s*screenAttached = false;\s*screenPath = "";\s*attachments = \[\];\s*\}/);
     // Dropped on him while he works: it waits for the next question there,
     // and says so only when it took the drop.
@@ -370,7 +377,7 @@ test("a refused question gives back only what its draft lacks now", () => {
     const holds = /function draftHolds\(id\) \{[^]*?\n    \}\n/.exec(source)[0];
     assert.match(holds, /attachmentsOf\(key\)\.some\(item => item\.kind !== "window"\)/);
     // A standalone question takes that window's chip afresh, nothing else.
-    assert.match(start, /const fresh = standalone && Settings\.assistantWindowContext \? windowChip\(\) : null;\s*const sent = carries \? attachments : fresh !== null \? \[fresh\] : \[\];/);
+    assert.match(start, /const fresh = standalone && Settings\.assistantWindowContext \? windowChip\(\) : null;\s*const sent = carries \? attachments : aside \? asideAttachments : fresh !== null \? \[fresh\] : \[\];/);
     const back = /function giveScreenBack\(key, path, output\) \{[^]*?\n    \}\n/.exec(source)[0];
     // One taken there meanwhile wins; the returned one goes.
     assert.match(back, /if \(key === draftKey\) \{\s*if \(screenAttached && screenPath !== ""\) \{\s*Quickshell\.execDetached\(\["rm", "-f", "--", path\]\);\s*return;\s*\}\s*screenPath = path;\s*screenOutput = output;\s*screenAttached = true;/);
@@ -406,4 +413,22 @@ test("the reply's actions wrap in the card and the opened steps start in view", 
     assert.match(reply, /readonly property real chromeHeight:[^]*?actions\.visible \? actions\.height \+ spacing : 0/);
     assert.match(reply, /readonly property real aboveField:[^]*?actions\.visible \? actions\.height \+ spacing : 0/);
     assert.match(reply, /function showSteps\(\) \{\s*scroller\.to = Math\.max\(0, Math\.min\(stepsView\.y, bodyFlick\.contentHeight - bodyFlick\.height\)\);/);
+});
+
+test("Ask Whiz's question goes after the words a field holds, once", () => {
+    assert.equal(V.withQuestion("", "Why did this happen?"), "Why did this happen?");
+    assert.equal(V.withQuestion("  \n", "Why did this happen?"), "Why did this happen?");
+    assert.equal(V.withQuestion("My own words \n", "Why did this happen?"), "My own words\n\nWhy did this happen?");
+    assert.equal(V.withQuestion("My own words\n\nWhy did this happen?", "Why did this happen?"),
+        "My own words\n\nWhy did this happen?");
+    assert.equal(V.withQuestion("Why did this happen?", "Why did this happen?"), "Why did this happen?");
+    assert.equal(V.withQuestion("Kept", "  "), "Kept");
+});
+
+test("the same thing asked about twice is attached once", () => {
+    const list = [{ id: "a1", kind: "text", label: "Disk full", text: "Disk full" }];
+    assert.equal(V.holdsSame(list, { kind: "text", label: "Disk full", text: "Disk full" }), true);
+    assert.equal(V.holdsSame(list, { kind: "text", label: "Disk full", text: "Other" }), false);
+    assert.equal(V.holdsSame([], { kind: "text", label: "x" }), false);
+    assert.equal(V.holdsSame(list, null), false);
 });

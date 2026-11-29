@@ -548,7 +548,7 @@ Item {
                         primary: true
                         glyph: "lock"
                         enabled: root.service.actions.apply && !root.service.requestPending
-                        text: root.service.requestPending ? I18n.tr("Waiting for authorization…")
+                        text: root.service.requestPending ? I18n.tr("Waiting for authorisation…")
                             : root.update ? I18n.tr("Install update") : I18n.tr("Apply change")
                         onTriggered: root.service.apply()
                     }

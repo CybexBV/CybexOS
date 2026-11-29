@@ -191,7 +191,7 @@ in pkgs.testers.runNixOSTest {
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
-  nodes.machine = { lib, ... }: {
+  nodes.machine = { ... }: {
     imports = [ module ];
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = true; steam = false; docker = false; }; };
     # Not what this checks, and its snap download made the check fail
@@ -211,7 +211,6 @@ in pkgs.testers.runNixOSTest {
       qemu.options = [ "-no-user-config" "-device virtio-vga,xres=1280,yres=800" ];
     };
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     import json

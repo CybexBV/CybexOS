@@ -338,7 +338,7 @@ test("the lock screen's text and field grow with the shell's text size", () => {
     assert.equal(section(small, "input-field").size, "214, 39");
 });
 
-// cybexos-runtime adds the sign-in factors at lock time (docs/security.md).
+// cybexos-runtime adds the sign-in factors at lock time (docs/hardware-security.md).
 test("the lock screen gains the fingerprint-free PAM service and hyprlock's fingerprint check", t => {
     const f = resolverFixture(t);
     const runtime = path.join(f.root, "run");

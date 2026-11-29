@@ -2,10 +2,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import "DockHelpers.js" as DockHelpers
 import "WindowCommands.js" as WindowCommands
-import "LauncherProviders.js" as ProviderHelpers
 
 // The dock's shared model and actions (DockWindow.qml draws it on each
 // eligible output). No eligible output means this singleton is not constructed.
@@ -24,13 +22,13 @@ Singleton {
     readonly property string browserId: String(effectiveDefaults.browser || "").replace(/\.desktop$/, "")
     readonly property string terminalId: String(effectiveDefaults.terminal || "").replace(/\.desktop$/, "")
     readonly property string filesId: String(effectiveDefaults.files || "").replace(/\.desktop$/, "")
-    property var webApps: []
+    // The shared web-app list (WebApps.qml), read again when desktop entries
+    // change. No network or per-window subprocess.
+    readonly property var webApps: WebApps.apps
     readonly property var desktopApps: DesktopEntries.applications.values
 
-    // One local registry read on construction and when desktop entries change,
-    // coalesced across installs/removals. No network or per-window subprocess.
-    onDesktopAppsChanged: { webAppRefresh.restart(); DefaultApplications.refresh(); }
-    Component.onCompleted: { webAppRefresh.restart(); refreshDefaults(); }
+    onDesktopAppsChanged: DefaultApplications.refresh()
+    Component.onCompleted: refreshDefaults()
 
     function refreshDefaults() {
         if (defaultsRequest.busy)
@@ -106,7 +104,7 @@ Singleton {
         const entry = entryFor(app);
         if (entry && entry.name !== "")
             return entry.name;
-        return app && app.appId !== "" ? app.appId : "Application";
+        return app && app.appId !== "" ? app.appId : I18n.tr("Application");
     }
 
     function iconFor(app) {
@@ -215,24 +213,6 @@ Singleton {
             recent = DockHelpers.touchRecent(recent, activeAddress);
     }
 
-    Timer {
-        id: webAppRefresh
-        interval: 100
-        onTriggered: {
-            if (!webAppList.running)
-                webAppList.running = true;
-            else
-                restart();
-        }
-    }
-    Process {
-        id: webAppList
-        command: ["cybexos-webapp", "list", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: root.webApps = ProviderHelpers.parseWebApps(text)
-        }
-    }
-
     // GIO and xdg-terminal-exec resolve personal and system defaults together.
     // This shared singleton queries only the effective IDs on periodic ticks;
     // installed-app changes above still refresh the Settings catalog.
@@ -244,11 +224,14 @@ Singleton {
                 root.effectiveDefaults = value;
         }
     }
-    // Like every background poller, it rests while nobody is at the machine
+    // The defaults only suggest pins, so the poll rests once the person has
+    // chosen their own and catches up when they reset them. Like every
+    // background poller, it also rests while nobody is at the machine
     // (Activity.qml) and catches up when someone is back.
-    Timer { interval: 30000; repeat: true; running: !Activity.idle; onTriggered: root.refreshDefaults() }
+    onPinsExplicitChanged: if (!pinsExplicit) refreshDefaults()
+    Timer { interval: 30000; repeat: true; running: !Activity.idle && !root.pinsExplicit; onTriggered: root.refreshDefaults() }
     Connections {
         target: Activity
-        function onResumed() { root.refreshDefaults(); }
+        function onResumed() { if (!root.pinsExplicit) root.refreshDefaults(); }
     }
 }

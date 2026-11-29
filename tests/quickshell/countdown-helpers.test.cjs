@@ -29,6 +29,21 @@ test("the next wake lands exactly where the label changes", () => {
     assert.equal(C.nextChangeMs(NaN), 0);
 });
 
+test("labels read in compact units a view can translate whole", () => {
+    assert.equal(C.remainingLabel(9500), "10s");
+    assert.equal(C.remainingLabel(10 * 60000), "10m");
+    assert.equal(C.remainingLabel(125 * 60000), "2h 5m");
+    const seen = [];
+    const fill = (template, values) => {
+        seen.push(template);
+        return `<${template}|${values.join(",")}>`;
+    };
+    assert.equal(C.remainingLabel(9500, fill), "<%1s|10>");
+    assert.equal(C.remainingLabel(10 * 60000, fill), "<%1m|10>");
+    assert.equal(C.remainingLabel(125 * 60000, fill), "<%1h %2m|2,5>");
+    assert.deepEqual(seen, C.REMAINING_FORMATS, "every template is listed for the catalog");
+});
+
 test("the soonest change covers every reminder and ignores finished ones", () => {
     const now = 1_000_000_000;
     const due = ms => (now + ms) / 1000;

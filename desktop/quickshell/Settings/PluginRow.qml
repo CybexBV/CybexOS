@@ -24,19 +24,19 @@ RowCluster {
 
     // Each kind a manifest declares, as the thing it adds to the desktop.
     readonly property var kindLabels: ({
-        "bar-widget": "a bar widget",
-        "panel": "a panel",
-        "overlay": "an overlay",
-        "menu": "a menu",
-        "service": "a background service",
-        "bar": "a replacement bar"
+        "bar-widget": I18n.tr("a bar widget"),
+        "panel": I18n.tr("a panel"),
+        "overlay": I18n.tr("an overlay"),
+        "menu": I18n.tr("a menu"),
+        "service": I18n.tr("a background service"),
+        "bar": I18n.tr("a replacement bar")
     })
     readonly property string adds: {
         const parts = (plugin.kinds || []).map(kind => kindLabels[kind] || "").filter(part => part !== "");
         if (parts.length === 0)
             return "";
-        return "adds " + (parts.length === 1 ? parts[0]
-            : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]);
+        return I18n.format("adds %1", [parts.length === 1 ? parts[0]
+            : I18n.format("%1 and %2", [parts.slice(0, -1).join(", "), parts[parts.length - 1]])]);
     }
     readonly property string loadError: plugin.error || Object.keys(OmarchyPlugins.errors)
         .filter(key => key.startsWith(plugin.id + ":"))
@@ -52,7 +52,7 @@ RowCluster {
         id: row
         width: parent.width
         label: root.plugin.name
-        hint: [root.plugin.id, root.plugin.version || "Unknown version", root.adds]
+        hint: [root.plugin.id, root.plugin.version || I18n.tr("Unknown version"), root.adds]
             .filter(part => part !== "").join(" · ")
         // A plugin is enabled or not; there is no default to go back to.
         dirty: false
@@ -73,7 +73,7 @@ RowCluster {
                 metrics: Theme.switchRow
                 checked: root.plugin.enabled === true
                 enabled: !UserPlugins.busy
-                accessibleName: "Enable " + root.plugin.name
+                accessibleName: I18n.format("Enable %1", [root.plugin.name])
                 onToggled: value => root.run([value ? "enable" : "disable", root.plugin.id])
             }
             SettingsAction {
@@ -156,7 +156,7 @@ RowCluster {
             text: I18n.tr("Clone")
             glyph: "content_copy"
             enabled: !UserPlugins.busy && cloneRow.text.trim() !== ""
-            Accessible.name: "Clone " + root.plugin.name
+            Accessible.name: I18n.format("Clone %1", [root.plugin.name])
             function trigger() {
                 if (!enabled)
                     return;
@@ -188,7 +188,7 @@ RowCluster {
             glyph: "delete"
             danger: true
             enabled: !UserPlugins.busy
-            Accessible.name: "Remove " + root.plugin.name
+            Accessible.name: I18n.format("Remove %1", [root.plugin.name])
             onTriggered: {
                 root.run(["remove", root.plugin.id]);
                 root.confirmRemoval = false;

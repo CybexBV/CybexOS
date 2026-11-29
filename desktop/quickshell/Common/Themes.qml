@@ -5,7 +5,7 @@ import Qt.labs.folderlistmodel
 import "SettingsHelpers.js" as SettingsHelpers
 import "ThemeHelpers.js" as ThemeHelpers
 
-// Named appearance themes (docs/shell-appearance.md#themes). The theme files,
+// Named appearance themes (theme packages: docs/customization.md). The theme files,
 // their validation, wallpaper copying and the mapping of a theme to settings
 // live in scripts/theme-packs.py, which `cybex theme` runs too; this lists
 // themes for Settings → Appearance and applies one as a single undoable
@@ -158,7 +158,7 @@ Singleton {
             }
             // The new theme is made from these settings, so it is current.
             Settings.set("theme", reply.id);
-            root.message = "Saved as " + reply.name;
+            root.message = I18n.format("Saved as %1", [reply.name]);
             root.refresh();
         }
     }

@@ -38,6 +38,16 @@ SettingsGroup {
     function pendingFor(uuid) {
         return root.request.uuid === uuid ? String(root.request.op || "") : "";
     }
+    // NetworkHelpers.vpnStateText() in the session's language.
+    function stateText(vpn, pending) {
+        const text = NetworkHelpers.vpnStateText(vpn, pending);
+        return ({
+            "Connecting…": I18n.tr("Connecting…"),
+            "Disconnecting…": I18n.tr("Disconnecting…"),
+            "Connected": I18n.tr("Connected"),
+            "Off": I18n.tr("Off")
+        })[text] || text;
+    }
 
     Connections {
         target: root.service
@@ -73,14 +83,14 @@ SettingsGroup {
                 width: parent.width
                 label: entry.vpn.name
                 hint: entry.error !== "" ? entry.error
-                    : NetworkHelpers.vpnLabel(entry.vpn) + " · " + NetworkHelpers.vpnStateText(entry.vpn, entry.pending)
+                    : NetworkHelpers.vpnLabel(entry.vpn) + " · " + root.stateText(entry.vpn, entry.pending)
                 hintTone: entry.error !== "" ? "error" : entry.vpn.state === "activated" ? "active" : "info"
 
                 SettingsAction {
                     visible: !entry.confirming
                     anchors.verticalCenter: parent.verticalCenter
                     compact: true
-                    text: "Remove " + entry.vpn.name + "…"
+                    text: I18n.format("Remove %1…", [entry.vpn.name])
                     tooltip: I18n.tr("Remove…")
                     glyph: "delete"
                     danger: true
@@ -92,7 +102,7 @@ SettingsGroup {
                     metrics: Theme.switchRow
                     checked: entry.pending !== "" ? entry.pending === "connect" : NetworkHelpers.isVpnActive(entry.vpn)
                     enabled: !root.service.busy
-                    accessibleName: "Connect " + entry.vpn.name
+                    accessibleName: I18n.format("Connect %1", [entry.vpn.name])
                     onToggled: value => root.run(value ? "connect" : "disconnect", {uuid: entry.modelData})
                 }
             }
@@ -100,7 +110,7 @@ SettingsGroup {
                 width: parent.width
                 divider: false
                 visible: entry.confirming
-                label: "Remove " + entry.vpn.name + "?"
+                label: I18n.format("Remove %1?", [entry.vpn.name])
                 hint: I18n.tr("Its settings and saved sign-in are deleted from this computer.")
                 hintTone: "warning"
 

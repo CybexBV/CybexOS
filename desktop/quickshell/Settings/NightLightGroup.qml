@@ -13,8 +13,8 @@ SettingsGroup {
         settingKey: "nightLight"
         description: SysInfo.nightLightError !== "" ? SysInfo.nightLightError
             : SysInfo.nightLightPending
-                ? (Settings.nightLight ? "Starting…" : "Stopping…")
-            : "Warms the screen to reduce blue light"
+                ? (Settings.nightLight ? I18n.tr("Starting…") : I18n.tr("Stopping…"))
+            : I18n.tr("Warms the screen to reduce blue light")
         hintTone: SysInfo.nightLightError !== "" ? "error" : "info"
     }
     SliderRow {

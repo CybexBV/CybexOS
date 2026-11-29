@@ -177,7 +177,8 @@ dev_command() {
 # Applies the shell's idle timeouts (shell.json) to the vendor hypridle
 # configuration. Prints the rendered file, or the vendor file when rendering is
 # impossible, so a broken settings file never leaves the session without idle
-# locking.
+# locking. The shell keeps that file in ~/.config whatever XDG_CONFIG_HOME
+# says (Common/Settings.qml).
 render_hypridle_config() {
   local vendor=$1 script output_dir output temporary session_action
   script=$(runtime_path quickshell)/scripts/hypridle-config.py
@@ -191,7 +192,7 @@ render_hypridle_config() {
     printf '%s\n' "$vendor"
     return 0
   fi
-  if python3 "$script" "$config_root/shell.json" "$session_action" >"$temporary" &&
+  if python3 "$script" "$HOME/.config/cybexos/shell.json" "$session_action" >"$temporary" &&
       mv -f -- "$temporary" "$output"; then
     printf '%s\n' "$output"
   else
@@ -292,6 +293,9 @@ EOF
 # applications folders until the next login, hiding the system's indexed OAuth2
 # handler from xdg-desktop-portal. Drop only those unindexed package share
 # directories; keep -icons symlinks, gsettings-schemas subpaths and everything else.
+# This and scrub_stale_session_data_dirs exist only for sessions started before
+# 1.0.35; remove both, and their call in exec_runtime, with the NixOS 26.11
+# release.
 strip_stale_data_dirs() {
   local value=$1 entry changed=0
   local -a entries=() kept=()
@@ -312,6 +316,7 @@ strip_stale_data_dirs() {
   printf '%s\n' "${kept[*]}"
 }
 
+# Only for sessions started before 1.0.35 (see strip_stale_data_dirs).
 scrub_stale_session_data_dirs() {
   local cleaned env_output line session_dirs=""
   if [[ -n ${XDG_DATA_DIRS:-} ]] && cleaned=$(strip_stale_data_dirs "$XDG_DATA_DIRS"); then

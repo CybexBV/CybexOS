@@ -50,7 +50,7 @@ Row {
             required property var modelData
             required property int index
             descriptor: root.entries.find(plugin => plugin.key === modelData)
-                || ({ id: modelData, name: modelData, width: 120, error: "Plugin disabled" })
+                || ({ id: modelData, name: modelData, width: 120, error: I18n.tr("Plugin disabled") })
             themeValues: root.themeValues
             screenName: root.screenName
             width: descriptor.width

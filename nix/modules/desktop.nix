@@ -225,7 +225,6 @@ in {
       CYBEXOS_ASSISTANT = if cfg.features.assistant then "1" else "0";
       CYBEXOS_DEVELOPER_TOOLS = if cfg.features.developer then "1" else "0";
       CYBEXOS_PROPRIETARY_APPS = if cfg.features.proprietary then "1" else "0";
-      CYBEXOS_PODMAN = if cfg.features.podman then "1" else "0";
     };
     # The pointer gallery's bundled themes: Bibata's twelve variants and Adwaita.
     environment.systemPackages = [ pkgs.bibata-cursors pkgs.adwaita-icon-theme ];

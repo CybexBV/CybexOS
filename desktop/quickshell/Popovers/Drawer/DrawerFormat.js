@@ -1,6 +1,7 @@
-// Pure formatting for the drawer's Overview (DrawerSystemHero.qml,
-// DrawerProcesses.qml) and its tab strip (DrawerTabs.qml). Keep this file
-// free of Qt APIs so
+// Pure rules for the drawer: formatting for its Overview (DrawerSystemHero.qml,
+// DrawerProcesses.qml) and tab strip (DrawerTabs.qml), the keyboard rule
+// for its segmented choices (Power profiles, DNS providers) and the quick
+// toggles' phases (DrawerTile.qml). Keep this file free of Qt APIs so
 // tests/quickshell/drawer-format.test.cjs runs the exact rules under Node.
 // Units come from Common/SysInfoHelpers.js (docs/shell-states.md): storage
 // decimal, memory binary; this file only arranges what they return.

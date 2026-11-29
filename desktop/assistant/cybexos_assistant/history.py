@@ -12,13 +12,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 from pathlib import Path
 import re
 import secrets
-import tempfile
 
-from .protocol import LOG, encode, now_ms
+from .protocol import LOG, encode, now_ms, write_private
 
 
 RETENTION = ("month", "forever", "session")
@@ -50,6 +48,17 @@ def retention(settings):
     return value if value in RETENTION else DEFAULT_RETENTION
 
 
+def stored_time(value):
+    """A stored time in milliseconds; 0 for anything that is not one, so a
+    damaged file costs its times rather than the service its start."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    try:
+        return int(value)
+    except (OverflowError, ValueError):
+        return 0
+
+
 def asked_with(entry):
     """The model, effort and fast a turn was asked with; None for each the
     agent's own default (fast: True, False, or None for Codex's setting)."""
@@ -70,7 +79,7 @@ def _turn(entry):
     stored = {
         "id": entry["id"], "prompt": str(entry.get("prompt") or ""), "text": str(entry.get("text") or ""),
         "status": status, "error": str(entry.get("error") or ""), "errorKind": str(entry.get("errorKind") or ""),
-        "startedAt": int(entry.get("startedAt") or 0), "finishedAt": int(entry.get("finishedAt") or 0),
+        "startedAt": stored_time(entry.get("startedAt")), "finishedAt": stored_time(entry.get("finishedAt")),
         "steps": [{"label": step["label"][:80], "detail": str(step.get("detail") or "")[:80],
                    "tool": bool(step.get("tool"))} for step in steps],
     } | asked_with(entry)
@@ -103,8 +112,8 @@ def _record(document):
         "id": identifier, "agent": agent,
         "session": session if isinstance(session, str) and SESSION.fullmatch(session) else None,
         "title": collapse(document.get("title") or turns[0]["prompt"], MAX_TITLE),
-        "createdAt": int(document.get("createdAt") or turns[0]["startedAt"] or 0),
-        "updatedAt": int(document.get("updatedAt") or turns[-1]["startedAt"] or 0),
+        "createdAt": stored_time(document.get("createdAt")) or turns[0]["startedAt"],
+        "updatedAt": stored_time(document.get("updatedAt")) or turns[-1]["startedAt"],
         "routine": _routine(document.get("routine")),
         "turns": turns,
     }
@@ -149,12 +158,7 @@ class History:
         if self.mode == "session" or record["id"] not in self.records:
             return
         try:
-            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".conversation-", dir=self.directory)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(encode(record))
-            os.replace(temporary, self._path(record["id"]))
+            write_private(self._path(record["id"]), encode(record), ".conversation-")
         except OSError as error:
             LOG.warning("could not save a conversation: %s", error)
 

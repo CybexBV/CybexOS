@@ -35,7 +35,7 @@ BarModule {
         // same brighter hover foreground as every other menubar icon.
         hoverColor: root.critical ? Theme.barRedText
             : root.low ? Theme.barAmber : Theme.barTextHi
-        tooltip: "Battery " + root.level + "% · " + Battery.statusText
+        tooltip: I18n.format("Battery %1% · %2", [root.level, Battery.statusText])
         tooltipAlign: 1
 
         Item {

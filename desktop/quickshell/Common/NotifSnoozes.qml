@@ -23,7 +23,7 @@ Column {
             Text {
                 width: Math.max(0, snoozeRow.width - resume.width - snoozeRow.spacing)
                 anchors.verticalCenter: parent.verticalCenter
-                text: snoozeRow.modelData.label + " · " + Qt.formatTime(new Date(snoozeRow.modelData.until), "hh:mm")
+                text: snoozeRow.modelData.label + " · " + Qt.formatTime(new Date(snoozeRow.modelData.until), Settings.timeFormat)
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu

@@ -104,8 +104,8 @@ SettingsPage {
                     { value: "always", label: I18n.tr("Always") }
                 ]
                 hint: SysInfo.idleInhibitError !== "" ? SysInfo.idleInhibitError
-                    : SysInfo.idleInhibited ? "Active · " + SysInfo.idleInhibitStatus
-                    : "Keeps the screen on and the computer from sleeping"
+                    : SysInfo.idleInhibited ? I18n.format("Active · %1", [SysInfo.idleInhibitStatus])
+                    : I18n.tr("Keeps the screen on and the computer from sleeping")
                 hintTone: SysInfo.idleInhibitError !== "" ? "error"
                     : SysInfo.idleInhibited ? "active" : "info"
                 onPicked: value => SysInfo.setIdleInhibitMode(value)

@@ -418,9 +418,13 @@ Column {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 metrics: Theme.switchCompact
-                checked: SysInfo.idleInhibited
+                // As the Overview's tile: whether the inhibitor holds, the
+                // request while it changes, and a press after a failed start
+                // retries it rather than withdrawing the request.
+                checked: SysInfo.idleInhibitPending ? SysInfo.idleInhibited : SysInfo.idleInhibitEffective
                 accessibleName: I18n.tr("Stay awake")
-                onToggled: SysInfo.toggleIdleInhibited()
+                onToggled: value => value === SysInfo.idleInhibited
+                    ? SysInfo.syncIdleInhibit() : SysInfo.toggleIdleInhibited()
             }
         }
     }

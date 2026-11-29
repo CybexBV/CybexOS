@@ -32,7 +32,7 @@ Surface {
             Accessible.role: Accessible.Button
             Accessible.name: modelData.label
             Accessible.description: modelData.panel === ""
-                ? "Open widget settings" : "Open widget details"
+                ? I18n.tr("Open widget settings") : I18n.tr("Open widget details")
             Accessible.onPressAction: row.activate()
 
             function activate() {

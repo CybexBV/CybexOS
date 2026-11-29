@@ -23,21 +23,20 @@ BarModule {
     readonly property string statusText: {
         const parts = [];
         for (const device of EthernetState.connectedDevices)
-            parts.push("Ethernet " + (device.connection || device.device));
+            parts.push(I18n.format("Ethernet %1", [device.connection || device.device]));
         if (WifiState.enabled && WifiState.connected)
-            parts.push("Wi-Fi " + WifiState.name);
+            parts.push(I18n.format("Wi-Fi %1", [WifiState.name]));
         else if (WifiState.enabled)
-            parts.push("Wi-Fi off-network");
+            parts.push(I18n.tr("Wi-Fi off-network"));
         else
-            parts.push("Wi-Fi off");
+            parts.push(I18n.tr("Wi-Fi off"));
         if (Tailscale.connected) {
+            // Tailscale is a name; its network, host and address are data.
             const identity = Tailscale.net || Tailscale.host;
-            let detail = "Tailscale" + (identity !== "" ? " " + identity : "");
-            if (Tailscale.ip !== "")
-                detail += " (" + Tailscale.ip + ")";
+            const detail = ["Tailscale", identity].filter(Boolean).join(" ");
+            parts.push(Tailscale.ip !== "" ? detail + " (" + Tailscale.ip + ")" : detail);
             if (Tailscale.exitNode)
-                detail += " · exit node";
-            parts.push(detail);
+                parts.push(I18n.tr("exit node"));
         }
         return parts.join(" · ");
     }

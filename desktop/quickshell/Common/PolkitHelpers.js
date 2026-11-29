@@ -37,8 +37,8 @@ function authenticationCue(message) {
 // that cannot take input yet. `retry` follows a scan that did not match.
 function cueText(cue, retry) {
     if (cue === "fingerprint")
-        return (retry ? "Not recognised. " : "")
-            + "Touch the fingerprint reader, or wait to enter your password.";
+        return retry ? "Not recognised. Touch the fingerprint reader, or wait to enter your password."
+            : "Touch the fingerprint reader, or wait to enter your password.";
     if (cue === "securityKey")
         return "Touch your security key, or wait to enter your password.";
     return "";

@@ -81,7 +81,7 @@ Column {
                         id: label
                         x: number.width + Theme.scaled(8)
                         width: Math.min(implicitWidth, (step.width - x) * (step.detail !== "" ? 0.6 : 1))
-                        text: step.modelData.label || ""
+                        text: I18n.tr(step.modelData.label || "")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: Theme.textMid

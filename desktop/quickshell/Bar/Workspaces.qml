@@ -231,9 +231,10 @@ Rectangle {
                 z: 2
 
                 Accessible.role: Accessible.Button
-                Accessible.name: I18n.tr("Workspace") + " " + label
-                    + (focused ? ", current" : urgent ? ", urgent"
-                        : exists ? ", occupied" : ", empty")
+                Accessible.name: focused ? I18n.format("Workspace %1, current", [label])
+                    : urgent ? I18n.format("Workspace %1, urgent", [label])
+                    : exists ? I18n.format("Workspace %1, occupied", [label])
+                    : I18n.format("Workspace %1, empty", [label])
                 Accessible.onPressAction: {
                     workspaceState.pulseCenter();
                     root.focusWorkspace(wsId);

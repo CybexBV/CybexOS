@@ -7,7 +7,7 @@ cybexos_system_theme(path), which reload() calls through `hyprctl eval` so a
 theme change never needs a full config reload (that would also re-read glass
 and display state the shell changes at runtime). A key that user.lua (or
 anything else) has set since the theme last applied it is left alone until the
-next config reload; see docs/system-theme.md.
+next config reload.
 
 Rounding is deliberately absent: it matches Theme.surfaceRadius, a fixed part
 of the shell's geometry, and never follows the user's corner setting.

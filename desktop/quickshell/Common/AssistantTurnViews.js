@@ -185,6 +185,30 @@ function widgetOnBar(id, added, enabled) {
     return (added || []).indexOf(id) !== -1 || (enabled || []).indexOf(id) !== -1;
 }
 
+// A question asked from elsewhere (Ask Whiz) into a field that may already
+// hold the person's own words: both stay, the question after a blank line,
+// and the same question asked again is not added twice.
+function withQuestion(field, question) {
+    var asked = String(question || "").trim();
+    var kept = String(field || "").replace(/\s+$/, "");
+    if (asked === "")
+        return String(field || "");
+    if (kept.trim() === "")
+        return asked;
+    if (kept === asked || kept.slice(-(asked.length + 2)) === "\n\n" + asked)
+        return kept;
+    return kept + "\n\n" + asked;
+}
+
+// Whether `list` holds an attachment carrying the same thing as `item`:
+// Ask Whiz from the same place twice attaches it once.
+function holdsSame(list, item) {
+    return !!item && (list || []).some(function(entry) {
+        return entry.kind === item.kind && String(entry.label || "") === String(item.label || "")
+            && String(entry.text || "") === String(item.text || "") && String(entry.path || "") === String(item.path || "");
+    });
+}
+
 var exported = {
     STREAM_TAIL: STREAM_TAIL,
     MAX_DRAFTS: MAX_DRAFTS,
@@ -199,7 +223,9 @@ var exported = {
     noteAsked: noteAsked,
     retryable: retryable,
     contextLost: contextLost,
-    widgetOnBar: widgetOnBar
+    widgetOnBar: widgetOnBar,
+    withQuestion: withQuestion,
+    holdsSame: holdsSame
 };
 
 if (typeof module !== "undefined" && module.exports)

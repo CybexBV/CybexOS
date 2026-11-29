@@ -99,8 +99,8 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   agent, model and effort. A click opens a small picker that floats over the
   box, its tail on the logo: above a reply's field, below a new box's. It
   holds the agent (Claude Code or Codex), a ticked list of its models
-  (Default leaves it to the agent's own setting), its effort (Auto, then Low
-  to Max; Codex also has None) and, for Codex signed in with ChatGPT,
+  (Default leaves it to the agent's own setting), its effort (Default, then Low
+  to Max, Extra high shown short as XHigh; Codex also has None) and, for Codex signed in with ChatGPT,
   **Fast**, which answers sooner and uses the plan's limits faster. A bolt on
   the logo says Fast is on. The answer and the field stay where they are
   under it. The choice is for this conversation only; Settings → Assistant
@@ -179,9 +179,11 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   detach.
 - **Ask Whiz where things go wrong.** A failure notification (critical, or one
   that reads as an error) carries an **Ask Whiz** action, and Software
-  Update's problem page an **Ask Whiz about this** button. Either opens the
-  box with what that place knows attached as a chip and the question typed;
-  nothing is sent until Enter. They show only while Whiz can answer.
+  Update's problem page an **Ask Whiz about this** button. Either opens a new
+  conversation with what that place knows attached as a chip and the question
+  typed; nothing is sent until Enter. A question you were still typing
+  elsewhere is kept, and while Whiz works on something else the question
+  appears in the working box's own field. They show only while Whiz can answer.
 - **Ask where a setting is.** "Where do I change the wallpaper?" or "where
   do I turn on the glass effect?" opens Settings on that page, scrolled to
   the row (a folded **Advanced** group unfolds), and a small Whiz stands
@@ -365,17 +367,24 @@ while refusals and Undo remain in effect:
 | Update history and build logs (`cybex update history`, `cybex update log ID`) | Allowed, without a password in the administrator's own session ([Updates](updates.md)) |
 | Editing desktop preferences (`~/.config/cybexos/…`) and personal plugins (`~/.local/share/cybexos/plugins/…`) | Allowed; the reply offers **Undo** |
 | Staging a system change (`cybex update stage local` or another scope, `firmware` included; `cybex apps install --json …` with NixOS apps and `cybex apps remove --json --source nix …`; the desktop's own `cybex software stage …`) | Allowed; administrator authentication is still requested by polkit. With `--yes` (applies without the review) or without `--json` (waits to confirm), `cybex apps` is an ordinary command |
-| `cybex apps install` or `remove` that may change a Flathub app (a Flathub ID such as `org.gimp.GIMP`, `--source flathub`, a removal without `--source nix`, which may match a Flathub app by ID or display name, or a word a shell expansion makes) | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools: `cybex apps` would change the account at once, without the approval card or Undo those tools give. The policy reads the words the way the CLI's argparse does (options anywhere, `--source=…` and unique abbreviations, `--`, quoted names with spaces) and checks every command of a pipeline, `&&`/`;` chain, subshell, substitution and `sh -c` script, like the other refusals |
+| `cybex apps install` or `remove` that may change a Flathub app (a Flathub ID such as `org.gimp.GIMP`, `--source flathub`, a removal without `--source nix`, which may match a Flathub app by ID or display name, or a word a shell expansion makes) | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools: `cybex apps` would change the account at once, without the approval card or Undo those tools give. The policy reads the line the way the shell does (`desktop/assistant/cybexos_assistant/shell.py`) and the words the way the CLI's argparse does (options anywhere, `--source=…` and unique abbreviations, `--`, quoted names with spaces) and checks every command of a pipeline, `&&`/`;` chain, subshell, substitution and `sh -c` script, like the other refusals |
+| `cybex software flathub install`, `remove` or `update`; `flatpak install`, `uninstall` or `remove` | Refused, with a pointer to the `flatpak_install` and `flatpak_remove` tools |
 | Applying a staged change (`cybex update apply …`) | A review card with the actual package changes; **Apply…** then asks for the administrator password |
 | Vendor files (`/nix/store`, `/etc/cybexos`, `/run/current-system`) | Refused |
-| `nixos-rebuild`, `sudo`, rebooting or powering off | Refused |
+| `nixos-rebuild`, `sudo`, rebooting or powering off, also behind `env`, `command`, `exec`, `nohup`, `nice`, `timeout`, `xargs`, `setsid`, `flock`, `watch`, `systemd-run`, `busybox`, `eval`, `sh -c` or fish's `-c`, `--command` and `-C`/`--init-command`, and `systemctl start` of a power target; a command line nested too deeply to check | Refused |
+| A shell that reads its script from its input (fed by a pipe, `<`, a here-document or here-string: `echo reboot \| bash`, `bash -s < x`, `bash <<< …`, also inside a fed group or loop) or from `/dev/stdin`, a `/dev/fd` path or a process substitution (`bash <(curl …)`, `source <(…)`) | Refused: the script can't be checked first. A script file (`cmd \| bash script.sh`) and `bash -c` are handled like any other command |
 | Any other command or file edit | An approval card: Allow once, Allow for this conversation, or Deny |
 
 The person's own agent settings still apply on top: a rule in
 `~/.claude/settings.json` that already allows a tool is honored by Claude
 Code. Codex runs with a read-only sandbox and routes write and escalation
-requests through the assistant. **Always allow** answers each request
-automatically, so ownership checks still run on subsequent requests.
+requests through the assistant. The assistant answers each Codex request
+for that request alone (permissions for the turn), never for Codex's whole
+session, so Codex asks again every time and ownership checks, snapshots for
+Undo and the refusals still run on later requests. **Allow for this
+conversation** is the assistant's own memory: the same command or the same
+files are allowed again in that conversation without a card. **Always allow**
+answers each request automatically.
 
 New widgets are created disabled. When a reply created one, **Add to bar**
 enables it with `cybex plugin enable`.

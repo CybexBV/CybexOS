@@ -3,15 +3,27 @@
 // milliseconds, so a view can wake exactly when a label changes instead of
 // re-reading a seconds clock for as long as it is open.
 
-function remainingLabel(leftMs) {
+function remainingLabel(leftMs, format) {
+    var fill = format || fillTemplate;
     var seconds = Math.max(0, Math.ceil(Number(leftMs) / 1000));
     if (seconds < 60)
-        return seconds + "s";
+        return fill("%1s", [seconds]);
     var minutes = Math.ceil(seconds / 60);
     if (minutes < 60)
-        return minutes + "m";
+        return fill("%1m", [minutes]);
     var hours = Math.floor(minutes / 60);
-    return hours + "h " + (minutes % 60) + "m";
+    return fill("%1h %2m", [hours, minutes % 60]);
+}
+
+// The compact units above, whole, so a view can pass I18n.format and
+// translate them (tests/quickshell/i18n-keys.cjs lists them).
+var REMAINING_FORMATS = ["%1s", "%1m", "%1h %2m"];
+
+function fillTemplate(template, values) {
+    return template.replace(/%([1-9])/g, function (match, digit) {
+        var value = values[Number(digit) - 1];
+        return value === undefined ? match : String(value);
+    });
 }
 
 // Milliseconds until remainingLabel(leftMs) next reads differently, or 0 once
@@ -39,6 +51,6 @@ function soonestChangeMs(dueSecs, nowMs) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { remainingLabel: remainingLabel,
+    module.exports = { remainingLabel: remainingLabel, REMAINING_FORMATS: REMAINING_FORMATS,
         nextChangeMs: nextChangeMs, soonestChangeMs: soonestChangeMs };
 }

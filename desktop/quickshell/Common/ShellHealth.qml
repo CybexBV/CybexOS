@@ -27,11 +27,12 @@ Singleton {
     readonly property int issueCount: recentWarnings.length
     readonly property bool healthy: serviceActive
         && deploymentStatus !== "failed" && deploymentStatus !== "rolled-back"
-    readonly property string statusLabel: !serviceActive ? "Service unavailable"
-        : deploymentStatus === "failed" ? "Deployment failed"
-        : deploymentStatus === "rolled-back" ? "Rolled back"
-        : issueCount > 0 ? issueCount + (issueCount === 1 ? " issue" : " issues")
-        : "Healthy"
+    readonly property string statusLabel: !serviceActive ? I18n.tr("Service unavailable")
+        : deploymentStatus === "failed" ? I18n.tr("Deployment failed")
+        : deploymentStatus === "rolled-back" ? I18n.tr("Rolled back")
+        : issueCount === 1 ? I18n.tr("1 issue")
+        : issueCount > 0 ? I18n.format("%1 issues", [issueCount])
+        : I18n.tr("Healthy")
 
     function refresh() {
         if (probe.running)
@@ -48,10 +49,10 @@ Singleton {
         const hours = Math.floor((seconds % 86400) / 3600);
         const minutes = Math.floor((seconds % 3600) / 60);
         if (days > 0)
-            return days + "d " + hours + "h";
+            return I18n.format("%1d %2h", [days, hours]);
         if (hours > 0)
-            return hours + "h " + minutes + "m";
-        return Math.max(1, minutes) + "m";
+            return I18n.format("%1h %2m", [hours, minutes]);
+        return I18n.format("%1m", [Math.max(1, minutes)]);
     }
 
     function finishProbe() {

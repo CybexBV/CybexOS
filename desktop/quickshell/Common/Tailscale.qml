@@ -30,14 +30,14 @@ Singleton {
     readonly property bool needsLogin: backendState === "NeedsLogin"
     readonly property bool needsApproval: backendState === "NeedsMachineAuth"
     readonly property string statusText: actionError !== "" ? actionError
-        : missing ? "Tailscale is not installed"
-        : statusError !== "" ? "Tailscale service unavailable"
-        : !statusKnown ? "Checking status…"
-        : connected ? "Connected"
-        : needsApproval ? "Waiting for administrator approval"
-        : authPending && authUrl !== "" ? "Waiting for sign-in…"
-        : busy || authPending || backendState === "Starting" ? "Connecting…"
-        : needsLogin ? "Sign-in required" : "Disconnected"
+        : missing ? I18n.tr("Tailscale is not installed")
+        : statusError !== "" ? I18n.tr("Tailscale service unavailable")
+        : !statusKnown ? I18n.tr("Checking status…")
+        : connected ? I18n.tr("Connected")
+        : needsApproval ? I18n.tr("Waiting for administrator approval")
+        : authPending && authUrl !== "" ? I18n.tr("Waiting for sign-in…")
+        : busy || authPending || backendState === "Starting" ? I18n.tr("Connecting…")
+        : needsLogin ? I18n.tr("Sign-in required") : I18n.tr("Disconnected")
     property string host: ""
     property string net: ""
     property string ip: ""
@@ -266,7 +266,8 @@ Singleton {
             && (connected || authPending && (authUrl !== "" || needsApproval))
             && (code === 124 || TailscaleHelpers.waitingTimeout(detail));
         if (code !== 0 && !waiting) {
-            actionError = TailscaleHelpers.errorMessage(code, detail, actionProc.privileged);
+            // Its fixed sentences are catalog entries; Tailscale's own output stays as it is.
+            actionError = I18n.tr(TailscaleHelpers.errorMessage(code, detail, actionProc.privileged));
             authPending = false;
             authUrl = "";
             browserRequested = false;
@@ -291,8 +292,8 @@ Singleton {
             root.authUrl = "";
             root.browserRequested = false;
             root.actionError = root.needsApproval
-                ? "This device still needs administrator approval. Reopen Tailscale to check its status."
-                : "Sign-in has not completed. Try again to get a sign-in link.";
+                ? I18n.tr("This device still needs administrator approval. Reopen Tailscale to check its status.")
+                : I18n.tr("Sign-in has not completed. Try again to get a sign-in link.");
         }
     }
 
@@ -336,7 +337,7 @@ Singleton {
         interval: 90000
         running: actionProc.running
         onTriggered: {
-            actionProc.errorText = "Authorization timed out. Try again.";
+            actionProc.errorText = "Authorisation timed out. Try again.";
             actionProc.running = false;
         }
     }

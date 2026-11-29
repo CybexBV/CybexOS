@@ -81,6 +81,9 @@ Singleton {
     property bool autoHide: defaults.autoHide
     property bool exclusive: defaults.exclusive
     property bool clock24: defaults.clock24
+    // How every time of day the shell writes reads: the 12/24-hour choice,
+    // not the locale's default (docs/shell-states.md: Formats).
+    readonly property string timeFormat: clock24 ? "HH:mm" : "h:mm AP"
     property string unit: defaults.unit
     property int warmth: defaults.warmth
     property string osd: defaults.osd
@@ -213,11 +216,11 @@ Singleton {
         { id: "home", label: I18n.tr("Home"), glyph: "home",
             description: I18n.tr("This computer at a glance") },
         { id: "appearance", group: "Personalize", label: I18n.tr("Appearance"), glyph: "palette",
-            description: I18n.tr("Theme, text and size, colors, pointer and panels") },
+            description: I18n.tr("Theme, text and size, colours, pointer and panels") },
         { id: "wallpaper", group: "Personalize", label: I18n.tr("Wallpaper"), glyph: "image",
             description: I18n.tr("Desktop image and automatic rotation") },
         { id: "bar", group: "Personalize", label: I18n.tr("Bar & Control Center"), glyph: "space_dashboard",
-            description: I18n.tr("Widgets, Control Center, placement and behavior") },
+            description: I18n.tr("Widgets, Control Center, placement and behaviour") },
         { id: "workspaces", group: "Personalize", label: I18n.tr("Workspaces & dock"), glyph: "view_quilt",
             description: I18n.tr("Per-display workspaces, layouts, floating windows and the dock") },
         { id: "notifications", group: "Personalize", label: I18n.tr("Notifications"), glyph: "notifications",

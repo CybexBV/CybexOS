@@ -46,7 +46,7 @@ def validate_screenshot(shots_dir, value):
         raise RpcFault(-32602, "The screenshot is no longer available.") from None
     if not policy.under(str(real), str(root)) or real == root or not real.is_file() \
             or real.suffix.lower() not in IMAGE_SUFFIXES or real.stat().st_size > MAX_SCREENSHOT:
-        raise RpcFault(-32602, "The screenshot must be a PNG or JPEG taken by the assistant.")
+        raise RpcFault(-32602, "The screenshot must be an image the assistant took (PNG, JPEG, WebP or GIF).")
     return real
 
 
@@ -75,7 +75,7 @@ def collect_attachments(shots_dir, value, validate=None):
             try:
                 images.append(check_screenshot(item.get("path")))
             except RpcFault as fault:
-                raise RpcFault(fault.code, "An attached image is no longer available, or is not a PNG or JPEG.") \
+                raise RpcFault(fault.code, "An attached image is no longer available, or is not a PNG, JPEG, WebP or GIF.") \
                     from None
             notes.append({"kind": "image", "label": label, "screenshot": item.get("screenshot") is True})
         elif kind == "file":

@@ -125,7 +125,7 @@ Singleton {
     readonly property bool overviewVisible: Helpers.overviewVisible(hasUpdates,
         nixosPending ? { request: deployment.request } : deployment, error)
     readonly property string summary: deployment.available === false ? deployment.phase || "System updates are available after installation."
-        : requester.busy ? "Waiting for authorization…"
+        : requester.busy ? "Waiting for authorisation…"
         : Helpers.active(deployment.state) ? runPhaseLabel
         : Helpers.pending(deployment.request) ? "Starting the system update request…"
         : ready ? (deployment.changeKind === "update" ? "Ready to update" : "System change ready for review")

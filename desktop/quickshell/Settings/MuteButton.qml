@@ -11,7 +11,7 @@ Rectangle {
     property string glyph: "volume_up"
     property string mutedGlyph: "volume_off"
     // What the button mutes, for its accessible name: "output", "Firefox".
-    property string channelName: "audio"
+    property string channelName: I18n.tr("audio")
     signal toggled()
 
     width: Theme.settingsControlHeight
@@ -23,7 +23,7 @@ Rectangle {
     opacity: enabled ? 1 : 0.45
     activeFocusOnTab: enabled && visible
     Accessible.role: Accessible.CheckBox
-    Accessible.name: "Mute " + root.channelName
+    Accessible.name: I18n.format("Mute %1", [root.channelName])
     Accessible.checkable: true
     Accessible.checked: root.muted
     Accessible.onToggleAction: root.trigger()

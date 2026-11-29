@@ -105,8 +105,9 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - closeButton.width - 38
                     text: NetworkOverlayState.page === "qr"
-                        ? (NetworkOverlayState.qrInfo.hotspot ? "Join the hotspot" : "Share Wi-Fi")
-                        : NetworkOverlayState.page === "tailscale" ? "Connect to Tailscale" : "Internet speed"
+                        ? (NetworkOverlayState.qrInfo.hotspot ? I18n.tr("Join the hotspot") : I18n.tr("Share Wi-Fi"))
+                        : NetworkOverlayState.page === "tailscale" ? I18n.tr("Connect to Tailscale")
+                        : I18n.tr("Internet speed")
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.heading
                     font.weight: Theme.weightSemibold
@@ -188,10 +189,10 @@ PanelWindow {
 
             Text {
                 width: parent.width
-                text: Tailscale.connected ? "This device is connected"
-                    : Tailscale.needsApproval ? "Waiting for administrator approval"
+                text: Tailscale.connected ? I18n.tr("This device is connected")
+                    : Tailscale.needsApproval ? I18n.tr("Waiting for administrator approval")
                     : Tailscale.authPending ? Tailscale.statusText
-                    : "Connect this device to Tailscale"
+                    : I18n.tr("Connect this device to Tailscale")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.heading
                 font.weight: Theme.weightSemibold
@@ -204,10 +205,10 @@ PanelWindow {
                 text: Tailscale.connected
                     ? [Tailscale.host, Tailscale.net, Tailscale.ip].filter(s => s !== "").join(" · ")
                     : Tailscale.needsApproval
-                        ? "Your organization needs to approve this device. Ask your Tailscale administrator to approve it; the connection will update automatically."
+                        ? I18n.tr("Your organization needs to approve this device. Ask your Tailscale administrator to approve it; the connection will update automatically.")
                     : Tailscale.authPending
-                        ? "Finish signing in and approving this device in your browser. You can close this dialog while you finish."
-                        : "Sign in to add this computer to your private network. Your browser will open Tailscale’s sign-in page."
+                        ? I18n.tr("Finish signing in and approving this device in your browser. You can close this dialog while you finish.")
+                        : I18n.tr("Sign in to add this computer to your private network. Your browser will open Tailscale’s sign-in page.")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.primary
                 color: Theme.textMid
@@ -232,9 +233,9 @@ PanelWindow {
                 ModalButton {
                     visible: !Tailscale.connected && !Tailscale.needsApproval
                     primary: true
-                    label: Tailscale.authUrl !== "" ? "Open browser again"
-                        : Tailscale.busy ? "Preparing sign-in…"
-                        : Tailscale.actionError !== "" ? "Try again" : "Continue in browser"
+                    label: Tailscale.authUrl !== "" ? I18n.tr("Open browser again")
+                        : Tailscale.busy ? I18n.tr("Preparing sign-in…")
+                        : Tailscale.actionError !== "" ? I18n.tr("Try again") : I18n.tr("Continue in browser")
                     enabled: (!Tailscale.busy || Tailscale.authUrl !== "") && !Tailscale.missing
                     onTriggered: Tailscale.signIn()
                 }
@@ -255,8 +256,8 @@ PanelWindow {
                 }
 
                 ModalButton {
-                    label: Tailscale.connected ? "Done"
-                        : Tailscale.authPending || Tailscale.needsApproval ? "Close" : "Cancel"
+                    label: Tailscale.connected ? I18n.tr("Done")
+                        : Tailscale.authPending || Tailscale.needsApproval ? I18n.tr("Close") : I18n.tr("Cancel")
                     onTriggered: NetworkOverlayState.close()
                 }
             }
@@ -382,7 +383,7 @@ PanelWindow {
 
                         Text {
                             width: parent.width
-                            text: qr.info.ssid || "No active Wi-Fi"
+                            text: qr.info.ssid || I18n.tr("No active Wi-Fi")
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
                             font.family: Theme.fontMenu
@@ -534,12 +535,12 @@ PanelWindow {
                         return;
                     const result = root.parseOverlayResult(body, "QR generation");
                     if (!exitedNormally || lastExit !== 0 || !result.success) {
-                        qr.error = result.error || "The QR code could not be generated.";
+                        qr.error = result.error || I18n.tr("The QR code could not be generated.");
                         return;
                     }
                     qr.matrix = (Array.isArray(result.matrix) || result.matrix instanceof Array) ? result.matrix : [];
                     qr.password = qr.reveal && typeof result.password === "string" ? result.password : "";
-                    qr.error = qr.matrix.length > 0 ? "" : "The QR code was empty.";
+                    qr.error = qr.matrix.length > 0 ? "" : I18n.tr("The QR code was empty.");
                 }
             }
         }
@@ -556,7 +557,7 @@ PanelWindow {
         height: 184
         Accessible.role: Accessible.StaticText
         Accessible.name: label
-        Accessible.description: value.toFixed(value < 10 ? 1 : 0) + " megabits per second"
+        Accessible.description: I18n.format("%1 megabits per second", [value.toFixed(value < 10 ? 1 : 0)])
 
         onValueChanged: gauge.requestPaint()
         onWidthChanged: gauge.requestPaint()
@@ -774,13 +775,13 @@ PanelWindow {
 
                 Text {
                     width: parent.width
-                    text: speed.completed ? "Test complete"
-                        : speed.canceled ? "Test canceled"
-                        : speed.switching ? "Switching test device…"
-                        : speed.phase === "upload" ? "Measuring upload…"
-                        : speed.phase === "download" ? "Measuring download…"
-                        : speed.error !== "" ? "Could not measure speed"
-                        : "Finding the nearest test endpoint…"
+                    text: speed.completed ? I18n.tr("Test complete")
+                        : speed.canceled ? I18n.tr("Test canceled")
+                        : speed.switching ? I18n.tr("Switching test device…")
+                        : speed.phase === "upload" ? I18n.tr("Measuring upload…")
+                        : speed.phase === "download" ? I18n.tr("Measuring download…")
+                        : speed.error !== "" ? I18n.tr("Could not measure speed")
+                        : I18n.tr("Finding the nearest test endpoint…")
                     horizontalAlignment: Text.AlignHCenter
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
@@ -879,8 +880,8 @@ PanelWindow {
                     speed.switching = false;
                     if (!speed.completed && !speed.canceled && speed.error === "")
                         speed.error = exitSeen && lastExit === 0
-                            ? "The speed test ended without a result."
-                            : "The speed test could not complete.";
+                            ? I18n.tr("The speed test ended without a result.")
+                            : I18n.tr("The speed test could not complete.");
                 }
             }
         }

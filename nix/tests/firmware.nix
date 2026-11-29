@@ -20,7 +20,6 @@ in pkgs.testers.runNixOSTest {
     };
     users.users.tester.initialPassword = "qualification-only";
     networking.hostName = "machine";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
     # The test instrumentation otherwise forces verbose serial logging.
     boot.consoleLogLevel = lib.mkForce 0;
     boot.kernelParams = [ "plymouth.ignore-serial-consoles" ];

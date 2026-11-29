@@ -517,7 +517,6 @@ ShellRoot {
 
     // Floating workspaces get a dock automatically, independently per output.
     // The saved dock preference additionally shows it in other layouts.
-    // With no eligible output, even the shared Dock model stays unconstructed.
     Variants {
         model: Screens.layerSurfaceModel.filter(output => {
             const monitor = Hyprland.monitorFor(output.screen);

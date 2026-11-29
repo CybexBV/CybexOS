@@ -51,15 +51,16 @@ Item {
             exclusive: Settings.exclusive
         }) * ratio) + Math.round(Theme.controlSpacing * ratio)
     readonly property string timeText: Qt.formatDateTime(clock.date,
-        Settings.clock24 ? "HH:mm" : "h:mm AP")
+        Settings.timeFormat)
     readonly property string dateText: Settings.modOpts.clock.showDate
         ? Qt.formatDateTime(clock.date, Settings.modOpts.clock.dateFormat) : ""
 
     implicitHeight: Theme.scaled(96)
     Accessible.role: Accessible.Graphic
     Accessible.name: I18n.tr("Bar preview")
-    Accessible.description: (atTop ? "Top" : "Bottom") + " of the screen, "
-        + Settings.barStyle + " style, " + Theme.barHeight + " pixels high"
+    Accessible.description: atTop
+        ? I18n.format("Top of the screen, %1 style, %2 pixels high", [Settings.barStyle, Theme.barHeight])
+        : I18n.format("Bottom of the screen, %1 style, %2 pixels high", [Settings.barStyle, Theme.barHeight])
 
     SystemClock {
         id: clock

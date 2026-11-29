@@ -46,7 +46,8 @@ Usage: cybex agent [--window] [--pick]
 
 With no subcommand, launch the selected agent in the current directory. The
 first interactive launch asks for a default. --pick always asks before launch,
-and --window opens the agent in a dedicated Kitty window rooted at ~/Code.
+and --window opens the agent in its own window of the default terminal,
+rooted at ~/Code.
 
 The launcher does not add automatic-approval or permission-bypass flags.
 Authentication and agent-specific settings remain owned by the selected CLI.
@@ -80,6 +81,17 @@ agent_available() {
   command -v -- "$1" >/dev/null 2>&1
 }
 
+# Where an agent comes from when it is missing. Codex is part of every
+# installation and Claude Code of the proprietary applications; Cybex OS does
+# not bundle OpenCode.
+install_hint() {
+  case $1 in
+    opencode) printf 'Cybex OS does not include it; install OpenCode yourself' ;;
+    claude) printf "it comes with the proprietary applications: change features.proprietary to true in /etc/nixos/machine.nix and preview with 'cybex update stage local'" ;;
+    codex) printf "it is part of every Cybex OS installation; run 'cybex doctor' to check this system" ;;
+  esac
+}
+
 load_default() {
   local selected
   [[ -f $preference_file && -r $preference_file ]] || return 1
@@ -93,7 +105,7 @@ store_default() {
   supported_agent "$selected" \
     || fail 2 "unsupported agent '$selected' (choose opencode, claude, or codex)"
   agent_available "$selected" \
-    || fail 127 "$(agent_label "$selected") is not installed; enable cybexos.features.developer in /etc/nixos/local and preview with 'cybex update stage local'"
+    || fail 127 "$(agent_label "$selected") is not installed; $(install_hint "$selected")"
   mkdir -p -- "$defaults_dir" \
     || fail 1 "could not create $defaults_dir"
   temporary=$(mktemp "$defaults_dir/.agent.XXXXXX") \
@@ -118,7 +130,7 @@ pick_agent() {
     fi
   done
   ((${#choices[@]} > 0)) \
-    || fail 127 "no supported AI agent is installed; enable cybexos.features.developer in /etc/nixos/local and preview with 'cybex update stage local'"
+    || fail 127 "no supported AI agent is installed; Codex is part of every Cybex OS installation, so run 'cybex doctor' to check this system"
   # stdout is intentionally captured by the caller so only the selected ID
   # flows into the adapter; stdin remains the reliable interactive boundary.
   [[ -t 0 ]] \

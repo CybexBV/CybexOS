@@ -23,6 +23,7 @@ Singleton {
     readonly property string state: StatusHelpers.chargeState(device)
     readonly property bool pluggedIn: StatusHelpers.isPluggedIn(device, UPower.onBattery)
     readonly property bool charging: state === "charging"
-    readonly property string statusText: StatusHelpers.batteryStatus(
-        state, pluggedIn, BatteryHealth.known && BatteryHealth.enabled)
+    // In the session's language: every view shows it as it is.
+    readonly property string statusText: I18n.tr(StatusHelpers.batteryStatus(
+        state, pluggedIn, BatteryHealth.known && BatteryHealth.enabled))
 }

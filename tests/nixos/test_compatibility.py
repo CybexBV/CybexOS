@@ -18,7 +18,7 @@ CYBEXOS = '/nix/store/' + 'f' * 32 + '-source'
 NIXPKGS = '/nix/store/' + 'd' * 32 + '-source'
 HOME = '/nix/store/' + 'b' * 32 + '-source'
 ARCHIVE = {'path': CONFIG, 'inputs': {
-    'cybexos': {'path': CYBEXOS, 'inputs': {'lanzaboote': {'path': '/nix/store/' + 'l' * 32 + '-source', 'inputs': {}}}},
+    'cybexos': {'path': CYBEXOS, 'inputs': {'vendor-input': {'path': '/nix/store/' + 'l' * 32 + '-source', 'inputs': {}}}},
     'nixpkgs': {'path': NIXPKGS, 'inputs': {}},
     'home-manager': {'path': HOME, 'inputs': {}}}}
 REMOVED = 'brave has been removed from nixpkgs, as there were no committers among its maintainers to unblock security issues'
@@ -70,7 +70,9 @@ class EngineHold(unittest.TestCase):
             args = tuple(map(str, args))
             if args[:3] == ('nix', 'flake', 'archive'):
                 return json.dumps(ARCHIVE)
-            if args[:3] == ('nix', 'eval', '--raw') and any(a.endswith('.toplevel.drvPath') for a in args):
+            # The prebuilt check evaluates the candidate first (--json --apply), the probe after.
+            if ((args[:3] == ('nix', 'eval', '--raw') and any(a.endswith('.toplevel.drvPath') for a in args))
+                    or (args[:3] == ('nix', 'eval', '--json') and '--apply' in args)):
                 flake = next(a for a in args if a.startswith('path:'))
                 if 'nixpkgs-probe' in flake:
                     probe = Path(flake.removeprefix('path:').split('#')[0])
@@ -180,3 +182,18 @@ class OwnBranchTests(unittest.TestCase):
         branch = inputs.pin(lock)['ref']
         listed = json.loads((root / 'release/compatibility.json').read_text())['nixos']
         self.assertIn(inputs.release_name(branch), listed)
+
+
+class UpdaterApiTests(unittest.TestCase):
+    def test_release_json_names_the_updater_api_this_source_has(self):
+        # nix/modules/default.nix types updaterApi beside configurationApi and
+        # pluginApi, which come from release/compatibility.json; it must stay
+        # the API this source's updater speaks (trust.API), and that updater
+        # must meet the release's own minUpdater.
+        import re
+        from cybexos import trust
+        root = Path(__file__).resolve().parents[2]
+        declared = re.findall(r'^\s*updaterApi = (\d+);', (root / 'nix/modules/default.nix').read_text(), re.M)
+        self.assertEqual(declared, [str(trust.API)])
+        listed = json.loads((root / 'release/compatibility.json').read_text())
+        self.assertLessEqual(listed['minUpdater'], trust.API)

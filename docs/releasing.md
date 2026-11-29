@@ -118,7 +118,9 @@ Development commits may be pushed directly to `main`. To publish a release:
    the latest. Keep it for an urgent fix, or a release that needs no beta
    period; a prerelease version refuses it, and so does a release that
    machines on the current stable release cannot install (the compatibility
-   check `release/promote` makes, below).
+   check `release/promote` makes, below). Every publish, beta included,
+   makes the same check against the newest published release: machines on
+   it run its updater.
 
    When `gh` fails after the tag is pushed (a network failure, an
    interrupted upload), run the same command again from the same commit: a
@@ -279,8 +281,8 @@ run on the same branch replaces one still going.
 It has two jobs, which start at once on two runner slots (The Beast's memory
 usually fits two of these runners at once): the checks job and the image
 job. The checks job runs the source tests
-(`tests/run`, which includes the linters in `tests/lint`: Ruff, ShellCheck
-and actionlint), the shell tests (`tests/shell-checks`: QML lint and every
+(`tests/run`, which includes the linters in `tests/lint`: Ruff, ShellCheck,
+actionlint and deadnix, and the retired-name check `scripts/check_leftovers.py`), the shell tests (`tests/shell-checks`: QML lint and every
 headless Quickshell test) and then builds **every** flake check
 (`checks.x86_64-linux.*`). It lists the flake's checks itself, so a new check
 is part of the gate the moment it is added. Omasnap's smoke suite, whose

@@ -83,9 +83,13 @@ class Redactor:
             for value in sorted({str(value).strip() for value in values if value}, key=len, reverse=True):
                 if len(value) < 3 or (kind == 'host' and value.lower() in GENERIC_HOSTS):
                     continue
-                # Brackets keep a placeholder such as [user] from matching again.
-                self.literals.append((kind, re.compile(r'(?<![\w\[-])' + re.escape(value) + r'(?![\w\]-])'),
-                                      label))
+                # Only letters and digits continue a word: NixOS joins names
+                # with - and _, and the system's store path carries the
+                # hostname (…-nixos-system-HOST-…, also in init= on the kernel
+                # command line). Brackets keep a placeholder such as [user]
+                # from matching again.
+                self.literals.append((kind, re.compile(r'(?<![A-Za-z0-9\[])' + re.escape(value)
+                                                       + r'(?![A-Za-z0-9\]])'), label))
 
     def count(self, kind, number=1):
         if number:
@@ -240,10 +244,13 @@ def hardware_summary():
                         ('Kernel command line', ['cat', '/proc/cmdline'])):
         rc, output = run(argv)
         sections.append(f'## {title}\n{output if rc == 0 else f"unavailable ({output})"}')
-    for path in ('/etc/cybexos/hardware.json', '/var/lib/cybexos/hardware-status.json',
-                 '/var/lib/cybexos/nvidia-status.json'):
-        if Path(path).is_file():
-            sections.append(f'## {path}\n{read(path).strip()}')
+    # The hardware profile this system was built with, and what cybex
+    # hardware detects and supports (docs/system-check.md).
+    profile = '/etc/cybexos/hardware-profile.json'
+    if Path(profile).is_file():
+        sections.append(f'## {profile}\n{read(profile).strip()}')
+    rc, output = run([tool('cybex'), 'hardware', '--json'])
+    sections.append(f'## cybex hardware --json\n{output if rc == 0 else f"unavailable ({output})"}')
     return '\n\n'.join(sections) + '\n'
 
 
@@ -269,9 +276,15 @@ def journal(arguments, user=False):
     return output if rc == 0 else f'unavailable ({output})'
 
 
-def diagnostics():
-    """Read-only observations, without changing or accepting deployment health."""
+def diagnostics(outputs=None):
+    """Read-only observations, without changing or accepting deployment health.
+
+    `outputs`, when given, receives the (exit code, output) of the update,
+    shell and Hyprland queries, so the bundle reuses them instead of asking
+    again.
+    """
     checks = []
+    outputs = {} if outputs is None else outputs
 
     def record(name, state, detail):
         checks.append({'name': name, 'state': state, 'detail': detail})
@@ -295,16 +308,16 @@ def diagnostics():
                 code, output = run(['systemctl', *(['--user'] if scope == 'user' else []), 'is-active', unit])
                 active = code == 0 and output == 'active'
                 record(unit, 'ok' if active else 'warning', output if active else output + note)
-    code, output = run([tool('cybex'), 'update', 'status', '--json'])
+    code, output = outputs['update'] = run([tool('cybex'), 'update', 'status', '--json'])
     deployment = json_or_text(output)
     state = deployment.get('state') if isinstance(deployment, dict) else None
     record('deployment', 'ok' if code == 0 and state in ('idle', 'done', 'ready') else 'warning',
            output[-4000:])
-    code, output = run(['hyprctl', '-j', 'configerrors'])
+    code, output = outputs['configerrors'] = run(['hyprctl', '-j', 'configerrors'])
     errors = json_or_text(output)
     healthy = code == 0 and isinstance(errors, list) and all(isinstance(error, str) and not error.strip() for error in errors)
     record('hyprland', 'ok' if healthy else 'warning', output[-4000:])
-    code, output = run([tool('cybex'), 'shell', 'status', '--json'])
+    code, output = outputs['shell'] = run([tool('cybex'), 'shell', 'status', '--json'])
     shell = json_or_text(output)
     healthy = code == 0 and isinstance(shell, dict) and shell.get('safe') is False
     record('shell', 'ok' if healthy else 'warning', output[-4000:])
@@ -317,22 +330,22 @@ def diagnostics():
 def collect():
     """Unredacted sections, by archive member name. Redaction happens once."""
     cybex = tool('cybex')
-    sections = {}
-    sections['health.json'] = json.dumps(diagnostics())
+    sections, outputs = {}, {}
+    sections['health.json'] = json.dumps(diagnostics(outputs))
     release = os_release()
     version_lines = [f'installation: {installation()}', f"os: {release.get('PRETTY_NAME', 'unknown')}",
                      f'kernel: {os.uname().release}', f'architecture: {os.uname().machine}',
                      f"session: {os.environ.get('XDG_CURRENT_DESKTOP', '')} {os.environ.get('XDG_SESSION_TYPE', '')}".strip()]
     rc, version = run([cybex, 'version'])
     version_lines.insert(0, f"cybexos: {version if rc == 0 else 'unknown'}")
-    rc, packages = run(['nix', 'path-info', '/run/current-system'])
-    version_lines += ['', '## Packages', packages]
+    rc, system = run(['nix', 'path-info', '/run/current-system'])
+    version_lines += ['', '## Running system', system if rc == 0 else f'unavailable ({system})']
     for title, argv in (('Hyprland', ['hyprctl', 'version']), ('Quickshell', ['qs', '--version'])):
         rc, output = run(argv)
         version_lines += ['', f'## {title}', output if rc == 0 else f'unavailable ({output})']
     sections['versions.txt'] = '\n'.join(version_lines) + '\n'
     sections['hardware.txt'] = hardware_summary()
-    rc, shell = run([cybex, 'shell', 'status', '--json'])
+    rc, shell = outputs['shell']
     sections['shell-health.json'] = shell if rc == 0 and json_or_text(shell) is not None else json.dumps(
         {'available': False, 'output': shell[-2000:]})
     failed = []
@@ -341,13 +354,13 @@ def collect():
         rc, output = run(argv)
         failed.append(f'## {scope}\n{output if rc == 0 else f"unavailable ({output})"}'.rstrip())
     sections['failed-units.txt'] = '\n\n'.join(failed) + '\n'
-    rc, errors = run(['hyprctl', 'configerrors'])
+    rc, errors = outputs['configerrors']
     session_log = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'hyprland/session.log'
-    sections['journal/hyprland.txt'] = (f'## hyprctl configerrors\n{errors}\n\n## {session_log}\n'
+    sections['journal/hyprland.txt'] = (f'## hyprctl -j configerrors\n{errors}\n\n## {session_log}\n'
                                         f'{read(session_log, JOURNAL_LINES)}\n')
     sections['journal/quickshell.txt'] = journal(['-u', 'quickshell.service'], user=True) + '\n'
     sections['journal/sddm.txt'] = journal(['-u', 'sddm.service']) + '\n'
-    rc, update = run([cybex, 'update', 'status', '--json'])
+    rc, update = outputs['update']
     update_units = ('cybexos-update@*.service', 'cybexos-software@*.service',
                     'cybexos-maintenance-policy@*.service', 'cybexos-maintenance@*.service',
                     'cybexos-recover.service', 'cybexos-region.service')

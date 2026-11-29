@@ -1,6 +1,5 @@
 local mainMod = "SUPER"
 local terminal = "cybexos-apps terminal --"
-local home = os.getenv("HOME")
 local features = require("features")
 local browser = "cybexos-apps browser"
 local privateBrowser = "cybexos-apps browser --private"
@@ -41,14 +40,6 @@ local function send_shortcut_once(mods, key)
 end
 
 bind(mainMod .. " + Return", hl.dsp.exec_cmd(terminal), { description = "Apps: Terminal" }, "apps.terminal")
-if features.podman then
-  bind(mainMod .. " + SHIFT + F", hl.dsp.exec_cmd(terminal .. " dev-nix-shell"),
-    { description = "Development: Nix development shell" }, "development.nix-development-shell")
-  bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd(terminal .. " dev-arch-shell"),
-    { description = "Development: Arch container shell" }, "development.arch-container-shell")
-  bind(mainMod .. " + SHIFT + D", hl.dsp.exec_cmd(terminal .. " dev-debian-shell"),
-    { description = "Development: Debian container shell" }, "development.debian-container-shell")
-end
 bind(mainMod .. " + SPACE", hl.dsp.global("quickshell:launcherToggle"), { description = "Shell: Launcher" }, "shell.launcher")
 -- A global shortcut also reports the key's release, which is what lets a
 -- tap open the assistant's box and a hold record a question (docs/assistant.md).
@@ -75,11 +66,9 @@ bind(mainMod .. " + E", hl.dsp.exec_cmd("cybexos-apps files"), { description = "
 bind(mainMod .. " + B", hl.dsp.exec_cmd(browser), { description = "Apps: Browser" }, "apps.browser")
 bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(privateBrowser), { description = "Apps: Private browser window" }, "apps.private-browser-window")
 bind(mainMod .. " + M", hl.dsp.exec_cmd(web_app("slack")), { description = "Web apps: Slack" }, "webapps.slack")
-if features.private_portal then
-  bind(mainMod .. " + P", hl.dsp.exec_cmd(home .. "/.local/bin/portal-launcher"), { description = "Apps: Portal" }, "apps.portal")
-end
-bind(mainMod .. " + S", hl.dsp.exec_cmd("spotify"), { description = "Apps: Spotify" }, "apps.spotify")
+-- Spotify and 1Password come with the proprietary applications.
 if features.proprietary_apps then
+  bind(mainMod .. " + S", hl.dsp.exec_cmd("spotify"), { description = "Apps: Spotify" }, "apps.spotify")
   bind(mainMod .. " + SHIFT + SLASH", hl.dsp.exec_cmd("1password"), { description = "Apps: 1Password" }, "apps.1password")
 end
 if features.developer_tools then

@@ -16,7 +16,7 @@ import "../Common/DisplayHelpers.js" as Displays
 SettingsPage {
     id: page
     pageReset: true
-    resetText: "Reset night light to defaults"
+    resetText: I18n.tr("Reset night light to defaults")
     bottomInset: applyBar.reservedHeight
 
     readonly property var service: DisplaySettings
@@ -49,7 +49,7 @@ SettingsPage {
         if (store.error)
             return store.error;
         if (loaderStatus && loaderStatus.error)
-            return "Hyprland ignored the saved display settings: " + loaderStatus.error;
+            return I18n.format("Hyprland ignored the saved display settings: %1", [loaderStatus.error]);
         return "";
     }
     // The selected display's group heading names the kind of display and its
@@ -64,7 +64,7 @@ SettingsPage {
         };
         const vendor = clean(monitor.make);
         const model = clean(monitor.model);
-        const kind = /^(eDP|LVDS|DSI)/.test(selected.name) ? "Built-in display" : "External display";
+        const kind = /^(eDP|LVDS|DSI)/.test(selected.name) ? I18n.tr("Built-in display") : I18n.tr("External display");
         return {
             title: kind + (vendor !== "" ? " · " + vendor : ""),
             note: selected.name + (model !== "" ? " · " + model : "")
@@ -94,26 +94,26 @@ SettingsPage {
                 continue;
             const add = what => list.push(next.length > 1 ? draft.name + " " + what : what);
             if (draft.enabled !== old.enabled)
-                add(draft.enabled ? "turned on" : "turned off");
+                add(draft.enabled ? I18n.tr("turned on") : I18n.tr("turned off"));
             if (size(draft.mode) !== size(old.mode))
-                add("resolution");
+                add(I18n.tr("resolution"));
             else if (draft.mode !== "preferred" && Math.abs(draft.mode.refresh - old.mode.refresh) >= 0.005)
-                add("refresh rate");
+                add(I18n.tr("refresh rate"));
             if (draft.scale !== old.scale)
-                add("scale");
+                add(I18n.tr("scale"));
             if (draft.transform % 4 !== old.transform % 4)
-                add("rotation");
+                add(I18n.tr("rotation"));
             if ((draft.transform >= 4) !== (old.transform >= 4))
-                add("flip");
+                add(I18n.tr("flip"));
             if (draft.mirror !== old.mirror)
-                add("mirroring");
+                add(I18n.tr("mirroring"));
             if (draft.vrr !== old.vrr)
-                add("adaptive sync");
+                add(I18n.tr("adaptive sync"));
             if (draft.x !== old.x || draft.y !== old.y)
                 moved = true;
         }
         if (moved)
-            list.push("arrangement");
+            list.push(I18n.tr("arrangement"));
         return list;
     }
 
@@ -252,14 +252,14 @@ SettingsPage {
         pending: page.dirty && !page.trialActive
         trial: page.trialActive
         busy: page.service.busy
-        title: page.trialActive ? "Keep these display settings?"
-            : page.changes.length === 1 ? "1 change not applied yet"
-            : page.changes.length + " changes not applied yet"
+        title: page.trialActive ? I18n.tr("Keep these display settings?")
+            : page.changes.length === 1 ? I18n.tr("1 change not applied yet")
+            : I18n.format("%1 changes not applied yet", [page.changes.length])
         // A standing problem disables Apply and is the line under the title;
         // applyChanges() refuses as well.
         applyEnabled: page.problem === ""
         detail: page.trialActive
-            ? "The previous settings return in " + page.secondsLeft + " s. Escape restores them now."
+            ? I18n.format("The previous settings return in %1 s. Escape restores them now.", [page.secondsLeft])
             : page.problem !== "" ? page.problem
             : page.service.error !== "" ? page.service.error
             : page.changes.join(", ").replace(/^./, first => first.toUpperCase())
@@ -333,7 +333,7 @@ SettingsPage {
                 visible: page.showRows
                 label: I18n.tr("Resolution")
                 choices: page.selected ? [{ value: "preferred",
-                    label: "Preferred (" + Displays.sizeLabel(page.selected.liveWidth, page.selected.liveHeight) + ")" }]
+                    label: I18n.format("Preferred (%1)", [Displays.sizeLabel(page.selected.liveWidth, page.selected.liveHeight)]) }]
                     .concat(page.groups.map(group => ({ value: group.id, label: group.label }))) : []
                 current: !page.selected ? "" : page.selected.mode === "preferred" ? "preferred"
                     : page.selected.mode.width + "x" + page.selected.mode.height

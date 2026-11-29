@@ -43,8 +43,8 @@ Surface {
     // list, and take over from the header's Add.
     readonly property bool empty: Notes.ready && Notes.count === 0
     readonly property string statusText: Notes.error !== "" ? Notes.error
-        : !Notes.ready ? "Loading…"
-        : Notes.undoAvailable ? "Note deleted"
+        : !Notes.ready ? I18n.tr("Loading…")
+        : Notes.undoAvailable ? I18n.tr("Note deleted")
         : ""
 
     onActiveFocusChanged: {
@@ -249,8 +249,8 @@ Surface {
 
     function modifiedDescription(updatedAt) {
         if (!NotesHelpers.validTimestamp(updatedAt))
-            return "Modified time unavailable";
-        return "Modified " + new Date(updatedAt).toLocaleString();
+            return I18n.tr("Modified time unavailable");
+        return I18n.format("Modified %1", [new Date(updatedAt).toLocaleString()]);
     }
 
     function handleEscape(): bool {
@@ -544,10 +544,11 @@ Surface {
                                 Notes.titleError(modelData.id)
                             readonly property string compactTime:
                                 NotesHelpers.relativeTimeLabel(
-                                    modelData.updatedAt, root.relativeNow)
+                                    modelData.updatedAt, root.relativeNow,
+                                    (template, values) => I18n.format(template, values))
                             readonly property string rowStatus: titleBusy
-                                ? "Generating…" : titleFailure !== ""
-                                    ? "Title failed" : compactTime
+                                ? I18n.tr("Generating…") : titleFailure !== ""
+                                    ? I18n.tr("Title failed") : compactTime
                             readonly property bool actionsRevealed: noteHover.hovered
                                 || activeFocus || cardActions.activeFocus
                             readonly property string exactModified:
@@ -564,10 +565,11 @@ Surface {
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
                             Accessible.name: I18n.format("Edit note: %1", [modelData.title])
-                            Accessible.description: exactModified
-                                + (titleBusy ? ". Generating title"
-                                    : titleFailure !== ""
-                                        ? ". Title generation failed: " + titleFailure : "")
+                            Accessible.description: titleBusy
+                                ? I18n.format("%1. Generating title", [exactModified])
+                                : titleFailure !== ""
+                                    ? I18n.format("%1. Title generation failed: %2", [exactModified, titleFailure])
+                                    : exactModified
                             Accessible.onPressAction: root.beginEdit(modelData)
 
                             Keys.onPressed: event => {
@@ -632,7 +634,7 @@ Surface {
                                         NoteIconButton {
                                             visible: noteCard.titleFailure !== ""
                                             symbol: "refresh"
-                                            actionName: "Retry title generation"
+                                            actionName: I18n.tr("Retry title generation")
                                             tint: Theme.accent
                                             onTriggered:
                                                 Notes.retryTitle(noteCard.modelData.id)
@@ -640,7 +642,7 @@ Surface {
 
                                         NoteIconButton {
                                             symbol: "delete"
-                                            actionName: "Delete note"
+                                            actionName: I18n.tr("Delete note")
                                             tint: Theme.redText
                                             onTriggered:
                                                 root.deleteCard(noteCard.modelData.id)
@@ -735,7 +737,7 @@ Surface {
 
                 Text {
                     anchors.centerIn: parent
-                    text: root.editingId === "" ? "New note" : "Edit note"
+                    text: root.editingId === "" ? I18n.tr("New note") : I18n.tr("Edit note")
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.heading
                     font.weight: Theme.weightBold
@@ -858,9 +860,9 @@ Surface {
                             symbol: root.editorTitlePending
                                 ? "progress_activity" : "auto_awesome"
                             actionName: root.editorTitlePending
-                                ? "Generating note title"
+                                ? I18n.tr("Generating note title")
                                 : root.editorTitleError !== ""
-                                    ? "Retry title generation" : "Generate note title"
+                                    ? I18n.tr("Retry title generation") : I18n.tr("Generate note title")
                             tint: root.editorTitleError !== ""
                                 ? Theme.redText : Theme.accent
                             spinning: root.editorTitlePending
@@ -889,7 +891,7 @@ Surface {
                             anchors.rightMargin: Theme.scaled(14)
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.editorTitlePending
-                                ? "Generating title…" : root.editorTitleError
+                                ? I18n.tr("Generating title…") : root.editorTitleError
                             elide: Text.ElideRight
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.metadata
@@ -899,7 +901,7 @@ Surface {
                                 ? Accessible.AlertMessage : Accessible.StaticText
                             Accessible.name: text
                             Accessible.description: root.editorTitleError !== ""
-                                ? "Use the sparkle button to retry" : ""
+                                ? I18n.tr("Use the sparkle button to retry") : ""
                         }
                     }
                 }
@@ -948,7 +950,7 @@ Surface {
                         selectedTextColor: Theme.textHi
                         Accessible.role: Accessible.EditableText
                         Accessible.name: root.editingId === ""
-                            ? "New note body" : "Edit note body"
+                            ? I18n.tr("New note body") : I18n.tr("Edit note body")
                         Accessible.description: I18n.tr("Markdown note")
                         KeyNavigation.tab: boldButton
                         KeyNavigation.backtab: titleAction.visible
@@ -1025,7 +1027,7 @@ Surface {
                         NoteIconButton {
                             id: boldButton
                             symbol: "format_bold"
-                            actionName: "Bold, Ctrl+B"
+                            actionName: I18n.tr("Bold, Ctrl+B")
                             KeyNavigation.tab: italicButton
                             KeyNavigation.backtab: noteEdit
                             tabTarget: italicButton
@@ -1035,7 +1037,7 @@ Surface {
                         NoteIconButton {
                             id: italicButton
                             symbol: "format_italic"
-                            actionName: "Italic, Ctrl+I"
+                            actionName: I18n.tr("Italic, Ctrl+I")
                             KeyNavigation.tab: bulletButton
                             KeyNavigation.backtab: boldButton
                             tabTarget: bulletButton
@@ -1045,7 +1047,7 @@ Surface {
                         NoteIconButton {
                             id: bulletButton
                             symbol: "format_list_bulleted"
-                            actionName: "Bulleted list"
+                            actionName: I18n.tr("Bulleted list")
                             KeyNavigation.tab: checklistButton
                             KeyNavigation.backtab: italicButton
                             tabTarget: checklistButton
@@ -1055,7 +1057,7 @@ Surface {
                         NoteIconButton {
                             id: checklistButton
                             symbol: "checklist"
-                            actionName: "Checklist"
+                            actionName: I18n.tr("Checklist")
                             KeyNavigation.tab: linkButton
                             KeyNavigation.backtab: bulletButton
                             tabTarget: linkButton
@@ -1065,7 +1067,7 @@ Surface {
                         NoteIconButton {
                             id: linkButton
                             symbol: "link"
-                            actionName: "Link, Ctrl+K"
+                            actionName: I18n.tr("Link, Ctrl+K")
                             KeyNavigation.tab: codeButton
                             KeyNavigation.backtab: checklistButton
                             tabTarget: codeButton
@@ -1075,7 +1077,7 @@ Surface {
                         NoteIconButton {
                             id: codeButton
                             symbol: "code"
-                            actionName: "Inline code"
+                            actionName: I18n.tr("Inline code")
                             KeyNavigation.tab: deleteButton
                             KeyNavigation.backtab: linkButton
                             tabTarget: deleteButton
@@ -1090,7 +1092,7 @@ Surface {
                         anchors.rightMargin: Theme.scaled(8)
                         anchors.verticalCenter: parent.verticalCenter
                         symbol: "delete"
-                        actionName: "Delete note"
+                        actionName: I18n.tr("Delete note")
                         tint: Theme.redText
                         KeyNavigation.tab: backButton
                         KeyNavigation.backtab: codeButton

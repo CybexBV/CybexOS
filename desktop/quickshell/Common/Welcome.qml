@@ -97,9 +97,6 @@ Singleton {
     // none, wallhaven or library.
     readonly property string wallpaperSource: Settings.wall === "" ? "none"
         : /^wallhaven-/.test(Settings.wall) ? "wallhaven" : "library"
-    // Web apps for the shortcut editor's "A web app" choice.
-    property var webapps: []
-    property string webappsError: ""
     // ---- One Whiz at a time ----------------------------------------------------
     // While the full-screen guide shows, its own Whiz is the only one: the
     // assistant's stays hidden (AssistantWindow). WelcomeWindow keeps this
@@ -318,7 +315,6 @@ Singleton {
         resetPending = true;
         if (!writeInFlight) resetRequest.running = true;
     }
-    function refreshWebapps() { if (!webappList.running) webappList.running = true; }
     function applyLoaded(text) {
         const result = Helpers.parse(text);
         loaded = true;
@@ -407,17 +403,6 @@ Singleton {
         onCompleted: (code, body, detail) => {
             root.firstName = Helpers.firstName(code === 0 ? body : "", Quickshell.env("USER"));
             root.fullName = Helpers.fullName(code === 0 ? body : "");
-        }
-    }
-    CommandRequest {
-        id: webappList; command: ["cybexos-webapp", "list", "--json"]
-        onCompleted: (code, body, detail) => {
-            try {
-                const rows = JSON.parse(body);
-                if (code !== 0 || !(Array.isArray(rows) || rows instanceof Array)) throw new Error("list");
-                root.webapps = rows.filter(row => row && typeof row.id === "string" && typeof row.name === "string");
-                root.webappsError = "";
-            } catch (_) { root.webappsError = I18n.tr("Web apps could not be read. Open Software to manage your apps."); }
         }
     }
     CommandRequest {

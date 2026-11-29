@@ -43,8 +43,8 @@ SettingsPage {
     function beginDrag(index) {
         dragIndex = index;
         dropIndex = index;
-        announcement = page.tabMeta[Settings.drawerTabs[index].id].label
-            + " picked up. Use arrow keys to move.";
+        announcement = I18n.format("%1 picked up. Use arrow keys to move.",
+            [page.tabMeta[Settings.drawerTabs[index].id].label]);
     }
 
     function moveDrop(delta) {
@@ -72,8 +72,7 @@ SettingsPage {
         const moved = ids.splice(from, 1)[0];
         ids.splice(to, 0, moved);
         Settings.setDrawerTabOrder(ids);
-        announcement = page.tabMeta[moved].label + " moved to position "
-            + (to + 1) + ".";
+        announcement = I18n.format("%1 moved to position %2.", [page.tabMeta[moved].label, to + 1]);
     }
 
     Column {
@@ -126,9 +125,9 @@ SettingsPage {
                             border.color: Theme.focusRing
                             activeFocusOnTab: index === 0
                             Accessible.role: Accessible.ListItem
-                            Accessible.name: tabRow.meta.label + " tab"
+                            Accessible.name: I18n.format("%1 tab", [tabRow.meta.label])
                             Accessible.description: page.tabDragActive
-                                ? "Drag in progress" : "Press Space to pick up"
+                                ? I18n.tr("Drag in progress") : I18n.tr("Press Space to pick up")
                             Accessible.selected: tabRow.dragged
 
                             Keys.onPressed: event => {
@@ -258,7 +257,7 @@ SettingsPage {
                                 metrics: Theme.switchCompact
                                 checked: tabRow.modelData.on
                                 enabled: !tabRow.locked
-                                accessibleName: "Show the " + tabRow.meta.label + " tab"
+                                accessibleName: I18n.format("Show the %1 tab", [tabRow.meta.label])
                                 onToggled: value =>
                                     Settings.setDrawerTabEnabled(tabRow.modelData.id, value)
                             }
@@ -307,17 +306,17 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Behavior")
+            title: I18n.tr("Behaviour")
 
             PickerRow {
                 width: parent.width
                 label: I18n.tr("Open on hover")
                 settingKey: "drawerHover"
                 hint: Settings.drawerHover === "always"
-                    ? "Pointing at a bar icon opens its tab"
+                    ? I18n.tr("Pointing at a bar icon opens its tab")
                     : Settings.drawerHover === "open"
-                    ? "While the drawer is open, pointing at another bar icon switches to its tab"
-                    : "Click a bar icon to open its tab"
+                    ? I18n.tr("While the drawer is open, pointing at another bar icon switches to its tab")
+                    : I18n.tr("Click a bar icon to open its tab")
                 model: [
                     { value: "off", label: I18n.tr("Off") },
                     { value: "open", label: I18n.tr("While open") },

@@ -19,8 +19,6 @@ Item {
 
     readonly property real headingHeight: title === "" ? 0 : heading.height
     readonly property int headingGap: title === "" ? 0 : Theme.settingsContentSpacing
-    readonly property real availableContentHeight: Math.max(0,
-        height - headingHeight - headingGap)
 
     // Positioner height excludes hidden rows; childrenRect keeps their stale bounds.
     implicitHeight: headingHeight + headingGap + contentColumn.implicitHeight

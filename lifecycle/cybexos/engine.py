@@ -1,9 +1,7 @@
 """Serialized staged NixOS deployments with durable recovery boundaries."""
 import hashlib
-import os  # noqa: F401 - kept on module for patch targets (os.fstat)
 from pathlib import Path
 import re
-import shutil  # noqa: F401 - kept on module for patch targets (shutil.copyfile)
 import time
 
 from . import channel as channels
@@ -70,7 +68,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         now = time.time()
         if 'transaction' in values and values['transaction'] != previous.get('transaction'):
             previous = {'schema': 1, 'startedAt': now, 'phase': '', 'error': '', 'notes': '', 'releases': [],
-                        'replacement': None,
+                        'replacement': None, 'replaces': None,
                         'changes': '', 'packageChanges': [], 'highlights': None, 'reviewToken': None, 'inputs': {},
                         'recovery': '', 'retry': '', 'restart': '', 'restartRecommended': None, 'requestId': None,
                         'workerUnit': None, 'software': None, 'firmware': None, 'notPrebuilt': None,

@@ -111,7 +111,6 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
       qemu.options = [ "-no-user-config" ];
     };
     system.stateVersion = "26.05";
-    boot.loader.systemd-boot.enable = lib.mkForce false;
   };
   testScript = ''
     import json

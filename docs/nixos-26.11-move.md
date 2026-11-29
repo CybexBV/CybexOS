@@ -88,7 +88,7 @@ Also newer on 26.11: at-spi2-core, brave, cups, dbus, gh, git, jdk25, kitty,
 yt-dlp. The same on both: about 130 more that Cybex OS installs or offers,
 among them hyprlock, hypridle, hyprsunset, hyprpicker, xwayland, sddm,
 1Password, ChatGPT, codex, opencode, evolution-ews, gnome-online-accounts,
-fwupd, bluez, python3, plymouth, grub, sbctl, flatpak, podman, docker, steam,
+fwupd, bluez, python3, plymouth, grub, flatpak, podman, docker, steam,
 uwsm, libadwaita and the Software catalogue's apps.
 
 What this means:
@@ -152,7 +152,7 @@ Most of the work was done on 2026-11-24 (1.0.32 and 1.0.34).
 | `templates/machine/flake.nix:6` | Default URL; the installer rewrites it | Move commit, for clarity |
 | `release/promote:123-155` | Candidate must list the current stable release's branch and keep every branch it listed | Ready |
 | `release/publish:104-131` | A release keeps every branch the newest published one lists | Ready; gap below |
-| `scripts/qualify-upgrade:156-178` | Expected Nixpkgs after an upgrade, branch order from 1.0.33 | Ready; gap below |
+| `scripts/qualify-upgrade:156-178` | Expected Nixpkgs after an upgrade, branch order from 1.0.33, the branch-off hold (gap 3) from 1.0.38 | Ready; gap below |
 | `scripts/full-check-image` | Upgrades from the previous release, which is on unstable | Ready: it exercises the move |
 | `.github/workflows/nixpkgs-update.yml` | Follows the branch `flake.nix` names | Ready |
 | `nix/modules/default.nix:176-195` | `release.json` takes the pinned branch from the lock | Ready |

@@ -46,7 +46,7 @@ fn base_state() -> Value {
     json!({
         "type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
         "message": "", "error": "", "stage": 0, "stages": 6, "elapsed": 0,
-        "release": "Cybex OS 1.0.0 • bundled source verified", "development": true,
+        "release": "Cybex OS 1.0.0 • bundled source verified", "unreleased": false,
         "disks": [
             {"path": "/dev/nvme0n1", "serial": "S6Z1NJ0W812345L", "model": "Samsung SSD 990 PRO 1TB", "size": 1000204886016u64,
              "available": true, "reason": "", "filesystems": ["ntfs", "vfat"], "bus": "NVMe"},
@@ -117,6 +117,8 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("01-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), none),
         ("02-welcome", json!({}), none),
         ("03-welcome-development", json!({"phase": "development", "message": "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk.", "disks": []}), none),
+        // After consenting to an unreleased build: still marked as a test build.
+        ("03a-welcome-test-build", json!({"unreleased": true}), none),
         ("04-welcome-offline", json!({"phase": "preflight", "error": "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.",
             "network": {"connected": false, "ethernetCable": false, "kind": "", "address": ""}, "disks": []}), none),
         ("05-disk", json!({"draft": {"screen": "disk"}}), none),
@@ -160,6 +162,7 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         }),
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
         ("11a-review-software", several(json!({"phase": "review", "draft": {"screen": "software"}})), none),
+        ("11b-review-test-build", json!({"phase": "review", "unreleased": true, "draft": {"screen": "software"}}), none),
         ("12-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Building and downloading packages"}), none),
         ("13-done", json!({"phase": "complete", "stage": 6, "diskTouched": true,

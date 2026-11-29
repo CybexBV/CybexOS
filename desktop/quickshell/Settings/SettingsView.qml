@@ -73,7 +73,6 @@ PopoutPanel {
     // the recorder has to exist before the first change, not when Home
     // first shows them.
     readonly property int recentCount: SettingsRecent.entries.length
-    readonly property int changeCount: SettingsChanges.count
 
     // The icon rail's one-time "Press / to search pages" tip. The window
     // keeps no state of its own on disk, so "seen" lasts the session: this
@@ -925,7 +924,7 @@ PopoutPanel {
                 compact: root.compactNav
                 text: I18n.tr("Undo")
                 glyph: "undo"
-                Accessible.name: "Undo " + Settings.resetLabel + " reset"
+                Accessible.name: I18n.format("Undo %1 reset", [Settings.resetName(Settings.resetLabel)])
                 onTriggered: Settings.undoReset()
             }
 

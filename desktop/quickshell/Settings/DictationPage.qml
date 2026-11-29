@@ -58,18 +58,18 @@ SettingsPage {
         },
         {
             value: "large-v3-turbo", name: I18n.tr("Accurate"),
-            detail: I18n.format(I18n.tr("Whisper turbo · %1 · 99 languages"), [megabytes(Dictation.enhancedSize)]),
+            detail: I18n.format("Whisper turbo · %1 · 99 languages", [megabytes(Dictation.enhancedSize)]),
             installed: Dictation.enhancedInstalled, key: "enhanced", size: Dictation.enhancedSize,
             hint: I18n.tr("Much more accurate, especially for names and less common languages. Slower on computers without a graphics card.")
         },
         {
             value: "parakeet", name: I18n.tr("Fast & accurate"),
-            detail: I18n.format(I18n.tr("Parakeet · %1 · 25 European languages"), [megabytes(Dictation.parakeetSize)]),
+            detail: I18n.format("Parakeet · %1 · 25 European languages", [megabytes(Dictation.parakeetSize)]),
             installed: Dictation.parakeetInstalled, key: "parakeet", size: Dictation.parakeetSize,
             fits: Dictation.parakeetFits,
             hint: Dictation.parakeetFits
-                ? I18n.format(I18n.tr("As accurate as Accurate for %1, and several times faster. It recognises the language by itself."), [languageNames])
-                : I18n.format(I18n.tr("Not available for %1: it knows 25 European languages."), [languageNames])
+                ? I18n.format("As accurate as Accurate for %1, and several times faster. It recognises the language by itself.", [languageNames])
+                : I18n.format("Not available for %1: it knows 25 European languages.", [languageNames])
         }
     ]
     readonly property var chosenModel: models.find(model => model.value === opts.dictationModel) || models[0]
@@ -250,7 +250,7 @@ SettingsPage {
                             anchors.verticalCenter: parent.verticalCenter
                             compact: true
                             glyph: "close"
-                            text: I18n.format(I18n.tr("Remove %1"), [termChip.modelData])
+                            text: I18n.format("Remove %1", [termChip.modelData])
                             onTriggered: Dictation.removeTerm(termChip.modelData)
                         }
                     }
@@ -339,7 +339,7 @@ SettingsPage {
                     anchors.verticalCenter: parent.verticalCenter
                     compact: true
                     glyph: "close"
-                    text: I18n.format(I18n.tr("Remove the correction for %1"), [ruleRow.modelData.heard])
+                    text: I18n.format("Remove the correction for %1", [ruleRow.modelData.heard])
                     onTriggered: Dictation.removeCorrection(ruleRow.modelData.heard)
                 }
             }
@@ -418,7 +418,7 @@ SettingsPage {
                     width: parent.width - Theme.iconSmall - acceptSuggestion.width - declineSuggestion.width - Theme.controlSpacing * 3
                     wrapMode: Text.WordWrap
                     text: suggestionBox.suggestion
-                        ? I18n.format(I18n.tr("You changed “%1” to “%2” %3 times. Always write it that way?"),
+                        ? I18n.format("You changed “%1” to “%2” %3 times. Always write it that way?",
                             [suggestionBox.suggestion.heard, suggestionBox.suggestion.write, suggestionBox.suggestion.count])
                         : ""
                     font.family: Theme.fontMenu
@@ -560,10 +560,10 @@ SettingsPage {
                                 && Dictation.recommendedModel === "parakeet" ? I18n.tr("Best") : ""
                             selected: page.opts.dictationModel === modelData.value
                             progress: loading ? Dictation.downloadProgress : -1
-                            status: loading ? I18n.format(I18n.tr("Downloading… %1%"), [Dictation.downloadProgress])
+                            status: loading ? I18n.format("Downloading… %1%", [Dictation.downloadProgress])
                                 : modelData.fits === false ? I18n.tr("Not for these languages")
                                 : modelData.installed ? (modelData.key === "" ? I18n.tr("Built in") : I18n.tr("Downloaded"))
-                                : I18n.format(I18n.tr("Choose to download %1"), [page.megabytes(modelData.size)])
+                                : I18n.format("Choose to download %1", [page.megabytes(modelData.size)])
                             statusColor: modelData.installed && !loading ? Theme.ok : Theme.textLow
                             onChosen: Dictation.useModel(modelData.value)
                         }
@@ -595,13 +595,13 @@ SettingsPage {
                     }
                     SettingsAction {
                         visible: Dictation.enhancedInstalled && !(page.downloading && Dictation.downloadModel === "enhanced")
-                        text: I18n.format(I18n.tr("Remove %1"), [I18n.tr("Accurate")])
+                        text: I18n.format("Remove %1", [I18n.tr("Accurate")])
                         danger: true
                         onTriggered: Dictation.removeModel("enhanced")
                     }
                     SettingsAction {
                         visible: Dictation.parakeetInstalled && !(page.downloading && Dictation.downloadModel === "parakeet")
-                        text: I18n.format(I18n.tr("Remove %1"), [I18n.tr("Fast & accurate")])
+                        text: I18n.format("Remove %1", [I18n.tr("Fast & accurate")])
                         danger: true
                         onTriggered: Dictation.removeModel("parakeet")
                     }
@@ -723,7 +723,7 @@ SettingsPage {
                 SettingsHint {
                     width: parent.width
                     text: page.opts.dictationTidy === "polish"
-                        ? I18n.format(I18n.tr("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the pill meanwhile to type the words as said."), [page.agentLabel])
+                        ? I18n.format("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the pill meanwhile to type the words as said.", [page.agentLabel])
                         : page.opts.dictationTidy === "basic"
                             ? I18n.tr("Takes out um and uh and adds capitals and a full stop, on this computer, instantly. Corrections (above) apply too.")
                             : I18n.tr("Types what was heard. Corrections (above) still apply.")
@@ -741,8 +741,8 @@ SettingsPage {
                 current: page.opts.dictationPolishAgent
                 dirty: page.dirty("dictationPolishAgent")
                 hintTone: page.agentStatus.available && page.agentStatus.auth === "ready" ? "info" : "warning"
-                hint: !page.agentStatus.available ? I18n.format(I18n.tr("%1 is not installed. Until it is, dictations get basic tidy-up."), [page.agentLabel])
-                    : page.agentStatus.auth !== "ready" ? I18n.format(I18n.tr("%1 is not signed in (Assistant → Whiz). Until it is, dictations get basic tidy-up."), [page.agentLabel])
+                hint: !page.agentStatus.available ? I18n.format("%1 is not installed. Until it is, dictations get basic tidy-up.", [page.agentLabel])
+                    : page.agentStatus.auth !== "ready" ? I18n.format("%1 is not signed in (Assistant → Whiz). Until it is, dictations get basic tidy-up.", [page.agentLabel])
                     : I18n.tr("Uses your own account, with a small, fast model and no tools.")
                 onPicked: value => page.setOpt("dictationPolishAgent", value)
                 onResetRequested: page.resetOpt("dictationPolishAgent")
@@ -796,7 +796,7 @@ SettingsPage {
 
                 SettingsAction {
                     text: Dictation.historyEntries.length > 0
-                        ? I18n.format(I18n.tr("Open history (%1)"), [Dictation.historyEntries.length])
+                        ? I18n.format("Open history (%1)", [Dictation.historyEntries.length])
                         : I18n.tr("Open history")
                     glyph: "history"
                     onTriggered: {
