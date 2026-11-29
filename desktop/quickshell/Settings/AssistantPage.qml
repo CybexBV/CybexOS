@@ -60,9 +60,22 @@ SettingsPage {
         }
     }
 
+    // Words a setting's value can be, in the person's language, as Wiz's
+    // own list of changes says them (AssistantChanges.qml).
+    function valueWord(text) {
+        switch (text) {
+        case "On": return I18n.tr("On");
+        case "Off": return I18n.tr("Off");
+        case "default": return I18n.tr("Default");
+        case "none": return I18n.tr("None");
+        case "empty": return I18n.tr("Empty");
+        default: return text;
+        }
+    }
+
     function changeValue(row) {
         const time = Qt.formatTime(new Date(row.at), Settings.clock24 ? "HH:mm" : "h:mm AP");
-        const what = row.kind === "setting" ? row.before + " → " + row.after
+        const what = row.kind === "setting" ? page.valueWord(row.before) + " → " + page.valueWord(row.after)
             : row.detail === "created" ? I18n.tr("created")
             : row.detail === "installed" ? I18n.tr("installed")
             : row.detail === "removed" || row.detail === "deleted" ? I18n.tr("removed")
@@ -419,7 +432,8 @@ SettingsPage {
                         delegate: ValueRow {
                             id: changeRowItem
                             required property var modelData
-                            readonly property var row: AssistantHelpers.changeRow(modelData, SettingsSearchData.ROWS)
+                            readonly property var row: AssistantHelpers.changeRow(modelData, SettingsSearchData.ROWS,
+                                Settings.defaults)
                             width: parent.width
                             label: row.label
                             labelMono: row.kind === "file"

@@ -160,6 +160,13 @@ test("a setting change is named as Settings names it, with its resolved values",
     const changes = read("Assistant/AssistantChanges.qml");
     assert.match(changes, /AssistantHelpers\.changeRow\(change, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
     assert.match(changes, /case "On": return I18n\.tr\("On"\);/, "values read in the person's language");
+    // Settings → Assistant lists the same changes, with the same defaults:
+    // "Off → On", never "default → On".
+    const page = read("Settings/AssistantPage.qml");
+    assert.match(page, /AssistantHelpers\.changeRow\(modelData, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
+    assert.doesNotMatch(page, /changeRow\([^)]*SettingsSearchData\.ROWS\)/, "every change row resolves defaults");
+    assert.match(page, /function valueWord\(text\)[\s\S]*?case "Off": return I18n\.tr\("Off"\);/);
+    assert.match(page, /page\.valueWord\(row\.before\) \+ " → " \+ page\.valueWord\(row\.after\)/);
 });
 
 test("one suggestion fits the moment: a failure, then a kept update, then a repeated warning", () => {
