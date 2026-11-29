@@ -77,6 +77,21 @@ def compare(left, right, label, normalize=False):
             'sha256': hashlib.sha256(json.dumps(a, sort_keys=True).encode()).hexdigest()}
 
 
+def compare_skill(source, installed):
+    """The agent skill is its source plus the VERSION stamp of the release."""
+    a = manifest(source / 'agent-skills/cybexos', True)
+    b = manifest(installed, True)
+    stamp = b.pop('VERSION', None)
+    expected = (source / 'VERSION').read_text().strip() + '\n'
+    if stamp != ['file', False, hashlib.sha256(expected.encode()).hexdigest()]:
+        raise ParityFailure('updaterSkill VERSION stamp differs from the source VERSION')
+    if a != b:
+        differences = sorted(name for name in set(a) | set(b) if a.get(name) != b.get(name))
+        raise ParityFailure('updaterSkill differs: ' + ', '.join(differences[:12]))
+    return {'files': sum(v[0] == 'file' for v in a.values()) + 1,
+            'sha256': hashlib.sha256(json.dumps(manifest(installed, True), sort_keys=True).encode()).hexdigest()}
+
+
 def check_boot_menu(menu, profiles, label):
     """Check complete Linux boot entries, including specialised systems."""
     expected = {tuple(profile[key] for key in ('kernel', 'initrd', 'system')) for profile in profiles}
@@ -209,13 +224,12 @@ def check(iso, flake, staging=None):
         for label, relative, installed in (
             ('quickshell', 'desktop/quickshell', runtime / 'quickshell'),
             ('hyprlandConfiguration', 'desktop/hypr', runtime / 'hypr'),
-            ('desktopSkill', 'agent-skills/cybexos', selected['desktop'] / 'share/cybexos/skills/cybexos'),
-            ('updaterSkill', 'agent-skills/cybexos', selected['updater'] / 'share/cybexos/skill'),
             ('machineTemplate', 'templates/machine', selected['updater'] / 'share/cybexos/machine'),
             ('updaterCode', 'lifecycle/cybexos', selected['updater'] / 'lib/cybexos'),
             ('installerService', 'installer/cybexos-installerd', selected['installerUi'] / 'libexec/cybexos-installerd'),
             ('installerNetworkHelper', 'desktop/quickshell/scripts/network-tool.py', selected['installerUi'] / 'libexec/network-tool.py')):
             checks[label] = compare(source / relative, installed, label, normalize=True)
+        checks['updaterSkill'] = compare_skill(source, selected['updater'] / 'share/cybexos/skill')
         for name, original in [(p.name, p) for p in (source / 'lifecycle/bin').iterdir() if p.is_file()] + [('cybexos-install', source / 'installer/cybexos-install')]:
             wrapped = selected['updater'] / 'bin' / ('.' + name + '-wrapped')
             checks['updaterExecutable:' + name] = compare(original, wrapped, name, normalize=True)

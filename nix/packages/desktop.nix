@@ -80,7 +80,7 @@ in stdenv.mkDerivation {
       # Software's app catalogue and icons; not its maintainer sources.
       "desktop/software/catalogue.json" "desktop/software/icons" "desktop/software/marks/THIRD_PARTY_LICENSES.md"
       "desktop/icons/hicolor" "desktop/bin" "assets/brand" "assets/wiz"
-      "assets/EDM115-newline2.omp.json" "assets/scripts" "agent-skills/cybexos"
+      "assets/EDM115-newline2.omp.json" "assets/scripts"
       "nix/tests/desktop-runtime.py"
     ] ++ map (name: "desktop/${name}")
       (builtins.filter (lib.hasSuffix ".desktop") (builtins.attrNames (builtins.readDir (source + /desktop))));
@@ -91,7 +91,7 @@ in stdenv.mkDerivation {
   dontWrapGApps = true;
   dontBuild = true;
   installPhase = ''
-    mkdir -p $out/share/cybexos/runtime $out/bin $out/libexec $out/share/cybexos/skills
+    mkdir -p $out/share/cybexos/runtime $out/bin $out/libexec
     cp -r desktop/quickshell $out/share/cybexos/runtime/
     cp -r desktop/hypr $out/share/cybexos/runtime/
     cp -r desktop/defaults $out/share/cybexos/
@@ -125,7 +125,6 @@ in stdenv.mkDerivation {
     done
     cp -r ${lazyvimStarter} $out/share/cybexos/defaults/nvim
     cp assets/EDM115-newline2.omp.json $out/share/cybexos/defaults/prompt.json
-    cp -r agent-skills/cybexos $out/share/cybexos/skills/
     cp assets/scripts/* $out/bin/
     cp desktop/bin/* $out/bin/
     cp nix/tests/desktop-runtime.py $out/libexec/cybexos-desktop-runtime-check

@@ -387,6 +387,10 @@ in {
     systemd.user.services.cybexos-assistant = lib.mkIf cfg.features.assistant {
       description = "Cybex OS Assistant agent service";
       partOf = [ "hyprland-session.target" ]; wantedBy = [ "hyprland-session.target" ];
+      # The agents find the Cybex OS skill through the links in $HOME. Wants,
+      # not Requires: without the links the assistant still answers.
+      after = [ "cybexos-agent-skills.service" ];
+      wants = [ "cybexos-agent-skills.service" ];
       path = [ sessionPath ];
       # An update the assistant applies for the person must not end the
       # answer that reports it. Activation never restarts this service: once
@@ -407,9 +411,23 @@ in {
       wantedBy = [ "timers.target" ];
       timerConfig = { OnStartupSec = "15m"; OnUnitActiveSec = "1h"; RandomizedDelaySec = "5m"; };
     };
+    # The skill links alone, at every login: SSH and console sessions get
+    # them before the first graphical login, without the desktop's seeded
+    # configuration. System users (the greeter's among them) get none.
+    systemd.user.services.cybexos-agent-skills = {
+      description = "Link the Cybex OS skill for coding agents";
+      wantedBy = [ "default.target" ];
+      unitConfig.ConditionUser = "!@system";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${cfg.updaterPackage}/bin/cybexos-personal-init --skills";
+      };
+    };
     systemd.user.services.cybexos-personal-init = {
       description = "Install vendor agent skills without replacing user skills";
       wantedBy = [ "hyprland-session.target" ];
+      # Both make the skill links; one at a time.
+      after = [ "cybexos-agent-skills.service" ];
       before = [ "quickshell.service" ];
       # Adds the account's Flathub remote once (lifecycle/bin/cybexos-personal-init).
       path = lib.optional config.services.flatpak.enable config.services.flatpak.package;

@@ -14,6 +14,9 @@ stdenvNoCC.mkDerivation {
     cp lifecycle/completions/cybex.fish $out/share/fish/vendor_completions.d/
     cp -r templates/machine $out/share/cybexos/
     cp -r agent-skills/cybexos $out/share/cybexos/skill
+    # The release that installed this skill. cybex doctor compares a person's
+    # own copy in ~/.claude/skills, ~/.codex/skills or ~/.agents/skills with it.
+    printf '%s\n' ${lib.escapeShellArg (lib.trim (builtins.readFile (source + /VERSION)))} > $out/share/cybexos/skill/VERSION
     cp -r assets/brand $out/share/cybexos/
     ln -s ${source} $out/share/cybexos/source
     cp lifecycle/bin/* installer/cybexos-install $out/bin/
