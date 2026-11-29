@@ -1763,6 +1763,24 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(self.engine.pending_path.exists())
         self.assertFalse(any(args[-1:] == ('test',) for args in self.runner.calls))
 
+    def test_rolling_back_another_deployment_keeps_the_pending_one(self):
+        # Any retained deployment record can be named for a rollback.
+        earlier = self.engine.stage('upstream')
+        self.engine.discard(earlier['id'])
+        record = self.engine.stage('upstream')
+        self.engine.apply(record['id'], record['reviewToken'])
+        pending = read(self.engine.pending_path)
+        self.assertEqual(pending['id'], record['id'])
+        calls = len(self.runner.calls)
+        with self.assertRaisesRegex(Failure, 'Another deployment awaits'):
+            self.engine.rollback(earlier['id'])
+        self.assertEqual(read(self.engine.pending_path), pending)
+        self.assertEqual(len(self.runner.calls), calls)
+        # The pending deployment itself, by name or not, still rolls back.
+        self.engine.rollback(record['id'])
+        self.assertFalse(self.engine.pending_path.exists())
+        self.assertTrue((self.engine.tx(record['id']) / 'failed.json').exists())
+
     def test_repeated_rollback_does_not_select_edited_previous_working_tree(self):
         record = self.engine.stage('upstream')
         self.engine.apply(record['id'], record['reviewToken'])
