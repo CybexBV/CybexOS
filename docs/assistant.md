@@ -321,9 +321,12 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   to move the pointer a pixel towards his middle and back
   (`hl.dsp.cursor.move`), only while it is still where it rested: Hyprland
   only sends a surface the pointer once it moves, so without that the next
-  click would still reach the window underneath. The rules and their
+  click would still reach the window underneath.
+  Hyprland checks that the pointer is still there as it moves it. Until
+  the pointer is his again (0.4 s at most) he keeps his faded look, so he
+  never looks back while a click would still miss him. The rules and their
   numbers are in `Common/AssistantHelpers.js` (`passedThrough`, `passConfirm`,
-  `fadeStep`, `refocusStep`).
+  `fadeStep`, `fadePollMs`, `refocusStep`, `refocusLua`).
 - **From a terminal**, `cybex assistant ask "…"` asks the same assistant and
   prints the reply. With **Ask first** selected, approval cards appear on screen.
   `cybex assistant status` says whether the service runs, whether each
