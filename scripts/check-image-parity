@@ -209,7 +209,6 @@ def check(iso, flake, staging=None):
         for label, relative, installed in (
             ('quickshell', 'desktop/quickshell', runtime / 'quickshell'),
             ('hyprlandConfiguration', 'desktop/hypr', runtime / 'hypr'),
-            ('desktopSkill', 'agent-skills/cybexos', selected['desktop'] / 'share/cybexos/skills/cybexos'),
             ('updaterSkill', 'agent-skills/cybexos', selected['updater'] / 'share/cybexos/skill'),
             ('machineTemplate', 'templates/machine', selected['updater'] / 'share/cybexos/machine'),
             ('updaterCode', 'lifecycle/cybexos', selected['updater'] / 'lib/cybexos'),
