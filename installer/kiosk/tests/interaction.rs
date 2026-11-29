@@ -378,8 +378,8 @@ fn hardware_preflight_distinguishes_detection_and_blocks_unsupported_graphics() 
     ready.firmware.secure_boot = true;
     ready.error = "Secure Boot is enabled".into();
     app.borrow_mut().apply_state(ready);
-    assert!(store.get_stop_steps().iter().any(|step| step == "Keep Secure Boot enabled."));
-    assert!(store.get_stop_action().is_empty());
+    assert!(store.get_stop_steps().iter().any(|step| step == "Turn Secure Boot off, often under Security or Boot."));
+    assert_eq!(store.get_stop_action(), "firmware");
 }
 
 #[test]

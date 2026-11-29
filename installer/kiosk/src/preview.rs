@@ -170,7 +170,7 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("13a-done-unencrypted", json!({"phase": "complete", "stage": 6, "diskTouched": true,
             "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": false}}), none),
         ("14-stopped-secure-boot", json!({"phase": "error", "firmware": {"uefi": true, "secureBoot": true},
-            "error": "Secure Boot is enabled. A signed installer and locally enrolled signing keys are required; it will not be disabled."}), none),
+            "error": "Secure Boot is on. Turn it off in the firmware settings to install Cybex OS; the installer never turns it off for you. Nothing has been erased."}), none),
         ("15-failed", json!({"phase": "error", "diskTouched": true,
             "error": "Command nixos-install failed (exit 1). See the installation details."}), none),
         ("16-wifi", json!({"network": {"connected": false, "kind": ""}}), |store| {

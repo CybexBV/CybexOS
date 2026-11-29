@@ -416,7 +416,8 @@ an unreleased content-addressed test source. Such a result is not a release
 qualification.
 
 Secure Boot is not supported, and it is never disabled for you: the installer
-refuses to install while it is on, before anything is erased. See
+refuses to install while it is on, before anything is erased, and its stop
+screen offers **Restart into firmware settings** so you can turn it off. See
 [hardware blockers](hardware-security.md).
 
 Automated isolated installation accepts a non-secret JSON plan with `disk`,

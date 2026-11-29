@@ -185,7 +185,10 @@ sub-agent in a worktree):
 - Secure Boot remains unsupported until signed media/payload, safe key
   enrollment and external-module trust are implemented and physically tested.
   A hardware profile does not solve these requirements. Never disable firmware
-  verification to make installation or qualification pass.
+  verification to make installation or qualification pass. People turn Secure
+  Boot off themselves to install: the docs, the installer's stop screen and its
+  messages say so, and the installer never does it for them (owner's decision,
+  2026-11-29).
 - Each Cybex OS release pins one Nixpkgs revision (its `flake.lock`), the one
   its full check built. Machines move their Nixpkgs only to a release's
   revision, never to the channel head and never backwards

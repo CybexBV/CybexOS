@@ -550,7 +550,7 @@ class DiskSafetyTests(unittest.TestCase):
         def path(value, *args):
             return {'/sys/firmware/efi':efi, '/sys/firmware/efi/efivars':variables}.get(value, real_path(value, *args))
         run = Mock()
-        with patch.object(installer, 'disk_guard'), patch.object(installer, 'Path', side_effect=path), self.assertRaisesRegex(installer.Failure, 'will not be disabled'):
+        with patch.object(installer, 'disk_guard'), patch.object(installer, 'Path', side_effect=path), self.assertRaisesRegex(installer.Failure, 'Turn it off in the firmware settings'):
             installer.install(plan(), {'password':'not-used'}, 'path:/source', 'revision', 'nar', run, channel='beta')
         run.assert_not_called()
 
