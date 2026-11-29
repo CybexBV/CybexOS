@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -597,6 +598,35 @@ class FishCompletionTests(unittest.TestCase):
             self.assertEqual(query.returncode, 0, query.stderr)
             words = {line.split('\t', 1)[0] for line in query.stdout.splitlines() if line}
             self.assertTrue({'status', 'update', 'apps', 'cleanup', 'region', 'ask', 'doctor', 'theme'} <= words, words)
+
+    def test_completions_offer_the_parsers_subcommands_flags_and_choices(self):
+        """Without fish: the file's own words against cli.py's parser."""
+        text = (ROOT / 'lifecycle/completions/cybex.fish').read_text()
+        parser = cli._build_parser()
+        sub = lambda p: next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
+        top = sub(parser).choices
+        for command in ('update', 'apps', 'cleanup', 'region'):
+            helped = {action.dest for action in sub(top[command])._choices_actions}
+            offered = set(re.findall(rf"__cybex_using_subcommand {command}; and test \(__cybex_arg_count\) -eq 1' -a ([a-z-]+)", text))
+            with self.subTest(command=command):
+                self.assertEqual(offered, helped)
+            for name, child in [('', top[command]), *sub(top[command]).choices.items()]:
+                if name and name not in helped:
+                    continue
+                for action in child._actions:
+                    # Each option's first long name; aliases such as --tz need no entry.
+                    flag = next((option for option in action.option_strings if option.startswith('--')), None)
+                    if flag in (None, '--help', '--json'):
+                        continue
+                    with self.subTest(command=command, subcommand=name, flag=flag):
+                        pattern = rf"__cybex_using_subcommand {command}{f'( {name})?' if name else ''}\b[^\n]* -l {flag[2:]}\b"
+                        self.assertTrue(re.search(pattern, text), f'no completion for {command} {name} {flag}')
+                    if '--source' in action.option_strings:
+                        lines = [line for line in text.splitlines()
+                                 if f'__cybex_using_subcommand {command} {name}' in line and '-l source' in line]
+                        with self.subTest(command=command, subcommand=name, flag='--source'):
+                            self.assertEqual(len(lines), 1, lines)
+                            self.assertEqual(set(re.search(r"-xa '([^']*)'", lines[0])[1].split()), set(action.choices))
 
 if __name__ == '__main__':
     unittest.main()
