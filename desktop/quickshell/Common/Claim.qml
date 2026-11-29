@@ -3,7 +3,7 @@ import QtQuick
 // Holds a claim on a polling singleton for exactly as long as `active` is
 // true, and gives up the claim on teardown even if `active` never went false.
 //
-// This exists because lifecycle hooks are the wrong signal. `IslandPopout`
+// This exists because lifecycle hooks are the wrong signal. `PopoutHost`
 // latches the Control Panel (its `warmNames`), so that panel is constructed
 // once and never destroyed — an acquire in `Component.onCompleted` with a
 // release in `Component.onDestruction` would leave its pollers running for

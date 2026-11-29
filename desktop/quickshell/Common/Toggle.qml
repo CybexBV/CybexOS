@@ -48,7 +48,7 @@ Item {
     }
 
     // Escape and Tab deliberately fall through: the popout's FocusScope owns
-    // Escape (Bar/IslandPopout.qml) and Tab is the reason this type exists.
+    // Escape (Bar/PopoutHost.qml) and Tab is the reason this type exists.
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                 || event.key === Qt.Key_Space) {
