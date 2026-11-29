@@ -41,8 +41,15 @@ var WizRig = (function () {
     amber: "#F5B83D", bad: "#FF5D73", starOff: "#5B6472",
     page: "#EEF2F8", pageLo: "#C3CCD9", ink: "#64708A", cover: "#8E1223", coverHi: "#DC1E37",
     pot: "#1B1E24", potHi: "#707B8C", orb: "#0F1C2E", dust: "#8A919C",
-    smoke: "#A9B1BE", smokeHi: "#CBD2DC"
+    smoke: "#A9B1BE", smokeHi: "#CBD2DC",
+    halo: "#DCE4F0"
   };
+  // A faint light rim just outside his silhouette (cloak, brim and cone),
+  // drawn under each shape so only its outer half shows: it keeps the
+  // charcoal cloak apart from a dark or busy wallpaper and is lost against
+  // a light one, where he needs no help. Part of the still layers, never
+  // drawn per frame.
+  var RIM = [{ lw: 3.6, a: 0.1 }, { lw: 2.4, a: 0.14 }];
 
   // What the star on his hat says: its colour ([red, green, blue], or null
   // for the accent), how bright it is and how it moves.
@@ -331,6 +338,27 @@ var WizRig = (function () {
     }
     return segs;
   }
+  // An elliptical arc from a0 to a1 (radians, y down), as straight steps.
+  function ellArc(cx, cy, rx, ry, a0, a1, d) {
+    var n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 24)));
+    d = d || [];
+    for (var i = 0; i <= n; i++) {
+      var a = a0 + (a1 - a0) * i / n;
+      d.push([i || d.length ? "L" : "M", cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+    }
+    return d;
+  }
+  // The cubic from p0 through p1, p2 to p3, cut at t: [first part's controls
+  // and end, second part's controls and end].
+  function split(p0, p1, p2, p3, t) {
+    function at(a, b) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+    var a = at(p0, p1), b = at(p1, p2), c = at(p2, p3), d = at(a, b), e = at(b, c), f = at(d, e);
+    return [[a, d, f], [e, c, p3]];
+  }
+  function rim(O, d) {
+    for (var i = 0; i < RIM.length; i++)
+      O.push(P(d, { stroke: C.halo, lw: RIM[i].lw, cap: "round", join: "round", a: RIM[i].a }));
+  }
   function P(d, s) { var o = { k: "path", d: d }; for (var key in s) o[key] = s[key]; return o; }
   function G(t, a) { return { k: "g", t: t, a: a == null ? 1 : a }; }
   var END = { k: "end" };
@@ -591,8 +619,10 @@ var WizRig = (function () {
     }
 
     // The cloak, the face that fills its hood, and its outline over both: a
-    // darker edge with a lit rim on his left, so he stands off a dark wallpaper.
+    // darker edge with a lit rim on his left, so he stands off a dark
+    // wallpaper, and the faint halo (RIM) all round under it.
     O.push(M("body"));
+    rim(O, cloak());
     O.push(P(cloak(), { fill: C.cloak }));
     O.push(P([["M", 60, 59], ["C", 73, 59, 79.5, 67, 79.5, 77], ["C", 79.5, 88, 84, 98, 88, 104.5], ["Q", 81, 108.8, 74, 107.6],
       ["C", 70, 96, 69, 76, 60, 59], ["Z"]], { fill: "#000000", a: 0.2 }));
@@ -659,6 +689,10 @@ var WizRig = (function () {
       if (sn > 0) front = front.concat(rune); else O = O.concat(rune);
     }
     O.push(M("brim"));
+    // Round its back, and under it only where no hood lies beneath.
+    var brimRim = ellArc(60, 57.9, 36, 7.3, Math.PI * 2 / 3, Math.PI);
+    ellArc(60, 57, 36, 7.3, Math.PI, Math.PI * 2, brimRim);
+    rim(O, ellArc(60, 57.9, 36, 7.3, Math.PI * 2, Math.PI * 7 / 3, brimRim));
     O.push(P(ell(60, 57.9, 36, 7.3), { fill: C.brimUnder, stroke: C.edge, lw: 1.1 }));
     O.push(P(ell(60, 57, 36, 7.3), { fill: C.brim }));
     O.push(P([["M", 24.6, 56.2], ["C", 24.6, 48.5, 95.4, 48.5, 95.4, 56.2]], { stroke: C.brimHi, lw: 1.1 }));
@@ -670,6 +704,11 @@ var WizRig = (function () {
       ["C", 79.5 + w * 1.2, 5.3 + w * .4, 83 + w * 1.4, 7.4 + w * .6, tipX + 0.6, tipY],
       ["C", 78 + w * 1.1, 10 + w * .5, 71.5 + w * .6, 13.5 + w * .2, 69.5 + w * .4, 19.5],
       ["C", 68 + w * .2, 27.5, 72.5, 43, 79.5, 57], ["Q", 60, 63, 40.5, 57], ["Z"]];
+    // Its rim stops where the cone meets the brim, so none of it lies on the brim.
+    var up = split([40.5, 57], cone[1].slice(1, 3), cone[1].slice(3, 5), cone[1].slice(5, 7), 0.19);
+    var down = split(cone[4].slice(5, 7), cone[5].slice(1, 3), cone[5].slice(3, 5), cone[5].slice(5, 7), 0.79)[0];
+    rim(O, [["M", up[0][2][0], up[0][2][1]], ["C"].concat(up[1][0], up[1][1], up[1][2]), cone[2], cone[3], cone[4],
+      ["C"].concat(down[0], down[1], down[2])]);
     O.push(P(cone, { fill: C.hat }));
     O.push(P([["M", 69.5 + w * .4, 19.5], ["C", 68 + w * .2, 27.5, 72.5, 43, 79.5, 57], ["Q", 70, 60.8, 63, 60.2], ["C", 62.5, 47, 64, 31, 69.5 + w * .4, 19.5], ["Z"]], { fill: "#000000", a: 0.22 }));
     O.push(P([["M", 57.5 + w * .25, 21.8], ["Q", 63 + w * .5, 18.6, 69 + w * .4, 20]], { stroke: C.crease, lw: 1, cap: "round" }));
@@ -1151,6 +1190,7 @@ var WizRig = (function () {
     POSES: POSES,
     META: META,
     LIGHT: LIGHT,
+    RIM: RIM,
     LAYOUT: LAYOUT,
     LAYERS: LAYERS,
     COLORS: C

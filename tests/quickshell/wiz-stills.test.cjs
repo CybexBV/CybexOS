@@ -80,3 +80,50 @@ test('the desktop package renders stills that exist', () => {
     for (const name of all)
         assert.ok(fs.existsSync(path.join(stillsDir, `${name}.svg`)), `assets/wiz/${name}.svg`);
 });
+
+// Every path of `svg` drawn with `stroke`, its points carried through the
+// groups around it: [x, y] per point, and the line's width.
+function stroked(svg, stroke) {
+    const stack = [[1, 0, 0, 1, 0, 0]], found = [];
+    for (const [tag] of svg.matchAll(/<\/?g[^>]*>|<path[^>]*>/g)) {
+        if (tag.startsWith('</g')) stack.pop();
+        else if (tag.startsWith('<g')) {
+            const t = tag.match(/transform="([^"]*)"/);
+            stack.push(t ? multiply(stack[stack.length - 1], matrix(t[1])) : stack[stack.length - 1]);
+        } else if (tag.includes(`stroke="${stroke}"`)) {
+            const m = stack[stack.length - 1], numbers = tag.match(/d="([^"]*)"/)[1].match(/-?[\d.]+/g).map(Number);
+            const points = [];
+            for (let i = 0; i + 1 < numbers.length; i += 2)
+                points.push([m[0] * numbers[i] + m[2] * numbers[i + 1] + m[4], m[1] * numbers[i] + m[3] * numbers[i + 1] + m[5]]);
+            found.push({tag, points, width: Number(tag.match(/stroke-width="([\d.]+)"/)[1]), opacity: Number((tag.match(/ opacity="([\d.]+)"/) || [0, 1])[1])});
+        }
+    }
+    return found;
+}
+
+test('a faint rim outside his cloak, brim and cone keeps him apart from a dark wallpaper', () => {
+    const halo = W.COLORS.halo;
+    assert.ok(W.RIM.length > 0 && W.RIM.every(ring => ring.a <= 0.2), 'faint: it must not change his look');
+    for (const name of ['body', 'brim', 'cone']) {
+        const svg = W.layerSVG(name), rims = stroked(svg, halo);
+        assert.equal(rims.length, W.RIM.length, name);
+        // Under the shape, so only its outer half shows...
+        const first = svg.search(/fill="#(?:262A31|1C1F24|363B45)"/);
+        assert.ok(first > 0 && rims.every(rim => svg.indexOf(rim.tag) < first), `${name}: the rim lies under the shape`);
+        // ...and whole inside the layer's picture.
+        const [x, y, w, h] = svg.match(/viewBox="([^"]*)"/)[1].split(' ').map(Number);
+        for (const rim of rims)
+            for (const [px, py] of rim.points)
+                assert.ok(px - rim.width / 2 >= x - 1e-6 && px + rim.width / 2 <= x + w + 1e-6
+                    && py - rim.width / 2 >= y - 1e-6 && py + rim.width / 2 <= y + h + 1e-6, `${name}: ${px}, ${py} is cut off`);
+    }
+    // Nothing else has one: his hands, star and magic are light already.
+    for (const name of Object.keys(W.LAYERS).filter(name => !['body', 'brim', 'cone'].includes(name)))
+        assert.equal(stroked(W.layerSVG(name), halo).length, 0, name);
+    // None of the cone's rim lies on the brim: it stops above the brim's top.
+    for (const rim of stroked(W.layerSVG('cone'), halo))
+        for (const end of [rim.points[0], rim.points[rim.points.length - 1]])
+            assert.ok(end[1] < 50.5, `the cone's rim ends at ${end[1]}`);
+    // The notifications' pictures have it too.
+    assert.ok(stroked(fs.readFileSync(path.join(stillsDir, 'idle.svg'), 'utf8'), halo).length >= 3 * W.RIM.length);
+});
