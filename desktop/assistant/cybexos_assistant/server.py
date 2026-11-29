@@ -30,7 +30,6 @@ import asyncio
 import contextlib
 import os
 from pathlib import Path
-import re
 import secrets
 import shutil
 import signal
@@ -60,7 +59,7 @@ AGENTS = {"claude": ClaudeAgent, "codex": CodexAgent}
 LABELS = {"claude": "Claude Code", "codex": "Codex"}
 DISCOVERY_SECONDS = 30.0
 STOP_WAIT = 8.0
-MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
+MODEL = history_module.MODEL
 RESTARTED = "The assistant service restarted."
 LANES = ("main", "side")
 # Renewal after an update changed this service's unit: how often to look, how
@@ -698,6 +697,12 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                         self._turn_event, screenshot=bool(stored.get("screenshot")), conversation=conversation)
             turn.text = str(stored.get("text") or "")
             turn.context_lost = stored.get("contextLost") is True
+            # What it was asked with, for Try again: the conversation's own
+            # record keeps fast's "Codex's setting" apart from off.
+            entry = next((entry for entry in (self.history.get(conversation) or {}).get("turns", [])
+                          if entry["id"] == turn.id), None)
+            turn.options = history_module.asked_with(entry if entry is not None else stored) \
+                | {"context": {}, "notes": []}
             turn.started_at = int(stored.get("startedAt") or 0)
             if stored.get("status") in FINAL:
                 turn.status = stored["status"]

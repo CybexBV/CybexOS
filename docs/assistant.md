@@ -807,7 +807,7 @@ Requests:
 | `approval.respond` | `{id, decision: "allow" \| "always" \| "deny"}` | `{ok}` |
 | `turn.undo` | `{id}` | `{restored: [path], skipped: [path]}` — every change of that answer that can still be undone |
 | `conversation.list` | `{query?}` | `{conversations: [summary]}`, newest first; `query` matches titles, questions and answers without case |
-| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt, steps`, and `contextLost: true` on a turn that started a new agent session) and `resumable` |
+| `conversation.open` | `{id}` | `{conversation}`: the summary with `turns` (`id, prompt, text, status, error, errorKind, startedAt, finishedAt, steps, model, effort, fast`, and `contextLost: true` on a turn that started a new agent session) and `resumable`. `model`, `effort` and `fast` are what the question was asked with, always present and `null` for the agent's default (`fast` is `true`, `false`, or `null` for Codex's own setting), so Try again from History asks the same way |
 | `conversation.delete` | `{id}` | `{ok}`; stops its running question first |
 | `conversation.restore` | `{id}` | `{conversation: summary}` — the one deleted last only |
 | `conversation.clear` | `{}` | `{ok}`; stops a running question, removes every conversation and the kept answer |
@@ -901,8 +901,12 @@ A turn snapshot:
 ```
 
 `model`, `effort` and `fast` are what the question was asked with (`null`
-when the agent's own default was used), so the shell's Try again can ask the
-same way.
+when the agent's own default was used; `fast` is `false` then), so the
+shell's Try again can ask the same way. The history keeps them on each turn
+(`turns[].model`, `turns[].effort`, `turns[].fast`, always stored, `null` for
+the default), and after a restart the service restores them on the last
+answer from its conversation's record, so Try again after a restart, or from
+History, asks as the person first did.
 
 `contextLost` is true when the agent could not continue the conversation's
 session (Claude Code's `--resume` failed, or Codex's `thread/resume`) and the

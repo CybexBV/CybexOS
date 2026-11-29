@@ -1033,6 +1033,41 @@ class ClaudeTest(ServiceTest):
         await self.ask("Plain")
         done = await self.client.finished()
         self.assertEqual((done["model"], done["effort"], done["fast"]), (None, None, False))
+        # The history keeps it too, for Try again from History: null is the
+        # agent's default, and fast's null (Codex's setting) stays apart from off.
+        self.client.notifications.clear()
+        first = await self.ask("Again", model="sonnet", effort="low", fast=False)
+        await self.client.finished()
+        self.client.notifications.clear()
+        await self.ask("Plain again", conversation=first["conversation"])
+        await self.client.finished()
+        asked = [("sonnet", "low", False), (None, None, None)]
+        stored = json.loads((self.harness.state / "conversations" / (first["conversation"] + ".json")).read_text())
+        self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in stored["turns"]], asked)
+        opened = (await self.client.result("conversation.open", {"id": first["conversation"]}))["conversation"]
+        self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in opened["turns"]], asked)
+        # A stored value that isn't one reads as the default.
+        stored["turns"][0] |= {"model": "a b", "effort": 3, "fast": "yes"}
+        path = self.conversation_file(stored)
+        # And after a restart, the last answer is asked the same way again.
+        await self.client.close()
+        await self.harness.stop()
+        await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        opened = (await self.client.result("conversation.open", {"id": first["conversation"]}))["conversation"]
+        self.assertEqual([(turn["model"], turn["effort"], turn["fast"]) for turn in opened["turns"]],
+                         [(None, None, None), (None, None, None)])
+        stored["turns"][1] |= {"model": "opus", "effort": "high", "fast": None}
+        path.write_text(json.dumps(stored))
+        await self.client.close()
+        await self.harness.stop()
+        server = await self.harness.start()
+        self.client = await Client().open(self.harness.socket)
+        turn = (await self.client.result("hello"))["turn"]
+        self.assertEqual((turn["prompt"], turn["model"], turn["effort"], turn["fast"]),
+                         ("Plain again", "opus", "high", False))
+        self.assertEqual({key: server.lanes["main"].turn.options[key] for key in ("model", "effort", "fast")},
+                         {"model": "opus", "effort": "high", "fast": None})
 
     async def test_effort_reaches_claude_code_and_a_new_one_restarts_it(self):
         first = await self.ask("Hi", effort="high")
