@@ -177,7 +177,8 @@ dev_command() {
 # Applies the shell's idle timeouts (shell.json) to the vendor hypridle
 # configuration. Prints the rendered file, or the vendor file when rendering is
 # impossible, so a broken settings file never leaves the session without idle
-# locking.
+# locking. The shell keeps that file in ~/.config whatever XDG_CONFIG_HOME
+# says (Common/Settings.qml).
 render_hypridle_config() {
   local vendor=$1 script output_dir output temporary session_action
   script=$(runtime_path quickshell)/scripts/hypridle-config.py
@@ -191,7 +192,7 @@ render_hypridle_config() {
     printf '%s\n' "$vendor"
     return 0
   fi
-  if python3 "$script" "$config_root/shell.json" "$session_action" >"$temporary" &&
+  if python3 "$script" "$HOME/.config/cybexos/shell.json" "$session_action" >"$temporary" &&
       mv -f -- "$temporary" "$output"; then
     printf '%s\n' "$output"
   else
