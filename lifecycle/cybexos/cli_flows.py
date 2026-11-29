@@ -177,8 +177,9 @@ def wait_for_flathub(task_id, *, label='Updating Flathub app…', progress=None)
     progress = progress or fmt.ProgressLine()
     try:
         while True:
-            state = flathub.status()
-            task = state.get('task') or {}
+            # Only the task record: status() also lists every installed app
+            # through two flatpak commands, twice a second.
+            task = flathub.current_task() or {}
             if task.get('id') == task_id:
                 t_state = task.get('state')
                 progress.update(label)

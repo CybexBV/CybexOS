@@ -382,6 +382,18 @@ class GuidedFlowTests(unittest.TestCase):
             self.assertEqual(code, 0)
             start.assert_called_once_with('remove', ['org.gimp.GIMP'])
 
+    def test_flathub_wait_reads_only_the_task_record(self):
+        tasks = [{'id': 'e' * 32, 'state': 'queued'}, {'id': 'e' * 32, 'state': 'running'},
+                 {'id': 'e' * 32, 'state': 'done', 'error': ''}]
+        with patch('cybexos.flathub.current_task', side_effect=tasks) as current, \
+             patch('cybexos.flathub.status', side_effect=AssertionError('lists every app')), \
+             patch.object(cli_flows.time, 'sleep'):
+            self.assertEqual(cli_flows.wait_for_flathub('e' * 32)['state'], 'done')
+        self.assertEqual(current.call_count, 3)
+        with patch('cybexos.flathub.current_task', return_value={'id': 'e' * 32, 'state': 'failed', 'error': 'No space.'}), \
+             self.assertRaisesRegex(Failure, 'No space'):
+            cli_flows.wait_for_flathub('e' * 32)
+
     def test_cleanup_guided_flow_previews_confirms_and_cleans(self):
         preview = {'state': 'ready', 'reviewId': '1' * 32, 'reviewToken': '2' * 64,
                    'estimatedBytes': 6 * 1024**3, 'candidates': ['3' * 32],
