@@ -2421,7 +2421,7 @@ Singleton {
         onConnectionStateChanged: {
             root.helloed = false;
             if (connected) {
-                retry.interval = 1000;
+                reconnect.interval = 1000;
                 root.hello();
             } else {
                 // Requests in flight will never be answered.
@@ -2437,7 +2437,7 @@ Singleton {
     // Reconnects with a gentle backoff; the service may start after the shell
     // or restart under it.
     Timer {
-        id: retry
+        id: reconnect
         interval: 1000
         repeat: true
         running: root.available && !socket.connected

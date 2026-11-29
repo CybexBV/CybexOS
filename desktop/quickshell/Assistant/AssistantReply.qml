@@ -723,7 +723,7 @@ AssistantSurface {
         AssistantButton {
             id: copyButton
             objectName: "assistantCopyReply"
-            visible: !root.failed && root.turn !== null && (root.turn.text || "") !== ""
+            visible: root.canCopy
             glyph: "content_copy"
             label: I18n.tr("Copy")
             accessibleName: I18n.tr("Copy the reply")
