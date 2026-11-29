@@ -25,6 +25,7 @@ import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 // as the composer does (AssistantAttachments).
 AssistantSurface {
     id: root
+    objectName: "assistantReply"
 
     property real room: 400
     property bool pickerOpen: false
@@ -143,9 +144,10 @@ AssistantSurface {
         pickerOpen = !pickerOpen;
     }
 
-    // The opened steps are the body's last block: scroll down to them.
+    // The opened steps are the body's last block: scroll down to them, their
+    // first step at the top when they are longer than the box shows.
     function showSteps() {
-        scroller.to = Math.max(0, bodyFlick.contentHeight - bodyFlick.height);
+        scroller.to = Math.max(0, Math.min(stepsView.y, bodyFlick.contentHeight - bodyFlick.height));
         scroller.restart();
     }
 
@@ -260,6 +262,7 @@ AssistantSurface {
 
         Flickable {
             id: bodyFlick
+            objectName: "assistantReplyBody"
             width: parent.width
             height: Math.min(bodyColumn.implicitHeight,
                 Math.max(Theme.scaled(72), root.room - root.chromeHeight))
@@ -659,10 +662,14 @@ AssistantSurface {
     }
 
     // ---- quiet actions ---------------------------------------------------------------
-    // Ghost buttons, their words lined up with the answer's.
-    Row {
+    // Ghost buttons, their words lined up with the answer's. Too many for
+    // one line (a stopped answer offers them all, and Dutch words are long),
+    // they wrap within the card.
+    Flow {
         id: actions
+        objectName: "assistantReplyActions"
         x: -Theme.scaled(6)
+        width: parent.width + Theme.scaled(6)
         visible: root.canSpeak || root.canCopy || root.canHandoff || root.canRetry || stepsView.count > 0
         spacing: Theme.scaled(2)
 

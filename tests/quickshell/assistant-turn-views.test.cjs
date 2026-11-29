@@ -310,3 +310,13 @@ test("a chip keeps room for Remove and its spinner turns", () => {
     assert.match(chips, /id: removeButton\s*anchors\.right: parent\.right\s*anchors\.rightMargin: attachmentChip\.endPad/);
     assert.match(chips, /RotationAnimator on rotation \{\s*running: attachmentChip\.pending && root\.visible && !Theme\.reducedMotion/);
 });
+
+test("the reply's actions wrap in the card and the opened steps start in view", () => {
+    const reply = read("Assistant/AssistantReply.qml");
+    assert.match(reply, /Flow \{\s*id: actions\s*objectName: "assistantReplyActions"\s*x: -Theme\.scaled\(6\)\s*width: parent\.width \+ Theme\.scaled\(6\)/);
+    assert.doesNotMatch(reply, /Row \{\s*id: actions/);
+    // Its height, however many lines, counts in the room.
+    assert.match(reply, /readonly property real chromeHeight:[^]*?actions\.visible \? actions\.height \+ spacing : 0/);
+    assert.match(reply, /readonly property real aboveField:[^]*?actions\.visible \? actions\.height \+ spacing : 0/);
+    assert.match(reply, /function showSteps\(\) \{\s*scroller\.to = Math\.max\(0, Math\.min\(stepsView\.y, bodyFlick\.contentHeight - bodyFlick\.height\)\);/);
+});
