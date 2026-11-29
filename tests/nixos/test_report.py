@@ -249,6 +249,7 @@ class Bundle(unittest.TestCase):
             calls = (fixture.fixture / 'cybex-calls').read_text().splitlines()
             self.assertEqual(calls.count('update status --json'), 1, calls)
             self.assertEqual(calls.count('shell status --json'), 1, calls)
+            self.assertIn('hardware --json', calls)
             hyprctl = (fixture.fixture / 'hyprctl-calls').read_text().splitlines()
             self.assertEqual([call for call in hyprctl if 'configerrors' in call], ['-j configerrors'], hyprctl)
 
