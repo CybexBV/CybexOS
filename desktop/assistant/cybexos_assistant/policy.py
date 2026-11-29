@@ -30,9 +30,10 @@ TRUSTED_BIN = ("/run/current-system/sw/bin/", "/etc/profiles/per-user/", "/usr/b
 VENDOR_MESSAGE = ("Vendor files are read-only. Personal changes belong in ~/.config/cybexos, "
                   "a personal plugin under ~/.local/share/cybexos/plugins, or /etc/nixos/local "
                   "staged with cybex update stage local.")
-ADMIN_MESSAGE = ("The assistant does not run commands as administrator. Stage system changes "
-                 "with cybex software stage or cybex update stage local; the person reviews and "
-                 "authenticates the staged change.")
+ADMIN_MESSAGE = ("The assistant does not run commands as administrator. Stage apps with "
+                 "cybex apps install --json APP or cybex apps remove --json APP, and other system "
+                 "changes with cybex update stage local; the person reviews and authenticates the "
+                 "staged change.")
 REBUILD_MESSAGE = ("Cybex OS applies only reviewed changes. Use cybex update stage local, then request "
                    "cybex update apply TRANSACTION REVIEW_TOKEN instead of nixos-rebuild.")
 POWER_MESSAGE = ("The assistant never restarts, suspends or powers off the computer. Tell the "
@@ -68,7 +69,11 @@ SYSTEMCTL_VALUE_OPTIONS = {"-t", "--type", "--state", "-n", "--lines", "-p", "--
                            "-o", "--output"}
 JOURNAL_WRITES = ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish-var",
                   "--smart-relinquish-var", "--setup-keys", "--update-catalog")
-STAGE_SCOPES = {"local", "upstream", "cybexos", "both"}
+STAGE_SCOPES = {"local", "upstream", "cybexos", "both", "firmware"}
+# `cybex apps install|remove` (lifecycle/cybexos/cli.py): app names, and
+# Flathub ids for --source flathub.
+APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
+APP_SOURCES = ("auto", "nix", "flathub")
 SHELLS = {"bash", "sh", "zsh", "dash"}
 # Redirections that cannot write anything a person would miss.
 SAFE_REDIRECT = re.compile(r"(?<!\S)(?:[12]?>\s*/dev/null|2>&1)(?!\S)")
@@ -407,6 +412,27 @@ def apply_card(command, transaction, status_path):
             "ready": bool(same and status.get("state") == "ready")}
 
 
+def app_change(args):
+    """`cybex apps install|remove [--source S] APP…` without --yes: a staged
+    change, or a Flathub app for this account. Returns the source, or None
+    for anything else (--yes applies without the review, so it asks)."""
+    words = [arg for arg in args if arg != "--json"]
+    if words[:1] != ["apps"] or words[1:2] not in (["install"], ["remove"]):
+        return None
+    source, names, rest = "auto", [], words[2:]
+    while rest:
+        word = rest.pop(0)
+        if word == "--source" and rest:
+            source = rest.pop(0)
+        elif word.startswith("--source="):
+            source = word.split("=", 1)[1]
+        elif APP_NAME.fullmatch(word):
+            names.append(word)
+        else:
+            return None
+    return source if names and source in APP_SOURCES else None
+
+
 def decide_command(command, home=None, status_path=None, depth=0):
     if not isinstance(command, str) or not command.strip():
         return ask({"kind": "command", "title": "Run a command", "detail": "", "command": ""})
@@ -428,6 +454,12 @@ def decide_command(command, home=None, status_path=None, depth=0):
             if verbs[:2] == ["update", "stage"] and len(verbs) == 3 and verbs[2] in STAGE_SCOPES:
                 return allow(step="Waiting for administrator authentication", step_kind="install")
             if verbs[:2] == ["software", "stage"] and len(verbs) == 3:
+                return allow(step="Waiting for administrator authentication", step_kind="install")
+            source = app_change(argv[1:])
+            if source == "flathub":
+                return allow(step="Installing an app" if verbs[1] == "install" else "Removing an app",
+                             step_kind="install")
+            if source is not None:
                 return allow(step="Waiting for administrator authentication", step_kind="install")
             if verbs[:2] == ["update", "apply"] and len(verbs) == 4:
                 card = apply_card(command, verbs[2], status_path)

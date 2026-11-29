@@ -674,6 +674,24 @@ class PolicyTest(unittest.TestCase):
         staged = self.decide("cybex update stage local")
         self.assertEqual((staged.action, staged.step), ("allow", "Waiting for administrator authentication"))
         self.assertEqual(self.decide("cybex software stage '{\"add\": [\"obsidian\"]}'").action, "allow")
+        # The public CLI's app installs and removals stage the same way (Flathub
+        # apps need no administrator), and so does device firmware.
+        for command, step in (("cybex apps install --json obsidian", "Waiting for administrator authentication"),
+                              ("cybex apps install obsidian gimp", "Waiting for administrator authentication"),
+                              ("cybex --json apps remove --source nix obsidian",
+                               "Waiting for administrator authentication"),
+                              ("cybex apps install --source=flathub --json org.gimp.GIMP", "Installing an app"),
+                              ("cybex apps remove --source flathub org.gimp.GIMP", "Removing an app"),
+                              ("cybex update stage firmware", "Waiting for administrator authentication")):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.step, decision.step_kind), ("allow", step, "install"), command)
+        # --yes would apply without the review; it is an ordinary command, which asks.
+        for command in ("cybex apps install -y obsidian", "cybex apps install --yes obsidian",
+                        "cybex apps remove --source flathub -y org.gimp.GIMP", "cybex apps install",
+                        "cybex apps install --source elsewhere obsidian", "cybex apps install --source",
+                        "cybex apps install ../obsidian", "cybex apps update", "cybex update stage everything"):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.card["kind"]), ("ask", "command"), command)
         apply = self.decide("cybex update apply " + "0" * 32 + " " + "1" * 64)
         self.assertEqual((apply.action, apply.card["kind"]), ("ask", "apply"))
         self.assertIsNone(apply.key)
@@ -684,7 +702,9 @@ class PolicyTest(unittest.TestCase):
                                   ("systemctl reboot", "restarts"), ("reboot", "restarts"),
                                   ("loginctl suspend", "restarts"), ("cybex update rollback", "Rollback"),
                                   ("cybex update rollback --json", "Rollback"),
-                                  ("env FOO=1 sudo id", "administrator")):
+                                  ("env FOO=1 sudo id", "administrator"),
+                                  ("sudo cybex apps install obsidian", "cybex apps install --json APP"),
+                                  ("cybex apps install obsidian && sudo nixos-rebuild switch", "administrator")):
             decision = self.decide(command)
             self.assertEqual(decision.action, "deny", command)
             self.assertIn(fragment, decision.message)
