@@ -15,13 +15,6 @@ Surface {
     implicitWidth: Theme.fitWidth(Theme.scaled(460, Theme.contentScale), availableWidth > 0 ? availableWidth : Theme.scaled(460, Theme.contentScale))
 
     readonly property int maxResults: LauncherProviders.maxResults
-    // The closed launcher's rows come after the desktop's first frame, two
-    // at a time: each looks its icon up, and on a slow disk (a VM's) a
-    // screenful at once kept the shell from answering anything for seconds.
-    // A few beyond the screenful cover the list's cache; opening it, or
-    // having opened it, shows them all.
-    readonly property int warmTarget: maxResults + 8
-    property int warmRows: 0
     readonly property int tabHeight: Theme.scaled(34)
     readonly property int searchHeight: Theme.scaled(44)
     readonly property int rowHeight: Theme.scaled(42)
@@ -83,9 +76,6 @@ Surface {
             if (Launcher.open)
                 root.focusInput();
         });
-        // Rows once shown stay, also while the launcher fades out (model).
-        warmRows = warmTarget;
-        FirstFrame.passed = true;
     }
 
     // A closed launcher shows nothing, but its query and tab still drive
@@ -480,18 +470,7 @@ Surface {
         ListView {
             id: resultList
             anchors.fill: parent
-            // The rows wait for the desktop's first frame unless the launcher
-            // opens before it: while the shell starts, the app list changes
-            // once per desktop entry, and each change rebuilt every row.
-            model: root.warmRows >= root.warmTarget || Launcher.open
-                ? root.rows : root.rows.slice(0, root.warmRows)
-
-            Timer {
-                running: FirstFrame.passed && root.warmRows < root.warmTarget
-                interval: 100
-                repeat: true
-                onTriggered: root.warmRows += 2
-            }
+            model: root.rows
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick

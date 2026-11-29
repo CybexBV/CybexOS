@@ -94,12 +94,7 @@ in pkgs.testers.runNixOSTest {
     machine.start()
     machine.wait_for_unit("display-manager.service")
     uid = machine.succeed("id -u tester").strip()
-    # Just after its first frame the shell looks up the hidden launcher's
-    # icons; in a VM one missing icon keeps it from answering for longer than
-    # the interactive 2 s IPC limit. Allow harness reads longer
-    # (scripts/qualify-installations); a shell that never answers still fails.
-    session = (f"XDG_RUNTIME_DIR=/run/user/{uid} HOME={HOME} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
-               " CYBEXOS_IPC_TIMEOUT=30")
+    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME={HOME} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
 
     def user(command):
         return machine.succeed(f"runuser -u tester -- env {session} {command}")
