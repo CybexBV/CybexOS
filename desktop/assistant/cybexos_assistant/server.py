@@ -35,24 +35,22 @@ import secrets
 import shutil
 import signal
 import socket
-import tempfile
 import time
 
 from . import auth, history as history_module, mcp, policy, prompt, routines, speech, steps
 from .changes import ChangeLog
 from .claude import ClaudeAgent, media_type
 from .codex import CodexAgent
-from .conversations import LANGUAGE, ROUTINE_TICK, ConversationsMixin
-from .desktop_tools import FLATHUB_TIMEOUT, SHELL_SLOW_TIMEOUT, SHELL_TIMEOUT, WALLHAVEN, DesktopError, DesktopToolsMixin
+from .conversations import ConversationsMixin
+from .desktop_tools import DesktopToolsMixin
 from .history import History
 from .protocol import (
     BUSY, LOG, MAX_LINE, MAX_PROMPT, NOT_FOUND, PROTOCOL, UNAVAILABLE, RpcFault,
     default_state_dir, encode, error_frame, iter_lines, notification, now_ms, parse_json,
-    result_frame, screenshot_dir,
+    result_frame, screenshot_dir, write_private,
 )
 from .transport import (
-    ATTACHMENT_KINDS, IMAGE_SUFFIXES, MAX_ATTACHMENTS, MAX_FILE, Client, Lane,
-    collect_attachments, has_screenshot, turn_context, unit_identity, validate_screenshot,
+    Client, Lane, collect_attachments, has_screenshot, turn_context, unit_identity, validate_screenshot,
 )
 from .turn import FINAL, Turn
 
@@ -62,6 +60,8 @@ DISCOVERY_SECONDS = 30.0
 STOP_WAIT = 8.0
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$")
 RESTARTED = "The assistant service restarted."
+# turn.start's error when the agent is not signed in (the shell refreshes sign-in).
+SIGN_IN = -32004
 LANES = ("main", "side")
 # Renewal after an update changed this service's unit: how often to look, how
 # long nothing must have run first, and the exit status systemd answers with
@@ -70,15 +70,6 @@ UNIT = "/etc/systemd/user/cybexos-assistant.service"
 RENEW_TICK = 5.0
 RENEW_QUIET = 120.0
 RENEW_EXIT = 75
-
-__all__ = [
-    "AGENTS", "ATTACHMENT_KINDS", "Client", "DISCOVERY_SECONDS", "DesktopError",
-    "FLATHUB_TIMEOUT", "IMAGE_SUFFIXES", "LABELS", "LANES", "LANGUAGE", "Lane",
-    "MAX_ATTACHMENTS", "MAX_FILE", "MODEL", "RENEW_EXIT", "RENEW_QUIET", "RENEW_TICK",
-    "RESTARTED", "ROUTINE_TICK", "SHELL_SLOW_TIMEOUT", "SHELL_TIMEOUT", "STOP_WAIT",
-    "Server", "UNIT", "WALLHAVEN", "turn_context", "unit_identity",
-]
-
 
 class Server(ConversationsMixin, DesktopToolsMixin):
     def __init__(self, socket_path, state_dir=None, home=None, env=None):
@@ -200,8 +191,13 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         return preferred or "claude"
 
     def adapter(self, lane, name, executable):
+        # The instructions name today's date and the installed release: the
+        # service outlives both, so an agent started on another day or
+        # before an update starts again with current ones (the session
+        # resumes, as for another model).
+        self.instructions = prompt.build()
         adapter = lane.adapters.get(name)
-        if adapter is not None and adapter.executable != executable:
+        if adapter is not None and (adapter.executable != executable or adapter.instructions != self.instructions):
             self._spawn(adapter.close())
             adapter = None
         if adapter is None:
@@ -410,10 +406,16 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         if shot is not None:
             images.insert(0, shot)
         main, side = self.lanes["main"], self.lanes["side"]
-        if not main.busy():
+
+        def runs(lane):
+            # One conversation runs in one lane at a time: its agent session
+            # can only be continued by one process.
+            return continued is not None and lane.busy() and lane.turn is not None \
+                and lane.turn.conversation == continued
+
+        if not main.busy() and not runs(side):
             lane = main
-        elif side.busy() or (continued is not None and main.turn is not None
-                             and main.turn.conversation == continued):
+        elif side.busy() or runs(main):
             if self.queue is not None:
                 raise RpcFault(BUSY, "The assistant is still working on the previous question.")
             self.queue = {"id": "q-" + secrets.token_hex(6), "text": text, "agent": requested, "model": model,
@@ -424,8 +426,15 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             return {"queued": self.queue_summary()}
         else:
             lane = side
-        turn = await self._begin(lane, text, requested, continued, model, context, notes, images,
-                                 effort=effort, fast=fast, screenshot=screenshot)
+        try:
+            turn = await self._begin(lane, text, requested, continued, model, context, notes, images,
+                                     effort=effort, fast=fast, screenshot=screenshot)
+        except RpcFault as fault:
+            # The shell keeps the draft of a question asked now; a queued one
+            # or a routine is not kept, so only this answer says so.
+            if fault.code == SIGN_IN:
+                raise RpcFault(SIGN_IN, fault.message + " Your question has been kept.") from None
+            raise
         return {"turn": self.snapshot(turn)}
 
     async def _begin(self, lane, text, requested, continued, model, context, notes, images, routine=None,
@@ -443,7 +452,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         agent = record["agent"] if record else (routine.get("agent") if routine and routine.get("agent")
                                                 else self.resolve(requested, statuses))
         if statuses[agent]['available'] and statuses[agent]['auth'] != 'ready':
-            raise RpcFault(-32004, f'Sign in to {LABELS[agent]} before asking the assistant. Your question has been kept.')
+            raise RpcFault(SIGN_IN, f'Sign in to {LABELS[agent]} before asking the assistant.')
         if record is None:
             record = self.history.create(agent, routine={"id": routine["id"], "title": routine["title"]}
                                          if routine else None)
@@ -704,12 +713,12 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                           if entry["id"] == turn.id), None)
             turn.options = history_module.asked_with(entry if entry is not None else stored) \
                 | {"context": {}, "notes": []}
-            turn.started_at = int(stored.get("startedAt") or 0)
+            turn.started_at = history_module.stored_time(stored.get("startedAt"))
             if stored.get("status") in FINAL:
                 turn.status = stored["status"]
                 turn.error = str(stored.get("error") or "")
                 turn.error_kind = str(stored.get("errorKind") or "")
-                turn.finished_at = int(stored.get("finishedAt") or 0)
+                turn.finished_at = history_module.stored_time(stored.get("finishedAt"))
             else:
                 turn.status, turn.error, turn.error_kind, turn.finished_at = "failed", RESTARTED, "crashed", now_ms()
             turn.step, turn.step_kind = "", ""
@@ -735,12 +744,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
                 turn = None
         document = {"version": 2, "turn": turn}
         try:
-            self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".state-", dir=self.state_path.parent)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(encode(document))
-            os.replace(temporary, self.state_path)
+            write_private(self.state_path, encode(document), ".state-")
         except OSError as error:
             LOG.warning("could not save assistant state: %s", error)
 

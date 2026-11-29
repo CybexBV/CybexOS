@@ -15,14 +15,12 @@ runs are ordinary conversations and follow it.
 from __future__ import annotations
 
 import datetime
-import os
 from pathlib import Path
 import re
 import secrets
-import tempfile
 
 from . import policy
-from .protocol import LOG, encode, now_ms
+from .protocol import LOG, encode, now_ms, write_private
 
 
 ROUTINE = re.compile(r"^r-[0-9a-f]{12}$")
@@ -124,12 +122,7 @@ class Routines:
 
     def save(self):
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            handle, temporary = tempfile.mkstemp(prefix=".routines-", dir=self.path.parent)
-            with os.fdopen(handle, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(encode({"version": 1, "routines": self.items}))
-            os.replace(temporary, self.path)
+            write_private(self.path, encode({"version": 1, "routines": self.items}), ".routines-")
         except OSError as error:
             LOG.warning("could not save routines: %s", error)
 

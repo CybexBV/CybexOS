@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 from pathlib import Path
+import tempfile
 import time
 
 
@@ -108,6 +110,29 @@ async def iter_lines(reader, limit=MAX_AGENT_LINE):
                     yield bytes(buffer)
                 buffer.clear()
             start = end + 1
+
+
+def write_atomic(path, data, mode, prefix=".cybexos-assistant-"):
+    """Replaces PATH with DATA (mode MODE) in one step; a failed write leaves
+    PATH as it was and no temporary file behind."""
+    directory = os.path.dirname(str(path))
+    os.makedirs(directory, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=prefix, dir=directory)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            os.fchmod(stream.fileno(), mode)
+            stream.write(data)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def write_private(path, data, prefix=".cybexos-assistant-"):
+    """write_atomic for the service's own state: 0600 in a 0700 folder."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_atomic(path, data, 0o600, prefix)
 
 
 def parse_json(line):
