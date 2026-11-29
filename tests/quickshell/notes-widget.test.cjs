@@ -244,8 +244,10 @@ test("editor navigation, shortcuts, and lifecycle commits are explicit", () => {
 test("Notes widget settings expose provider-specific model and effort selectors", () => {
     const detail = read("Settings/ModuleDetailView.qml");
     const search = read("Common/SettingsSearchData.js");
-    const notesOptions = detail.slice(detail.indexOf("id: notesOptions"),
-        detail.indexOf("id: t3Options"));
+    const notesStart = detail.indexOf("id: notesOptions");
+    const notesEnd = detail.indexOf("id: controlOptions");
+    assert.ok(notesStart >= 0 && notesEnd > notesStart, "the Notes options precede the Control Center's");
+    const notesOptions = detail.slice(notesStart, notesEnd);
     assert.match(detail, /case "notes": return notesOptions/);
     assert.match(detail,
         /id:\s*notesOptions[\s\S]*?label:\s*"Title provider"[\s\S]*?value:\s*"off", label:\s*"Off"[\s\S]*?value:\s*"codex", label:\s*"Codex CLI"[\s\S]*?value:\s*"claude", label:\s*"Claude Code CLI"/);
