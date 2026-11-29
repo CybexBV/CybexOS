@@ -62,7 +62,6 @@ in {
     };
   };
   config = lib.mkMerge [ (lib.mkIf cfg.enable (lib.mkMerge [ {
-    hardware.enableRedistributableFirmware = lib.mkDefault true;
     # Without regulatory.db cfg80211 stays on the world domain, whatever the
     # access point advertises: 6 GHz and some 5 GHz channels stay passive-only
     # on Wi-Fi 6E/7 radios such as Intel BE211 and MediaTek MT7925.
