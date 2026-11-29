@@ -197,6 +197,8 @@ def main():
                 session.click_item("assistantStepsToggle")
                 session.wait(lambda: session.item("assistantStepsList").get("visible"), "the steps list")
                 assert toggle["height"] > 0
+                # The opened list is scrolled into view: no "More" left under it.
+                session.wait(lambda: not session.item("assistantMore").get("visible"), "the steps in view")
                 session.screenshot("reply-steps-open.png")
                 session.click_item("assistantStepsToggle")
                 session.wait(lambda: not session.item("assistantStepsList").get("visible"), "the list folded")

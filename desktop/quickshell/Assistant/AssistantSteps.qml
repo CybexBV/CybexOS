@@ -14,17 +14,21 @@ Column {
     // The turn they belong to: another one starts folded.
     property string turnId: ""
     property bool open: false
+    // The reply keeps its toggle with its other actions, under the answer,
+    // so the folded steps take no room above the fade; it shows the list only.
+    property bool toggleShown: true
     // A block across the box's width takes the box's inner corner.
     property real blockRadius: Theme.assistantBlockRadius
     readonly property int count: steps ? steps.length : 0
 
-    visible: count > 0
+    visible: count > 0 && (toggleShown || open)
     spacing: Theme.scaled(4)
 
     onTurnIdChanged: open = false
 
     AssistantButton {
-        objectName: "assistantStepsToggle"
+        objectName: root.toggleShown ? "assistantStepsToggle" : ""
+        visible: root.toggleShown
         x: -Theme.scaled(6)
         glyph: root.open ? "expand_less" : "expand_more"
         label: root.count === 1 ? I18n.tr("1 step") : I18n.format("%1 steps", [root.count])

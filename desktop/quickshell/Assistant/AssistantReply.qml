@@ -143,6 +143,12 @@ AssistantSurface {
         pickerOpen = !pickerOpen;
     }
 
+    // The opened steps are the body's last block: scroll down to them.
+    function showSteps() {
+        scroller.to = Math.max(0, bodyFlick.contentHeight - bodyFlick.height);
+        scroller.restart();
+    }
+
     function readOn() {
         scroller.to = Math.min(bodyFlick.contentHeight - bodyFlick.height,
             bodyFlick.contentY + bodyFlick.height * 0.8);
@@ -603,9 +609,14 @@ AssistantSurface {
                 }
 
                 // What he did, folded until asked for, under what the turn
-                // left to act on, which stays in view above the fade.
+                // left to act on, which stays in view above the fade. Its
+                // toggle sits with the actions below.
                 AssistantSteps {
+                    id: stepsView
+                    toggleShown: false
                     width: parent.width
+                    // Opened, the list grows at the end: follow it into view.
+                    onHeightChanged: if (open) Qt.callLater(root.showSteps)
                     blockRadius: root.innerRadius
                     steps: root.steps
                     turnId: root.turnId
@@ -652,7 +663,7 @@ AssistantSurface {
     Row {
         id: actions
         x: -Theme.scaled(6)
-        visible: root.canSpeak || root.canCopy || root.canHandoff || root.canRetry
+        visible: root.canSpeak || root.canCopy || root.canHandoff || root.canRetry || stepsView.count > 0
         spacing: Theme.scaled(2)
 
         // A failed or stopped answer: the same question again, in this
@@ -726,6 +737,18 @@ AssistantSurface {
             controlHeight: Theme.scaled(28)
             color: "transparent"
             onTriggered: Assistant.handoff()
+        }
+
+        AssistantButton {
+            objectName: "assistantStepsToggle"
+            visible: stepsView.count > 0
+            glyph: stepsView.open ? "expand_less" : "expand_more"
+            label: stepsView.count === 1 ? I18n.tr("1 step") : I18n.format("%1 steps", [stepsView.count])
+            accessibleName: stepsView.open ? I18n.tr("Hide what Whiz did") : I18n.tr("Show what Whiz did")
+            tip: accessibleName
+            controlHeight: Theme.scaled(28)
+            color: "transparent"
+            onTriggered: stepsView.open = !stepsView.open
         }
     }
 
