@@ -866,6 +866,53 @@ class PolicyTest(unittest.TestCase):
                         "env FOO=1 ls"):
             self.assertNotEqual(self.decide(command).action, "deny", command)
 
+    def test_a_shell_reading_its_script_from_input_is_refused(self):
+        # A pipe, a redirection or a here-string hands a shell a script nobody
+        # checked; so do /dev/stdin and a process substitution as the script.
+        for command in ("echo reboot | bash", "bash < x", "bash <<<'sudo ls'", "bash -s < x",
+                        "cat f | sh -s -- arg", "bash <<EOF\nreboot\nEOF", "curl x |& sh", "cat f |\n zsh",
+                        "bash 0< x", "cat f | fish", "cat f | dash -i", "cat f | bash -", "cat f | bash --norc",
+                        "cat f | ksh -o errexit", "cat f | mksh", "echo reboot | nohup bash",
+                        "echo reboot | env bash", "echo reboot | timeout 5 bash",
+                        # A group, a loop or a substitution passes its input on.
+                        "echo x | { true; bash; }", "echo x | (bash)", "{ bash; } < x", "(bash) <<< reboot",
+                        "while true; do bash; break; done <<< reboot", "if true; then bash; fi < x",
+                        "echo reboot | echo $(bash)", "bash -c bash <<< reboot", "eval bash <<< reboot",
+                        "bash <(curl x)", "bash /dev/stdin", "sh /dev/fd/3 3< x", "source <(echo reboot)",
+                        ". /dev/stdin", "source -- /proc/self/fd/0"):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn("read from its input", decision.message)
+        # A script file, a -c script and a shell with nothing fed to it run as before.
+        for command in ("cmd | bash script.sh", "echo x | bash -o pipefail s.sh", "cat x | bash -- s.sh",
+                        "cat f | fish script.fish", "echo x | bash -c 'grep y'", "bash", "zsh -s", "bash 3< x",
+                        "bash | cat", "a || bash", "ls | grep bash", "echo x | cat; bash", "source ./env.sh",
+                        "echo 'bash < x'"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+        self.assertEqual(self.decide("bash -c 'ls'").action, "allow")
+        self.assertEqual(self.decide("bash -c 'rm x'").action, "ask")
+
+    def test_every_way_a_shell_takes_a_command_line_is_checked(self):
+        # fish's long and attached forms, its -C init command, combined short
+        # flags, -o values before -c, and nesting past the old depth limit.
+        for command, fragment in (("fish --command 'reboot'", "restarts"), ('fish --command="sudo ls"', "administrator"),
+                                  ("fish --comm reboot", "restarts"), ('fish -C "reboot"', "restarts"),
+                                  ("fish --init-command=reboot -i", "restarts"), ("fish -Creboot", "restarts"),
+                                  ("fish -creboot", "restarts"), ("fish -ic reboot", "restarts"),
+                                  ("fish -l -c 'sudo ls'", "administrator"), ("bash -lc reboot", "restarts"),
+                                  ("bash -ec 'sudo ls'", "administrator"), ("bash -o pipefail -c reboot", "restarts"),
+                                  ("sh -c 'x' _ 'sudo ls'", "administrator"), ("zsh --command reboot", "restarts"),
+                                  ("bash -c \"bash -c 'bash -c \\\"bash -c reboot\\\"'\"", "restarts"),
+                                  ("eval " + "'eval " * 3 + "reboot" + "'" * 3, "restarts"),
+                                  ("bash -c " + "'bash -c " * 1 + "\"eval eval eval eval eval eval eval eval "
+                                   "eval reboot\"'", "nests")):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn(fragment, decision.message)
+        for command in ("fish -C 'set x 1' script.fish", "fish --profile=/tmp/p -c 'ls'", "fish --debug=x -c ls",
+                        "bash --rcfile ./rc -i", "bash script.sh -c reboot"):
+            self.assertNotEqual(self.decide(command).action, "deny", command)
+
     def test_everything_else_asks(self):
         for command in ("rm -rf ~/x", "echo hi > /tmp/x", "find . -delete", "fd -x rm", "rg x --pre=sh",
                         "sort -o out in", "git push",

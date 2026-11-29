@@ -45,6 +45,8 @@ POWER_MESSAGE = ("The assistant never restarts, suspends or powers off the compu
                  "person what is needed so they can do it when they are ready.")
 NESTED_MESSAGE = ("This command nests substitutions too deeply for the assistant to check. Write it "
                   "more plainly.")
+STDIN_MESSAGE = ("This shell runs a script read from its input or from another command, which "
+                 "can't be checked first. Run the commands themselves instead.")
 RECOVERY_MESSAGE = ("Rollback, boot confirmation and retrying a failed deployment are the "
                     "person's decision. Explain the command instead of running it.")
 
@@ -88,6 +90,23 @@ APP_SOURCES = ("auto", "nix", "flathub")
 # Flatpak's own verbs that install or remove apps (remove is uninstall's alias).
 FLATPAK_CHANGES = {"install", "uninstall", "remove"}
 SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "mksh"}
+# How deep the refusals follow command lines handed on (bash -c, eval, flock
+# -c); a line nested deeper is refused.
+MAX_NESTING = 8
+# A script path that is a shell's input or a file descriptor (bash /dev/stdin).
+STDIN_SCRIPT = re.compile(r"/dev/stdin|/dev/fd/\d+|/proc/[^/]+/fd/\d+")
+# The POSIX shells' short options that take the next word (-o NAME, -O NAME,
+# mksh -T TTY, ksh -R FILE; counting one too many only makes a script read
+# as standard input), and bash's long ones.
+SHELL_VALUE_LETTERS = set("oORT")
+SHELL_VALUE_LONG = ("--rcfile", "--init-file")
+# fish's options that take a value (also attached, -cCMD, --command=CMD),
+# and those whose value is a command line it runs: -c, and -C before its
+# script, its input or an interactive session.
+FISH_VALUE_LETTERS = set("cCpdfDo")
+FISH_VALUE_LONG = ("--command", "--init-command", "--debug", "--debug-output",
+                   "--debug-stack-frames", "--features", "--profile", "--profile-startup")
+FISH_COMMAND_LONG = ("--command", "--init-command")
 # Redirections that cannot write anything a person would miss.
 SAFE_REDIRECT = re.compile(r"(?<!\S)(?:[12]?>\s*/dev/null|2>&1)(?!\S)")
 HOME_VARIABLE = re.compile(r"^\$(?:HOME|\{HOME\})(?:/|$)")
@@ -276,18 +295,91 @@ def program(argv):
     return name
 
 
-def refusals(command, depth=0):
+def refusals(command, depth=0, fed=False):
     """The refusal for any command in a command line, every pipeline stage,
-    chained command, subshell, substitution and shell -c script; "" if none."""
+    chained command, subshell, substitution and shell -c script; "" if none.
+    FED: the line's input is fed to it, so a shell in it may read a script."""
     try:
         found = commands_in(command)
     except shell.TooDeep:
         return NESTED_MESSAGE
     for argv in found or []:
-        message = refusal(argv, depth)
+        message = refusal(argv, depth, fed or getattr(argv, "fed", False))
         if message:
             return message
     return ""
+
+
+def nested_refusals(lines, depth, fed):
+    """refusals() of the command lines a command hands on (bash -c, eval)."""
+    for line in lines:
+        if depth >= MAX_NESTING:
+            return NESTED_MESSAGE
+        message = refusals(line, depth + 1, fed)
+        if message:
+            return message
+    return ""
+
+
+def names_option(flag, options):
+    """Whether long FLAG is one of OPTIONS or a getopt abbreviation of one."""
+    return len(flag) > 2 and any(option.startswith(flag) for option in options)
+
+
+def shell_call(name, args):
+    """How shell NAME runs ARGS: the command lines it runs (-c, fish's -C;
+    every word after -c too, since a refusal is cheap to be wrong about), its
+    script word, and whether it reads its script from standard input (no
+    -c and no script, or -s)."""
+    fish = name == "fish"
+    lines, command_mode, stdin_mode = [], False, False
+    index = 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if word in ("--", "-"):
+            break
+        if word.startswith("--"):
+            flag, has_value, value = word.partition("=")
+            runs = names_option(flag, FISH_COMMAND_LONG if fish else ("--command",))
+            if runs or names_option(flag, FISH_VALUE_LONG if fish else SHELL_VALUE_LONG):
+                if not has_value:
+                    value = args[index] if index < len(args) else ""
+                    index += 1
+            if runs:
+                lines.append(value)
+                command_mode = command_mode or "--command".startswith(flag)
+            continue
+        if word[:1] in "-+" and len(word) > 1:
+            letters = word[1:]
+            for position, letter in enumerate(letters):
+                rest = letters[position + 1:]
+                if fish and letter in FISH_VALUE_LETTERS:
+                    if not rest:
+                        rest = args[index] if index < len(args) else ""
+                        index += 1
+                    if letter in "cC":
+                        lines.append(rest)
+                    command_mode = command_mode or letter == "c"
+                    break
+                if fish:
+                    continue
+                if letter == "c":
+                    command_mode = True
+                elif letter == "s":
+                    stdin_mode = True
+                elif letter in SHELL_VALUE_LETTERS:
+                    # Its value is the rest of the word, or the next one.
+                    index += 0 if rest else 1
+                    break
+            continue
+        index -= 1
+        break
+    positionals = args[index:]
+    if command_mode:
+        return lines + positionals, None, False
+    script = None if stdin_mode or not positionals else positionals[0]
+    return lines, script, script is None
 
 
 # Commands that run the rest of their words as a command (`nohup sudo …`):
@@ -347,7 +439,7 @@ def joined(name, args):
     return " ".join(args)
 
 
-def refusal(argv, depth=0):
+def refusal(argv, depth=0, fed=False):
     words = list(argv)
     # Assignments, env with its options, and the shell's own words before a
     # command (if, then, do, a group's {, !, time).
@@ -363,25 +455,33 @@ def refusal(argv, depth=0):
         # The wrapped command is always shorter, so no depth limit is needed:
         # `nohup nohup nohup nohup sudo …` is read to its end.
         command = wrapped(name, words[1:])
-        message = refusal(command, depth) if command else ""
+        message = refusal(command, depth, fed) if command else ""
         if message:
             return message
-    if depth < 3 and name in JOINED:
-        message = refusals(joined(name, words[1:]), depth + 1)
+    if name in JOINED:
+        message = nested_refusals([joined(name, words[1:])], depth, fed)
         if message:
             return message
-    if depth < 3 and name == "flock":
+    if name == "flock":
         # flock FILE -c COMMAND hands COMMAND to a shell.
-        for option, script in zip(words[1:], words[2:], strict=False):
-            message = refusals(script, depth + 1) if option in ("-c", "--command") else ""
-            if message:
-                return message
-    if name in SHELLS and depth < 3 and any(short_flags([word], "c") for word in words[1:]):
-        # The script, and anything after it: a refusal is cheap to be wrong about.
-        for word in words[1:]:
-            message = "" if word.startswith("-") else refusals(word, depth + 1)
-            if message:
-                return message
+        scripts = [script for option, script in zip(words[1:], words[2:], strict=False)
+                   if option in ("-c", "--command")]
+        message = nested_refusals(scripts, depth, fed)
+        if message:
+            return message
+    if name in SHELLS:
+        lines, script, reads_input = shell_call(name, words[1:])
+        message = nested_refusals(lines, depth, fed)
+        if message:
+            return message
+        # `echo reboot | bash`, `bash <<< TEXT`, `bash /dev/stdin`, `bash <(curl …)`.
+        if (fed and reads_input) or (script is not None and STDIN_SCRIPT.fullmatch(script)) \
+                or any(shell.PROCESS in word for word in words[1:]):
+            return STDIN_MESSAGE
+    if name in ("source", ".") and len(words) > 1:
+        script = words[2] if words[1] == "--" and len(words) > 2 else words[1]
+        if STDIN_SCRIPT.fullmatch(script) or shell.PROCESS in script:
+            return STDIN_MESSAGE
     if name in ADMIN_COMMANDS:
         return ADMIN_MESSAGE
     if name == "nixos-rebuild":
