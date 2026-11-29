@@ -41,8 +41,8 @@ from . import auth, history as history_module, mcp, policy, prompt, routines, sp
 from .changes import ChangeLog
 from .claude import ClaudeAgent, media_type
 from .codex import CodexAgent
-from .conversations import LANGUAGE, ROUTINE_TICK, ConversationsMixin
-from .desktop_tools import FLATHUB_TIMEOUT, SHELL_SLOW_TIMEOUT, SHELL_TIMEOUT, WALLHAVEN, DesktopError, DesktopToolsMixin
+from .conversations import ConversationsMixin
+from .desktop_tools import DesktopToolsMixin
 from .history import History
 from .protocol import (
     BUSY, LOG, MAX_LINE, MAX_PROMPT, NOT_FOUND, PROTOCOL, UNAVAILABLE, RpcFault,
@@ -50,8 +50,7 @@ from .protocol import (
     result_frame, screenshot_dir, write_private,
 )
 from .transport import (
-    ATTACHMENT_KINDS, IMAGE_SUFFIXES, MAX_ATTACHMENTS, MAX_FILE, Client, Lane,
-    collect_attachments, has_screenshot, turn_context, unit_identity, validate_screenshot,
+    Client, Lane, collect_attachments, has_screenshot, turn_context, unit_identity, validate_screenshot,
 )
 from .turn import FINAL, Turn
 
@@ -71,15 +70,6 @@ UNIT = "/etc/systemd/user/cybexos-assistant.service"
 RENEW_TICK = 5.0
 RENEW_QUIET = 120.0
 RENEW_EXIT = 75
-
-__all__ = [
-    "AGENTS", "ATTACHMENT_KINDS", "Client", "DISCOVERY_SECONDS", "DesktopError",
-    "FLATHUB_TIMEOUT", "IMAGE_SUFFIXES", "LABELS", "LANES", "LANGUAGE", "Lane",
-    "MAX_ATTACHMENTS", "MAX_FILE", "MODEL", "RENEW_EXIT", "RENEW_QUIET", "RENEW_TICK",
-    "RESTARTED", "ROUTINE_TICK", "SHELL_SLOW_TIMEOUT", "SHELL_TIMEOUT", "STOP_WAIT",
-    "Server", "UNIT", "WALLHAVEN", "turn_context", "unit_identity",
-]
-
 
 class Server(ConversationsMixin, DesktopToolsMixin):
     def __init__(self, socket_path, state_dir=None, home=None, env=None):
