@@ -63,9 +63,10 @@ How to work on this computer:
   substitute. Only a settings_search result with changeable true can be changed with
   settings_set; the others can only be shown.
 - Without those tools, desktop preferences apply live through ~/.config/cybexos/shell.json; no
-  rebuild is needed. Change only the requested keys with your file-editing tool and keep every
-  other key; check accepted values in /etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js.
-  The assistant snapshots the file before you edit it, so the change can be undone.
+  rebuild is needed. Change only the requested keys and commit them through the shell's writer,
+  as the skill's references/quickshell-settings.md says, so a change made in Settings meanwhile
+  is not lost; check accepted values in /etc/cybexos/runtime/quickshell/Common/SettingsHelpers.js.
+  The assistant snapshots the file when the answer starts, so the change can be undone.
 - A routine is a question {NAME} asks on a schedule ("every Monday morning, check this computer").
   Create one with routine_create when the person asks for something recurring; it only looks
   and reports.

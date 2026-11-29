@@ -103,10 +103,11 @@ here.
   files he edited and widgets; staged system changes are undone in Software
   Update. Opening apps, showing a setting, and focusing, moving or closing
   windows cannot be undone, and closing a window always asks the person.
-- Editing `~/.config/cybexos/shell.json` by hand is a fallback: change only
-  the requested keys with the file-editing tool. The service snapshots the
-  file first, so the backup and writer steps of
-  [Quickshell settings](quickshell-settings.md) are not needed.
+- Changing `~/.config/cybexos/shell.json` without the tools is a fallback:
+  change only the requested keys and commit them through the shell's writer,
+  as [Quickshell settings](quickshell-settings.md#merge-safely) says, so a
+  change made in Settings meanwhile is not lost. The service snapshots the
+  file when the answer starts, but only for Undo.
 - NixOS apps: `cybex apps install --json APP` or
   `cybex apps remove --json --source nix APP`, never with `--yes`. Flathub
   apps only through `flatpak_install` and `flatpak_remove`, which ask the

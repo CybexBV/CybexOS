@@ -78,9 +78,11 @@ not partial patches. Do not set or lower the `v` field manually.
 Use the typed desktop tools instead of editing the file: `settings_search`
 finds the row and its key, `settings_get` reads values, and `settings_set`
 checks a value exactly as the Settings window does, applies it live and
-records it for Undo. Without the tools, edit only the requested keys with your
-file-editing tool; the assistant snapshots the file first, so the change can
-be undone, and the steps below are not needed.
+records it for Undo. Without the tools, still commit through the shell's
+writer: follow steps 2 to 5 of [Merge safely](#merge-safely) (step 1's live
+check is for developers), so a change the person makes in Settings meanwhile
+is not lost. The assistant snapshots the file when the answer starts; that
+snapshot is only for Undo and does not protect a concurrent change.
 
 ## Merge safely
 
