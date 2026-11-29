@@ -73,8 +73,9 @@ SYSTEMCTL_READ = {"status", "is-active", "is-enabled", "is-failed", "list-units"
                   "show", "cat", "show-environment"}
 SYSTEMCTL_VALUE_OPTIONS = {"-t", "--type", "--state", "-n", "--lines", "-p", "--property",
                            "-o", "--output"}
+# --cursor-file (also abbreviated, --cursor-f) writes the last cursor to a file.
 JOURNAL_WRITES = ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish-var",
-                  "--smart-relinquish-var", "--setup-keys", "--update-catalog")
+                  "--smart-relinquish-var", "--setup-keys", "--update-catalog", "--cursor-")
 STAGE_SCOPES = {"local", "upstream", "cybexos", "both", "firmware"}
 # `cybex apps install|remove` (lifecycle/cybexos/cli.py): app names, and
 # Flathub ids for --source flathub.
@@ -517,6 +518,13 @@ def cybex_read_only(args):
             or head[:1] == ["assistant"] and head[1:] == ["status"])
 
 
+def abbreviates(word, option, shortest):
+    """Whether WORD names the long OPTION or a getopt abbreviation of it at
+    least SHORTEST characters long (with or without =VALUE)."""
+    flag = word.split("=", 1)[0]
+    return len(flag) >= shortest and flag.startswith("--") and option.startswith(flag)
+
+
 def read_only(argv):
     name = program(argv)
     args = argv[1:]
@@ -531,7 +539,12 @@ def read_only(argv):
         if name == "rg":
             return not any(arg == "--pre" or arg.startswith("--pre=") for arg in args)
         if name == "sort":
-            return not any(arg.startswith("--output") for arg in args) and not short_flags(args, "o")
+            # GNU sort takes unique abbreviations: --out=FILE writes FILE, and
+            # --compress-program runs a program on the data.
+            return not any(abbreviates(arg, "--output", 3) or abbreviates(arg, "--compress-program", 4)
+                           for arg in args) and not short_flags(args, "o")
+        if name == "file":
+            return not any(abbreviates(arg, "--compile", 4) for arg in args) and not short_flags(args, "C")
         if name == "uniq":
             return len([arg for arg in args if not arg.startswith("-")]) <= 1
         if name == "tree":

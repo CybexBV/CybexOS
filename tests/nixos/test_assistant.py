@@ -667,7 +667,9 @@ class PolicyTest(unittest.TestCase):
                         "cybex update status --json", "cybex update channel",
                         "cybex apps list", "cybex apps search vim", "cybex cleanup status",
                         "cybex region", "cybex region timezones",
-                        "hyprctl -j configerrors", "cybex shell status"):
+                        "hyprctl -j configerrors", "cybex shell status",
+                        "sort -r notes.txt", "sort --check notes.txt", "journalctl --cursor=s=1 -n 5",
+                        "file -b notes.txt"):
             self.assertEqual(self.decide(command).action, "allow", command)
 
     def test_staging_is_allowed_and_applying_needs_review(self):
@@ -830,7 +832,12 @@ class PolicyTest(unittest.TestCase):
 
     def test_everything_else_asks(self):
         for command in ("rm -rf ~/x", "echo hi > /tmp/x", "find . -delete", "fd -x rm", "rg x --pre=sh",
-                        "sort -o out in", "git push", "hyprctl dispatch exec kitty", "cat $FOO",
+                        "sort -o out in", "git push",
+                        # Read-only programs whose options write a file or run a program,
+                        # also as getopt's abbreviations.
+                        "sort --out=/tmp/x in", "sort --compress-program=sh in", "sort --co=sh in",
+                        "journalctl --cursor-file=/tmp/x -n 1", "journalctl --cursor-fi=/tmp/x",
+                        "file -C -m magic", "file --compile -m magic", "hyprctl dispatch exec kitty", "cat $FOO",
                         "ls & rm x", "ls && rm x", "bash -c 'rm x'", "journalctl --vacuum-size=1M",
                         "./ls", "cybex plugin enable personal.x", "yq -i .a f", "uniq a b",
                         "cybex doctor --json > /tmp/doctor.json", "cybex doctor --fix", "cybex shell recover",
