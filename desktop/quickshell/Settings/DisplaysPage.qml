@@ -16,7 +16,7 @@ import "../Common/DisplayHelpers.js" as Displays
 SettingsPage {
     id: page
     pageReset: true
-    resetText: "Reset night light to defaults"
+    resetText: I18n.tr("Reset night light to defaults")
     bottomInset: applyBar.reservedHeight
 
     readonly property var service: DisplaySettings

@@ -924,7 +924,7 @@ PopoutPanel {
                 compact: root.compactNav
                 text: I18n.tr("Undo")
                 glyph: "undo"
-                Accessible.name: "Undo " + Settings.resetLabel + " reset"
+                Accessible.name: I18n.format("Undo %1 reset", [Settings.resetName(Settings.resetLabel)])
                 onTriggered: Settings.undoReset()
             }
 

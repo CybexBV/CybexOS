@@ -30,7 +30,7 @@ Flickable {
     // a sheet sits on the sheet's colour, not the window's.
     property color edgeColor: Theme.panelSurface
     property string resetSection: Settings.page
-    property string resetText: "Reset " + Settings.pageInfo(resetSection).label + " to defaults"
+    property string resetText: I18n.format("Reset %1 to defaults", [I18n.tr(Settings.pageInfo(resetSection).label)])
     readonly property bool resetShown: pageReset && Settings.revision >= 0
         && Settings.sectionDirty(resetSection)
     // Always reserved: tying the gutter to whether the scrollbar shows loops,
