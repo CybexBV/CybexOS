@@ -1,6 +1,6 @@
 # Cybex OS 1.0.40
 
-The desktop appears much sooner after you type your disk password: in our virtual-machine tests, the bar and wallpaper now show about 12 seconds after Enter instead of about 21. Most of the wait was the desktop looking up the same app icons on disk again and again. It now remembers them, the desktop's own icon folders have an index, and the launcher fills its list just after the desktop has drawn. Restarting the desktop's shell also takes about 2 seconds instead of 10 to 15.
+The desktop appears much sooner after you type your disk password: in our virtual-machine tests, the bar and wallpaper now show about 12 seconds after Enter instead of about 21. Most of the wait was the desktop looking up the same app icons on disk again and again. It now remembers them, and the desktop's own icon folders have an index. Restarting the desktop's shell also takes about 7 seconds instead of 10 to 15.
 
 The boot splash now stays on screen, its bar full, until the desktop takes over the screen; a short black pause remains before the bar draws. It used to close before the login screen started, which left text or a black screen for several seconds. If the computer asks for your password at the login screen instead of signing you in by itself, the login screen takes over from the splash.
 
