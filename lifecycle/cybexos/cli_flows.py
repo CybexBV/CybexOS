@@ -326,15 +326,19 @@ def _read_backup_overview():
     dest = cfg['destination'].get('display') if isinstance(cfg['destination'], dict) else ''
     if not cfg.get('recoveryKeyConfirmed'):
         return {'state': 'unconfirmed', 'destination': dest}
-    st = read(state_root / 'backup-state.json', {}) or {}
-    last = st.get('lastBackup') if isinstance(st, dict) else None
-    if not isinstance(last, dict) or not last.get('time'):
+    # cybexos-backup's own state file: lastSuccess, lastAttempt, lastResult
+    # (ok, partial or failed) and lastError.
+    st = read(state_root / 'backup.json', {}) or {}
+    st = st if isinstance(st, dict) else {}
+    last, attempt = st.get('lastSuccess') or '', st.get('lastAttempt') or ''
+    if (st.get('lastResult') == 'failed'
+            and (fmt.parse_timestamp(attempt) or 0) > (fmt.parse_timestamp(last) or 0)):
+        return {'state': 'failed', 'destination': dest, 'lastTime': attempt, 'error': st.get('lastError') or ''}
+    if not last:
         return {'state': 'configured', 'destination': dest}
-    if last.get('ok') is False:
-        return {'state': 'failed', 'destination': dest, 'lastTime': last.get('time'), 'error': last.get('error', '')}
-    ts = fmt.parse_timestamp(last.get('time'))
+    ts = fmt.parse_timestamp(last)
     overdue = ts is not None and (time.time() - ts) > 7 * 86400
-    return {'state': 'overdue' if overdue else 'ok', 'destination': dest, 'lastTime': last.get('time')}
+    return {'state': 'overdue' if overdue else 'ok', 'destination': dest, 'lastTime': last}
 
 
 def _read_desktop_overview():

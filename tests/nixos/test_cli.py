@@ -184,6 +184,36 @@ class ReadableOutputAndJsonParityTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out_json), sample)
 
+    def test_backup_overview_reads_the_backup_helpers_own_state(self):
+        """cybexos-backup keeps ~/.local/state/cybexos/backup.json with
+        lastSuccess, lastAttempt, lastResult and lastError."""
+        from datetime import UTC, datetime, timedelta
+        stamp = lambda days: (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec='seconds')
+        with tempfile.TemporaryDirectory() as tmp:
+            config, state = Path(tmp, 'config/cybexos'), Path(tmp, 'state/cybexos')
+            config.mkdir(parents=True)
+            state.mkdir(parents=True)
+            (config / 'backup.json').write_text(json.dumps(
+                {'destination': {'type': 'sftp', 'display': 'nas:/backups'}, 'recoveryKeyConfirmed': True}))
+            environment = {'XDG_CONFIG_HOME': str(Path(tmp, 'config')), 'XDG_STATE_HOME': str(Path(tmp, 'state'))}
+
+            def overview(value):
+                (state / 'backup.json').write_text(json.dumps(value))
+                with patch.dict(os.environ, environment):
+                    return cli_flows._read_backup_overview()
+
+            self.assertEqual(overview({}), {'state': 'configured', 'destination': 'nas:/backups'})
+            recent = stamp(1)
+            self.assertEqual(overview({'lastSuccess': recent, 'lastAttempt': recent, 'lastResult': 'ok'}),
+                             {'state': 'ok', 'destination': 'nas:/backups', 'lastTime': recent})
+            self.assertEqual(overview({'lastSuccess': stamp(9), 'lastResult': 'partial'})['state'], 'overdue')
+            failed = overview({'lastSuccess': stamp(3), 'lastAttempt': recent, 'lastResult': 'failed',
+                               'lastError': 'The backup drive is not connected.'})
+            self.assertEqual(failed, {'state': 'failed', 'destination': 'nas:/backups', 'lastTime': recent,
+                                      'error': 'The backup drive is not connected.'})
+            # A failure older than the last success no longer stands.
+            self.assertEqual(overview({'lastSuccess': recent, 'lastAttempt': stamp(3), 'lastResult': 'failed'})['state'], 'ok')
+
     def test_shell_status_formats_human_and_forwards_json(self):
         fake = SimpleNamespace(returncode=0, stdout=json.dumps({'safe': True, 'active': False, 'reason': 'Repeated crashes', 'failures': [1, 2, 3], 'runtime': '/etc/cybexos/runtime/quickshell/safe-mode'}), stderr='')
         with patch.object(cli.subprocess, 'run', return_value=fake):
