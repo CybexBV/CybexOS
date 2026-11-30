@@ -106,8 +106,10 @@ Daemon and Nixpkgs' prebuilt `intel-lpmd` (which replaced the earlier pinned
 source build and now tracks Nixpkgs; it has not yet been re-qualified on
 physical XPS hardware, and the XPS 13 `0E53` SKU stays excluded until tested —
 note this in the next release notes).
-Its upstream Panther Lake policy and platform checks remain intact: the M204
-profile does not restrict CPUs under PPD, but supplies the SoC power slider.
+Its platform checks remain intact. The Panther Lake (M204) policy is Intel's
+with its automatic low-power mode on in Balanced and Power Saver: idle work
+stays on the low-power cores and the policy sets the SoC power slider, while
+PPD keeps EPP/EPB ([laptop support](laptop-support.md#why-each-xps-quirk-exists)).
 Do not infer measured power savings from the daemon being installed. LPMd,
 thermald and camera initialization participate in system health checks when
 applicable; power, thermal safety and repeated sleep require physical tests.

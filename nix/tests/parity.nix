@@ -516,10 +516,14 @@ assert builtins.all (unit: builtins.elem unit (health xps).reportedUnits)
 assert xps.services.thermald.enable && xps.services.thermald.configFile == null;
 assert xps.services.power-profiles-daemon.enable;
 assert !xps.services.tlp.enable && !xps.services.auto-cpufreq.enable && !(xps.services.tuned.enable or false);
-# LPMd uses Nixpkgs' prebuilt package, upstream unit and installed policy verbatim;
-# nothing local tunes CPU restriction, HFI or EPP. The D-Bus alias serves upstream's activation file.
+# LPMd uses Nixpkgs' prebuilt package and upstream unit. Its policies are Intel's
+# except for Panther Lake's low-power mode (compared file by file in
+# xps-power-ordering); a policy change restarts it. Nothing local tunes HFI or
+# EPP. The D-Bus alias serves upstream's activation file.
 assert lpmd != null && lpmd.drvPath == pkgs.intel-lpmd.drvPath;
-assert xps.environment.etc."intel_lpmd".source == "${lpmd}/share/intel-lpmd";
+assert lib.all (c: let policies = c.environment.etc."intel_lpmd".source; in
+  policies.name == "cybexos-intel-lpmd-policies"
+  && map (trigger: trigger.drvPath) c.systemd.services.intel_lpmd.restartTriggers == [ policies.drvPath ]) [ xps xps13 ];
 assert builtins.elem lpmd xps.services.dbus.packages && xps.users.groups ? power;
 assert lib.all (c: c.systemd.services.intel_lpmd.wantedBy == [ "graphical.target" ]) [ xps xps13 ];
 assert xps.systemd.services.intel_lpmd.aliases == [ "org.freedesktop.intel_lpmd.service" ];
