@@ -10,6 +10,22 @@ let
   xpsPsrOff = xps.sku == "0DB9" && xps.panel == "30e4c607";
   camera = pkgs.callPackage ../packages/ipu7.nix { inherit (config.boot.kernelPackages) kernel kernelModuleMakeFlags; };
   lpmd = pkgs.intel-lpmd;
+  # Intel's policies, except that Panther Lake (F6_M204) gets its automatic
+  # low-power mode in Balanced and Power Saver, as in Omarchy 4.6
+  # (omarchy-pkgs #3672). Intel ships it off in every profile (Mode -1,
+  # BalancedDef/PowersaverDef -1). On the hardware's idle hint LPMd then keeps
+  # work on the low-power cores (systemd AllowedCPUs) and lowers the SoC power
+  # slider; load widens the cores again. Performance stays off, and PPD keeps
+  # EPP/EPB: the policy sets neither. --replace-fail stops the build when Intel
+  # changes these lines, so a new policy is reviewed rather than patched blind.
+  lpmdPolicies = pkgs.runCommandLocal "cybexos-intel-lpmd-policies" { } ''
+    cp -r ${lpmd}/share/intel-lpmd $out
+    chmod -R u+w $out
+    substituteInPlace $out/intel_lpmd_config_F6_M204.xml \
+      --replace-fail '<Mode>-1</Mode>' '<Mode>0</Mode>' \
+      --replace-fail '<BalancedDef>-1</BalancedDef>' '<BalancedDef>0</BalancedDef>' \
+      --replace-fail '<PowersaverDef>-1</PowersaverDef>' '<PowersaverDef>0</PowersaverDef>'
+  '';
   micmuteLed = pkgs.writeShellApplication {
     name = "cybexos-micmute-led";
     runtimeInputs = with pkgs; [ coreutils gawk pulseaudio systemd ];
@@ -226,11 +242,11 @@ in {
     # excluded until that laptop and the Nixpkgs LPMd build are physically
     # qualified (docs/hardware-security.md).
     # LPMd follows the PowerProfiles D-Bus API (PPD here, TuneD's bridge
-    # before). PPD alone owns EPP/EPB and platform profiles. Upstream's Panther
-    # Lake policy keeps LP-mode CPU restriction off in all three profiles and
-    # sets the SoC power slider for AC/battery. Neither daemon replaces the other.
+    # before). PPD alone owns EPP/EPB and platform profiles. LPMd moves idle
+    # work to the low-power cores and sets the SoC power slider in Balanced and
+    # Power Saver (lpmdPolicies above). Neither daemon replaces the other.
     environment.systemPackages = [ lpmd ];
-    environment.etc."intel_lpmd".source = "${lpmd}/share/intel-lpmd";
+    environment.etc."intel_lpmd".source = lpmdPolicies;
     users.groups.power = {};
     services.dbus.packages = [ lpmd ];
     # Keep upstream's unit: its virtualization condition, unsupported-platform
@@ -242,6 +258,8 @@ in {
       wantedBy = [ "graphical.target" ];
       aliases = [ "org.freedesktop.intel_lpmd.service" ];
       after = [ "power-profiles-daemon.service" "upower.service" ];
+      # LPMd reads its policy only at start.
+      restartTriggers = [ lpmdPolicies ];
     };
     cybexos.updates.reportedHealthServices = [ "intel_lpmd.service" ];
   }) (lib.mkIf (xps.enable && xps.camera) {

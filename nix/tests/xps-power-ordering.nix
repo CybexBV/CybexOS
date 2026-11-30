@@ -1,5 +1,6 @@
 # Check the real packaged services and generated LPMd override without starting
-# hardware daemons. Targets and D-Bus are isolated from the build host.
+# hardware daemons. Targets and D-Bus are isolated from the build host. Also
+# check that LPMd's policies are Intel's but for Panther Lake's low-power mode.
 { nixpkgs, pkgs, module, system }:
 let
   config = (nixpkgs.lib.nixosSystem {
@@ -76,5 +77,23 @@ in pkgs.runCommand "cybexos-xps-power-ordering" {
   ln -s ../intel_lpmd.service units/multi-user.target.wants/
   verify > old.log 2>&1 || true
   grep -i 'ordering cycle' old.log
+
+  # The policies are Intel's files. Only the Panther Lake one differs, in its
+  # three low-power switches; Performance keeps low-power mode off.
+  stock=${lpmd}/share/intel-lpmd
+  policies=${config.environment.etc."intel_lpmd".source}
+  diff -r -x intel_lpmd_config_F6_M204.xml "$stock" "$policies"
+  diff "$stock/intel_lpmd_config_F6_M204.xml" "$policies/intel_lpmd_config_F6_M204.xml" > policy.diff || true
+  grep '^[<>]' policy.diff | tr -d ' \t' > changed
+  cat > expected <<'EOF'
+  <<Mode>-1</Mode>
+  ><Mode>0</Mode>
+  <<BalancedDef>-1</BalancedDef>
+  ><BalancedDef>0</BalancedDef>
+  <<PowersaverDef>-1</PowersaverDef>
+  ><PowersaverDef>0</PowersaverDef>
+  EOF
+  diff expected changed
+  grep -q '<PerformanceDef>-1</PerformanceDef>' "$policies/intel_lpmd_config_F6_M204.xml"
   touch "$out"
 ''

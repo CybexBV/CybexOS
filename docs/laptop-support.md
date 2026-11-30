@@ -59,7 +59,7 @@ the x86_64 image.
 | Display | Panel Replay is off through the kernel's own quirk. On the measured XPS 14 LG OLED (EDID `30e4c607`): `xe.enable_psr=0`, with Link Off Between Frames off before the first modeset ([compatibility item 9](hardware-compatibility.md)). LG panels get `xe.enable_dpcd_backlight=1`. | Panther Lake: `xe.enable_psr=1 xe.enable_panel_replay=0` (PSR1 only). Wildcat Lake: `xe.enable_panel_replay=0`. |
 | Speakers | `intel_cvs` does not autoload (see below). Cirrus CS35L57 firmware comes from linux-firmware. A PipeWire voicing filter and limiter, measured on the XPS 14 and shared by the XPS 16, follows the volume keys. | Sidecar CS35L56 amplifiers are chosen by the kernel's own subsystem quirk. On `0E54`, until Linux 7.4: `snd_soc_sof_sdw quirk=1` (see below). |
 | Touchpad | Synaptics haptic daemon at the configured intensity, with its I2C controller kept awake. | The same daemon, started only when a Synaptics `VEN_06CB` touchpad is present. |
-| Power | power-profiles-daemon, adaptive thermald, Intel LPMd with Intel's Panther Lake policy. | The same. Wildcat Lake (`0E53`) has no LPMd: the pinned LPMd has only Intel's Panther Lake policy. |
+| Power | power-profiles-daemon, adaptive thermald, Intel LPMd with Intel's Panther Lake policy and its low-power mode on (below). | The same on Panther Lake (`0E54`). Wildcat Lake (`0E53`) has no LPMd until it is measured on the laptop (below). |
 | Storage | `intel_iommu=on`, so a DRAM-less SSD gets its host memory buffer (below). | The same. |
 | Media | intel-media-driver, VPL and the compute runtime. | The same. |
 | Microphone mute light | `platform::micmute` follows the default microphone (all laptops, below). | The same. |
@@ -76,6 +76,34 @@ the x86_64 image.
   and generated LPMd override with systemd, and reproduces the old cycle as a
   negative control. This checks the dependency graph, not physical power or
   suspend behavior.
+- **LPMd's low-power mode on Panther Lake.** Intel ships the Panther Lake
+  policy with low-power mode off in every power profile. Cybex OS turns on its
+  automatic mode in Balanced and Power Saver (`Mode` 0, `BalancedDef` and
+  `PowersaverDef` 0), as Omarchy 4.6 does
+  ([omarchy-pkgs #3672](https://github.com/omacom/omarchy-pkgs/pull/3672)).
+  When the hardware reports idle, LPMd keeps work on the low-power cores
+  through systemd's `AllowedCPUs` and lowers the SoC power slider; load widens
+  the cores again. Performance keeps it off, and power-profiles-daemon still
+  sets EPP and EPB. Omarchy measured about 0.2 W less at static desktop idle on
+  a Core Ultra X7 358H. Cybex OS has not measured it yet (below). The rest of
+  the policy is Intel's file: the build stops when Intel changes these three
+  lines, and the `xps-power-ordering` check compares every policy file with
+  Intel's.
+
+  To measure it, on battery in Balanced at a fixed brightness with the
+  desktop idle: `cat /sys/fs/cgroup/user.slice/cpuset.cpus.effective` lists
+  only the low-power cores after a few seconds (12–15 on a 4P+8E+4LP-E chip)
+  and every core during a load. Average the battery draw over two minutes with
+  LPMd running and again after `sudo systemctl stop intel_lpmd`:
+
+  ```bash
+  for i in $(seq 120); do cat /sys/class/power_supply/BAT0/power_now; sleep 1; done \
+    | awk '{ s += $1 } END { printf "%.2f W\n", s / NR / 1e6 }'
+  ```
+
+  Opening the launcher and apps after a minute of idle should feel no slower.
+  Record the laptop, firmware, brightness and both averages in
+  [measurements](measurements/README.md).
 - **XPS 14/16 speakers and the camera share a GPIO.** The camera's vision
   chip driver, `intel_cvs`, requests the speaker-ID pin (`INTC10BC:01` pin 20)
   as its wake line. It autoloads at boot before SOF has probed the
@@ -155,9 +183,13 @@ the x86_64 image.
 - **The camera's USB bridge after sleep** (Omarchy's USBIO reset-resume patch)
   loses its GPIO setup across a USB reset. A USB reset-resume quirk would
   re-probe the bridge under its consumers instead, so this waits for the kernel.
-- **LPMd on the XPS 13 Wildcat Lake.** Intel's Wildcat Lake policy exists only
-  in LPMd's current development line, which also rewrites the Panther Lake
-  policy. It needs a measured update on the laptops, not a silent version bump.
+- **LPMd on the XPS 13 Wildcat Lake.** Nixpkgs' LPMd now carries Intel's
+  Wildcat Lake policy, which enters low-power mode on its own. Omarchy measured
+  this laptop's idle battery draw falling from 4.50 W to about 3.82 W with it
+  ([omarchy #20397](https://github.com/omacom/omarchy/pull/20397)), and found
+  the policy leaving interrupts on the low-power cores after idle
+  ([omarchy-pkgs #3723](https://github.com/omacom/omarchy-pkgs/pull/3723)).
+  It stays off here until it is measured on the laptop.
 - **XPS 16 OLED.** It shares the XPS 14's panel controller, but its PSR
   behaviour has not been measured. Add its EDID to the PSR/LOBF quirk only after
   measuring it.
