@@ -89,3 +89,31 @@ cached outputs allowed the prebuilt check to pass, then further missing
 Nixpkgs build inputs failed to download (including libssh2 security patches).
 The experimental fixture changes were discarded. No update was applied to
 the workstation and no physical suspend/resume was tested.
+
+## Battery history
+
+The Control Center's Power tab shows the last 24 hours, one bar per hour: the
+charge at the hour's end, with a strip under it for the part of the hour on
+external power, and the screen-on time and the battery used over the day.
+Pointing at an hour says what it did.
+
+- The levels and the time on external power come from UPower's own charge
+  record (`GetHistory`, read by `desktop/quickshell/scripts/battery-history.py`
+  only while the tab is open). UPower keeps a week of it in `/var/lib/upower`
+  across reboots, so the chart is full from the first day. States charging,
+  fully charged and pending charge count as external power.
+- The screen-on time is the shell's own tally (`Common/BatteryHistory.qml`),
+  kept on laptops from session start in
+  `~/.local/state/cybexos/battery-history.json`. While someone is at the
+  machine the screen counts as on; once the session is idle, Hyprland's DPMS
+  state answers. A gap of more than three minutes between its once-a-minute
+  records is a suspend and counts as neither.
+- An hour without a reading of its own, which the shell did not see awake
+  either, was asleep or switched off: its bar is drawn faint on the line
+  between the readings either side.
+- "Battery used" adds up every drop, so charge used and charged back within
+  the day still counts and can pass 100%.
+
+`tests/quickshell/battery-history.test.cjs` covers the model and
+`tests/nixos/test_battery_history.py` the helper against a stand-in `busctl`.
+Neither reads a real battery.

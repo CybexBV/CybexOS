@@ -34,6 +34,7 @@ singleton EthernetState EthernetState.qml
 singleton BluetoothState BluetoothState.qml
 singleton Battery Battery.qml
 singleton BatteryHealth BatteryHealth.qml
+singleton BatteryHistory BatteryHistory.qml
 singleton BarOverflow BarOverflow.qml
 singleton ShellHealth ShellHealth.qml
 singleton BrandIcons BrandIcons.qml
