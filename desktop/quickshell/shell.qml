@@ -576,6 +576,8 @@ ShellRoot {
         void Dictation.state;
         void Assistant.available;
         void Reminders.count;
+        // Screen-on time for the Power tab counts from session start.
+        void BatteryHistory.tracking;
         // A recovery boot must announce itself without waiting for Settings.
         void Recovery.recoveryBoot;
     }
