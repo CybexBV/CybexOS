@@ -3,7 +3,9 @@ import QtQuick
 import Quickshell.Io
 import Quickshell.Services.UPower
 import "../../Common"
+import "../../Common/BatteryHistoryModel.js" as HistoryModel
 import "../../Common/BatteryViewHelpers.js" as BatteryView
+import ".."
 import "DrawerFormat.js" as DrawerFormat
 
 // The drawer's Power tab: the charge reading and its meter, the power
@@ -154,6 +156,181 @@ Column {
             width: parent.width * Math.max(0, Math.min(100, root.level)) / 100
             radius: 4
             color: root.levelColor
+        }
+    }
+
+    // ---- history ---------------------------------------------------------
+    // The last 24 hours, oldest on the left (BatteryHistory): the charge at
+    // each hour's end as a bar, fainter where no reading of its own (asleep
+    // or switched off) joins the readings either side, over a strip for the
+    // part of the hour on external power. Pointing at an hour says what it
+    // did in the label's place for it.
+    Column {
+        id: history
+
+        readonly property var chart: BatteryHistory.chart
+        readonly property int hoveredIndex: chartMouse.containsMouse
+            ? Math.max(0, Math.min(chart.columns.length - 1,
+                Math.floor(chartMouse.mouseX / chartArea.slot))) : -1
+        readonly property var hovered: hoveredIndex >= 0 ? chart.columns[hoveredIndex] : null
+
+        function clock(seconds) {
+            return Qt.formatTime(new Date(seconds * 1000), Settings.timeFormat);
+        }
+
+        readonly property string screenText: chart.screen >= 60
+            ? BatteryView.formatDuration(chart.screen) : I18n.tr("0 min")
+
+        function hourText(hour) {
+            const span = I18n.format("%1–%2", [clock(hour.start), clock(hour.start + 3600)]);
+            if (hour.level < 0)
+                return I18n.format("%1: no reading", [span]);
+            const change = HistoryModel.roundChange(hour.change);
+            if (change === 0)
+                return I18n.format("%1: no change", [span]);
+            if (change > 0)
+                return I18n.format("%1: charged %2%", [span, String(change)]);
+            return I18n.format("%1: used %2%", [span, String(-change)]);
+        }
+
+        visible: root.emptyKind === "" && BatteryHistory.available && chart.hasData
+        width: parent.width
+        spacing: 8
+
+        Claim {
+            active: root.visible && root.emptyKind === ""
+            onClaimed: BatteryHistory.acquire()
+            onReleased: BatteryHistory.release()
+        }
+
+        SectionLabel {
+            width: parent.width
+            text: I18n.tr("BATTERY HISTORY")
+            detail: history.hovered !== null ? history.hourText(history.hovered)
+                : I18n.tr("Last 24 hours")
+        }
+
+        Item {
+            id: chartArea
+
+            readonly property real slot: width / Math.max(1, history.chart.columns.length)
+            readonly property int levelHeight: Theme.scaled(44)
+            readonly property int stripHeight: 3
+
+            x: 4
+            width: parent.width - 8
+            height: levelHeight + 4 + stripHeight
+            Accessible.role: Accessible.Chart
+            Accessible.name: I18n.tr("Battery history")
+            Accessible.description: I18n.format("Last 24 hours: screen on %1, %2% of the battery used",
+                [history.screenText, String(Math.round(history.chart.used))])
+
+            Repeater {
+                model: history.chart.columns
+
+                delegate: Item {
+                    id: hourColumn
+
+                    required property var modelData
+                    required property int index
+
+                    x: Math.round(index * chartArea.slot)
+                    width: Math.round((index + 1) * chartArea.slot) - x - 2
+                    height: chartArea.height
+
+                    Rectangle {
+                        visible: history.hoveredIndex === hourColumn.index
+                        x: -1
+                        y: -2
+                        width: parent.width + 2
+                        height: parent.height + 4
+                        radius: 3
+                        color: Theme.chipHover
+                    }
+
+                    Rectangle {
+                        visible: hourColumn.modelData.level >= 0
+                        y: chartArea.levelHeight - height
+                        width: parent.width
+                        height: Math.max(2, Math.round(chartArea.levelHeight
+                            * hourColumn.modelData.level / 100))
+                        radius: 2
+                        color: Theme.accent
+                        opacity: hourColumn.modelData.measured ? 1 : 0.32
+                    }
+
+                    Rectangle {
+                        y: chartArea.height - height
+                        width: parent.width
+                        height: chartArea.stripHeight
+                        radius: 1
+                        color: Theme.chip
+
+                        Rectangle {
+                            width: Math.round(parent.width * hourColumn.modelData.plugged / 3600)
+                            height: parent.height
+                            radius: 1
+                            color: Theme.accent
+                        }
+                    }
+                }
+            }
+
+            MouseArea {
+                id: chartMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.NoButton
+            }
+        }
+
+        Row {
+            id: stats
+
+            x: 4
+            width: parent.width - 8
+            spacing: Theme.scaled(16)
+
+            Repeater {
+                model: [
+                    { label: I18n.tr("Screen on"),
+                        value: history.screenText },
+                    { label: I18n.tr("Battery used"),
+                        value: Math.round(history.chart.used) + "%" }
+                ]
+
+                delegate: Item {
+                    id: stat
+
+                    required property var modelData
+
+                    width: (stats.width - stats.spacing) / 2
+                    height: statValue.implicitHeight
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.right: statValue.left
+                        anchors.rightMargin: 8
+                        anchors.baseline: statValue.baseline
+                        text: stat.modelData.label
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        color: Theme.textFaint
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        id: statValue
+                        anchors.right: parent.right
+                        text: stat.modelData.value
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
+                        font.weight: Theme.weightMedium
+                        font.features: Theme.tabularNumberFeatures
+                        color: Theme.textHi
+                    }
+                }
+            }
         }
     }
 
