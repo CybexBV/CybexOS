@@ -884,6 +884,14 @@ def admin():
     if action == 'update' and len(values) == 1:
         run_update(engine, values[0])
     elif action in ('update-auto', 'update-confirm') and not values:
+        if action == 'update-auto' and (engine.state / 'maintenance-pending.json').exists():
+            # Finish an interrupted storage cleanup now, at idle priority,
+            # rather than when the person installs the update.
+            try:
+                subprocess.run(['systemctl', 'start', '--no-block', 'cybexos-maintenance-auto.service'],
+                               capture_output=True, timeout=30, check=False)
+            except (OSError, subprocess.SubprocessError):
+                pass
         status = lambda: update_status(engine.state, engine.working)
         result = (automatic.prepare(engine, enqueue_update, status, config_digest) if action == 'update-auto'
                   else automatic.confirm(engine, enqueue_update, status))

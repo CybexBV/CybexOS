@@ -93,7 +93,8 @@ class MaintenanceTests(unittest.TestCase):
         identifier = 'b' * 32
         tx = self.engine.tx(identifier); tx.mkdir()
         record = {'id': identifier, 'system': '/nix/store/' + 'b' * 32 + '-system',
-                  'previousSystem': self.records[-1]['system'], 'createdAt': self.now - 50 * 86400}
+                  'previousSystem': self.records[-1]['system'], 'createdAt': self.now - 50 * 86400,
+                  'reviewToken': 'reviewed'}
         atomic(tx / 'deployment.json', record)
         (tx / 'roots').mkdir(); (tx / 'roots/system').symlink_to(record['system'])
         atomic(self.engine.status_path, {'state': 'ready', 'transaction': identifier})
@@ -102,31 +103,94 @@ class MaintenanceTests(unittest.TestCase):
         self.maintenance.clean(plan['id'], plan['token'])
         self.assertTrue((tx / 'roots/system').is_symlink())
         self.assertFalse((tx / 'retired.json').exists())
-        # An interrupted cleanup holds the preview back until it is recovered.
-        atomic(self.maintenance.pending, {'id': plan['id']})
-        with self.assertRaisesRegex(Failure, 'Storage cleanup awaits recovery'):
-            self.engine.apply(identifier, 'token')
+        # Installing it first finishes an interrupted cleanup, which keeps it.
+        self.interrupt_gc(self.maintenance.preview())
+        with self.assertRaisesRegex(Failure, 'Staged configuration changed'):
+            self.engine.apply(identifier, 'stale')
+        self.assertFalse(self.maintenance.pending.exists())
+        self.assertEqual(read(self.engine.state / 'maintenance-status.json')['state'], 'done')
+        self.assertTrue((tx / 'roots/system').is_symlink())
 
-    def test_interrupted_cleanup_resumes_before_gc_and_keeps_journal_until_success(self):
-        self.setup_retention()
-        plan = self.maintenance.preview()
+    def interrupt_gc(self, plan, times=1):
+        """Clean with Nix GC failing the first `times` times; the journal stays at gc."""
         original = self.engine.run
-        failed = False
+        failures = times
         def run(*args, **kwargs):
-            nonlocal failed
-            if args[:2] == ('nix-store', '--gc') and len(args) == 2 and not failed:
-                failed = True; raise Failure('injected GC interruption')
+            nonlocal failures
+            if args[:2] == ('nix-store', '--gc') and len(args) == 2 and failures:
+                failures -= 1; raise Failure('injected GC interruption')
             return original(*args, **kwargs)
         run.log = None; self.engine.run = run
         with self.assertRaisesRegex(Failure, 'interruption'): self.maintenance.clean(plan['id'], plan['token'])
         self.assertEqual(read(self.maintenance.pending)['phase'], 'gc')
-        with self.assertRaisesRegex(Failure, 'cleanup awaits recovery'): self.engine.stage('local')
+
+    def test_interrupted_cleanup_resumes_before_gc_and_keeps_journal_until_success(self):
+        self.setup_retention()
+        self.interrupt_gc(self.maintenance.preview(), times=2)
+        with locked(self.engine.state / 'operation.lock'):
+            with self.assertRaisesRegex(Failure, 'interruption'): self.maintenance.resume()
+        self.assertTrue(self.maintenance.pending.exists())
         with locked(self.engine.state / 'operation.lock'): self.maintenance.resume()
         self.assertFalse(self.maintenance.pending.exists())
         calls = self.runner.calls
         boot = next(i for i,c in enumerate(calls) if c[0].endswith('/bin/switch-to-configuration'))
         gc = next(i for i,c in enumerate(calls) if c == ('nix-store', '--gc'))
         self.assertLess(boot, gc)
+
+    def test_staging_finishes_an_interrupted_cleanup_instead_of_refusing(self):
+        self.setup_retention()
+        plan = self.maintenance.preview()
+        self.interrupt_gc(plan)
+        try:
+            self.engine.stage('local')
+        except Failure as error:
+            # The stand-in runner can't stage; it must not be the cleanup.
+            self.assertNotIn('cleanup', str(error))
+        self.assertFalse(self.maintenance.pending.exists())
+        status = read(self.engine.state / 'maintenance-status.json')
+        self.assertEqual(status['state'], 'done')
+        self.assertTrue(all((self.engine.tx(c) / 'retired.json').exists() for c in plan['candidates']))
+
+    def test_a_cleanup_that_cannot_finish_says_why_and_keeps_its_journal(self):
+        self.setup_retention()
+        self.interrupt_gc(self.maintenance.preview(), times=3)
+        with self.assertRaisesRegex(Failure, r'interrupted storage cleanup could not finish \(injected GC interruption\)'):
+            self.engine.stage('local')
+        with self.assertRaisesRegex(Failure, 'could not finish'):
+            self.engine.rollback()
+        self.assertEqual(read(self.maintenance.pending)['phase'], 'gc')
+        status = read(self.engine.state / 'maintenance-status.json')
+        self.assertEqual((status['state'], status['recoveryPending']), ('failed', True))
+        # The next try, here the weekly one, finishes it.
+        self.maintenance.clean(automatic=True)
+        self.assertFalse(self.maintenance.pending.exists())
+
+    def test_boot_recovery_goes_on_when_the_cleanup_cannot_finish(self):
+        self.setup_retention()
+        self.interrupt_gc(self.maintenance.preview(), times=2)
+        self.engine.recover()
+        self.assertTrue(self.maintenance.pending.exists())
+        self.assertEqual(read(self.engine.state / 'maintenance-status.json')['workerUnit'], 'cybexos-recover.service')
+
+    def test_weekly_cleanup_finishes_an_interrupted_one_even_when_turned_off(self):
+        self.setup_retention()
+        self.interrupt_gc(self.maintenance.preview())
+        atomic(self.cleanup_policy, DEFAULT_POLICY | {'automatic': False})
+        self.maintenance.clean(automatic=True)
+        self.assertFalse(self.maintenance.pending.exists())
+        self.assertEqual(read(self.engine.state / 'maintenance-status.json')['state'], 'done')
+
+    def test_only_removing_boot_generations_needs_the_system_that_started_it(self):
+        self.setup_retention()
+        self.interrupt_gc(self.maintenance.preview())
+        other = self.records[-2]['system']
+        self.system.unlink(); self.system.symlink_to(other)
+        self.booted.unlink(); self.booted.symlink_to(other)
+        with locked(self.engine.state / 'operation.lock'): self.maintenance.resume()
+        self.assertFalse(self.maintenance.pending.exists())
+        atomic(self.maintenance.pending, {'phase': 'profiles', 'current': self.records[-1]['system'], 'generations': {}})
+        with locked(self.engine.state / 'operation.lock'):
+            with self.assertRaisesRegex(Failure, 'confirmed system that started it'): self.maintenance.resume()
 
     def test_automatic_cleanup_obeys_opt_out_busy_lock_and_pending_recovery(self):
         self.setup_retention()

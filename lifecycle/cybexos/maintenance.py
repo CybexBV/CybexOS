@@ -24,6 +24,8 @@ DEFAULT_POLICY = {'automatic': True, 'keepConfirmed': 5, 'keepDays': 30}
 ABANDONED = 3 * 86400
 STORE = re.compile(r'/nix/store/[a-z0-9]{32}-[^/\s]+')
 ID = re.compile(r'[a-f0-9]{32}')
+# A worker that finishes an interrupted cleanup before its own work.
+WORKER = re.compile(r'cybexos-(recover|update@[a-f0-9]{32})\.service')
 
 
 def policy(value):
@@ -75,8 +77,8 @@ def public_status(state='/var/lib/cybexos', policy_path='/etc/cybexos/maintenanc
         unit = (f'cybexos-maintenance@{identifier}.service'
                 if isinstance(identifier, str) and ID.fullmatch(identifier)
                 else 'cybexos-maintenance-auto.service')
-        if result.get('workerUnit') == 'cybexos-recover.service':
-            unit = 'cybexos-recover.service'
+        if isinstance(result.get('workerUnit'), str) and WORKER.fullmatch(result['workerUnit']):
+            unit = result['workerUnit']
         try:
             worker = subprocess.run(['systemctl', 'show', unit, '-p', 'ActiveState', '-p', 'SubState'],
                                     text=True, capture_output=True, timeout=10)
@@ -289,6 +291,14 @@ class Maintenance:
         with locked(self.state / 'operation.lock', skip_busy=automatic) as acquired:
             if not acquired:
                 return
+            if automatic and self.pending.exists():
+                # An interrupted cleanup is finished, whatever the policy:
+                # its plan was approved and updates wait for it.
+                try:
+                    self.resume()
+                except Exception:
+                    pass
+                return
             if automatic and not policy(read(self.policy_path, DEFAULT_POLICY))['automatic']:
                 return
             try:
@@ -314,7 +324,12 @@ class Maintenance:
         job = read(self.pending)
         if not job:
             return
-        if str(self.engine.current_system.resolve()) != job['current'] or str(self.engine.booted_system.resolve()) != job['current']:
+        # Only the profiles phase depends on the system: it reinstalls boot
+        # entries from the one that started it. Removing journaled roots and
+        # Nix GC are safe from any system; Nix keeps the running and booted
+        # systems and every other root.
+        if job['phase'] == 'profiles' and (str(self.engine.current_system.resolve()) != job['current']
+                                           or str(self.engine.booted_system.resolve()) != job['current']):
             raise Failure('Resume cleanup from the confirmed system that started it. Other boot selections are preserved.')
         self.publish(state='cleaning', error='', reviewToken=None)
         old_log = self.engine.run.log

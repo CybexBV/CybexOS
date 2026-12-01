@@ -505,7 +505,7 @@ def format_cleanup_status(data, *, style=None):
         cands = len(data.get('candidates') or [])
         lines.append(f'  Cleanable      {style.ok(human_bytes(data["estimatedBytes"]))} ({cands} old deployment{"s" if cands != 1 else ""})')
     if data.get('recoveryPending'):
-        lines.append(style.warn("  Recovery       An interrupted cleanup awaits 'cybex cleanup resume'."))
+        lines.append(style.warn("  Recovery       An interrupted cleanup finishes on its own; 'cybex cleanup resume' finishes it now."))
     if data.get('error'):
         lines.append(style.err('  Error          ' + data['error']))
     lines.extend(['', style.dim("Run 'cybex cleanup' to preview and free space.")])
