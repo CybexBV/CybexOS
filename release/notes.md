@@ -1,11 +1,11 @@
-# Cybex OS 1.0.43
+# Cybex OS 1.0.44
 
-Whiz's button for the steps he took no longer disappears from an answer now and then. Ask Whiz from a notification or Software Update now opens a new conversation instead of replacing what you were typing, and while Whiz is busy the question appears where you can see it. Whiz's picker and Settings now use the same effort names.
+The Power tab in the Control Center now shows the last day of battery use: a bar per hour, when the laptop was plugged in, screen-on time and how much battery it used. Point at an hour to see its change.
 
-Whiz refuses a few more ways around his safety rules, such as a script piped into a shell. When Codex asks to change something, Allow for this conversation now covers that one change, so later edits still get Undo.
+A manual update now asks for your password once, when you install it. Preparing the update, keeping a trial boot that passed its checks and discarding a preview no longer ask. The update notification shows its What's New button once instead of twice.
 
-Much more of the desktop is translated into Dutch, screen-reader labels included, and the DNS buttons in the network panel respond to hover and clicks like the power buttons. The dock stops checking for default apps once you have pinned your own.
+An interrupted storage cleanup no longer blocks updates until the next restart. Updates and rollbacks now finish it first, and the weekly cleanup finishes it too.
 
-`cybex status` shows the real backup state, `cybex region set` works right after an update, and a failed combined update asks GitHub for releases once instead of several times. Four shortcuts that opened tools Cybex OS never installs are gone, and `cybex report` no longer includes the computer's name. The system check now says Secure Boot is unsupported when it is on.
+Dell XPS laptops with Intel Panther Lake processors turn on Intel's low-power mode in the Balanced and Power Saver profiles, which saves a little power at idle.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
