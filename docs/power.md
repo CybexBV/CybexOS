@@ -114,9 +114,10 @@ much it changed.
 - UPower records a reading only when the percentage changes. An hour
   without one that the shell saw awake kept its level (idle, or held at a
   charge limit). An hour without one that the shell did not see awake either
-  was asleep or switched off: it has no bar. Drawing a line across such a gap
-  looked like a charge or a drain nobody measured: after a night off the
-  charger, or across a reboot, it read as charging all day.
+  was asleep or switched off: its bar is drawn faint, on the line between the
+  readings either side, and pointing at it says the level is estimated.
+  Before UPower's start rows were skipped, a reboot put a 0% reading in this
+  line, and the hours after it looked like charging all day.
 - "Battery used" adds up every drop, so charge used and charged back within
   the day still counts and can pass 100%.
 

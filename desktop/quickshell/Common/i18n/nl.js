@@ -162,6 +162,7 @@ var MESSAGES = {
     "%1: %2%, used %3%": "%1: %2%, %3% verbruikt",
     "%1: %2, paused": "%1: %2, gepauzeerd",
     "%1: %2, playing": "%1: %2, speelt af",
+    "%1: about %2%, asleep or off": "%1: ongeveer %2%, in slaapstand of uit",
     "%1: all is well": "%1: alles in orde",
     "%1: changes waiting": "%1: wijzigingen wachten",
     "%1: no reading": "%1: geen meting",
