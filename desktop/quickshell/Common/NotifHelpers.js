@@ -326,10 +326,16 @@ function actionRank(action) {
 
 // Split a card's actions into its buttons and the More list. `primary` is
 // the one action that takes the accent (a staged update's "Restart now");
-// it leads the buttons. The More list keeps the caller's order.
+// it leads the buttons. The More list keeps the caller's order. An action
+// labelled like the lead is the same step offered twice (Software Update's
+// "What's New" is both its default and a named action), so it is left out.
 function actionPlan(actions, primary) {
-    var list = (Array.isArray(actions) || actions instanceof Array) ? actions.slice(0, 32) : [];
     var lead = primary || null;
+    var leadText = lead ? singleLine(lead.text) : "";
+    var list = ((Array.isArray(actions) || actions instanceof Array) ? actions.slice(0, 32) : [])
+        .filter(function(action) {
+            return action === lead || leadText === "" || singleLine(action && action.text) !== leadText;
+        });
     var buttons = lead ? [lead] : [];
     var eligible = [];
     for (var i = 0; i < list.length; i++) {
