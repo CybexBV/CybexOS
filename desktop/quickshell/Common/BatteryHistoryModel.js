@@ -177,16 +177,18 @@ function tallied(tallies, field, start, end, now) {
 }
 
 // The chart: 24 columns, oldest first, each
-//   { start, level, plugged, screen, change }
-// `level` is the charge at the hour's end, or -1 for an hour nothing was
-// seen in: before the record begins, or without a reading of its own while
-// the shell did not see the laptop awake either (asleep or switched off).
-// Such an hour stays empty; a guessed line across it would read as a charge
-// or a drain that nobody measured. `plugged` and `screen` are seconds;
-// `change` is the level against the hour before, or null when that hour is
-// empty. `live` is the battery now, { level, plugged }, the record's last
-// point. `used` adds up every drop, so charge used and charged back within
-// the day still counts.
+//   { start, level, measured, plugged, screen, change }
+// `level` is the charge at the hour's end (-1 before the record begins).
+// `measured` says the hour has a reading of its own or the shell saw the
+// laptop awake in it (the level held, so the last reading stands). An hour
+// with neither was asleep or switched off: its level is estimated on the
+// line from the last reading before the gap to the first one after it,
+// which a drain while asleep or a charge while off follows closely enough
+// at an hour's scale. `plugged` and
+// `screen` are seconds; `change` is the level against the hour before, or
+// null when that hour has none. `live` is the battery now, { level,
+// plugged }, the record's last point. `used` adds up every drop, so charge
+// used and charged back within the day still counts.
 function chart(series, tallies, nowSeconds, live) {
     var points = (series || []).filter(function (point) { return point.at <= nowSeconds; });
     if (live && finite(live.level) && live.level >= 0)
@@ -202,6 +204,8 @@ function chart(series, tallies, nowSeconds, live) {
         var start = starts[c];
         var end = c + 1 < HOURS ? starts[c + 1] : nowSeconds;
         var level = -1;
+        var last = null;
+        var next = null;
         var own = false;
         var plugged = 0;
         for (var i = 0; i < points.length; i++) {
@@ -209,20 +213,27 @@ function chart(series, tallies, nowSeconds, live) {
             // A reading on the hour belongs to the hour it starts; the
             // current hour ends at the battery now.
             var inside = point.at < end || (c + 1 === HOURS && point.at === end);
-            if (inside)
+            if (inside) {
                 level = point.level;
+                last = point;
+            } else if (!next) {
+                next = point;
+            }
             if (inside && point.at >= start)
                 own = true;
             var until = i + 1 < points.length ? points[i + 1].at : nowSeconds;
             if (point.plugged)
                 plugged += overlap(point.at, until, start, end);
         }
-        // Awake without a reading: the level held (on a charge limit, or
-        // idle), so the last reading still stands.
-        var seen = own || tallied(counts, "awake", start, end, nowSeconds) >= 60;
+        var awake = tallied(counts, "awake", start, end, nowSeconds);
+        var measured = level >= 0 && (own || awake >= 60);
+        // Asleep or off: on the line between the readings either side.
+        if (!measured && last && next)
+            level = last.level + (next.level - last.level) * (end - last.at) / (next.at - last.at);
         columns.push({
             start: start,
-            level: seen ? level : -1,
+            level: level,
+            measured: measured,
             plugged: Math.min(HOUR, plugged),
             screen: Math.min(HOUR, tallied(counts, "screen", start, end, nowSeconds)),
             change: null

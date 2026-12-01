@@ -161,10 +161,11 @@ Column {
 
     // ---- history ---------------------------------------------------------
     // The last 24 hours, oldest on the left (BatteryHistory): the charge at
-    // each hour's end as a bar against faint 50% and 100% lines, nothing
-    // where the laptop was asleep or off without a reading, over a strip for
-    // the part of the hour on external power. Pointing at an hour gives its
-    // charge and what it did in the label's place.
+    // each hour's end as a bar against faint 50% and 100% lines, fainter
+    // where the laptop was asleep or off and the level is estimated between
+    // the readings either side, over a strip for the part of the hour on
+    // external power. Pointing at an hour gives its charge and what it did
+    // in the label's place.
     Column {
         id: history
 
@@ -186,6 +187,8 @@ Column {
             if (hour.level < 0)
                 return I18n.format("%1: no reading", [span]);
             const level = String(Math.round(hour.level));
+            if (!hour.measured)
+                return I18n.format("%1: about %2%, asleep or off", [span, level]);
             if (hour.change === null)
                 return I18n.format("%1: %2%", [span, level]);
             const change = HistoryModel.roundChange(hour.change);
@@ -273,6 +276,7 @@ Column {
                             * hourColumn.modelData.level / 100))
                         radius: 2
                         color: Theme.accent
+                        opacity: hourColumn.modelData.measured ? 1 : 0.32
                     }
 
                     Rectangle {
