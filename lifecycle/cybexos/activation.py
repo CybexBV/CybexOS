@@ -91,8 +91,7 @@ class ActivationMixin:
 
     def apply(self, identifier, token):
         with locked(self.state / 'operation.lock'):
-            if (self.state / 'maintenance-pending.json').exists():
-                raise Failure('Storage cleanup awaits recovery. Complete it before applying.')
+            self.finish_cleanup()
             tx = self.tx(identifier)
             self.run.log = tx / 'build.log'
             record = read(tx / 'deployment.json')
@@ -239,6 +238,23 @@ class ActivationMixin:
                             restart='Recovery is incomplete; no reboot is automatic.')
             raise
 
+    def finish_cleanup(self):
+        """Finish an interrupted storage cleanup first (operation lock held).
+
+        Its journal holds an approved plan, so finishing it needs no review;
+        refusing instead would leave updates waiting for a manual step.
+        """
+        if not (self.state / 'maintenance-pending.json').exists():
+            return
+        from .maintenance import Maintenance
+        unit = getattr(self, 'request_context', {}).get('workerUnit')
+        try:
+            Maintenance(self, worker_unit=unit).resume()
+        except Exception as error:
+            reason = str(error).rstrip('.') if isinstance(error, Failure) else 'see the private maintenance log'
+            raise Failure(f'An interrupted storage cleanup could not finish ({reason}). '
+                          'Cybex OS tries again on its own; try again later.') from error
+
     def recover(self):
         # Activation may restart a previously failed recovery unit while a
         # supervised worker owns the lock. That worker owns durable recovery.
@@ -247,7 +263,13 @@ class ActivationMixin:
                 return
             if (self.state / 'maintenance-pending.json').exists():
                 from .maintenance import Maintenance
-                Maintenance(self, worker_unit='cybexos-recover.service').resume()
+                try:
+                    Maintenance(self, worker_unit='cybexos-recover.service').resume()
+                except Exception:
+                    # Its status says why and its journal stays; the next
+                    # update, install or weekly cleanup finishes it. A
+                    # deployment awaiting recovery must not wait on it.
+                    pass
             pending = read(self.pending_path)
             if not pending:
                 status = read(self.status_path, {})
@@ -364,8 +386,8 @@ class ActivationMixin:
 
     def rollback(self, identifier=None):
         with locked(self.state / 'operation.lock'):
-            if (self.state / 'maintenance-pending.json').exists():
-                raise Failure('Storage cleanup awaits recovery. Complete it before rollback.')
+            # A retired recovery point is only known once the cleanup is done.
+            self.finish_cleanup()
             if identifier and (self.tx(identifier) / 'retired.json').exists():
                 raise Failure('This recovery point was retired by reviewed storage cleanup. Choose a retained deployment.')
             pending = read(self.pending_path)

@@ -76,8 +76,7 @@ class StagingMixin:
         if scope not in SCOPES:
             raise Failure('Select upstream, cybexos, both, firmware, or local')
         with locked(self.state / 'operation.lock'):
-            if (self.state / 'maintenance-pending.json').exists():
-                raise Failure('Storage cleanup awaits recovery. Complete it before staging another deployment.')
+            self.finish_cleanup()
             if self.pending_path.exists():
                 raise Failure('A deployment awaits recovery or boot/login health. Confirm it or roll it back before staging another.')
             identifier = uuid.uuid4().hex
