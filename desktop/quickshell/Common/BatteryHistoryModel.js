@@ -12,6 +12,10 @@ var HOURS = 24;
 // UPower's charge states that mean external power: charging, fully charged,
 // and pending charge (held at a charge limit).
 var PLUGGED_STATES = [1, 4, 5];
+// UPower adds a 0% row in the unknown state each time it starts (every
+// boot), as a break in its own record, often at the same second as the
+// first real reading. It never records a real reading in that state.
+var UNKNOWN_STATE = 0;
 // The tallies older than this are dropped when the next one is recorded.
 var KEEP = 26 * HOUR;
 
@@ -48,7 +52,8 @@ function parseHistory(text) {
         var rows = isList(battery.history) ? battery.history : [];
         for (var j = 0; j < rows.length; j++) {
             var row = rows[j];
-            if (!isList(row) || !finite(row[0]) || !finite(row[1]) || !finite(row[2]))
+            if (!isList(row) || !finite(row[0]) || !finite(row[1]) || !finite(row[2])
+                    || row[2] === UNKNOWN_STATE)
                 continue;
             points.push({ at: row[0], level: Math.max(0, Math.min(100, row[1])), state: row[2] });
         }
@@ -172,14 +177,16 @@ function tallied(tallies, field, start, end, now) {
 }
 
 // The chart: 24 columns, oldest first, each
-//   { start, level, measured, plugged, screen, change }
-// `level` is the charge at the hour's end (-1 before the record begins);
-// `measured` says the hour has a reading of its own or the shell saw the
-// laptop awake in it, otherwise the level only joins its neighbours (asleep
-// or switched off); `plugged` and `screen` are seconds; `change` is the
-// level against the hour before. `live` is the battery now, { level,
-// plugged }, the record's last point. `used` adds up every drop, so charge
-// used and charged back within the day still counts.
+//   { start, level, plugged, screen, change }
+// `level` is the charge at the hour's end, or -1 for an hour nothing was
+// seen in: before the record begins, or without a reading of its own while
+// the shell did not see the laptop awake either (asleep or switched off).
+// Such an hour stays empty; a guessed line across it would read as a charge
+// or a drain that nobody measured. `plugged` and `screen` are seconds;
+// `change` is the level against the hour before, or null when that hour is
+// empty. `live` is the battery now, { level, plugged }, the record's last
+// point. `used` adds up every drop, so charge used and charged back within
+// the day still counts.
 function chart(series, tallies, nowSeconds, live) {
     var points = (series || []).filter(function (point) { return point.at <= nowSeconds; });
     if (live && finite(live.level) && live.level >= 0)
@@ -210,28 +217,16 @@ function chart(series, tallies, nowSeconds, live) {
             if (point.plugged)
                 plugged += overlap(point.at, until, start, end);
         }
-        var awake = tallied(counts, "awake", start, end, nowSeconds);
+        // Awake without a reading: the level held (on a charge limit, or
+        // idle), so the last reading still stands.
+        var seen = own || tallied(counts, "awake", start, end, nowSeconds) >= 60;
         columns.push({
             start: start,
-            level: level,
-            measured: level >= 0 && (own || awake >= 60),
+            level: seen ? level : -1,
             plugged: Math.min(HOUR, plugged),
             screen: Math.min(HOUR, tallied(counts, "screen", start, end, nowSeconds)),
-            change: 0
+            change: null
         });
-    }
-
-    // An hour without a reading of its own sits on the line between the
-    // readings either side of it.
-    var before = -1;
-    for (var m = 0; m < HOURS; m++) {
-        if (!columns[m].measured)
-            continue;
-        if (before >= 0)
-            for (var gap = before + 1; gap < m; gap++)
-                columns[gap].level = columns[before].level
-                    + (columns[m].level - columns[before].level) * (gap - before) / (m - before);
-        before = m;
     }
 
     var screen = 0;
