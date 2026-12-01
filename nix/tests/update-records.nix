@@ -1,8 +1,11 @@
 # Reading update history and build logs without a password (docs/updates.md):
 # in the administrator's own active session, `cybex update history` and
 # `cybex update log` run their root helper through pkexec without a prompt,
-# so Whiz's research doesn't ask again for every command. Changes still ask,
-# and an account outside wheel is refused.
+# so Whiz's research doesn't ask again for every command. The update steps
+# that install nothing (prepare, keep a trial boot, discard) run the routine
+# helper the same way, so Software Update asks once per update, to install it.
+# Installing and other changes still ask, and an account outside wheel is
+# refused.
 { pkgs, module }:
 pkgs.testers.runNixOSTest {
   name = "cybexos-update-records";
@@ -38,6 +41,8 @@ pkgs.testers.runNixOSTest {
     # pkexec runs exactly the helper the Polkit action names.
     helper = machine.succeed("realpath /run/current-system/sw/bin/cybexos-update-records").strip()
     machine.succeed(f"pkaction --action-id org.cybexos.update-records --verbose | grep -F 'org.freedesktop.policykit.exec.path -> {helper}'")
+    routine = machine.succeed("realpath /run/current-system/sw/bin/cybexos-update-routine").strip()
+    machine.succeed(f"pkaction --action-id org.cybexos.update-routine --verbose | grep -F 'org.freedesktop.policykit.exec.path -> {routine}'")
 
     # Commands typed in the session itself, whatever the login shell is. No
     # Polkit agent runs there: a request that needs a password fails.
@@ -50,6 +55,12 @@ pkgs.testers.runNixOSTest {
         f"cybex update log {tx[:8]} > $out/short.txt 2> $out/short.err",
         "pkcheck --action-id org.cybexos.update-records --process $$; echo $? > $out/read.rc",
         "pkcheck --action-id org.cybexos.passwordless-sudo --process $$; echo $? > $out/change.rc",
+        "pkcheck --action-id org.cybexos.update-routine --process $$; echo $? > $out/routine.rc",
+        # Without a terminal pkexec has no text prompt to fall back on.
+        # Installing asks for the password: with no agent it is refused.
+        f"setsid -w cybex update apply {tx} {'f' * 64} --json > $out/apply.json 2> $out/apply.err < /dev/null; echo $? > $out/apply.rc",
+        # Keeping a trial boot asks none. The worker then finds no trial boot.
+        "setsid -w cybex update confirm --json > $out/confirm.json 2> $out/confirm.err < /dev/null",
         "touch $out/done",
     ])
     machine.succeed(f"echo '{probe}' > /tmp/probe.sh", "install -d -o tester /tmp/probe")
@@ -65,8 +76,19 @@ pkgs.testers.runNixOSTest {
     # Changing the system still needs the administrator password.
     assert machine.succeed("cat /tmp/probe/change.rc").strip() != "0"
 
-    # Someone outside wheel reads nothing.
+    assert machine.succeed("cat /tmp/probe/routine.rc").strip() == "0"
+    assert machine.succeed("cat /tmp/probe/apply.rc").strip() != "0", machine.succeed("cat /tmp/probe/apply.json")
+    confirmed = json.loads(machine.succeed("cat /tmp/probe/confirm.json") or "{}")
+    assert confirmed.get("accepted") is True, machine.succeed("cat /tmp/probe/confirm.err")
+    # The refused install queued nothing: the latest request is the confirmation.
+    latest = json.loads(machine.succeed("cat /var/lib/cybexos/update-request.json"))
+    assert latest["id"] == confirmed["requestId"], latest
+    request = json.loads(machine.succeed(f"cat /var/lib/cybexos/request-status/{latest['id']}.json"))
+    assert request["action"] == "confirm", request
+
+    # Someone outside wheel reads nothing and prepares nothing.
     machine.fail("runuser -u other -- cybex update history --json")
     machine.fail("runuser -u other -- cybex update log " + tx)
+    machine.fail("runuser -u other -- cybex update stage both --json")
   '';
 }

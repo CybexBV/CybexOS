@@ -766,8 +766,11 @@ def decide_command(command, home=None, status_path=None, depth=0):
                 return inner
         if name == "cybex":
             verbs = [arg for arg in argv[1:] if arg != "--json"]
+            # Only a configuration change asks for the password; an update
+            # from its trusted sources prepares at once (docs/updates.md).
             if verbs[:2] == ["update", "stage"] and len(verbs) == 3 and verbs[2] in STAGE_SCOPES:
-                return allow(step="Waiting for administrator authentication", step_kind="install")
+                return allow(step="Waiting for administrator authentication" if verbs[2] == "local"
+                             else "Preparing the update", step_kind="install")
             if verbs[:2] == ["software", "stage"] and len(verbs) == 3:
                 return allow(step="Waiting for administrator authentication", step_kind="install")
             # refusals() turned away anything that may touch Flathub.

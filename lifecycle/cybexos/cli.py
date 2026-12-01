@@ -579,7 +579,7 @@ def _handle_update(args, *, json_mode):
                  [args.name] if action == 'channel' else
                  [args.transaction, args.review_token] if action == 'apply' else
                  [args.transaction] if action in ('rollback', 'retry-failed', 'discard') and args.transaction else [])
-        os.execv(PKEXEC, [PKEXEC, REQUEST_BIN, action, *extra])
+        os.execv(PKEXEC, [PKEXEC, cli_flows.update_program(action, *extra), action, *extra])
 
     # Human-friendly privileged actions
     style = cli_format.Style()
@@ -873,6 +873,24 @@ def records(state=Path('/var/lib/cybexos')):
                                                              'outcome': read(tx / 'outcome.json')})
         print(json.dumps(found)); return
     raise Failure('Invalid update records request')
+
+
+def routine(state=Path('/var/lib/cybexos')):
+    """Update steps that install nothing: prepare from trusted sources, keep a
+    trial boot that passed its checks, discard a preview or dismiss a failure.
+
+    Separate from `request` so Polkit can let the administrator at the
+    computer take them without a password (nix/modules/lifecycle.nix), as the
+    background preparation and automatic confirmation units already do.
+    Installing an update, restoring a previous version and policy changes stay
+    behind `request` and its password."""
+    if os.geteuid() != 0:
+        raise Failure('Administrator authentication is required')
+    require_installed()
+    action, *values = sys.argv[1:] or ['']
+    if not cli_flows.routine_request(action, values):
+        raise Failure('Invalid update request')
+    print(json.dumps(enqueue_update(state, action, values)))
 
 
 def admin():
