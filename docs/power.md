@@ -95,22 +95,28 @@ the workstation and no physical suspend/resume was tested.
 The Control Center's Power tab shows the last 24 hours, one bar per hour: the
 charge at the hour's end, with a strip under it for the part of the hour on
 external power, and the screen-on time and the battery used over the day.
-Pointing at an hour says what it did.
+Faint lines mark 50% and 100%. Pointing at an hour gives its charge and how
+much it changed.
 
 - The levels and the time on external power come from UPower's own charge
   record (`GetHistory`, read by `desktop/quickshell/scripts/battery-history.py`
   only while the tab is open). UPower keeps a week of it in `/var/lib/upower`
   across reboots, so the chart is full from the first day. States charging,
-  fully charged and pending charge count as external power.
+  fully charged and pending charge count as external power. UPower also adds
+  a 0% row in the unknown state each time it starts; it is not a reading and
+  is skipped.
 - The screen-on time is the shell's own tally (`Common/BatteryHistory.qml`),
   kept on laptops from session start in
   `~/.local/state/cybexos/battery-history.json`. While someone is at the
   machine the screen counts as on; once the session is idle, Hyprland's DPMS
   state answers. A gap of more than three minutes between its once-a-minute
   records is a suspend and counts as neither.
-- An hour without a reading of its own, which the shell did not see awake
-  either, was asleep or switched off: its bar is drawn faint on the line
-  between the readings either side.
+- UPower records a reading only when the percentage changes. An hour
+  without one that the shell saw awake kept its level (idle, or held at a
+  charge limit). An hour without one that the shell did not see awake either
+  was asleep or switched off: it has no bar. Drawing a line across such a gap
+  looked like a charge or a drain nobody measured: after a night off the
+  charger, or across a reboot, it read as charging all day.
 - "Battery used" adds up every drop, so charge used and charged back within
   the day still counts and can pass 100%.
 

@@ -23,8 +23,9 @@ test("UPower's record is read defensively", () => {
     assert.equal(M.parseHistory("{}"), null);
     assert.deepEqual(M.parseHistory(history()), []);
     const [battery] = M.parseHistory(history({ energyFull: 52.1,
-        history: [[200, 40, 2], "bad", [100, 140, 1], [null, 3, 2], [150, -5, 2]] }));
+        history: [[200, 40, 2], "bad", [100, 140, 1], [null, 3, 2], [150, -5, 2], [200, 0, 0]] }));
     assert.equal(battery.energyFull, 52.1);
+    // [200, 0, 0] is the row UPower adds when it starts, not a reading.
     assert.deepEqual(battery.points, [
         { at: 100, level: 100, state: 1 }, { at: 150, level: 0, state: 2 }, { at: 200, level: 40, state: 2 }]);
     assert.equal(M.parseHistory(history({ energyFull: "x", history: null }))[0].energyFull, 0);
@@ -95,31 +96,47 @@ test("the chart has 24 hours ending now, with levels, plugged time and screen ti
     assert.equal(chart.columns[23].start, HOUR12);
     assert.equal(chart.hasData, true);
 
-    const [first, second] = chart.columns;
-    assert.deepEqual([first.level, first.measured, first.screen], [80, true, 1800]);
-    // Without a reading of its own it sits on the line to the next one.
-    assert.deepEqual([second.level, second.measured], [80 - 20 / 6, false]);
-    // The asleep hours sit on the line between 80 (hour 0) and 60 (hour 6).
-    assert.equal(chart.columns[3].level, 80 - 20 * 3 / 6);
-    assert.equal(chart.columns[6].level, 60);
-    assert.equal(chart.columns[6].measured, true);
+    const first = chart.columns[0];
+    assert.deepEqual([first.level, first.screen, first.change], [80, 1800, null]);
+    // Asleep: no bar, and no guess across the gap.
+    for (let i = 1; i < 6; i++)
+        assert.equal(chart.columns[i].level, -1);
+    assert.deepEqual([chart.columns[6].level, chart.columns[6].change], [60, null]);
     // Plugged from FIRST+6h+10m to FIRST+7h.
     assert.equal(chart.columns[6].plugged, H - 600);
     assert.equal(chart.columns[7].plugged, 0);
-    assert.equal(chart.columns[6].change, 60 - (80 - 20 * 5 / 6));
+    // A reading on the hour belongs to the hour it starts.
+    assert.deepEqual([chart.columns[7].level, chart.columns[7].change], [75, 15]);
     // The current hour ends at the battery now.
-    assert.deepEqual([chart.columns[23].level, chart.columns[23].measured], [70, true]);
+    assert.deepEqual([chart.columns[22].level, chart.columns[23].level, chart.columns[23].change], [-1, 70, null]);
     assert.equal(chart.screen, 2400);
     // 90 → 80 is from before the window; 80 → 60 and 75 → 70 are in it.
     assert.equal(chart.used, 25);
+});
+
+test("a reboot and an afternoon asleep read as neither a drop nor a charge", () => {
+    // A laptop's real record: draining, a reboot at 12:18 (UPower's 0% row
+    // after the reading at the same second), asleep until 18:20, then
+    // charging. UPower returns the newest rows first.
+    const boot = HOUR12 - 6 * H + 18 * 60;
+    const rows = [
+        [boot - 50 * 60, 57, 2], [boot - 380, 56, 2], [boot, 55, 2], [boot, 0, 0],
+        [boot + 6 * H + 85, 52, 2], [boot + 6 * H + 260, 53, 1]
+    ].reverse();
+    const series = M.mergeSeries(M.parseHistory(history({ energyFull: 68.6, history: rows })));
+    const chart = M.chart(series, {}, boot + 6 * H + 400, { level: 54, plugged: true });
+    const levels = chart.columns.slice(-8).map(column => column.level);
+    assert.deepEqual(levels, [57, 55, -1, -1, -1, -1, -1, 54]);
+    assert.equal(chart.used, 5);
 });
 
 test("hours before the record begins have no bar", () => {
     const chart = M.chart([{ at: HOUR12 - 2 * H + 60, level: 50, plugged: false }], {}, NOW, null);
     assert.equal(chart.columns[20].level, -1);
     assert.equal(chart.columns[21].level, 50);
-    assert.equal(chart.columns[23].level, 50);
-    assert.equal(chart.columns[23].measured, false);
+    // Not seen awake and no reading of their own.
+    assert.equal(chart.columns[22].level, -1);
+    assert.equal(chart.columns[23].level, -1);
     assert.equal(M.chart([], {}, NOW, null).hasData, false);
 });
 
@@ -128,7 +145,8 @@ test("a steady charge-limit day still reads as awake from the tallies", () => {
     for (let i = 0; i < 24; i++)
         tallies[FIRST + i * H] = { screen: 0, awake: 3600 };
     const chart = M.chart([{ at: FIRST - H, level: 80, plugged: true }], tallies, NOW, { level: 80, plugged: true });
-    assert.ok(chart.columns.every(column => column.measured && column.level === 80));
+    assert.ok(chart.columns.every(column => column.level === 80));
+    assert.equal(chart.columns[1].change, 0);
     assert.equal(chart.columns[0].plugged, H);
     assert.equal(chart.columns[23].plugged, 1800);
     assert.equal(chart.used, 0);
@@ -146,7 +164,11 @@ test("the Power tab draws the history from BatteryHistory while it is open", () 
     assert.match(power, /Claim \{\s*active: root\.visible && root\.emptyKind === ""\s*onClaimed: BatteryHistory\.acquire\(\)\s*onReleased: BatteryHistory\.release\(\)/);
     assert.match(power, /text: "BATTERY HISTORY"/);
     assert.match(power, /Accessible\.role: Accessible\.Chart/);
-    assert.match(power, /opacity: hourColumn\.modelData\.measured \? 1 : 0\.32/);
+    // Bars only where something was seen, against 100% and 50% lines.
+    assert.match(power, /visible: hourColumn\.modelData\.level >= 0/);
+    assert.doesNotMatch(power, /measured/);
+    assert.match(power, /model: \[1, 0\.5\]/);
+    assert.match(power, /"%1: %2%, used %3%", \[span, level, String\(-change\)\]/);
     const history = fs.readFileSync(path.join(shellDir, "Common/BatteryHistory.qml"), "utf8");
     // The tally runs on laptops from session start; UPower is asked only while the tab is open.
     assert.match(history, /running: Battery\.isLaptop/);

@@ -161,10 +161,10 @@ Column {
 
     // ---- history ---------------------------------------------------------
     // The last 24 hours, oldest on the left (BatteryHistory): the charge at
-    // each hour's end as a bar, fainter where no reading of its own (asleep
-    // or switched off) joins the readings either side, over a strip for the
-    // part of the hour on external power. Pointing at an hour says what it
-    // did in the label's place for it.
+    // each hour's end as a bar against faint 50% and 100% lines, nothing
+    // where the laptop was asleep or off without a reading, over a strip for
+    // the part of the hour on external power. Pointing at an hour gives its
+    // charge and what it did in the label's place.
     Column {
         id: history
 
@@ -185,12 +185,15 @@ Column {
             const span = I18n.format("%1–%2", [clock(hour.start), clock(hour.start + 3600)]);
             if (hour.level < 0)
                 return I18n.format("%1: no reading", [span]);
+            const level = String(Math.round(hour.level));
+            if (hour.change === null)
+                return I18n.format("%1: %2%", [span, level]);
             const change = HistoryModel.roundChange(hour.change);
             if (change === 0)
-                return I18n.format("%1: no change", [span]);
+                return I18n.format("%1: %2%, no change", [span, level]);
             if (change > 0)
-                return I18n.format("%1: charged %2%", [span, String(change)]);
-            return I18n.format("%1: used %2%", [span, String(-change)]);
+                return I18n.format("%1: %2%, charged %3%", [span, level, String(change)]);
+            return I18n.format("%1: %2%, used %3%", [span, level, String(-change)]);
         }
 
         visible: root.emptyKind === "" && BatteryHistory.available && chart.hasData
@@ -225,6 +228,20 @@ Column {
             Accessible.description: I18n.format("Last 24 hours: screen on %1, %2% of the battery used",
                 [history.screenText, String(Math.round(history.chart.used))])
 
+            // 100% and 50%, so a bar's height reads as the charge.
+            Repeater {
+                model: [1, 0.5]
+
+                delegate: Rectangle {
+                    required property real modelData
+
+                    y: Math.round(chartArea.levelHeight * (1 - modelData))
+                    width: chartArea.width
+                    height: 1
+                    color: Theme.hairlineSoft
+                }
+            }
+
             Repeater {
                 model: history.chart.columns
 
@@ -256,7 +273,6 @@ Column {
                             * hourColumn.modelData.level / 100))
                         radius: 2
                         color: Theme.accent
-                        opacity: hourColumn.modelData.measured ? 1 : 0.32
                     }
 
                     Rectangle {
