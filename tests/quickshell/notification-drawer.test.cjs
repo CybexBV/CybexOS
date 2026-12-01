@@ -237,6 +237,16 @@ test("only a staged update's next step takes the accent", () => {
     assert.equal(plan.primary, 0);
 });
 
+test("an update's next step is never shown twice", () => {
+    const c = service();
+    const whatsNew = { identifier: "default", text: "What\u2019s New", invoke() {} };
+    const named = { identifier: "whats-new", text: "What\u2019s New", invoke() {} };
+    const update = { appName: "Software Update", live: true, webOrigin: "", actions: [whatsNew, named] };
+    const plan = H.actionPlan(c.secondaryActions(update), c.primaryAction(update));
+    assert.deepEqual(plan.buttons, [whatsNew]);
+    assert.ok(plan.more.every(action => action.text !== whatsNew.text));
+});
+
 // ---- card anatomy rules -----------------------------------------------------
 
 test("every labelled sender action is offered; default and close never are", () => {
