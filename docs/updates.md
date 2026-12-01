@@ -278,6 +278,19 @@ root. A polkit rule lets an active local session of a `wheel` member start
 exactly these two units without a password; every other unit start, and every
 install, rollback or policy change, still requires authorization.
 
+The same steps asked by hand ask no password either, so Software Update asks
+once per update: to install it. **Prepare update** (`cybex update stage
+upstream|cybexos|both|firmware`), **Keep this version** (`cybex update
+confirm`) and discarding a preview or dismissing a finished failure (`cybex
+update discard ID`) run a helper of their own, `cybexos-update-routine`. It
+accepts only those requests and queues them as `cybexos-request` would; none
+of them changes the running system. Its polkit action
+(`org.cybexos.update-routine`) asks no password in an active local session of
+a `wheel` member; anyone else authenticates as administrator. Installing
+(`apply`), restoring (`rollback`, `retry-failed`), preparing a configuration
+change (`stage local`), and channel and automatic policy changes stay behind
+`cybexos-request` and ask every time.
+
 Reading is the same: `cybex update history` and `cybex update log ID` run a
 helper of their own, `cybexos-update-records`, which only lists deployments and
 prints one build log. Its polkit action (`org.cybexos.update-records`) asks no

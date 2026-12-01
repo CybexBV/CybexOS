@@ -2096,7 +2096,13 @@ class LiveLifecycleTests(unittest.TestCase):
             ['update', 'stage', 'local', '--json'], ['update', 'history', '--json'],
             ['software', 'stage', '{}'], ['maintenance', 'preview'],
             ['config', 'region', 'timezone', 'UTC', '"UTC"'],
+            ['update', 'stage', 'both', '--json'], ['update', 'confirm', '--json'],
+            ['update', 'discard', '0123456789abcdef0123456789abcdef', '--json'],
+            ['update', 'apply', '0123456789abcdef0123456789abcdef', 'f' * 64, '--json'],
+            ['update', 'rollback', '--json'],
         ]
+        routine = (['update', 'stage', 'both', '--json'], ['update', 'confirm', '--json'],
+                   ['update', 'discard', '0123456789abcdef0123456789abcdef', '--json'])
         with tempfile.TemporaryDirectory() as temporary:
             for arguments in commands:
                 with self.subTest(arguments=arguments), \
@@ -2109,9 +2115,11 @@ class LiveLifecycleTests(unittest.TestCase):
                 self.assertEqual(result.exception.code, 0)
                 self.assertEqual(execute.call_args.args[0], '/run/wrappers/bin/pkexec')
                 self.assertEqual(execute.call_args.args[1][0], '/run/wrappers/bin/pkexec')
-                # Reading history has a helper of its own, which the
-                # administrator at the computer runs without a password.
-                helper = 'cybexos-update-records' if arguments[:2] == ['update', 'history'] else 'cybexos-request'
+                # Reading history and the update steps that install nothing
+                # have helpers of their own, which the administrator at the
+                # computer runs without a password. Installing still asks.
+                helper = ('cybexos-update-records' if arguments[:2] == ['update', 'history']
+                          else 'cybexos-update-routine' if arguments in routine else 'cybexos-request')
                 self.assertEqual(execute.call_args.args[1][1], '/run/current-system/sw/bin/' + helper)
 
     def test_update_records_only_read_history_and_one_log(self):
@@ -2140,6 +2148,42 @@ class LiveLifecycleTests(unittest.TestCase):
                     run(*arguments)
             with self.assertRaisesRegex(Failure, 'Administrator authentication'):
                 run('history', uid=1000)
+
+    def test_update_routine_only_prepares_keeps_and_discards(self):
+        from cybexos import cli
+        tx = '0123456789abcdef0123456789abcdef'
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary)
+
+            def run(*arguments, uid=0):
+                output = io.StringIO()
+                with patch.object(cli, 'LIVE_MARKER', state / 'absent'), patch.object(cli.os, 'geteuid', return_value=uid), \
+                     patch.object(sys, 'argv', ['cybexos-update-routine', *arguments]), \
+                     patch.object(cli.subprocess, 'run') as start, contextlib.redirect_stdout(output):
+                    cli.routine(state)
+                return json.loads(output.getvalue()), start
+
+            for arguments in (('stage', 'upstream'), ('stage', 'cybexos'), ('stage', 'both'), ('stage', 'firmware'),
+                              ('confirm',), ('discard', tx)):
+                with self.subTest(arguments=arguments):
+                    accepted, start = run(*arguments)
+                    self.assertTrue(accepted['accepted'])
+                    start.assert_called_once_with(['systemctl', 'start', '--no-block', accepted['unit']], check=True)
+                    request = json.loads((state / 'requests' / (accepted['requestId'] + '.json')).read_text())
+                    self.assertEqual(request, {'action': arguments[0], 'arguments': list(arguments[1:])})
+                    # The next request waits for this one to finish.
+                    status = state / 'request-status' / (accepted['requestId'] + '.json')
+                    status.write_text(json.dumps(json.loads(status.read_text()) | {'state': 'done'}))
+            # Installing, restoring, configuration changes, policy and
+            # anything malformed stay behind `cybexos-request` and its password.
+            for arguments in (('apply', tx, 'f' * 64), ('rollback',), ('rollback', tx), ('retry-failed', tx),
+                              ('stage', 'local'), ('stage', 'both', 'extra'), ('confirm', tx), ('discard',),
+                              ('discard', '../etc'), ('channel', 'beta'), ('automatic', 'prepare', 'off'),
+                              ('software', '{}'), ('history',), ()):
+                with self.subTest(arguments=arguments), self.assertRaisesRegex(Failure, 'Invalid update request'):
+                    run(*arguments)
+            with self.assertRaisesRegex(Failure, 'Administrator authentication'):
+                run('confirm', uid=1000)
 
     def test_the_change_request_boundary_no_longer_reads_records(self):
         from cybexos import cli

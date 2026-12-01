@@ -128,8 +128,12 @@ in {
         }
         // Reading update history and build logs changes nothing. Whiz runs
         // each command on its own, so a prompt per read meant typing the
-        // password again and again; changes still ask every time.
-        if (action.id == "org.cybexos.update-records"
+        // password again and again.
+        // Preparing an update, keeping a trial boot that passed its checks
+        // and discarding a preview install nothing: the two units above do
+        // the same unasked. Software Update then asks once per update, to
+        // install it; restoring and policy changes ask as well.
+        if ((action.id == "org.cybexos.update-records" || action.id == "org.cybexos.update-routine")
             && subject.local && subject.active && subject.isInGroup("wheel")) {
           return polkit.Result.YES;
         }
@@ -144,6 +148,17 @@ in {
           <message>Authenticate to read the update history and build logs</message>
           <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
           <annotate key="org.freedesktop.policykit.exec.path">${cfg.updaterPackage}/bin/cybexos-update-records</annotate>
+        </action>
+      </policyconfig>
+    '') (pkgs.writeTextDir "share/polkit-1/actions/org.cybexos.update-routine.policy" ''
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+      <policyconfig>
+        <action id="org.cybexos.update-routine">
+          <description>Prepare, keep or discard a system update</description>
+          <message>Authenticate to prepare, keep or discard a system update</message>
+          <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+          <annotate key="org.freedesktop.policykit.exec.path">${cfg.updaterPackage}/bin/cybexos-update-routine</annotate>
         </action>
       </policyconfig>
     '') ];

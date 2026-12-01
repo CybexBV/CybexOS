@@ -696,10 +696,15 @@ class PolicyTest(unittest.TestCase):
                         "cybex apps install --json --source nix obsidian",
                         "cybex apps install --json --source=nix org.gimp.GIMP",
                         "cybex --json apps remove --source nix obsidian",
-                        "cybex apps remove --source nix obsidian --json", "cybex update stage firmware"):
+                        "cybex apps remove --source nix obsidian --json"):
             decision = self.decide(command)
             self.assertEqual((decision.action, decision.step, decision.step_kind),
                              ("allow", "Waiting for administrator authentication", "install"), command)
+        # Preparing an update from its trusted sources asks no password.
+        for command in ("cybex update stage firmware", "cybex update stage both", "cybex update stage upstream --json"):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.step, decision.step_kind),
+                             ("allow", "Preparing the update", "install"), command)
         # A Flathub app would change this account at once, without a review or
         # Undo: explicitly, through a Flathub ID under the auto source, or a
         # removal that may match an installed Flathub app by name. Those go

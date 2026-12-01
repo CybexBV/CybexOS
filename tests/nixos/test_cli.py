@@ -581,6 +581,23 @@ class GuidedFlowTests(unittest.TestCase):
                 self.assertEqual(cli_flows.run_records('history'), [])
         self.assertEqual(run.call_args.args[0], [cli.PKEXEC, str(helper), 'history'])
 
+    def test_update_steps_that_install_nothing_run_the_resolved_routine_helper(self):
+        ok = SimpleNamespace(returncode=0, stdout='{"accepted": true}', stderr='')
+        tx = '0123456789abcdef0123456789abcdef'
+        with tempfile.TemporaryDirectory() as temporary:
+            helper = Path(temporary) / 'store-cybexos-update-routine'
+            helper.touch()
+            link = Path(temporary) / 'cybexos-update-routine'
+            link.symlink_to(helper)
+            with patch.object(cli_flows, 'ROUTINE_BIN', str(link)), \
+                 patch.object(cli_flows.subprocess, 'run', return_value=ok) as run:
+                for arguments in (('stage', 'both'), ('stage', 'firmware'), ('confirm',), ('discard', tx)):
+                    cli_flows.run_privileged(*arguments)
+                    self.assertEqual(run.call_args.args[0], [cli.PKEXEC, str(helper), *arguments])
+                for arguments in (('apply', tx, 'f' * 64), ('rollback',), ('stage', 'local'), ('channel', 'beta')):
+                    cli_flows.run_privileged(*arguments)
+                    self.assertEqual(run.call_args.args[0], [cli.PKEXEC, cli_flows.REQUEST_BIN, *arguments])
+
 
 class FishCompletionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('fish'), 'fish is not installed')

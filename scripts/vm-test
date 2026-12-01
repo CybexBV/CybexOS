@@ -41,9 +41,11 @@ COVERS = {
     'hyprland-pointer': ('assets/scripts/cybexos-apps', 'nix/packages/folio.nix',
                          'nix/modules/applications.nix', 'desktop/hypr/**',
                          'desktop/quickshell/AssistantWindow.qml'),
-    # Reading update history and build logs without a password: the helper
-    # and its Polkit action and rule, in a real login session.
-    'update-records': ('lifecycle/bin/cybexos-update-records', 'nix/modules/lifecycle.nix'),
+    # Reading update history and build logs, and the update steps that
+    # install nothing, without a password: the helpers and their Polkit
+    # actions and rule, in a real login session.
+    'update-records': ('lifecycle/bin/cybexos-update-records', 'lifecycle/bin/cybexos-update-routine',
+                       'nix/modules/lifecycle.nix'),
     # The installed system's lifecycle (nix/tests/lifecycle.nix, the `vm`
     # check): the personal defaults and the skill links a login makes.
     'vm': ('lifecycle/bin/cybexos-personal-init',),

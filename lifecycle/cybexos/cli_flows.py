@@ -14,6 +14,9 @@ from .common import Failure, read
 
 REQUEST_BIN = '/run/current-system/sw/bin/cybexos-request'
 RECORDS_BIN = '/run/current-system/sw/bin/cybexos-update-records'
+ROUTINE_BIN = '/run/current-system/sw/bin/cybexos-update-routine'
+# Preparing from these sources is what background preparation does unasked.
+ROUTINE_SCOPES = ('upstream', 'cybexos', 'both', 'firmware')
 POLL_INTERVAL = 0.5
 BUSY_STATES = ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware')
 
@@ -30,10 +33,32 @@ def run_records(action, *extra):
     return run_privileged(action, *extra, program=records_bin())
 
 
-def run_privileged(action, *extra, pkexec=None, expect_json=True, program=REQUEST_BIN):
-    """Run one validated `cybexos-request` action through NixOS's setuid pkexec."""
+def routine_request(action, values):
+    """Update steps the administrator at the computer takes without a password
+    (`cybexos-update-routine`, nix/modules/lifecycle.nix): preparing an update
+    from its trusted sources, as background preparation does; keeping a trial
+    boot that passed its checks, as automatic confirmation does; discarding an
+    unapplied preview or dismissing a finished failure. None of them changes
+    the running system. Installing, restoring and policy changes still ask."""
+    values = list(values)
+    return ((action == 'stage' and len(values) == 1 and values[0] in ROUTINE_SCOPES)
+            or (action == 'confirm' and not values)
+            or (action == 'discard' and len(values) == 1 and isinstance(values[0], str)
+                and re.fullmatch('[0-9a-f]{32}', values[0]) is not None))
+
+
+def update_program(action, *values):
+    """The helper that runs this request: the routine helper's store path (its
+    Polkit action names exactly that file), otherwise `cybexos-request`."""
+    return os.path.realpath(ROUTINE_BIN) if routine_request(action, values) else REQUEST_BIN
+
+
+def run_privileged(action, *extra, pkexec=None, expect_json=True, program=None):
+    """Run one validated request through NixOS's setuid pkexec: `cybexos-request`,
+    or the routine helper for the update steps that ask no password."""
     from . import cli
     wrapper = pkexec or cli.PKEXEC
+    program = program or update_program(action, *extra)
     result = subprocess.run(
         [wrapper, program, action, *extra],
         text=True,
