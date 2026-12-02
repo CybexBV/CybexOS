@@ -279,7 +279,7 @@ Singleton {
             const out = [];
             for (let i = 0; i < d.daily.time.length; i++) {
                 out.push({
-                    day: new Date(d.daily.time[i] + "T12:00:00").toLocaleDateString(Qt.locale("en_US"), "ddd"),
+                    day: new Date(d.daily.time[i] + "T12:00:00").toLocaleDateString(I18n.dateLocale, "ddd"),
                     code: d.daily.weather_code[i],
                     lo: Math.round(d.daily.temperature_2m_min[i]),
                     hi: Math.round(d.daily.temperature_2m_max[i])

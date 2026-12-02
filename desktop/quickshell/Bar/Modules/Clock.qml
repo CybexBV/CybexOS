@@ -65,7 +65,7 @@ BarModule {
             id: clockDate
             visible: root.showDate
             anchors.verticalCenter: parent.verticalCenter
-            text: Qt.formatDateTime(clock.date, Settings.modOpts.clock.dateFormat)
+            text: I18n.formatDate(clock.date, Settings.modOpts.clock.dateFormat)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
             font.weight: Theme.weightSemibold

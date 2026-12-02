@@ -92,7 +92,7 @@ Grid {
             border.color: ringWidth > 0 ? Theme.focusRing : Theme.selectedMark
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
-            Accessible.name: Qt.formatDateTime(cell, "dddd d MMMM")
+            Accessible.name: I18n.formatDate(cell, "dddd d MMMM")
                 + (matches.length > 0 ? ", " + I18n.format("%1 events", [matches.length]) : "")
             Accessible.onPressAction: root.chosen(day.cell)
 

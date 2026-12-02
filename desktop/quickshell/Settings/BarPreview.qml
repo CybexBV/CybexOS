@@ -53,7 +53,7 @@ Item {
     readonly property string timeText: Qt.formatDateTime(clock.date,
         Settings.timeFormat)
     readonly property string dateText: Settings.modOpts.clock.showDate
-        ? Qt.formatDateTime(clock.date, Settings.modOpts.clock.dateFormat) : ""
+        ? I18n.formatDate(clock.date, Settings.modOpts.clock.dateFormat) : ""
 
     implicitHeight: Theme.scaled(96)
     Accessible.role: Accessible.Graphic

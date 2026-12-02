@@ -102,7 +102,7 @@ Item {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Qt.formatDateTime(clock.date, "ddd d MMM")
+                        text: I18n.formatDate(clock.date, "ddd d MMM")
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.bar
                         font.weight: Theme.weightSemibold
