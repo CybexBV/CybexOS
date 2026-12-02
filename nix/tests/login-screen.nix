@@ -32,7 +32,8 @@ pkgs.runCommand "cybexos-login-screen" {
       exit 1
     fi
     grep -q 'Adding view for' "$name.log" || { echo "$name: the greeter drew nothing"; exit 1; }
-    if grep -F "$dir/" "$name.log" | grep -v 'Loading file://' || grep -q 'Fallback to embedded theme' "$name.log"; then
+    # QML's errors and warnings name the file: file://<theme>/Main.qml:12: ...
+    if grep -F "file://$dir/" "$name.log" | grep -v '^Loading file://' || grep -q 'Fallback to embedded theme' "$name.log"; then
       echo "$name: the theme has QML errors or warnings"
       exit 1
     fi
