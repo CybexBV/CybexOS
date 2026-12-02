@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import "../../Common"
 import "../../Common/ProcessListHelpers.js" as ProcessListHelpers
 import "../../Common/SysInfoHelpers.js" as SysInfoHelpers

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import "../Common"
 import "../Common/WallpaperNames.js" as WallpaperNames
 
