@@ -219,13 +219,13 @@ in {
       # once, and they render at the display's own scale, not stretched from 1x.
       NIXOS_OZONE_WL = lib.mkDefault "1";
       # Qt applications follow the shell's appearance through qt5ct (Qt 5)
-      # and qt6ct (Qt 6, which answers to this name too): its colours,
-      # fonts and icons, written by the shell's Qt theme target
-      # (desktop/quickshell/scripts/theme_qt.py). Their Open and Save
-      # dialogs still go to xdg-desktop-portal, which Folio answers
-      # (applications.nix). Nixpkgs' Qt finds the plugins in the system
-      # profile through PATH, so no QT_PLUGIN_PATH is needed. NixOS's `qt`
-      # module is not used: it sets the theme for shells only
+      # and qt6ct (Qt 6, which answers to this name too), both installed in
+      # applications.nix: its colours, fonts and icons, written by the
+      # shell's Qt theme target (desktop/quickshell/scripts/theme_qt.py).
+      # Their Open and Save dialogs still go to xdg-desktop-portal, which
+      # Folio answers (applications.nix). Nixpkgs' Qt finds the plugins in
+      # the system profile through PATH, so no QT_PLUGIN_PATH is needed.
+      # NixOS's `qt` module is not used: it sets the theme for shells only
       # (environment.variables), not for the session, and a personal
       # module's own session value would then conflict with it.
       QT_QPA_PLATFORMTHEME = lib.mkDefault "qt5ct";
@@ -233,10 +233,8 @@ in {
       CYBEXOS_DEVELOPER_TOOLS = if cfg.features.developer then "1" else "0";
       CYBEXOS_PROPRIETARY_APPS = if cfg.features.proprietary then "1" else "0";
     };
-    # The pointer gallery's bundled themes: Bibata's twelve variants and
-    # Adwaita. qt5ct and qt6ct carry Qt's side of the appearance (above).
-    environment.systemPackages = [ pkgs.bibata-cursors pkgs.adwaita-icon-theme
-      pkgs.libsForQt5.qt5ct pkgs.qt6Packages.qt6ct ];
+    # The pointer gallery's bundled themes: Bibata's twelve variants and Adwaita.
+    environment.systemPackages = [ pkgs.bibata-cursors pkgs.adwaita-icon-theme ];
     environment.etc."cybexos/pointers.json".text = builtins.toJSON {
       v = 1;
       # The pointer this installation starts with, personal modules included;

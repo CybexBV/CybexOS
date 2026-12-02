@@ -219,7 +219,8 @@ test("the session loads qt5ct and qt6ct, and the shell keeps Qt's own theme", ()
     assert.ok(session, "sessionVariables not found");
     // qt6ct answers to "qt5ct" too, so one value serves Qt 5 and Qt 6.
     assert.match(session[0], /QT_QPA_PLATFORMTHEME = lib\.mkDefault "qt5ct";/);
-    assert.match(desktop, /environment\.systemPackages = \[[^\]]*pkgs\.libsForQt5\.qt5ct pkgs\.qt6Packages\.qt6ct \];/);
+    const applications = fs.readFileSync(path.join(repo, "nix/modules/applications.nix"), "utf8");
+    assert.match(applications, /environment\.systemPackages = with pkgs; \[[^]*?\n {6}libsForQt5\.qt5ct qt6Packages\.qt6ct\n/);
     // Nixpkgs' Qt finds the system profile's plugins through PATH; NixOS's
     // qt module would set the theme for shells only.
     assert.doesNotMatch(desktop, /\bQT_PLUGIN_PATH\s*=|\bqt\.(enable|platformTheme)\s*=/);

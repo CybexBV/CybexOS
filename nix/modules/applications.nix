@@ -102,6 +102,8 @@ in {
       btrfs-progs cryptsetup parted gptfdisk dosfstools util-linux openssl shadow
       (python3.withPackages (p: [ p.pygobject3 p.pillow p.dbus-python ]))
       gsettings-desktop-schemas adwaita-icon-theme adw-gtk3 glib
+      # Qt's side of the shell's appearance (QT_QPA_PLATFORMTHEME, desktop.nix).
+      libsForQt5.qt5ct qt6Packages.qt6ct
       # The agent CLIs are part of every installation. Claude Code is unfree.
       codexCli
     ] ++ lib.optionals cfg.features.proprietary [ chrome waylandApps.chatgpt claudeCode ]
