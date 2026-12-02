@@ -121,7 +121,17 @@ in {
       (pkgs.callPackage ../packages/symbols-font.nix { source = ../..; })
       nerd-fonts.jetbrains-mono nerd-fonts.fira-code inter ibm-plex noto-fonts
       noto-fonts-color-emoji font-awesome fira-code jetbrains-mono
+      # Adwaita Sans and Mono: the faces GTK's default settings name.
+      adwaita-fonts
     ];
+    # What "sans-serif", "monospace" and "emoji" mean to every app (Firefox's
+    # pages, Electron apps): GTK's interface face, the terminals' face and
+    # colour emoji. Defaults: a personal module's own lists win.
+    fonts.fontconfig.defaultFonts = {
+      sansSerif = lib.mkDefault [ "Adwaita Sans" "Noto Sans" ];
+      monospace = lib.mkDefault [ "JetBrainsMono Nerd Font" "JetBrains Mono" "Noto Sans Mono" ];
+      emoji = lib.mkDefault [ "Noto Color Emoji" ];
+    };
     services.tailscale.enable = lib.mkDefault cfg.features.tailscale;
     virtualisation.docker = { enable = lib.mkDefault cfg.features.docker; enableOnBoot = false; };
     virtualisation.podman.enable = lib.mkDefault cfg.features.podman;
@@ -211,7 +221,7 @@ in {
       lib.mkIf config.services.gnome.evolution-data-server.enable [ pkgs.evolution-ews ];
     programs.gnupg.agent = { enable = true; pinentryPackage = pkgs.pinentry-gnome3; };
     # Folio answers every app's Open and Save dialog through the portal:
-    # GTK 4, Qt (QT_QPA_PLATFORMTHEME, desktop.nix), Chromium and Electron
+    # GTK 4, Qt (qt5ct and qt6ct's portal dialogs, desktop.nix), Chromium and Electron
     # ask the portal when one is running, and Firefox once told to (below).
     # GTK 3 apps keep GTK's own dialog: GTK_USE_PORTAL would also send their
     # links and files through the portal's Open With chooser.

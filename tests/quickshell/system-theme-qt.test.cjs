@@ -211,3 +211,18 @@ test("a settings file that cannot be written is reported", t => {
     assert.equal(result.report.success, false);
     assert.match(result.report.targets.qt.error, /^could not write .*qt5ct/);
 });
+
+test("the session loads qt5ct and qt6ct, and the shell keeps Qt's own theme", () => {
+    const repo = path.resolve(__dirname, "../..");
+    const desktop = fs.readFileSync(path.join(repo, "nix/modules/desktop.nix"), "utf8");
+    const session = desktop.match(/environment\.sessionVariables = \{[^]*?\n {4}\};/);
+    assert.ok(session, "sessionVariables not found");
+    // qt6ct answers to "qt5ct" too, so one value serves Qt 5 and Qt 6.
+    assert.match(session[0], /QT_QPA_PLATFORMTHEME = lib\.mkDefault "qt5ct";/);
+    assert.match(desktop, /environment\.systemPackages = \[[^\]]*pkgs\.libsForQt5\.qt5ct pkgs\.qt6Packages\.qt6ct \];/);
+    // Nixpkgs' Qt finds the system profile's plugins through PATH; NixOS's
+    // qt module would set the theme for shells only.
+    assert.doesNotMatch(desktop, /\bQT_PLUGIN_PATH\s*=|\bqt\.(enable|platformTheme)\s*=/);
+    const service = desktop.match(/systemd\.user\.services\.quickshell = \{[^]*?\n {4}\};/);
+    assert.match(service[0], /QT_QPA_PLATFORMTHEME = "";/);
+});

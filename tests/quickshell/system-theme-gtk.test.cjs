@@ -376,3 +376,21 @@ test("a gtk.css that cannot be written is reported after the settings are applie
     assert.match(result.report.targets.gtk.error, /^could not write /);
     assert.ok(gsettingsCalls(stub).includes(`gsettings set ${SCHEMA} gtk-theme adw-gtk3-dark`));
 });
+
+test("the faces GTK asks for are installed and named as the defaults", () => {
+    const repo = path.resolve(__dirname, "../..");
+    const applications = fs.readFileSync(path.join(repo, "nix/modules/applications.nix"), "utf8");
+    const fonts = applications.match(/fonts\.packages = with pkgs; \[[^]*?\n {4}\];/);
+    assert.ok(fonts, "fonts.packages not found");
+    assert.match(fonts[0], /\badwaita-fonts\b/);
+    assert.match(applications, /sansSerif = lib\.mkDefault \[ "Adwaita Sans" "Noto Sans" \];/);
+    assert.match(applications, /monospace = lib\.mkDefault \[ "JetBrainsMono Nerd Font" "JetBrains Mono" "Noto Sans Mono" \];/);
+    assert.match(applications, /emoji = lib\.mkDefault \[ "Noto Color Emoji" \];/);
+    const desktop = fs.readFileSync(path.join(repo, "nix/modules/desktop.nix"), "utf8");
+    const dconf = desktop.match(/programs\.dconf\.profiles\.user\.databases = \[\{[^]*?\}\];/);
+    assert.ok(dconf, "the dconf defaults are not found");
+    assert.match(dconf[0], /monospace-font-name = "JetBrainsMono Nerd Font 11";/);
+    // The terminals' face, as the theme targets name it.
+    assert.match(fs.readFileSync(path.join(scriptsDir, "theme_terminal.py"), "utf8"),
+        /FONT_FAMILY = 'JetBrainsMono Nerd Font'/);
+});
