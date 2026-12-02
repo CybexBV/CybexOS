@@ -158,6 +158,8 @@ Rectangle {
         if (pickerOpen) {
             list.currentIndex = Math.max(current, 0)
             list.forceActiveFocus()
+        } else if (list.activeFocus) {
+            password.forceActiveFocus()
         }
     }
 
