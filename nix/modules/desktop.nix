@@ -165,6 +165,9 @@ in {
     # splash has gone (plymouth-quit-wait), so a timer lets it go if no
     # desktop does, as when SDDM refuses automatic login and asks for a
     # password, or fails to start. A boot without SDDM quits it as before.
+    # Hyprland's first frame starts the early wallpaper, which shows the
+    # wallpaper until the shell's own takes its place (desktop/hypr/
+    # early_wallpaper.lua, docs/branding.md).
     systemd.services.plymouth-quit = lib.mkIf splashHandOff {
       serviceConfig.ExecStart = [ "" "-${splashStop}" ];
       # Once per boot: a switch must not hand the screen over again.

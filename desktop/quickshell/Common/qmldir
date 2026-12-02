@@ -103,6 +103,7 @@ KeybindEditor 1.0 KeybindEditor.js
 singleton WebApps WebApps.qml
 singleton Welcome Welcome.qml
 singleton FirstFrame FirstFrame.qml
+singleton EarlyWallpaper EarlyWallpaper.qml
 singleton Icons Icons.qml
 singleton Doctor Doctor.qml
 singleton SettingsRecent SettingsRecent.qml

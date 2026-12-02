@@ -86,6 +86,39 @@ about logging in: automatic login after a disk unlock never shows it.
 state it shows, and `checks.x86_64-linux.splash-handoff` logs in through it
 in a VM.
 
+### From the splash to the desktop
+
+On a boot that signs in by itself, the splash's last frame stays on screen
+until Hyprland takes the screen over (`nix/modules/desktop.nix`; the session's
+first command, `cybexos-session-start`, then lets the splash go). The shell
+needs seconds more to load: 2.3 s on a normal boot and 4.6 s on the first boot
+after an update, measured on a laptop with 1.0.45, when the screen used to stay
+black all that time. Now, as Hyprland draws its first frame, `autostart.lua`
+starts the early wallpaper (`desktop/hypr/early_wallpaper.lua`): `swaybg`,
+from Nixpkgs, showing on every output the wallpaper the system theme last
+exported (`~/.local/state/cybexos/theme/tokens.json`, `wallpaper`), scaled to
+fill it as the shell does, over the theme's base colour. Its picture fades in
+within a fraction of a second; until then the screen is black, like the
+splash's own background. Hyprland's zoom of each new display from twice its
+size is off, so the wallpaper never shrinks into place. When there is no
+picture the shell would draw (no tokens yet on a new account, a missing file,
+a video or another kind of file) it shows the base colour alone, which is also
+what the shell's wallpaper falls back to.
+
+The shell's wallpaper windows draw nothing over the early wallpaper until
+their own picture is ready, so no flat frame flashes over the same picture.
+Once every output's window has a frame with its picture on screen, the shell
+stops the early wallpaper (`Common/EarlyWallpaper.qml`). The menubar then fades
+in with the desktop, settling the last few pixels from its screen edge; under
+Reduce motion it is a short fade alone. A shell restarted later in the session
+finds no early wallpaper and starts as it always did, with the menubar there
+at once; a configuration reload never starts a second one. In safe mode the
+shell never stops it, so the wallpaper stays behind the recovery bar. A lock
+screen that comes up at login covers it like any other wallpaper; the shell
+stops it once its own wallpaper can draw. Without `swaybg`, or a runtime
+directory to say it runs in, nothing changes from before: black until the
+shell's wallpaper.
+
 <a id="wiz-in-the-terminal-not-on-the-password-screens"></a>
 
 ### Whiz in the terminal, not on the password screens

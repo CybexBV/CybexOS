@@ -33,13 +33,14 @@ PanelWindow {
     WlrLayershell.namespace: "qs-screen-corners"
 
     // The surface stays mapped and only its drawing hides, as the bar's does
-    // when it auto-hides.
+    // when it auto-hides. While the bar arrives (Bar.qml) they fade in with it.
     Item {
         anchors.fill: parent
-        opacity: root.shown ? 1 : 0
+        opacity: root.shown ? root.bar.entrance : 0
         visible: opacity > 0
 
         Behavior on opacity {
+            enabled: root.bar.entrance >= 1
             NumberAnimation { duration: Theme.expandDuration }
         }
 

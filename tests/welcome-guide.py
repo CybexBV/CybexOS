@@ -631,8 +631,9 @@ def main():
             assert not corner['visible'] and not corner['live'], corner
             assert session.state()['coversAssistant']
 
-            # A fresh installation shows a plain background without creating
-            # a wallpaper folder or requesting a palette.
+            # A fresh installation shows a plain background, the theme's base
+            # colour (shell.qml), without creating a wallpaper folder or
+            # requesting a palette.
             probe = session.probe()
             assert probe['wall'] == '' and probe['current'] == '', probe
             assert not (session.home / 'Pictures/Wallpapers').exists()
@@ -644,7 +645,7 @@ def main():
             behind = session.capture(shots, 'welcome-aside-en.png')
             width, height = Image.open(behind).size
             strip = (8, int(height * .3), int(width * .25), int(height * .7))
-            expected = Image.new('RGB', (width, height), '#101116')
+            expected = Image.new('RGB', (width, height), '#1a1917')
             default_diff = region_difference(behind, expected, strip)
             assert default_diff < 1
             assert region_difference(first, behind, strip) > 15, 'the guide must cover the desktop'
@@ -887,7 +888,7 @@ def main():
             assert not session.state()['coversAssistant'] and session.probe().get('mapped') is False
             landed = session.capture(shots, 'welcome-landed-en.png', settle=1.6)
             wiz_box = (resting[0], resting[1], resting[0] + round(corner['size']), resting[1] + round(corner['size']))
-            landed_diff = region_difference(landed, Image.new('RGB', Image.open(landed).size, '#101116'), wiz_box)
+            landed_diff = region_difference(landed, Image.new('RGB', Image.open(landed).size, '#1a1917'), wiz_box)
             assert landed_diff > 5, f'the assistant Whiz shows in his corner (difference {landed_diff:.2f})'
             # Leaving for the desktop closes what Connect opened, and only that.
             assert session.probe()['closed'] == ['c5d6', 'd5e6', '2c3d', '4e5f'], session.probe()
