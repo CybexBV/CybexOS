@@ -408,7 +408,9 @@ the branch in the machine's own `flake.lock` (`Engine.installed_branch`), not
 with its release's: a release prepared alone keeps the machine's Nixpkgs, also
 across a branch move. `/etc/cybexos/release.json` names only the release's
 pinned Nixpkgs (`"nixpkgs"`, with its branch). Never change
-`system.stateVersion` as part of a routine update.
+`system.stateVersion` as part of a routine update. On a stable branch the
+updater moves `machine.nix`'s value with it, only when the system stays
+exactly the same ([the 26.11 move](nixos-26.11-move.md#systemstateversion)).
 
 A machine leaves nixos-unstable for a stable branch only from a revision that
 branch contains: one dated no later than where the branch left unstable
