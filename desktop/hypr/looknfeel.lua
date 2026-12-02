@@ -71,7 +71,8 @@ hl.config({
   -- Hyprland's random splash line (one reads "Segmentation fault (core
   -- dumped)") shows wherever no wallpaper covers the background, as in the
   -- image's installation-only session. The background is black, like the
-  -- boot splash before it, until the shell draws the wallpaper.
+  -- boot splash before it, for the moment before the early wallpaper fades
+  -- in (early_wallpaper.lua); the shell's wallpaper then takes its place.
   misc = { force_default_wallpaper = 0, disable_hyprland_logo = true, disable_splash_rendering = true,
            focus_on_activate = false, disable_watchdog_warning = true, background_color = "rgb(000000)" },
   -- Cybex OS brings Hyprland's updates with its own release notes: no
@@ -232,20 +233,43 @@ end
 -- The baseline a live change compares against, taken before user.lua runs.
 system_theme.applied = system_theme_snapshot()
 
-hl.curve("myBezier", { type = "bezier", points = { { 0.05, 0.9 }, { 0.1, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 7, bezier = "myBezier" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 7, bezier = "default", style = "popin 80%" })
-hl.animation({ leaf = "border", enabled = true, speed = 10, bezier = "default" })
+-- Windows and workspaces move on the shell's clock: its enter curve
+-- (Theme.popoutEnterCurve) and about its durations, so a workspace switch
+-- feels as quick as opening a panel. Speed is in tenths of a second; the
+-- wiki's sample values (7 and 6) took 700 and 600 ms, the last quarter of
+-- them a crawl.
+hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
+hl.curve("cybexExit", { type = "bezier", points = { { 0.4, 0.0 }, { 1.0, 1.0 } } })
+hl.animation({ leaf = "windows", enabled = true, speed = 3, bezier = "cybexEnter" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 2, bezier = "cybexExit", style = "popin 90%" })
+hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
-hl.animation({ leaf = "fade", enabled = true, speed = 7, bezier = "default" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "default" })
+hl.animation({ leaf = "fade", enabled = true, speed = 2.5, bezier = "cybexEnter" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "cybexEnter" })
+-- A display comes up at its real size. Hyprland zooms each new output in from
+-- twice its size, from its first frames on, which the early wallpaper would
+-- show as the whole desktop shrinking into place just as the boot splash
+-- leaves; the shell's Reduce motion can't reach it either.
+hl.animation({ leaf = "monitorAdded", enabled = false })
 
 -- Quickshell surfaces resize and remap as views open. Keep those operations
 -- instantaneous so the menubar itself never replays a layer animation.
 hl.layer_rule({
   name = "quickshell-no-animation",
-  match = { namespace = [[^qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|wallpaper|overview|dock|assistant|screen-corners|welcome|welcome-resume)$]] },
+  match = { namespace = [[^(qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|wallpaper|overview|dock|assistant|screen-corners|welcome|welcome-resume|dictation|dictation-offer|dictation-history|network-overlay|webcam)|omarchy-(keyboard-panel|keyboard-panel-dismiss|speed-test))$]] },
   no_anim = true,
+})
+
+-- The early wallpaper (swaybg, early_wallpaper.lua) fades in over the black
+-- background and only fades: never a slide or pop-in, whatever the layer
+-- animations are set to. It stays beneath the shell's wallpaper whichever
+-- maps first (Hyprland draws a higher order earlier), and goes once the
+-- shell's identical picture is on top of it, so its fade out is never seen.
+hl.layer_rule({
+  name = "early-wallpaper",
+  match = { namespace = "^wallpaper$" },
+  animation = "fade",
+  order = 1,
 })
 
 -- The screenshot overlay (Omasnap) appears and leaves at once. It stays

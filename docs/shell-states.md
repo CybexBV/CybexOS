@@ -130,6 +130,19 @@ A status pill (dot and label) sits beside its action.
 
 - **Pinned rows:** the tab strip and the session row stay put on every tab;
   only the body scrolls, with a fade while more is below.
+- **Steady height:** while the drawer stays open it is at least as tall as
+  the other tabs it has shown, so switching tabs never moves Lock, Power and
+  More under the pointer. A tab's own content still grows and shrinks (Show
+  details), and each opening starts over (`DrawerPopover`'s body viewport).
+- **Lists:** what is in use now (the joined Wi-Fi network, the sound output,
+  a connected Bluetooth device) is a selected list row: the accent tint and
+  the 3 px edge (`DrawerSelectedMark`), never the hover fill. Every row takes
+  Tab, Enter or Space, and Up and Down. Network's header names Wi-Fi, beside
+  the switch that turns it off; the joined network leads the line under it.
+  A network being joined shows the spinner and "Connecting…" on its row;
+  a password network shows its lock, not its security type. A Bluetooth
+  row's action (Pair, Connect, Disconnect) is drawn as a secondary button,
+  and a named device near by says "Ready to pair" instead of its address.
 - **Tabs:** every tab shows its icon with a short label under it
   (Overview, Sound, Network, Bluetooth, Power, Alerts; the tooltip and
   description keep "Notifications"). Tabs take their natural width plus an
@@ -241,7 +254,9 @@ A status pill (dot and label) sits beside its action.
 - **Toast edge:** a toast floats over any window, so it always draws an
   edge: the panel border when one is set, otherwise a 1 px hairline, and a
   shadow while glass is off. Its × and the group buttons answer to a 32 px
-  target around the drawn control.
+  target around the drawn control. The group buttons above a stack (Expand
+  group, Dismiss group) float on windows and the wallpaper too, so they take
+  the cards' surface and edge, as the overflow chip does.
 - **Focus:** one name everywhere for silencing pop-ups ("Do Not Disturb"
   before 2026-11): the Overview tile, the Notifications tab's switch,
   Settings, the bar and the launcher.

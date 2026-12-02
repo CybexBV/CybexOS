@@ -6,15 +6,22 @@ import QtQuick
 Rectangle {
     id: root
     property string text: ""
+    // Over a toast stack the button floats on windows and the wallpaper, so it
+    // takes the cards' own surface and edge, as the overflow chip does;
+    // elsewhere it sits on a card and keeps the quiet hover fill.
+    property bool floating: false
+    readonly property real ringWidth: Theme.focusWidth(activeFocus)
     signal triggered()
     readonly property real hitInsetX: Math.min(0, (width - Theme.inlineActionHeight) / 2)
     readonly property real hitInsetY: Math.min(0, (height - Theme.inlineActionHeight) / 2)
     implicitWidth: label.implicitWidth + Theme.controlSpacing * 2
     implicitHeight: Math.max(Theme.chipHeight, label.implicitHeight + 10)
     radius: Theme.chipRadius
-    color: hover.hovered || activeFocus ? Theme.hoverFillStrong : Theme.hoverFill
-    border.width: Theme.focusWidth(activeFocus)
-    border.color: Theme.focusRing
+    color: floating ? (hover.hovered || activeFocus ? Theme.surfaceMenu : Theme.panelSurface)
+        : hover.hovered || activeFocus ? Theme.hoverFillStrong : Theme.hoverFill
+    border.width: ringWidth > 0 ? ringWidth : floating ? Math.max(1, Theme.surfaceBorderWidth) : 0
+    border.color: ringWidth > 0 ? Theme.focusRing
+        : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
     activeFocusOnTab: visible && enabled
     Accessible.role: Accessible.Button
     Accessible.name: text

@@ -2132,6 +2132,7 @@ var MESSAGES = {
     "Ready to apply these changes": "Klaar om deze wijzigingen toe te passen",
     "Ready to install": "Klaar om te installeren",
     "Ready to install %1": "Klaar om %1 te installeren",
+    "Ready to pair": "Klaar om te koppelen",
     "Ready to remove %1": "Klaar om %1 te verwijderen",
     "Ready to review": "Klaar voor review",
     "Ready to use · %1 to download": "Klaar voor gebruik · %1 te downloaden",

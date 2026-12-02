@@ -35,6 +35,12 @@ workspace 3") go through a `"<stem> %1"` entry. `I18n.localeName(value)` names
 a locale such as `en_US.UTF-8` from the English names in
 `Common/LocaleNames.js`.
 
+Dates with day or month names go through `I18n.formatDate(date, "dddd d
+MMMM")`, which writes them in the shell's language ("woensdag 2 december").
+`Qt.formatDateTime` and `Qt.formatDate` always write English names, so they
+are only for times and numeric dates. The menubar's date defaults to
+`ddd d MMM` ("Wed 2 Dec", "wo 2 dec").
+
 Names the logic compares (an `IpSettings` title, a model `value`) and product
 or technical names stay untranslated. Mark such a literal with a trailing
 `// i18n: untranslated` comment.

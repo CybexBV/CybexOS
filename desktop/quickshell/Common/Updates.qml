@@ -218,10 +218,10 @@ Singleton {
     function rollback() { if (actions.rollback) request(["rollback", deployment.transaction]); }
     function confirm() { if (actions.confirm) request(["confirm"]); }
     function openLog() {
-        if (deployment.transaction) Quickshell.execDetached(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "log", deployment.transaction]);
+        if (deployment.transaction) AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "log", deployment.transaction]);
     }
     function openRecoveryPoints() {
-        Quickshell.execDetached(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "history"]);
+        AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "history"]);
     }
     // A machine policy, so changing it asks for administrator authorization.
     function setAutomatic(name, enabled) {

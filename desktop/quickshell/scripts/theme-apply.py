@@ -25,6 +25,7 @@ import tempfile
 
 import theme_tokens
 import theme_gtk
+import theme_qt
 import theme_hyprland
 import theme_hyprlock
 import theme_kitty
@@ -36,7 +37,7 @@ import theme_folio
 
 # The terminals render files whether or not they are installed, so one chosen
 # later in Software starts in the current theme.
-TARGETS = (theme_kitty, theme_hyprland, theme_gtk, theme_hyprlock, theme_ghostty, theme_alacritty, theme_foot,
+TARGETS = (theme_kitty, theme_hyprland, theme_gtk, theme_qt, theme_hyprlock, theme_ghostty, theme_alacritty, theme_foot,
            theme_omasnap, theme_folio)
 TOKENS_FILE = 'tokens.json'
 MAX_INPUT = 65536

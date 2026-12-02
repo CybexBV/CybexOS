@@ -126,7 +126,7 @@ test("defaults carry the design values", () => {
         idleStartup: "off", idleMode: "always", idleRemaining: false
     });
     assert.equal(d.modOpts.clock.seconds, false);
-    assert.equal(d.modOpts.clock.dateFormat, "ddd dd");
+    assert.equal(d.modOpts.clock.dateFormat, "ddd d MMM");
     assert.equal(d.modOpts.clock.showEvents, true);
     assert.equal(d.modOpts.clock.daysAhead, 14);
     assert.equal(d.modOpts.clock.pollMins, 15);

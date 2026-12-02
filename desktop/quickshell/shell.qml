@@ -442,18 +442,42 @@ ShellRoot {
                 bottom: true
             }
             exclusionMode: ExclusionMode.Ignore
-            color: "#101116"
+            // Without a picture, the theme's base colour: the colour the early
+            // wallpaper shows then too (desktop/hypr/early_wallpaper.lua).
+            // Over the early wallpaper nothing at all is drawn until the
+            // picture is ready, so no flat frame flashes over the same picture.
+            color: holding && wallpaperImage.status === Image.Loading ? "transparent" : Theme.background
 
             WlrLayershell.layer: WlrLayer.Background
             WlrLayershell.namespace: "qs-wallpaper"
 
-            // The frame signal is emitted after rendering, including the
-            // solid fallback when a wallpaper is absent or cannot decode.
+            // Whether this window waits over the early wallpaper, and whether
+            // a frame with what it draws (the picture, or the colour when
+            // there is none or it cannot decode) has reached the screen.
+            property bool holding: false
+            property bool presented: false
+            // Frames swapped since the picture settled. The frame signal can
+            // arrive for a frame rendered just before the picture was ready,
+            // so the second one is the first known to carry it.
+            property int settledFrames: 0
+
+            Component.onCompleted: holding = EarlyWallpaper.hold()
+            Component.onDestruction: if (!presented) EarlyWallpaper.dropped(holding)
+
             Connections {
                 target: wallpaperImage.Window.window
-                enabled: !Welcome.wallpaperDrawn
+                enabled: !wallpaperWindow.presented
                 function onFrameSwapped() {
-                    if (wallpaperImage.status !== Image.Loading) Welcome.wallpaperReady();
+                    if (wallpaperImage.status === Image.Loading)
+                        return;
+                    Welcome.wallpaperReady();
+                    wallpaperWindow.settledFrames++;
+                    if (wallpaperWindow.settledFrames < 2) {
+                        wallpaperImage.Window.window.update();
+                        return;
+                    }
+                    wallpaperWindow.presented = true;
+                    EarlyWallpaper.shownBy(wallpaperWindow.holding);
                 }
             }
             Image {
@@ -571,6 +595,8 @@ ShellRoot {
         void Settings.loaded;
         void SystemTheme.settled;
         void Pointer.loaded;
+        // Reads the session's environment once, before the first app starts.
+        void AppEnvironment.loaded;
         void Updates.hasUpdates;
         void Recorder.active;
         void Dictation.state;

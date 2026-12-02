@@ -7,7 +7,9 @@ Arrow keys move around the grid, Enter selects, Tab reaches the filters and
 preview actions, and Escape returns to the containing window.
 
 No wallpaper collection is bundled. Until you choose an image, the desktop,
-overview, previews and lock screen use a plain background. Wallpaper colours
+overview, previews and lock screen use a plain background: on the desktop, the
+theme's base colour. The wallpaper is on screen from the moment the boot splash
+leaves, before the shell has loaded ([branding](branding.md#from-the-splash-to-the-desktop)). Wallpaper colours
 are enabled by default and follow the image once you select one; an explicitly
 selected fixed palette remains fixed.
 

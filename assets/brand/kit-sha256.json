@@ -27,7 +27,7 @@
     },
     "assets/brand/app-icon/svg/cybexos-app-icon-dark.svg": {
       "source": "assets/brand/source/cybex_white.svg",
-      "sha256": "e98c681483e54f6fdab271f2ec526ab856376f469240bf3ca42059bedfcf61a1"
+      "sha256": "58151195656aef207a5052b4ca56fbf904307f706162cb08f4789a21eea487df"
     },
     "desktop/quickshell/assets/cybexos.svg": {
       "source": "assets/brand/source/cybex_white.svg",
@@ -47,7 +47,7 @@
     },
     "desktop/icons/hicolor/scalable/apps/cybexos.svg": {
       "source": "assets/brand/source/cybex_white.svg",
-      "sha256": "e98c681483e54f6fdab271f2ec526ab856376f469240bf3ca42059bedfcf61a1"
+      "sha256": "58151195656aef207a5052b4ca56fbf904307f706162cb08f4789a21eea487df"
     },
     "desktop/icons/hicolor/16x16/apps/cybexos.png": {
       "source": "assets/brand/source/cybex_white.svg",
@@ -151,7 +151,7 @@
     },
     "assets/brand/favicon/favicon.svg": {
       "source": "assets/brand/source/cybex_white.svg",
-      "sha256": "e98c681483e54f6fdab271f2ec526ab856376f469240bf3ca42059bedfcf61a1"
+      "sha256": "58151195656aef207a5052b4ca56fbf904307f706162cb08f4789a21eea487df"
     },
     "assets/brand/favicon/favicon.ico": {
       "source": "assets/brand/source/cybex_white.svg",

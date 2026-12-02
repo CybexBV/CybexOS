@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import "../Common"
 import "../Common/SettingsSearchData.js" as SearchData
 
@@ -171,7 +170,7 @@ Item {
             Settings.saveNow();
             Qt.callLater(() => {
                 Settings.closePanel();
-                Quickshell.execDetached(["xdg-open", Settings.filePath]);
+                AppEnvironment.run(["xdg-open", Settings.filePath]);
             });
             break;
         }

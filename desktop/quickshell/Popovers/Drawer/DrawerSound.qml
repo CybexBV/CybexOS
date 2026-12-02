@@ -186,8 +186,28 @@ Column {
                 width: parent ? parent.width : 0
                 height: 36
                 radius: Theme.rowRadius
-                color: current ? Theme.chip
+                // In use: the selected list row (tint and edge), as Settings'
+                // ChoiceRow; hover keeps the chip fill, focus the ring alone.
+                color: current ? Theme.selectedFill
                     : sinkMouse.containsMouse ? Theme.chip : "transparent"
+                border.width: Theme.focusWidth(activeFocus)
+                border.color: Theme.focusRing
+                activeFocusOnTab: true
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Space) {
+                        Audio.setDefaultSink(sinkRow.modelData);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                        const next = nextItemInFocusChain(event.key === Qt.Key_Down);
+                        if (next)
+                            next.forceActiveFocus();
+                        event.accepted = true;
+                    }
+                }
+                Accessible.onPressAction: Audio.setDefaultSink(sinkRow.modelData)
+
+                DrawerSelectedMark { shown: sinkRow.current }
 
                 Behavior on color {
                     ColorAnimation { duration: Theme.chipFadeDuration }
@@ -251,6 +271,22 @@ Column {
             radius: Theme.rowRadius
             color: networkDisclosureMouse.containsMouse
                 ? Theme.chip : "transparent"
+            border.width: Theme.focusWidth(activeFocus)
+            border.color: Theme.focusRing
+            activeFocusOnTab: true
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                        || event.key === Qt.Key_Space) {
+                    root.networkOpen = !root.networkOpen;
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                    const next = nextItemInFocusChain(event.key === Qt.Key_Down);
+                    if (next)
+                        next.forceActiveFocus();
+                    event.accepted = true;
+                }
+            }
+            Accessible.onPressAction: root.networkOpen = !root.networkOpen
 
             Behavior on color {
                 ColorAnimation { duration: Theme.chipFadeDuration }

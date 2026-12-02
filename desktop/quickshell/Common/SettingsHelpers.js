@@ -321,7 +321,7 @@ function defaultModOpts() {
             idleShowRemaining: false
         },
         clock: {
-            seconds: false, showDate: true, dateFormat: "ddd dd",
+            seconds: false, showDate: true, dateFormat: "ddd d MMM",
             showEvents: true, daysAhead: 14, pollMins: 15
         },
         weather: { place: "", lat: 0, lon: 0, pollMins: 20 },

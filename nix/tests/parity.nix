@@ -461,6 +461,16 @@ assert bootPath nextRelease == bootPath encrypted;
 # The splash is in that early image; its package never carries the release version.
 assert builtins.all (theme: !(lib.hasInfix "-${encrypted.cybexos.release.version}" (toString theme)))
   encrypted.boot.plymouth.themePackages;
+# The login screen is Cybex OS's own theme (desktop/sddm), named by its store
+# path in SDDM's configuration, so a release that changes it gets a test boot
+# and one that doesn't keeps the file. The updater knows it as a local build,
+# the greeter gets the Qt modules it needs, and a personal module may pick
+# another theme.
+assert lib.hasSuffix "-cybexos-sddm-theme-1/share/sddm/themes/cybexos" encrypted.services.displayManager.sddm.theme;
+assert builtins.any (lib.hasSuffix "-cybexos-sddm-theme-1.drv") encrypted.system.build.cybexosExpectedBuilds;
+assert builtins.any (package: lib.hasPrefix "cybexos-sddm-theme" (package.name or ""))
+  encrypted.services.displayManager.sddm.extraPackages;
+assert (regional [ { services.displayManager.sddm.theme = "breeze"; } ]).services.displayManager.sddm.theme == "breeze";
 # The disk passphrase cached at unlock reaches GNOME Keyring, once per boot.
 assert encrypted.systemd.services.display-manager.serviceConfig.KeyringMode == "shared";
 assert (let auth = encrypted.security.pam.services.sddm-autologin.rules.auth; in

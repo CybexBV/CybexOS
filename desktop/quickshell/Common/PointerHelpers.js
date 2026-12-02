@@ -130,13 +130,20 @@ function sizeLimit(entry, size) {
 // "THEME SIZE" as Pointer.qml keeps it; anything else adds nothing. `args`
 // go after the entry's command, as a launcher's file or URL would. The
 // command is a QML list, which concat would add as one element: copy it.
-function launchContext(entry, current, args) {
+// `session` holds variables the app takes from the session rather than the
+// shell (AppEnvironment.overrides); the pointer goes over them.
+function launchContext(entry, current, args, session) {
     const extra = (Array.isArray(args) || args instanceof Array) ? Array.from(args, String) : [];
     const context = { command: extra.length > 0 ? Array.from(entry.command || []).concat(extra) : entry.command,
         workingDirectory: entry.workingDirectory || "" };
+    const environment = Object.assign({}, session || {});
     const parts = String(current || "").split(" ");
-    if (THEME.test(parts[0] || "") && /^[0-9]{2,3}$/.test(parts[1] || ""))
-        context.environment = { XCURSOR_THEME: parts[0], XCURSOR_SIZE: parts[1] };
+    if (THEME.test(parts[0] || "") && /^[0-9]{2,3}$/.test(parts[1] || "")) {
+        environment.XCURSOR_THEME = parts[0];
+        environment.XCURSOR_SIZE = parts[1];
+    }
+    if (Object.keys(environment).length > 0)
+        context.environment = environment;
     return context;
 }
 

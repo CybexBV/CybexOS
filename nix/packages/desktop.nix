@@ -8,7 +8,7 @@
   wf-recorder, ffmpeg, libva-utils, jq, procps, findutils, gnugrep, gnused, gawk,
   xdg-utils, xdg-terminal-exec, curl, nodejs, iw, iproute2, brightnessctl, playerctl, bluez, upower,
   power-profiles-daemon, gnome-keyring, restic, openssh, age, gnutar, zstd, util-linux, kitty, libxkbcommon, xkeyboard-config,
-  pciutils, librsvg, xsettingsd, xrdb, xsetroot,
+  pciutils, librsvg, xsettingsd, xrdb, xsetroot, swaybg,
   fetchFromGitHub }:
 let
   lazyvimStarter = fetchFromGitHub {
@@ -34,7 +34,8 @@ let
     networkmanager bluez upower power-profiles-daemon gnome-keyring restic openssh age gnutar zstd util-linux kitty libsecret fwupd
     libxkbcommon  # xkbcli: the shortcut recorder's keycode -> keysym map
     pciutils  # lspci: device names in cybex doctor
-    xsettingsd xrdb xsetroot ];  # the pointer for X11 applications (scripts/pointer.py)
+    xsettingsd xrdb xsetroot  # the pointer for X11 applications (scripts/pointer.py)
+    swaybg ];  # the wallpaper before the shell has loaded (desktop/hypr/early_wallpaper.lua)
   # Only the icons of the desktop's GNOME packages go on the helpers'
   # XDG_DATA_DIRS. Their applications folders have no MIME index, so GIO
   # would let those copies hide the system's indexed ones: through Hyprland

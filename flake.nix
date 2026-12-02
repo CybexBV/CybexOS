@@ -37,6 +37,7 @@
         updater = pkgs.callPackage ./nix/packages/updater.nix { source = self; };
         installer-ui = pkgs.callPackage ./nix/packages/installer.nix { source = self; };
         plymouth = pkgs.callPackage ./nix/packages/plymouth.nix { source = self; };
+        sddm-theme = pkgs.callPackage ./nix/packages/sddm-theme.nix { source = self; };
         symbols-font = pkgs.callPackage ./nix/packages/symbols-font.nix { source = self; };
         t3-code = pkgs.callPackage ./nix/packages/t3-code.nix {};
         # Built by the vendor-updates workflow before it releases a Brave update.
@@ -160,6 +161,8 @@
         # Whiz on the disk unlock screen, the lock screen and in kitty.
         plymouth-unlock = import ./nix/tests/plymouth-unlock.nix { inherit pkgs; inherit (self.packages.${system}) plymouth; };
         lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs module; };
+        # The login screen's theme in SDDM's own greeter, in every state it shows.
+        login-screen = import ./nix/tests/login-screen.nix { inherit pkgs; theme = self.packages.${system}.sddm-theme; };
         # Every Settings page and preference, and Omarchy plugin packages, in the installed desktop.
         settings-audit = import ./nix/tests/settings-audit.nix { inherit pkgs module; source = self; };
         # Spotify on a 2x display: the product wrapper selects native Wayland

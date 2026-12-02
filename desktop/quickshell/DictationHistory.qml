@@ -96,7 +96,7 @@ PanelWindow {
             return I18n.tr("Today");
         if (date.getTime() >= start - Format.MS_DAY)
             return I18n.tr("Yesterday");
-        return Qt.formatDate(date, "dddd d MMMM");
+        return I18n.formatDate(date, "dddd d MMMM");
     }
 
     function timeLabel(seconds) {

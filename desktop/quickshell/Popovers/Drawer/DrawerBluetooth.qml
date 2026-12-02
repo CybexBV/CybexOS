@@ -282,7 +282,10 @@ Column {
                     width: section.width
                     height: Theme.scaled(44)
                     radius: Theme.rowRadius
-                    color: modelData.connected || mouse.containsMouse || activeFocus ? Theme.chip : "transparent"
+                    // Connected: the selected list row; hover keeps the chip
+                    // fill and focus is the ring alone.
+                    color: modelData.connected ? Theme.selectedFill
+                        : mouse.containsMouse ? Theme.chip : "transparent"
                     border.width: Theme.focusWidth(activeFocus)
                     border.color: Theme.focusRing
                     enabled: root.ready && root.busyDevice === "" && !busy
@@ -302,6 +305,7 @@ Column {
                             event.accepted = true;
                         }
                     }
+                    DrawerSelectedMark { shown: deviceRow.modelData.connected }
                     Sym {
                         id: deviceIcon
                         anchors.left: parent.left
@@ -337,8 +341,12 @@ Column {
                         }
                         Text {
                             width: parent.width
+                            // A named device says what it is ready for; the
+                            // address is only for one that has no name.
                             text: (deviceRow.modelData.connected ? I18n.tr("Connected")
-                                    : deviceRow.modelData.paired ? I18n.tr("Paired") : deviceRow.modelData.address)
+                                    : deviceRow.modelData.paired ? I18n.tr("Paired")
+                                    : BluetoothHelpers.deviceLabel(deviceRow.modelData) ? I18n.tr("Ready to pair")
+                                    : deviceRow.modelData.address)
                                 + (deviceRow.modelData.batteryAvailable ? " · " + Math.round(deviceRow.modelData.battery * 100) + "%" : "")
                             elide: Text.ElideRight
                             font.family: Theme.fontMenu
@@ -346,15 +354,31 @@ Column {
                             color: Theme.textFaint
                         }
                     }
-                    Text {
+                    // What a press does, drawn as a secondary button (chip
+                    // fill and hairline, docs/shell-states.md) so it reads as
+                    // one; the whole row stays the target. While the action
+                    // runs it says so in place.
+                    Rectangle {
                         id: deviceAction
                         anchors.right: parent.right
-                        anchors.rightMargin: 10
+                        anchors.rightMargin: Theme.scaled(6)
                         anchors.verticalCenter: parent.verticalCenter
-                        text: deviceRow.actionLabel
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                        color: Theme.textFaint
+                        width: deviceActionLabel.implicitWidth + Theme.controlSpacing * 2
+                        height: Theme.chipHeight
+                        radius: Theme.chipRadius
+                        color: deviceRow.busy ? "transparent"
+                            : mouse.containsMouse ? Theme.chipHover : Theme.chip
+                        border.width: deviceRow.busy ? 0 : 1
+                        border.color: Theme.hairline
+                        Text {
+                            id: deviceActionLabel
+                            anchors.centerIn: parent
+                            text: deviceRow.actionLabel
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightMedium
+                            color: deviceRow.busy ? Theme.textFaint : Theme.textHi
+                        }
                     }
                     MouseArea {
                         id: mouse

@@ -37,6 +37,18 @@ Singleton {
         return root.tr(label);
     }
 
+    // Dates in the session's language. Qt.formatDateTime and Qt.formatDate
+    // always write English day and month names ("Wednesday 2 December" in a
+    // Dutch session); this writes them in the shell's language ("woensdag
+    // 2 december"). Formats are Qt's ("dddd d MMMM"). Times without names
+    // keep Qt.formatTime.
+    readonly property var dateLocale: Qt.locale(language === "nl" ? "nl_NL" : "en_US")
+
+    function formatDate(value: var, format: string): string {
+        const date = value instanceof Date ? value : new Date(value);
+        return isNaN(date.getTime()) ? "" : date.toLocaleString(root.dateLocale, format);
+    }
+
     // A POSIX locale value by name in the session's language: "en_US.UTF-8"
     // is "English (United States)", "Engels (Verenigde Staten)" in Dutch.
     // An unknown language keeps the raw value.

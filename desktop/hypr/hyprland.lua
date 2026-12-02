@@ -20,7 +20,7 @@ package.path = source_dir .. "/?.lua;" .. source_dir .. "/?/init.lua;"
   .. generated_dir .. "/?.lua;" .. generated_dir .. "/?/init.lua;"
   .. user_dir .. "/?.lua;" .. user_dir .. "/?/init.lua;" .. package.path
 
-for _, module in ipairs({ "features", "monitors", "input", "input_preferences", "bindings", "keybinding_preferences", "keybinding_helpers", "keybinding_json", "looknfeel", "autostart", "displays",
+for _, module in ipairs({ "features", "monitors", "input", "input_preferences", "bindings", "keybinding_preferences", "keybinding_helpers", "keybinding_json", "looknfeel", "autostart", "early_wallpaper", "displays",
     "workspaces", "workspace_model", "workspace_state", "workspace_layouts" }) do
   package.loaded[module] = nil
 end

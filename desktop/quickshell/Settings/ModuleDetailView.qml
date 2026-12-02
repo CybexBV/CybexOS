@@ -800,7 +800,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Date format")
                 model: ["ddd dd", "ddd d MMM", "dd MMM", "dd-MM"].map(fmt =>
-                    ({ value: fmt, label: Qt.formatDateTime(new Date(), fmt) }))
+                    ({ value: fmt, label: I18n.formatDate(new Date(), fmt) }))
                 current: view.opts.dateFormat
                 dirty: view.optDirty("dateFormat")
                 onPicked: value => view.setOpt("dateFormat", value)

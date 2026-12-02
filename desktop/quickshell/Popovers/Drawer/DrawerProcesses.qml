@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import "../../Common"
 import "../../Common/ProcessListHelpers.js" as ProcessListHelpers
 import "../../Common/SysInfoHelpers.js" as SysInfoHelpers
@@ -76,7 +75,7 @@ Column {
     function openMonitor() {
         Popouts.close();
         // The same command as Super+Shift+T (bindings.lua).
-        Quickshell.execDetached(["cybexos-apps", "terminal", "--", "btop"]);
+        AppEnvironment.run(["cybexos-apps", "terminal", "--", "btop"]);
     }
 
     Item {

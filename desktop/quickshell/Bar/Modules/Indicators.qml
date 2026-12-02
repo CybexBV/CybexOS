@@ -235,9 +235,29 @@ BarModule {
         }
     }
 
+    // The cluster's width glide comes back only once the layout has taken
+    // the revealer's last step: the animation reports it stopped in the same
+    // frame as that step, before the rows have laid it out, so handing the
+    // glide back at once animated the final few pixels and dragged the active
+    // indicators sideways and back.
     onDisclosureAnimatingChanged: {
-        if (host !== null)
-            host.indicatorDisclosureAnimating = disclosureAnimating;
+        if (host === null)
+            return;
+        if (disclosureAnimating) {
+            disclosureSettle.stop();
+            host.indicatorDisclosureAnimating = true;
+        } else {
+            disclosureSettle.restart();
+        }
+    }
+
+    Timer {
+        id: disclosureSettle
+        interval: 64
+        onTriggered: {
+            if (root.host !== null && !root.disclosureAnimating)
+                root.host.indicatorDisclosureAnimating = false;
+        }
     }
 
     Connections {

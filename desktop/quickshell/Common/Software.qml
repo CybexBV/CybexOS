@@ -581,7 +581,7 @@ Singleton {
         }
         const path = packageEntry(desktopIds, name);
         if (path !== "")
-            Quickshell.execDetached(["gio", "launch", path]);
+            AppEnvironment.run(["gio", "launch", path]);
         return path !== "";
     }
     function openApplication(app) {
@@ -661,7 +661,7 @@ Singleton {
             return false;
         if (launch([id + ".desktop"], name))
             return true;
-        Quickshell.execDetached(["flatpak", "run", id]);
+        AppEnvironment.run(["flatpak", "run", id]);
         return true;
     }
 

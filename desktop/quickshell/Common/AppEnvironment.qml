@@ -1,0 +1,44 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import "AppEnvironmentHelpers.js" as AppEnvironmentHelpers
+
+// Programs the shell starts get the session's QT_QPA_PLATFORMTHEME, not the
+// shell's empty one (AppEnvironmentHelpers.js says why). The session's value
+// is the user manager's environment, read once when the shell starts; that
+// also holds for a shell run from a checkout on an older installation. Until
+// it is read, or if it cannot be, apps get the shell's environment as before.
+Singleton {
+    id: root
+
+    property bool loaded: false
+    // Variables to set (a string) or remove (null) in every program started.
+    property var overrides: ({})
+
+    // Quickshell.execDetached()'s context for `command`, with `extra` over
+    // the session's variables.
+    function context(command, extra) {
+        return AppEnvironmentHelpers.context(command, overrides, extra);
+    }
+
+    // Starts a program (a command list) as the session would.
+    function run(command) {
+        Quickshell.execDetached(context(command));
+    }
+
+    CommandRequest {
+        id: request
+        command: ["systemctl", "--user", "show-environment"]
+        timeoutMs: 10000
+        onCompleted: (code, body, stderr) => {
+            if (code === 0)
+                root.overrides = AppEnvironmentHelpers.overridesFrom(body);
+            else
+                console.warn("app environment: could not read the session's environment:",
+                    String(stderr || "").trim() || "exit " + code);
+            root.loaded = true;
+        }
+    }
+
+    Component.onCompleted: request.running = true
+}

@@ -185,8 +185,9 @@ Column {
 
             Text {
                 width: parent.width
-                text: root.wired ? I18n.tr("Ethernet")
-                    : WifiState.connected ? WifiState.name : I18n.tr("Wi-Fi")
+                // The switch beside it turns Wi-Fi off, so the header names
+                // Wi-Fi; the joined network leads the line under it.
+                text: root.wired ? I18n.tr("Ethernet") : I18n.tr("Wi-Fi")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.title
                 font.weight: Theme.weightSemibold
@@ -200,6 +201,8 @@ Column {
                     if (!root.online)
                         return I18n.tr("Not connected");
                     const parts = [];
+                    if (!root.wired && WifiState.connected && WifiState.name !== "")
+                        parts.push(WifiState.name);
                     if (WifiState.connected && WifiState.signal >= 0)
                         parts.push(WifiState.signal + "%");
                     const band = root.activeNetwork
@@ -252,6 +255,19 @@ Column {
                 readonly property var network:
                     NetworkHelpers.networkBySsid(root.networks, modelData)
                 readonly property bool current: network.connected === true
+                // This row's join is running (NetworkDetails runs one at a time).
+                readonly property bool connecting: !current
+                    && NetworkDetails.actionKind === "connect"
+                    && NetworkDetails.actionKey === modelData
+
+                function activate() {
+                    if (current)
+                        return;
+                    if (unfolded)
+                        root.foldCredentials();
+                    else
+                        root.beginConnect(network);
+                }
                 readonly property bool unfolded:
                     root.credentialSsid === modelData
                 readonly property string failure:
@@ -271,8 +287,28 @@ Column {
                     width: parent.width
                     height: 36
                     radius: Theme.rowRadius
-                    color: netEntry.current || netMouse.containsMouse
-                        ? Theme.chip : "transparent"
+                    // In use: the selected list row (tint and edge), never
+                    // the hover fill; focus is the ring alone.
+                    color: netEntry.current ? Theme.selectedFill
+                        : netMouse.containsMouse ? Theme.chip : "transparent"
+                    border.width: Theme.focusWidth(activeFocus)
+                    border.color: Theme.focusRing
+                    activeFocusOnTab: true
+                    Accessible.onPressAction: netEntry.activate()
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                || event.key === Qt.Key_Space) {
+                            netEntry.activate();
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                            const next = nextItemInFocusChain(event.key === Qt.Key_Down);
+                            if (next)
+                                next.forceActiveFocus();
+                            event.accepted = true;
+                        }
+                    }
+
+                    DrawerSelectedMark { shown: netEntry.current }
 
                     Behavior on color {
                         ColorAnimation { duration: Theme.chipFadeDuration }
@@ -283,11 +319,21 @@ Column {
                         anchors.left: parent.left
                         anchors.leftMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        name: netEntry.network.signal >= 66 ? "wifi"
+                        name: netEntry.connecting ? "progress_activity"
+                            : netEntry.network.signal >= 66 ? "wifi"
                             : netEntry.network.signal >= 33
                             ? "network_wifi_2_bar" : "network_wifi_1_bar"
                         size: 16
-                        color: netEntry.current ? Theme.accentText : Theme.textMid
+                        color: netEntry.current || netEntry.connecting ? Theme.accentText : Theme.textMid
+
+                        RotationAnimator on rotation {
+                            running: netEntry.connecting && netMark.visible && !Theme.reducedMotion
+                            from: 0
+                            to: 360
+                            duration: 900
+                            loops: Animation.Infinite
+                            onRunningChanged: if (!running) netMark.rotation = 0
+                        }
                     }
 
                     Text {
@@ -310,13 +356,14 @@ Column {
                         anchors.right: netLock.visible ? netLock.left : parent.right
                         anchors.rightMargin: netLock.visible ? 6 : 10
                         anchors.verticalCenter: parent.verticalCenter
+                        // The lock beside it says a password is needed; the
+                        // security type ("WPA2") is not something to choose by.
                         text: netEntry.current ? I18n.tr("Connected")
-                            : netEntry.network.known ? I18n.tr("Saved")
-                            : NetworkHelpers.classifySecurity(
-                                netEntry.network.security).label
+                            : netEntry.connecting ? I18n.tr("Connecting…")
+                            : netEntry.network.known ? I18n.tr("Saved") : ""
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
-                        color: Theme.textFaint
+                        color: netEntry.current || netEntry.connecting ? Theme.accentText : Theme.textFaint
                     }
 
                     Sym {
@@ -324,7 +371,7 @@ Column {
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !netEntry.current
+                        visible: !netEntry.current && !netEntry.connecting
                             && (netEntry.network.security || "") !== ""
                             && (netEntry.network.security || "") !== "--"
                         name: "lock"
@@ -338,18 +385,16 @@ Column {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (netEntry.current)
-                                return;
-                            if (netEntry.unfolded)
-                                root.foldCredentials();
-                            else
-                                root.beginConnect(netEntry.network);
+                            netRow.forceActiveFocus();
+                            netEntry.activate();
                         }
                     }
 
                     Accessible.role: Accessible.Button
                     Accessible.name: netEntry.current
                         ? I18n.format("Connected to %1", [netEntry.network.ssid])
+                        : netEntry.connecting
+                        ? I18n.format("Connecting to %1…", [netEntry.network.ssid])
                         : I18n.format("Connect to %1", [netEntry.network.ssid])
                 }
 

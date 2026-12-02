@@ -10,6 +10,7 @@ DrawerOverview DrawerOverview.qml
 DrawerPopover DrawerPopover.qml
 DrawerPower DrawerPower.qml
 DrawerProcesses DrawerProcesses.qml
+DrawerSelectedMark DrawerSelectedMark.qml
 DrawerSessionFooter DrawerSessionFooter.qml
 DrawerSliderRow DrawerSliderRow.qml
 DrawerSound DrawerSound.qml

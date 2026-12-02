@@ -732,6 +732,12 @@ Singleton {
     // 550 ms felt slow beside the 180 ms launcher; frequent surfaces now
     // settle in about a third of a second.
     readonly property int panelMotionDuration: reducedMotion ? 0 : 340
+    // The menubar arriving at the first start of a session (Bar.qml), once
+    // the desktop's wallpaper is on screen: it fades in while settling the
+    // last few pixels from its screen edge. Reduced motion keeps a short
+    // fade alone.
+    readonly property int barEntranceDuration: reducedMotion ? 120 : 320
+    readonly property int barEntranceTravel: reducedMotion ? 0 : 6
     // Opacity only: kept short under reduced motion.
     readonly property int panelFadeDuration: reducedMotion ? 120 : 220
     readonly property int panelCloseDuration: reducedMotion ? 100 : 200

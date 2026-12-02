@@ -62,6 +62,63 @@ Space Grotesk and JetBrains Mono. GRUB sizes a list from its theme, so each
 list comes in row variants that the menus choose. The ISOLINUX screen for a
 legacy BIOS start is the same build's 800×600 notice.
 
+The login screen carries on from the splash. It is an SDDM theme for its
+Qt 6 greeter (`desktop/sddm`, packaged by `nix/packages/sddm-theme.nix` and
+chosen in `nix/modules/desktop.nix`): black, the brand's wordmark
+(`logo/svg/cybexos-logo-on-dark.svg`) at the splash's size with its centre
+38% from the top, and 40 pixels under it a password field like the lock
+screen's, 286 pixels wide. Its outline turns blue while SDDM checks the
+password and red when it is refused, with "Wrong password. Try again." below.
+Under the field is the name of the account that logs in, the last one used;
+with more than one account, clicking it (or Tab and Enter) opens a list to
+choose another. A Caps Lock warning and PAM's own messages (a locked account)
+show there too. The time is bottom left; Restart and Shut down, when SDDM
+allows them, bottom right, with Tabler icons. Text is Space Grotesk and
+JetBrains Mono, and Dutch when the system language is (the shell's rule,
+[shell translations](shell-translations.md)). Every login starts the Cybex OS
+session, so there is no session picker. Weston, the compositor SDDM draws
+in, doesn't scale high-density screens, so the theme scales itself by
+Plymouth's rule and the logo keeps its size from splash to login screen.
+SDDM's Wayland greeter never reports Caps Lock, so the theme also tells it
+from the letters typed: a capital without Shift. The theme changes nothing
+about logging in: automatic login after a disk unlock never shows it.
+`checks.x86_64-linux.login-screen` loads it in SDDM's own greeter, in each
+state it shows, and `checks.x86_64-linux.splash-handoff` logs in through it
+in a VM.
+
+### From the splash to the desktop
+
+On a boot that signs in by itself, the splash's last frame stays on screen
+until Hyprland takes the screen over (`nix/modules/desktop.nix`; the session's
+first command, `cybexos-session-start`, then lets the splash go). The shell
+needs seconds more to load: 2.3 s on a normal boot and 4.6 s on the first boot
+after an update, measured on a laptop with 1.0.45, when the screen used to stay
+black all that time. Now, as Hyprland draws its first frame, `autostart.lua`
+starts the early wallpaper (`desktop/hypr/early_wallpaper.lua`): `swaybg`,
+from Nixpkgs, showing on every output the wallpaper the system theme last
+exported (`~/.local/state/cybexos/theme/tokens.json`, `wallpaper`), scaled to
+fill it as the shell does, over the theme's base colour. Its picture fades in
+within a fraction of a second; until then the screen is black, like the
+splash's own background. Hyprland's zoom of each new display from twice its
+size is off, so the wallpaper never shrinks into place. When there is no
+picture the shell would draw (no tokens yet on a new account, a missing file,
+a video or another kind of file) it shows the base colour alone, which is also
+what the shell's wallpaper falls back to.
+
+The shell's wallpaper windows draw nothing over the early wallpaper until
+their own picture is ready, so no flat frame flashes over the same picture.
+Once every output's window has a frame with its picture on screen, the shell
+stops the early wallpaper (`Common/EarlyWallpaper.qml`). The menubar then fades
+in with the desktop, settling the last few pixels from its screen edge; under
+Reduce motion it is a short fade alone. A shell restarted later in the session
+finds no early wallpaper and starts as it always did, with the menubar there
+at once; a configuration reload never starts a second one. In safe mode the
+shell never stops it, so the wallpaper stays behind the recovery bar. A lock
+screen that comes up at login covers it like any other wallpaper; the shell
+stops it once its own wallpaper can draw. Without `swaybg`, or a runtime
+directory to say it runs in, nothing changes from before: black until the
+shell's wallpaper.
+
 <a id="wiz-in-the-terminal-not-on-the-password-screens"></a>
 
 ### Whiz in the terminal, not on the password screens

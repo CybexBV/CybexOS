@@ -83,7 +83,7 @@ Surface {
 
             Text {
                 width: parent.width
-                text: Qt.formatDateTime(clock.date, "dddd d MMMM")
+                text: I18n.formatDate(clock.date, "dddd d MMMM")
                 wrapMode: Text.Wrap
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
@@ -151,13 +151,13 @@ Surface {
                         spacing: 3
 
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: Qt.formatDateTime(modelData.date, "dddd") + ", "
+                        Accessible.name: I18n.formatDate(modelData.date, "dddd") + ", "
                             + modelData.hi + "° / " + modelData.lo + "°"
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: forecastDay.index === 0 ? I18n.tr("Today")
-                                : Qt.formatDateTime(forecastDay.modelData.date, "ddd")
+                                : I18n.formatDate(forecastDay.modelData.date, "ddd")
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.metadata
                             font.weight: Theme.weightSemibold
@@ -260,7 +260,7 @@ Surface {
                     anchors.right: monthActions.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Qt.formatDateTime(root.shownMonth, "MMMM yyyy")
+                    text: I18n.formatDate(root.shownMonth, "MMMM yyyy")
                     elide: Text.ElideRight
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.primary
@@ -386,7 +386,7 @@ Surface {
                             const day = eventCard.ongoing ? I18n.tr("Now")
                                 : startDay === today.getTime() ? I18n.tr("Today")
                                 : startDay === tomorrow.getTime() ? I18n.tr("Tomorrow")
-                                : Qt.formatDateTime(start, "ddd d MMM");
+                                : I18n.formatDate(start, "ddd d MMM");
                             return day + " · " + eventCard.modelData.calendar;
                         }
                         font.family: Theme.fontMenu
