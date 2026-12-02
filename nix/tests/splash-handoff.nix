@@ -133,7 +133,8 @@ pkgs.testers.runNixOSTest {
     def frame_kind():
         machine.screenshot("desktop-start")
         image = Image.open(machine.out_dir / "desktop-start.png").convert("RGB").resize((160, 100), Image.Resampling.NEAREST)
-        pixels = list(image.getdata())
+        data = image.tobytes()
+        pixels = [tuple(data[index:index + 3]) for index in range(0, len(data), 3)]
         share = lambda test: sum(1 for pixel in pixels if test(pixel)) / len(pixels)
         if share(lambda p: all(abs(a - b) <= 24 for a, b in zip(p, picture))) > 0.6:
             return "picture"
