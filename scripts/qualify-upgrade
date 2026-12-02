@@ -45,6 +45,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
 from cybexos.inputs import BRANCH_OFF, branch_order  # noqa: E402
+from cybexos.staging import FOLLOW_STATE_VERSION  # noqa: E402
 from cybexos.trust import next_page, version  # noqa: E402
 
 REPO = 'CybexBV/CybexOS'
@@ -65,6 +66,9 @@ HELD_BACK = version('1.0.38')
 # The first installer whose plan has no secureBoot key; earlier ones require it
 # (False) and refuse a plan without it.
 NO_SECURE_BOOT_KEY = version('1.0.43')
+# The first updater that moves machine.nix's system.stateVersion with a stable
+# NixOS branch (staging.FOLLOW_STATE_VERSION); earlier ones leave it.
+STATE_VERSION_FOLLOWS = version('1.0.46')
 # The stand-in answers its own probes under this path.
 PROBE = '/cybexos-upgrade-test/'
 
@@ -187,6 +191,42 @@ def expected_nixpkgs(source_version, scope, before, staged, pinned, before_ref=N
             moves = pinned['lastModified'] > before['lastModified']
         return pinned['rev'] if moves else before['rev']
     return staged['rev']
+
+
+def expected_branch(before, after_rev, pinned, release_ref):
+    """The NixOS branch the upgraded machine's lock and flake must name.
+
+    The release's when the machine took its pinned revision (a move to another
+    branch included), else the one it had.
+    """
+    moved = after_rev == pinned.get('rev') and after_rev != before['locked'].get('rev')
+    return release_ref if moved else before['original'].get('ref')
+
+
+def expected_state_version(source_version, before, branch):
+    """machine.nix's system.stateVersion after the upgrade.
+
+    An updater from 1.0.46 moves it with a stable branch when the system stays
+    the same, which holds for the test machine; earlier ones leave it.
+    """
+    step = FOLLOW_STATE_VERSION.get(branch)
+    if step and before == step[0] and version(source_version) >= STATE_VERSION_FOLLOWS:
+        return step[1]
+    return before
+
+
+def literal(pattern, text):
+    """The one value a literal declaration names, or None when there isn't exactly one."""
+    found = re.findall(pattern, text)
+    return found[0] if len(found) == 1 else None
+
+
+def flake_branch(flake):
+    return literal(r'\bnixpkgs\.url\s*=\s*"github:NixOS/nixpkgs/([A-Za-z0-9._-]+)"\s*;', flake)
+
+
+def state_version(machine):
+    return literal(r'\bsystem\.stateVersion\s*=\s*"([0-9.]+)"\s*;', machine)
 
 
 def root_input(lock, name):
@@ -637,6 +677,7 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
         if source['prerelease']:
             vm.command('cybex update channel beta')
         before = machine_inputs(vm)
+        before_state_version = state_version(vm.command('cat /etc/nixos/machine.nix'))
         steps['installed'] = {'result': 'passed', 'applications': applications, 'release': installed,
                               'channel': guest_json(vm, 'cybex update channel --json 2>/dev/null || cybex update channel'),
                               'inputs': before}
@@ -703,9 +744,22 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
             problems.append(f'flake.lock pins Nixpkgs {after["nixpkgs"]["locked"].get("rev")}, expected {expected}')
         if staged.get('rev') and after['nixpkgs']['locked'].get('rev') != staged['rev']:
             problems.append('flake.lock differs from the Nixpkgs the updater prepared')
+        # A move to another NixOS branch names it in the lock and the machine
+        # flake's nixpkgs.url alike, and moves system.stateVersion only as the
+        # updater that made it does (docs/nixos-26.11-move.md).
+        branch = expected_branch(before['nixpkgs'], after['nixpkgs']['locked'].get('rev'), pinned,
+                                 release_nixpkgs['original'].get('ref'))
+        if after['nixpkgs']['original'].get('ref') != branch:
+            problems.append(f'flake.lock follows {after["nixpkgs"]["original"].get("ref")}, expected {branch}')
+        if (named := flake_branch(vm.command('cat /etc/nixos/flake.nix'))) != branch:
+            problems.append(f'/etc/nixos/flake.nix names nixpkgs {named}, expected {branch}')
+        wanted_state = expected_state_version(source['version'], before_state_version, branch)
+        if (found_state := state_version(vm.command('cat /etc/nixos/machine.nix'))) != wanted_state:
+            problems.append(f'machine.nix has system.stateVersion {found_state}, expected {wanted_state}')
         vm.command('cybexos-health desktop-required', timeout=180)
         steps['upgraded'] = {'result': 'failed' if problems else 'passed', 'problems': problems, 'release': release,
                              'scope': final_scope, 'inputs': after, 'expectedNixpkgs': expected,
+                             'branch': branch, 'stateVersion': found_state,
                              'releasePinnedNixpkgs': pinned.get('rev'), 'desktopHealth': 'passed'}
         if problems:
             raise RuntimeError('The upgraded machine does not run the release under test: ' + '; '.join(problems))

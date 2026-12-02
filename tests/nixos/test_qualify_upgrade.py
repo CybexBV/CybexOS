@@ -183,6 +183,27 @@ class UpdaterPathTests(unittest.TestCase):
         self.assertEqual(upgrade.expected_nixpkgs('1.0.33', 'both', before, newer, newer, unstable, unstable),
                          newer['rev'])
 
+    def test_the_upgraded_branch_and_state_version(self):
+        unstable, stable = 'nixos-unstable', 'nixos-26.11'
+        before = {'locked': {'rev': 'b' * 40}, 'original': {'ref': unstable}}
+        pinned = {'rev': 'e' * 40}
+        # The machine took the release's revision: its branch too.
+        self.assertEqual(upgrade.expected_branch(before, pinned['rev'], pinned, stable), stable)
+        # It kept its own (the release alone, or held back).
+        self.assertEqual(upgrade.expected_branch(before, before['locked']['rev'], pinned, stable), unstable)
+        # Updaters from 1.0.46 move 26.05 with 26.11; earlier ones leave it, and
+        # nothing moves on nixos-unstable or from another value.
+        self.assertEqual(upgrade.expected_state_version('1.0.46', '26.05', stable), '26.11')
+        self.assertEqual(upgrade.expected_state_version('1.0.45', '26.05', stable), '26.05')
+        self.assertEqual(upgrade.expected_state_version('1.0.46', '26.05', unstable), '26.05')
+        self.assertEqual(upgrade.expected_state_version('1.0.46', '25.11', stable), '25.11')
+        # The installers' own literals; anything else reads as missing.
+        flake = 'inputs = {\n    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";\n};\n'
+        self.assertEqual(upgrade.flake_branch(flake), stable)
+        self.assertIsNone(upgrade.flake_branch(flake + flake))
+        self.assertEqual(upgrade.state_version('{\n  system.stateVersion = "26.05";\n}\n'), '26.05')
+        self.assertIsNone(upgrade.state_version('{ system.stateVersion = lib.mkDefault "26.05"; }'))
+
 
 @unittest.skipUnless(shutil.which('openssl'), 'needs openssl')
 class StandInTests(unittest.TestCase):
