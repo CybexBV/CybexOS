@@ -24,6 +24,7 @@ Surface {
     id: root
 
     property string tab: "overview"
+    property bool closedSinceShown: false
 
     padding: Theme.panelPadding
     spacing: Theme.scaled(14)
@@ -107,12 +108,20 @@ Surface {
         target: Popouts
 
         function onChanged() {
-            if (!Popouts.open)
+            if (!Popouts.open) {
+                root.closedSinceShown = true;
                 return;
+            }
             const tab = PanelRegistry.drawerTab(Popouts.currentName);
             if (tab === "")
                 return;
+            // A new opening forgets the heights the last one held.
+            if (root.closedSinceShown) {
+                root.closedSinceShown = false;
+                bodyViewport.tabHeights = ({});
+            }
             root.tab = tab;
+            bodyViewport.remember();
         }
     }
 
@@ -134,9 +143,35 @@ Surface {
     Item {
         id: bodyViewport
 
+        // While the drawer stays open it is at least as tall as the other
+        // tabs it has shown, so a tab switch never moves the session row
+        // under the pointer. A tab's own content still grows and shrinks
+        // (Overview's Show details), and the drawer starts over each time it
+        // opens. Heights are the body's natural ones, before the scroll limit.
+        property var tabHeights: ({})
+        readonly property real otherTabsHeight: {
+            let tallest = 0;
+            for (const name in tabHeights) {
+                if (name !== root.tab)
+                    tallest = Math.max(tallest, tabHeights[name]);
+            }
+            return tallest;
+        }
+        readonly property real bodyHeight: bodyLoader.item ? bodyLoader.implicitHeight : 0
+
+        function remember() {
+            if (!Popouts.open || bodyHeight <= 1 || tabHeights[root.tab] === bodyHeight)
+                return;
+            const next = Object.assign({}, tabHeights);
+            next[root.tab] = bodyHeight;
+            tabHeights = next;
+        }
+
+        onBodyHeightChanged: remember()
+
         width: parent.width
         height: implicitHeight
-        implicitHeight: Math.min(bodyLoader.implicitHeight,
+        implicitHeight: Math.min(Math.max(bodyLoader.implicitHeight, otherTabsHeight),
             root.bodyHeightLimit)
         clip: true
 
