@@ -254,10 +254,7 @@ Column {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        sinkRow.forceActiveFocus();
-                        Audio.setDefaultSink(sinkRow.modelData);
-                    }
+                    onClicked: Audio.setDefaultSink(sinkRow.modelData)
                 }
 
                 Accessible.role: Accessible.Button
