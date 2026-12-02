@@ -161,6 +161,8 @@
         # Whiz on the disk unlock screen, the lock screen and in kitty.
         plymouth-unlock = import ./nix/tests/plymouth-unlock.nix { inherit pkgs; inherit (self.packages.${system}) plymouth; };
         lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs module; };
+        # The login screen's theme in SDDM's own greeter, in every state it shows.
+        login-screen = import ./nix/tests/login-screen.nix { inherit pkgs; theme = self.packages.${system}.sddm-theme; };
         # Every Settings page and preference, and Omarchy plugin packages, in the installed desktop.
         settings-audit = import ./nix/tests/settings-audit.nix { inherit pkgs module; source = self; };
         # Spotify on a 2x display: the product wrapper selects native Wayland
