@@ -1317,7 +1317,7 @@ Singleton {
                 root.notice = error ? error.message : I18n.tr("Nothing to continue yet.");
                 return;
             }
-            Quickshell.execDetached(["cybexos-apps", "terminal", "--app-id=cybexos-agent",
+            AppEnvironment.run(["cybexos-apps", "terminal", "--app-id=cybexos-agent",
                 "--dir=" + (result.cwd || root.home), "--"].concat(result.argv));
         });
     }
@@ -1350,7 +1350,7 @@ Singleton {
             openComposer(true);
             signIn(failedAgent);
         } else if (action.command)
-            Quickshell.execDetached(["cybexos-apps", "terminal", "--hold", "--"].concat(action.command));
+            AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--"].concat(action.command));
         else if (action.unit)
             Quickshell.execDetached(["systemctl", "--user", "start", action.unit]);
         else if (action.page)

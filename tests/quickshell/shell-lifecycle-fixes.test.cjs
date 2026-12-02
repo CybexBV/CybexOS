@@ -64,7 +64,9 @@ test("the drawer's hour boundary only re-slices when it moves", () => {
 test("launcher commands run detached, with the text passed as an argument", () => {
     const launcher = read("Common/Launcher.qml");
     assert.doesNotMatch(launcher, /id:\s*commandProc|StdioCollector/);
-    assert.match(launcher, /Quickshell\.execDetached\(\["sh", "-c",[\s\S]*?'sh -c "\$1"[\s\S]*?"sh", command\]\)/);
+    // AppEnvironment.run is Quickshell.execDetached with the session's
+    // variables (app-environment.test.cjs).
+    assert.match(launcher, /AppEnvironment\.run\(\["sh", "-c",[\s\S]*?'sh -c "\$1"[\s\S]*?"sh", command\]\)/);
     assert.match(launcher, /notify-send "Launcher command failed"/);
 });
 

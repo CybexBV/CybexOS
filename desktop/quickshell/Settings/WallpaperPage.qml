@@ -154,7 +154,7 @@ Item {
                             text: I18n.tr("Open")
                             glyph: "folder_open"
                             Accessible.name: I18n.tr("Open wallpaper folder")
-                            onTriggered: { Settings.closePanel(); Quickshell.execDetached(["xdg-open", Wallpaper.dir]); }
+                            onTriggered: { Settings.closePanel(); AppEnvironment.run(["xdg-open", Wallpaper.dir]); }
                         }
                     }
                 }

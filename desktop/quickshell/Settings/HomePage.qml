@@ -185,7 +185,7 @@ SettingsPage {
         Settings.saveNow();
         Qt.callLater(() => {
             Settings.closePanel();
-            Quickshell.execDetached(["xdg-open", Settings.filePath]);
+            AppEnvironment.run(["xdg-open", Settings.filePath]);
         });
     }
 

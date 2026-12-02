@@ -571,6 +571,8 @@ ShellRoot {
         void Settings.loaded;
         void SystemTheme.settled;
         void Pointer.loaded;
+        // Reads the session's environment once, before the first app starts.
+        void AppEnvironment.loaded;
         void Updates.hasUpdates;
         void Recorder.active;
         void Dictation.state;

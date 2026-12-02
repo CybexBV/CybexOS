@@ -62,11 +62,13 @@ Singleton {
     readonly property bool busy: downloading !== "" || removing !== ""
 
     // Starts a desktop entry as DesktopEntry.execute() does, with the pointer
-    // in use now rather than the one this shell inherited at login, and any
-    // `args` after its command.
+    // in use now rather than the one this shell inherited at login, the
+    // session's Qt platform theme rather than the shell's
+    // (AppEnvironment.qml), and any `args` after its command.
     function launch(desktopEntry, args) {
         if (desktopEntry)
-            Quickshell.execDetached(PointerHelpers.launchContext(desktopEntry, current, args));
+            Quickshell.execDetached(PointerHelpers.launchContext(desktopEntry, current, args,
+                AppEnvironment.overrides));
     }
 
     function entry(id) {

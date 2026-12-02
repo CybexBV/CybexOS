@@ -212,7 +212,7 @@ test("ending a process is confirmed, signals by start time, and escalates only w
         "the row button only asks; the confirmation acts");
     assert.match(processes, /ProcessList\.confirmEnd\(\);\s*else\s*ProcessList\.forceQuit\(\);/);
     assert.match(processes, /"Open system monitor"/);
-    assert.match(processes, /Quickshell\.execDetached\(\["cybexos-apps", "terminal", "--", "btop"\]\)/);
+    assert.match(processes, /AppEnvironment\.run\(\["cybexos-apps", "terminal", "--", "btop"\]\)/);
     assert.match(bindings, /hl\.dsp\.exec_cmd\(terminal \.\. " btop"\)/,
         "the row opens what Super+Shift+T opens");
 });

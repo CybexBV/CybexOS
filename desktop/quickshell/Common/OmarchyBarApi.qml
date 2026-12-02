@@ -48,7 +48,7 @@ Omarchy.PluginBarApi {
     _targetBelongsToWindow: (target, window) => target.QsWindow.window === window
     _moduleWidgets: id => UserPlugins.widgetHosts
         .filter(item => item.descriptor.id === id && item.widget).map(item => item.widget)
-    _run: command => Quickshell.execDetached(["bash", "-c", command])
+    _run: command => AppEnvironment.run(["bash", "-c", command])
     _setCenterHoverRevealSuppressed: value => { _centerHoverRevealSuppressed = value; }
     _switchPanelFrom: (owner, direction) => {
         const panels = UserPlugins.widgetHosts.filter(item => item.screenName === host.screenName

@@ -190,7 +190,7 @@ test("applications started from the shell get the pointer in use now", () => {
     assert.deepEqual(chrome.command, ["google-chrome-stable"]);
     assert.deepEqual(P.launchContext(chrome, "", "--new-window").command, ["google-chrome-stable"]);
     const pointer = read("Common/Pointer.qml");
-    assert.match(pointer, /Quickshell\.execDetached\(PointerHelpers\.launchContext\(desktopEntry, current, args\)\)/);
+    assert.match(pointer, /Quickshell\.execDetached\(PointerHelpers\.launchContext\(desktopEntry, current, args,\s*AppEnvironment\.overrides\)\)/);
     assert.match(pointer, /root\.current = record\.split/, "only a successful apply changes it");
     // Every launch of a desktop entry goes through it.
     const files = spawnSync("git", ["-C", repo, "ls-files", "desktop/quickshell"], { encoding: "utf8" }).stdout

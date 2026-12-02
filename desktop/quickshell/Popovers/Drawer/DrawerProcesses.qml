@@ -76,7 +76,7 @@ Column {
     function openMonitor() {
         Popouts.close();
         // The same command as Super+Shift+T (bindings.lua).
-        Quickshell.execDetached(["cybexos-apps", "terminal", "--", "btop"]);
+        AppEnvironment.run(["cybexos-apps", "terminal", "--", "btop"]);
     }
 
     Item {

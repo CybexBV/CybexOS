@@ -333,7 +333,7 @@ Singleton {
             Launcher.close();
             break;
         case "files":
-            Quickshell.execDetached(["xdg-open", row.path]);
+            AppEnvironment.run(["xdg-open", row.path]);
             Launcher.close();
             break;
         case "command":
@@ -344,7 +344,7 @@ Singleton {
             Launcher.close();
             break;
         case "web":
-            Quickshell.execDetached(["xdg-open",
+            AppEnvironment.run(["xdg-open",
                 "https://duckduckgo.com/?q=" + encodeURIComponent(row.value)]);
             Launcher.close();
             break;
@@ -406,7 +406,7 @@ Singleton {
         Launcher.close();
         if (action.user && (Array.isArray(action.command) || action.command instanceof Array)
                 && action.command.length > 0) {
-            Quickshell.execDetached(action.command);
+            AppEnvironment.run(action.command);
             return;
         }
         if (action.settingsPage) {
@@ -792,7 +792,7 @@ Singleton {
         id: commandTimer
         onTriggered: {
             if (root.pendingCommand.length > 0)
-                Quickshell.execDetached(root.pendingCommand);
+                AppEnvironment.run(root.pendingCommand);
             root.pendingCommand = [];
         }
     }
