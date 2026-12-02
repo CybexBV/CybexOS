@@ -256,12 +256,14 @@ hl.layer_rule({
 
 -- The early wallpaper (swaybg, early_wallpaper.lua) fades in over the black
 -- background and only fades: never a slide or pop-in, whatever the layer
--- animations are set to. It goes once the shell's identical wallpaper is on
--- top of it, so its fade out is never seen.
+-- animations are set to. It stays beneath the shell's wallpaper whichever
+-- maps first (Hyprland draws a higher order earlier), and goes once the
+-- shell's identical picture is on top of it, so its fade out is never seen.
 hl.layer_rule({
-  name = "early-wallpaper-fade",
+  name = "early-wallpaper",
   match = { namespace = "^wallpaper$" },
   animation = "fade",
+  order = 1,
 })
 
 -- The screenshot overlay (Omasnap) appears and leaves at once. It stays

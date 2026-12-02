@@ -160,7 +160,8 @@ print("error: " .. tostring(rawget(_G, "__cybexos_early_wallpaper_error")))`;
 
 test("the compositor fades the early wallpaper in at the display's own size", () => {
     const look = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8");
-    assert.match(look, /hl\.layer_rule\(\{\s*name = "early-wallpaper-fade",\s*match = \{ namespace = "\^wallpaper\$" \},\s*animation = "fade",\s*\}\)/);
+    // Only a fade, and beneath the shell's wallpaper whichever maps first.
+    assert.match(look, /hl\.layer_rule\(\{\s*name = "early-wallpaper",\s*match = \{ namespace = "\^wallpaper\$" \},\s*animation = "fade",\s*order = 1,\s*\}\)/);
     assert.match(look, /hl\.animation\(\{ leaf = "monitorAdded", enabled = false \}\)/);
     // The shell's own layers appear at once; swaybg's is not one of them.
     const shellLayers = new RegExp(look.match(/name = "quickshell-no-animation",\s*match = \{ namespace = \[\[([^\]]+)\]\]/)[1]);
