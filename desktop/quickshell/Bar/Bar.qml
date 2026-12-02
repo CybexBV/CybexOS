@@ -114,6 +114,36 @@ PanelWindow {
         onTriggered: barWindow.animationsReady = true
     }
 
+    // ---- arriving -----------------------------------------------------
+    // At the first start of a session the menubar comes in with the desktop:
+    // drawn invisible from its first frame, it fades in once the wallpaper is
+    // on screen (FirstFrame, five seconds at the latest) instead of popping
+    // in over the early wallpaper. A shell restart shows it at once.
+    property real entrance: Startup.firstStart ? 0 : 1
+    property bool drawnOnce: false
+    readonly property bool entranceDue: drawnOnce && (FirstFrame.drawn || FirstFrame.passed)
+    // The last few pixels from the screen edge, under the fade.
+    readonly property real entranceShift: (1 - entrance) * Theme.barEntranceTravel
+        * (Settings.position === "bottom" ? 1 : -1)
+
+    onEntranceDueChanged: if (entranceDue && entrance < 1) entranceAnimation.start()
+
+    Connections {
+        target: barSlab.Window.window
+        enabled: !barWindow.drawnOnce
+        function onFrameSwapped() { barWindow.drawnOnce = true; }
+    }
+
+    NumberAnimation {
+        id: entranceAnimation
+        target: barWindow
+        property: "entrance"
+        to: 1
+        duration: Theme.barEntranceDuration
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Theme.easeOutCurve
+    }
+
     // ---- auto-hide ----------------------------------------------------
     // The window stays mapped; only the content slides away and the input
     // mask shrinks to a thin reveal strip at the screen edge, so clicks
@@ -849,9 +879,10 @@ PanelWindow {
         y: barWindow.barY
         width: parent.width - 2 * Theme.barSideMargin
         height: Theme.barHeight
+        opacity: barWindow.entrance
 
         transform: Translate {
-            y: barWindow.hideShift
+            y: barWindow.hideShift + barWindow.entranceShift
         }
 
         RectangularShadow {
@@ -920,9 +951,10 @@ PanelWindow {
         y: barWindow.barY
         width: parent.width - 2 * Theme.barSideMargin
         height: Theme.barHeight
+        opacity: barWindow.entrance
 
         transform: Translate {
-            y: barWindow.hideShift
+            y: barWindow.hideShift + barWindow.entranceShift
         }
 
         // Dragging a widget along the bar.
@@ -1108,7 +1140,7 @@ PanelWindow {
             && barWindow.dragDrop !== null
 
         transform: Translate {
-            y: barWindow.hideShift
+            y: barWindow.hideShift + barWindow.entranceShift
         }
 
         // The gap the widget will land in.

@@ -1,7 +1,8 @@
 // The desktop from the boot splash's last frame on: the early wallpaper
 // (desktop/hypr/early_wallpaper.lua) that Hyprland starts first thing, the
 // shell's wallpaper that takes its place without a flat frame
-// (Common/EarlyWallpaper.qml, shell.qml).
+// (Common/EarlyWallpaper.qml, shell.qml), and the menubar fading in once it
+// has (Bar/Bar.qml).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -309,3 +310,19 @@ test("the wallpaper window draws nothing over the early wallpaper until its pict
     assert.doesNotMatch(read("safe-mode/shell.qml"), /EarlyWallpaper/);
 });
 
+test("the menubar fades in with the desktop at the first start of a session", () => {
+    const bar = read("Bar/Bar.qml");
+    assert.match(bar, /property real entrance: Startup\.firstStart \? 0 : 1/);
+    assert.match(bar, /entranceDue: drawnOnce && \(FirstFrame\.drawn \|\| FirstFrame\.passed\)/);
+    assert.match(bar, /duration: Theme\.barEntranceDuration/);
+    for (const id of ["slabLayer", "contentFrame"]) {
+        const item = bar.slice(bar.indexOf(`id: ${id}`), bar.indexOf(`id: ${id}`) + 400);
+        assert.match(item, /opacity: barWindow\.entrance/, id);
+        assert.match(item, /y: barWindow\.hideShift \+ barWindow\.entranceShift/, id);
+    }
+    assert.match(read("Bar/ScreenCorners.qml"), /opacity: root\.shown \? root\.bar\.entrance : 0/);
+    // Short, and under Reduce motion a short fade without movement.
+    const theme = read("Common/Theme.qml");
+    assert.match(theme, /barEntranceDuration: reducedMotion \? 120 : 320/);
+    assert.match(theme, /barEntranceTravel: reducedMotion \? 0 : 6/);
+});
