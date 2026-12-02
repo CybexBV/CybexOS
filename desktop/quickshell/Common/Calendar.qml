@@ -184,7 +184,7 @@ Singleton {
         const pad = number => String(number).padStart(2, "0");
         const isoDate = date.getFullYear() + "-" + pad(date.getMonth() + 1)
             + "-" + pad(date.getDate());
-        Quickshell.execDetached(["gnome-calendar", "--date", isoDate]);
+        AppEnvironment.run(["gnome-calendar", "--date", isoDate]);
     }
 
     function settle(exitCode, body, errText) {

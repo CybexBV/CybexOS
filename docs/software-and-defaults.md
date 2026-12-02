@@ -298,6 +298,39 @@ generated theme in `~/.local/state/cybexos/theme/`:
 Kitty and Ghostty windows change with the appearance at once (SIGUSR1 and
 SIGUSR2). Alacritty reloads the file itself. foot uses it for each new window.
 
+### Apps and the Cybex theme
+
+GTK 3, GTK 4 (libadwaita) and Qt apps take the shell's accent, surfaces and
+dark or light mode too, theme packs included. The shell writes them into
+`~/.local/state/cybexos/theme/` (`desktop/quickshell/scripts/theme_gtk.py`
+and `theme_qt.py`):
+
+- `gtk-3.0.css` and `gtk-4.0.css`, the colours adw-gtk3 and libadwaita draw
+  with. `~/.config/gtk-3.0/gtk.css` and `gtk-4.0/gtk.css` import them.
+- `qt/colors.conf`, a colour scheme, and the settings for qt5ct (Qt 5) and
+  qt6ct (Qt 6) in `~/.config/qt5ct/qt5ct.conf` and `qt6ct/qt6ct.conf`: Fusion
+  in those colours, the shell's interface and monospace fonts at its text
+  size, Adwaita icons, and Open and Save dialogs through the portal (Folio).
+  The session sets `QT_QPA_PLATFORMTHEME=qt5ct`, which both read.
+
+Those four files in `~/.config` are Cybex OS's only while their first line
+says so. The shell writes one only where you have none, and never replaces
+one of your own or a link. To make one yours, delete that line, or save in
+qt5ct or qt6ct; Cybex OS then leaves it alone. Your rules after the import in
+`gtk.css` win over the shell's colours.
+
+Qt apps restyle a few seconds after the appearance changes. GTK apps take new
+colours when they next start; a libadwaita app left open across a switch
+between dark and light shows libadwaita's own colours for the new mode until
+then. Apps started from the shell (launcher, dock, Settings, files and links)
+get the session's Qt theme, not the shell's own.
+
+GTK's interface face, Adwaita Sans, is installed, and it is also what
+"sans-serif" means to every app (`fonts.fontconfig.defaultFonts`). Monospace
+text, GTK's included, uses the terminals' JetBrains Mono, and emoji Noto
+Color Emoji. These are defaults: a personal module's own lists, or your own
+GTK font setting, win.
+
 xdg-terminal-exec passes Cybex OS's window options (title, app ID, working
 directory, keeping the window open after a command) only to terminals whose
 desktop entries declare how. Alacritty's and foot's don't, so `cybexos-apps
@@ -338,8 +371,8 @@ Space previews a file; `?` lists its other keys.
 It is also every app's **Open and Save dialog**: xdg-desktop-portal's file
 chooser is Folio (`folio chooser`), floating and centred over the desktop.
 GTK 4, Chromium-based browsers, Electron apps and Flatpak apps ask the portal
-on their own; Qt apps do through `QT_QPA_PLATFORMTHEME=xdgdesktopportal`
-(the shell itself keeps Qt's own theme); Firefox through its
+on their own; Qt apps do through qt5ct and qt6ct's `standard_dialogs`
+setting (the shell itself keeps Qt's own theme); Firefox through its
 `widget.use-xdg-desktop-portal.file-picker` policy. GTK 3 apps keep GTK's own
 dialog: `GTK_USE_PORTAL` would also send every link and file they open through
 the portal's app chooser. The dialog opens as a window of its own, not

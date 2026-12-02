@@ -86,7 +86,7 @@ Singleton {
     // to the journal with the shell's own; a failure still raises a
     // notification carrying the exit status.
     function executeCommand(command) {
-        Quickshell.execDetached(["sh", "-c",
+        AppEnvironment.run(["sh", "-c",
             'sh -c "$1"; rc=$?; [ "$rc" -eq 0 ] || '
             + 'notify-send "Launcher command failed" "$1 exited with status $rc"',
             "sh", command]);

@@ -230,10 +230,17 @@ in {
       # (cursor-shape-v1), so it follows Settings -> Appearance -> Pointer at
       # once, and they render at the display's own scale, not stretched from 1x.
       NIXOS_OZONE_WL = lib.mkDefault "1";
-      # Qt applications ask xdg-desktop-portal for their Open and Save
-      # dialogs, which Folio answers (applications.nix). The theme leaves
-      # everything else to Qt's own platform theme for the desktop.
-      QT_QPA_PLATFORMTHEME = lib.mkDefault "xdgdesktopportal";
+      # Qt applications follow the shell's appearance through qt5ct (Qt 5)
+      # and qt6ct (Qt 6, which answers to this name too), both installed in
+      # applications.nix: its colours, fonts and icons, written by the
+      # shell's Qt theme target (desktop/quickshell/scripts/theme_qt.py).
+      # Their Open and Save dialogs still go to xdg-desktop-portal, which
+      # Folio answers (applications.nix). Nixpkgs' Qt finds the plugins in
+      # the system profile through PATH, so no QT_PLUGIN_PATH is needed.
+      # NixOS's `qt` module is not used: it sets the theme for shells only
+      # (environment.variables), not for the session, and a personal
+      # module's own session value would then conflict with it.
+      QT_QPA_PLATFORMTHEME = lib.mkDefault "qt5ct";
       CYBEXOS_ASSISTANT = if cfg.features.assistant then "1" else "0";
       CYBEXOS_DEVELOPER_TOOLS = if cfg.features.developer then "1" else "0";
       CYBEXOS_PROPRIETARY_APPS = if cfg.features.proprietary then "1" else "0";
@@ -287,6 +294,9 @@ in {
       settings."org/gnome/desktop/interface" = {
         cursor-theme = pointerDefault.theme;
         cursor-size = lib.gvariant.mkInt32 pointerDefault.size;
+        # GTK's monospace text (Text Editor, code views) in the
+        # terminals' face. A default: the person's own choice wins.
+        monospace-font-name = "JetBrainsMono Nerd Font 11";
       };
     }];
     xdg.portal = {

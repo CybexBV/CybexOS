@@ -11,6 +11,7 @@ singleton Palette Palette.qml
 singleton SystemTheme SystemTheme.qml
 singleton Themes Themes.qml
 singleton Pointer Pointer.qml
+singleton AppEnvironment AppEnvironment.qml
 singleton Popouts Popouts.qml
 singleton Screens Screens.qml
 singleton DesktopWorkspaces DesktopWorkspaces.qml

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import "../Common"
 import "../Common/Format.js" as Format
@@ -185,7 +184,7 @@ SettingsPage {
         Settings.saveNow();
         Qt.callLater(() => {
             Settings.closePanel();
-            Quickshell.execDetached(["xdg-open", Settings.filePath]);
+            AppEnvironment.run(["xdg-open", Settings.filePath]);
         });
     }
 

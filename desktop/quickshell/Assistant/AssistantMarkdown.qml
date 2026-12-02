@@ -35,7 +35,7 @@ Column {
 
     function openLink(link) {
         if (/^(https?|mailto):/i.test(link))
-            Quickshell.execDetached(["xdg-open", link]);
+            AppEnvironment.run(["xdg-open", link]);
     }
 
     function html(markdown) {
