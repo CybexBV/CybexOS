@@ -109,7 +109,7 @@ pkgs.testers.runNixOSTest {
     # A wallpaper of one colour no screen here has, and the tokens the shell
     # exported for it last time, over a base colour of their own. The
     # welcome guide has been seen: it would cover the desktop.
-    picture, base = (214, 120, 48), (32, 48, 64)
+    picture = (214, 120, 48)
     home, uid = "/home/tester", machine.succeed("id -u tester").strip()
     Image.new("RGB", (1280, 800), picture).save(machine.out_dir / "early.png")
     seeded = {
