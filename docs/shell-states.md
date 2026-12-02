@@ -241,7 +241,9 @@ A status pill (dot and label) sits beside its action.
 - **Toast edge:** a toast floats over any window, so it always draws an
   edge: the panel border when one is set, otherwise a 1 px hairline, and a
   shadow while glass is off. Its × and the group buttons answer to a 32 px
-  target around the drawn control.
+  target around the drawn control. The group buttons above a stack (Expand
+  group, Dismiss group) float on windows and the wallpaper too, so they take
+  the cards' surface and edge, as the overflow chip does.
 - **Focus:** one name everywhere for silencing pop-ups ("Do Not Disturb"
   before 2026-11): the Overview tile, the Notifications tab's switch,
   Settings, the bar and the launcher.

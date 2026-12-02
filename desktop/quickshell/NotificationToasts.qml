@@ -400,6 +400,7 @@ Scope {
                         spacing: 4
                         NotifButton {
                             id: expandGroup
+                            floating: true
                             visible: deck.group.items.length > 1
                             text: (deck.expandedByUser ? I18n.tr("Collapse group") : I18n.tr("Expand group"))
                                 + " · " + deck.group.items.length
@@ -410,6 +411,7 @@ Scope {
                         }
                         NotifButton {
                             id: dismissGroup
+                            floating: true
                             visible: deck.group.items.length > 1
                             text: I18n.tr("Dismiss group")
                             Accessible.description: deck.group.app
