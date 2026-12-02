@@ -62,6 +62,30 @@ Space Grotesk and JetBrains Mono. GRUB sizes a list from its theme, so each
 list comes in row variants that the menus choose. The ISOLINUX screen for a
 legacy BIOS start is the same build's 800×600 notice.
 
+The login screen carries on from the splash. It is an SDDM theme for its
+Qt 6 greeter (`desktop/sddm`, packaged by `nix/packages/sddm-theme.nix` and
+chosen in `nix/modules/desktop.nix`): black, the brand's wordmark
+(`logo/svg/cybexos-logo-on-dark.svg`) at the splash's size with its centre
+38% from the top, and 40 pixels under it a password field like the lock
+screen's, 286 pixels wide. Its outline turns blue while SDDM checks the
+password and red when it is refused, with "Wrong password. Try again." below.
+Under the field is the name of the account that logs in, the last one used;
+with more than one account, clicking it (or Tab and Enter) opens a list to
+choose another. A Caps Lock warning and PAM's own messages (a locked account)
+show there too. The time is bottom left; Restart and Shut down, when SDDM
+allows them, bottom right, with Tabler icons. Text is Space Grotesk and
+JetBrains Mono, and Dutch when the system language is (the shell's rule,
+[shell translations](shell-translations.md)). Every login starts the Cybex OS
+session, so there is no session picker. Weston, the compositor SDDM draws
+in, doesn't scale high-density screens, so the theme scales itself by
+Plymouth's rule and the logo keeps its size from splash to login screen.
+SDDM's Wayland greeter never reports Caps Lock, so the theme also tells it
+from the letters typed: a capital without Shift. The theme changes nothing
+about logging in: automatic login after a disk unlock never shows it.
+`checks.x86_64-linux.login-screen` loads it in SDDM's own greeter, in each
+state it shows, and `checks.x86_64-linux.splash-handoff` logs in through it
+in a VM.
+
 <a id="wiz-in-the-terminal-not-on-the-password-screens"></a>
 
 ### Whiz in the terminal, not on the password screens

@@ -513,7 +513,8 @@ health checks pass, without a trial boot or restart:
 Both also require an unchanged boot path, compared by content between the two
 generations: the kernel and its modules, early-boot image (initrd) and boot
 options, and the login screen. Modules count because the running kernel keeps
-the ones it loaded: a new NVIDIA driver's libraries need its new module. The login screen check covers SDDM's unit and configuration, the
+the ones it loaded: a new NVIDIA driver's libraries need its new module. The login screen check covers SDDM's unit and configuration (which
+names the login screen's theme by its store path, so a changed theme gets a trial boot), the
 PAM files for password login, the greeter and the encryption-gated automatic
 login, the unit that lets logins start and multi-user.target's drop-in that
 starts it, the boot splash's hand-over to the desktop (plymouth-quit's change,

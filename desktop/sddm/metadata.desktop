@@ -1,0 +1,12 @@
+[SddmGreeterTheme]
+Name=Cybex OS
+Description=Cybex OS login screen: the boot splash's wordmark and the lock screen's password field on black
+Author=Cybex OS
+License=MIT
+Type=sddm-theme
+Version=1
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=cybexos
+Theme-API=2.0
+QtVersion=6

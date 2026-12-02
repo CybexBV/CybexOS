@@ -3,6 +3,8 @@ let cfg = config.cybexos;
     assistant = pkgs.callPackage ../packages/assistant.nix {};
     titlebars = pkgs.callPackage ../packages/titlebars.nix { hyprland = config.programs.hyprland.package; };
     encryptionCheck = pkgs.callPackage ../packages/encryption-check.nix { source = ../..; };
+    # The login screen's look (desktop/sddm, docs/branding.md).
+    loginTheme = pkgs.callPackage ../packages/sddm-theme.nix { source = ../..; };
     # The login screen must stay identical across releases that do not change
     # how logging in works, so the updater can skip their test boot: the
     # session runs the booted generation's own cybexos-session, whose script
@@ -112,7 +114,16 @@ in {
     # A font path rebuilds Xwayland (programs.xwayland.defaultFontPath). Keep
     # NixOS's prebuilt package; applications use fontconfig, not X core fonts.
     programs.xwayland.defaultFontPath = lib.mkDefault "";
-    services.displayManager.sddm = { enable = true; wayland.enable = true; };
+    services.displayManager.sddm = {
+      enable = true;
+      wayland.enable = true;
+      # By its store path, so SDDM's configuration changes with the theme and
+      # the updater test-boots a release that changes it (LOGIN_SCREEN in
+      # lifecycle/cybexos/config_tree.py). A personal module may pick another.
+      theme = lib.mkDefault "${loginTheme}/${loginTheme.themeDirectory}";
+      # The Qt modules the theme needs beside the greeter's own.
+      extraPackages = [ loginTheme ];
+    };
     services.displayManager.sessionPackages = [ (session.overrideAttrs (_: { passthru.providedSessions = [ "cybexos" ]; })) ];
     services.displayManager.defaultSession = lib.mkDefault "cybexos";
     services.displayManager.autoLogin = lib.mkIf cfg.autoLogin { enable = true; user = cfg.primaryUser; };
@@ -200,9 +211,10 @@ in {
     # for a Nixpkgs package awaiting its binary cache. The encryption check is
     # reached only through the autologin PAM rule, never a package list, so it
     # is declared here too: otherwise any Nixpkgs update that rebuilds it waits
-    # for NixOS to build a package NixOS never builds. What they need must
-    # still come prebuilt.
-    cybexos.updates.ownBuilds = [ titlebars cfg.dictationPackage encryptionCheck ];
+    # for NixOS to build a package NixOS never builds. The login screen's
+    # theme is reached only through SDDM's settings, so it is declared too.
+    # What they need must still come prebuilt.
+    cybexos.updates.ownBuilds = [ titlebars cfg.dictationPackage encryptionCheck loginTheme ];
     environment.etc."cybexos/fingerprint-enabled" = lib.mkIf cfg.authentication.fingerprint { text = "enabled\n"; };
     environment.etc."cybexos/proprietary-enabled" = lib.mkIf cfg.features.proprietary { text = "enabled\n"; };
     environment.etc."cybexos/developer-enabled" = lib.mkIf cfg.features.developer { text = "enabled\n"; };

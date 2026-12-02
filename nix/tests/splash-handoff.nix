@@ -80,14 +80,19 @@ pkgs.testers.runNixOSTest {
     assert show("cybexos-splash-quit.service", "Result") == "success"
 
     # ---- the login screen, drawn over the splash's last frame ----------
-    # The splash's frame is black but for its logo and bar (about 1% lit).
-    def lit_share(name):
+    # The splash's frame is black but for its logo and bar in the middle.
+    # The login screen keeps that look, its logo where the splash's was
+    # (desktop/sddm), and adds its clock and power buttons along the bottom
+    # edge, where the splash draws nothing: about 180 lit pixels for the
+    # clock alone at this size, none for the splash.
+    def lit_at_bottom(name):
         image = Image.open(machine.out_dir / f"{name}.png").convert("L")
-        return image.point(lambda value: 255 if value > 24 else 0).histogram()[255] / (image.width * image.height)
+        bottom = image.crop((0, image.height * 9 // 10, image.width, image.height))
+        return bottom.point(lambda value: 255 if value > 24 else 0).histogram()[255]
 
     def greeter_drawn(_):
         machine.screenshot("greeter")
-        return lit_share("greeter") > 0.10
+        return lit_at_bottom("greeter") > 40
 
     retry(greeter_drawn, timeout_seconds=60)
 
