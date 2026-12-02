@@ -199,6 +199,11 @@ function earlyWallpaper(markerText) {
 }
 
 test("the shell trusts only a marker for its own compositor", () => {
+    // Read as the singleton is made, before the first window asks: text()
+    // is the blocking read that loads it (a VM showed the shell's flat
+    // frames over the early wallpaper for 8 s when it only checked loaded).
+    assert.match(read("Common/EarlyWallpaper.qml"),
+        /Component\.onCompleted: \{[^}]*const text = marker\.text\(\);\s*if \(marker\.loaded\)\s*pid = parse\(text\);/);
     const early = earlyWallpaper(() => "");
     assert.equal(early.parse("4242 abc_123_456\n"), 4242);
     for (const text of ["", "4242", "4242 another_instance", "0 abc_123_456", "-1 abc_123_456",

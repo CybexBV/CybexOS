@@ -107,8 +107,14 @@ esac'
         id: stopper
     }
 
+    // The marker is read before the first wallpaper window asks hold(): the
+    // windows' first frames depend on it. text() is the blocking read; it
+    // reports loaded or loadFailed before it returns (as Settings does).
     Component.onCompleted: {
-        if (markerPath !== "" && marker.loaded)
-            pid = parse(marker.text());
+        if (markerPath === "")
+            return;
+        const text = marker.text();
+        if (marker.loaded)
+            pid = parse(text);
     }
 }

@@ -144,13 +144,14 @@ pkgs.testers.runNixOSTest {
             return "flat"
         return "other"
 
+    # The layers mapped, or None before Hyprland answers.
     def layers():
         status, out = machine.execute(f"runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/{uid} hyprctl -i 0 -j layers")
         try:
             return {layer.get("namespace") for monitor in json.loads(out).values()
-                    for level in monitor.get("levels", {}).values() for layer in level} if status == 0 else set()
+                    for level in monitor.get("levels", {}).values() for layer in level} if status == 0 else None
         except ValueError:
-            return set()
+            return None
 
     marker = f"/run/user/{uid}/cybexos/early-wallpaper"
 
@@ -160,16 +161,24 @@ pkgs.testers.runNixOSTest {
     # Every frame from here until the shell's wallpaper has replaced the
     # early one, and a few after: what it shows, whether swaybg's layer
     # ("wallpaper") and the shell's are mapped.
-    timeline, started, after = [], time.monotonic(), 0
+    timeline, started, after, up = [], time.monotonic(), 0, None
     while after < 4 and time.monotonic() - started < 240:
         kind, mapped = frame_kind(), layers()
-        timeline.append((round(time.monotonic() - started, 1), kind, "wallpaper" in mapped, "qs-wallpaper" in mapped))
+        now = round(time.monotonic() - started, 1)
+        if mapped is None:
+            mapped = set()
+        elif up is None:
+            up = now
+        timeline.append((now, kind, "wallpaper" in mapped, "qs-wallpaper" in mapped))
         if "qs-wallpaper" in mapped and "wallpaper" not in mapped and machine.execute(f"test -e {marker}")[0] != 0:
             after += 1
     print("desktop start (s, frame, early wallpaper, shell's):", timeline)
     assert after >= 4, "the shell's wallpaper never replaced the early one"
     shown = [index for index, entry in enumerate(timeline) if entry[1] == "picture"]
     assert shown, "the wallpaper never came on screen"
+    mapped_at = next(entry[0] for entry in timeline if entry[3])
+    print(f"Hyprland answered at {up} s, the wallpaper was on screen at {timeline[shown[0]][0]} s, "
+          f"the shell's wallpaper window mapped at {mapped_at} s")
     # The early wallpaper put it there, before the shell had loaded.
     assert any(kind == "picture" and early for _, kind, early, _ in timeline), timeline
     # Never black or a flat colour once it is there: not when the shell's
