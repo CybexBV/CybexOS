@@ -46,8 +46,13 @@ pkgs.testers.runNixOSTest {
 
     # Commands typed in the session itself, whatever the login shell is. No
     # Polkit agent runs there: a request that needs a password fails.
-    machine.succeed("systemctl start getty@tty2.service", "chvt 2")
-    machine.wait_until_succeeds("loginctl show-user tester -p State --value | grep -qx active", timeout=120)
+    machine.succeed("systemctl start getty@tty2.service")
+    # SDDM holds the first console, and its greeter switches there as it
+    # starts, which can be just after a switch away (the 1.0.46 check saw it
+    # 0.1 s later). Wait for the greeter, then switch until the session on
+    # the second console is the active one.
+    machine.wait_until_succeeds("loginctl list-sessions --no-legend | grep -q ' sddm '", timeout=120)
+    machine.wait_until_succeeds("chvt 2 && loginctl show-user tester -p State --value | grep -qx active", timeout=120)
     probe = "\n".join([
         "out=/tmp/probe",
         "cybex update history --json > $out/history.json 2> $out/history.err",
