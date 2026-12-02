@@ -44,8 +44,13 @@ def svg(*, symbol=False, ink=INK, accent=LOGO_ACCENT, tile=False):
     content = ''.join(f'<path fill="{accent if p.attrib["class"] == "cls-1" else ink}" '
                       f'fill-rule="evenodd" d="{p.attrib["d"]}"/>' for p in paths)
     if tile:
+        # One flat SVG: Qt's renderer (SVG Tiny 1.2) skips a nested <svg>, which
+        # left only the charcoal square in the shell's icons and notifications.
+        # The symbol's 44-unit box scales into the tile's 52-unit inset.
+        x, y, width, height = (float(value) for value in viewbox.split())
+        scale = 52 / width
         content = (f'<rect width="64" height="64" rx="12" fill="{CHARCOAL}"/>'
-                   f'<svg x="6" y="6" width="52" height="52" viewBox="{viewbox}">{content}</svg>')
+                   f'<g transform="translate(6 6) scale({scale:.6f}) translate({-x:g} {-y:g})">{content}</g>')
         viewbox = '0 0 64 64'
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{viewbox}">{content}</svg>\n'
 
