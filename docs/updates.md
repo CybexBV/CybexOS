@@ -56,7 +56,10 @@ is why 1.0.32 pins the channel head of the day it was checked.
 Cybex OS moves its pinned Nixpkgs once a week on the `nixpkgs-update`
 branch that gets the full check before it is merged and released
 ([Nixpkgs updates](releasing.md#nixpkgs-updates)). Security fixes in Nixpkgs
-therefore arrive with a Cybex OS release.
+therefore arrive with a Cybex OS release. Until the 26.11 move that branch
+is not merged, so packages stay where 1.0.32 pinned them. After the move,
+machines will take tested snapshots on their own schedule
+([plan](package-updates-plan.md)).
 
 The installer and every installed hardware profile default to
 `linuxPackages_latest` from that same nixos-unstable Nixpkgs input. Upstream staging

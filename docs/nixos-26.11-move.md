@@ -394,6 +394,8 @@ it with the release:
   early (`release/publish:104-131`, `release/promote:151-154`).
 - The next move (27.05, May 2027) follows the same path; `branch_order`
   already knows it.
+- Then NixOS packages move on the computer's own schedule, from tested
+  26.11 snapshots ([plan](package-updates-plan.md), decided 2026-12-02).
 
 ## Decisions
 

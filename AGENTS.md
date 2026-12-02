@@ -193,7 +193,13 @@ sub-agent in a worktree):
   its full check built. Machines move their Nixpkgs only to a release's
   revision, never to the channel head and never backwards
   ([docs/updates.md](docs/updates.md#nixpkgs-comes-with-the-release); owner's
-  decision, 2026-11-24, replacing independent Nixpkgs selection). The
+  decision, 2026-11-24, replacing independent Nixpkgs selection). After the
+  26.11 move, machines will also take tested 26.11 channel snapshots on
+  their own schedule (weekly by default, a setting for faster or
+  release-only), without The Beast checking each one; releases keep the
+  full check (owner's decision, 2026-12-02, plan in
+  [docs/package-updates-plan.md](docs/package-updates-plan.md)). Until that
+  ships, the release-pinned rule holds. The
   updater's lock change and, for a release on another NixOS branch, the
   literal `nixpkgs.url` rewrite in `/etc/nixos/flake.nix` are part of the
   update path, not a migration. Nixpkgs packages come prebuilt
