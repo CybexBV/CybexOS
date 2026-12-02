@@ -254,6 +254,11 @@ in pkgs.testers.runNixOSTest {
         ("plymouth-quit.service", "ExecMainExitTimestampMonotonic"),
         ("cybexos-splash-quit.service", "ExecMainStartTimestampMonotonic")))
     assert 0 < released - handed < 9.5, f"the splash was let go {released - handed:.2f} s after the hand-over"
+    # The early wallpaper (desktop/hypr/early_wallpaper.lua) went once the
+    # shell's own was on screen: its marker, its process and its layer.
+    machine.wait_until_succeeds(f"test ! -e /run/user/{uid}/cybexos/early-wallpaper", timeout=60)
+    machine.fail("pgrep -u tester swaybg")
+    assert "wallpaper" not in layer_names() and "qs-wallpaper" in layer_names(), layer_names()
     monitor = hypr("monitors")[0]
     width, height = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
     assert (width, height) == (1280, 800), monitor

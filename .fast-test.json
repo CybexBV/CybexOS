@@ -52,7 +52,8 @@
     {
       "name": "vm-tests",
       "about": "The NixOS VM tests a change touches: a changed test, the tests using a changed helper in nix/tests, and those scripts/vm-test ties to changed code (COVERS). They are built and run on The Beast with KVM; this step only waits for them. A change touching more than three of them leaves them to the release check.",
-      "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start", "desktop/plymouth/**",
+      "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start",
+        "desktop/quickshell/Common/EarlyWallpaper.qml", "desktop/plymouth/**",
         "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment", "installer/power-ignore-inhibitors.rules",
         "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix"],
       "worksOn": "beast",

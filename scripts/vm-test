@@ -50,8 +50,10 @@ COVERS = {
     # check): the personal defaults and the skill links a login makes.
     'vm': ('lifecycle/bin/cybexos-personal-init',),
     # The boot splash's hand-over to SDDM and its timer, the pipe the desktop
-    # lets it go through, and the unit that lets logins start.
-    'splash-handoff': ('nix/modules/desktop.nix', 'desktop/bin/cybexos-session-start'),
+    # lets it go through, and the unit that lets logins start; then the
+    # desktop's first frames: the early wallpaper and the shell's taking over.
+    'splash-handoff': ('nix/modules/desktop.nix', 'desktop/bin/cybexos-session-start',
+                       'desktop/quickshell/Common/EarlyWallpaper.qml'),
     # The boot splash's own drawing: the passphrase, the bar, its last frame.
     'plymouth-unlock': ('desktop/plymouth/**',),
     # The installed-desktop audits it runs: every Settings page and preference
