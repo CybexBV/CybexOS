@@ -175,10 +175,13 @@ Three gaps, all small:
    refused on them (`trust.py:308`). Done on 2026-11-28:
    `tests/nixos/test_compatibility.py` checks that the branch of
    `flake.lock` is in `release/compatibility.json`'s `nixos` list.
-2. `qualify-upgrade` checks the upgraded lock's revision
-   (`scripts/qualify-upgrade:683-684`) but not its `original.ref`, the
-   machine's `nixpkgs.url`, or that `system.stateVersion` stayed. Add those
-   three checks to the "upgraded" step.
+2. ~~`qualify-upgrade` checks the upgraded lock's revision but not its
+   branch, the machine's `nixpkgs.url` or `system.stateVersion`.~~ Done on
+   2026-12-02: the "upgraded" step checks that the lock's `original.ref` and
+   the machine flake's `nixpkgs.url` name the expected branch
+   (`expected_branch`), and that `machine.nix`'s `system.stateVersion` is
+   what the updater that made the upgrade leaves (`expected_state_version`:
+   moved by updaters from 1.0.46, kept by earlier ones).
 3. ~~No guard stops a move that would take packages back.~~ Done on
    2026-11-28 (John's decision): `inputs.held_back` moves a machine off
    nixos-unstable only from a revision dated no later than where the stable
@@ -281,14 +284,26 @@ installations.
 - For installed machines, the move needs its own updater step, because
   `machine.nix` belongs to the machine. AGENTS.md rules out changing
   `system.stateVersion` in routine updates; the branch move is not one, and
-  John decided it. It rewrites the one literal
-  `system.stateVersion = "26.05";` in `/etc/nixos/machine.nix` to `"26.11"`
-  only when the candidate system enables none of the gated services above
-  (PostgreSQL, MySQL/MariaDB, ZFS root pools, Nextcloud, NetBox, Flarum,
-  Grav, Hyphanet). Otherwise it leaves the value alone and says why: a
-  database's data must never seem to vanish. Like the `nixpkgs.url` rewrite it
-  is part of the staged update, so a rollback restores the file. It needs a
-  VM test with a PostgreSQL database (kept at "26.05") and one without (moved).
+  John decided it. Done on 2026-12-02 (`staging.follow_state_version`,
+  `FOLLOW_STATE_VERSION`): when a staged update's Nixpkgs is on
+  `nixos-26.11` and `/etc/nixos/machine.nix` has exactly one literal
+  `system.stateVersion = "26.05";`, the updater evaluates the system's
+  derivation with that value and with `"26.11"`. Only when both are the same
+  derivation, so the value changes nothing now, does the staged copy keep
+  `"26.11"`. Otherwise it stays `"26.05"`, and the prepared update's
+  `stateVersion` record says why: a database's data must never seem to
+  vanish. Comparing derivations instead of listing the gated services above
+  also catches any other default the value decides. Like the `nixpkgs.url`
+  rewrite it is part of the staged update, so a rollback restores the file.
+- Checked on The Beast on 2026-12-02 against the 26.11 channel
+  (`3fa8acbc`): the test machine, also with Docker, Steam and the
+  proprietary apps, and a machine flake laid out as the installer writes it,
+  evaluate to the same system with either value; with
+  `services.postgresql.enable` they differ.
+- The updater that prepares an update is the installed one. A machine that
+  moves to 26.11 with an updater before 1.0.46 keeps `"26.05"` at the move,
+  and its new updater moves the value with the next update it prepares there.
+  The full check's upgrade step checks both cases (gap 2).
 - Changing it upgrades nothing by itself; it records that the machine's state
   follows 26.11's defaults from then on.
 
@@ -301,9 +316,9 @@ AGENTS.md asks for three things before the move. How each is covered:
    from its own ISO and lets that release's updater move the VM to the
    commit under test (`scripts/full-check-image`, `scripts/qualify-upgrade`,
    `docs/releasing.md` "The upgrade"). For the move commit the previous
-   release is on unstable, so this run *is* the branch move. Add gap 2's
-   checks first, so the job proves the URL and branch moved and the
-   stateVersion stayed.
+   release is on unstable, so this run *is* the branch move. Gap 2's
+   checks prove the URL and branch moved and the stateVersion is as that
+   updater leaves it.
 2. **The installer's and `release/promote`'s "unstable" assumptions.** Source
    tests already cover them: `tests/nixos/test_installer.py` (a stable branch
    lock is accepted and written into the flake, around line 1000),
@@ -329,11 +344,10 @@ builds.
 
 - Don't merge `nixpkgs-update` branches until the move.
 - The gaps: the own-branch test and the packages-back guard are done
-  (2026-11-28). Still to do: the `qualify-upgrade` checks (gap 2), and the
-  updater step that moves installed machines' `system.stateVersion` with
-  its VM tests ([above](#systemstateversion)). Each is a normal change with
-  `fast-test`; the stateVersion step only acts on a move to 26.11, so it can
-  ship in an earlier release.
+  (2026-11-28); the `qualify-upgrade` checks (gap 2) and the updater step
+  that moves installed machines' `system.stateVersion`
+  ([above](#systemstateversion)) on 2026-12-02. They ship with the next
+  release.
 - Optionally add a `-f from=…` "release alone then NixOS packages" step to
   `qualify-upgrade` (test 3).
 - These ship with the next release, which may still be on unstable. That is

@@ -16,6 +16,12 @@ SCOPES = ('upstream', 'cybexos', 'both', 'local', 'firmware')
 # unless Nixpkgs or Cybex OS changes it (a new derivation path): a held
 # update is checked again daily without compiling the same failure each time.
 FAILED_BUILDS = 7 * 24 * 3600
+# On a stable NixOS branch, installed machines follow its system.stateVersion
+# (John's decision, 2026-11-28; docs/nixos-26.11-move.md): the one literal in
+# the machine-owned machine.nix moves from the previous release's value, only
+# when the system it describes stays exactly the same. A personal database
+# whose defaults the value gates (PostgreSQL, MySQL) keeps the old one.
+FOLLOW_STATE_VERSION = {'nixos-26.11': ('26.05', '26.11')}
 
 
 class NotPrebuilt(Failure):
@@ -236,6 +242,10 @@ class StagingMixin:
             if selected.get('rev') != candidate['revision'] or selected.get('narHash') != candidate['narHash']:
                 raise Failure('Selected source does not match the release revision and its downloaded content')
             atomic(tx / 'release.json', candidate)
+        if region is None and software is None and maintenance is None and scope != 'local':
+            state_version = self.follow_state_version(config, new)
+            if state_version:
+                atomic(tx / 'state-version.json', state_version)
         # Retain the attempted identities even when the prebuilt guard
         # holds this candidate, so discovery can recognise it after reboot.
         self.status(inputs={name: inputs.identity(new, name) for name in ('nixpkgs', 'cybexos')},
@@ -243,6 +253,42 @@ class StagingMixin:
         self.status(state='building', phase='Downloading inputs and building the complete system')
         self.archive(config, tx)
         return config, baseline, old, new, selections
+
+    def follow_state_version(self, config, lock):
+        """Move machine.nix's system.stateVersion with a stable NixOS branch.
+
+        Only the one literal of the previous release's value, and only when the
+        system is exactly the same with either value: then nothing changes now,
+        and the machine's state follows the branch's defaults from here on.
+        Otherwise the old value stays and the record says why. Returns the
+        record, or None when there is nothing to move.
+        """
+        step = FOLLOW_STATE_VERSION.get(inputs.resolved(lock, 'nixpkgs')['original'].get('ref'))
+        machine = config / 'machine.nix'
+        if not step or not machine.is_file():
+            return None
+        before, target = step
+        text = machine.read_text()
+        literal = re.compile(r'(\bsystem\.stateVersion\s*=\s*")' + re.escape(before) + r'("\s*;)')
+        if len(literal.findall(text)) != 1:
+            return None
+        attribute = f'path:{config}#nixosConfigurations.cybexos.config.system.build.toplevel.drvPath'
+        mode = machine.stat().st_mode & 0o777
+        self.status(phase='Checking that the machine can follow NixOS ' + target)
+        try:
+            kept = self.nix('eval', '--raw', '--no-update-lock-file', attribute).strip()
+            atomic(machine, literal.sub(lambda m: m[1] + target + m[2], text).encode(), mode)
+            moved = self.nix('eval', '--raw', '--no-update-lock-file', attribute).strip()
+        except CommandFailure:
+            # The candidate doesn't evaluate: the prebuilt check reports why.
+            atomic(machine, text.encode(), mode)
+            return None
+        if moved != kept:
+            atomic(machine, text.encode(), mode)
+            return {'from': before, 'to': target, 'moved': False,
+                    'reason': f'system.stateVersion stays "{before}": this configuration uses services whose '
+                              'defaults it decides, such as a database. Change it yourself once their data is moved.'}
+        return {'from': before, 'to': target, 'moved': True}
 
     def _verify_prebuilt(self, kind, scope, config, tx, old, new, candidate, request_id):
         if kind in ('update', 'software'):
@@ -321,7 +367,8 @@ class StagingMixin:
                   'changeKind': kind, 'requestId': request_id, 'software': selections,
                   'packageChanges': package_changes, 'highlights': highlights,
                   'firmware': device_firmware, 'sessionRestarts': session,
-                  'channel': candidate.get('channel') if candidate else None}
+                  'channel': candidate.get('channel') if candidate else None,
+                  'stateVersion': read(tx / 'state-version.json', None)}
         record['reviewToken'] = hashlib.sha256((record['configDigest'] + changes + review.identity(package_changes)
                                                 + review.identity(highlights) + review.identity(device_firmware)
                                                 + review.identity(session)).encode()).hexdigest()
@@ -334,6 +381,7 @@ class StagingMixin:
                     notes=candidate['notes'] if candidate else '', software=selections,
                     releases=candidate.get('releases', []) if candidate else [],
                     sessionRestarts=session, desktopRestart=review.session_notice(session),
+                    stateVersion=record['stateVersion'],
                     restart='Reboot may be required; no reboot is automatic.')
         # A failed preview must not spend explicit retry permission.
         for authorization in retry_authorizations:

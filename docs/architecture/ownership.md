@@ -33,7 +33,9 @@ vendor `mkDefault` values. The primary user's shell uses priority 900 because
 NixOS also supplies it with `mkDefault`; a normal administrator definition wins.
 Use `mkForce` deliberately, not to hide conflicts.
 
-No updater changes `system.stateVersion`. Each Cybex OS release pins one
+Routine updates never change `system.stateVersion`. The one exception is
+following a stable NixOS branch, and only when the system stays exactly the
+same ([the 26.11 move](../nixos-26.11-move.md#systemstateversion)). Each Cybex OS release pins one
 Nixpkgs revision in its `flake.lock`, and routine updates move the machine's
 Nixpkgs only to that release's revision (never to the channel head and never
 backwards; see [docs/updates.md](../updates.md#nixpkgs-comes-with-the-release)).

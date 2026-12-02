@@ -1590,6 +1590,78 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(Failure):
             self.engine.stage('both')
 
+    def state_version_runner(self, differs=False, fails=False):
+        """The system's derivation as Nix would name it: it changes with
+        machine.nix's stateVersion only when `differs` (a database, say)."""
+        original = self.runner
+        def run(*args, **kwargs):
+            args = tuple(map(str, args))
+            if args[:3] == ('nix', 'eval', '--raw') and any(a.endswith('.toplevel.drvPath') for a in args):
+                if fails:
+                    raise CommandFailure('nix', 1, 'error: undefined variable')
+                config = Path(next(a for a in args if a.startswith('path:')).removeprefix('path:').split('#')[0])
+                moved = '"26.11"' in (config / 'machine.nix').read_text()
+                return '/nix/store/' + ('b' if differs and moved else 'a') * 32 + '-nixos-system-cybexos.drv'
+            return original(*args, **kwargs)
+        run.log = None
+        return run
+
+    def stage_on_26_11(self, machine):
+        (self.config / 'flake.nix').write_text(
+            'inputs = {\n  nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";\n'
+            '  cybexos.url = "github:CybexHQ/CybexOS/' + REV_OLD + '";\n};\n')
+        (self.config / 'machine.nix').write_text(machine)
+        self.runner.pinned = PIN_NEW | {'ref': 'nixos-26.11'}
+        working = config_digest(self.config)
+        record = self.engine.stage('both')
+        # Only the staged copy changes; the working configuration stays.
+        self.assertEqual(config_digest(self.config), working)
+        return record, (self.engine.tx(record['id']) / 'config/machine.nix').read_text()
+
+    def test_a_machine_follows_the_stable_branch_state_version_when_nothing_changes(self):
+        self.engine.run = self.state_version_runner()
+        record, machine = self.stage_on_26_11('{ ... }: {\n  networking.hostName = "x";\n  system.stateVersion = "26.05";\n}\n')
+        self.assertIn('system.stateVersion = "26.11";', machine)
+        self.assertNotIn('26.05', machine)
+        self.assertEqual(record['stateVersion'], {'from': '26.05', 'to': '26.11', 'moved': True})
+        self.assertEqual(read(self.engine.status_path)['stateVersion'], record['stateVersion'])
+
+    def test_a_machine_whose_system_depends_on_its_state_version_keeps_it(self):
+        self.engine.run = self.state_version_runner(differs=True)
+        record, machine = self.stage_on_26_11('{\n  services.postgresql.enable = true;\n  system.stateVersion = "26.05";\n}\n')
+        self.assertIn('system.stateVersion = "26.05";', machine)
+        self.assertFalse(record['stateVersion']['moved'])
+        self.assertIn('database', record['stateVersion']['reason'])
+        self.assertEqual(read(self.engine.status_path)['state'], 'ready')
+
+    def test_state_version_stays_without_a_single_old_literal_or_off_the_stable_branch(self):
+        self.engine.run = self.state_version_runner()
+        for machine in ('{ system.stateVersion = "26.11"; }\n',
+                        '{ system.stateVersion = lib.mkDefault "26.05"; }\n',
+                        '{ system.stateVersion = "26.05"; }\n# system.stateVersion = "26.05";\n'):
+            with self.subTest(machine=machine):
+                record, staged = self.stage_on_26_11(machine)
+                self.assertEqual(staged, machine)
+                self.assertIsNone(record['stateVersion'])
+        # On nixos-unstable nothing moves, and a release prepared alone keeps
+        # the machine's branch.
+        (self.config / 'machine.nix').write_text('{ system.stateVersion = "26.05"; }\n')
+        self.runner.pinned = PIN_NEW
+        for scope in ('both', 'cybexos'):
+            record = self.engine.stage(scope)
+            self.assertIn('"26.05"', (self.engine.tx(record['id']) / 'config/machine.nix').read_text())
+            self.assertIsNone(record['stateVersion'])
+
+    def test_state_version_is_left_alone_when_the_candidate_does_not_evaluate(self):
+        self.engine.run = self.state_version_runner(fails=True)
+        machine = '{ system.stateVersion = "26.05"; }\n'
+        (self.config / 'machine.nix').write_text(machine)
+        self.runner.pinned = PIN_NEW | {'ref': 'nixos-26.11'}
+        config = self.base / 'follow'; copy_config(self.config, config)
+        lock_26_11 = lock(); lock_26_11['nodes']['nixpkgs']['original']['ref'] = 'nixos-26.11'
+        self.assertIsNone(self.engine.follow_state_version(config, lock_26_11))
+        self.assertEqual((config / 'machine.nix').read_text(), machine)
+
     def test_evaluation_build_and_runtime_check_failure_preserve_working(self):
         for needle in ('build','cybexos-desktop-check','archive'):
             self.runner.fail=lambda args:needle in ' '.join(args)
