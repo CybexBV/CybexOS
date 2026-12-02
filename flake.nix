@@ -37,6 +37,7 @@
         updater = pkgs.callPackage ./nix/packages/updater.nix { source = self; };
         installer-ui = pkgs.callPackage ./nix/packages/installer.nix { source = self; };
         plymouth = pkgs.callPackage ./nix/packages/plymouth.nix { source = self; };
+        sddm-theme = pkgs.callPackage ./nix/packages/sddm-theme.nix { source = self; };
         symbols-font = pkgs.callPackage ./nix/packages/symbols-font.nix { source = self; };
         t3-code = pkgs.callPackage ./nix/packages/t3-code.nix {};
         # Built by the vendor-updates workflow before it releases a Brave update.
