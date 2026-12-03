@@ -1,5 +1,7 @@
-# Cybex OS 1.0.47
+# Cybex OS 1.0.49
 
-Text in the menubar and other parts of the desktop is sharper. The date next to the clock, and text in Qt apps, had faint blue and orange edges that made it look blurry. It is now smoothed in grey, like the rest of the desktop's text.
+Cybex OS now runs on NixOS 26.11, the new stable NixOS release, instead of the rolling unstable branch. Updates still come with Cybex OS releases, and from now on they follow the stable branch. The update moves your computer over by itself; packages only get newer, never older.
 
-This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
+Computers with an NVIDIA graphics card get the new 620 driver instead of 595. The Linux kernel moves to 7.3.7 with newer firmware, and Firefox, Thunderbird, Chrome, systemd and others get their latest fixes.
+
+This release comes with a new ISO for fresh installations, which start on NixOS 26.11. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
