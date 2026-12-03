@@ -1,5 +1,5 @@
-# Cybex OS 1.0.47
+# Cybex OS 1.0.48
 
-Text in the menubar and other parts of the desktop is sharper. The date next to the clock, and text in Qt apps, had faint blue and orange edges that made it look blurry. It is now smoothed in grey, like the rest of the desktop's text.
+Apps now get time to close properly when you log out, restart or shut down. Before, the desktop could close under them while they were still running. 1Password crashed on that every time and showed an empty black "quit unexpectedly" window the next time you opened it, often from the browser extension. Super+Shift+M logs out the same careful way.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
