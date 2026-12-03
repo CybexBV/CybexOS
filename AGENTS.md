@@ -154,17 +154,14 @@ sub-agent in a worktree):
   out (May and November) as a qualified Cybex OS update. Take no packages from
   `nixos-unstable` or another branch: Quickshell, Hyprland, Qt and the rest stay
   at the release's versions. The kernel stays `linuxPackages_latest`, which the
-  release itself keeps current. Until NixOS 26.11 ships (the branch exists
-  since 2026-11-27, still "beta" on 2026-11-28) the tree still follows
-  `nixos-unstable`; moving to 26.11 is the next branch change, planned in
-  [docs/nixos-26.11-move.md](docs/nixos-26.11-move.md). Make that move as its
-  own release once NixOS calls 26.11 final (owner's decision, 2026-11-28),
-  with an ISO and qualification, and check for packages that are older on
-  26.11 than on the machines' nixos-unstable. Before it, VM-test the branch
-  move from an installed release, the installer's and `release/promote`'s
-  "unstable" assumptions, and that compatibility follows the branch a
-  machine actually runs. Keep `"unstable"` in `release/compatibility.json`
-  until no machine runs nixos-unstable.
+  release itself keeps current. The tree follows `nixos-26.11` since NixOS
+  called it final on 2026-12-03 (the move is its own release, with an ISO and
+  qualification: [docs/nixos-26.11-move.md](docs/nixos-26.11-move.md)).
+  Installed machines move from `nixos-unstable` through the updater, which
+  moves them only forward. Make each later branch move (27.05 next) the same
+  way: its own release once NixOS calls it final, after checking that no
+  package gets older than on the machines' current branch. Keep `"unstable"`
+  in `release/compatibility.json` until no machine runs nixos-unstable.
 - Hardware support targets non-Apple Intel/AMD x86_64 UEFI PCs only. Every
   enabled Cybex OS system and installation medium must retain the exact, unmodified selected
   Nixpkgs `linuxPackages_latest` kernel derivation. Never obtain hardware

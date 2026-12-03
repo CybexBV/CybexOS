@@ -1,7 +1,7 @@
 {
   description = "Cybex OS: a personal, independently updatable NixOS desktop";
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
   outputs = inputs@{ self, nixpkgs, ... }:
     let

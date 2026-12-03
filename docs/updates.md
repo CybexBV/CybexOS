@@ -3,7 +3,7 @@
 The machine owns `/etc/nixos/flake.nix` and `flake.lock`:
 
 ```nix
-inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 inputs.cybexos.url = "github:CybexBV/CybexOS/EXACT_RELEASE_REVISION";
 inputs.cybexos.inputs.nixpkgs.follows = "nixpkgs";
 ```
@@ -56,13 +56,12 @@ is why 1.0.32 pins the channel head of the day it was checked.
 Cybex OS moves its pinned Nixpkgs once a week on the `nixpkgs-update`
 branch that gets the full check before it is merged and released
 ([Nixpkgs updates](releasing.md#nixpkgs-updates)). Security fixes in Nixpkgs
-therefore arrive with a Cybex OS release. Until the 26.11 move that branch
-is not merged, so packages stay where 1.0.32 pinned them. After the move,
-machines will take tested snapshots on their own schedule
-([plan](package-updates-plan.md)).
+therefore arrive with a Cybex OS release. Since the 26.11 move the branch
+follows `nixos-26.11`. Machines will later take tested snapshots on their own
+schedule ([plan](package-updates-plan.md)).
 
 The installer and every installed hardware profile default to
-`linuxPackages_latest` from that same nixos-unstable Nixpkgs input. Upstream staging
+`linuxPackages_latest` from that same Nixpkgs input (nixos-26.11). Upstream staging
 therefore advances the kernel with Nixpkgs, without a separate kernel input or
 a hardware-specific series pin. Personal `boot.kernelPackages` declarations
 remain machine-owned. The narrow Linux 7.3 ZFS backport in
@@ -399,11 +398,11 @@ is consumed only after a successful preview. Recovery is separate from
 normal updates; a channel
 cannot use a lower semantic version as a normal update.
 
-Cybex OS follows nixos-unstable until it moves to the stable NixOS 26.11
-branch ([the plan](nixos-26.11-move.md)), and then each new stable release. A release that moves the branch
+Cybex OS follows the stable NixOS 26.11 branch since the move from
+nixos-unstable ([the move](nixos-26.11-move.md)), and then each new stable release. A release that moves the branch
 names it in its pinned `flake.lock` and is qualified like an ISO release.
 A release's `release/compatibility.json` lists the branches it supports
-(`"nixos": ["unstable"]`), not versions. The updater compares that list with
+(`"nixos": ["unstable", "26.11"]`), not versions. The updater compares that list with
 the branch in the machine's own `flake.lock` (`Engine.installed_branch`), not
 with its release's: a release prepared alone keeps the machine's Nixpkgs, also
 across a branch move. `/etc/cybexos/release.json` names only the release's

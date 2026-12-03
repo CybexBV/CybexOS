@@ -7,8 +7,11 @@ contract"). John decided on 2026-11-28 to plan it now, and that the
 settled the open points ([Decisions](#decisions)): move once NixOS calls 26.11
 final, as the next patch version; installed machines' `system.stateVersion`
 follows 26.11 once it is released; the packages-back guard is in; he tests the
-hardware himself and decides on stable later. The move itself has not been
-carried out: `flake.nix` and `flake.lock` still follow nixos-unstable.
+hardware himself and decides on stable later. NixOS announced 26.11 final on
+2026-12-03; the move commit followed that day for release 1.0.49, locking
+`ddb397fd` ([nothing gets older](measurements/nixos-26.11-move-2026-12-03.md)).
+It waits for its full check, the ISO and John's hardware tests before it is
+published.
 
 The short version: the move is ready on the code side and safe on the package
 side today. The updater already moves a machine's branch forward, and nothing

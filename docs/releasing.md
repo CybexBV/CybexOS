@@ -242,10 +242,9 @@ pushes `main` or publishes.
 This replaced the daily Nixpkgs canary (2026-11-24): with machines following
 the channel head themselves, it could only warn after the fact.
 
-The move from nixos-unstable to NixOS 26.11 is planned in
-[nixos-26.11-move.md](nixos-26.11-move.md). Until it lands, don't merge a
-`nixpkgs-update` branch: a newer nixos-unstable could hold packages newer than
-26.11's, and machines never move their packages back.
+Since the move to NixOS 26.11 ([nixos-26.11-move.md](nixos-26.11-move.md))
+the `nixpkgs-update` branch follows `nixos-26.11`, the branch `flake.nix`
+names. Merge it after its full check as before.
 
 Fix forward on `main`: there are no maintenance branches. When stable needs a
 fix while beta carries changes that are not ready, revert those on `main` or
@@ -384,7 +383,7 @@ production PXE mount. Runner provisioning and isolation are owner-managed, not
 an instruction to enroll the running workstation as a runner.
 
 Nixpkgs supplies Quickshell, Qt, Hyprland, applications and fonts through the
-machine's nixos-unstable Nixpkgs input and upstream binary cache, prebuilt.
+machine's Nixpkgs input (nixos-26.11) and upstream binary cache, prebuilt.
 Cybex OS supplies the desktop interface, assets, native notification-image
 module and extensions. Narrow Intel camera/OMaWrite/font source pins are source
 derivations, not another Nixpkgs universe; requalify their ABI/license

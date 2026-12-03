@@ -3,7 +3,7 @@
   inputs = {
     # The fresh installer names the branch of the medium's own Nixpkgs lock here;
     # cybex update moves it with a release on a later NixOS branch.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     # The fresh installer replaces this with the medium's exact release revision.
     cybexos.url = "github:CybexBV/CybexOS/REPLACE_WITH_AUTHENTICATED_REVISION";
     cybexos.inputs.nixpkgs.follows = "nixpkgs";
