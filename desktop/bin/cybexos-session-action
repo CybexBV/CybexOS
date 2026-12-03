@@ -54,6 +54,61 @@ on_battery() {
     /org/freedesktop/UPower org.freedesktop.UPower OnBattery 2>/dev/null) == 'b true' ]]
 }
 
+# Apps quit while the compositor is still there. Log out ends Hyprland at
+# once, and reboot and shut down send every process in the session SIGTERM
+# together, so an app could lose its Wayland connection before it had quit.
+# Electron apps crash on that: 1Password then opened with "1Password quit
+# unexpectedly" (an empty black box) on the next start, every time (2026-12-03).
+# Window owners come from Hyprland; tray-only apps such as 1Password from the
+# shell's StatusNotifierWatcher. The shell and the compositor stay up.
+app_pids() {
+  {
+    hyprctl -j clients 2>/dev/null | jq -r '.[].pid' 2>/dev/null || true
+    local items item
+    items=$(busctl --user --json=short --timeout=2 get-property org.kde.StatusNotifierWatcher \
+      /StatusNotifierWatcher org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems 2>/dev/null \
+      | jq -r '.data[]' 2>/dev/null) || true
+    while IFS= read -r item; do
+      [[ -n $item ]] || continue
+      busctl --user --json=short --timeout=2 call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus GetConnectionUnixProcessID s "${item%%/*}" 2>/dev/null \
+        | jq -r '.data[0]' 2>/dev/null || true
+    done <<< "$items"
+  } | while IFS= read -r pid; do
+    if ! [[ $pid =~ ^[0-9]+$ ]] || ((pid <= 1 || pid == $$)); then
+      continue
+    fi
+    case $(ps -o comm= -p "$pid" 2>/dev/null) in
+      ''|qs|.quickshell-wra|quickshell|Hyprland|.Hyprland-wrapp) continue ;;
+    esac
+    printf '%s\n' "$pid"
+  done | sort -un
+}
+
+running() {
+  local state
+  state=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+  [[ $state != Z* ]]
+}
+
+quit_apps() {
+  local pids=() pid i left
+  mapfile -t pids < <(app_pids)
+  ((${#pids[@]})) || return 0
+  kill -TERM "${pids[@]}" 2>/dev/null || true
+  for ((i = 0; i < 50; i++)); do
+    left=0
+    for pid in "${pids[@]}"; do
+      running "$pid" && left=1 && break
+    done
+    ((left)) || return 0
+    sleep 0.1
+  done
+  # An app that is still busy after five seconds does not hold up the
+  # session; it gets the same SIGTERM from the session's end it always did.
+  return 0
+}
+
 case $action in
   lock)
     ensure_locked
@@ -85,12 +140,15 @@ case $action in
   logout)
     # Hyprland's Lua config wraps the argument in hl.dispatch(), so the
     # dispatcher is a Lua expression; a bare `exit` is nil there.
+    quit_apps
     hyprctl dispatch 'hl.dsp.exit()'
     ;;
   reboot)
+    quit_apps
     systemctl reboot
     ;;
   shutdown)
+    quit_apps
     systemctl poweroff
     ;;
   *)

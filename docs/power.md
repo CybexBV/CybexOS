@@ -124,3 +124,16 @@ much it changed.
 `tests/quickshell/battery-history.test.cjs` covers the model and
 `tests/nixos/test_battery_history.py` the helper against a stand-in `busctl`.
 Neither reads a real battery.
+
+## Log out, restart and shut down
+
+The Control Center, Software Update and Super+Shift+M all end the session
+through `cybexos-session-action`. Before it logs out, restarts or shuts down,
+it sends SIGTERM to the apps that own a window (`hyprctl clients`) and to tray
+apps (the StatusNotifierWatcher's items), and waits up to five seconds for them
+to exit. The shell and Hyprland stay up meanwhile. Without this, an app could
+lose its Wayland connection before it had quit: 1Password crashed at every log
+out or restart and opened its next start with a black "quit unexpectedly" box
+(2026-12-03). An app still running after five seconds gets the session's usual
+SIGTERM. A restart or shutdown started outside the desktop (the power button,
+`systemctl poweroff` in a terminal) does not wait for apps.

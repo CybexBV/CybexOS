@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { shellDir } = require("./shell.cjs");
 
 const helper = path.resolve(shellDir, "../bin/cybexos-session-action");
@@ -12,7 +12,7 @@ const helper = path.resolve(shellDir, "../bin/cybexos-session-action");
 // the session locked after `lockDelay` more queries), "hangs" (the unit stays
 // active and never locks), or "exits" (the unit is not active).
 function fixture({ initiallyLocked = false, locker = "locks", lockDelay = 0,
-        onBattery = "b false", lockedHint = "no" } = {}) {
+        onBattery = "b false", lockedHint = "no", clients = [], tray = [] } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "cybexos-session-action."));
     const bin = path.join(root, "bin");
     const state = path.join(root, "locked");
@@ -34,6 +34,10 @@ if [[ $1 == locked ]]; then
   [[ -f $TEST_STATE ]] && printf 'true\\n' || printf 'false\\n'
   exit 0
 fi
+if [[ $* == '-j clients' ]]; then
+  printf '%s\\n' "$TEST_CLIENTS"
+  exit 0
+fi
 printf 'hyprctl %s\\n' "$*" >> "$TEST_LOG"
 `);
     fs.writeFileSync(path.join(bin, "loginctl"), `#!/usr/bin/env bash
@@ -48,7 +52,20 @@ if [[ $* == *'is-active'* ]]; then
   [[ $TEST_LOCKER != exits ]]
 fi
 `);
+    // The tray: TEST_TRAY holds "bus name/object path=pid" lines.
     fs.writeFileSync(path.join(bin, "busctl"), `#!/usr/bin/env bash
+if [[ $* == *RegisteredStatusNotifierItems* ]]; then
+  items=$(cut -d= -f1 <<< "$TEST_TRAY" | sed '/^$/d; s/.*/"&"/' | paste -sd,)
+  printf '{"type":"as","data":[%s]}\\n' "$items"
+  exit 0
+fi
+if [[ $* == *GetConnectionUnixProcessID* ]]; then
+  name=\${*: -1}
+  pid=$(grep -F "$name/" <<< "$TEST_TRAY" | head -n1 | cut -d= -f2)
+  [[ -n $pid ]] || exit 1
+  printf '{"type":"u","data":[%s]}\\n' "$pid"
+  exit 0
+fi
 printf 'busctl %s\\n' "$*" >> "$TEST_LOG"
 [[ -n $TEST_ON_BATTERY ]] || exit 1
 printf '%s\\n' "$TEST_ON_BATTERY"
@@ -71,7 +88,9 @@ printf '%s\\n' "$TEST_ON_BATTERY"
                     TEST_LOCKER: locker,
                     TEST_LOCK_DELAY: String(lockDelay),
                     TEST_LOCKED_HINT: lockedHint,
-                    TEST_ON_BATTERY: onBattery
+                    TEST_ON_BATTERY: onBattery,
+                    TEST_CLIENTS: JSON.stringify(clients.map(pid => ({ pid }))),
+                    TEST_TRAY: tray.join("\n")
                 }
             });
         },
@@ -149,6 +168,83 @@ test("log out asks Hyprland's Lua config for its exit dispatcher", t => {
     const result = f.run("logout");
     assert.equal(result.status, 0, result.stderr);
     assert.equal(f.calls(), "hyprctl dispatch hl.dsp.exit()\n");
+});
+
+// A real process for the helper to signal. It exits on SIGTERM unless told
+// to stay; nothing else ends it before the test does.
+function app(t, { staysOnTerm = false } = {}) {
+    const child = spawn(process.execPath, ["-e", `
+process.on("SIGTERM", () => { if (!${staysOnTerm}) process.exit(0); });
+setTimeout(() => {}, 60000);`], { stdio: "ignore" });
+    t.after(() => { try { child.kill("SIGKILL"); } catch {} });
+    return child;
+}
+
+// Whether `pid` still runs: a zombie counts as gone, as in the helper.
+function alive(pid) {
+    const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+    return r.status === 0 && !r.stdout.trim().startsWith("Z");
+}
+
+test("log out, restart and shut down let window and tray apps quit first", async t => {
+    for (const [action, command] of [["logout", "hyprctl dispatch hl.dsp.exit()"],
+        ["reboot", "systemctl reboot"], ["shutdown", "systemctl poweroff"]]) {
+        const windowApp = app(t), trayApp = app(t);
+        await new Promise(resolve => setTimeout(resolve, 200));
+        const f = fixture({ clients: [windowApp.pid, windowApp.pid],
+            tray: [`:1.42/StatusNotifierItem=${trayApp.pid}`] });
+        t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+        const result = f.run(action);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(f.calls(), `${command}\n`, action);
+        assert.equal(alive(windowApp.pid), false, `${action}: the window's app quit`);
+        assert.equal(alive(trayApp.pid), false, `${action}: the tray app quit`);
+    }
+});
+
+test("an app that ignores the request does not stop the shutdown", async t => {
+    const stubborn = app(t, { staysOnTerm: true });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const f = fixture({ clients: [stubborn.pid] });
+    t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+    const result = f.run("shutdown");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(f.calls(), "systemctl poweroff\n");
+    assert.equal(alive(stubborn.pid), true, "the helper only asks; it never kills");
+});
+
+test("the shell, the compositor and PID 1 are never asked to quit", async t => {
+    // Processes named like the shell and the compositor: a script run
+    // straight by its interpreter takes the script's name, as the real
+    // executables give theirs. Bash dies on the SIGTERM they must not get.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cybexos-session-names."));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const bash = spawnSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim();
+    const kept = ["qs", ".quickshell-wrapped", "Hyprland"].map(name => {
+        const script = path.join(dir, name);
+        fs.writeFileSync(script, `#!${bash}\nsleep 60 & wait\n`, { mode: 0o755 });
+        const child = spawn(script, [], { stdio: "ignore", detached: true });
+        t.after(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} });
+        return child;
+    });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const f = fixture({ clients: [1, -1, "x", ...kept.map(c => c.pid)] });
+    t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+    const result = f.run("logout");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(f.calls(), "hyprctl dispatch hl.dsp.exit()\n");
+    for (const child of kept) assert.equal(alive(child.pid), true);
+});
+
+test("locking and suspending leave apps running", async t => {
+    const running = app(t);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    for (const action of ["lock", "suspend"]) {
+        const f = fixture({ clients: [running.pid] });
+        t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+        assert.equal(f.run(action).status, 0);
+    }
+    assert.equal(alive(running.pid), true);
 });
 
 test("unknown actions fail without invoking a session command", t => {
