@@ -64,3 +64,4 @@ not the current tree: files they name may have moved or been removed since.
 | 2026-11-02 | [Testing ISO 1.0.8: starting from a Ventoy stick — 2026-11-02](testing-iso-1.0.8-2026-11-02.md) |
 | 2026-11-06 | [XPS power-service ordering — 2026-11-06](xps-power-ordering-2026-11-06.md) |
 | 2026-11-07 | [Native Wayland launchers — 2026-11-07](native-wayland-2026-11-07.md) |
+| 2026-12-03 | [NixOS 26.11 move: nothing gets older — 2026-12-03](nixos-26.11-move-2026-12-03.md) |

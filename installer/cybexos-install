@@ -709,7 +709,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             # declarations override them, while personal normal-priority
             # declarations still take precedence over the Settings UI.
             machine += f'  networking.hostName = {nix(plan["hostname"])}; time.timeZone = lib.mkDefault {nix(plan["timezone"])}; i18n.defaultLocale = lib.mkDefault {nix(plan["locale"])}; console.keyMap = {nix(plan["keyboard"])}; services.xserver.xkb.layout = {nix(plan.get("desktopKeyboard", plan["keyboard"]))};\n'
-            machine += '  system.stateVersion = "26.05";\n}\n'
+            machine += '  system.stateVersion = "26.11";\n}\n'
             atomic(config / 'machine.nix', machine.encode(), 0o644)
             # Seed only the root Nixpkgs node, keeping its branch selector.
             # Nix reuses a lock entry whose original matches flake.nix, and

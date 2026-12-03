@@ -952,7 +952,7 @@ class TestedNixpkgsTests(unittest.TestCase):
     def test_vendor_lock_supplies_exact_tested_nixpkgs_and_branch(self):
         node = installer.vendor_nixpkgs(ROOT)
         self.assertEqual(node, {'original': TESTED_NIXPKGS['original'], 'locked': TESTED_NIXPKGS['locked']})
-        self.assertEqual(node['original'], {'type': 'github', 'owner': 'NixOS', 'repo': 'nixpkgs', 'ref': 'nixos-unstable'})
+        self.assertEqual(node['original'], {'type': 'github', 'owner': 'NixOS', 'repo': 'nixpkgs', 'ref': 'nixos-26.11'})
         self.assertRegex(node['locked']['rev'], '^[0-9a-f]{40}$')
 
     def test_vendor_lock_on_a_stable_branch_is_accepted(self):
@@ -1072,7 +1072,7 @@ class TestedNixpkgsTests(unittest.TestCase):
             self.assertEqual(seen['seed'], {'version': 7, 'root': 'root', 'nodes': {
                 'root': {'inputs': {'nixpkgs': 'nixpkgs'}},
                 'nixpkgs': {'original': TESTED_NIXPKGS['original'], 'locked': TESTED_NIXPKGS['locked']}}})
-            self.assertIn('nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";', seen['flake'])
+            self.assertIn('nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";', seen['flake'])
             if result is None:
                 self.assertIn('stop before fixture system build', str(raised.exception))
             else:

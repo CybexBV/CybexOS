@@ -428,6 +428,6 @@ in {
       efiSplashImage = ../../desktop/boot/splash.png;
     };
     image.baseName = lib.mkForce "cybexos-${config.cybexos.release.version}-${pkgs.stdenv.hostPlatform.system}";
-    system.stateVersion = "26.05";
+    system.stateVersion = "26.11";
   };
 }

@@ -390,8 +390,9 @@ class PromoteTests(unittest.TestCase):
         self.environment |= {'PATH': f'{tools}:{os.environ["PATH"]}', 'GH_LOG': str(self.log),
                              'GH_STATE': str(self.state), 'CYBEXOS_RELEASE_REPO': 'CybexBV/CybexOS',
                              'PYTHONDONTWRITEBYTECODE': '1'}
-        # 1.0.1 is stable; 1.0.2 and 1.0.3 have been on beta for over a week.
-        self.release('1.0.1', prerelease=False, hours=400)
+        # 1.0.1 is stable, on NixOS unstable; 1.0.2 and 1.0.3 have been on
+        # beta for over a week.
+        self.release('1.0.1', prerelease=False, hours=400, branch='nixos-unstable')
         self.release('1.0.2', hours=200)
         self.release('1.0.3', hours=199)
 

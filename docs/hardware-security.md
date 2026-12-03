@@ -1,7 +1,7 @@
 # Hardware and security qualification
 
 The target is fresh NixOS on non-Apple Intel/AMD x86_64 UEFI PCs, currently on
-the nixos-unstable branch until the 26.11 transition described in AGENTS.md.
+the nixos-26.11 branch since the move from nixos-unstable described in AGENTS.md.
 Current implementation status is developmental. This document distinguishes declarations from tested
 hardware support; no physical hardware was qualified during this implementation.
 

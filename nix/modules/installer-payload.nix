@@ -24,5 +24,5 @@ in {
   };
   fileSystems."/" = { device = "/dev/mapper/cybexos-install-root"; fsType = "ext4"; };
   fileSystems."/boot" = { device = "/dev/disk/by-label/CYBEXOS_EFI"; fsType = "vfat"; };
-  system.stateVersion = "26.05";
+  system.stateVersion = "26.11";
 }

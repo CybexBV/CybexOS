@@ -16,7 +16,7 @@ its matched desktop stack, which compiled on every machine.
 The affected-machine investigation measured 294.387 seconds of preparation,
 including about 204 seconds in Hyprland's build. This UI change did not reduce
 that compilation time. See [the measurements](measurements/update-performance-2026-10-28.md).
-Cybex OS now follows nixos-unstable, which carries that stack prebuilt; the
+Cybex OS now follows nixos-26.11, which carries that stack prebuilt; the
 overlay is gone ([Prebuilt packages only](updates.md#prebuilt-packages-only)).
 
 ## Implemented behavior
