@@ -244,6 +244,13 @@ in {
       # (environment.variables), not for the session, and a personal
       # module's own session value would then conflict with it.
       QT_QPA_PLATFORMTHEME = lib.mkDefault "qt5ct";
+      # Qt Quick draws text in its default (distance field) mode with colour
+      # subpixel smoothing whenever the scene graph runs on desktop OpenGL,
+      # ignoring fontconfig's rgba. On the HiDPI panels Cybex OS targets that
+      # leaves blue and orange fringes that read as blur (the bar's date, for
+      # one). Grey smoothing matches fontconfig's rgba "none" and the
+      # shell's natively rendered labels.
+      QSG_DISTANCEFIELD_ANTIALIASING = lib.mkDefault "gray";
       CYBEXOS_ASSISTANT = if cfg.features.assistant then "1" else "0";
       CYBEXOS_DEVELOPER_TOOLS = if cfg.features.developer then "1" else "0";
       CYBEXOS_PROPRIETARY_APPS = if cfg.features.proprietary then "1" else "0";
