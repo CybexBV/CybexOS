@@ -4,4 +4,4 @@ Cybex OS now runs on NixOS 26.11, the new stable NixOS release, instead of the r
 
 Computers with an NVIDIA graphics card get the new 620 driver instead of 595. The Linux kernel moves to 7.3.7 with newer firmware, and Firefox, Thunderbird, Chrome, systemd and others get their latest fixes.
 
-This release comes with a new ISO for fresh installations, which start on NixOS 26.11. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
+This is a source update with no new ISO yet; an ISO whose fresh installations start on NixOS 26.11 follows after hardware testing. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
