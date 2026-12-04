@@ -11,8 +11,8 @@
   `/data/t3-worktrees/CybexOS/<name>` (also reached as `~/.t3/worktrees/CybexOS`).
 - When a check fails, fix it and try again, at most 3 rounds.
 - When you change what people see, add before and after screenshots.
-- Commit in small commits, merge your branch into `main` here (`git merge --no-ff`) and push `main`, unless you are a
-  workflow sub-agent or delegated task (see Git workflow).
+- Commit in small commits and land your branch on `main` with `land` from your worktree, unless you are a workflow
+  sub-agent or delegated task (see Git workflow).
 - Landing on `main` is not a release. Releases are a separate, deliberate step (see Releases below).
 - Once your work is merged, remove your worktree and branch.
 - Never publish to the stable channel, build an ISO for testing or release, or touch installed machines unless John
@@ -79,8 +79,12 @@ sub-agent in a worktree):
 2. Verify with `fast-test` (it runs the VM tests the change touches), plus a Nix build of what changed when one
    exists (on The Beast). No full check: that
    waits for the release.
-3. Merge into `main` (`git merge --no-ff <branch>`), check that `HEAD` actually moved, delete the branch and
-   worktree, and `git push origin main`.
+3. Land from your worktree, everything committed: `land --what "<what changed, lower case>"`. Run it in the
+   background and wait for it. Other sessions land too, so it lands one branch at a time: it merges the newest `main`
+   into your branch, runs `fast-test` against that `main` and pushes one merge commit of exactly what it tested.
+   `land status` shows who lands and who waits. When it stops, `main` is untouched: fix what it says in your branch,
+   commit, and run it again. Never merge into `main` or push it by hand, and don't commit in the worktree while it
+   runs. Then delete the branch and worktree.
 4. Finish with what changed and that it waits for the next release. Do not publish a release unless John asks for
    one.
 
