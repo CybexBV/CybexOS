@@ -170,6 +170,8 @@ in stdenv.mkDerivation {
     for module in system_settings_keybindings system_settings_keymap; do
       test -r "$out/share/cybexos/runtime/quickshell/scripts/$module.py"
     done
+    # cybexos-runtime scales the lock screen with it (exec hyprlock).
+    test -r $out/share/cybexos/runtime/quickshell/scripts/hyprlock-scale.py
     PATH=${lib.makeBinPath [ libxkbcommon ]} xkbcli compile-keymap --layout us > /dev/null
     # Settings → Keyboard lists layouts from the same data (no /usr/share on NixOS).
     test -r ${xkeyboard-config}/etc/X11/xkb/rules/evdev.xml

@@ -229,6 +229,22 @@ registered_security_key() {
   return 1
 }
 
+# Prints a Cybex OS lock screen layout scaled to the displays' scale, or
+# fails so the layout is used as it is. hyprlock takes every size as the
+# display's own pixels and never applies its scale, so on a display Hyprland
+# scales by 2 the clock and the field were half the size of the rest of the
+# desktop (scripts/hyprlock-scale.py). The time limit keeps a busy Hyprland
+# from delaying the lock: the lock then comes up at scale 1.
+scale_hyprlock_layout() {
+  local layout=$1 script monitors
+  script=$(runtime_path quickshell) || return 1
+  script+=/scripts/hyprlock-scale.py
+  [[ -f $script && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 1
+  command -v hyprctl >/dev/null || return 1
+  monitors=$(timeout 3 hyprctl -j monitors all 2>/dev/null) || return 1
+  python3 "$script" "$layout" <<<"$monitors"
+}
+
 # Adds the sign-in factors to a Cybex OS lock screen (docs/hardware-security.md): the
 # cybexos-lock PAM service, which has no pam_fprintd step and tries a
 # registered security key before the password, and hyprlock's own fprintd
@@ -239,12 +255,33 @@ registered_security_key() {
 render_hyprlock_config() {
   local selected=$1 lock_pam=/etc/pam.d/cybexos-lock
   local fingerprint_policy=/etc/cybexos/fingerprint-enabled
-  local output_dir output temporary fingerprint=false keys=false
+  local output_dir output layout temporary fingerprint=false keys=false
   output_dir=${XDG_RUNTIME_DIR:-}/cybexos
   output=$output_dir/hyprlock.conf
-  if [[ -z ${XDG_RUNTIME_DIR:-} || ! -f $lock_pam ]] ||
-      ! mkdir -p -- "$output_dir" ||
-      ! temporary=$(mktemp "$output_dir/.hyprlock.conf.XXXXXX"); then
+  if [[ -z ${XDG_RUNTIME_DIR:-} ]] || ! mkdir -p -- "$output_dir" ||
+      ! layout=$(mktemp "$output_dir/.hyprlock-layout.XXXXXX"); then
+    printf '%s\n' "$selected"
+    return 0
+  fi
+  if ! scale_hyprlock_layout "$selected" >"$layout"; then
+    rm -f -- "$layout"
+    layout=$selected
+  fi
+  if [[ ! -f $lock_pam ]]; then
+    # Without the PAM service only the scale can change, and only when it is
+    # not 1 is there a new layout to use.
+    if [[ $layout == "$selected" ]]; then
+      printf '%s\n' "$selected"
+    elif mv -f -- "$layout" "$output"; then
+      printf '%s\n' "$output"
+    else
+      rm -f -- "$layout"
+      printf '%s\n' "$selected"
+    fi
+    return 0
+  fi
+  if ! temporary=$(mktemp "$output_dir/.hyprlock.conf.XXXXXX"); then
+    [[ $layout == "$selected" ]] || rm -f -- "$layout"
     printf '%s\n' "$selected"
     return 0
   fi
@@ -257,10 +294,10 @@ render_hyprlock_config() {
         # match only Cybex OS's own lock layouts.
         sed -e 's|>Password</span>|>Password or security key</span>|' \
           -e '/^ *placeholder_text = /a\  check_text = Touch your security key if it flashes' \
-          -- "$selected" &&
+          -- "$layout" &&
           printf '\ngeneral:ignore_empty_input = false\n'
       else
-        cat -- "$selected"
+        cat -- "$layout"
       fi
     } >"$temporary" && cat >>"$temporary" <<EOF
 
@@ -277,9 +314,11 @@ auth {
 }
 EOF
   then
+    [[ $layout == "$selected" ]] || rm -f -- "$layout"
     mv -f -- "$temporary" "$output"
     printf '%s\n' "$output"
   else
+    [[ $layout == "$selected" ]] || rm -f -- "$layout"
     rm -f -- "$temporary"
     printf 'cybexos-runtime: could not add the lock screen sign-in factors\n' >&2
     printf '%s\n' "$selected"

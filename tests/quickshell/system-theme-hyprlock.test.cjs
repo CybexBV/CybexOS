@@ -13,6 +13,7 @@ const resolver = path.join(repoRoot, "assets/scripts/cybexos-runtime");
 const template = path.join(repoRoot, "desktop/hypr/hyprlock.conf");
 const HEADER = "# Cybex OS lock screen, rendered by the system theme (theme_hyprlock.py).";
 const WALLPAPER = "/home/test/Pictures/Wallpapers/mountains.jpg";
+const scaler = path.join(shellDir, "scripts/hyprlock-scale.py");
 
 function render(tokens) {
     const files = renderTarget("hyprlock", tokens);
@@ -236,6 +237,8 @@ function resolverFixture(t) {
     fs.mkdirSync(path.join(state, "cybexos/theme"), { recursive: true });
     fs.mkdirSync(path.join(home, ".local/state/cybexos/theme"), { recursive: true });
     fs.copyFileSync(template, path.join(runtime, "hypr/hyprlock.conf"));
+    fs.mkdirSync(path.join(runtime, "quickshell/scripts"), { recursive: true });
+    fs.copyFileSync(scaler, path.join(runtime, "quickshell/scripts/hyprlock-scale.py"));
     // Never the real hyprlock: a stub that prints the arguments it was given.
     const hyprlock = path.join(root, "hyprlock");
     fs.writeFileSync(hyprlock, "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
@@ -250,8 +253,17 @@ function resolverFixture(t) {
     fs.writeFileSync(script, source.replace("runtime_root=/etc/cybexos/runtime", `runtime_root=${runtime}`).replace("exec hyprlock ", `exec ${hyprlock} `)
         .replace("lock_pam=/etc/pam.d/cybexos-lock", `lock_pam=${lockPam}`)
         .replace("fingerprint_policy=/etc/cybexos/fingerprint-enabled", `fingerprint_policy=${fingerprintPolicy}`));
+    // Hyprland's display list, from a stub hyprctl, when a test sets one.
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(bin);
     return {
         root, home, lockPam, fingerprintPolicy,
+        displays(monitors) {
+            fs.writeFileSync(path.join(root, "monitors.json"), JSON.stringify(monitors));
+            fs.writeFileSync(path.join(bin, "hyprctl"),
+                `#!/usr/bin/env bash\n[[ "$*" == "-j monitors all" ]] || exit 1\ncat ${JSON.stringify(path.join(root, "monitors.json"))}\n`,
+                { mode: 0o755 });
+        },
         user: path.join(config, "hypr/hyprlock.conf"),
         vendor: path.join(runtime, "hypr/hyprlock.conf"),
         generated: path.join(state, "cybexos/theme/hyprlock.conf"),
@@ -259,7 +271,7 @@ function resolverFixture(t) {
         exec(env = {}) {
             const result = spawnSync("bash", [script, "exec", "hyprlock"], {
                 encoding: "utf8",
-                env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: path.join(root, "config"),
+                env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: path.join(root, "config"),
                     XDG_DATA_HOME: path.join(root, "data"), XDG_STATE_HOME: state, ...env },
             });
             assert.equal(result.status, 0, result.stderr);
@@ -398,4 +410,105 @@ test("a registered security key can be used from an empty password field", t => 
     assert.match(config, /^general:ignore_empty_input = false$/m);
     assert.match(config, />Password or security key<\/span>/);
     assert.match(config, /^ {2}placeholder_text = .*\n {2}check_text = Touch your security key if it flashes$/m);
+});
+
+// hyprlock takes every size as the display's own pixels and never applies its
+// scale, so cybexos-runtime scales Cybex OS's layouts at lock time.
+function scale(layout, monitors) {
+    return spawnSync("python3", [scaler, layout], { input: JSON.stringify(monitors), encoding: "utf8" });
+}
+
+test("the lock screen is scaled with the display", t => {
+    const root = scratch(t);
+    const vendor = fs.readFileSync(template, "utf8");
+    // At scale 1, or without a readable display list, the layout is used as it is.
+    for (const monitors of [[{ name: "eDP-1", scale: 1 }], [], "nonsense",
+        [{ name: "eDP-1", scale: "2" }], [{ name: "eDP-1", scale: true }]]) {
+        const result = scale(template, monitors);
+        assert.equal(result.status, 1, JSON.stringify(monitors));
+        assert.equal(result.stdout, "");
+    }
+
+    const double = scale(template, [{ name: "eDP-1", scale: 2 }, { name: "HDMI-A-1", scale: 2 }]);
+    assert.equal(double.status, 0, double.stderr);
+    const clock = section(double.stdout, "label", 0);
+    assert.equal(clock.monitor, "", "one scale: the widgets stay on every display");
+    assert.equal(clock.font_size, "168");
+    assert.equal(clock.position, "0, 300");
+    const field = section(double.stdout, "input-field");
+    assert.equal(field.size, "600, 108");
+    assert.equal(field.position, "0, -36");
+    assert.equal(field.outline_thickness, "4");
+    assert.equal(field.rounding, "24");
+    // Fractions of the field are not lengths.
+    assert.equal(field.dots_size, "0.28");
+    assert.equal(field.dots_spacing, "0.22");
+    assert.deepEqual(section(double.stdout, "background"), section(vendor, "background"));
+    assert.equal(section(double.stdout, "label", 2).font_size, "28");
+    assert.match(double.stdout, /\n# Scaled by cybexos-runtime at lock time for: eDP-1 2, HDMI-A-1 2\n$/);
+
+    // A fractional scale rounds to whole pixels; the themed layout's scrim
+    // fills the display in percentages and keeps them.
+    const themed = path.join(root, "themed.conf");
+    fs.writeFileSync(themed, render(withWallpaper(darkTokens(), WALLPAPER)));
+    const fractional = scale(themed, [{ name: "eDP-1", scale: 1.25 }]);
+    assert.equal(fractional.status, 0, fractional.stderr);
+    assert.equal(section(fractional.stdout, "label", 0).font_size, "105");
+    assert.equal(section(fractional.stdout, "input-field").size, "375, 68");
+    assert.equal(section(fractional.stdout, "input-field").position, "0, -23");
+    assert.equal(section(fractional.stdout, "shape").size, "100%, 100%");
+    assert.ok(fractional.stdout.startsWith(HEADER + "\n"), "the renderer's header stays first");
+});
+
+test("each display gets its own scale when they differ", () => {
+    const result = scale(template, [{ name: "eDP-1", scale: 2 }, { name: "DP-1", scale: 1 },
+        { name: "eDP-1", scale: 3 }]);
+    assert.equal(result.status, 0, result.stderr);
+    const clocks = sections(result.stdout).filter(s => s.name === "label" && s.values.text === "$TIME");
+    assert.deepEqual(clocks.map(s => [s.values.monitor, s.values.font_size]),
+        [["eDP-1", "168"], ["DP-1", "84"]], "one clock per display, a name listed twice counts once");
+    const fields = sections(result.stdout).filter(s => s.name === "input-field");
+    assert.deepEqual(fields.map(s => [s.values.monitor, s.values.size]),
+        [["eDP-1", "600, 108"], ["DP-1", "300, 54"]]);
+    // The background fills every display and is written once.
+    assert.equal(sections(result.stdout).filter(s => s.name === "background").length, 1);
+
+    // A name that cannot be written into hyprlang: the first display's scale for all.
+    const unsafe = scale(template, [{ name: "DP-1", scale: 1.5 }, { name: "odd name", scale: 1 }]);
+    assert.equal(unsafe.status, 0, unsafe.stderr);
+    assert.deepEqual(sections(unsafe.stdout).filter(s => s.name === "input-field")
+        .map(s => [s.values.monitor, s.values.size]), [["", "450, 81"]]);
+});
+
+test("the lock starts scaled, with or without the sign-in factors", t => {
+    const f = resolverFixture(t);
+    const runtime = path.join(f.root, "run");
+    fs.mkdirSync(runtime, { mode: 0o700 });
+    const rendered = path.join(runtime, "cybexos/hyprlock.conf");
+    const env = { XDG_RUNTIME_DIR: runtime, HYPRLAND_INSTANCE_SIGNATURE: "test" };
+    // Scale 1: nothing to change, and no PAM service: the vendor file itself.
+    f.displays([{ name: "eDP-1", scale: 1 }]);
+    assert.equal(f.exec(env), f.vendor);
+    // Without Hyprland's signature hyprctl is not asked.
+    f.displays([{ name: "eDP-1", scale: 2 }]);
+    assert.equal(f.exec({ XDG_RUNTIME_DIR: runtime }), f.vendor);
+
+    assert.equal(f.exec(env), rendered);
+    let config = fs.readFileSync(rendered, "utf8");
+    assert.equal(section(config, "input-field").size, "600, 108");
+    assert.doesNotMatch(config, /^auth \{/m, "no PAM service, no sign-in factors");
+
+    fs.mkdirSync(path.dirname(f.lockPam));
+    fs.writeFileSync(f.lockPam, "auth include password-auth\n");
+    assert.equal(f.exec(env), rendered);
+    config = fs.readFileSync(rendered, "utf8");
+    // The sign-in factors follow the scaled layout ("auth" nests blocks).
+    assert.equal(section(config.slice(0, config.indexOf("\nauth {")), "input-field").size, "600, 108");
+    assert.match(config, /auth \{\n  pam \{\n    module = cybexos-lock\n  \}/);
+    assert.deepEqual(fs.readdirSync(path.dirname(rendered)), ["hyprlock.conf"],
+        "no temporary files are left behind");
+
+    // A person's own lock file keeps the sizes it sets.
+    fs.writeFileSync(f.user, "label {\n  monitor =\n  font_size = 10\n}\n");
+    assert.equal(f.exec(env), f.user);
 });

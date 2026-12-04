@@ -34,6 +34,7 @@ pkgs.testers.runNixOSTest {
     system.stateVersion = "26.05";
   };
   testScript = ''
+    import json
     import time
     from PIL import Image
 
@@ -99,6 +100,40 @@ pkgs.testers.runNixOSTest {
     machine.succeed(f"rm {themed}")
     lock("lock-vendor")
     machine.fail(f"grep -F 'theme_hyprlock.py' /run/user/{uid}/cybexos/hyprlock.conf")
+
+    # ---- the lock screen at scale 2 ------------------------------------------
+    # hyprlock draws in the display's own pixels and never applies its scale;
+    # cybexos-runtime scales the layout when the session locks, so the field
+    # is twice as wide on the screen as at scale 1.
+    def field_width(name):
+        """The widest run of the field's outline colour across the field's rows."""
+        image = Image.open(out / f"{name}.png").convert("RGB")
+        width, data = image.size[0], image.tobytes()
+        widest = 0
+        for y in range(380, 500):
+            xs = [x for x in range(width)
+                  if all(abs(data[(y * width + x) * 3 + c] - (0x3A, 0x39, 0x36)[c]) <= 8 for c in range(3))]
+            if xs:
+                widest = max(widest, xs[-1] - xs[0] + 1)
+        return widest
+
+    output = json.loads(user("hyprctl -i 0 -j monitors"))[0]["name"]
+
+    def set_scale(value):
+        user(f"hyprctl -i 0 eval 'hl.monitor({{ output = \"{output}\", mode = \"preferred\", position = \"0x0\", scale = {value} }})'")
+        wait(lambda: abs(json.loads(user("hyprctl -i 0 -j monitors"))[0]["scale"] - value) < 0.01, 10)
+        time.sleep(2)
+
+    set_scale(2)
+    lock("lock-scaled")
+    set_scale(1)
+    scaled = (out / "lock-scaled.conf").read_text()
+    assert f"# Scaled by cybexos-runtime at lock time for: {output} 2\n" in scaled, scaled
+    assert "  size = 600, 108\n" in scaled, scaled
+    widths = {name: field_width(name) for name in ("lock-vendor", "lock-scaled")}
+    machine.log(f"password field widths: {widths}")
+    assert 290 <= widths["lock-vendor"] <= 310, widths
+    assert 590 <= widths["lock-scaled"] <= 610, widths
 
     # ---- the terminal --------------------------------------------------------
     user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"kitty\")'")
