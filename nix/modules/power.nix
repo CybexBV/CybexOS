@@ -17,6 +17,11 @@ in {
       after = [ "systemd-logind.service" ];
       before = [ "display-manager.service" ];
       partOf = [ "systemd-logind.service" ];
+      # The fd store only survives restart jobs. switch-to-configuration's
+      # default stop-before-activation releases it, and logind suspends the
+      # closed lid in the gap (seen applying 1.0.47 -> 1.0.50). An explicit
+      # stop must still release the inhibitor, so never preserve past stops.
+      stopIfChanged = false;
       serviceConfig = {
         Type = "notify";
         # Keep the inhibitor alive while an update restarts the service, even

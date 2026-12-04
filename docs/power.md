@@ -27,8 +27,12 @@ logind's lid property rather than polling ACPI. Systemd retains the inhibitor
 file descriptor across service restarts so an update cannot expose a closed
 lid to logind between processes. The replacement takes a fresh inhibitor
 before releasing the inherited one; a disconnect during a restart gets a fresh
-three-second grace. Stopping the unit releases the stored descriptor. The
-service is required by updater health checks. The live installer keeps its
+three-second grace. Stopping the unit releases the stored descriptor; the
+unit therefore sets `stopIfChanged = false`, so a configuration switch
+restarts it after activation instead of stopping it beforehand. Before that
+(applying 1.0.47 → 1.0.50 on 2026-12-04), the switch's stop released the
+stored inhibitor and logind suspended the closed lid in the middle of
+activation. The service is required by updater health checks. The live installer keeps its
 separate no-suspend policy; its offline installed-system payload uses the same
 power module as an ordinary installation.
 
