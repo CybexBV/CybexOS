@@ -148,13 +148,21 @@ draws every glowing shape unturned, its turn carried into its points
 - **Disk unlock and lock screen.** Neither shows Whiz (removed in November
   2026). Plymouth's passphrase field sits 40 pixels under the logo, and
   hyprlock shows the clock, the date and the centred password field.
+  hyprlock takes every size as the display's own pixels and never applies
+  Hyprland's scale, so `cybexos-runtime` scales the layout when the session
+  locks (`scripts/hyprlock-scale.py`): at scale 2 the field is 600 pixels
+  wide, as the rest of the desktop is doubled. With displays at different
+  scales, each display gets its own copy of the clock, date and field; one
+  plugged in while the lock is up shows only the background until the next
+  lock. A person's own `~/.config/cybexos/hypr/hyprlock.conf` is not scaled.
 
 `checks.x86_64-linux.plymouth-unlock` unlocks a LUKS volume in a real
 systemd initrd through the packaged theme with a wrong and then the right
 passphrase, and shows it at double scale, checking that nothing is drawn
 between the logo and the field; `checks.x86_64-linux.lock-terminal` locks a
 signed-in desktop with both lock screens, checks that no picture is beside
-the field, and runs fastfetch in kitty. Both take screenshots for review;
+the field, locks once more at scale 2 and measures the field, and runs
+fastfetch in kitty. Both take screenshots for review;
 they are VM qualification, not of physical displays.
 
 ### The Control Center button and the prompt icon
