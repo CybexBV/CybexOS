@@ -47,7 +47,8 @@
       "name": "lint",
       "about": "A quick first run of the linters here, for the workflows and scripts; the regression step runs them too.",
       "when": [".github/**", "assets/**"],
-      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint"
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint",
+      "retry": false
     },
     {
       "name": "vm-tests",
@@ -66,7 +67,8 @@
       "when": ["*.nix", "flake.lock", "nix/packages/*/release.json", "lifecycle/cybexos/hardware-profiles.json", "release/compatibility.json",
         "desktop/software/catalogue.json", "desktop/quickshell/assets/pointers/catalogue.json", "desktop/fonts.json"],
       "where": "beast-nix",
-      "run": "nix --extra-experimental-features 'nix-command flakes' flake check --no-build \"git+file://$PWD?shallow=1\""
+      "run": "nix --extra-experimental-features 'nix-command flakes' flake check --no-build \"git+file://$PWD?shallow=1\"",
+      "retry": false
     }
   ],
   "beast": { "image": "docker.io/nixos/nix:2.26.3", "network": "internet" }
