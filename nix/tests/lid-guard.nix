@@ -47,6 +47,11 @@ in pkgs.testers.runNixOSTest {
         serviceConfig.ExecStart = "${python}/bin/python3 ${lid}";
       };
       systemd.services.systemd-suspend.serviceConfig.ExecStart = lib.mkForce [ "" "${sleep}" ];
+      # An update changes the guard's unit (new store path). The switch must
+      # carry the stored inhibitor across it, lid closed and display off.
+      specialisation.updated.configuration = {
+        systemd.services.cybexos-lid-guard.environment.CYBEXOS_TEST_SWITCH = "updated";
+      };
       virtualisation = { memorySize = 1024; cores = 2; graphics = true; qemu.options = [ "-no-user-config" ]; };
       system.stateVersion = "26.05";
     };
@@ -89,6 +94,18 @@ in pkgs.testers.runNixOSTest {
     assert before != after and inhibited()
     time.sleep(4)
     assert sleeps() == 0, 'service restart exposed logind to the closed lid'
+
+    # The updater's real path is a configuration switch with a changed unit.
+    # The default stop-before-activation releases the stored inhibitor, and
+    # logind handles the still-closed lid at once (observed applying
+    # 1.0.47 -> 1.0.50). The unit must be restarted after activation instead.
+    before = machine.succeed("systemctl show cybexos-lid-guard -p MainPID --value")
+    machine.succeed("/run/current-system/specialisation/updated/bin/switch-to-configuration test >&2")
+    after = machine.succeed("systemctl show cybexos-lid-guard -p MainPID --value")
+    assert before != after, 'the switch did not restart the changed guard'
+    assert inhibited()
+    time.sleep(4)
+    assert sleeps() == 0, 'configuration switch exposed logind to the closed lid'
 
     output('disconnected')
     time.sleep(0.6)
