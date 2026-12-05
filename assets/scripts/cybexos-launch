@@ -46,6 +46,8 @@ systemd-run --user --scope --quiet --collect --slice=app.slice \
 runner=$!
 while [[ -e $flag ]]; do
   if ! kill -0 "$runner" 2>/dev/null; then
+    # The app may have started, and even ended, since the loop's test.
+    [[ -e $flag ]] || exit 0
     rm -f -- "$flag"
     echo "cybexos-launch: no scope for $1; starting it in the caller's" >&2
     exec "$@"
