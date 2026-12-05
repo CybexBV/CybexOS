@@ -285,7 +285,7 @@ Item {
                 id: apps
                 visible: root.review.apps.length > 0
                 width: parent.width
-                columns: width > Theme.scaled(560) ? 2 : 1
+                columns: width >= Theme.scaled(460) ? 2 : 1
                 columnSpacing: Theme.scaled(8)
                 rowSpacing: Theme.scaled(8)
                 Repeater {

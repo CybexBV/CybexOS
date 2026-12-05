@@ -168,6 +168,7 @@ PanelWindow {
                 }
 
                 Sym {
+                    id: statusGlyph
                     anchors.centerIn: parent
                     name: root.listening ? "mic"
                         : root.tidying ? "sparkles"
@@ -179,6 +180,15 @@ PanelWindow {
                     size: Theme.iconMedium
                     color: root.listening || root.problem ? Theme.redText
                         : root.tidying ? Theme.accentText : Theme.textHi
+
+                    RotationAnimator on rotation {
+                        running: root.working && !root.tidying && root.visible && !Theme.reducedMotion
+                        from: 0
+                        to: 360
+                        duration: 900
+                        loops: Animation.Infinite
+                        onRunningChanged: if (!running) statusGlyph.rotation = 0
+                    }
                 }
             }
 

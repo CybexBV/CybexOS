@@ -408,3 +408,10 @@ test("the Ask Whiz row shows a listening Whiz, the quoted query and the Enter ke
     assert.match(askRow, /id: closingQuote\s*text: "”"/);
     assert.match(askRow, /text: "Enter" \/\/ i18n: untranslated \(key name\)/);
 });
+
+test("launcher match highlights use the contrast-checked accent text token", () => {
+    const view = read("LauncherView.qml");
+    const fn = view.slice(view.indexOf("function highlight("), view.indexOf("function highlight(") + 600);
+    assert.match(fn, /\$\{Theme\.accentText\}/);
+    assert.doesNotMatch(fn, /\$\{Theme\.accent\}/);
+});
