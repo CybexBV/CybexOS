@@ -45,11 +45,11 @@ hl.config({
   general = {
     gaps_in = 5,
     gaps_out = 10,
-    border_size = 0,
+    border_size = 1,
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
-    col = { active_border = "rgb(60a5fa)", inactive_border = "rgb(3a3936)" },
+    col = { active_border = "rgb(666561)", inactive_border = "rgb(3a3936)" },
   },
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
@@ -64,7 +64,7 @@ hl.config({
       enabled = true, size = 6, passes = 1, new_optimizations = true,
       vibrancy = 0.25, noise = 0.012,
     },
-    shadow = { enabled = true, range = 4, render_power = 3, color = "rgba(1a1917ee)" },
+    shadow = { enabled = true, range = 20, render_power = 3, color = "rgba(00000080)" },
   },
   animations = { enabled = true },
   -- SDDM owns crash recovery: a new desktop requires a new authenticated login.
@@ -490,6 +490,9 @@ end
 
 hl.window_rule({ match = { class = [[.*]] }, suppress_event = "maximize" })
 hl.window_rule({ match = { class = [[.*]] }, opacity = "1.0 1.0" })
+-- Tiled windows sit in a 10 px grid; drop shadows belong to floating windows
+-- so shadows never bleed across tiled gaps.
+hl.window_rule({ name = "tiled-no-shadow", match = { float = false }, no_shadow = true })
 hl.window_rule({ match = { class = [[1[pP]assword]] }, float = true, center = true, size = { 875, 600 }, no_screen_share = true })
 -- Folio's Space preview.
 hl.window_rule({ match = { class = [[^folio-preview$]] }, float = true, center = true, size = "monitor_w*0.6 monitor_h*0.7" })
