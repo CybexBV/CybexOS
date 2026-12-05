@@ -1,6 +1,6 @@
 {
-  "version": "1.100.59",
-  "chromium": "158.0.8127.92",
-  "url": "https://github.com/brave/brave-browser/releases/download/v1.100.59/brave-origin_1.100.59_amd64.deb",
-  "hash": "sha256-zjilCvw0Sa6cMFEAYIxqurGjDIX3UZFRh718Y0src28="
+  "version": "1.100.62",
+  "chromium": "158.0.8127.108",
+  "url": "https://github.com/brave/brave-browser/releases/download/v1.100.62/brave-origin_1.100.62_amd64.deb",
+  "hash": "sha256-hs7qTvVEJ+PIVDyhsN/XWYdPAunZrzGL+sHabE8zMDs="
 }
