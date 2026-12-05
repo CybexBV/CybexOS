@@ -160,3 +160,11 @@ test("the seeded Voxtype configuration streams, detects silence and keeps the mo
     assert.match(helper, /CPU_FEATURES = \("sse4_2", "avx", "avx2", "fma", "f16c", "bmi2"\)/);
     assert.match(dictation, /readonly property bool available: Settings\.developerToolsConfigured && cpuSupported/);
 });
+
+test("the dictation pill spins its working indicator and respects reduced motion", () => {
+    const pill = read("DictationPill.qml");
+    const glyph = pill.slice(pill.indexOf("id: statusGlyph"), pill.indexOf("id: statusGlyph") + 1200);
+    assert.match(glyph, /RotationAnimator on rotation\s*\{/);
+    assert.match(glyph, /running:\s*root\.working && !root\.tidying && root\.visible && !Theme\.reducedMotion/);
+    assert.match(glyph, /onRunningChanged:\s*if \(!running\) statusGlyph\.rotation = 0/);
+});

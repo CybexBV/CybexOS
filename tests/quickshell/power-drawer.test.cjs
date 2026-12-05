@@ -32,6 +32,11 @@ test("power profiles are one accessible segmented radio", () => {
     assert.match(power, /Accessible\.onPressAction:\s*profileGroup\.choose\(profileChoice\.index\)/);
     assert.match(power,
         /onClicked:\s*\{\s*profileChoice\.forceActiveFocus\(\);\s*PowerProfiles\.profile = profileChoice\.modelData\.profile;/);
+    assert.match(power, /border\.width:\s*Theme\.cardEdgeWidth\s*border\.color:\s*Theme\.cardEdge/);
+    assert.match(power, /radius:\s*Theme\.concentricRadius\(profileGroup\.radius, 3\)/);
+    assert.match(power, /color:\s*on \? Theme\.segmentSelected : "transparent"/);
+    assert.doesNotMatch(power, /Qt\.rgba\(1, 1, 1, 0\.10\)/,
+        "battery bar track must use a theme-aware hairline, not dark-only white alpha");
 });
 
 test("power profiles answer the keyboard like the shell's other segmented choices", () => {

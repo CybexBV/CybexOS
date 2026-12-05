@@ -90,3 +90,12 @@ test("a renamed row is still found first by its former name", () => {
                 `${row.label}: aliases must be non-empty strings`);
     }
 });
+
+test("the settings palette distinguishes the selected row from a hovered row", () => {
+    const palette = require("node:fs").readFileSync(
+        require("node:path").join(require("./shell.cjs").shellDir, "Settings/SettingsPalette.qml"), "utf8");
+    assert.match(palette,
+        /color:\s*result\.selected \? Theme\.selectedFill\s*:\s*resultMouse\.containsMouse \? Theme\.hoverFill : "transparent"/);
+    assert.match(palette,
+        /visible:\s*result\.selected[\s\S]{0,240}?width:\s*Theme\.selectedEdgeWidth[\s\S]{0,240}?color:\s*Theme\.selectedMark/);
+});

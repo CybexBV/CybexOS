@@ -147,7 +147,7 @@ Column {
         x: 4
         height: 8
         radius: 4
-        color: Qt.rgba(1, 1, 1, 0.10)
+        color: Theme.hairline
 
         Rectangle {
             anchors.left: parent.left
@@ -387,6 +387,8 @@ Column {
         height: 38
         radius: 10
         color: Theme.chip
+        border.width: Theme.cardEdgeWidth
+        border.color: Theme.cardEdge
         Accessible.role: Accessible.Grouping
         Accessible.name: I18n.tr("Power mode")
 
@@ -411,8 +413,8 @@ Column {
                     width: (parent.width - 3 * (profileGroup.profiles.length - 1))
                         / profileGroup.profiles.length
                     height: parent.height
-                    radius: 8
-                    color: on ? Theme.chipHover : "transparent"
+                    radius: Theme.concentricRadius(profileGroup.radius, 3)
+                    color: on ? Theme.segmentSelected : "transparent"
                     activeFocusOnTab: on || (!profileGroup.anyChosen && index === 0)
                     border.width: Theme.focusWidth(activeFocus)
                     border.color: Theme.focusRing

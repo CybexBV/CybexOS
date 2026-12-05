@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "Common"
@@ -70,6 +71,20 @@ PanelWindow {
         }
     }
 
+    RectangularShadow {
+        visible: !Theme.glassActive
+        x: pill.x
+        y: pill.y
+        width: pill.width
+        height: pill.height
+        radius: pill.radius
+        opacity: pill.opacity
+        blur: Theme.scaled(16)
+        spread: 0
+        offset.y: Theme.scaled(4)
+        color: Theme.shadowColor
+    }
+
     Rectangle {
         id: pill
 
@@ -82,8 +97,9 @@ PanelWindow {
         implicitHeight: Math.max(Theme.controlHeight, row.implicitHeight + Theme.scaled(20))
         radius: height / 2
         color: Theme.panelSurface
-        border.width: 1
-        border.color: root.muted ? Theme.redBorder : Theme.popBorder
+        border.width: Math.max(1, Theme.surfaceBorderWidth)
+        border.color: root.muted ? Theme.redBorder
+            : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
 
         // The OSD answers a key press, so it keeps the launcher's brisk
         // timing rather than a panel's (2026-11-24 review): a fade of at most

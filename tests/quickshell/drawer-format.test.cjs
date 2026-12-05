@@ -55,6 +55,24 @@ test("the tab strip keeps every label whole: one row, then more rows", () => {
     assert.equal(F.tabLayout([500], [520], 300, 2).columns, 1);
 });
 
+test("the default six tabs stay on one row at Space Grotesk 14 px", () => {
+    // Measured glyph advances for Space Grotesk Regular at 14 px:
+    // Overview 62, Sound 44, Network 57, Bluetooth 69, Power 42, Alerts 40.
+    // With DrawerTabs' 3 px side padding, 12 px drawer padding, 3 px strip
+    // inset, and 2 px gaps, both the 410 px default and an existing 400 px
+    // saved width hold all six tabs on one row without clipping.
+    const labels = [62, 44, 57, 69, 42, 40];
+    const stacked = labels.map(w => Math.max(19, w) + 6);
+    const inline = labels.map(w => 19 + 7 + w + 6);
+    for (const drawerWidth of [410, 400]) {
+        const inner = drawerWidth - 24 - 6;
+        const layout = F.tabLayout(stacked, inline, inner, 2);
+        assert.equal(layout.rows, 1, `drawer ${drawerWidth} px must stay on one row`);
+        assert.equal(layout.stacked, true);
+        assert.ok(layout.widths.every((w, i) => w >= stacked[i]));
+    }
+});
+
 test("a segmented choice answers keys the way a radio group does", () => {
     const K = F.KEYS;
     // Qt's own key codes, so QML can pass event.key straight through.

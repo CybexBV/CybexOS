@@ -43,9 +43,10 @@ def config(tokens):
     table for the default dark tokens; a test keeps the two equal."""
     colors = tokens['colors']
     accent, stroke, red = rgb(colors['accent']), rgb(colors['stroke']), rgb(colors['red'])
-    # Borders are 0 px in the vendor look, so these only show once user.lua
-    # gives windows a border, as the shell's own focus ring would draw it.
-    borders = {'active_border': accent, 'inactive_border': stroke}
+    # A 1 px neutral rim separates tiled and floating windows without turning
+    # the active pane into an accent frame. Grouped tabs keep the accent.
+    active_border = rgb(theme_tokens.mix(colors['stroke'], colors['text'], 0.24))
+    borders = {'active_border': active_border, 'inactive_border': stroke}
     group = {
         'border_active': accent, 'border_inactive': stroke,
         'border_locked_active': red, 'border_locked_inactive': stroke,
@@ -62,13 +63,13 @@ def config(tokens):
         'text_color': text, 'text_color_inactive': muted,
         'text_color_locked_active': text, 'text_color_locked_inactive': muted,
     }
-    # A dark shadow is the base itself, nearly opaque, as it has always been;
-    # on a light desktop that would be a smudge, so there the ink is used,
-    # faintly.
+    # Floating windows cast a wide soft drop shadow (tiled windows disable
+    # shadows in looknfeel.lua). Use neutral translucent black in dark mode
+    # and a light touch of the text ink in light mode.
     if tokens['mode'] == 'dark':
-        shadow = rgba(colors['background'], 0xee / 255)
+        shadow = rgba('#000000', 0x80 / 255)
     else:
-        shadow = rgba(colors['text'], 0x30 / 255)
+        shadow = rgba(colors['text'], 0x28 / 255)
     return {
         'general': {'col': borders},
         'decoration': {'shadow': {'color': shadow}},

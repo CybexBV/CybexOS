@@ -103,11 +103,20 @@ Singleton {
     // this surface. This is also the exact solid-mode fill.
     readonly property color barBg: Settings.effectiveBarColor
 
+    // Bar-attached popouts follow barBg only while the shell copy ladder stays
+    // at 4.5:1 on the popout and its nested fills; contrasting or mid-tone bar
+    // colours fall back to `background` so popover text never loses contrast.
+    readonly property color popoutBg: SettingsHelpers.popoutBg(
+        barBg.toString(), background.toString(), textFaint.toString(),
+        dark, darkCardAlpha, chipHoverAlpha, lightInk.toString())
+
     // ---- glass ------------------------------------------------------------
     // The bar is the lighter glass; panels sit a step denser so copy stays
     // readable over a busy wallpaper.
     readonly property color glass: Qt.rgba(barBg.r, barBg.g, barBg.b,
         dark ? 0.52 : 0.55)
+    readonly property color glassPopout: Qt.rgba(popoutBg.r, popoutBg.g,
+        popoutBg.b, dark ? 0.72 : 0.80)
     readonly property color glassStrong: Qt.rgba(popBg.r, popBg.g, popBg.b,
         dark ? 0.72 : 0.80)
     // Menus that float above a panel need to stay legible over it.
@@ -124,9 +133,14 @@ Singleton {
     // references without making nested chip/tile fills opaque.
     readonly property bool glassActive: Settings.glassEnabled && !Settings.highContrast
     readonly property color barSurface: glassActive ? glass : barBg
+    readonly property color popoutSurface: glassActive ? glassPopout : popoutBg
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg
     readonly property color surfaceMenu: glassActive ? glassMenu : menuBg
     readonly property color panelSurface: glassActive ? glassPanel : background
+    // Drop shadow tint for detached solid surfaces (visible only when
+    // !glassActive so compositor blur never smears the shadow margin).
+    readonly property color shadowColor: dark
+        ? Qt.rgba(0, 0, 0, 0.50) : Qt.rgba(0, 0, 0, 0.18)
     // Full-screen scrim behind the shortcut sheet. It dims in both modes: a
     // pale wash in light mode brightened the whole screen behind a modal.
     readonly property color scrim: dark

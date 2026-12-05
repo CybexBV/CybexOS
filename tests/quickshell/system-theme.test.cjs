@@ -178,3 +178,17 @@ test("the text size is validated, defaults for older exports, and maps to one ra
         "print(json.dumps([t.scaled(v, {'font': {'size': 21}}) for v in (84, 85, 18, 1)]))"),
     [126, 128, 27, 2]);
 });
+
+test("SystemTheme exports clock24 and the validator defaults older exports to 24-hour time", () => {
+    assert.match(read("Common/SystemTheme.qml"), /\bclock24:\s*Settings\.clock24\b/);
+    assert.equal(tokensModule("print(json.dumps(t.validate(json.loads(sys.stdin.read()))['clock24']))",
+        darkTokens()), true);
+    assert.equal(tokensModule("print(json.dumps(t.validate(json.loads(sys.stdin.read()))['clock24']))",
+        { ...darkTokens(), clock24: false }), false);
+    const bad = tokensModule(
+        "raw = json.loads(sys.stdin.read())\n"
+        + "try:\n    t.validate(raw)\n    print('null')\n"
+        + "except t.TokenError as e:\n    print(json.dumps(str(e)))",
+        { ...darkTokens(), clock24: "12h" });
+    assert.match(bad, /clock24/);
+});

@@ -256,7 +256,7 @@ Surface {
         if (index < 0)
             return esc(value);
         return esc(value.slice(0, index))
-            + `<font color="${Theme.accent}">` + esc(value.slice(index, index + term.length)) + "</font>"
+            + `<font color="${Theme.accentText}">` + esc(value.slice(index, index + term.length)) + "</font>"
             + esc(value.slice(index + term.length));
     }
 

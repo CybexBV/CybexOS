@@ -310,3 +310,12 @@ test("Top processes shows five rows, three when short, and reveals × on demand"
     assert.doesNotMatch(processes, /Show all/);
     assert.doesNotMatch(processes, /Timer\s*\{/, "revealing × needs no timer");
 });
+
+test("Now Playing clips cover art with MediaArt and gives Play a state layer", () => {
+    assert.match(overview, /MediaArt\s*\{[\s\S]{0,350}?radius:\s*8[\s\S]{0,160}?player:\s*Media\.player/);
+    const play = overview.slice(overview.indexOf("id: playButton"), overview.indexOf("id: playButton") + 1800);
+    assert.match(play, /StateLayer\s*\{[\s\S]{0,240}?tint:\s*Theme\.accentFg/);
+    const section = untranslated(fs.readFileSync(path.join(shellDir, "Popovers", "SectionLabel.qml"), "utf8"));
+    assert.doesNotMatch(section, /root\.width \* 0\.4/,
+        "section detail text uses the remaining width instead of truncating at 40%");
+});

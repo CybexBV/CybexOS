@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import "../Common"
 import "../Popovers"
 import "../Common/PanelRegistryData.js" as PanelRegistry
@@ -680,6 +681,16 @@ Item {
             }
         ]
 
+        RectangularShadow {
+            visible: !Theme.glassActive
+            anchors.fill: surface
+            radius: surface.radius
+            blur: Theme.scaled(16)
+            spread: 0
+            offset.y: Theme.scaled(3)
+            color: Theme.shadowColor
+        }
+
         Rectangle {
             id: surface
 
@@ -689,7 +700,7 @@ Item {
             anchors.top: parent.top
             height: Math.max(1, host.renderedCardH)
             radius: Theme.popRadius
-            color: host.activePanel ? host.activePanel.surfaceColor : Theme.barSurface
+            color: host.activePanel ? host.activePanel.surfaceColor : Theme.popoutSurface
             border.width: Theme.surfaceBorderWidth
             border.color: host.activePanel
                 ? host.activePanel.surfaceBorderColor : Theme.surfaceBorderColor

@@ -342,8 +342,18 @@ Item {
                             visible: !result.heading
                             anchors.fill: parent
                             radius: Theme.chipRadius + 1
-                            color: result.selected ? Theme.chip
+                            color: result.selected ? Theme.selectedFill
                                 : resultMouse.containsMouse ? Theme.hoverFill : "transparent"
+
+                            Rectangle {
+                                visible: result.selected
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Theme.selectedEdgeWidth
+                                height: Math.max(Theme.scaled(12), parent.height - Theme.scaled(14))
+                                radius: width / 2
+                                color: Theme.selectedMark
+                            }
 
                             Rectangle {
                                 id: glyphTile

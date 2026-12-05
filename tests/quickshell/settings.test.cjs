@@ -236,7 +236,7 @@ test("schema twenty-three keeps safe defaults and exposes accessibility preferen
     assert.match(helpers, /var VERSION = 36/);
     // Schema 17: the drawer becomes configurable (turn-3 settings design).
     assert.match(helpers, /drawerHover: "open"/);
-    assert.match(helpers, /drawerWidth: 400/);
+    assert.match(helpers, /drawerWidth: 410/);
     assert.match(helpers, /function normalizeDrawerTabs\(raw\)/);
     assert.match(helpers, /function normalizeDrawerOverview\(raw\)/);
     assert.match(helpers, /id === "overview" \? true/,

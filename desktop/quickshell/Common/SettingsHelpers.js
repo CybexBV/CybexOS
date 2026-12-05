@@ -479,7 +479,7 @@ function defaults() {
         drawerTabs: defaultDrawerTabs(),
         drawerOverview: defaultDrawerOverview(),
         drawerHover: "open",
-        drawerWidth: 400,
+        drawerWidth: 410,
         // The Control Center button's icon, and whether the fish prompt
         // shows it too (off: the prompt keeps the operating system's icon).
         controlIcon: "cybex",
@@ -646,6 +646,9 @@ function disabledTone(background, foreground) { return ColorHelpers.disabledTone
 function ensureContrast(value, background, target) { return ColorHelpers.ensureContrast(value, background, target); }
 function stateTokens(accent, reference, dark) { return ColorHelpers.stateTokens(accent, reference, dark); }
 function barPalette(background) { return ColorHelpers.barPalette(background); }
+function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chipAlpha, lightInk) {
+    return ColorHelpers.popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chipAlpha, lightInk);
+}
 function semanticPalette(background, onSurface, onSurfaceVariant) {
     return ColorHelpers.semanticPalette(background, onSurface, onSurfaceVariant);
 }
@@ -1403,6 +1406,7 @@ var exported = {
     stateTokens: stateTokens,
     mixHex: mixHex,
     barPalette: barPalette,
+    popoutBg: popoutBg,
     semanticPalette: semanticPalette,
     THEME_PALETTE_KEYS: THEME_PALETTE_KEYS,
     defaultThemePalette: defaultThemePalette,

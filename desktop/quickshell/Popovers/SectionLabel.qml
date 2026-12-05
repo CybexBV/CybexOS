@@ -27,8 +27,8 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: 2
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, Math.max(0, root.width - 2
-            - (root.detail === "" ? 0 : detailText.width + Theme.iconTextSpacing)))
+        width: Math.min(implicitWidth, Math.max(0,
+            root.detail === "" ? root.width - 2 : Math.round((root.width - 2) * 0.5)))
         elide: Text.ElideRight
         font.family: Theme.fontLabel
         font.pixelSize: Theme.typography.section
@@ -42,7 +42,8 @@ Item {
         anchors.left: label.right
         anchors.leftMargin: root.detail === "" ? 0 : Theme.iconTextSpacing
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, root.width * 0.4)
+        width: Math.min(implicitWidth, Math.max(0,
+            root.width - 2 - label.width - Theme.iconTextSpacing))
         elide: Text.ElideRight
         text: root.detail
         font.family: Theme.fontMenu

@@ -9,6 +9,8 @@ test("Software Update reviews devices and displays fwupd requests without a term
     const review = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/ReadyPage.qml"), "utf8");
     assert.match(review, /updateFirmwareDevice/);
     assert.match(review, /Firmware changes cannot be undone/);
+    assert.match(review, /columns:\s*width >= Theme\.scaled\(460\) \? 2 : 1/,
+        "the app grid switches to two columns inside its 560 px max-width column");
     const updates = fs.readFileSync(path.join(shellDir, "Common/Updates.qml"), "utf8");
     assert.doesNotMatch(updates, /openFirmware|firmware-update.*interactive/);
     const view = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/UpdateView.qml"), "utf8");

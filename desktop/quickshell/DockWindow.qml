@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -202,6 +203,16 @@ PanelWindow {
                 + root.hideShift
             width: card.width
             height: root.dockHeight
+
+            RectangularShadow {
+                visible: !Theme.glassActive
+                anchors.fill: card
+                radius: card.radius
+                blur: Theme.scaled(14)
+                spread: 0
+                offset.y: Theme.scaled(3)
+                color: Theme.shadowColor
+            }
 
             Rectangle {
                 id: card

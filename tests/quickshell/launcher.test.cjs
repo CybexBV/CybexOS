@@ -132,14 +132,14 @@ test("the launcher's layer surface is the card's envelope, not the output", () =
         "anchoring opposite edges stretches the surface across the output");
     assert.match(window, /exclusionMode:\s*ExclusionMode\.Ignore/,
         "margins must count from the output edge, not from the bar's zone");
-    assert.match(window, /implicitWidth:\s*launcherView\.implicitWidth/);
+    assert.match(window, /implicitWidth:\s*launcherView\.implicitWidth \+ root\.shadowPad \* 2/);
     // A fixed envelope: the surface must not follow the card's animated
     // height, or every result-count change reconfigures and reblurs it.
-    assert.match(window, /implicitHeight:\s*root\.travel \+ launcherView\.fullHeight/);
-    assert.match(window, /top:\s*root\.cardTop - root\.travel/);
+    assert.match(window, /implicitHeight:\s*root\.travel \+ launcherView\.fullHeight \+ root\.shadowPad \* 2/);
+    assert.match(window, /top:\s*root\.cardTop - root\.travel - root\.shadowPad/);
     assert.match(window,
-        /left:\s*Math\.round\(\(root\.outputWidth - launcherView\.implicitWidth\) \/ 2\)/);
-    assert.match(window, /y:\s*root\.travel/);
+        /left:\s*Math\.max\(0,\s*Math\.round\(\(root\.outputWidth - launcherView\.implicitWidth\) \/ 2\) - root\.shadowPad\)/);
+    assert.match(window, /y:\s*root\.shadowPad \+ root\.travel/);
     // The view's envelope comes from the output: the window is sized from the
     // view, so reading the window back would shrink the card on every pass.
     assert.match(window, /outputWidth:\s*root\.screen \? root\.screen\.width : 0/);
@@ -407,4 +407,11 @@ test("the Ask Whiz row shows a listening Whiz, the quoted query and the Enter ke
     assert.match(askRow, /text: "“" \+ root\.askQuote\s*textFormat: Text\.PlainText[\s\S]*?elide: Text\.ElideRight/);
     assert.match(askRow, /id: closingQuote\s*text: "”"/);
     assert.match(askRow, /text: "Enter" \/\/ i18n: untranslated \(key name\)/);
+});
+
+test("launcher match highlights use the contrast-checked accent text token", () => {
+    const view = read("LauncherView.qml");
+    const fn = view.slice(view.indexOf("function highlight("), view.indexOf("function highlight(") + 600);
+    assert.match(fn, /\$\{Theme\.accentText\}/);
+    assert.doesNotMatch(fn, /\$\{Theme\.accent\}/);
 });

@@ -113,6 +113,9 @@ def validate(raw):
     glass = raw.get('glass')
     if not isinstance(glass, bool):
         raise TokenError('glass is not a boolean')
+    clock24 = raw.get('clock24', True)
+    if not isinstance(clock24, bool):
+        raise TokenError('clock24 is not a boolean')
     return {
         'v': VERSION,
         'mode': mode,
@@ -122,6 +125,7 @@ def validate(raw):
                  'size': _size(font.get('size'))},
         'radius': radius,
         'glass': glass,
+        'clock24': clock24,
         'wallpaper': _path(raw.get('wallpaper', '')),
     }
 

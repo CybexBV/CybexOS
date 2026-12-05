@@ -673,6 +673,8 @@ Column {
                 height: 26
                 radius: 7
                 color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
                 opacity: NetworkDetails.dnsBusy ? 0.5 : 1
 
                 Row {
@@ -695,8 +697,8 @@ Column {
 
                             width: dnsChoiceText.implicitWidth + 14
                             height: 22
-                            radius: 5
-                            color: on ? Theme.chipHover : "transparent"
+                            radius: Theme.concentricRadius(dnsGroup.radius, 2)
+                            color: on ? Theme.segmentSelected : "transparent"
                             activeFocusOnTab: on || (!dnsGroup.anyChosen && index === 0)
                             border.width: Theme.focusWidth(activeFocus)
                             border.color: Theme.focusRing

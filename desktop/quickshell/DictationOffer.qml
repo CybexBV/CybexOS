@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "Common"
@@ -89,6 +90,20 @@ PanelWindow {
         }
     }
 
+    RectangularShadow {
+        visible: !Theme.glassActive
+        x: card.x
+        y: card.y
+        width: card.width
+        height: card.height
+        radius: card.radius
+        opacity: card.opacity
+        blur: Theme.scaled(16)
+        spread: 0
+        offset.y: Theme.scaled(4)
+        color: Theme.shadowColor
+    }
+
     Rectangle {
         id: card
 
@@ -100,8 +115,8 @@ PanelWindow {
         height: column.implicitHeight + Theme.scaled(40)
         radius: Theme.popRadius
         color: Theme.panelSurface
-        border.width: 1
-        border.color: Theme.popBorder
+        border.width: Math.max(1, Theme.surfaceBorderWidth)
+        border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
         Accessible.role: Accessible.Dialog
         Accessible.name: I18n.tr("Make dictation more accurate")
 
