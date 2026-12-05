@@ -21,9 +21,15 @@ Singleton {
         return AppEnvironmentHelpers.context(command, overrides, extra);
     }
 
+    // An app's command (a list), started in a scope of its own in app.slice
+    // rather than in the shell's memory group (assets/scripts/cybexos-launch).
+    function scoped(command) {
+        return AppEnvironmentHelpers.scoped(command);
+    }
+
     // Starts a program (a command list) as the session would.
     function run(command) {
-        Quickshell.execDetached(context(command));
+        Quickshell.execDetached(context(scoped(command)));
     }
 
     CommandRequest {

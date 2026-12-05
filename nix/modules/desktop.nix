@@ -5,6 +5,17 @@ let cfg = config.cybexos;
     encryptionCheck = pkgs.callPackage ../packages/encryption-check.nix { source = ../..; };
     # The login screen's look (desktop/sddm, docs/branding.md).
     loginTheme = pkgs.callPackage ../packages/sddm-theme.nix { source = ../..; };
+    # Hyprland runs in the desktop login's session scope. Kept out of swap,
+    # the compositor stays quick when apps fill the memory: they start in
+    # app.slice instead (assets/scripts/cybexos-launch), where they swap as
+    # usual. MemoryMax stays unset, so no limit ever kills the session. pam_exec runs this as root once pam_systemd
+    # has made the scope; only SDDM's desktop logins have it, not SSH or a
+    # console, whose work should swap normally.
+    sessionMemory = pkgs.writeShellScript "cybexos-session-memory" ''
+      id=''${XDG_SESSION_ID:-}
+      case $id in ""|*[!A-Za-z0-9]*) exit 0 ;; esac
+      exec ${config.systemd.package}/bin/systemctl set-property --runtime "session-$id.scope" MemorySwapMax=0
+    '';
     # The login screen must stay identical across releases that do not change
     # how logging in works, so the updater can skip their test boot: the
     # session runs the booted generation's own cybexos-session, whose script
@@ -134,6 +145,13 @@ in {
       order = 50; control = "requisite";
       modulePath = "${pkgs.pam}/lib/security/pam_exec.so";
       args = [ "quiet" "${encryptionCheck}/bin/cybexos-verify-encryption" ];
+    };
+    # Both SDDM logins, the password and the automatic one, include this
+    # session stack; it runs after the login stack's pam_systemd.
+    security.pam.services.sddm.rules.session.cybexos-session-memory = {
+      order = 10200; control = "optional";
+      modulePath = "${pkgs.pam}/lib/security/pam_exec.so";
+      args = [ "quiet" "type=open_session" "${sessionMemory}" ];
     };
     # One automatic login per boot: a restarted SDDM daemon would otherwise
     # treat its first display as a fresh boot. The marker lives on tmpfs.
@@ -340,6 +358,10 @@ in {
         ExecStart = "${cfg.desktopPackage}/bin/cybexos-runtime exec quickshell";
         ExecStopPost = "${cfg.desktopPackage}/bin/cybexos-runtime shell record-stop";
         Restart = "on-failure"; RestartSec = 2;
+        # The bar, launcher and panels stay in RAM, as Hyprland does
+        # (sessionMemory above); apps the shell starts get scopes of their
+        # own in app.slice (AppEnvironment.scoped).
+        MemorySwapMax = 0;
       };
       environment = {
         PYTHONDONTWRITEBYTECODE = "1";

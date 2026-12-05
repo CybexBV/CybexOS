@@ -44,10 +44,21 @@ function context(command, overrides, extra) {
     return result;
 }
 
+// The shell runs in quickshell.service, which is kept out of swap
+// (nix/modules/desktop.nix). An app it starts goes into a scope of its own in
+// app.slice instead, so it swaps like any other program and outlives a shell
+// restart. The command stays a list: the sh only passes it on, and starts
+// it as before where cybexos-launch is missing (a checkout's test session).
+var SCOPED = 'command -v cybexos-launch >/dev/null 2>&1 && exec cybexos-launch -- "$@"; exec "$@"';
+function scoped(command) {
+    return ["sh", "-c", SCOPED, "cybexos-launch"].concat(Array.from(command || []));
+}
+
 var exported = {
     SESSION_KEYS: SESSION_KEYS,
     overridesFrom: overridesFrom,
-    context: context
+    context: context,
+    scoped: scoped
 };
 
 if (typeof module !== "undefined" && module.exports)

@@ -63,11 +63,34 @@ test("the shell reads the session's environment once, at start", () => {
     assert.match(qml, /root\.overrides = AppEnvironmentHelpers\.overridesFrom\(body\)/);
     assert.match(qml, /Component\.onCompleted: request\.running = true/);
     assert.equal((qml.match(/request\.running = true/g) || []).length, 1, "read once, never again");
-    assert.match(qml, /function run\(command\) \{\s*Quickshell\.execDetached\(context\(command\)\);/);
+    assert.match(qml, /function run\(command\) \{\s*Quickshell\.execDetached\(context\(scoped\(command\)\)\);/);
     assert.match(read("Common/qmldir"), /^singleton AppEnvironment AppEnvironment\.qml$/m);
     assert.match(read("shell.qml"), /Component\.onCompleted: \{[^}]*void AppEnvironment\.loaded;/);
     assert.match(read("Common/Pointer.qml"),
         /PointerHelpers\.launchContext\(desktopEntry, current, args,\s*AppEnvironment\.overrides\)/);
+});
+
+test("an app the shell starts gets a scope of its own, its command untouched", () => {
+    const { spawnSync } = require("node:child_process");
+    const command = ["printf", "%s|", "a; b", "x y", "$HOME"];
+    const scoped = A.scoped(command);
+    assert.deepEqual(command, ["printf", "%s|", "a; b", "x y", "$HOME"], "the caller's list is not changed");
+    // Without cybexos-launch on PATH the command runs as given, argv intact.
+    const bare = spawnSync(scoped[0], scoped.slice(1), { env: { PATH: "/nonexistent:" + process.env.PATH
+        .split(":").filter(dir => !require("node:fs").existsSync(dir + "/cybexos-launch")).join(":") }, encoding: "utf8" });
+    assert.equal(bare.stdout, "a; b|x y|$HOME|");
+    // With it, cybexos-launch gets the command after "--".
+    const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "scoped-"));
+    try {
+        fs.writeFileSync(path.join(bin, "cybexos-launch"), `#!${require("./shell.cjs").executable("sh")}\nprintf "launch:"; printf "%s|" "$@"\n`, { mode: 0o755 });
+        const launched = spawnSync(scoped[0], scoped.slice(1), { env: { PATH: bin + ":" + process.env.PATH }, encoding: "utf8" });
+        assert.equal(launched.stdout, "launch:--|printf|%s||a; b|x y|$HOME|");
+    } finally {
+        fs.rmSync(bin, { recursive: true, force: true });
+    }
+    assert.match(read("Common/Pointer.qml"),
+        /context\.command = AppEnvironment\.scoped\(context\.command\);\s*Quickshell\.execDetached\(context\);/);
 });
 
 test("every place the shell starts an app or a terminal passes the session's variables", () => {
