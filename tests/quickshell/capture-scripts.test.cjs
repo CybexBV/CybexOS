@@ -213,6 +213,94 @@ for i in $(seq 1 20000); do printf 'application/x-filler-%d\\n' "$i"; done`);
     assert.equal(fs.readFileSync(path.join(f.log, "stored"), "utf8"), "hello");
 });
 
+// A cliphist with a one-file-per-entry history, a clipboard that is empty
+// while $TEST_LOG/empty exists, and a wl-copy that records what it serves.
+function persistStubs(f, { focused = "kitty" } = {}) {
+    const db = path.join(f.base, "db");
+    fs.mkdirSync(db);
+    f.stub("cliphist", `db="${db}"
+case "$*" in
+  *store) data=$(cat); [ -n "$data" ] || exit 0
+    n=$(( $(ls "$db" | wc -l) + 1 )); printf '%s' "$data" > "$db/$n" ;;
+  list) for n in $(ls "$db" | sort -rn); do printf '%s\\t%s\\n' "$n" "$(cat "$db/$n")"; done ;;
+  decode) read -r id; cat "$db/$id" ;;
+esac`);
+    f.stub("wl-paste", `[ -e "$TEST_LOG/empty" ] && exit 1
+printf '%s\\n' text/plain`);
+    f.stub("wl-copy", `printf '%s\\n' "$*" > "$TEST_LOG/copy-args"; cat > "$TEST_LOG/copied"`);
+    f.stub("hyprctl", `printf 'Window 1 -> x:\\n\\tclass: %s\\n' "${focused}"`);
+}
+
+function clipboardEvent(f, state, input = "", type = "text/plain;charset=utf-8") {
+    const result = spawnSync("bash", [path.join(scripts, "clipboard-history-store")], {
+        env: { ...f.env, CLIPBOARD_STATE: state, CLIPBOARD_TYPE: type }, input, encoding: "utf8",
+        timeout: 10_000
+    });
+    assert.equal(result.status, 0, result.stderr);
+}
+
+test("the last copy is put back once its app closes, as the type it was", t => {
+    const f = fixture(t);
+    persistStubs(f);
+    clipboardEvent(f, "data", "first");
+    clipboardEvent(f, "data", "second");
+    fs.writeFileSync(path.join(f.log, "empty"), "");
+    clipboardEvent(f, "nil");
+    assert.equal(fs.readFileSync(path.join(f.log, "copied"), "utf8"), "second");
+    assert.equal(fs.readFileSync(path.join(f.log, "copy-args"), "utf8").trim(),
+        "--type text/plain;charset=utf-8");
+
+    // The other watcher's empty event comes next: restored once, not twice.
+    fs.rmSync(path.join(f.log, "copied"));
+    clipboardEvent(f, "nil");
+    assert.ok(!fs.existsSync(path.join(f.log, "copied")));
+});
+
+test("an image goes back as an image", t => {
+    const f = fixture(t);
+    persistStubs(f);
+    clipboardEvent(f, "data", "PNGDATA", "image/png");
+    fs.writeFileSync(path.join(f.log, "empty"), "");
+    clipboardEvent(f, "nil");
+    assert.equal(fs.readFileSync(path.join(f.log, "copied"), "utf8"), "PNGDATA");
+    assert.equal(fs.readFileSync(path.join(f.log, "copy-args"), "utf8").trim(), "--type image/png");
+});
+
+test("nothing is put back over a live clipboard, a secret or a copy cliphist skipped", t => {
+    // Something else is on the clipboard by the time the empty event runs.
+    let f = fixture(t);
+    persistStubs(f);
+    clipboardEvent(f, "data", "kept");
+    clipboardEvent(f, "nil");
+    assert.ok(!fs.existsSync(path.join(f.log, "copied")));
+
+    // A password manager's marked secret disarms the entry before it.
+    f = fixture(t);
+    persistStubs(f);
+    clipboardEvent(f, "data", "before");
+    clipboardEvent(f, "sensitive", "hunter2");
+    fs.writeFileSync(path.join(f.log, "empty"), "");
+    clipboardEvent(f, "nil");
+    assert.ok(!fs.existsSync(path.join(f.log, "copied")), "a cleared secret must not bring back anything");
+
+    // A copy made in a password manager's window, marked or not.
+    f = fixture(t);
+    persistStubs(f, { focused: "1Password" });
+    clipboardEvent(f, "data", "hunter2");
+    fs.writeFileSync(path.join(f.log, "empty"), "");
+    clipboardEvent(f, "nil");
+    assert.ok(!fs.existsSync(path.join(f.log, "copied")));
+
+    // cliphist kept nothing (blank text): the older entry is not the copy.
+    f = fixture(t);
+    persistStubs(f);
+    clipboardEvent(f, "data", "older");
+    clipboardEvent(f, "data", "");
+    fs.writeFileSync(path.join(f.log, "empty"), "");
+    clipboardEvent(f, "nil");
+    assert.ok(!fs.existsSync(path.join(f.log, "copied")));
+});
+
 // ---- Colour picker -----------------------------------------------------------
 
 function pickerStubs(f, { picked = "[LOG] picking\n#1e1e2e", status = 0, magickFails = false } = {}) {

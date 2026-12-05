@@ -1,24 +1,90 @@
 #!/usr/bin/env bash
 # cliphist watcher target: skip clipboard formats that password managers mark
-# as concealed, and keep the history database bounded.
+# as concealed, keep the history database bounded, and keep the last copy
+# pasteable after the app it came from closes.
+#
+# On Wayland the app you copied from serves the clipboard itself, so closing
+# it empties the clipboard. When that happens, this puts the entry just
+# stored back, from the history, as the plain text or image it was. The live
+# selection is never touched while its app is still there, so rich formats
+# keep working. A copy that a password manager marks as secret, or one made
+# while a password manager has focus, is never put back.
 
 set -euo pipefail
+
+state_dir=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/cybexos/clipboard}
+
+# What the next empty clipboard may restore: "armed ID TYPE" or "off".
+set_state() {
+  [[ -n $state_dir ]] || return 0
+  (umask 077; mkdir -p "$state_dir")
+  printf '%s\n' "$1" > "$state_dir/state.tmp"
+  mv -f "$state_dir/state.tmp" "$state_dir/state"
+}
+
+lock() {
+  [[ -n $state_dir ]] || return 1
+  (umask 077; mkdir -p "$state_dir")
+  exec 9>"$state_dir/lock"
+  flock -w 5 9
+}
 
 # Consume the watcher payload so wl-paste can complete cleanly without ever
 # passing the secret bytes to cliphist.
 discard() {
   cat >/dev/null
+  if lock; then set_state off; fi
   exit 0
 }
 
-# wl-paste --watch (wl-clipboard 2.2+) classifies each offer itself: one that
-# carries x-kde-passwordManagerHint=secret arrives as "sensitive". That needs
-# no second look at the selection, which may already have changed by the time
-# this runs. "clear" still reaches cliphist, which drops the entry a password
-# manager has just cleared.
-if [[ ${CLIPBOARD_STATE:-} == sensitive ]]; then
-  discard
-fi
+newest_id() {
+  local line
+  line=$(cliphist list 2>/dev/null | head -n 1) || true
+  line=${line%%$'\t'*}
+  [[ $line =~ ^[0-9]+$ ]] && printf '%s' "$line"
+}
+
+# Window classes of password managers that copy secrets without the hint.
+password_manager_focused() {
+  local class
+  class=$(hyprctl activewindow 2>/dev/null | sed -n 's/^[[:space:]]*class: //p' | head -n 1) || true
+  grep -Eiq '1password|bitwarden|keepass|proton.?pass|enpass|seahorse|secrets' <<<"$class"
+}
+
+# The clipboard is empty: put the entry stored last back, unless something
+# else was copied meanwhile or the entry is gone from the history.
+restore() {
+  lock || exit 0
+  # An app that replaces its own copy clears the clipboard for a moment.
+  sleep 0.3
+  local state id type
+  state=$(cat "$state_dir/state" 2>/dev/null) || exit 0
+  read -r state id type <<<"$state" || true
+  local mime='^(text|image)/[A-Za-z0-9.+=;_-]+$'
+  [[ $state == armed && $id =~ ^[0-9]+$ && $type =~ $mime ]] || exit 0
+  if wl-paste --list-types >/dev/null 2>&1; then
+    exit 0
+  fi
+  set_state off
+  # wl-copy stays behind to serve the clipboard: not on the lock or our pipes.
+  printf '%s\n' "$id" | cliphist decode 2>/dev/null \
+    | wl-copy --type "$type" >/dev/null 2>&1 9>&- || true
+  exit 0
+}
+
+case ${CLIPBOARD_STATE:-} in
+  # wl-paste --watch (wl-clipboard 2.2+) classifies each offer itself: one
+  # that carries x-kde-passwordManagerHint=secret arrives as "sensitive".
+  # That needs no second look at the selection, which may already have
+  # changed by the time this runs.
+  sensitive) discard ;;
+  nil) cat >/dev/null; restore ;;
+  # "clear" still reaches cliphist, which drops the entry a password manager
+  # has just cleared; it is never put back.
+  clear)
+    if lock; then set_state off; fi
+    exec cliphist -max-items 500 store 9>&- ;;
+esac
 
 # Older wl-clipboard, or a manual run: read the whole type list first. Piping
 # it straight into `grep -q` lets grep exit on the first match; wl-paste then
@@ -29,4 +95,20 @@ if grep -Eiq 'passwordmanagerhint|x-kde-secret|keepassxc|concealed' <<<"$types";
   discard
 fi
 
-exec cliphist -max-items 500 store
+if [[ ${CLIPBOARD_STATE:-} != data ]] || ! lock; then
+  exec cliphist -max-items 500 store
+fi
+
+# cliphist gives every stored copy a new ID, also a repeated one; the same
+# newest ID afterwards means it kept nothing (an empty copy, say).
+before=$(newest_id || true)
+cliphist -max-items 500 store
+after=$(newest_id || true)
+# An X11-style text target (UTF8_STRING) goes back as plain text.
+type=${CLIPBOARD_TYPE:-}
+[[ $type == */* ]] || type="text/plain;charset=utf-8"
+if [[ -n $after && $after != "$before" ]] && ! password_manager_focused; then
+  set_state "armed $after $type"
+else
+  set_state off
+fi

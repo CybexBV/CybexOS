@@ -319,7 +319,7 @@ test("clipboard entries paste on Enter, copy on Shift+Enter, and pin on Ctrl+P",
 test("the password-manager hint keeps a secret out of the history", () => {
     const store = untranslated(fs.readFileSync(path.resolve(__dirname,
         "../../assets/scripts/clipboard-history-store"), "utf8"));
-    assert.match(store, /if \[\[ \$\{CLIPBOARD_STATE:-\} == sensitive \]\]; then\s*discard/);
+    assert.match(store, /case \$\{CLIPBOARD_STATE:-\} in[\s\S]*?sensitive\) discard ;;/);
     assert.ok(store.indexOf("CLIPBOARD_STATE") < store.indexOf("exec cliphist"));
 });
 
