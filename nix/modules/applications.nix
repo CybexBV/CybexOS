@@ -16,12 +16,13 @@ let
   # opens straight to a window: its first-run dialog would sit in front of
   # the welcome guide's sign-ins, and Software and Settings own the default
   # browser choice it offers. Video plays and encodes on the graphics chip
-  # through VA-API (the drivers are in hardware.nix), not the processor, for
-  # cooler, longer-lasting laptops; on NVIDIA Chrome keeps decoding itself.
-  # Chrome reads only the last --enable-features, so this one repeats the
+  # through VA-API (Mesa's AMD driver, Intel's from hardware.nix), not the
+  # processor, for cooler, longer-lasting laptops; on NVIDIA Chrome keeps
+  # decoding itself. The features Brave Origin ships with, without the
+  # zero-copy path, which has drawn black frames on some drivers. Chrome
+  # reads only the last --enable-features, so this one repeats the
   # wrapper's WaylandWindowDecorations.
-  chromeFeatures = [ "WaylandWindowDecorations" "AcceleratedVideoDecodeLinuxGL"
-    "AcceleratedVideoDecodeLinuxZeroCopyGL" "AcceleratedVideoEncoder" ];
+  chromeFeatures = [ "WaylandWindowDecorations" "AcceleratedVideoDecodeLinuxGL" "AcceleratedVideoEncoder" ];
   chrome = pkgs.google-chrome.override {
     commandLineArgs = "--password-store=gnome-libsecret --no-first-run --enable-features=${lib.concatStringsSep "," chromeFeatures}";
   };
