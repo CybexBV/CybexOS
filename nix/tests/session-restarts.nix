@@ -173,6 +173,9 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
     shell_path = unit_environment(before["quickshell.service"])["PATH"]
     # cybexos-runtime puts the desktop's own tools first; the machine's packages follow.
     assert "/run/current-system/sw/bin" in shell_path.split(":") and "system-path" not in shell_path, shell_path
+    def swap_max(cgroup_line):
+        return machine.succeed(f"cat /sys/fs/cgroup{cgroup_line.split('::', 1)[1]}/memory.swap.max").strip()
+
     def started(seconds):
         found = machine.wait_until_succeeds(f"pgrep -u tester -f '^${pkgs.coreutils}/bin/sleep {seconds}'", timeout=30)
         process = found.split()[0]
@@ -180,11 +183,14 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
 
     # ---- the desktop stays in RAM, apps swap -------------------------------
     assert user("systemctl --user show -p MemorySwapMax --value quickshell.service").strip() == "0"
+    shell_cgroup = machine.succeed(f"cat /proc/{pid('quickshell.service')}/cgroup").strip()
+    assert swap_max(shell_cgroup) == "0", shell_cgroup
     # An app the shell starts, as the launcher and the dock do.
     launched = user("cybexos-runtime ipc launcher launchDesktop cxo-sleeper.desktop").strip()
     machine.log(f"launcher answered {launched!r}")
     sleeper, cgroup = started(1777)
     assert "/app.slice/app-cybexos-sleep-" in cgroup, cgroup
+    assert swap_max(cgroup) == "max", cgroup
     # An app a shortcut starts, from Hyprland's session scope, which must move
     # it out of a scope its user manager does not own.
     user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"cybexos-launch ${pkgs.coreutils}/bin/sleep 1778\")'")
@@ -196,6 +202,7 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
     scope = cgroup.rsplit("/", 1)[-1]
     assert scope.startswith("session-") and scope.endswith(".scope"), cgroup
     assert machine.succeed(f"systemctl show -p MemorySwapMax --value {scope}").strip() == "0", scope
+    assert swap_max(cgroup) == "0", cgroup
 
     # The assistant is answering; its agent waits for the switch to finish.
     machine.succeed(f"runuser -u tester -- env {session} sh -c 'cybexos-assistant ask --agent claude install hello > /tmp/answer 2>&1; echo $? > /tmp/answer.status' >/dev/null 2>&1 &")

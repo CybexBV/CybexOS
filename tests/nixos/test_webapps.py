@@ -300,11 +300,11 @@ class Defaults(Fixture):
 
     def test_webapps_and_super_b_share_the_default_browser_helper(self):
         bindings = (ROOT / "desktop/hypr/bindings.lua").read_text()
-        self.assertIn('local browser = "cybexos-apps browser"', bindings)
+        self.assertIn('local browser = app("cybexos-apps browser")', bindings)
         self.assertEqual(webapp.browser_command("https://example.invalid/"), ["cybexos-apps", "webapp", "https://example.invalid/"])
         for identifier, _name, _url in webapp.DEFAULTS:
             self.assertIn(f'web_app("{identifier}")', bindings)
-        self.assertIn('return "cybexos-webapp launch " .. id', bindings)
+        self.assertIn('return app("cybexos-webapp launch " .. id)', bindings)
 
 
 class CommandLine(Fixture):
