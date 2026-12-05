@@ -52,7 +52,9 @@ Rectangle {
     readonly property int unreadCount: Notifs.unread.length
     readonly property real tabIconSize: Theme.iconMedium
     // The least room either side of a label; the layout shares out the rest.
-    readonly property real tabPadding: Theme.scaled(4)
+    // 3 px keeps all six 14 px Space Grotesk labels on one row at the default
+    // drawer width, including saved 400 px configs.
+    readonly property real tabPadding: Theme.scaled(3)
     readonly property real tabGap: 2
     // The segments sit this far inside the strip, and their corners follow
     // its corner (Theme.concentricRadius).

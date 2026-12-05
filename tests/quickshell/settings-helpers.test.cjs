@@ -20,7 +20,7 @@ test("defaults carry the design values", () => {
     assert.deepEqual(d.drawerOverview,
         { media: true, sliders: true, tiles: true, updates: true, processes: true });
     assert.equal(d.drawerHover, "open");
-    assert.equal(d.drawerWidth, 400);
+    assert.equal(d.drawerWidth, 410);
     assert.equal(d.themeMode, "dark");
     assert.equal(d.glassEnabled, false);
     assert.equal(d.highContrast, false);

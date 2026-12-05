@@ -190,37 +190,16 @@ Column {
         border.width: Theme.cardEdgeWidth
         border.color: Theme.cardEdge
 
-        Item {
+        MediaArt {
             id: art
             anchors.left: parent.left
             anchors.leftMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.scaled(44)
             height: Theme.scaled(44)
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 8
-                color: Theme.chipHover
-
-                Sym {
-                    anchors.centerIn: parent
-                    name: Media.glyph
-                    size: Theme.iconLarge
-                    color: Theme.textMid
-                    visible: artImage.status !== Image.Ready
-                }
-            }
-
-            Image {
-                id: artImage
-                anchors.fill: parent
-                source: Media.player ? Media.player.trackArtUrl : ""
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                sourceSize: Qt.size(88, 88)
-                visible: status === Image.Ready
-            }
+            radius: 8
+            player: Media.player
+            dimmed: !Media.playing
         }
 
         Column {
@@ -287,12 +266,21 @@ Column {
                 height: Theme.scaled(32)
                 radius: width / 2
                 color: Theme.accent
+                scale: playMouse.pressed && !Theme.reducedMotion ? 0.92 : 1
                 activeFocusOnTab: true
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.accentFg
                 Accessible.role: Accessible.Button
                 Accessible.name: playing ? I18n.tr("Pause") : I18n.tr("Play")
                 Accessible.onPressAction: playButton.toggle()
+
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: Theme.pressDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.springCurve
+                    }
+                }
 
                 function toggle() {
                     if (Media.player)
@@ -307,6 +295,15 @@ Column {
                     }
                 }
 
+                StateLayer {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    hovered: playMouse.containsMouse
+                    pressed: playMouse.pressed
+                    tint: Theme.accentFg
+                    pressPoint: Qt.point(playMouse.mouseX, playMouse.mouseY)
+                }
+
                 Sym {
                     anchors.centerIn: parent
                     name: playButton.playing ? "pause" : "play_arrow"
@@ -315,7 +312,9 @@ Column {
                 }
 
                 MouseArea {
+                    id: playMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         playButton.forceActiveFocus();

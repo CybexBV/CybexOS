@@ -346,7 +346,7 @@ Column {
         SectionLabel {
             width: parent.width
             text: I18n.tr("MICROPHONE")
-            detail: Audio.sourceMuted ? I18n.tr("muted") : Audio.sourceVolume + ""
+            detail: Audio.sourceMuted ? I18n.tr("muted") : Audio.sourceVolume + "%"
         }
 
         Rectangle {
@@ -387,7 +387,7 @@ Column {
                 width: 60
                 height: 4
                 radius: 2
-                color: Qt.rgba(1, 1, 1, 0.10)
+                color: Theme.hairline
 
                 Rectangle {
                     anchors.left: parent.left

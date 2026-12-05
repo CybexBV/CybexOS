@@ -479,7 +479,7 @@ function defaults() {
         drawerTabs: defaultDrawerTabs(),
         drawerOverview: defaultDrawerOverview(),
         drawerHover: "open",
-        drawerWidth: 400,
+        drawerWidth: 410,
         // The Control Center button's icon, and whether the fish prompt
         // shows it too (off: the prompt keeps the operating system's icon).
         controlIcon: "cybex",

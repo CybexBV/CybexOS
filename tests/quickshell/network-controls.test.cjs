@@ -119,6 +119,9 @@ test("DNS providers answer the keyboard like the power profiles", () => {
     assert.ok(group.length > 0, "the DNS group is missing");
     assert.match(group, /Accessible\.role:\s*Accessible\.Grouping\s*Accessible\.name:\s*"DNS"/);
     assert.match(group, /model:\s*dnsGroup\.providers/);
+    assert.match(group, /border\.width:\s*Theme\.cardEdgeWidth\s*border\.color:\s*Theme\.cardEdge/);
+    assert.match(group, /radius:\s*Theme\.concentricRadius\(dnsGroup\.radius, 2\)/);
+    assert.match(group, /color:\s*on \? Theme\.segmentSelected : "transparent"/);
     // One Tab stop: the chosen provider, or the first while none is.
     assert.match(group, /activeFocusOnTab:\s*on \|\| \(!dnsGroup\.anyChosen && index === 0\)/);
     assert.match(group, /border\.width:\s*Theme\.focusWidth\(activeFocus\)\s*border\.color:\s*Theme\.focusRing/);
