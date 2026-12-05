@@ -31,6 +31,8 @@ test("glass switches every shell surface through semantic fills", () => {
     assert.match(theme,
         /readonly property color barSurface:\s*glassActive \? glass : barBg/);
     assert.match(theme,
+        /readonly property color popoutSurface:\s*glassActive \? glassPopout : popoutBg/);
+    assert.match(theme,
         /readonly property color surfaceStrong:\s*glassActive \? glassStrong : popBg/);
     assert.match(theme,
         /readonly property color surfaceMenu:\s*glassActive \? glassMenu : menuBg/);
@@ -38,12 +40,12 @@ test("glass switches every shell surface through semantic fills", () => {
     assert.match(theme,
         /readonly property color panelSurface:\s*glassActive \? glassPanel : background/);
 
-    // Every surface that hangs off the bar is a panel now and shares one fill.
-    // A menu floating *above* a panel still needs to stay legible over it, so
-    // the tooltip and the folder picker keep the denser variant.
+    // Bar-attached popouts use popoutSurface so contrasting bar presets fall
+    // back to the shell base while matching bars stay unified. Menus floating
+    // above a panel keep the denser surfaceMenu variant.
     const expected = {
         "Bar/Bar.qml": "barSurface",
-        "Bar/PopoutHost.qml": "barSurface",
+        "Bar/PopoutHost.qml": "popoutSurface",
         "Bar/BarTooltip.qml": "surfaceMenu",
         "LauncherWindow.qml": "panelSurface",
         "NotificationToasts.qml": "panelSurface",
@@ -51,7 +53,7 @@ test("glass switches every shell surface through semantic fills", () => {
         "ShortcutsOverlay.qml": "panelSurface",
         "DockWindow.qml": "panelSurface",
         "OverviewView.qml": "panelSurface",
-        "Popovers/PopoutPanel.qml": "barSurface",
+        "Popovers/PopoutPanel.qml": "popoutSurface",
         "Settings/FolderDialog.qml": "surfaceMenu"
     };
     for (const [file, token] of Object.entries(expected))
@@ -61,15 +63,71 @@ test("glass switches every shell surface through semantic fills", () => {
     assert.match(read("Popovers/Surface.qml"), /color:\s*root\.surfaceColor\b/,
         "shared surfaces must honor the panel-specific surface contract");
     assert.match(read("Bar/PopoutHost.qml"),
-        /host\.activePanel \? host\.activePanel\.surfaceColor : Theme\.barSurface/,
+        /host\.activePanel \? host\.activePanel\.surfaceColor : Theme\.popoutSurface/,
         "the host must preserve global glass as the default while allowing product canvases");
 
     for (const file of qmlFiles(".")) {
         if (file === path.join(shellDir, "Common", "Theme.qml"))
             continue;
-        assert.doesNotMatch(untranslated(fs.readFileSync(file, "utf8")), /Theme\.glass(?:Strong|Menu)?\b/,
+        assert.doesNotMatch(untranslated(fs.readFileSync(file, "utf8")), /Theme\.glass(?:Popout|Strong|Menu|Panel)?\b/,
             `${path.relative(shellDir, file)} bypasses the semantic glass tokens`);
     }
+});
+
+test("every bar preset and custom bar keeps popout copy at 4.5:1 in both modes", () => {
+    const H = require("./shell.cjs").load("SettingsHelpers.js");
+    const modes = [
+        { mode: "dark", dark: true, bg: "#1a1917", faint: "#9f9b92", hi: "#f2f0ea" },
+        { mode: "light", dark: false, bg: "#eae9ef", faint: "#57556c", hi: "#1f1d2b" },
+    ];
+    for (const { mode, dark, bg, faint, hi } of modes) {
+        for (const preset of H.BAR_COLOR_IDS) {
+            const candidates = preset === "custom"
+                ? [H.hslToHex(220, 40, 10), H.hslToHex(220, 30, 50), H.hslToHex(45, 25, 92)]
+                : [H.resolveBarColor(preset, mode, 230, 14, 9)];
+            for (const barHex of candidates) {
+                const resolved = H.popoutBg(barHex, bg, faint, dark, H.DARK_CARD_ALPHA, 0.13, "#18162c");
+                const worst = dark
+                    ? H.mixHex(resolved, "#ffffff", H.DARK_CARD_ALPHA)
+                    : H.mixHex(resolved, "#18162c", 0.13);
+                assert.ok(H.contrastRatio(faint, resolved) >= 4.5,
+                    `${mode} ${preset} (${barHex} -> ${resolved}) faint on bare`);
+                assert.ok(H.contrastRatio(faint, worst) >= 4.5,
+                    `${mode} ${preset} (${barHex} -> ${resolved}) faint on nested`);
+                assert.ok(H.contrastRatio(hi, resolved) >= 7.0,
+                    `${mode} ${preset} (${barHex} -> ${resolved}) hi on bare`);
+            }
+        }
+    }
+    // Matching dark/light presets stay unified with the bar; contrasting ones fall back.
+    assert.equal(H.popoutBg("#1a1917", "#1a1917", "#9f9b92", true), "#1a1917");
+    assert.equal(H.popoutBg("#000000", "#1a1917", "#9f9b92", true), "#000000");
+    assert.equal(H.popoutBg("#ffffff", "#1a1917", "#9f9b92", true), "#1a1917");
+    assert.equal(H.popoutBg("#344054", "#1a1917", "#9f9b92", true), "#1a1917");
+    assert.equal(H.popoutBg("#ffffff", "#eae9ef", "#57556c", false), "#ffffff");
+    assert.equal(H.popoutBg("#000000", "#eae9ef", "#57556c", false), "#eae9ef");
+    assert.equal(H.popoutBg("#2c2c2e", "#eae9ef", "#57556c", false), "#eae9ef");
+});
+
+test("detached solid surfaces draw drop shadows only when glass is inactive", () => {
+    const shadowed = [
+        "Bar/Bar.qml", "Bar/PopoutHost.qml", "NotificationToasts.qml",
+        "LauncherWindow.qml", "DockWindow.qml", "OsdWindow.qml",
+        "DictationPill.qml", "DictationOffer.qml",
+    ];
+    for (const file of shadowed) {
+        const text = read(file);
+        assert.match(text, /RectangularShadow\s*\{[\s\S]{0,120}!Theme\.glassActive/,
+            `${file} must gate its shadow on !Theme.glassActive`);
+        assert.doesNotMatch(text, /RectangularShadow\s*\{[\s\S]{0,120}!Settings\.glassEnabled/,
+            `${file} must use !Theme.glassActive so high contrast keeps its shadow`);
+    }
+    for (const file of ["LauncherWindow.qml", "DockWindow.qml", "NotificationToasts.qml",
+        "OsdWindow.qml", "DictationPill.qml", "DictationOffer.qml"])
+        assert.match(read(file), /border\.width:\s*Math\.max\(1,\s*Theme\.surfaceBorderWidth\)/,
+            `${file} must keep a 1 px hairline in solid mode`);
+    // Bar-attached popouts rely on shadow rather than an extra outer rim.
+    assert.match(read("Bar/PopoutHost.qml"), /border\.width:\s*Theme\.surfaceBorderWidth/);
 });
 
 test("menubar content uses its colour-derived palette", () => {

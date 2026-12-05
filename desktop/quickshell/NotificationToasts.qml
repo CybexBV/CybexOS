@@ -456,13 +456,13 @@ Scope {
                             // its margin reads as a haze band instead
                             // (desktop/hypr/looknfeel.lua).
                             RectangularShadow {
-                                visible: !Settings.glassEnabled
+                                visible: !Theme.glassActive
                                 anchors.fill: card
                                 radius: card.radius
                                 blur: Theme.scaled(14)
                                 spread: 0
                                 offset.y: Theme.scaled(3)
-                                color: Theme.dark ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(0, 0, 0, 0.18)
+                                color: Theme.shadowColor
                             }
 
                             NotifCard {

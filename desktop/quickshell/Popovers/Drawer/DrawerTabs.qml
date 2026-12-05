@@ -255,7 +255,7 @@ Rectangle {
                     radius: height / 2
                     color: Theme.accent
                     border.width: 2
-                    border.color: Theme.barSurface
+                    border.color: Theme.popoutSurface
 
                     Text {
                         id: countLabel

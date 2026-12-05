@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "Common"
@@ -107,6 +108,20 @@ PanelWindow {
     // happens next.
     readonly property bool showWords: words !== "" && (listening || working)
 
+    RectangularShadow {
+        visible: !Theme.glassActive
+        x: pill.x
+        y: pill.y
+        width: pill.width
+        height: pill.height
+        radius: pill.radius
+        opacity: pill.opacity
+        blur: Theme.scaled(16)
+        spread: 0
+        offset.y: Theme.scaled(4)
+        color: Theme.shadowColor
+    }
+
     Rectangle {
         id: pill
 
@@ -118,8 +133,9 @@ PanelWindow {
         implicitHeight: Math.max(Theme.controlHeight, content.implicitHeight + Theme.scaled(20))
         radius: Math.min(height / 2, Theme.popRadius * 2)
         color: Theme.panelSurface
-        border.width: 1
-        border.color: root.problem ? Theme.redBorder : Theme.popBorder
+        border.width: Math.max(1, Theme.surfaceBorderWidth)
+        border.color: root.problem ? Theme.redBorder
+            : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
         Accessible.role: Accessible.StatusBar
         Accessible.name: root.showWords ? root.words + ". " + root.statusText : root.statusText
 

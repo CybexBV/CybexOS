@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Window
 import Quickshell
 import Quickshell.Hyprland
@@ -34,10 +35,11 @@ PanelWindow {
     readonly property real outputWidth: root.screen ? root.screen.width : 0
     readonly property real outputHeight: root.screen ? root.screen.height : 0
     readonly property int travel: Theme.launcherTravel
+    readonly property int shadowPad: Theme.scaled(24)
     // The card's top edge stays put while the result list grows and
     // shrinks; it sits where the fully populated compact launcher would
     // centre (tabs, search tile and eight single-line rows).
-    readonly property real cardTop: Math.max(24,
+    readonly property real cardTop: Math.max(root.travel + root.shadowPad,
         Math.round((root.outputHeight - launcherView.fullHeight) / 2))
 
     // Placed from the output's top-left corner rather than centred by the
@@ -53,12 +55,12 @@ PanelWindow {
     // PanelWindow.margins is a Quickshell group qmllint cannot resolve.
     // qmllint disable unqualified
     margins {
-        top: root.cardTop - root.travel
-        left: Math.round((root.outputWidth - launcherView.implicitWidth) / 2)
+        top: root.cardTop - root.travel - root.shadowPad
+        left: Math.max(0, Math.round((root.outputWidth - launcherView.implicitWidth) / 2) - root.shadowPad)
     }
     // qmllint enable unqualified
-    implicitWidth: launcherView.implicitWidth
-    implicitHeight: root.travel + launcherView.fullHeight
+    implicitWidth: launcherView.implicitWidth + root.shadowPad * 2
+    implicitHeight: root.travel + launcherView.fullHeight + root.shadowPad * 2
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "qs-launcher"
@@ -148,13 +150,31 @@ PanelWindow {
                 event.accepted = launcherView.handleEarlyKey(event);
         }
 
+        RectangularShadow {
+            visible: !Theme.glassActive
+            x: panel.x
+            y: panel.y
+            width: panel.width
+            height: panel.height
+            radius: panel.radius
+            opacity: panel.opacity
+            scale: panel.scale
+            blur: Theme.scaled(18)
+            spread: 0
+            offset.y: Theme.scaled(4)
+            color: Theme.shadowColor
+            transform: Translate {
+                y: panelTranslate.y
+            }
+        }
+
         ClippingRectangle {
             id: panel
 
             // The entry travel slides the card down into place from `-travel`,
             // which is what the strip above it is reserved for.
-            x: 0
-            y: root.travel
+            x: root.shadowPad
+            y: root.shadowPad + root.travel
             width: launcherView.implicitWidth
             height: launcherView.implicitHeight
             radius: Theme.popRadius
@@ -193,6 +213,7 @@ PanelWindow {
             }
 
             transform: Translate {
+                id: panelTranslate
                 y: Launcher.open ? 0 : -Theme.launcherTravel
 
                 Behavior on y {
@@ -226,8 +247,8 @@ PanelWindow {
                 anchors.fill: parent
                 radius: panel.radius
                 color: "transparent"
-                border.width: Theme.surfaceBorderWidth
-                border.color: Theme.surfaceBorderColor
+                border.width: Math.max(1, Theme.surfaceBorderWidth)
+                border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
             }
         }
     }

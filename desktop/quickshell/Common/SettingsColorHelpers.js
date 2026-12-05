@@ -230,6 +230,29 @@ function barPalette(background) {
     };
 }
 
+// Bar-attached popouts share the chosen menubar colour only when the shell's
+// own copy ladder still clears 4.5:1 on both the bare surface and its least
+// favourable nested fill (a resting card in dark mode, a hovered chip in light
+// mode). A contrasting or mid-tone bar (such as White in dark mode, Black in
+// light mode, or Slate) falls back to the shell's base background so popout
+// text always stays readable.
+function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chipAlpha, lightInk) {
+    var bar = hexIn(barColor, "").toLowerCase();
+    var fallback = hexIn(fallbackBackground, dark ? "#1a1917" : "#eae9ef").toLowerCase();
+    var faint = hexIn(textFaint, dark ? "#9f9b92" : "#57556c").toLowerCase();
+    if (!bar)
+        return fallback;
+    var barIsDark = foregroundFor(bar) === "#ffffff";
+    if (barIsDark !== !!dark)
+        return fallback;
+    var worst = dark
+        ? mixHex(bar, "#ffffff", cardAlpha === undefined ? DARK_CARD_ALPHA : cardAlpha)
+        : mixHex(bar, hexIn(lightInk, "#18162c"), chipAlpha === undefined ? 0.13 : chipAlpha);
+    if (contrastRatio(faint, bar) < 4.5 || contrastRatio(faint, worst) < 4.5)
+        return fallback;
+    return bar;
+}
+
 // One step of a semantic ladder, in whichever direction the source needs.
 // `ensureContrast` only ever *raises* a colour toward the foreground, so a
 // palette whose variant already clears the highest target returns that same
@@ -402,6 +425,7 @@ var exported = {
     ensureContrast: ensureContrast,
     stateTokens: stateTokens,
     barPalette: barPalette,
+    popoutBg: popoutBg,
     paletteTone: paletteTone,
     semanticPalette: semanticPalette,
     THEME_PALETTE_KEYS: THEME_PALETTE_KEYS,

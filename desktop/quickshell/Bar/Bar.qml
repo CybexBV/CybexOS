@@ -886,13 +886,13 @@ PanelWindow {
         }
 
         RectangularShadow {
-            visible: Theme.barFloating && !Settings.glassEnabled
+            visible: Theme.barFloating && !Theme.glassActive
             anchors.fill: barSlab
             radius: Theme.clusterRadius
             blur: 16
             spread: 0
             offset.y: 4
-            color: Qt.rgba(0, 0, 0, 0.35)
+            color: Theme.dark ? Qt.rgba(0, 0, 0, 0.35) : Qt.rgba(0, 0, 0, 0.16)
         }
 
         Rectangle {

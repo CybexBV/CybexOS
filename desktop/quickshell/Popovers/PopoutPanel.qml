@@ -19,9 +19,9 @@ import "../Common"
 FocusScope {
     id: root
 
-    // Most panels use the shell surface. A product-integrated panel can
+    // Most panels use the shell popout surface. A product-integrated panel can
     // supply its own canvas without teaching the host about panel names.
-    property color surfaceColor: Theme.barSurface
+    property color surfaceColor: Theme.popoutSurface
     property color surfaceBorderColor: Theme.surfaceBorderColor
 
     // The host paints the surface itself while it morphs the panel out of the
