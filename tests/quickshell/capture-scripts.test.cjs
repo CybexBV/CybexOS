@@ -243,7 +243,7 @@ elif command == "decode":
     f.stub("wl-paste", `[ -e "$TEST_LOG/empty" ] && exit 1
 printf '%s\\n' text/plain`);
     f.stub("wl-copy", `printf '%s\\n' "$*" > "$TEST_LOG/copy-args"; cat > "$TEST_LOG/copied"`);
-    f.stub("hyprctl", `printf 'Window 1 -> x:\\n\\tclass: %s\\n\\tpid: %s\\n' "${focused}" "$(cat "$TEST_LOG/app-pid")"`);
+    f.stub("hyprctl", `printf '{"class": "%s", "title": "x\\\\npid: 1", "pid": %s}\\n' "${focused}" "$(cat "$TEST_LOG/app-pid")"`);
     // The app that copies: a process the test can quit.
     const app = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
     f.children.push(app);
@@ -257,9 +257,9 @@ printf '%s\\n' text/plain`);
 }
 
 // What wl-paste --watch runs; wl-clipboard 2.3 sets CLIPBOARD_STATE only.
-function clipboardEvent(f, state, input = "", kind = "text") {
+function clipboardEvent(f, state, input = Buffer.alloc(0), kind = "text") {
     const result = spawnSync("bash", [path.join(scripts, "clipboard-history-store"), kind], {
-        env: { ...f.env, CLIPBOARD_STATE: state }, input, encoding: "utf8", timeout: 10_000
+        env: { ...f.env, CLIPBOARD_STATE: state }, input: Buffer.from(input), encoding: "utf8", timeout: 10_000
     });
     assert.equal(result.status, 0, result.stderr);
 }
@@ -290,15 +290,38 @@ test("the last copy is put back once its app quits, and only once", async t => {
     assert.equal(s.copied(), null, "a restored copy must not come back after a clear");
 });
 
-test("an image goes back as an image", async t => {
+test("an image goes back as the image type its bytes are", async t => {
     const f = fixture(t);
     const s = persistStubs(t, f);
-    clipboardEvent(f, "data", "\x89PNG\r\n\x1a\nIMAGE", "image");
+    // A one-pixel GIF: `file` names it, where it is installed.
+    const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+    clipboardEvent(f, "data", gif, "image");
     await s.quit();
     s.empty();
     clipboardEvent(f, "nil", "", "image");
-    assert.match(s.copied(), /IMAGE$/);
-    assert.equal(fs.readFileSync(path.join(f.log, "copy-args"), "utf8").trim(), "--type image/png");
+    assert.ok(fs.readFileSync(path.join(f.log, "copied")).equals(gif), "the bytes go back unchanged");
+    const hasFile = spawnSync("sh", ["-c", "command -v file"]).status === 0;
+    assert.equal(fs.readFileSync(path.join(f.log, "copy-args"), "utf8").trim(),
+        `--type ${hasFile ? "image/gif" : "image/png"}`);
+});
+
+test("a copy put back reaching both watchers (an SVG) still comes back only once", async t => {
+    const f = fixture(t);
+    const s = persistStubs(t, f);
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+    clipboardEvent(f, "data", svg, "image");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil", "", "image");
+    assert.equal(s.copied(), svg);
+    // wl-copy offers an SVG as text too: both watchers store the echo.
+    fs.rmSync(path.join(f.log, "empty"));
+    clipboardEvent(f, "data", svg, "image");
+    clipboardEvent(f, "data", svg, "text");
+    s.reset();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null);
 });
 
 test("nothing is put back over a live clipboard, a clear, a secret or a skipped copy", async t => {
@@ -348,7 +371,8 @@ test("nothing is put back over a live clipboard, a clear, a secret or a skipped 
     clipboardEvent(f, "nil");
     assert.equal(s.copied(), null);
 
-    // The entry was deleted from the history: the clipboard stays empty.
+    // The entry was deleted from the history: the clipboard stays empty,
+    // and the next copy is put back as usual.
     f = fixture(t);
     s = persistStubs(t, f);
     clipboardEvent(f, "data", "deleted");
@@ -357,6 +381,15 @@ test("nothing is put back over a live clipboard, a clear, a secret or a skipped 
     s.empty();
     clipboardEvent(f, "nil");
     assert.equal(s.copied(), null, "no empty copy is offered");
+    fs.rmSync(path.join(f.log, "empty"));
+    const next = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
+    f.children.push(next);
+    fs.writeFileSync(path.join(f.log, "app-pid"), String(next.pid));
+    clipboardEvent(f, "data", "next");
+    await new Promise(resolve => { next.on("exit", resolve); process.kill(next.pid, "SIGKILL"); });
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), "next");
 });
 
 // ---- Launching apps ------------------------------------------------------------

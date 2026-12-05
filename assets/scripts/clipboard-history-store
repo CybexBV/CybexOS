@@ -22,7 +22,9 @@ state_dir=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/cybexos/clipboard}
 # What the next empty clipboard may do:
 #   armed ID KIND PID START  put entry ID back once process PID (started at
 #                            START) has gone
-#   restored ID              entry ID was put back; its echo arms nothing
+#   restored ID              entry ID was put back; a store of the same
+#                            bytes (its echo, on one watcher or both) arms
+#                            nothing and follows it to its new ID
 #   off                      nothing
 read_state() {
   cat "$state_dir/state" 2>/dev/null || true
@@ -57,28 +59,29 @@ newest_id() {
   [[ $line =~ ^[0-9]+$ ]] && printf '%s' "$line"
 }
 
-# A process's start time, which tells it from a later one with its PID.
+# A live process's start time, which tells it from a later one with its
+# PID. A zombie has quit.
 started() {
-  local stat
+  local stat fields
   stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
   stat=${stat##*) }
   read -r -a fields <<<"$stat"
-  printf '%s' "${fields[19]:-}"
+  [[ ${fields[0]:-} != [ZX] && ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "${fields[19]}"
 }
 
 # The focused window copied: "PID START", or nothing when it is a password
 # manager (which may copy secrets without the hint) or unknown.
 copier() {
   local window class pid start
-  window=$(hyprctl activewindow 2>/dev/null) || return 1
-  class=$(sed -n 's/^[[:space:]]*class: //p' <<<"$window" | head -n 1)
-  pid=$(sed -n 's/^[[:space:]]*pid: //p' <<<"$window" | head -n 1)
+  window=$(hyprctl -j activewindow 2>/dev/null) || return 1
+  class=$(jq -r '.class // ""' <<<"$window" 2>/dev/null) || return 1
+  pid=$(jq -r '.pid // 0' <<<"$window" 2>/dev/null) || return 1
   if grep -Eiq '1password|bitwarden|keepass|proton.?pass|enpass|seahorse|secrets' <<<"$class"; then
     return 1
   fi
   [[ $pid =~ ^[0-9]+$ ]] && (( pid > 1 )) || return 1
   start=$(started "$pid") || return 1
-  [[ $start =~ ^[0-9]+$ ]] || return 1
   printf '%s %s' "$pid" "$start"
 }
 
@@ -94,7 +97,7 @@ restore() {
   sleep 0.3
   lock || exit 0
   read -r state id kind pid start <<<"$(read_state)" || true
-  [[ $state == armed && $id =~ ^[0-9]+$ && $pid =~ ^[0-9]+$ ]] || exit 0
+  [[ $state == armed && $id =~ ^[0-9]+$ && $pid =~ ^[0-9]+$ && $start =~ ^[0-9]+$ ]] || exit 0
   if wl-paste --list-types >/dev/null 2>&1; then
     exit 0
   fi
@@ -103,9 +106,10 @@ restore() {
     set_state off
     exit 0
   fi
-  set_state "restored $id"
-  local copy type
+  set_state off
+  local type
   copy=$(umask 077; mktemp -p "$state_dir" copy.XXXXXX) || exit 0
+  trap 'rm -f -- "$copy"' EXIT
   # A deleted entry decodes to nothing; the clipboard then stays empty.
   if printf '%s\n' "$id" | cliphist decode > "$copy" 2>/dev/null && [[ -s $copy ]]; then
     type="text/plain;charset=utf-8"
@@ -113,11 +117,11 @@ restore() {
       type=$(file --brief --mime-type "$copy" 2>/dev/null || true)
       [[ $type =~ ^image/[A-Za-z0-9.+-]+$ ]] || type=image/png
     fi
+    set_state "restored $id"
     # wl-copy stays behind to serve the clipboard: not on the lock or our
     # pipes. It has read the file before it forks.
-    wl-copy --type "$type" < "$copy" >/dev/null 2>&1 9>&- || true
+    wl-copy --type "$type" < "$copy" >/dev/null 2>&1 9>&- || set_state off
   fi
-  rm -f -- "$copy"
   exit 0
 }
 
@@ -150,15 +154,18 @@ fi
 
 # cliphist gives every stored copy a new ID, also a repeated one, and drops
 # the older copy of the same bytes; the same newest ID afterwards means it
-# kept nothing (an empty copy, say).
+# kept nothing (an empty copy, say). The echo of a copy put back is a store
+# of the newest entry's bytes again: that entry is gone afterwards.
 before=$(newest_id || true)
 read -r previous restored _ <<<"$(read_state)" || true
 cliphist -max-items 500 store
 after=$(newest_id || true)
-if [[ $previous == restored && -n ${restored:-} ]] \
+if [[ $previous == restored && -n ${restored:-} && $before == "$restored" && -n $after ]] \
     && ! printf '%s\n' "$restored" | cliphist decode >/dev/null 2>&1; then
-  # The copy just put back, stored again: it is put back only once.
-  set_state off
+  # The copy just put back, stored again: it is put back only once. An SVG
+  # reaches both watchers (wl-copy offers it as text too), so the mark
+  # follows the echo to its new ID for the second one.
+  set_state "restored $after"
 elif [[ -n $after && $after != "$before" ]] && who=$(copier); then
   set_state "armed $after $kind $who"
 else
