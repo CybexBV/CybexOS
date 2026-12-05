@@ -169,6 +169,16 @@ in {
     };
     programs.steam = { enable = lib.mkDefault cfg.features.steam; remotePlay.openFirewall = false; dedicatedServer.openFirewall = false; };
     programs.gamemode.enable = lib.mkDefault cfg.features.steam;
+    # Proton and Wine use the kernel's NT synchronisation driver when
+    # /dev/ntsync is there (the stock kernel builds it as a module, open to
+    # every account), for smoother Windows games. The shader caches grow
+    # from 1 GiB to 4 GiB so a few large games don't keep evicting each
+    # other's compiled shaders and stutter while rebuilding them.
+    boot.kernelModules = lib.optionals cfg.features.steam [ "ntsync" ];
+    environment.sessionVariables = lib.mkIf cfg.features.steam {
+      MESA_SHADER_CACHE_MAX_SIZE = lib.mkDefault "4G";
+      __GL_SHADER_DISK_CACHE_SIZE = lib.mkDefault "4294967296";
+    };
     services.flatpak.enable = lib.mkDefault true;
     # Software offers Flathub apps for the signed-in account; each account
     # gets the remote once, from the repository file that ships with Cybex OS.
