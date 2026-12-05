@@ -512,3 +512,12 @@ test("the lock starts scaled, with or without the sign-in factors", t => {
     fs.writeFileSync(f.user, "label {\n  monitor =\n  font_size = 10\n}\n");
     assert.equal(f.exec(env), f.user);
 });
+
+test("the lock screen clock follows the shell's 12-hour and 24-hour preference", () => {
+    const twentyFour = render({ ...darkTokens(), clock24: true });
+    assert.equal(section(twentyFour, "label", 0).text, "$TIME");
+    const twelve = render({ ...darkTokens(), clock24: false });
+    assert.equal(section(twelve, "label", 0).text, "$TIME12");
+    assert.deepEqual([...new Set(twelve.match(/\$\w+/g))].sort(),
+        ["$FAIL", "$FPRINTPROMPT", "$TIME12", "$font"]);
+});

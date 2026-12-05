@@ -16,7 +16,7 @@
     { "type": "swap", "key": "└ └󰓡 ", "keyColor": "green" },
     { "type": "custom", "format": "\u001b[90m└────────────────────────────────────────────────────┘" },
     "break",
-    { "type": "os", "key": " OS", "keyColor": "blue" },
+    { "type": "os", "key": " OS", "keyColor": "blue" },
     { "type": "kernel", "key": "│ ├", "keyColor": "blue" },
     { "type": "wm", "key": "│ ├", "keyColor": "blue" },
     { "type": "de", "key": "│ ├󰧨", "keyColor": "blue" },

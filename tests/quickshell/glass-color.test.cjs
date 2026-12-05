@@ -104,7 +104,9 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
     assert.match(look,
         /quickshell_blur_rule = hl\.layer_rule\(\{[\s\S]*?enabled = persisted_glass_enabled\(\)/);
     assert.match(look,
-        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\)\$\]\]/);
+        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|dictation\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
+    assert.match(look,
+        /name = "quickshell-no-animation"[\s\S]{0,400}?polkit\|recovery/);
     assert.match(settings,
         /"hyprctl", "eval",[\s\S]{0,120}?"quickshell_blur_rule:set_enabled\("/);
     assert.match(settings, /exitSeen \? lastExit : ProcHelpers\.NOT_STARTED/,
@@ -115,7 +117,9 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
 
     for (const file of ["Bar/Bar.qml", "Bar/BarPopoutWindow.qml", "LauncherWindow.qml",
         "NotificationToasts.qml", "OsdWindow.qml", "ShortcutsOverlay.qml",
-        "DockWindow.qml", "OverviewWindow.qml"])
+        "DockWindow.qml", "OverviewWindow.qml", "DictationPill.qml",
+        "DictationOffer.qml", "DictationHistory.qml", "NetworkOverlayWindow.qml",
+        "PolkitWindow.qml"])
         assert.doesNotMatch(read(file), /WlrLayershell\.namespace:\s*Settings\./,
             `${file} must keep a stable namespace when glass changes`);
 });

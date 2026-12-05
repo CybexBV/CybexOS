@@ -65,6 +65,7 @@ Singleton {
             size: Common.Theme.fontBaseSize},
         radius: Common.Theme.surfaceRadius,
         glass: Common.Theme.glassActive,
+        clock24: Settings.clock24,
         wallpaper: Common.Wallpaper.currentIdentity
     })
     readonly property string serialized: JSON.stringify(tokens)

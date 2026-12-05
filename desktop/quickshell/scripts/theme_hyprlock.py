@@ -130,7 +130,7 @@ def render(tokens):
         '',
         'label {',
         '  monitor =',
-        '  text = $TIME',
+        f'  text = {"$TIME" if tokens["clock24"] else "$TIME12"}',
         f'  color = {_color(_readable(colors["text"], backdrops))}',
         f'  font_size = {size(84)}',
         '  font_family = $font',

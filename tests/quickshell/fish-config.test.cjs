@@ -76,6 +76,9 @@ test("fastfetch draws Whiz only through the variable its default config names", 
     assert.match(logo, /"source": "\$\{CYBEXOS_FASTFETCH_LOGO:-@CYBEXOS_FASTFETCH@\}"/);
     // An explicit "file" type would print the picture as text.
     assert.doesNotMatch(logo, /"type":/);
+    assert.match(defaults, /"type": "os", "key": "\uF313 OS"/,
+        "fastfetch's OS row uses the NixOS icon rather than Fedora's");
+    assert.ok(!defaults.includes("\uF30A"), "Fedora glyph must not appear in fastfetch defaults");
     const start = source.indexOf("function fastfetch ");
     assert.ok(start > source.indexOf("if status is-interactive"), "the function is interactive-only");
     const body = source.slice(start, source.indexOf("\n    end\n", start));
