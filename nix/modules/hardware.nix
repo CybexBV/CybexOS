@@ -83,6 +83,11 @@ in {
     # on Wi-Fi 6E/7 radios such as Intel BE211 and MediaTek MT7925.
     hardware.wirelessRegulatoryDatabase = lib.mkDefault true;
     hardware.graphics = { enable = true; enable32Bit = cfg.features.steam; };
+    # Intel graphics decode and encode video through VA-API with Intel's
+    # media driver (browsers, mpv); Mesa carries AMD's. Unknown graphics get
+    # it too, as the installer records them only from now on.
+    hardware.graphics.extraPackages = lib.optionals
+      (cfg.hardware.gpuVendors == null || lib.elem "intel" cfg.hardware.gpuVendors) [ pkgs.intel-media-driver ];
     # The matched laptop profile this machine was configured with. cybex doctor
     # compares it with the hardware it runs on (docs/laptop-support.md).
     environment.etc."cybexos/hardware-profile.json".text = builtins.toJSON {

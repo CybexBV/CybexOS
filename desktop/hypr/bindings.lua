@@ -1,14 +1,20 @@
 local mainMod = "SUPER"
-local terminal = "cybexos-apps terminal --"
 local features = require("features")
-local browser = "cybexos-apps browser"
-local privateBrowser = "cybexos-apps browser --private"
+-- Apps start in a scope of their own in app.slice, out of Hyprland's
+-- session, which is kept out of swap (assets/scripts/cybexos-launch).
+-- Shell actions and short-lived helpers stay as they are.
+local function app(command)
+  return "cybexos-launch " .. command
+end
+local terminal = app("cybexos-apps terminal --")
+local browser = app("cybexos-apps browser")
+local privateBrowser = app("cybexos-apps browser --private")
 
 -- Web apps are installed per account (cybexos-webapp; Install web app… in
 -- the launcher). The helper follows the selected browser and tells the
 -- user how to reinstall one that was removed.
 local function web_app(id)
-  return "cybexos-webapp launch " .. id
+  return app("cybexos-webapp launch " .. id)
 end
 
 local M = { actions = {}, registrations = {} }
@@ -49,7 +55,7 @@ if features.assistant then
   bind(mainMod .. " + SHIFT + I", hl.dsp.global("quickshell:assistantSelection"),
     { description = "Shell: Ask the assistant about the selection" }, "shell.assistant-selection")
 end
-bind(mainMod .. " + CTRL + SHIFT + A", hl.dsp.exec_cmd("cybex agent --window"),
+bind(mainMod .. " + CTRL + SHIFT + A", hl.dsp.exec_cmd(app("cybex agent --window")),
   { description = "Apps: AI agent" }, "apps.ai-agent")
 -- The shell runs from the Cybex OS runtime by path, where a bare
 -- `qs ipc call` finds no configuration; cybexos-runtime names the active one.
@@ -62,14 +68,14 @@ bind(mainMod .. " + A", hl.dsp.exec_cmd("cybexos-runtime ipc popouts toggle cont
   { description = "Shell: Control Center" }, "shell.control-panel")
 bind(mainMod .. " + K", hl.dsp.exec_cmd("cybexos-runtime ipc session keys"),
   { description = "Shell: Keyboard shortcuts" }, "shell.shortcuts")
-bind(mainMod .. " + E", hl.dsp.exec_cmd("cybexos-apps files"), { description = "Apps: Files" }, "apps.files")
+bind(mainMod .. " + E", hl.dsp.exec_cmd(app("cybexos-apps files")), { description = "Apps: Files" }, "apps.files")
 bind(mainMod .. " + B", hl.dsp.exec_cmd(browser), { description = "Apps: Browser" }, "apps.browser")
 bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(privateBrowser), { description = "Apps: Private browser window" }, "apps.private-browser-window")
 bind(mainMod .. " + M", hl.dsp.exec_cmd(web_app("slack")), { description = "Web apps: Slack" }, "webapps.slack")
 -- Spotify and 1Password come with the proprietary applications.
 if features.proprietary_apps then
-  bind(mainMod .. " + S", hl.dsp.exec_cmd("spotify"), { description = "Apps: Spotify" }, "apps.spotify")
-  bind(mainMod .. " + SHIFT + SLASH", hl.dsp.exec_cmd("1password"), { description = "Apps: 1Password" }, "apps.1password")
+  bind(mainMod .. " + S", hl.dsp.exec_cmd(app("spotify")), { description = "Apps: Spotify" }, "apps.spotify")
+  bind(mainMod .. " + SHIFT + SLASH", hl.dsp.exec_cmd(app("1password")), { description = "Apps: 1Password" }, "apps.1password")
 end
 if features.developer_tools then
   -- Docker group membership is root-equivalent and opt-in, so without it the
@@ -81,7 +87,7 @@ if features.developer_tools then
 end
 -- T3 Code comes with the developer tools (Software Development profile).
 if features.developer_tools then
-  bind(mainMod .. " + T", hl.dsp.exec_cmd("t3code-desktop"), { description = "Apps: T3 Code" }, "apps.t3-code")
+  bind(mainMod .. " + T", hl.dsp.exec_cmd(app("t3code-desktop")), { description = "Apps: T3 Code" }, "apps.t3-code")
 end
 bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd(terminal .. " btop"), { description = "Apps: System monitor" }, "apps.system-monitor")
 bind(mainMod .. " + W", hl.dsp.exec_cmd(web_app("whatsapp")), { description = "Web apps: WhatsApp" }, "webapps.whatsapp")
@@ -248,7 +254,7 @@ bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true, 
 bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true, description = "Hardware keys: Play or pause" }, "hardware.play-or-pause")
 bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"), { locked = true, description = "Hardware keys: Next track" }, "hardware.next-track")
 bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true, description = "Hardware keys: Previous track" }, "hardware.previous-track")
-bind("XF86Calculator", hl.dsp.exec_cmd("gnome-calculator"), { locked = true, description = "Hardware keys: Calculator" }, "hardware.calculator")
+bind("XF86Calculator", hl.dsp.exec_cmd(app("gnome-calculator")), { locked = true, description = "Hardware keys: Calculator" }, "hardware.calculator")
 bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Windows: Move window" }, "windows.move-window")
 bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize window" }, "windows.resize-window")
 bind(mainMod .. " + SHIFT + mouse:272", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize window" }, "windows.resize-window")
@@ -292,10 +298,12 @@ function M.install(state)
     local run = entry.run
     local quote = function(value) return "'" .. value:gsub("'", "'\\''") .. "'" end
     local command
-    if run.type == "command" then command = run.command
+    -- A shortcut's own command is most often an app; it runs as one. The
+    -- launcher starts an app entry in its scope itself.
+    if run.type == "command" then command = app("sh -c " .. quote(run.command))
     elseif run.type == "app" then command = "cybexos-runtime ipc launcher launchDesktop " .. quote(run.desktopId)
-    elseif run.type == "webapp" then command = "cybexos-webapp launch " .. quote(run.id)
-    elseif run.type == "url" then command = "cybexos-apps browser " .. quote(run.url) end
+    elseif run.type == "webapp" then command = app("cybexos-webapp launch " .. quote(run.id))
+    elseif run.type == "url" then command = app("cybexos-apps browser " .. quote(run.url)) end
     for _, key in ipairs(entry.keys) do
       register(key, hl.dsp.exec_cmd(command), { description = entry.group .. ": " .. entry.label })
     end

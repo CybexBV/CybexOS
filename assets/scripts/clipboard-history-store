@@ -1,24 +1,143 @@
 #!/usr/bin/env bash
 # cliphist watcher target: skip clipboard formats that password managers mark
-# as concealed, and keep the history database bounded.
+# as concealed, keep the history database bounded, and keep the last copy
+# pasteable after the app it came from closes.
+#
+#   wl-paste --type text|image --watch clipboard-history-store text|image
+#
+# On Wayland the app you copied from serves the clipboard itself, so quitting
+# it empties the clipboard. When that happens, this puts the entry it stored
+# last back, from the history, once. The live selection is never touched
+# while its app is there, so rich formats keep working. Nothing is put back
+# when the app that copied is still running: then the clipboard was cleared
+# on purpose (a password manager's timer, `wl-copy --clear`). Nor is a copy a
+# password manager marked as secret, or one made in a password manager.
 
 set -euo pipefail
+
+kind=${1:-text}
+[[ $kind == image ]] || kind=text
+state_dir=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/cybexos/clipboard}
+
+# What the next empty clipboard may do:
+#   armed ID KIND PID START  put entry ID back once process PID (started at
+#                            START) has gone
+#   restored ID              entry ID was put back; a store of the same
+#                            bytes (its echo, on one watcher or both) arms
+#                            nothing and follows it to its new ID
+#   off                      nothing
+read_state() {
+  cat "$state_dir/state" 2>/dev/null || true
+}
+
+set_state() {
+  [[ -n $state_dir ]] || return 0
+  (umask 077; mkdir -p "$state_dir")
+  printf '%s\n' "$1" > "$state_dir/state.tmp"
+  mv -f "$state_dir/state.tmp" "$state_dir/state"
+}
+
+lock() {
+  [[ -n $state_dir ]] || return 1
+  (umask 077; mkdir -p "$state_dir")
+  exec 9>"$state_dir/lock"
+  flock -w 5 9
+}
 
 # Consume the watcher payload so wl-paste can complete cleanly without ever
 # passing the secret bytes to cliphist.
 discard() {
   cat >/dev/null
+  if lock; then set_state off; fi
   exit 0
 }
 
-# wl-paste --watch (wl-clipboard 2.2+) classifies each offer itself: one that
-# carries x-kde-passwordManagerHint=secret arrives as "sensitive". That needs
-# no second look at the selection, which may already have changed by the time
-# this runs. "clear" still reaches cliphist, which drops the entry a password
-# manager has just cleared.
-if [[ ${CLIPBOARD_STATE:-} == sensitive ]]; then
-  discard
-fi
+newest_id() {
+  local line
+  line=$(cliphist list 2>/dev/null | head -n 1) || true
+  line=${line%%$'\t'*}
+  [[ $line =~ ^[0-9]+$ ]] && printf '%s' "$line"
+}
+
+# A live process's start time, which tells it from a later one with its
+# PID. A zombie has quit.
+started() {
+  local stat fields
+  stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+  stat=${stat##*) }
+  read -r -a fields <<<"$stat"
+  [[ ${fields[0]:-} != [ZX] && ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "${fields[19]}"
+}
+
+# The focused window copied: "PID START", or nothing when it is a password
+# manager (which may copy secrets without the hint) or unknown.
+copier() {
+  local window class pid start
+  window=$(hyprctl -j activewindow 2>/dev/null) || return 1
+  class=$(jq -r '.class // ""' <<<"$window" 2>/dev/null) || return 1
+  pid=$(jq -r '.pid // 0' <<<"$window" 2>/dev/null) || return 1
+  if grep -Eiq '1password|bitwarden|keepass|proton.?pass|enpass|seahorse|secrets' <<<"$class"; then
+    return 1
+  fi
+  [[ $pid =~ ^[0-9]+$ ]] && (( pid > 1 )) || return 1
+  start=$(started "$pid") || return 1
+  printf '%s %s' "$pid" "$start"
+}
+
+# The clipboard is empty: put the entry stored last back, once, if the app
+# it came from has quit and nothing else was copied meanwhile.
+restore() {
+  [[ -n $state_dir ]] || exit 0
+  local state id kind pid start
+  read -r state _ <<<"$(read_state)" || true
+  [[ $state == armed ]] || exit 0
+  # An app that replaces its own copy empties the clipboard for a moment.
+  # Both watchers wait here at once, not one after the other.
+  sleep 0.3
+  lock || exit 0
+  read -r state id kind pid start <<<"$(read_state)" || true
+  [[ $state == armed && $id =~ ^[0-9]+$ && $pid =~ ^[0-9]+$ && $start =~ ^[0-9]+$ ]] || exit 0
+  if wl-paste --list-types >/dev/null 2>&1; then
+    exit 0
+  fi
+  # Still running: the clipboard was cleared on purpose, not left behind.
+  if [[ $(started "$pid" || true) == "$start" ]]; then
+    set_state off
+    exit 0
+  fi
+  set_state off
+  local type
+  copy=$(umask 077; mktemp -p "$state_dir" copy.XXXXXX) || exit 0
+  trap 'rm -f -- "$copy"' EXIT
+  # A deleted entry decodes to nothing; the clipboard then stays empty.
+  if printf '%s\n' "$id" | cliphist decode > "$copy" 2>/dev/null && [[ -s $copy ]]; then
+    type="text/plain;charset=utf-8"
+    if [[ $kind == image ]]; then
+      type=$(file --brief --mime-type "$copy" 2>/dev/null || true)
+      [[ $type =~ ^image/[A-Za-z0-9.+-]+$ ]] || type=image/png
+    fi
+    set_state "restored $id"
+    # wl-copy stays behind to serve the clipboard: not on the lock or our
+    # pipes. It has read the file before it forks.
+    wl-copy --type "$type" < "$copy" >/dev/null 2>&1 9>&- || set_state off
+  fi
+  exit 0
+}
+
+case ${CLIPBOARD_STATE:-} in
+  # wl-paste --watch (wl-clipboard 2.2+) classifies each offer itself: one
+  # that carries x-kde-passwordManagerHint=secret arrives as "sensitive".
+  # That needs no second look at the selection, which may already have
+  # changed by the time this runs.
+  sensitive) discard ;;
+  nil) cat >/dev/null; restore ;;
+  # "clear" (newer wl-clipboard) still reaches cliphist, which drops the
+  # entry a password manager has just cleared; it is never put back.
+  clear)
+    if lock; then set_state off; fi
+    exec cliphist -max-items 500 store 9>&- ;;
+esac
 
 # Older wl-clipboard, or a manual run: read the whole type list first. Piping
 # it straight into `grep -q` lets grep exit on the first match; wl-paste then
@@ -29,4 +148,26 @@ if grep -Eiq 'passwordmanagerhint|x-kde-secret|keepassxc|concealed' <<<"$types";
   discard
 fi
 
-exec cliphist -max-items 500 store
+if [[ ${CLIPBOARD_STATE:-} != data ]] || ! lock; then
+  exec cliphist -max-items 500 store
+fi
+
+# cliphist gives every stored copy a new ID, also a repeated one, and drops
+# the older copy of the same bytes; the same newest ID afterwards means it
+# kept nothing (an empty copy, say). The echo of a copy put back is a store
+# of the newest entry's bytes again: that entry is gone afterwards.
+before=$(newest_id || true)
+read -r previous restored _ <<<"$(read_state)" || true
+cliphist -max-items 500 store
+after=$(newest_id || true)
+if [[ $previous == restored && -n ${restored:-} && $before == "$restored" && -n $after ]] \
+    && ! printf '%s\n' "$restored" | cliphist decode >/dev/null 2>&1; then
+  # The copy just put back, stored again: it is put back only once. An SVG
+  # reaches both watchers (wl-copy offers it as text too), so the mark
+  # follows the echo to its new ID for the second one.
+  set_state "restored $after"
+elif [[ -n $after && $after != "$before" ]] && who=$(copier); then
+  set_state "armed $after $kind $who"
+else
+  set_state off
+fi

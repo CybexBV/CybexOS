@@ -65,10 +65,14 @@ Singleton {
     // in use now rather than the one this shell inherited at login, the
     // session's Qt platform theme rather than the shell's
     // (AppEnvironment.qml), and any `args` after its command.
+    // The app gets a scope of its own (AppEnvironment.scoped).
     function launch(desktopEntry, args) {
-        if (desktopEntry)
-            Quickshell.execDetached(PointerHelpers.launchContext(desktopEntry, current, args,
-                AppEnvironment.overrides));
+        if (!desktopEntry)
+            return;
+        const context = PointerHelpers.launchContext(desktopEntry, current, args,
+            AppEnvironment.overrides);
+        context.command = AppEnvironment.scoped(context.command);
+        Quickshell.execDetached(context);
     }
 
     function entry(id) {

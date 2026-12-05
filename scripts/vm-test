@@ -68,6 +68,10 @@ COVERS = {
     'lid-guard': ('nix/modules/power.nix', 'nix/packages/lid-guard.nix'),
     # The sudo rule directory, its Polkit action and real sudo.
     'passwordless-sudo': ('nix/modules/sudo.nix',),
+    # Apps in scopes of their own in app.slice; the shell and Hyprland's
+    # session out of swap, as a desktop login sets it.
+    'session-restarts': ('assets/scripts/cybexos-launch', 'desktop/quickshell/Common/AppEnvironment.qml',
+                         'desktop/quickshell/Common/AppEnvironmentHelpers.js'),
 }
 
 

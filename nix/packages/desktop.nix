@@ -8,7 +8,7 @@
   wf-recorder, ffmpeg, libva-utils, jq, procps, findutils, gnugrep, gnused, gawk,
   xdg-utils, xdg-terminal-exec, curl, nodejs, iw, iproute2, brightnessctl, playerctl, bluez, upower,
   power-profiles-daemon, gnome-keyring, restic, openssh, age, gnutar, zstd, util-linux, kitty, libxkbcommon, xkeyboard-config,
-  pciutils, librsvg, xsettingsd, xrdb, xsetroot, swaybg,
+  pciutils, librsvg, xsettingsd, xrdb, xsetroot, swaybg, file,
   fetchFromGitHub }:
 let
   lazyvimStarter = fetchFromGitHub {
@@ -35,6 +35,7 @@ let
     libxkbcommon  # xkbcli: the shortcut recorder's keycode -> keysym map
     pciutils  # lspci: device names in cybex doctor
     xsettingsd xrdb xsetroot  # the pointer for X11 applications (scripts/pointer.py)
+    file  # an image's type when clipboard-history-store puts a copy back
     swaybg ];  # the wallpaper before the shell has loaded (desktop/hypr/early_wallpaper.lua)
   # Only the icons of the desktop's GNOME packages go on the helpers'
   # XDG_DATA_DIRS. Their applications folders have no MIME index, so GIO

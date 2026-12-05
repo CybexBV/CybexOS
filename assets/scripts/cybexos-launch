@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# cybexos-launch COMMAND [ARG...]: start an application in a scope of its own
+# in the account's app.slice, as GNOME and KDE do.
+#
+# Hyprland and the shell (quickshell.service) are kept in RAM, out of swap,
+# so the desktop stays quick when memory runs short (nix/modules/desktop.nix).
+# Apps started from them would otherwise share their memory group and be kept
+# in RAM too; in app.slice they swap like any other program, and they keep
+# running when the shell restarts. The app keeps the caller's environment
+# and working directory.
+#
+# Only for applications. A command that acts on the login session itself
+# (loginctl lock-session without an ID, say) must stay in the session.
+
+set -u
+
+if [[ ${1:-} == -- ]]; then
+  shift
+fi
+if (( $# == 0 )); then
+  echo "usage: cybexos-launch COMMAND [ARG...]" >&2
+  exit 2
+fi
+
+# app-<launcher>-<app>-<random>.scope, the freedesktop naming that tools such
+# as systemd-oomd and GNOME's System Monitor recognise.
+name=${1##*/}
+name=${name//[^A-Za-z0-9_.]/_}
+name=${name:0:48}
+runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
+
+# Without the account's service manager (a bare test session, a broken user
+# bus) the app starts as before rather than not at all.
+if [[ -z $name || ! -S $runtime/systemd/private ]] || ! command -v systemd-run >/dev/null 2>&1; then
+  exec "$@"
+fi
+flag=$(mktemp -p "$runtime" cybexos-launch.XXXXXX 2>/dev/null) || exec "$@"
+
+# systemd-run moves itself into the new scope and only then runs the app,
+# which first removes the flag. A scope the service manager refused leaves
+# the flag behind when systemd-run exits: start the app here instead.
+# shellcheck disable=SC2016 # expanded by the inner sh
+systemd-run --user --scope --quiet --collect --slice=app.slice \
+  --unit="app-cybexos-$name-${flag##*.}.scope" \
+  -- sh -c 'rm -f -- "$0"; exec "$@"' "$flag" "$@" <&0 &
+runner=$!
+while [[ -e $flag ]]; do
+  if ! kill -0 "$runner" 2>/dev/null; then
+    # The app may have started, and even ended, since the loop's test.
+    [[ -e $flag ]] || exit 0
+    rm -f -- "$flag"
+    echo "cybexos-launch: no scope for $1; starting it in the caller's" >&2
+    exec "$@"
+  fi
+  sleep 0.01
+done

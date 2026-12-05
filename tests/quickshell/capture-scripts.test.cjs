@@ -213,6 +213,240 @@ for i in $(seq 1 20000); do printf 'application/x-filler-%d\\n' "$i"; done`);
     assert.equal(fs.readFileSync(path.join(f.log, "stored"), "utf8"), "hello");
 });
 
+// A cliphist with a one-file-per-entry history (a repeated copy replaces the
+// older one, as cliphist dedupes), a clipboard that is empty while
+// $TEST_LOG/empty exists, a wl-copy that records what it serves, and a
+// focused window whose class and process the test chooses.
+function persistStubs(t, f, { focused = "kitty" } = {}) {
+    const db = path.join(f.base, "db");
+    fs.mkdirSync(db);
+    f.pyStub("cliphist", `import os, sys
+db = ${JSON.stringify(db)}
+ids = sorted(int(n) for n in os.listdir(db))
+command = sys.argv[-1]
+if command == "store":
+    data = sys.stdin.buffer.read()
+    if not data.strip():
+        sys.exit(0)
+    for n in ids:
+        if open(os.path.join(db, str(n)), "rb").read() == data:
+            os.remove(os.path.join(db, str(n)))
+    open(os.path.join(db, str((ids[-1] if ids else 0) + 1)), "wb").write(data)
+elif command == "list":
+    for n in reversed(ids):
+        print(f"{n}\\t{open(os.path.join(db, str(n)), 'rb').read().decode(errors='replace')}")
+elif command == "decode":
+    entry = os.path.join(db, sys.stdin.read().strip())
+    if not os.path.exists(entry):
+        sys.exit(1)
+    sys.stdout.buffer.write(open(entry, "rb").read())`);
+    f.stub("wl-paste", `[ -e "$TEST_LOG/empty" ] && exit 1
+printf '%s\\n' text/plain`);
+    f.stub("wl-copy", `printf '%s\\n' "$*" > "$TEST_LOG/copy-args"; cat > "$TEST_LOG/copied"`);
+    f.stub("hyprctl", `printf '{"class": "%s", "title": "x\\\\npid: 1", "pid": %s}\\n' "${focused}" "$(cat "$TEST_LOG/app-pid")"`);
+    // The app that copies: a process the test can quit.
+    const app = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
+    f.children.push(app);
+    fs.writeFileSync(path.join(f.log, "app-pid"), String(app.pid));
+    return {
+        quit: () => new Promise(resolve => { app.on("exit", resolve); process.kill(app.pid, "SIGKILL"); }),
+        empty: () => fs.writeFileSync(path.join(f.log, "empty"), ""),
+        copied: () => fs.existsSync(path.join(f.log, "copied")) ? fs.readFileSync(path.join(f.log, "copied"), "utf8") : null,
+        reset: () => fs.rmSync(path.join(f.log, "copied"), { force: true })
+    };
+}
+
+// What wl-paste --watch runs; wl-clipboard 2.3 sets CLIPBOARD_STATE only.
+function clipboardEvent(f, state, input = Buffer.alloc(0), kind = "text") {
+    const result = spawnSync("bash", [path.join(scripts, "clipboard-history-store"), kind], {
+        env: { ...f.env, CLIPBOARD_STATE: state }, input: Buffer.from(input), encoding: "utf8", timeout: 10_000
+    });
+    assert.equal(result.status, 0, result.stderr);
+}
+
+test("the last copy is put back once its app quits, and only once", async t => {
+    const f = fixture(t);
+    const s = persistStubs(t, f);
+    clipboardEvent(f, "data", "first");
+    clipboardEvent(f, "data", "second");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), "second");
+    assert.equal(fs.readFileSync(path.join(f.log, "copy-args"), "utf8").trim(),
+        "--type text/plain;charset=utf-8");
+
+    // The other watcher's empty event: nothing more.
+    s.reset();
+    clipboardEvent(f, "nil", "", "image");
+    assert.equal(s.copied(), null);
+
+    // The copy put back comes round as a new copy; cleared again, it stays
+    // cleared.
+    fs.rmSync(path.join(f.log, "empty"));
+    clipboardEvent(f, "data", "second");
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null, "a restored copy must not come back after a clear");
+});
+
+test("an image goes back as the image type its bytes are", async t => {
+    const f = fixture(t);
+    const s = persistStubs(t, f);
+    // A one-pixel GIF: `file` names it, where it is installed.
+    const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+    clipboardEvent(f, "data", gif, "image");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil", "", "image");
+    assert.ok(fs.readFileSync(path.join(f.log, "copied")).equals(gif), "the bytes go back unchanged");
+    const hasFile = spawnSync("sh", ["-c", "command -v file"]).status === 0;
+    assert.equal(fs.readFileSync(path.join(f.log, "copy-args"), "utf8").trim(),
+        `--type ${hasFile ? "image/gif" : "image/png"}`);
+});
+
+test("a copy put back reaching both watchers (an SVG) still comes back only once", async t => {
+    const f = fixture(t);
+    const s = persistStubs(t, f);
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+    clipboardEvent(f, "data", svg, "image");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil", "", "image");
+    assert.equal(s.copied(), svg);
+    // wl-copy offers an SVG as text too: both watchers store the echo.
+    fs.rmSync(path.join(f.log, "empty"));
+    clipboardEvent(f, "data", svg, "image");
+    clipboardEvent(f, "data", svg, "text");
+    s.reset();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null);
+});
+
+test("nothing is put back over a live clipboard, a clear, a secret or a skipped copy", async t => {
+    // Something else is on the clipboard by the time the empty event runs.
+    let f = fixture(t);
+    let s = persistStubs(t, f);
+    clipboardEvent(f, "data", "kept");
+    await s.quit();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null);
+
+    // The app that copied still runs: it, or a password manager's timer,
+    // cleared the clipboard on purpose.
+    f = fixture(t);
+    s = persistStubs(t, f);
+    clipboardEvent(f, "data", "hunter2");
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null, "a cleared clipboard must stay cleared");
+
+    // A password manager's marked secret disarms the entry before it.
+    f = fixture(t);
+    s = persistStubs(t, f);
+    clipboardEvent(f, "data", "before");
+    clipboardEvent(f, "sensitive", "hunter2");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null, "a cleared secret must not bring back anything");
+
+    // A copy made in a password manager's window, marked or not.
+    f = fixture(t);
+    s = persistStubs(t, f, { focused: "1Password" });
+    clipboardEvent(f, "data", "hunter2");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null);
+
+    // cliphist kept nothing (blank text): the older entry is not the copy.
+    f = fixture(t);
+    s = persistStubs(t, f);
+    clipboardEvent(f, "data", "older");
+    clipboardEvent(f, "data", "  ");
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null);
+
+    // The entry was deleted from the history: the clipboard stays empty,
+    // and the next copy is put back as usual.
+    f = fixture(t);
+    s = persistStubs(t, f);
+    clipboardEvent(f, "data", "deleted");
+    fs.rmSync(path.join(f.base, "db", "1"));
+    await s.quit();
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), null, "no empty copy is offered");
+    fs.rmSync(path.join(f.log, "empty"));
+    const next = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
+    f.children.push(next);
+    fs.writeFileSync(path.join(f.log, "app-pid"), String(next.pid));
+    clipboardEvent(f, "data", "next");
+    await new Promise(resolve => { next.on("exit", resolve); process.kill(next.pid, "SIGKILL"); });
+    s.empty();
+    clipboardEvent(f, "nil");
+    assert.equal(s.copied(), "next");
+});
+
+// ---- Launching apps ------------------------------------------------------------
+
+// cybexos-launch with a stand-in systemd-run that runs the command after its
+// `--` (as the real one does once the scope exists), or refuses the scope.
+async function launch(f, { socket = true, refuse = false, command }) {
+    if (socket) {
+        fs.mkdirSync(path.join(f.env.XDG_RUNTIME_DIR, "systemd"), { recursive: true });
+        const server = require("node:net").createServer();
+        await new Promise(resolve => server.listen(path.join(f.env.XDG_RUNTIME_DIR, "systemd/private"), resolve));
+        server.unref();
+    }
+    f.stub("systemd-run", `printf '%s\\n' "$*" >> "$TEST_LOG/systemd-run"
+${refuse ? 'echo "Failed to start transient scope unit" >&2; exit 1' : 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'}`);
+    return new Promise(resolve => {
+        const child = spawn("bash", [path.join(scripts, "cybexos-launch"), ...command],
+            { env: f.env, stdio: ["ignore", "ignore", "pipe"], detached: true });
+        f.children.push(child);
+        let stderr = "";
+        child.stderr.on("data", chunk => stderr += chunk);
+        child.on("exit", code => resolve({ code, stderr }));
+    });
+}
+
+test("cybexos-launch starts an app once, in an app.slice scope, argv intact", async t => {
+    const f = fixture(t);
+    const ran = path.join(f.log, "ran");
+    const { code } = await launch(f, { command: ["sh", "-c", 'printf "%s|" "$@" >> "$0"', ran, "a b", "$HOME", ""] });
+    assert.equal(code, 0);
+    const deadline = Date.now() + 5_000;
+    while (!fs.existsSync(ran)) {
+        assert.ok(Date.now() < deadline, "the app never ran");
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(fs.readFileSync(ran, "utf8"), "a b|$HOME||", "run exactly once, arguments as given");
+    const call = fs.readFileSync(path.join(f.log, "systemd-run"), "utf8");
+    assert.match(call, /^--user --scope --quiet --collect --slice=app\.slice --unit=app-cybexos-sh-[A-Za-z0-9]+\.scope -- /);
+    assert.deepEqual(fs.readdirSync(f.env.XDG_RUNTIME_DIR).filter(name => name.startsWith("cybexos-launch.")), [],
+        "no flag is left behind");
+});
+
+test("cybexos-launch still starts the app when the scope is refused or there is no service manager", async t => {
+    for (const options of [{ refuse: true }, { socket: false }]) {
+        const f = fixture(t);
+        const ran = path.join(f.log, "ran");
+        const { code, stderr } = await launch(f, { ...options, command: ["sh", "-c", 'echo once >> "$0"', ran] });
+        assert.equal(code, 0, stderr);
+        assert.equal(fs.readFileSync(ran, "utf8"), "once\n");
+        if (options.refuse)
+            assert.match(stderr, /no scope for sh/);
+        else
+            assert.ok(!fs.existsSync(path.join(f.log, "systemd-run")), "no scope without a service manager");
+    }
+});
+
 // ---- Colour picker -----------------------------------------------------------
 
 function pickerStubs(f, { picked = "[LOG] picking\n#1e1e2e", status = 0, magickFails = false } = {}) {

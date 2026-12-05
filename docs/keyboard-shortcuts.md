@@ -167,6 +167,13 @@ selected entry into the window you were using, `Shift+Enter` only copies it,
 and `Ctrl+P` pins it so it stays at the top of the list after the history is
 pruned or cleared.
 
+A copy stays pasteable after the app it came from quits: when the clipboard
+goes empty and that app is gone, the entry stored last is put back, once, as
+the text or image it was. A clipboard emptied while the app still runs (a
+password manager's timer, `wl-copy --clear`) stays empty. Nothing is put back
+over a newer copy, nor a copy a password manager marked as secret (those
+never reach the history) or made while a password manager's window had focus.
+
 ## Capture
 
 | Keys | Action |

@@ -15,8 +15,17 @@ let
   # stay unencrypted on disk; keep them in the GNOME keyring instead. Chrome
   # opens straight to a window: its first-run dialog would sit in front of
   # the welcome guide's sign-ins, and Software and Settings own the default
-  # browser choice it offers.
-  chrome = pkgs.google-chrome.override { commandLineArgs = "--password-store=gnome-libsecret --no-first-run"; };
+  # browser choice it offers. Video plays and encodes on the graphics chip
+  # through VA-API (Mesa's AMD driver, Intel's from hardware.nix), not the
+  # processor, for cooler, longer-lasting laptops; on NVIDIA Chrome keeps
+  # decoding itself. The features Brave Origin ships with, without the
+  # zero-copy path, which has drawn black frames on some drivers. Chrome
+  # reads only the last --enable-features, so this one repeats the
+  # wrapper's WaylandWindowDecorations.
+  chromeFeatures = [ "WaylandWindowDecorations" "AcceleratedVideoDecodeLinuxGL" "AcceleratedVideoEncoder" ];
+  chrome = pkgs.google-chrome.override {
+    commandLineArgs = "--password-store=gnome-libsecret --no-first-run --enable-features=${lib.concatStringsSep "," chromeFeatures}";
+  };
   browser = if cfg.features.proprietary then "google-chrome.desktop" else "firefox.desktop";
   webStore = "https://clients2.google.com/service/update2/crx";
   # Chromium-family browsers each read their own system directory: Chrome
@@ -161,6 +170,16 @@ in {
     };
     programs.steam = { enable = lib.mkDefault cfg.features.steam; remotePlay.openFirewall = false; dedicatedServer.openFirewall = false; };
     programs.gamemode.enable = lib.mkDefault cfg.features.steam;
+    # Proton and Wine use the kernel's NT synchronisation driver when
+    # /dev/ntsync is there (the stock kernel builds it as a module, open to
+    # every account), for smoother Windows games. The shader caches grow
+    # from 1 GiB to 4 GiB so a few large games don't keep evicting each
+    # other's compiled shaders and stutter while rebuilding them.
+    boot.kernelModules = lib.optionals cfg.features.steam [ "ntsync" ];
+    environment.sessionVariables = lib.mkIf cfg.features.steam {
+      MESA_SHADER_CACHE_MAX_SIZE = lib.mkDefault "4G";
+      __GL_SHADER_DISK_CACHE_SIZE = lib.mkDefault "4294967296";
+    };
     services.flatpak.enable = lib.mkDefault true;
     # Software offers Flathub apps for the signed-in account; each account
     # gets the remote once, from the repository file that ships with Cybex OS.

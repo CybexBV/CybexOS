@@ -40,6 +40,8 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // Cybex OS release installs, are gone, and Spotify, like 1Password,
         // comes with the proprietary applications (2026-11-29). Log out goes
         // through the session helper, which lets apps quit first (2026-12-03).
+        // Apps, web apps and the calculator start through cybexos-launch, in
+        // a scope of their own in app.slice (2026-12-05).
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
         const removed = new Set(['Development: Nix development shell', 'Development: Arch container shell',
             'Development: Debian container shell', 'Apps: Portal']);
@@ -68,6 +70,12 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                 }];
             }
             return [row];
+        }).map(row => {
+            const app = /^(Apps|Web apps): /.test(row.options.description)
+                || ['Hardware keys: Calculator', 'Development: Docker (lazydocker)'].includes(row.options.description);
+            if (!app || row.dispatcher.name !== 'exec_cmd') return row;
+            const [command, ...rest] = row.dispatcher.args;
+            return {...row, dispatcher: {...row.dispatcher, args: ['cybexos-launch ' + command, ...rest]}};
         });
         const current = run(`require('bindings')\nrequire('keybinding_preferences')\nprint(json.encode(registered()))`, features);
         assert.deepEqual(current.output[0], expected, features);
@@ -147,8 +155,11 @@ test('all custom launch types are data; only command entries deliberately reach 
     const {output,state} = run(`require('bindings'); require('keybinding_preferences'); print(json.encode(registered()))`, '', {v:1,custom:entries});
     assert.equal(state.error, null);
     const commands = output[0].filter(row => row.options.description.startsWith('Personal:')).map(row => row.dispatcher.args[0]);
-    assert.deepEqual(commands, ["cybexos-apps browser 'https://example.org/'\\''; touch /tmp/should-never-exist; echo '\\'''",
-        "cybexos-runtime ipc launcher launchDesktop 'org.gnome.Calculator.desktop'", "cybexos-webapp launch 'gmail'", 'kitty -e nvim ~/notes.md']);
+    // Each runs as an app, in a scope of its own; the launcher starts an app
+    // entry in its scope itself.
+    assert.deepEqual(commands, ["cybexos-launch cybexos-apps browser 'https://example.org/'\\''; touch /tmp/should-never-exist; echo '\\'''",
+        "cybexos-runtime ipc launcher launchDesktop 'org.gnome.Calculator.desktop'", "cybexos-launch cybexos-webapp launch 'gmail'",
+        "cybexos-launch sh -c 'kitty -e nvim ~/notes.md'"]);
     for (const runValue of [{type:'app',desktopId:'gimp.desktop; false'}, {type:'webapp',id:'$(false)'}, {type:'url',url:'file:///etc/passwd'}]) {
         const invalid = run(`require('bindings'); require('keybinding_preferences')`, '', {v:1,custom:[{...entries[0],run:runValue}]});
         assert.equal(typeof invalid.state.error, 'string');

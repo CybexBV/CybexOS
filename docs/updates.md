@@ -545,8 +545,11 @@ compares, therefore stay the same, and a new app is on their `PATH` at once.
 A change to either service itself still reaches it:
 
 - The shell restarts during activation; the screen goes blank for a moment.
-  Apps the shell started (the launcher, the dock and app shortcuts all start
-  them through Quickshell) run inside `quickshell.service` and close with it.
+  Apps keep running: the launcher, the dock and app shortcuts start each one
+  in a scope of its own in `app.slice` (`cybexos-launch`), not inside
+  `quickshell.service` or Hyprland's login session. Those two are kept out of
+  swap (`MemorySwapMax=0`, the session's set at login by a PAM hook), so the
+  desktop stays quick when apps fill the memory, while the apps swap as usual.
 - Activation never restarts the assistant (`X-RestartIfChanged=false`), so an
   update it applies for the person cannot end the answer that reports it.
   Once its unit has changed, the service restarts itself into the new one

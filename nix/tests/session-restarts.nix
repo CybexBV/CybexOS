@@ -1,5 +1,10 @@
 # What NixOS activation restarts in a signed-in Cybex OS desktop.
 #
+# The desktop stays in RAM while apps swap: quickshell.service and the SDDM
+# login's session scope, where Hyprland runs, have MemorySwapMax=0, and an
+# app started from either runs in a scope of its own in app.slice
+# (assets/scripts/cybexos-launch), so it also outlives a shell restart.
+#
 # Installing or removing apps must leave the shell (quickshell.service) and
 # the assistant (cybexos-assistant.service) running: their MainPIDs stay the
 # same and a newly installed program is on their PATH at once. A change to
@@ -168,20 +173,36 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
     shell_path = unit_environment(before["quickshell.service"])["PATH"]
     # cybexos-runtime puts the desktop's own tools first; the machine's packages follow.
     assert "/run/current-system/sw/bin" in shell_path.split(":") and "system-path" not in shell_path, shell_path
-    # Observation only: an app the shell starts, as the launcher and shortcuts
-    # do, and whether it outlives a restart of the shell below.
+    def swap_max(cgroup_line):
+        return machine.succeed(f"cat /sys/fs/cgroup{cgroup_line.split('::', 1)[1]}/memory.swap.max").strip()
+
+    def started(seconds):
+        found = machine.wait_until_succeeds(f"pgrep -u tester -f '^${pkgs.coreutils}/bin/sleep {seconds}'", timeout=30)
+        process = found.split()[0]
+        return process, machine.succeed(f"cat /proc/{process}/cgroup").strip()
+
+    # ---- the desktop stays in RAM, apps swap -------------------------------
+    assert user("systemctl --user show -p MemorySwapMax --value quickshell.service").strip() == "0"
+    shell_cgroup = machine.succeed(f"cat /proc/{pid('quickshell.service')}/cgroup").strip()
+    assert swap_max(shell_cgroup) == "0", shell_cgroup
+    # An app the shell starts, as the launcher and the dock do.
     launched = user("cybexos-runtime ipc launcher launchDesktop cxo-sleeper.desktop").strip()
     machine.log(f"launcher answered {launched!r}")
-    sleeper = None
-    for _ in range(30):
-        found, pids = machine.execute("pgrep -u tester -f '^${pkgs.coreutils}/bin/sleep 1777'")
-        if found == 0:
-            sleeper = pids.split()[0]
-            machine.log("app started by the shell runs in " + machine.succeed(f"cat /proc/{sleeper}/cgroup"))
-            break
-        time.sleep(1)
-    else:
-        machine.log("the shell started no app process within 30 s")
+    sleeper, cgroup = started(1777)
+    assert "/app.slice/app-cybexos-sleep-" in cgroup, cgroup
+    assert swap_max(cgroup) == "max", cgroup
+    # An app a shortcut starts, from Hyprland's session scope, which must move
+    # it out of a scope its user manager does not own.
+    user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"cybexos-launch ${pkgs.coreutils}/bin/sleep 1778\")'")
+    _, cgroup = started(1778)
+    assert "/app.slice/app-cybexos-sleep-" in cgroup, cgroup
+    # A helper a shortcut starts stays in the session, which is out of swap.
+    user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"${pkgs.coreutils}/bin/sleep 1779\")'")
+    _, cgroup = started(1779)
+    scope = cgroup.rsplit("/", 1)[-1]
+    assert scope.startswith("session-") and scope.endswith(".scope"), cgroup
+    assert machine.succeed(f"systemctl show -p MemorySwapMax --value {scope}").strip() == "0", scope
+    assert swap_max(cgroup) == "0", cgroup
 
     # The assistant is answering; its agent waits for the switch to finish.
     machine.succeed(f"runuser -u tester -- env {session} sh -c 'cybexos-assistant ask --agent claude install hello > /tmp/answer 2>&1; echo $? > /tmp/answer.status' >/dev/null 2>&1 &")
@@ -215,9 +236,8 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
     assert restarted["quickshell.service"] not in (0, before["quickshell.service"]), restarted
     assert restarted["cybexos-assistant.service"] == before["cybexos-assistant.service"], restarted
     assert unit_environment(restarted["quickshell.service"]).get("CYBEXOS_QUALIFICATION_REVISION") == "desktop-2"
-    if sleeper:
-        survived = machine.succeed(f"test -e /proc/{sleeper} && echo running || echo ended").strip()
-        machine.log(f"an app the shell had started {survived} after the shell restarted")
+    # The app the shell started runs on in its own scope.
+    machine.succeed(f"test -e /proc/{sleeper}")
     assistant_ready()
     healthy()
 

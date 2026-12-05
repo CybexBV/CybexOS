@@ -56,7 +56,9 @@
       "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start", "desktop/sddm/**", "nix/packages/sddm-theme.nix", 
         "desktop/quickshell/Common/EarlyWallpaper.qml", "desktop/plymouth/**",
         "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment", "installer/power-ignore-inhibitors.rules",
-        "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix"],
+        "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix",
+        "assets/scripts/cybexos-launch", "desktop/quickshell/Common/AppEnvironment.qml",
+        "desktop/quickshell/Common/AppEnvironmentHelpers.js"],
       "worksOn": "beast",
       "run": "scripts/vm-test --changed {files}",
       "timeout": 60

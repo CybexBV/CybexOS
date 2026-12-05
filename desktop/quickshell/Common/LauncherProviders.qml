@@ -904,12 +904,12 @@ Singleton {
 
     ClipboardWatcher {
         watch: "wl-paste --type text --watch "
-            + "clipboard-history-store"
+            + "clipboard-history-store text"
     }
 
     ClipboardWatcher {
         watch: "wl-paste --type image --watch "
-            + "clipboard-history-store"
+            + "clipboard-history-store image"
     }
 
     Connections {
