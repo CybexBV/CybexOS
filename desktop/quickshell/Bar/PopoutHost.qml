@@ -401,9 +401,8 @@ Item {
         // slot that is still fading stays visible through its own opacity.
         frontSlot = slot;
         if (oldSlot >= 0 && oldSlot !== slot) {
-            const outgoing = loaderFor(oldSlot);
-            outgoing.opacity = 0;
-            outgoing.slideOffset = -morphDirection * slideSpan;
+            loaderFor(oldSlot).opacity = 0;
+            loaderFor(oldSlot).slideOffset = -morphDirection * slideSpan;
         }
         if (slideSpan > 0) {
             loader.slideAnimated = false;

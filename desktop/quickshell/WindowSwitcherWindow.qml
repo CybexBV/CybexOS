@@ -198,7 +198,7 @@ PanelWindow {
                                 width: Theme.scaled(36)
                                 height: Theme.scaled(36)
                                 source: card.appEntry && card.appEntry.icon
-                                    ? Quickshell.iconPath(card.appEntry.icon, true) : ""
+                                    ? Icons.path(card.appEntry.icon) : ""
                                 asynchronous: true
                             }
 
@@ -238,7 +238,7 @@ PanelWindow {
                                 width: Theme.scaled(16)
                                 height: Theme.scaled(16)
                                 source: card.appEntry && card.appEntry.icon
-                                    ? Quickshell.iconPath(card.appEntry.icon, true) : ""
+                                    ? Icons.path(card.appEntry.icon) : ""
                                 asynchronous: true
                                 visible: status === Image.Ready
                             }
