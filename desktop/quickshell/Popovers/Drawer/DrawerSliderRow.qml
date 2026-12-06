@@ -43,13 +43,15 @@ Item {
         clip: true
         opacity: root.ready ? 1 : 0.45
 
-        // Soft dynamic accent progress wash behind the slider track.
+        readonly property real fillEdgeX: sliderControl.x + sliderControl.width * root.level01
+
+        // Soft dynamic accent progress wash ending cleanly at the slider knob.
         Rectangle {
             visible: root.ready && root.level01 > 0.005
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            width: Math.max(parent.radius, parent.width * root.level01)
+            width: Math.max(parent.radius, Math.min(parent.width, capsule.fillEdgeX))
             radius: parent.radius
             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
                 Theme.dark ? (Theme.opticalEffects ? 0.16 : 0.10)
@@ -61,17 +63,17 @@ Item {
             }
         }
 
-        // Subtle luminous leading hairline when optical effects are enabled.
+        // Subtle luminous leading hairline aligned with the active slider knob.
         Rectangle {
             visible: Theme.opticalEffects && root.ready && root.level01 > 0.02 && root.level01 < 0.99
-            x: Math.max(capsule.radius, capsule.width * root.level01 - 1)
+            x: Math.max(capsule.radius, Math.min(capsule.width - 2, capsule.fillEdgeX - 1))
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: Theme.scaled(5)
-            anchors.bottomMargin: Theme.scaled(5)
+            anchors.topMargin: Theme.scaled(6)
+            anchors.bottomMargin: Theme.scaled(6)
             width: 2
             radius: 1
-            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.45 : 0.35)
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.32)
         }
 
         Item {
@@ -109,6 +111,7 @@ Item {
         }
 
         HSlider {
+            id: sliderControl
             anchors.left: iconLane.right
             anchors.leftMargin: Theme.scaled(4)
             anchors.right: readout.visible ? readout.left : parent.right
