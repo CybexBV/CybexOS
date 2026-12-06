@@ -93,7 +93,7 @@ test("every GLSL 440 fragment shader has a fresh compiled Qt 6 .qsb pack", () =>
 test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and active visibility", () => {
     const shaderHolders = [
         "Common/OpticalRim.qml",
-        "shell.qml",
+        "Common/WallpaperMorph.qml",
         "Popovers/MediaPopover.qml",
         "Popovers/DaySheetPopover.qml",
         "DockWindow.qml",

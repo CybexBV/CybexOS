@@ -162,7 +162,7 @@ in stdenv.mkDerivation {
     for module in bindings keybinding_helpers keybinding_json keybinding_preferences; do
       test -r "$out/share/cybexos/runtime/hypr/$module.lua"
     done
-    for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml; do
+    for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml; do
       test -r "$out/share/cybexos/runtime/quickshell/Common/$module"
     done
     for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo; do

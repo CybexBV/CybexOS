@@ -82,6 +82,7 @@ StatusPlaceholder StatusPlaceholder.qml
 Toggle Toggle.qml
 StateLayer StateLayer.qml
 OpticalRim OpticalRim.qml
+WallpaperMorph WallpaperMorph.qml
 FocusModalityObserver FocusModalityObserver.qml
 HugCorner HugCorner.qml
 OmarchyPluginApi OmarchyPluginApi.qml
