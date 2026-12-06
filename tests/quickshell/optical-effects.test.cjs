@@ -1,0 +1,143 @@
+// Optional GPU optical effects (Settings -> Appearance -> Optical effects):
+// schema defaults, Theme gating, Qt 6 shader pack freshness, software-backend
+// guards, and 0-fps idle/closed invariants.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { shellDir, load, untranslated } = require("./shell.cjs");
+
+const repo = path.resolve(shellDir, "../..");
+const shadersDir = path.join(shellDir, "Shaders");
+const S = load("SettingsHelpers.js");
+const SearchData = load("SettingsSearchData.js");
+
+function read(relative) {
+    return untranslated(fs.readFileSync(path.join(shellDir, relative), "utf8"));
+}
+
+const EXPECTED_SHADERS = [
+    "biometric_halo",
+    "dock_caustic",
+    "media_aura",
+    "specular_rim",
+    "voice_silk",
+    "wallpaper_morph",
+    "weather_sky"
+];
+
+test("opticalEffects defaults off, normalizes cleanly, and stays searchable on Appearance", () => {
+    const defaults = S.defaults();
+    assert.equal(defaults.opticalEffects, false);
+    assert.equal(S.merge(null).opticalEffects, false);
+    assert.equal(S.merge({ v: S.VERSION, opticalEffects: true }).opticalEffects, true);
+    assert.equal(S.merge({ v: S.VERSION, opticalEffects: "yes" }).opticalEffects, false);
+    assert.equal(S.normalizeKey("opticalEffects", true), true);
+    assert.equal(S.normalizeKey("opticalEffects", 1), false);
+
+    // Sparse persistence: absent unless explicitly set.
+    const serializedDefault = JSON.parse(S.serializeDocument(defaults, {}, []));
+    assert.equal("opticalEffects" in serializedDefault, false);
+    const serializedOn = JSON.parse(S.serializeDocument({ ...defaults, opticalEffects: true }, {}, ["opticalEffects"]));
+    assert.equal(serializedOn.opticalEffects, true);
+
+    const settings = read("Common/Settings.qml");
+    assert.match(settings, /property bool opticalEffects: defaults\.opticalEffects/);
+    assert.match(settings, /onOpticalEffectsChanged: scheduleSave\(\)/);
+    assert.match(settings, /appearance:\s*\[[^\]]*"opticalEffects"/);
+
+    const row = SearchData.ROWS.find(entry => entry.key === "opticalEffects");
+    assert.ok(row, "SettingsSearchData must index opticalEffects");
+    assert.equal(row.page, "appearance");
+    assert.equal(row.label, "Optical effects");
+});
+
+test("Theme gates opticalEffects on reducedMotion, highContrast, powerSaver and idle", () => {
+    const theme = read("Common/Theme.qml");
+    assert.match(theme,
+        /readonly property bool opticalEffects:\s*Settings\.opticalEffects\s*&& !reducedMotion && !Settings\.highContrast && !Activity\.idle/);
+
+    const appearance = read("Settings/AppearancePage.qml");
+    assert.match(appearance, /label: "Optical effects"\s*settingKey: "opticalEffects"/);
+    assert.match(appearance, /Activity\.powerSaver[\s\S]{0,120}Theme\.reducedMotion/);
+});
+
+test("every GLSL 440 fragment shader has a fresh compiled Qt 6 .qsb pack", () => {
+    const files = fs.readdirSync(shadersDir).sort();
+    const frags = files.filter(name => name.endsWith(".frag")).map(name => name.slice(0, -5));
+    const qsbs = files.filter(name => name.endsWith(".frag.qsb")).map(name => name.slice(0, -9));
+    assert.deepEqual(frags, EXPECTED_SHADERS);
+    assert.deepEqual(qsbs, EXPECTED_SHADERS);
+
+    for (const name of EXPECTED_SHADERS) {
+        const src = fs.readFileSync(path.join(shadersDir, `${name}.frag`), "utf8");
+        assert.match(src, /^#version 440/m, `${name}.frag must target GLSL 440 for qsb`);
+        assert.match(src, /layout\(std140, binding = 0\) uniform buf/, `${name}.frag must declare std140 buf`);
+        assert.match(src, /ubuf\.qt_Opacity/, `${name}.frag must multiply by ubuf.qt_Opacity`);
+        const qsbSize = fs.statSync(path.join(shadersDir, `${name}.frag.qsb`)).size;
+        assert.ok(qsbSize > 512, `${name}.frag.qsb looks empty (${qsbSize} bytes)`);
+    }
+
+    const desktopNix = fs.readFileSync(path.join(repo, "nix/packages/desktop.nix"), "utf8");
+    assert.match(desktopNix, /\bqt6\.qtshadertools\b/);
+    assert.match(desktopNix, /qsb --qt6 --silent/);
+
+    const hasQsb = spawnSync("sh", ["-c", "command -v qsb || command -v qsb-qt6"], { encoding: "utf8" }).status === 0;
+    if (hasQsb) {
+        const check = spawnSync(path.join(repo, "scripts/build-shaders"), ["--check"], { encoding: "utf8" });
+        assert.equal(check.status, 0, check.stderr);
+    }
+});
+
+test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and active visibility", () => {
+    const shaderHolders = [
+        "Common/OpticalRim.qml",
+        "shell.qml",
+        "Popovers/MediaPopover.qml",
+        "Popovers/DaySheetPopover.qml",
+        "DockWindow.qml",
+        "DictationPill.qml",
+        "Assistant/AssistantVisualizer.qml",
+        "PolkitPrompt.qml"
+    ];
+
+    for (const rel of shaderHolders) {
+        const src = read(rel);
+        assert.match(src, /ShaderEffect\s*\{/, `${rel} must use ShaderEffect`);
+        assert.match(src, /GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& GraphicsInfo\.api !== GraphicsInfo\.Unknown/,
+            `${rel} must guard ShaderEffect against software rendering`);
+        assert.match(src, /Theme\.opticalEffects/, `${rel} must gate its shader on Theme.opticalEffects`);
+        assert.match(src, /\.frag\.qsb/, `${rel} must load a compiled .frag.qsb pack`);
+    }
+
+    // Infinite UniformAnimators must run only while visible and active (0 fps at rest).
+    const loopingHolders = [
+        ["Popovers/MediaPopover.qml", /running:\s*root\.visible && root\.playing && Theme\.opticalEffects/],
+        ["Popovers/DaySheetPopover.qml", /running:\s*skyBackdrop\.activeSky/],
+        ["DictationPill.qml", /running:\s*pill\.silkActive/],
+        ["Assistant/AssistantVisualizer.qml", /running:\s*root\.silkActive/],
+        ["PolkitPrompt.qml", /running:\s*root\.waitingHalo && root\.visible && Theme\.opticalEffects/]
+    ];
+    for (const [rel, pattern] of loopingHolders) {
+        const src = read(rel);
+        assert.match(src, /UniformAnimator\s*\{[\s\S]*?loops:\s*Animation\.Infinite/, `${rel} uses UniformAnimator`);
+        assert.match(src, pattern, `${rel} must stop its UniformAnimator when hidden or idle`);
+    }
+
+    // Wiz.qml keeps its strict no-shader contract intact.
+    assert.doesNotMatch(read("Assistant/Wiz.qml"), /ShaderEffect|OpticalRim/);
+});
+
+test("optical enhancements stay wired to all nine target surfaces", () => {
+    for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
+        "Assistant/AssistantSurface.qml", "PolkitWindow.qml", "OsdWindow.qml",
+        "DockWindow.qml", "DictationPill.qml", "NotificationToasts.qml", "OverviewView.qml"])
+        assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
+
+    assert.match(read("OsdWindow.qml"), /backlit:\s*Theme\.opticalEffects && !root\.muted/);
+    assert.match(read("Popovers/BlockMeter.qml"), /property bool backlit:\s*false/);
+    assert.match(read("LauncherView.qml"), /id:\s*glassLens/);
+    assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);
+    assert.match(read("OverviewView.qml"), /readonly property bool opticalActive:/);
+});
