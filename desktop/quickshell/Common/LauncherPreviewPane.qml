@@ -316,6 +316,7 @@ Item {
             }
 
             Text {
+                visible: !root.row || String(root.row.subtitle || "") === ""
                 width: parent.width
                 text: I18n.tr("Press Enter to copy")
                 font.family: Theme.fontMenu
