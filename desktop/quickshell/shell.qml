@@ -498,6 +498,146 @@ ShellRoot {
                 sourceSize.height: wallpaperWindow.screen
                     ? Math.ceil(wallpaperWindow.screen.height * wallpaperWindow.screen.devicePixelRatio) : 0
             }
+
+            // Optional 700 ms organic mist dissolve when the wallpaper changes
+            // and a 550 ms optical wave when toggling Dark/Light mode. Unloads
+            // back to plain wallpaperImage (0 fps) as soon as the transition ends.
+            Item {
+                id: wallpaperMorphHost
+
+                anchors.fill: parent
+                readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+                    && GraphicsInfo.api !== GraphicsInfo.Unknown
+                property url trackedUrl: wallpaperImage.source
+                property url outgoingUrl: ""
+                property bool pendingMorph: false
+                property bool morphing: false
+                property bool themeWave: false
+
+                function beginMorphIfReady() {
+                    if (!pendingMorph)
+                        return;
+                    if (!Theme.opticalEffects || !gpuReady || outgoingUrl.toString() === "") {
+                        pendingMorph = false;
+                        outgoingUrl = "";
+                        return;
+                    }
+                    if (wallpaperImage.status === Image.Ready) {
+                        pendingMorph = false;
+                        themeWave = false;
+                        morphing = true;
+                    } else if (wallpaperImage.status === Image.Error || wallpaperImage.status === Image.Null) {
+                        pendingMorph = false;
+                        outgoingUrl = "";
+                    }
+                }
+
+                Connections {
+                    target: wallpaperImage
+
+                    function onSourceChanged() {
+                        const prev = wallpaperMorphHost.trackedUrl;
+                        const next = wallpaperImage.source;
+                        wallpaperMorphHost.trackedUrl = next;
+                        if (!wallpaperWindow.presented || !Theme.opticalEffects
+                                || !wallpaperMorphHost.gpuReady
+                                || prev.toString() === "" || next.toString() === ""
+                                || prev === next) {
+                            wallpaperMorphHost.pendingMorph = false;
+                            wallpaperMorphHost.morphing = false;
+                            wallpaperMorphHost.outgoingUrl = "";
+                            return;
+                        }
+                        wallpaperMorphHost.morphing = false;
+                        wallpaperMorphHost.outgoingUrl = prev;
+                        wallpaperMorphHost.pendingMorph = true;
+                        wallpaperMorphHost.beginMorphIfReady();
+                    }
+
+                    function onStatusChanged() {
+                        wallpaperMorphHost.beginMorphIfReady();
+                    }
+                }
+
+                Connections {
+                    target: Theme
+
+                    function onDarkChanged() {
+                        if (!wallpaperWindow.presented || !Theme.opticalEffects
+                                || !wallpaperMorphHost.gpuReady || wallpaperMorphHost.morphing)
+                            return;
+                        wallpaperMorphHost.themeWave = false;
+                        wallpaperMorphHost.themeWave = true;
+                    }
+                }
+
+                Image {
+                    id: outgoingWallpaper
+                    anchors.fill: parent
+                    visible: false
+                    source: (wallpaperMorphHost.pendingMorph || wallpaperMorphHost.morphing)
+                        ? wallpaperMorphHost.outgoingUrl : ""
+                    fillMode: Image.PreserveAspectCrop
+                    cache: true
+                    sourceSize: wallpaperImage.sourceSize
+                }
+
+                Loader {
+                    anchors.fill: parent
+                    active: (wallpaperMorphHost.morphing || wallpaperMorphHost.themeWave)
+                        && Theme.opticalEffects && wallpaperMorphHost.gpuReady
+                    sourceComponent: Item {
+                        anchors.fill: parent
+
+                        ShaderEffectSource {
+                            id: fromSource
+                            visible: false
+                            sourceItem: wallpaperMorphHost.morphing ? outgoingWallpaper : wallpaperImage
+                            live: wallpaperMorphHost.morphing
+                            hideSource: false
+                        }
+
+                        ShaderEffectSource {
+                            id: toSource
+                            visible: false
+                            sourceItem: wallpaperImage
+                            live: wallpaperMorphHost.morphing
+                            hideSource: false
+                        }
+
+                        ShaderEffect {
+                            id: morphShader
+                            anchors.fill: parent
+                            readonly property var u_fromTex: fromSource
+                            readonly property var u_toTex: toSource
+                            readonly property color u_tint: Theme.dark ? Theme.accent : Qt.rgba(1, 0.98, 0.94, 1)
+                            readonly property vector2d u_origin: wallpaperMorphHost.themeWave
+                                ? Qt.vector2d(0.5, Settings.position === "bottom" ? 1.0 : 0.0)
+                                : Qt.vector2d(0.5, 0.5)
+                            property real u_progress: 0.0
+                            readonly property real u_aspect: width / Math.max(1, height)
+                            readonly property real u_tintOnly: wallpaperMorphHost.themeWave ? 1.0 : 0.0
+
+                            fragmentShader: Qt.resolvedUrl("Shaders/wallpaper_morph.frag.qsb")
+
+                            UniformAnimator {
+                                target: morphShader
+                                uniform: "u_progress"
+                                from: 0.0
+                                to: 1.0
+                                duration: wallpaperMorphHost.themeWave ? 550 : 700
+                                easing.type: Easing.InOutCubic
+                                running: true
+                                onFinished: {
+                                    wallpaperMorphHost.morphing = false;
+                                    wallpaperMorphHost.themeWave = false;
+                                    wallpaperMorphHost.outgoingUrl = "";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

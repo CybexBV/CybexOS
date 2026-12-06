@@ -170,4 +170,11 @@ Rectangle {
         width: root.width - root.padding * 2
         spacing: Theme.scaled(10)
     }
+
+    OpticalRim {
+        anchors.fill: parent
+        z: 50
+        radius: root.radius
+        grainStrength: 0.7
+    }
 }

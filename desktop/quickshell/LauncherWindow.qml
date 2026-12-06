@@ -250,6 +250,12 @@ PanelWindow {
                 border.width: Math.max(1, Theme.surfaceBorderWidth)
                 border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
             }
+
+            OpticalRim {
+                anchors.fill: parent
+                z: 50
+                radius: panel.radius
+            }
         }
     }
 

@@ -16,6 +16,7 @@ Item {
     property int gap: 2
     property bool interactive: false
     property bool dimmed: false
+    property bool backlit: false
     property real step: 0.05
     property string accessibleName: I18n.tr("Level")
     signal moved(real value)
@@ -76,6 +77,47 @@ Item {
         const into = root.fillWidth - Math.floor(root.fillWidth / root.pitch) * root.pitch;
         return into > 0 && into < root.blockWidth ? into : 0;
     }
+    readonly property int activeIndex: root.fillWidth <= 0 ? -1
+        : root.partialWidth > 0 ? Math.floor(root.fillWidth / root.pitch)
+        : Math.min(root.blocks - 1, Math.max(0, Math.floor((root.fillWidth - 1) / root.pitch)))
+    readonly property real activeCenterX: root.activeIndex >= 0
+        ? root.activeIndex * root.pitch + root.blockWidth * 0.5 : 0
+
+    // Opt-in optical LED backlight under the leading active block (OsdWindow
+    // when Theme.opticalEffects is enabled). 0 fps once the fill settles.
+    Rectangle {
+        visible: root.backlit && root.activeIndex >= 0
+        x: Math.max(-root.blockWidth, Math.min(root.width - width + root.blockWidth,
+            root.activeCenterX - width * 0.5))
+        anchors.verticalCenter: parent.verticalCenter
+        width: root.blockWidth * 6
+        height: root.height + 12
+        radius: height / 2
+        color: root.fillColor
+        opacity: Theme.dark ? 0.22 : 0.16
+
+        Behavior on x {
+            enabled: !Theme.reducedMotion
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        }
+    }
+
+    Rectangle {
+        visible: root.backlit && root.activeIndex >= 0
+        x: Math.max(-root.blockWidth * 0.5, Math.min(root.width - width + root.blockWidth * 0.5,
+            root.activeCenterX - width * 0.5))
+        anchors.verticalCenter: parent.verticalCenter
+        width: root.blockWidth * 2.8
+        height: root.height + 6
+        radius: height / 2
+        color: Qt.lighter(root.fillColor, 1.25)
+        opacity: Theme.dark ? 0.36 : 0.24
+
+        Behavior on x {
+            enabled: !Theme.reducedMotion
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        }
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -92,11 +134,15 @@ Item {
         Rectangle {
             id: block
             required property int index
+            readonly property bool filled: block.x + block.width <= root.fillWidth
+            readonly property bool leading: root.backlit && block.index === root.activeIndex
+                && root.partialWidth === 0 && filled
 
             x: block.index * root.pitch
             width: root.blockWidth
             height: root.height
-            color: block.x + block.width <= root.fillWidth ? root.fillColor : root.trackColor
+            color: leading ? Qt.lighter(root.fillColor, Theme.dark ? 1.32 : 1.18)
+                : filled ? root.fillColor : root.trackColor
         }
     }
 
@@ -105,7 +151,7 @@ Item {
         x: root.fillWidth - root.partialWidth
         width: root.partialWidth
         height: root.height
-        color: root.fillColor
+        color: root.backlit ? Qt.lighter(root.fillColor, Theme.dark ? 1.32 : 1.18) : root.fillColor
     }
 
     MouseArea {
