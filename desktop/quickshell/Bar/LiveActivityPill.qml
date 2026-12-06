@@ -293,11 +293,10 @@ Item {
     }
 
     BarTooltip {
-        host: root.host
-        target: pill
+        anchors.horizontalCenter: pill.horizontalCenter
+        y: pill.y + pill.height + 8
         check: hover.check
-        text: root.current ? root.current.tooltip : ""
-        visible: root.active && hover.over
+        text: root.active && root.current ? root.current.tooltip : ""
     }
 
     Accessible.role: Accessible.Button

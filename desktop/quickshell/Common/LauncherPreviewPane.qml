@@ -3,8 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Widgets
-import "Format.js" as Format
 
 // Right-hand live preview pane for the split-pane launcher. Activates only
 // when the launcher is open and the selected row benefits from a rich preview

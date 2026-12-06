@@ -120,6 +120,7 @@ GridView {
             }
             // Micro accent palette dots when the tile already carries extracted colours.
             Rectangle {
+                id: paletteDots
                 readonly property var dots: (cell.modelData && (Array.isArray(cell.modelData.colors) || cell.modelData.colors instanceof Array))
                     ? cell.modelData.colors.slice(0, 4) : []
                 visible: dots.length > 0 && parent.width >= 120
@@ -138,7 +139,7 @@ GridView {
                     spacing: 3
 
                     Repeater {
-                        model: parent.parent.dots
+                        model: paletteDots.dots
                         Rectangle {
                             required property string modelData
                             width: 7

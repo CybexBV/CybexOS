@@ -300,6 +300,7 @@ PanelWindow {
 
                 // Unified capture mode grid
                 Flow {
+                    id: toolGrid
                     width: parent.width
                     spacing: Theme.scaled(8)
                     readonly property real tileW: Math.floor((width - spacing * 3) / 4)
@@ -310,7 +311,7 @@ PanelWindow {
                         delegate: Rectangle {
                             id: toolTile
                             required property var modelData
-                            width: parent.tileW
+                            width: toolGrid.tileW
                             height: Theme.scaled(68)
                             radius: Theme.rowRadius + 2
                             color: toolMouse.containsMouse ? Theme.chipHover : Theme.chip
@@ -406,6 +407,7 @@ PanelWindow {
                     }
 
                     Row {
+                        id: shotRow
                         width: parent.width
                         spacing: Theme.scaled(8)
                         readonly property real shotW: Math.floor((width - spacing * 4) / 5)
@@ -416,7 +418,7 @@ PanelWindow {
                             delegate: Rectangle {
                                 id: shotCard
                                 required property var modelData
-                                width: parent.shotW
+                                width: shotRow.shotW
                                 height: Theme.scaled(68)
                                 radius: Theme.rowRadius
                                 color: Theme.chip

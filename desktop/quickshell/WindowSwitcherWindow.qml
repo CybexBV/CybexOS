@@ -7,7 +7,6 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import "Common"
-import "Common/Monogram.js" as Monogram
 import "Common/WindowCommands.js" as WindowCommands
 
 // Floating spatial Alt+Tab window switcher filmstrip. Renders live
