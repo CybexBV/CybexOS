@@ -45,6 +45,63 @@ Surface {
 
     readonly property var events: Calendar.upcoming(3)
 
+    // Maps Open-Meteo WMO codes to the atmospheric sky shader's six regimes:
+    // 0 clear, 1 clouds, 2 fog, 3 rain, 4 snow, 5 thunderstorm.
+    readonly property real weatherSkyKind: {
+        const c = Weather.code;
+        if (c <= 1) return 0.0;
+        if (c <= 3) return 1.0;
+        if (c === 45 || c === 48) return 2.0;
+        if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return 3.0;
+        if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 4.0;
+        if (c >= 95) return 5.0;
+        return 1.0;
+    }
+
+    backdropMaskGradient: Gradient {
+        GradientStop { position: 0.0; color: "#ffffff" }
+        GradientStop { position: 0.48; color: "#ffffff" }
+        GradientStop { position: 0.72; color: "#00ffffff" }
+        GradientStop { position: 1.0; color: "#00ffffff" }
+    }
+
+    backdrop: Item {
+        id: skyBackdrop
+
+        readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        readonly property bool activeSky: Theme.opticalEffects && gpuReady
+            && root.visible && Weather.locationSet && Weather.ready
+
+        anchors.fill: parent
+        visible: activeSky
+
+        Loader {
+            anchors.fill: parent
+            active: skyBackdrop.activeSky
+            sourceComponent: ShaderEffect {
+                id: skyShader
+                readonly property vector2d u_size: Qt.vector2d(width, height)
+                property real u_time: 0.0
+                readonly property real u_kind: root.weatherSkyKind
+                readonly property real u_isDay: Weather.isDay ? 1.0 : 0.0
+                readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+
+                fragmentShader: Qt.resolvedUrl("../Shaders/weather_sky.frag.qsb")
+
+                UniformAnimator {
+                    target: skyShader
+                    uniform: "u_time"
+                    from: 0.0
+                    to: 62.83185
+                    duration: 62832
+                    loops: Animation.Infinite
+                    running: skyBackdrop.activeSky
+                }
+            }
+        }
+    }
+
     // Keyed on visibility, not construction, so a latched sheet still asks
     // for a fresh window and sky on every open and polls only while shown.
     Claim {

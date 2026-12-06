@@ -180,8 +180,10 @@ PanelWindow {
                 if (hovered) {
                     hideTimer.stop();
                     root.revealed = true;
-                } else if (Settings.dockAutoHide) {
-                    hideTimer.restart();
+                } else {
+                    card.hoveredIcon = null;
+                    if (Settings.dockAutoHide)
+                        hideTimer.restart();
                 }
             }
         }
@@ -217,6 +219,24 @@ PanelWindow {
             Rectangle {
                 id: card
 
+                readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+                    && GraphicsInfo.api !== GraphicsInfo.Unknown
+                property Item hoveredIcon: null
+                property real causticX: 0.5
+                readonly property bool causticShown: Theme.opticalEffects && dockHover.hovered
+                    && root.menuKey === "" && hoveredIcon !== null
+                property real causticIntensity: causticShown ? 1.0 : 0.0
+
+                Behavior on causticX {
+                    enabled: Theme.opticalEffects
+                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                }
+
+                Behavior on causticIntensity {
+                    enabled: Theme.opticalEffects
+                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                }
+
                 width: items.width + root.padding * 2
                 height: parent.height
                 radius: Theme.panelRadius
@@ -224,8 +244,50 @@ PanelWindow {
                 border.width: Math.max(1, Theme.surfaceBorderWidth)
                 border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
 
+                // GPU-sampled caustic pool and refracted bottom rim beneath the
+                // hovered app icon, clipped inside the dock pill's rounded SDF.
+                Loader {
+                    anchors.fill: parent
+                    active: Theme.opticalEffects && card.gpuReady
+                        && (card.causticShown || card.causticIntensity > 0.005)
+                    sourceComponent: Item {
+                        anchors.fill: parent
+
+                        ShaderEffectSource {
+                            id: iconSampler
+                            visible: false
+                            sourceItem: card.hoveredIcon
+                            live: false
+                            hideSource: false
+                            onSourceItemChanged: {
+                                if (sourceItem)
+                                    scheduleUpdate();
+                            }
+                            Component.onCompleted: {
+                                if (sourceItem)
+                                    scheduleUpdate();
+                            }
+                        }
+
+                        ShaderEffect {
+                            anchors.fill: parent
+                            readonly property var u_icon: iconSampler
+                            readonly property color u_accent: Theme.accent
+                            readonly property vector2d u_size: Qt.vector2d(width, height)
+                            readonly property real u_radius: card.radius
+                            readonly property real u_focusX: card.causticX
+                            readonly property real u_intensity: card.causticIntensity
+                            readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+                            readonly property real u_hasIcon: card.hoveredIcon !== null ? 1.0 : 0.0
+
+                            fragmentShader: Qt.resolvedUrl("Shaders/dock_caustic.frag.qsb")
+                        }
+                    }
+                }
+
                 Row {
                     id: items
+                    z: 1
 
                     x: root.padding
                     anchors.verticalCenter: parent.verticalCenter
@@ -255,6 +317,34 @@ PanelWindow {
                                 const local = item.mapFromItem(null, at.x, at.y);
                                 return local.x >= 0 && local.y >= 0
                                     && local.x <= width && local.y <= height;
+                            }
+                            readonly property real opticalProximity: {
+                                if (!Theme.opticalEffects || separator || !dockHover.hovered
+                                        || root.menuKey !== "")
+                                    return 0;
+                                const at = root.pointerAt;
+                                if (at.x < 0)
+                                    return 0;
+                                void x;
+                                void items.x;
+                                const local = item.mapFromItem(null, at.x, at.y);
+                                const dx = local.x - width * 0.5;
+                                const sigma = root.itemSize * 1.15;
+                                return Math.exp(-(dx * dx) / (2 * sigma * sigma));
+                            }
+
+                            onPointedChanged: {
+                                if (pointed && !separator) {
+                                    card.hoveredIcon = appIcon;
+                                    card.causticX = (items.x + item.x + item.width * 0.5)
+                                        / Math.max(1, card.width);
+                                } else if (!pointed && card.hoveredIcon === appIcon) {
+                                    card.hoveredIcon = null;
+                                }
+                            }
+                            Component.onDestruction: {
+                                if (card.hoveredIcon === appIcon)
+                                    card.hoveredIcon = null;
                             }
 
                             width: separator ? Theme.scaled(9) : root.itemSize
@@ -289,12 +379,25 @@ PanelWindow {
                             }
 
                             IconImage {
+                                id: appIcon
                                 visible: !item.separator
                                 anchors.centerIn: parent
                                 anchors.verticalCenterOffset: -Theme.scaled(2)
+                                    - Theme.scaled(5) * item.opticalProximity
                                 implicitSize: root.iconSize
+                                scale: 1 + 0.16 * item.opticalProximity
                                 asynchronous: true
                                 source: item.app ? Dock.iconFor(item.app) : ""
+
+                                Behavior on scale {
+                                    enabled: Theme.opticalEffects
+                                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                }
+
+                                Behavior on anchors.verticalCenterOffset {
+                                    enabled: Theme.opticalEffects
+                                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                }
                             }
 
                             // Running apps carry a dot; the focused one a wider,
@@ -364,6 +467,18 @@ PanelWindow {
                             }
                         }
                     }
+                }
+
+                OpticalRim {
+                    anchors.fill: parent
+                    z: 50
+                    radius: card.radius
+                    trackPointer: false
+                    hoveredOverride: dockHover.hovered && root.menuKey === ""
+                    pointerOverride: dockHover.hovered
+                        ? card.mapFromItem(null, root.pointerAt.x, root.pointerAt.y)
+                        : Qt.point(card.width * 0.5, 0)
+                    rimStrength: 0.85
                 }
             }
         }
@@ -498,6 +613,12 @@ PanelWindow {
                         }
                     }
                 }
+            }
+
+            OpticalRim {
+                anchors.fill: parent
+                z: 50
+                radius: menuCard.radius
             }
         }
     }

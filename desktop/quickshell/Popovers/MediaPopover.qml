@@ -330,6 +330,12 @@ Surface {
     }
 
     backdrop: Item {
+        id: washBackdrop
+
+        readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        readonly property bool livingAura: Theme.opticalEffects && gpuReady && root.hasArt
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -337,16 +343,63 @@ Surface {
         visible: root.hasArt
 
         Image {
+            id: coverWash
             anchors.fill: parent
             source: root.player ? root.player.trackArtUrl : ""
             fillMode: Image.PreserveAspectCrop
             sourceSize: Qt.size(24, 24)
             asynchronous: true
             smooth: true
-            layer.enabled: true
+            layer.enabled: !washBackdrop.livingAura
             layer.effect: MultiEffect {
                 brightness: Theme.dark ? -0.45 : 0.25
                 saturation: 0.6
+            }
+        }
+
+        // Optional slow-breathing GPU mesh gradient sampled from the 24x24 cover
+        // texture. Animates only while visible and playing; 0 fps when paused.
+        Loader {
+            anchors.fill: parent
+            z: 1
+            active: washBackdrop.livingAura
+            sourceComponent: Item {
+                anchors.fill: parent
+
+                ShaderEffectSource {
+                    id: coverSource
+                    visible: false
+                    sourceItem: coverWash
+                    hideSource: true
+                    live: true
+                    smooth: true
+                }
+
+                ShaderEffect {
+                    id: auraShader
+                    anchors.fill: parent
+                    readonly property var u_cover: coverSource
+                    property real u_time: 0.0
+                    readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+                    property real u_energy: root.playing ? 1.0 : 0.35
+
+                    Behavior on u_energy {
+                        enabled: Theme.opticalEffects
+                        NumberAnimation { duration: Theme.surfaceDuration }
+                    }
+
+                    fragmentShader: Qt.resolvedUrl("../Shaders/media_aura.frag.qsb")
+
+                    UniformAnimator {
+                        target: auraShader
+                        uniform: "u_time"
+                        from: 0.0
+                        to: 6.2831853
+                        duration: 24000
+                        loops: Animation.Infinite
+                        running: root.visible && root.playing && Theme.opticalEffects
+                    }
+                }
             }
         }
 
@@ -354,6 +407,7 @@ Surface {
         // matches what is around it.
         Rectangle {
             id: scrim
+            z: 2
 
             readonly property color base: root.surfaceColor
 
