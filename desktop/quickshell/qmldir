@@ -19,6 +19,8 @@ PolkitPrompt PolkitPrompt.qml
 PolkitWindow PolkitWindow.qml
 OverviewWindow OverviewWindow.qml
 OverviewView OverviewView.qml
+WindowSwitcherWindow WindowSwitcherWindow.qml
+CaptureStudioWindow CaptureStudioWindow.qml
 DockWindow DockWindow.qml
 WebcamOverlay WebcamOverlay.qml
 SoftwareWindow SoftwareWindow.qml

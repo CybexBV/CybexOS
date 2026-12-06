@@ -298,6 +298,33 @@ function windowRects(windows, monitor, width, height, options) {
     return out;
 }
 
+// Returns which split-tile edge zone a point falls in within a workspace tile
+// cell: "left", "right", "top", "bottom" in the outer 24% bands, or "move"
+// in the central drop region.
+function dropZoneFor(cell, x, y) {
+    if (!cell || cell.width <= 0 || cell.height <= 0)
+        return "move";
+    var rx = (x - cell.x) / cell.width;
+    var ry = (y - cell.y) / cell.height;
+    if (rx < 0 || rx > 1 || ry < 0 || ry > 1)
+        return "move";
+    var band = 0.24;
+    var leftDist = rx;
+    var rightDist = 1 - rx;
+    var topDist = ry;
+    var bottomDist = 1 - ry;
+    var minDist = Math.min(leftDist, rightDist, topDist, bottomDist);
+    if (minDist > band)
+        return "move";
+    if (minDist === leftDist)
+        return "left";
+    if (minDist === rightDist)
+        return "right";
+    if (minDist === topDist)
+        return "top";
+    return "bottom";
+}
+
 // The cell under a point in grid coordinates, label line included so a drop
 // on a workspace's name lands too. -1 when the point is between cells.
 function cellAt(cells, x, y) {
@@ -453,6 +480,7 @@ var exported = {
     compactBox: compactBox,
     windowRects: windowRects,
     cellAt: cellAt,
+    dropZoneFor: dropZoneFor,
     filterScores: filterScores,
     selectionItems: selectionItems,
     navigate: navigate,

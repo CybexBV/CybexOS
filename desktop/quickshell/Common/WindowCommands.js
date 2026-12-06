@@ -171,6 +171,13 @@ function desktopTitlebars(enabled) {
         ? 'require("workspaces").set_titlebars_enabled(' + (enabled ? "true" : "false") + ')' : "";
 }
 
+function desktopTileDrop(address, workspace, zone) {
+    var bare = bareAddress(address);
+    var id = regularWorkspaceId(workspace);
+    return bare && id && ["left", "right", "top", "bottom"].indexOf(zone) !== -1
+        ? 'require("workspaces").tile_drop("' + bare + '", ' + id + ', "' + zone + '")' : "";
+}
+
 var exported = {
     bareAddress: bareAddress,
     windowSelector: windowSelector,
@@ -194,7 +201,8 @@ var exported = {
     desktopCycleLayout: desktopCycleLayout,
     desktopMode: desktopMode,
     desktopDefaultLayout: desktopDefaultLayout,
-    desktopTitlebars: desktopTitlebars
+    desktopTitlebars: desktopTitlebars,
+    desktopTileDrop: desktopTileDrop
 };
 
 if (typeof module !== "undefined" && module.exports)

@@ -57,6 +57,34 @@ ShellRoot {
         onPressed: Overview.toggle()
     }
 
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "windowSwitchNext"
+        description: I18n.tr("Switch to the next window")
+        onPressed: WindowSwitcher.step(1)
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "windowSwitchPrev"
+        description: I18n.tr("Switch to the previous window")
+        onPressed: WindowSwitcher.step(-1)
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "captureStudioToggle"
+        description: I18n.tr("Toggle Capture Studio")
+        onPressed: CaptureStudio.toggle()
+    }
+
+    IpcHandler {
+        target: "capture"
+        function open(): void { CaptureStudio.show(); }
+        function close(): void { CaptureStudio.close(); }
+        function toggle(): void { CaptureStudio.toggle(); }
+    }
+
     // Super+I, in-process so a held key reports its release: a tap opens the
     // assistant's box, holding it records a question that is sent on
     // release (docs/assistant.md).
@@ -623,6 +651,7 @@ ShellRoot {
 
     LauncherWindow {}
     OverviewWindow {}
+    WindowSwitcherWindow {}
     NetworkOverlayWindow {}
     NotificationToasts {}
     OsdWindow {}
@@ -639,6 +668,12 @@ ShellRoot {
         active: Recorder.webcamWanted
 
         WebcamOverlay {}
+    }
+
+    LazyLoader {
+        active: CaptureStudio.open
+
+        CaptureStudioWindow {}
     }
 
     // The assistant's character and box exist while it is out, and for the

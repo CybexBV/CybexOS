@@ -56,6 +56,8 @@ singleton Notes Notes.qml
 singleton Session Session.qml
 singleton Startup Startup.qml
 singleton Overview Overview.qml
+singleton WindowSwitcher WindowSwitcher.qml
+singleton CaptureStudio CaptureStudio.qml
 singleton Dock Dock.qml
 singleton ProcessList ProcessList.qml
 

@@ -151,11 +151,20 @@ FocusScope {
     // compositor's notion of the focused window with it.
     property string initialActive: ""
 
-    // ---- drag to another workspace --------------------------------------
+    // ---- drag to another workspace or split-tile edge -------------------
     property string dragAddress: ""
     property point dragPoint: Qt.point(0, 0)
     readonly property int dropIndex: dragAddress === "" ? -1
         : OverviewHelpers.cellAt(layout.cells, dragPoint.x - grid.x, dragPoint.y - grid.y)
+    readonly property string dropZone: {
+        if (dragAddress === "" || dropIndex < 0 || dropIndex >= tiles.length)
+            return "move";
+        const tile = tiles[dropIndex];
+        const cell = layout.cells[dropIndex];
+        if (!tile || tile.isNew || !cell || (tile.windows || []).length === 0)
+            return "move";
+        return OverviewHelpers.dropZoneFor(cell, dragPoint.x - grid.x, dragPoint.y - grid.y);
+    }
 
     function record(toplevel) {
         const workspace = toplevel.workspace;
@@ -367,15 +376,22 @@ FocusScope {
         const address = dragAddress;
         const tile = dropIndex >= 0 ? tiles[dropIndex] : null;
         const source = windowFor(address);
+        const zone = typeof dropZone === "string" ? dropZone : "move";
         dragAddress = "";
-        if (!tile || !source || !root.toplevelByAddress[address]
-                || (!tile.isNew && tile.id === source.workspaceId))
+        if (!tile || !source || !root.toplevelByAddress[address])
+            return;
+        const sameWorkspace = !tile.isNew && tile.id === source.workspaceId;
+        const splitDrop = zone !== "move" && !tile.isNew && tile.kind === "numbered"
+            && DesktopWorkspaces.ready && (!sameWorkspace || (tile.windows || []).length > 1);
+        if (sameWorkspace && !splitDrop)
             return;
         // Allocation and moving the dropped window execute together inside
         // the module, never by guessing a free global workspace ID in QML.
-        const command = tile.isNew && DesktopWorkspaces.ready
-            ? WindowCommands.desktopNewAndMove(address, root.output.name)
-            : DesktopWorkspaces.moveCommand(address, tile);
+        const command = splitDrop
+            ? WindowCommands.desktopTileDrop(address, tile.id, zone)
+            : tile.isNew && DesktopWorkspaces.ready
+                ? WindowCommands.desktopNewAndMove(address, root.output.name)
+                : DesktopWorkspaces.moveCommand(address, tile);
         if (command !== "")
             DesktopWorkspaces.dispatch(command, address);
     }
@@ -937,6 +953,7 @@ FocusScope {
                                     property bool dragging: false
 
                                     anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                     hoverEnabled: true
                                     preventStealing: true
                                     cursorShape: thumb.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
@@ -947,6 +964,12 @@ FocusScope {
                                         }
                                     }
                                     onPressed: mouse => {
+                                        if (mouse.button === Qt.MiddleButton) {
+                                            const cmd = WindowCommands.closeWindow(thumb.address);
+                                            if (cmd !== "")
+                                                Hyprland.dispatch(cmd);
+                                            return;
+                                        }
                                         pressAt = Qt.point(mouse.x, mouse.y);
                                         dragging = false;
                                     }
@@ -978,6 +1001,26 @@ FocusScope {
                                 }
                             }
                         }
+                    }
+
+                    // Frosted split-tile drop zone preview when dragging a
+                    // window onto the left/right/top/bottom edge of a workspace.
+                    Rectangle {
+                        readonly property bool showZone: tile.dropTarget && root.dropZone !== "move"
+                        visible: showZone
+                        z: 19
+                        x: root.dropZone === "right" ? surface.width / 2 + Theme.scaled(4) : Theme.scaled(6)
+                        y: root.dropZone === "bottom" ? surface.height / 2 + Theme.scaled(4) : Theme.scaled(6)
+                        width: (root.dropZone === "left" || root.dropZone === "right")
+                            ? Math.max(0, surface.width / 2 - Theme.scaled(10))
+                            : Math.max(0, surface.width - Theme.scaled(12))
+                        height: (root.dropZone === "top" || root.dropZone === "bottom")
+                            ? Math.max(0, surface.height / 2 - Theme.scaled(10))
+                            : Math.max(0, surface.height - Theme.scaled(12))
+                        radius: Theme.rowRadius
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                        border.width: 2
+                        border.color: Theme.accent
                     }
 
                     OpticalRim {

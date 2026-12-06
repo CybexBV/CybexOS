@@ -54,6 +54,27 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                     options: {...row.options, description: 'Shell: Log out'}}];
             if (renamed[row.options.description])
                 return [{...row, options: {...row.options, description: renamed[row.options.description]}}];
+            if (row.options.description === 'Windows: Overview') {
+                return [row, {
+                    ...row,
+                    keys: 'ALT + TAB',
+                    dispatcher: {name: 'global', args: ['quickshell:windowSwitchNext']},
+                    options: {description: 'Windows: Switch window'}
+                }, {
+                    ...row,
+                    keys: 'ALT + SHIFT + TAB',
+                    dispatcher: {name: 'global', args: ['quickshell:windowSwitchPrev']},
+                    options: {description: 'Windows: Previous window'}
+                }];
+            }
+            if (row.options.description === 'Capture: Pick a colour' && row.keys === 'SUPER + SHIFT + C') {
+                return [row, {
+                    ...row,
+                    keys: 'SUPER + CTRL + Print',
+                    dispatcher: {name: 'global', args: ['quickshell:captureStudioToggle']},
+                    options: {description: 'Capture: Capture Studio'}
+                }];
+            }
             if (row.options.description === 'Dictation: Dictate in Dutch') return [];
             if (row.options.description === 'Dictation: Dictate in English') {
                 const toggle = {
