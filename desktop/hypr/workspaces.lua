@@ -778,6 +778,30 @@ function M.move_monitor(direction, target)
     refresh()
   end, { type = "oneshot", timeout = 1 })
 end
+
+-- Moves a window to a target workspace (if needed), tiles it, and docks it to
+-- the dropped split edge ("left", "right", "top", "bottom") from Overview drag.
+function M.tile_drop(target, workspace_id, zone)
+  local directions = { left = "left", right = "right", top = "up", bottom = "down" }
+  local direction = assert(directions[zone], "invalid tile drop zone")
+  local window = live_window(target)
+  local current_id = window.workspace and window.workspace.id or nil
+  if is_minimized(window) then
+    M.restore(window.address)
+    window = live_window(window.address)
+    current_id = window.workspace and window.workspace.id or nil
+  end
+  if current_id ~= workspace_id then
+    perform_move(window, workspace_id)
+  end
+  if window.floating then
+    hl.dispatch(hl.dsp.window.float({ action = "toggle", window = window }))
+  end
+  hl.dispatch(hl.dsp.focus({ workspace = tostring(workspace_id) }))
+  hl.dispatch(hl.dsp.focus({ window = window }))
+  hl.dispatch(hl.dsp.window.move({ direction = direction }))
+  schedule()
+end
 for _, event in ipairs({ "monitor.layout_changed", "monitor.added", "monitor.focused", "workspace.active",
   "workspace.created", "workspace.removed", "workspace.move_to_monitor", "window.close",
   "window.move_to_workspace", "window.fullscreen", "window.pin", "config.reloaded", "config.props_refreshed", "hyprland.start" }) do

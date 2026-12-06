@@ -1020,6 +1020,8 @@ Singleton {
         applyScrollFactor();
         applyGlassEffect();
         applyPointerHiding();
+        if (typeof applyReducedMotion === "function")
+            applyReducedMotion();
         writePromptIcon();
         if (retainPending && !newerSchema) {
             migrationPending = false;
@@ -1196,7 +1198,10 @@ Singleton {
         scheduleSave();
         applyGlassEffect();
     }
-    onReducedMotionChanged: scheduleSave()
+    onReducedMotionChanged: {
+        scheduleSave();
+        applyReducedMotion();
+    }
     onShellFontSizeChanged: scheduleSave()
     onShellScaleChanged: scheduleSave()
     onSurfaceBorderModeChanged: scheduleSave()
@@ -1477,6 +1482,45 @@ Singleton {
     // holds that across a config reload. It is sent on startup as well, which
     // also lifts a saver left behind by a shell that exited meanwhile.
     property bool dispatchedPowerSaver: false
+    property bool dispatchedReducedMotion: false
+
+    function applyReducedMotion() {
+        if (reducedMotionProc.running)
+            return;
+        dispatchedReducedMotion = root.reducedMotion;
+        reducedMotionProc.command = ["hyprctl", "eval",
+            "cybexos_reduced_motion(" + (dispatchedReducedMotion ? "true" : "false") + ")"];
+        reducedMotionProc.running = true;
+    }
+
+    Timer {
+        id: reducedMotionReplayTimer
+        interval: 0
+        onTriggered: root.applyReducedMotion()
+    }
+
+    Process {
+        id: reducedMotionProc
+        property bool exitSeen: false
+        property int lastExit: 0
+
+        onExited: exitCode => {
+            exitSeen = true;
+            lastExit = exitCode;
+        }
+        onRunningChanged: {
+            if (running) {
+                exitSeen = false;
+                lastExit = 0;
+                return;
+            }
+            const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
+            if (code !== 0)
+                console.warn("could not apply reduced motion compositor setting:", code);
+            if (root.dispatchedReducedMotion !== root.reducedMotion)
+                reducedMotionReplayTimer.restart();
+        }
+    }
 
     function applyPowerSaver() {
         if (powerSaverProc.running)

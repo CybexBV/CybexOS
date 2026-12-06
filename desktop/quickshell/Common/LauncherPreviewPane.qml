@@ -1,0 +1,576 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+
+// Right-hand live preview pane for the split-pane launcher. Activates only
+// when the launcher is open and the selected row benefits from a rich preview
+// (window capture, clipboard image/text/color, calculator hero, or file).
+// Zero background processes or ScreencopyView captures run while closed.
+Item {
+    id: root
+
+    property var row: null
+    property bool active: false
+
+    readonly property string kind: row ? String(row.kind || "") : ""
+    readonly property bool isWindow: kind === "window" && !!(row && row.win)
+    readonly property bool isClipboardImage: kind === "clipboard" && !!(row && row.thumbnail)
+    readonly property bool isClipboardText: kind === "clipboard" && !(row && row.thumbnail)
+    readonly property bool isCalc: kind === "calc"
+    readonly property bool isFile: kind === "file" && !!(row && row.path)
+
+    readonly property string rowKey: {
+        if (!row)
+            return "";
+        if (isWindow)
+            return "w:" + (row.win.address || row.title || "");
+        if (kind === "clipboard")
+            return "c:" + (row.pinId || row.rawLine || row.title || "");
+        if (isFile)
+            return "f:" + row.path;
+        if (isCalc)
+            return "q:" + (row.title || "");
+        return kind + ":" + (row.title || "");
+    }
+
+    property string clipText: ""
+    property int clipChars: 0
+    property int clipLines: 0
+    property string ocrState: "" // "" | "busy" | "copied" | "empty" | "error"
+    readonly property bool ocrCopied: ocrState === "copied"
+    property var fileMeta: null
+
+    // Parse #RGB, #RRGGBB, or rgb(r,g,b) directly from clipboard text for a live swatch card.
+    readonly property var parsedColor: {
+        const src = (clipText !== "" ? clipText : (row && isClipboardText ? String(row.title || "") : "")).trim();
+        if (!src || src.length > 40)
+            return null;
+        let m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(src);
+        if (m) {
+            let hex = m[1];
+            if (hex.length === 3)
+                hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+            const r = parseInt(hex.slice(0, 2), 16);
+            const g = parseInt(hex.slice(2, 4), 16);
+            const b = parseInt(hex.slice(4, 6), 16);
+            return { hex: "#" + hex.toUpperCase(), r: r, g: g, b: b, qcolor: Qt.rgba(r / 255, g / 255, b / 255, 1) };
+        }
+        m = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(src);
+        if (m) {
+            const r = Math.min(255, Number(m[1]));
+            const g = Math.min(255, Number(m[2]));
+            const b = Math.min(255, Number(m[3]));
+            const toHex = n => n.toString(16).padStart(2, "0").toUpperCase();
+            return { hex: "#" + toHex(r) + toHex(g) + toHex(b), r: r, g: g, b: b, qcolor: Qt.rgba(r / 255, g / 255, b / 255, 1) };
+        }
+        return null;
+    }
+
+    function contrastRatio(r1, g1, b1, r2, g2, b2) {
+        const lum = (r, g, b) => {
+            const c = [r, g, b].map(v => {
+                const s = v / 255;
+                return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        const a = lum(r1, g1, b1);
+        const b = lum(r2, g2, b2);
+        return ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1);
+    }
+
+    function resetState() {
+        fetchDelay.stop();
+        clipText = "";
+        clipChars = 0;
+        clipLines = 0;
+        ocrState = "";
+        fileMeta = null;
+    }
+
+    onActiveChanged: {
+        if (!active)
+            resetState();
+        else
+            fetchDelay.restart();
+    }
+
+    onRowKeyChanged: {
+        resetState();
+        if (active && (isClipboardText || isFile))
+            fetchDelay.restart();
+    }
+
+    Timer {
+        id: fetchDelay
+        interval: 90
+        onTriggered: {
+            if (!root.active || !root.row)
+                return;
+            if (root.isClipboardText && !clipDecodeProc.running) {
+                clipDecodeProc.buf = "";
+                clipDecodeProc.forKey = root.rowKey;
+                if (root.row.pinId)
+                    clipDecodeProc.command = ["python3", "-B", Quickshell.shellPath("scripts/clipboard-tool.py"),
+                        "decode-pin", String(root.row.pinId)];
+                else if (root.row.rawLine)
+                    clipDecodeProc.command = ["python3", "-B", Quickshell.shellPath("scripts/clipboard-tool.py"),
+                        "decode-line", String(root.row.rawLine)];
+                else
+                    return;
+                clipDecodeProc.running = true;
+            } else if (root.isFile && !filePreviewProc.running) {
+                filePreviewProc.buf = "";
+                filePreviewProc.forKey = root.rowKey;
+                filePreviewProc.command = ["python3", "-B", Quickshell.shellPath("scripts/file-preview.py"),
+                    String(root.row.path)];
+                filePreviewProc.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: clipDecodeProc
+        property string buf: ""
+        property string forKey: ""
+        stdout: SplitParser { onRead: line => { clipDecodeProc.buf += line; } }
+        onRunningChanged: {
+            if (running || forKey !== root.rowKey || !root.active)
+                return;
+            try {
+                const data = JSON.parse(buf);
+                root.clipText = String(data.text || "");
+                root.clipChars = Number(data.chars || 0);
+                root.clipLines = Number(data.lines || 0);
+            } catch (e) {}
+        }
+    }
+
+    Process {
+        id: filePreviewProc
+        property string buf: ""
+        property string forKey: ""
+        stdout: SplitParser { onRead: line => { filePreviewProc.buf += line; } }
+        onRunningChanged: {
+            if (running || forKey !== root.rowKey || !root.active)
+                return;
+            try {
+                root.fileMeta = JSON.parse(buf);
+            } catch (e) {
+                root.fileMeta = null;
+            }
+        }
+    }
+
+    Process {
+        id: ocrProc
+        property string buf: ""
+        property string forKey: ""
+        stdout: SplitParser { onRead: line => { ocrProc.buf += line; } }
+        onRunningChanged: {
+            if (running)
+                return;
+            if (forKey !== root.rowKey)
+                return;
+            try {
+                const data = JSON.parse(buf);
+                root.ocrState = data.ok ? "copied" : "empty";
+            } catch (e) {
+                root.ocrState = "error";
+            }
+        }
+    }
+
+    function runImageOcr() {
+        if (!root.isClipboardImage || !root.row.thumbnail || ocrProc.running)
+            return;
+        root.ocrState = "busy";
+        ocrProc.buf = "";
+        ocrProc.forKey = root.rowKey;
+        ocrProc.command = ["python3", "-B", Quickshell.shellPath("scripts/clipboard-tool.py"),
+            "ocr", String(root.row.thumbnail)];
+        ocrProc.running = true;
+    }
+
+    // Subtle vertical separator between list column and preview pane.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 1
+        color: Theme.hairline
+    }
+
+    Item {
+        anchors.fill: parent
+        anchors.leftMargin: Theme.scaled(12)
+        clip: true
+
+        // ---- Live Window Capture Preview -----------------------------------
+        Column {
+            visible: root.isWindow
+            anchors.fill: parent
+            spacing: Theme.scaled(10)
+
+            Item {
+                id: winFrame
+                width: parent.width
+                height: Math.max(Theme.scaled(120), parent.height - winMeta.implicitHeight - Theme.scaled(14))
+                clip: true
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.rowRadius
+                    color: Theme.chip
+                    border.width: Theme.cardEdgeWidth
+                    border.color: Theme.cardEdge
+                }
+
+                // ScreencopyView sits outside any ClippingRectangle and stops
+                // capturing immediately when the launcher closes.
+                ScreencopyView {
+                    id: winCapture
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(4)
+                    captureSource: root.active && root.isWindow && root.row && root.row.win
+                        ? root.row.win.wayland : null
+                    live: root.active && root.isWindow && root.visible
+                    paintCursor: false
+                }
+
+                Sym {
+                    visible: !winCapture.hasContent
+                    anchors.centerIn: parent
+                    name: "window"
+                    size: Theme.scaled(32)
+                    color: Theme.textDim
+                }
+            }
+
+            Column {
+                id: winMeta
+                width: parent.width
+                spacing: Theme.scaled(3)
+
+                Text {
+                    width: parent.width
+                    text: root.row ? String(root.row.title || "") : ""
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    font.weight: Theme.weightSemibold
+                    color: Theme.textHi
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.row ? String(root.row.subtitle || "") : ""
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                    color: Theme.textMid
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        // ---- Calculator Hero Result Card -----------------------------------
+        Column {
+            visible: root.isCalc
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            spacing: Theme.scaled(8)
+
+            Text {
+                width: parent.width
+                text: I18n.tr("Result")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                font.weight: Theme.weightSemibold
+                color: Theme.accentText
+            }
+
+            Text {
+                width: parent.width
+                text: root.row ? String(root.row.title || "") : ""
+                font.family: Theme.fontNumeric
+                font.pixelSize: Theme.typography.displayLarge
+                font.weight: Theme.weightBold
+                font.features: Theme.tabularNumberFeatures
+                color: Theme.textHi
+                wrapMode: Text.WrapAnywhere
+                maximumLineCount: 3
+                elide: Text.ElideRight
+            }
+
+            Text {
+                width: parent.width
+                text: root.row ? String(root.row.subtitle || "") : ""
+                font.family: Theme.fontMono
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+
+            Text {
+                visible: !root.row || String(root.row.subtitle || "") === ""
+                width: parent.width
+                text: I18n.tr("Press Enter to copy")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                color: Theme.textDim
+            }
+        }
+
+        // ---- Clipboard Image Preview + One-Click OCR -----------------------
+        Column {
+            visible: root.isClipboardImage
+            anchors.fill: parent
+            spacing: Theme.scaled(10)
+
+            Rectangle {
+                width: parent.width
+                height: Math.max(Theme.scaled(120), parent.height - ocrBar.height - Theme.scaled(12))
+                radius: Theme.rowRadius
+                color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
+                clip: true
+
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(6)
+                    source: root.isClipboardImage && root.row && root.row.thumbnail
+                        ? root.row.thumbnail : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                }
+            }
+
+            Row {
+                id: ocrBar
+                width: parent.width
+                height: Theme.scaled(32)
+                spacing: Theme.scaled(8)
+
+                Rectangle {
+                    height: parent.height
+                    width: Math.min(parent.width, ocrRow.implicitWidth + Theme.scaled(18))
+                    radius: Theme.chipRadius + 2
+                    color: ocrBtnMouse.containsMouse ? Theme.chipHover : Theme.chip
+                    border.width: 1
+                    border.color: root.ocrState === "copied" ? Theme.accent : Theme.stroke
+
+                    Row {
+                        id: ocrRow
+                        anchors.centerIn: parent
+                        spacing: Theme.scaled(6)
+
+                        Sym {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: root.ocrCopied ? "check" : "document_scanner"
+                            size: Theme.iconSmall
+                            color: root.ocrCopied ? Theme.accentText : Theme.textHi
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.ocrState === "busy" ? I18n.tr("Reading text…")
+                                : root.ocrState === "copied" ? I18n.tr("Text copied")
+                                : root.ocrState === "empty" ? I18n.tr("No text found")
+                                : root.ocrState === "error" ? I18n.tr("OCR failed")
+                                : I18n.tr("Copy text (OCR)")
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightMedium
+                            color: Theme.textHi
+                        }
+                    }
+
+                    MouseArea {
+                        id: ocrBtnMouse
+                        anchors.fill: parent
+                        enabled: root.ocrState !== "busy"
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.runImageOcr()
+                    }
+                }
+            }
+        }
+
+        // ---- Clipboard Text & Live Color Swatch Preview --------------------
+        Column {
+            visible: root.isClipboardText
+            anchors.fill: parent
+            spacing: Theme.scaled(8)
+
+            // Live color swatch card when the clipboard text is a hex/RGB color.
+            Rectangle {
+                visible: root.parsedColor !== null
+                width: parent.width
+                height: Theme.scaled(84)
+                radius: Theme.rowRadius
+                color: root.parsedColor ? root.parsedColor.qcolor : "transparent"
+                border.width: 1
+                border.color: Theme.stroke
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.margins: Theme.scaled(8)
+                    height: Theme.scaled(22)
+                    width: swatchTag.implicitWidth + Theme.scaled(12)
+                    radius: Theme.chipRadius
+                    color: Qt.rgba(0.1, 0.1, 0.1, 0.72)
+
+                    Text {
+                        id: swatchTag
+                        anchors.centerIn: parent
+                        text: root.parsedColor
+                            ? root.parsedColor.hex + " · "
+                              + root.contrastRatio(root.parsedColor.r, root.parsedColor.g, root.parsedColor.b, 26, 25, 23) + ":1"
+                            : ""
+                        font.family: Theme.fontNumeric
+                        font.pixelSize: Theme.typography.metadata
+                        font.weight: Theme.weightSemibold
+                        font.features: Theme.tabularNumberFeatures
+                        color: "#f2f0ea"
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: Math.max(Theme.scaled(80), parent.height
+                    - (root.parsedColor !== null ? Theme.scaled(92) : 0)
+                    - clipFoot.implicitHeight - Theme.scaled(10))
+                radius: Theme.rowRadius
+                color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
+                clip: true
+
+                Text {
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(10)
+                    text: root.clipText !== "" ? root.clipText
+                        : (root.row ? String(root.row.title || "") : "")
+                    textFormat: Text.PlainText
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textHi
+                    wrapMode: Text.WrapAnywhere
+                    elide: Text.ElideRight
+                }
+            }
+
+            Text {
+                id: clipFoot
+                width: parent.width
+                text: root.clipChars > 0
+                    ? I18n.format("%1 chars · %2 lines", [root.clipChars, root.clipLines])
+                    : I18n.tr("Press Enter to paste · Ctrl+P to pin")
+                font.family: Theme.fontNumeric
+                font.pixelSize: Theme.typography.metadata
+                font.features: Theme.tabularNumberFeatures
+                color: Theme.textDim
+                elide: Text.ElideRight
+            }
+        }
+
+        // ---- File Preview (Image / Text Snippet / Directory) ---------------
+        Column {
+            visible: root.isFile
+            anchors.fill: parent
+            spacing: Theme.scaled(8)
+
+            Rectangle {
+                width: parent.width
+                height: Math.max(Theme.scaled(110), parent.height - fileFoot.implicitHeight - Theme.scaled(12))
+                radius: Theme.rowRadius
+                color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
+                clip: true
+
+                Image {
+                    visible: root.fileMeta !== null && root.fileMeta.kind === "image"
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(6)
+                    source: root.fileMeta && root.fileMeta.url ? root.fileMeta.url : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                }
+
+                Text {
+                    visible: root.fileMeta !== null && root.fileMeta.kind === "text"
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(10)
+                    text: root.fileMeta && root.fileMeta.preview ? String(root.fileMeta.preview) : ""
+                    textFormat: Text.PlainText
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.typography.metadata
+                    color: Theme.textHi
+                    wrapMode: Text.WrapAnywhere
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    visible: root.fileMeta !== null && root.fileMeta.kind === "dir"
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(10)
+                    text: root.fileMeta && root.fileMeta.entries
+                        ? root.fileMeta.entries.join("\n") : ""
+                    textFormat: Text.PlainText
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                }
+
+                Sym {
+                    visible: root.fileMeta === null || root.fileMeta.kind === "binary" || root.fileMeta.kind === "missing"
+                    anchors.centerIn: parent
+                    name: "description"
+                    size: Theme.scaled(32)
+                    color: Theme.textDim
+                }
+            }
+
+            Column {
+                id: fileFoot
+                width: parent.width
+                spacing: 2
+
+                Text {
+                    width: parent.width
+                    text: root.row ? String(root.row.title || "") : ""
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    font.weight: Theme.weightSemibold
+                    color: Theme.textHi
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.fileMeta && root.fileMeta.size
+                        ? root.fileMeta.mime + " · " + root.fileMeta.size
+                        : (root.row ? String(root.row.subtitle || "") : "")
+                    font.family: Theme.fontNumeric
+                    font.pixelSize: Theme.typography.metadata
+                    font.features: Theme.tabularNumberFeatures
+                    color: Theme.textMid
+                    elide: Text.ElideRight
+                }
+            }
+        }
+    }
+}

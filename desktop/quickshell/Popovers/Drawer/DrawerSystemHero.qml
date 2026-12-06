@@ -129,6 +129,44 @@ Rectangle {
         { label: I18n.tr("Swap"), value: root.swapDetail }
     ].filter(row => row.value !== "")
 
+    // Rolling 20-sample in-memory sparkline history collected ONLY while this
+    // card is visible (zero background work when closed).
+    property var cpuHistory: []
+    property var memHistory: []
+
+    function pushSample(series, value) {
+        const next = series.concat([Math.max(0, Math.min(100, Number(value) || 0))]);
+        return next.length > 20 ? next.slice(next.length - 20) : next;
+    }
+
+    function recordPulse() {
+        if (!root.visible)
+            return;
+        if (SysInfo.cpuUsageKnown)
+            cpuHistory = pushSample(cpuHistory, SysInfo.cpuUsage);
+        if (SysInfo.memKnown)
+            memHistory = pushSample(memHistory, SysInfo.memUsage);
+    }
+
+    onVisibleChanged: if (visible) recordPulse()
+
+    Connections {
+        target: SysInfo
+        enabled: root.visible
+        function onCpuUsageChanged() { root.recordPulse(); }
+    }
+
+    readonly property string powerDrawText: {
+        if (!Battery.isLaptop || !Battery.device || !Battery.device.ready)
+            return "";
+        const watts = Math.abs(Number(Battery.device.changeRate) || 0);
+        if (watts < 0.2)
+            return "";
+        return Battery.charging
+            ? I18n.format("+%1 W", [watts.toFixed(1)])
+            : I18n.format("-%1 W", [watts.toFixed(1)]);
+    }
+
     // The installed release, read the way Settings Home reads it.
     FileView {
         path: "/etc/cybexos/release.json"
@@ -366,6 +404,49 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+
+        // Compact live pulse sparkline strip (CPU bars + laptop power draw)
+        // when the overview card is open — updates only from live SysInfo ticks.
+        Item {
+            id: pulseStrip
+            visible: !root.detailsOpen && root.cpuHistory.length > 1
+            width: parent.width
+            height: Theme.scaled(22)
+
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                height: Theme.scaled(16)
+
+                Repeater {
+                    model: root.cpuHistory
+
+                    delegate: Rectangle {
+                        required property real modelData
+                        anchors.bottom: parent.bottom
+                        width: Theme.scaled(4)
+                        height: Math.max(2, Math.round((modelData / 100) * Theme.scaled(16)))
+                        radius: 1
+                        color: modelData >= 85 ? Theme.redText
+                            : modelData >= 65 ? Theme.amber
+                            : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.72)
+                    }
+                }
+            }
+
+            Text {
+                visible: root.powerDrawText !== ""
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.powerDrawText
+                font.family: Theme.fontNumeric
+                font.pixelSize: Theme.typography.metadata
+                font.weight: Theme.weightMedium
+                font.features: Theme.tabularNumberFeatures
+                color: Battery.charging ? Theme.accentText : Theme.textMid
             }
         }
 

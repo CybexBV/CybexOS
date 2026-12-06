@@ -486,6 +486,233 @@ Rectangle {
                 color: Theme.textDim
             }
 
+            // Determinate progress bar for senders reporting hints.value / x-kde-progress.
+            Item {
+                id: progressBlock
+                readonly property real pct: card.entry.progress === true
+                    && typeof card.entry.progressValue === "number"
+                    && card.entry.progressValue >= 0
+                    ? Math.max(0, Math.min(100, card.entry.progressValue)) : -1
+                visible: pct >= 0
+                width: parent.width
+                height: visible ? Theme.scaled(16) : 0
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: progressLabel.left
+                    anchors.rightMargin: Theme.scaled(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.scaled(4)
+                    radius: height / 2
+                    color: Theme.hairline
+                    clip: true
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: progressBlock.pct >= 0
+                            ? parent.width * (progressBlock.pct / 100) : 0
+                        radius: parent.radius
+                        color: Theme.accent
+
+                        Behavior on width {
+                            enabled: !Theme.reducedMotion
+                            NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                        }
+                    }
+                }
+
+                Text {
+                    id: progressLabel
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: progressBlock.pct >= 0 ? Math.round(progressBlock.pct) + "%" : ""
+                    font.family: Theme.fontNumeric
+                    font.pixelSize: Theme.typography.metadata
+                    font.weight: Theme.weightMedium
+                    font.features: Theme.tabularNumberFeatures
+                    color: Theme.textMid
+                }
+            }
+
+            // Prominent one-tap OTP / verification code copy pill: always visible
+            // on unread OTP cards without needing to hover or hunt under More.
+            Rectangle {
+                id: otpPill
+                readonly property string code: !card.entry.restored
+                    && card.groupCount === 1
+                    && (card.entry.codes || []).length > 0
+                    ? String(card.entry.codes[0]) : ""
+                readonly property bool copied: code !== "" && Notifs.lastCopiedCode === code
+
+                visible: code !== ""
+                width: visible ? Math.min(parent.width, otpRow.implicitWidth + Theme.scaled(18)) : 0
+                height: visible ? Math.max(Theme.scaled(28), otpRow.implicitHeight + Theme.scaled(8)) : 0
+                radius: Theme.chipRadius + 2
+                color: copied
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.28 : 0.20)
+                    : otpMouse.containsMouse
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.24 : 0.16)
+                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.14 : 0.10)
+                border.width: 1
+                border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                    copied ? 0.65 : 0.35)
+                activeFocusOnTab: visible && card.keyboardEnabled
+                Accessible.role: Accessible.Button
+                Accessible.name: copied
+                    ? I18n.tr("Verification code copied")
+                    : I18n.format("Copy code %1", [code])
+                Accessible.onPressAction: if (otpPill.code !== "")
+                    Notifs.invoke(card.entry, { kind: "copy-code", value: otpPill.code })
+
+                Keys.onPressed: event => {
+                    if (otpPill.code !== "" && (event.key === Qt.Key_Return
+                            || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
+                        Notifs.invoke(card.entry, { kind: "copy-code", value: otpPill.code });
+                        event.accepted = true;
+                    }
+                }
+
+                Row {
+                    id: otpRow
+                    anchors.centerIn: parent
+                    spacing: Theme.scaled(6)
+
+                    Sym {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: otpPill.copied ? "check" : "content_copy"
+                        size: Theme.iconSmall
+                        color: Theme.accentText
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: otpPill.code
+                        font.family: Theme.fontNumeric
+                        font.pixelSize: Theme.typography.control
+                        font.weight: Theme.weightBold
+                        font.features: Theme.tabularNumberFeatures
+                        font.letterSpacing: 0.6
+                        color: Theme.textHi
+                        Accessible.ignored: true
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: otpPill.copied ? I18n.tr("Copied") : I18n.tr("Copy")
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        font.weight: Theme.weightSemibold
+                        color: Theme.accentText
+                        Accessible.ignored: true
+                    }
+                }
+
+                MouseArea {
+                    id: otpMouse
+                    anchors.fill: parent
+                    enabled: otpPill.visible
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Notifs.invoke(card.entry, { kind: "copy-code", value: otpPill.code })
+                }
+            }
+
+            // Inline quick-reply field for interactive drawers (never steals
+            // focus on floating NotificationToasts where keyboardEnabled is false).
+            Rectangle {
+                id: replyBox
+                readonly property bool available: card.keyboardEnabled
+                    && card.groupCount === 1
+                    && card.entry.live === true
+                    && !!card.entry.notif
+                    && card.entry.notif.hasInlineReply === true
+                visible: available
+                width: parent.width
+                height: visible ? Theme.scaled(32) : 0
+                radius: Theme.chipRadius + 2
+                color: Theme.chip
+                border.width: replyInput.activeFocus ? Theme.focusWidth(true) : 1
+                border.color: replyInput.activeFocus ? Theme.focusRing : Theme.stroke
+
+                TextInput {
+                    id: replyInput
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.scaled(10)
+                    anchors.right: sendReplyBtn.left
+                    anchors.rightMargin: Theme.scaled(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    enabled: replyBox.visible
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textHi
+                    selectionColor: Theme.accent
+                    selectedTextColor: Theme.accentFg
+                    clip: true
+                    Keys.onReturnPressed: {
+                        if (text.trim() !== "") {
+                            Notifs.reply(card.entry, text);
+                            text = "";
+                        }
+                    }
+
+                    Text {
+                        visible: replyInput.text === ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        text: card.entry.notif && card.entry.notif.inlineReplyPlaceholder
+                            ? String(card.entry.notif.inlineReplyPlaceholder)
+                            : I18n.tr("Reply…")
+                        font: replyInput.font
+                        color: Theme.textDim
+                        elide: Text.ElideRight
+                        Accessible.ignored: true
+                    }
+                }
+
+                Rectangle {
+                    id: sendReplyBtn
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.scaled(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(Theme.scaled(44), sendReplyText.implicitWidth + Theme.scaled(12))
+                    height: Theme.scaled(24)
+                    radius: Theme.chipRadius
+                    color: replyInput.text.trim() !== "" ? Theme.accent : Theme.chipHover
+                    activeFocusOnTab: replyBox.visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: I18n.tr("Send reply")
+                    Accessible.onPressAction: {
+                        if (replyInput.text.trim() !== "") {
+                            Notifs.reply(card.entry, replyInput.text);
+                            replyInput.text = "";
+                        }
+                    }
+
+                    Text {
+                        id: sendReplyText
+                        anchors.centerIn: parent
+                        text: I18n.tr("Send")
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        font.weight: Theme.weightSemibold
+                        color: replyInput.text.trim() !== "" ? Theme.accentFg : Theme.textMid
+                        Accessible.ignored: true
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: replyBox.visible && replyInput.text.trim() !== ""
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: {
+                            Notifs.reply(card.entry, replyInput.text);
+                            replyInput.text = "";
+                        }
+                    }
+                }
+            }
+
             NotifActions {
                 id: notificationActions
                 width: parent.width

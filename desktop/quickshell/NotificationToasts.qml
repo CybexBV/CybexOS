@@ -427,9 +427,13 @@ Scope {
                             id: slot
                             required property var modelData
                             required property int index
+                            readonly property bool stacked: index === 0
+                                && deck.group.items.length > 1 && !deck.expanded
+                            readonly property int stackDepth: stacked
+                                ? Math.min(2, deck.group.items.length - 1) : 0
                             visible: index === 0 || deck.expanded
                             width: deck.width
-                            implicitHeight: visible ? card.height : 0
+                            implicitHeight: visible ? card.height + stackDepth * Theme.scaled(6) : 0
                             readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
                             readonly property int total: Notifs.timeoutFor(modelData)
                             readonly property bool showProgress: Settings.notifProgress && !critical
@@ -450,6 +454,35 @@ Scope {
                                 onFinished: Notifs.hideToast(slot.modelData, true)
                             }
 
+                            // Tactile depth peek cards underneath a collapsed group's lead toast.
+                            Rectangle {
+                                visible: slot.stackDepth >= 2
+                                x: Theme.scaled(16)
+                                y: Theme.scaled(12)
+                                width: Math.max(0, card.width - Theme.scaled(32))
+                                height: card.height
+                                radius: card.radius
+                                color: Theme.panelSurface
+                                opacity: 0.45
+                                border.width: Math.max(1, Theme.surfaceBorderWidth)
+                                border.color: Theme.surfaceBorderWidth > 0
+                                    ? Theme.surfaceBorderColor : Theme.stroke
+                            }
+
+                            Rectangle {
+                                visible: slot.stackDepth >= 1
+                                x: Theme.scaled(8)
+                                y: Theme.scaled(6)
+                                width: Math.max(0, card.width - Theme.scaled(16))
+                                height: card.height
+                                radius: card.radius
+                                color: Theme.panelSurface
+                                opacity: 0.72
+                                border.width: Math.max(1, Theme.surfaceBorderWidth)
+                                border.color: Theme.surfaceBorderWidth > 0
+                                    ? Theme.surfaceBorderColor : Theme.stroke
+                            }
+
                             // Under the card, so a toast reads as floating over a
                             // dark window. Glass off only: with glass on the
                             // compositor blurs the whole layer, and a shadow in
@@ -467,6 +500,7 @@ Scope {
 
                             NotifCard {
                                 id: card
+                                property real swipeX: 0
                                 entry: slot.modelData
                                 style: root.cardStyle
                                 nowMs: root.now
@@ -480,10 +514,12 @@ Scope {
                                 keyboardEnabled: false
                                 onHoldsFocusChanged: deck.focusHolds.set(card, "focus", holdsFocus)
                                 Component.onDestruction: deck.focusHolds.set(card, "focus", false)
+                                x: swipeX
                                 width: parent.width
                                 height: contentHeight
                                 radius: Theme.panelRadius
                                 clip: true
+                                opacity: Math.max(0.25, 1 - Math.abs(swipeX) / Math.max(1, width * 0.7))
                                 readonly property color baseSurface: hovered ? Theme.surfaceMenu : Theme.panelSurface
                                 color: slot.critical ? Qt.tint(baseSurface, Theme.redBgSoft) : baseSurface
                                 border.width: Math.max(1, Theme.surfaceBorderWidth)
@@ -491,6 +527,33 @@ Scope {
                                     : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
                                 onActivated: Notifs.activate(slot.modelData)
                                 onCloseRequested: Notifs.dismiss(slot.modelData)
+
+                                Behavior on swipeX {
+                                    enabled: !swipeDrag.active && !Theme.reducedMotion
+                                    NumberAnimation {
+                                        duration: Theme.popoutFadeInDuration
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+
+                                DragHandler {
+                                    id: swipeDrag
+                                    target: null
+                                    yAxis.enabled: false
+                                    dragThreshold: Theme.scaled(10)
+                                    onTranslationChanged: {
+                                        if (active)
+                                            card.swipeX = translation.x;
+                                    }
+                                    onActiveChanged: {
+                                        if (!active) {
+                                            if (Math.abs(card.swipeX) >= card.width * 0.32)
+                                                Notifs.dismiss(slot.modelData);
+                                            else
+                                                card.swipeX = 0;
+                                        }
+                                    }
+                                }
 
                                 Rectangle {
                                     visible: slot.showProgress

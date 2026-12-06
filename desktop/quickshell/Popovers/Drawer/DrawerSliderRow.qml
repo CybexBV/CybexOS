@@ -1,16 +1,12 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import "../../Common"
+import "../../Common/Format.js" as Format
 import ".."
 
-// A drawer slider row: a filled glyph in a fixed lane, the shared HSlider,
-// and an optional Geist Mono readout. Overview stacks two of these (light and
-// volume); Sound reuses the shape with the readout on.
-//
-// Without its device (`ready` false) the control fades and hides its knob,
-// so it never looks like a live slider at 0 %; `reason` then says why at full
-// contrast, with `recoveryText` as the way to fix it (docs/shell-states.md:
-// the reason and its recovery action stay enabled). While ready, `detail`
-// can name what the slider drives ("Speakers").
+// A tactile bento slider capsule: recessed chip housing with a soft accent
+// progress wash, optional clickable glyph (e.g. tap speaker to mute), the
+// shared HSlider, and a tabular numeric readout.
 Item {
     id: root
 
@@ -18,42 +14,108 @@ Item {
     property real value: 0
     property bool ready: true
     property bool showValue: false
+    property bool iconClickable: false
     property string accessibleName: "Slider"
     property string detail: ""
     property string reason: ""
     property string recoveryText: ""
     signal moved(real value)
     signal recovery()
+    signal iconClicked()
 
     readonly property bool explained: !ready && reason !== ""
     readonly property string note: explained ? reason : ready ? detail : ""
+    readonly property real level01: root.ready ? Format.clamp01(root.value) : 0
 
     width: parent ? parent.width : 0
     height: implicitHeight
-    implicitHeight: control.height
-        + (note !== "" ? noteLine.implicitHeight + Theme.scaled(2) : 0)
+    implicitHeight: capsule.height
+        + (note !== "" ? noteLine.implicitHeight + Theme.scaled(3) : 0)
 
-    Item {
-        id: control
+    Rectangle {
+        id: capsule
         width: parent.width
-        height: Theme.inlineActionHeight
-        opacity: root.ready ? 1 : 0.4
+        height: Math.max(Theme.inlineActionHeight + Theme.scaled(4), Theme.scaled(38))
+        radius: Theme.rowRadius + 2
+        color: Theme.chip
+        border.width: Theme.cardEdgeWidth
+        border.color: Theme.cardEdge
+        clip: true
+        opacity: root.ready ? 1 : 0.45
 
-        Sym {
-            id: mark
+        readonly property real fillEdgeX: sliderControl.x + sliderControl.width * root.level01
+
+        // Soft dynamic accent progress wash ending cleanly at the slider knob.
+        Rectangle {
+            visible: root.ready && root.level01 > 0.005
             anchors.left: parent.left
-            anchors.leftMargin: 4
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Math.max(parent.radius, Math.min(parent.width, capsule.fillEdgeX))
+            radius: parent.radius
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                Theme.dark ? (Theme.opticalEffects ? 0.16 : 0.10)
+                    : (Theme.opticalEffects ? 0.14 : 0.08))
+
+            Behavior on width {
+                enabled: !Theme.reducedMotion
+                NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+            }
+        }
+
+        // Subtle luminous leading hairline aligned with the active slider knob.
+        Rectangle {
+            visible: Theme.opticalEffects && root.ready && root.level01 > 0.02 && root.level01 < 0.99
+            x: Math.max(capsule.radius, Math.min(capsule.width - 2, capsule.fillEdgeX - 1))
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: Theme.scaled(6)
+            anchors.bottomMargin: Theme.scaled(6)
+            width: 2
+            radius: 1
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.32)
+        }
+
+        Item {
+            id: iconLane
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
-            name: root.glyph
-            size: Theme.iconLarge
-            color: Theme.textMid
+            width: Theme.iconLarge + Theme.scaled(8)
+            height: Theme.iconLarge + Theme.scaled(8)
+
+            Sym {
+                id: mark
+                anchors.centerIn: parent
+                name: root.glyph
+                size: Theme.iconLarge
+                color: root.ready && root.level01 > 0 ? Theme.accentText : Theme.textMid
+            }
+
+            StateLayer {
+                anchors.fill: parent
+                radius: width / 2
+                hovered: root.iconClickable && iconMouse.containsMouse
+                pressed: root.iconClickable && iconMouse.pressed
+                tint: Theme.textHi
+            }
+
+            MouseArea {
+                id: iconMouse
+                anchors.fill: parent
+                enabled: root.iconClickable && root.ready
+                hoverEnabled: root.iconClickable
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: root.iconClicked()
+            }
         }
 
         HSlider {
-            anchors.left: mark.right
-            anchors.leftMargin: Theme.controlSpacing
+            id: sliderControl
+            anchors.left: iconLane.right
+            anchors.leftMargin: Theme.scaled(4)
             anchors.right: readout.visible ? readout.left : parent.right
-            anchors.rightMargin: readout.visible ? Theme.controlSpacing : 4
+            anchors.rightMargin: readout.visible ? Theme.controlSpacing : Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             height: parent.height
             value: root.ready ? root.value : 0
@@ -67,7 +129,7 @@ Item {
             id: readout
             visible: root.showValue
             anchors.right: parent.right
-            anchors.rightMargin: 4
+            anchors.rightMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(Theme.scaled(36), implicitWidth)
             horizontalAlignment: Text.AlignRight
@@ -77,18 +139,18 @@ Item {
             font.pixelSize: Theme.typography.metadata
             font.weight: Theme.weightSemibold
             font.features: Theme.tabularNumberFeatures
-            color: Theme.textMid
+            color: root.ready ? Theme.textHi : Theme.textMid
         }
     }
 
-    // Under the track, on the slider's own start edge. Outside the faded
+    // Under the capsule, on the slider's own start edge. Outside the faded
     // control, so a reason reads at full contrast and its link stays live.
     Flow {
         id: noteLine
         visible: root.note !== ""
-        anchors.top: control.bottom
-        anchors.topMargin: Theme.scaled(2)
-        x: 4 + Theme.iconLarge + Theme.controlSpacing
+        anchors.top: capsule.bottom
+        anchors.topMargin: Theme.scaled(3)
+        x: Theme.scaled(10)
         width: Math.max(0, parent.width - x)
         spacing: Theme.iconTextSpacing
 

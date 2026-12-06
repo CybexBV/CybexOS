@@ -122,6 +122,8 @@ bind(mainMod .. " + BACKSPACE", hl.dsp.window.set_prop({ prop = "alpha", value =
 -- In-process through Quickshell's global shortcut, like the launcher; the
 -- `overview` IPC target serves the touchpad gesture.
 bind(mainMod .. " + TAB", hl.dsp.global("quickshell:overviewToggle"), { description = "Windows: Overview" }, "windows.overview")
+bind("ALT + TAB", hl.dsp.global("quickshell:windowSwitchNext"), { description = "Windows: Switch window" }, "windows.switch-next")
+bind("ALT + SHIFT + TAB", hl.dsp.global("quickshell:windowSwitchPrev"), { description = "Windows: Previous window" }, "windows.switch-prev")
 -- The Control Center's Log out, without its question; named in the shell's
 -- words, not the compositor's (2026-11-24). The helper lets apps quit first.
 bind(mainMod .. " + SHIFT + M", hl.dsp.exec_cmd("cybexos-session-action logout"),
@@ -224,6 +226,8 @@ bind(mainMod .. " + Print", hl.dsp.exec_cmd("color-picker"),
   { description = "Capture: Pick a colour" }, "capture.pick-a-colour")
 bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("color-picker"),
   { description = "Capture: Pick a colour" }, "capture.pick-a-colour")
+bind(mainMod .. " + CTRL + Print", hl.dsp.global("quickshell:captureStudioToggle"),
+  { description = "Capture: Capture Studio" }, "capture.studio")
 
 local volumeUp = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
 local volumeDown = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"

@@ -379,6 +379,58 @@ def copy(identifier: str) -> None:
         raise ToolError("The pinned entry could not be copied")
 
 
+def decode_text(line: str) -> dict[str, object]:
+    """Return bounded UTF-8 text preview metadata for one cliphist line."""
+    data = read_limited(["cliphist", "decode"], (line + "\n").encode("utf-8"), 64 * 1024)
+    if not data or image_format(data):
+        return {"text": "", "chars": 0, "lines": 0}
+    text = data.decode("utf-8", errors="replace")
+    return {
+        "text": text[:4096],
+        "chars": len(text),
+        "lines": text.count("\n") + (1 if text else 0),
+        "truncated": len(text) > 4096,
+    }
+
+
+def decode_pin_text(identifier: str) -> dict[str, object]:
+    """Return bounded UTF-8 text preview metadata for one pinned text entry."""
+    root = store_root()
+    entry = next((item for item in read_index(root) if item["id"] == identifier), None)
+    if entry is None or entry.get("kind") != "text":
+        return {"text": "", "chars": 0, "lines": 0}
+    path = root / "pins" / entry["file"]
+    data = path.read_bytes()[:64 * 1024]
+    text = data.decode("utf-8", errors="replace")
+    return {
+        "text": text[:4096],
+        "chars": len(text),
+        "lines": text.count("\n") + (1 if text else 0),
+        "truncated": len(text) > 4096,
+    }
+
+
+def ocr_image(target: str) -> dict[str, object]:
+    """Extract text from a cached clipboard image preview and copy it."""
+    raw = target[7:] if target.startswith("file://") else target
+    path = Path(raw).resolve()
+    allowed = (preview_root().resolve(), (store_root() / "pins").resolve())
+    if not any(path.is_relative_to(base) for base in allowed) or not path.is_file():
+        raise ToolError("Preview image is unavailable for OCR")
+    if not shutil.which("tesseract"):
+        raise ToolError("OCR tool (tesseract) is not installed")
+    result = subprocess.run(
+        ["tesseract", str(path), "stdout", "--oem", "1", "--psm", "6", "-l", "eng"],
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    text = (result.stdout or "").strip()
+    if text and shutil.which("wl-copy"):
+        subprocess.run(["wl-copy", "--type", "text/plain;charset=utf-8"],
+                       input=text.encode("utf-8"), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=5, check=False)
+    return {"ok": bool(text), "text": text[:2048]}
+
+
 def notify(message: str) -> None:
     if shutil.which("notify-send"):
         with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -406,6 +458,12 @@ def main(argv: list[str]) -> int:
                 raise ToolError("That pinned entry no longer exists")
         elif command == "copy" and len(arguments) == 1:
             copy(arguments[0])
+        elif command == "decode-line" and len(arguments) == 1:
+            print(json.dumps(decode_text(arguments[0])))
+        elif command == "decode-pin" and len(arguments) == 1:
+            print(json.dumps(decode_pin_text(arguments[0])))
+        elif command == "ocr" and len(arguments) == 1:
+            print(json.dumps(ocr_image(arguments[0])))
         else:
             print(__doc__.strip(), file=sys.stderr)
             return 2

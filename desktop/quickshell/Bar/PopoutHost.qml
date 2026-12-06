@@ -50,6 +50,8 @@ Item {
     property int slotBSerial: 0
     property int requestSerial: 0
     property int frontSlot: -1
+    // Direction of the most recent intra-session panel switch (-1 left, +1 right, 0 first open/vertical).
+    property int morphDirection: 0
 
     readonly property PopoutPanel activePanel: frontSlot >= 0
         ? loaderFor(frontSlot).item as PopoutPanel : null
@@ -385,6 +387,10 @@ Item {
         const geometry = geometryFor(loader.item);
         const firstOpen = frontSlot < 0 || openProgress < 0.01;
         const oldSlot = frontSlot;
+        const dx = geometry.bodyX - targetX;
+        morphDirection = (!firstOpen && oldSlot >= 0 && oldSlot !== slot && Math.abs(dx) > 4)
+            ? (dx > 0 ? 1 : -1) : 0;
+        const slideSpan = !Theme.reducedMotion && morphDirection !== 0 ? Theme.scaled(18) : 0;
 
         // Front the incoming slot before the card turns visible. After a
         // close, frontSlot still names the latched drawer, so raising
@@ -394,8 +400,17 @@ Item {
         // capture stream — on every open of an unrelated panel. An outgoing
         // slot that is still fading stays visible through its own opacity.
         frontSlot = slot;
-        if (oldSlot >= 0 && oldSlot !== slot)
+        if (oldSlot >= 0 && oldSlot !== slot) {
             loaderFor(oldSlot).opacity = 0;
+            loaderFor(oldSlot).slideOffset = -morphDirection * slideSpan;
+        }
+        if (slideSpan > 0) {
+            loader.slideAnimated = false;
+            loader.slideOffset = morphDirection * slideSpan;
+            loader.slideAnimated = true;
+        } else {
+            loader.slideOffset = 0;
+        }
 
         presented = true;
         closeTimer.stop();
@@ -414,6 +429,7 @@ Item {
             // never missed and clipped by the earlier card envelope.
             retargetFront();
             animateToTargets();
+            loader.slideOffset = 0;
             revealTimer.slot = slot;
             revealTimer.restart();
         });
@@ -648,6 +664,15 @@ Item {
         }
     }
 
+    Behavior on originX {
+        enabled: host.geometryAnimations && host.openProgress > 0.01 && !Theme.reducedMotion
+        NumberAnimation {
+            duration: Theme.popoutMorphDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.popoutMorphCurve
+        }
+    }
+
     // ---- the card -------------------------------------------------------
     Item {
         id: card
@@ -708,6 +733,10 @@ Item {
             Behavior on color {
                 ColorAnimation { duration: Theme.surfaceDuration }
             }
+
+            Behavior on border.color {
+                ColorAnimation { duration: Theme.surfaceDuration }
+            }
         }
 
         // The content still clips to the native extent while panels morph, but
@@ -733,6 +762,8 @@ Item {
 
                 Loader {
                     id: loaderA
+                    property real slideOffset: 0
+                    property bool slideAnimated: true
                     // The source arrives through prepareName's setSource call,
                     // never through a binding: setSource is what carries the
                     // envelope as initial properties, and a source binding
@@ -753,6 +784,19 @@ Item {
                     z: host.frontSlot === 0 ? 2 : 1
                     onLoaded: host.slotLoaded(0)
 
+                    transform: Translate {
+                        x: loaderA.slideOffset
+                    }
+
+                    Behavior on slideOffset {
+                        enabled: host.contentAnimations && loaderA.slideAnimated && !Theme.reducedMotion
+                        NumberAnimation {
+                            duration: Theme.popoutMorphDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.popoutEnterCurve
+                        }
+                    }
+
                     Behavior on opacity {
                         enabled: host.contentAnimations
                         NumberAnimation {
@@ -764,6 +808,8 @@ Item {
 
                 Loader {
                     id: loaderB
+                    property real slideOffset: 0
+                    property bool slideAnimated: true
                     active: host.slotBName !== ""
                     asynchronous: true
                     x: 0
@@ -777,6 +823,19 @@ Item {
                     z: host.frontSlot === 1 ? 2 : 1
                     onLoaded: host.slotLoaded(1)
 
+                    transform: Translate {
+                        x: loaderB.slideOffset
+                    }
+
+                    Behavior on slideOffset {
+                        enabled: host.contentAnimations && loaderB.slideAnimated && !Theme.reducedMotion
+                        NumberAnimation {
+                            duration: Theme.popoutMorphDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.popoutEnterCurve
+                        }
+                    }
+
                     Behavior on opacity {
                         enabled: host.contentAnimations
                         NumberAnimation {
@@ -785,6 +844,31 @@ Item {
                         }
                     }
                 }
+            }
+        }
+
+        // Trigger-aligned specular beam along the bar-facing edge: sweeps smoothly
+        // along the glass rim as the card morphs from one bar trigger to another.
+        Rectangle {
+            id: anchorBeam
+            visible: Theme.opticalEffects && host.presented && host.openProgress > 0.25
+            z: 51
+            width: Math.min(Math.max(Theme.scaled(56), surface.width * 0.36), Theme.scaled(132))
+            height: 2
+            x: Math.max(surface.radius, Math.min(surface.width - surface.radius - width,
+                host.originX - width * 0.5))
+            y: host.bottomBar ? surface.height - height : 0
+            opacity: Format.clamp01((host.openProgress - 0.25) / 0.75) * (Theme.dark ? 0.85 : 0.7)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop {
+                    position: 0.5
+                    color: Theme.dark
+                        ? Qt.rgba(1, 1, 1, 0.55)
+                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
+                }
+                GradientStop { position: 1.0; color: "transparent" }
             }
         }
 

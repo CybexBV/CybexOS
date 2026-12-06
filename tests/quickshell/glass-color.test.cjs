@@ -162,7 +162,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
     assert.match(look,
         /quickshell_blur_rule = hl\.layer_rule\(\{[\s\S]*?enabled = persisted_glass_enabled\(\)/);
     assert.match(look,
-        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|dictation\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
+        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|switcher\|capture-studio\|dictation\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
     assert.match(look,
         /name = "quickshell-no-animation"[\s\S]{0,400}?polkit\|recovery/);
     assert.match(settings,

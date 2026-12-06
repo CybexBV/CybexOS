@@ -238,6 +238,16 @@ var BUILTIN_ACTIONS = [
         command: ["screen-ocr"]
     },
     {
+        id: "capture-studio",
+        verb: "capture",
+        name: "Open Capture Studio",
+        subtitle: "Screenshot, record, scan text or pick a colour",
+        keywords: ["capture", "studio", "screenshot", "record", "ocr", "qr", "colour", "color"],
+        glyph: "camera",
+        settle: true,
+        command: ["cybexos-runtime", "ipc", "capture", "open"]
+    },
+    {
         id: "settings",
         verb: "system",
         name: "Open Cybex OS Settings",
