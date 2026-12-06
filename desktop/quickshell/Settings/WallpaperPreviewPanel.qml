@@ -117,6 +117,99 @@ Item {
                     }
                 }
             }
+            // Live miniature Matugen theme preview card when palette extraction succeeded.
+            Column {
+                id: themePreview
+                readonly property var variant: root.info && root.info.palette
+                    ? (Theme.dark ? (root.info.palette.dark || root.info.palette.light)
+                        : (root.info.palette.light || root.info.palette.dark))
+                    : null
+                visible: root.item !== null && variant !== null
+                    && !!variant.background && !!variant.primary
+                width: parent.width
+                spacing: 6
+
+                Text {
+                    width: parent.width
+                    text: I18n.tr("Theme palette preview")
+                    wrapMode: Text.Wrap
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: Theme.scaled(58)
+                    radius: Theme.rowRadius
+                    color: themePreview.variant && themePreview.variant.background
+                        ? themePreview.variant.background : Theme.cardFill
+                    border.width: 1
+                    border.color: themePreview.variant && themePreview.variant.outline_variant
+                        ? themePreview.variant.outline_variant : Theme.stroke
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 7
+                        radius: Theme.chipRadius
+                        color: themePreview.variant && themePreview.variant.surface_container
+                            ? themePreview.variant.surface_container : Theme.chip
+
+                        Column {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 9
+                            anchors.right: accentPill.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: parent.width
+                                text: I18n.tr("Window surface")
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.metadata
+                                font.weight: Theme.weightSemibold
+                                color: themePreview.variant && themePreview.variant.on_surface
+                                    ? themePreview.variant.on_surface : Theme.textHi
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                width: parent.width
+                                text: Theme.dark ? I18n.tr("Dark palette") : I18n.tr("Light palette")
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.metadata
+                                color: themePreview.variant && themePreview.variant.on_surface_variant
+                                    ? themePreview.variant.on_surface_variant : Theme.textMid
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Rectangle {
+                            id: accentPill
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: Theme.scaled(22)
+                            width: Math.max(Theme.scaled(36), accentWord.implicitWidth + Theme.scaled(12))
+                            radius: height / 2
+                            color: themePreview.variant && themePreview.variant.primary
+                                ? themePreview.variant.primary : Theme.accent
+
+                            Text {
+                                id: accentWord
+                                anchors.centerIn: parent
+                                text: I18n.tr("Accent")
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.metadata
+                                font.weight: Theme.weightSemibold
+                                color: themePreview.variant && themePreview.variant.on_primary
+                                    ? themePreview.variant.on_primary : Theme.accentFg
+                            }
+                        }
+                    }
+                }
+            }
             Text {
                 width: parent.width
                 visible: root.online && root.details && root.details.uploader !== ""

@@ -141,7 +141,10 @@ Item {
             activePath = requestedPath;
             requestedPath = "";
             body = "";
-            command = ["python3", Quickshell.shellDir + "/scripts/wallpaper-info.py", activePath];
+            const thumb = Wallpaper.thumbnailFor(activePath);
+            command = thumb && thumb !== ""
+                ? ["python3", Quickshell.shellDir + "/scripts/wallpaper-info.py", activePath, thumb]
+                : ["python3", Quickshell.shellDir + "/scripts/wallpaper-info.py", activePath];
             running = true;
         }
         stdout: StdioCollector { onStreamFinished: infoProc.body = text }

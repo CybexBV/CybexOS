@@ -273,6 +273,37 @@ Rectangle {
         Accessible.onPressAction: clicked()
     }
 
+    // Soft radial ambient aura that blooms gently after Plymouth's black frame
+    // hands over, giving the login screen calm optical depth with zero flash.
+    Shape {
+        id: ambientAura
+        anchors.centerIn: parent
+        width: Math.min(root.width, 760 * root.u)
+        height: Math.min(root.height, 560 * root.u)
+        opacity: 0
+        Component.onCompleted: opacity = 1
+        Behavior on opacity { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
+
+        ShapePath {
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: ambientAura.width / 2
+                centerY: ambientAura.height * 0.46
+                focalX: ambientAura.width / 2
+                focalY: ambientAura.height * 0.46
+                centerRadius: ambientAura.width * 0.48
+                GradientStop { position: 0.0; color: "#1c60a5fa" }
+                GradientStop { position: 0.45; color: "#0960a5fa" }
+                GradientStop { position: 1.0; color: "#00000000" }
+            }
+            PathRectangle {
+                x: 0; y: 0
+                width: ambientAura.width
+                height: ambientAura.height
+            }
+        }
+    }
+
     // The brand's wordmark (assets/brand/logo/svg/cybexos-logo-on-dark.svg),
     // at the splash's size: 189 x 44.
     Image {
@@ -289,15 +320,48 @@ Rectangle {
 
     Rectangle {
         id: field
+        property real shakeOffset: 0
         width: 286 * root.u
         height: 48 * root.u
-        x: Math.round((root.width - width) / 2)
+        x: Math.round((root.width - width) / 2) + shakeOffset
         y: logo.y + logo.height + 40 * root.u
         radius: 12 * root.u
         color: root.fill
         border.width: 2 * root.u
         border.color: root.failed ? root.red : root.busy ? root.accent : root.stroke
         Behavior on border.color { ColorAnimation { duration: 150 } }
+
+        SequentialAnimation {
+            id: failShake
+            running: false
+            NumberAnimation { target: field; property: "shakeOffset"; to: -8 * root.u; duration: 45; easing.type: Easing.OutQuad }
+            NumberAnimation { target: field; property: "shakeOffset"; to: 7 * root.u; duration: 55; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: field; property: "shakeOffset"; to: -4 * root.u; duration: 50; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: field; property: "shakeOffset"; to: 2 * root.u; duration: 45; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: field; property: "shakeOffset"; to: 0; duration: 40; easing.type: Easing.OutQuad }
+        }
+
+        Connections {
+            target: root
+            function onFailedChanged() {
+                if (root.failed)
+                    failShake.restart()
+            }
+        }
+
+        // Subtle specular glass top-rim highlight matching the shell's optical edge.
+        Rectangle {
+            x: field.radius
+            y: field.border.width
+            width: Math.max(0, field.width - field.radius * 2)
+            height: Math.max(1, Math.round(1 * root.u))
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "#00ffffff" }
+                GradientStop { position: 0.5; color: root.busy ? "#6660a5fa" : "#22ffffff" }
+                GradientStop { position: 1.0; color: "#00ffffff" }
+            }
+        }
 
         TextInput {
             id: password
@@ -349,10 +413,14 @@ Rectangle {
             Repeater {
                 model: Math.min(password.length, 14)
                 Rectangle {
+                    id: dot
                     width: 9 * root.u
                     height: width
                     radius: width / 2
                     color: root.ink
+                    scale: 0.45
+                    Component.onCompleted: scale = 1.0
+                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack } }
                 }
             }
         }

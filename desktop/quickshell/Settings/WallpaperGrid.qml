@@ -118,6 +118,37 @@ GridView {
                     color: "#ffffff"
                 }
             }
+            // Micro accent palette dots when the tile already carries extracted colours.
+            Rectangle {
+                readonly property var dots: (cell.modelData && (Array.isArray(cell.modelData.colors) || cell.modelData.colors instanceof Array))
+                    ? cell.modelData.colors.slice(0, 4) : []
+                visible: dots.length > 0 && parent.width >= 120
+                anchors.right: parent.right
+                anchors.rightMargin: 6
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 6
+                height: 14
+                width: dotRow.implicitWidth + 8
+                radius: 7
+                color: Qt.rgba(0, 0, 0, 0.58)
+
+                Row {
+                    id: dotRow
+                    anchors.centerIn: parent
+                    spacing: 3
+
+                    Repeater {
+                        model: parent.parent.dots
+                        Rectangle {
+                            required property string modelData
+                            width: 7
+                            height: 7
+                            radius: 3.5
+                            color: modelData
+                        }
+                    }
+                }
+            }
             // The wallpaper in use, wherever the preview is.
             Rectangle {
                 visible: cell.inUse
