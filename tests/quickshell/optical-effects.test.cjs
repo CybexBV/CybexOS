@@ -81,7 +81,7 @@ test("every GLSL 440 fragment shader has a fresh compiled Qt 6 .qsb pack", () =>
 
     const desktopNix = fs.readFileSync(path.join(repo, "nix/packages/desktop.nix"), "utf8");
     assert.match(desktopNix, /\bqt6\.qtshadertools\b/);
-    assert.match(desktopNix, /qsb --qt6 --silent/);
+    assert.match(desktopNix, /qt6\.qtshadertools\s+"qsb"\}\s+--qt6 --silent/);
 
     const hasQsb = spawnSync("sh", ["-c", "command -v qsb || command -v qsb-qt6"], { encoding: "utf8" }).status === 0;
     if (hasQsb) {
