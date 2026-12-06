@@ -1063,6 +1063,10 @@ PanelWindow {
                 screenName: barWindow.outputName
                 availableWidth: Math.max(0, barWindow.width * 0.15)
             }
+            LiveActivityPill {
+                id: liveActivityPill
+                host: barWindow
+            }
         }
 
         // RIGHT — configured widgets and the overflow trigger.

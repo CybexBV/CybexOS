@@ -12,6 +12,7 @@ BarTooltip BarTooltip.qml
 Cluster Cluster.qml
 ControlIconGlyph ControlIconGlyph.qml
 Divider Divider.qml
+LiveActivityPill LiveActivityPill.qml
 ModuleSlot ModuleSlot.qml
 PointerCheck PointerCheck.qml
 PopoutHost PopoutHost.qml

@@ -116,6 +116,51 @@ Rectangle {
     border.width: Theme.cardEdgeWidth
     border.color: Theme.cardEdge
 
+    readonly property int currentIndex: root.tabs.findIndex(entry => entry.tab === root.current)
+    readonly property bool singleRowSlide: root.layout.rows === 1
+        && !Theme.reducedMotion && currentIndex >= 0
+    readonly property real activePillX: {
+        if (!singleRowSlide)
+            return root.stripInset;
+        let pos = root.stripInset;
+        for (let i = 0; i < currentIndex; i++)
+            pos += (root.layout.widths[i] || 0) + root.tabGap;
+        return pos;
+    }
+    readonly property real activePillW: singleRowSlide
+        ? (root.layout.widths[currentIndex] || 0) : 0
+
+    // Sliding selection pill behind single-row tabs so switching tabs glides
+    // cleanly along the strip rather than snapping cell-to-cell.
+    Rectangle {
+        id: activePill
+        visible: root.singleRowSlide && root.activePillW > 0
+        x: root.activePillX
+        y: root.stripInset
+        width: root.activePillW
+        height: root.segmentHeight
+        radius: Theme.concentricRadius(root.radius, root.stripInset)
+        color: Theme.selectedFill
+
+        Behavior on x {
+            enabled: root.singleRowSlide
+            NumberAnimation {
+                duration: Theme.popoutMorphDuration * 0.75
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.popoutEnterCurve
+            }
+        }
+
+        Behavior on width {
+            enabled: root.singleRowSlide
+            NumberAnimation {
+                duration: Theme.popoutMorphDuration * 0.75
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.popoutEnterCurve
+            }
+        }
+    }
+
     Grid {
         id: tabGrid
         x: root.stripInset
@@ -142,7 +187,7 @@ Rectangle {
                 width: root.layout.widths[index] || 0
                 height: root.segmentHeight
                 radius: Theme.concentricRadius(root.radius, root.stripInset)
-                color: on ? Theme.selectedFill : "transparent"
+                color: on && !root.singleRowSlide ? Theme.selectedFill : "transparent"
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.focusRing
                 activeFocusOnTab: on

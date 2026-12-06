@@ -78,6 +78,12 @@ Column {
     }
 
     // ---- quick toggles ---------------------------------------------------
+    // Two-column bento connectivity cards sit cleanly above the four quick-
+    // toggle tiles under the same visibility flag.
+    DrawerConnectivityRow {
+        visible: Settings.drawerOverview.tiles === true
+    }
+
     // Named in full (2026-11-24 review): "Dark mode", "Night light" and "Stay
     // awake" say what they do where "Dark", "Night" and "Awake" did not. At a
     // larger text size or in a narrow drawer a name wraps onto two lines, and
@@ -170,11 +176,13 @@ Column {
             value: Audio.level
             ready: Audio.ready
             showValue: true
+            iconClickable: true
             detail: Audio.outputName
             reason: I18n.tr("No output device")
             recoveryText: I18n.tr("Sound settings")
             accessibleName: I18n.tr("Output volume")
             onMoved: v => Audio.setVolume(v)
+            onIconClicked: Audio.toggleMuted()
             onRecovery: Settings.showPanel("sound", Popouts.hostScreenName)
         }
     }
@@ -189,6 +197,24 @@ Column {
         // Light mode's card edge; dark mode draws none (docs/shell-states.md).
         border.width: Theme.cardEdgeWidth
         border.color: Theme.cardEdge
+        clip: true
+
+        // Subtle ambient accent tint behind the Now Playing card when optical
+        // effects are active — keeps crisp text contrast while lifting the card.
+        Rectangle {
+            visible: Theme.opticalEffects && Media.playing
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop {
+                    position: 0.0
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                        Theme.dark ? 0.16 : 0.11)
+                }
+                GradientStop { position: 0.72; color: "transparent" }
+            }
+        }
 
         MediaArt {
             id: art

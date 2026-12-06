@@ -97,6 +97,16 @@ Rectangle {
         ColorAnimation { duration: Theme.chipFadeDuration }
     }
 
+    scale: tileMouse.pressed && !Theme.reducedMotion ? 0.965 : 1.0
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.pressDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.springCurve
+        }
+    }
+
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                 || event.key === Qt.Key_Space) {
