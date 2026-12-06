@@ -103,6 +103,12 @@ PanelWindow {
                 }
             }
         }
+
+        OpticalRim {
+            anchors.fill: parent
+            z: 50
+            radius: Theme.popRadius
+        }
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).

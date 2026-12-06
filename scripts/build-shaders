@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Bake Qt 6 RHI shader packs (.frag -> .frag.qsb) for Cybex OS Quickshell.
+#
+#   scripts/build-shaders           compile every Shaders/*.frag into *.frag.qsb
+#   scripts/build-shaders --check   exit 1 when any .frag.qsb is missing or stale
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+shader_dir="$repo_root/desktop/quickshell/Shaders"
+
+check_only=false
+for arg in "$@"; do
+  case $arg in
+    --check) check_only=true ;;
+    *)
+      printf 'usage: %s [--check]\n' "${BASH_SOURCE[0]##*/}" >&2
+      exit 2
+      ;;
+  esac
+done
+
+qsb=$(command -v qsb || command -v qsb-qt6 || true)
+if [[ -z $qsb ]]; then
+  printf 'build-shaders: qsb not found (enter nix develop)\n' >&2
+  exit 1
+fi
+
+shopt -s nullglob
+sources=("$shader_dir"/*.frag)
+if ((${#sources[@]} == 0)); then
+  printf 'build-shaders: no .frag shaders in %s\n' "$shader_dir" >&2
+  exit 1
+fi
+
+work=""
+cleanup() {
+  if [[ -n $work ]]; then
+    rm -rf -- "$work"
+  fi
+}
+trap cleanup EXIT
+
+if $check_only; then
+  work=$(mktemp -d "${TMPDIR:-/tmp}/cybexos-qsb-check.XXXXXX")
+fi
+
+stale=0
+for src in "${sources[@]}"; do
+  name=${src##*/}
+  out="$shader_dir/$name.qsb"
+  if $check_only; then
+    candidate="$work/$name.qsb"
+    "$qsb" --qt6 --silent -o "$candidate" "$src"
+    if [[ ! -f $out ]] || ! cmp -s "$candidate" "$out"; then
+      printf 'stale shader pack: desktop/quickshell/Shaders/%s.qsb (run scripts/build-shaders)\n' "$name" >&2
+      stale=1
+    fi
+  else
+    "$qsb" --qt6 --silent -o "$out" "$src"
+  fi
+done
+
+exit "$stale"

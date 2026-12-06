@@ -14,6 +14,15 @@ Item {
     property color color: Theme.accent
     property int bars: 28
     property var history: []
+    readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property bool silkActive: Theme.opticalEffects && gpuReady && root.running && root.visible
+    property real smoothLevel: Math.sqrt(Format.clamp01(root.level))
+
+    Behavior on smoothLevel {
+        enabled: Theme.opticalEffects
+        NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
+    }
 
     implicitHeight: Theme.scaled(26)
 
@@ -37,7 +46,38 @@ Item {
         onTriggered: root.sample()
     }
 
+    Loader {
+        anchors.fill: parent
+        z: 0
+        active: root.silkActive
+        sourceComponent: ShaderEffect {
+            id: assistantSilk
+            readonly property color u_primary: root.color
+            readonly property color u_warm: Theme.amber
+            readonly property vector2d u_size: Qt.vector2d(width, height)
+            readonly property real u_radius: height / 2
+            property real u_time: 0.0
+            readonly property real u_level: root.smoothLevel
+            readonly property real u_warmMix: 0.0
+            readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+
+            fragmentShader: Qt.resolvedUrl("../Shaders/voice_silk.frag.qsb")
+
+            UniformAnimator {
+                target: assistantSilk
+                uniform: "u_time"
+                from: 0.0
+                to: 62.83185
+                duration: 62832
+                loops: Animation.Infinite
+                running: root.silkActive
+            }
+        }
+    }
+
     Row {
+        z: 1
+        opacity: root.silkActive ? 0.78 : 1.0
         anchors.verticalCenter: parent.verticalCenter
         anchors.right: parent.right
         spacing: Math.max(2, Math.round(root.width / root.bars * 0.35))

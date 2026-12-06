@@ -510,6 +510,51 @@ Scope {
                                         color: Theme.accent
                                     }
                                 }
+
+                                // One-shot chamfered frosted arrival sheen sweep when a new
+                                // toast arrives while Theme.opticalEffects is enabled (0 fps after).
+                                Rectangle {
+                                    id: arrivalSheen
+                                    z: 40
+                                    y: -card.height * 0.35
+                                    width: Math.max(Theme.scaled(84), card.width * 0.36)
+                                    height: card.height * 1.7
+                                    rotation: 16
+                                    visible: arrivalSheenAnim.running
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: "transparent" }
+                                        GradientStop {
+                                            position: 0.5
+                                            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.42)
+                                        }
+                                        GradientStop { position: 1.0; color: "transparent" }
+                                    }
+
+                                    NumberAnimation {
+                                        id: arrivalSheenAnim
+                                        target: arrivalSheen
+                                        property: "x"
+                                        from: -arrivalSheen.width
+                                        to: card.width + arrivalSheen.width * 0.3
+                                        duration: 420
+                                        easing.type: Easing.OutCubic
+                                        running: false
+                                    }
+
+                                    Component.onCompleted: {
+                                        if (Theme.opticalEffects)
+                                            arrivalSheenAnim.start();
+                                    }
+                                }
+
+                                OpticalRim {
+                                    anchors.fill: parent
+                                    z: 50
+                                    radius: card.radius
+                                    rimStrength: 0.8
+                                    grainStrength: 0.6
+                                }
                             }
                         }
                     }

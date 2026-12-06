@@ -498,6 +498,12 @@ ShellRoot {
                 sourceSize.height: wallpaperWindow.screen
                     ? Math.ceil(wallpaperWindow.screen.height * wallpaperWindow.screen.devicePixelRatio) : 0
             }
+
+            WallpaperMorph {
+                anchors.fill: parent
+                wallpaperImage: wallpaperImage
+                presented: wallpaperWindow.presented
+            }
         }
     }
 

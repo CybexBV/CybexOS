@@ -30,6 +30,13 @@ FocusScope {
     readonly property bool cueActive: feedbackCue !== "" && !feedbackError
         && !responseRequired && !finished
     property bool cueRetry: false
+    readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property bool waitingHalo: cueActive || (!responseRequired && !finished)
+    property real successProgress: 0.0
+    property real failProgress: 0.0
+    readonly property bool haloActive: Theme.opticalEffects && gpuReady && root.visible
+        && (waitingHalo || successProgress > 0.001 || failProgress > 0.001)
 
     function statusText() {
         if (attemptFailed && !feedbackError)
@@ -47,6 +54,10 @@ FocusScope {
         // pam_fprintd reports a mismatch as an error, then asks again.
         if (feedbackError && feedbackCue === "fingerprint")
             cueRetry = true;
+        if (feedbackError && Theme.opticalEffects) {
+            failPulse.restart();
+            badgeShake.restart();
+        }
     }
 
     implicitHeight: content.implicitHeight
@@ -99,7 +110,13 @@ FocusScope {
             cueRetry = false;
         Qt.callLater(focusResponse);
     }
-    onFinishedChanged: if (finished) clearResponse()
+    onFinishedChanged: {
+        if (finished) {
+            clearResponse();
+            if (Theme.opticalEffects && flow && flow.isCompleted && !flow.isCancelled)
+                successBloom.restart();
+        }
+    }
     Component.onCompleted: Qt.callLater(focusResponse)
     Component.onDestruction: clearResponse()
     Keys.onEscapePressed: cancel()
@@ -108,6 +125,10 @@ FocusScope {
         target: root.flow
         function onAuthenticationFailed() {
             root.attemptFailed = true;
+            if (Theme.opticalEffects) {
+                failPulse.restart();
+                badgeShake.restart();
+            }
             root.clearResponse();
             Qt.callLater(root.focusResponse);
         }
@@ -134,6 +155,37 @@ FocusScope {
         }
     }
 
+    NumberAnimation {
+        id: successBloom
+        target: root
+        property: "successProgress"
+        from: 0.01
+        to: 1.0
+        duration: 380
+        easing.type: Easing.OutCubic
+        onFinished: root.successProgress = 0.0
+    }
+
+    NumberAnimation {
+        id: failPulse
+        target: root
+        property: "failProgress"
+        from: 0.01
+        to: 1.0
+        duration: 320
+        easing.type: Easing.OutCubic
+        onFinished: root.failProgress = 0.0
+    }
+
+    SequentialAnimation {
+        id: badgeShake
+        NumberAnimation { target: badgeOffset; property: "x"; to: -4; duration: 45; easing.type: Easing.OutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: 4; duration: 60; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: -2.5; duration: 55; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: 2.5; duration: 50; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: 0; duration: 45; easing.type: Easing.OutQuad }
+    }
+
     Column {
         id: content
         width: root.width
@@ -144,15 +196,58 @@ FocusScope {
             spacing: Theme.scaled(12)
 
             Rectangle {
+                id: authBadge
                 width: Theme.scaled(40)
                 height: width
                 radius: Theme.chipRadius + 3
                 color: Theme.chip
+                transform: Translate {
+                    id: badgeOffset
+                }
+
+                // Concentric frosted breathing halos while awaiting biometric /
+                // security-key touch, plus emerald match bloom and crimson error pulse.
+                Loader {
+                    anchors.centerIn: parent
+                    width: parent.width * 2.1
+                    height: parent.height * 2.1
+                    z: -1
+                    active: root.haloActive
+                    sourceComponent: ShaderEffect {
+                        id: haloShader
+                        readonly property color u_accent: Theme.accent
+                        readonly property color u_ok: Theme.ok
+                        readonly property color u_error: Theme.redText
+                        property real u_time: 0.0
+                        property real u_waiting: root.waitingHalo ? 1.0 : 0.0
+                        readonly property real u_success: root.successProgress
+                        readonly property real u_fail: root.failProgress
+                        readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+
+                        Behavior on u_waiting {
+                            enabled: Theme.opticalEffects
+                            NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                        }
+
+                        fragmentShader: Qt.resolvedUrl("Shaders/biometric_halo.frag.qsb")
+
+                        UniformAnimator {
+                            target: haloShader
+                            uniform: "u_time"
+                            from: 0.0
+                            to: 1.0
+                            duration: 2400
+                            loops: Animation.Infinite
+                            running: root.waitingHalo && root.visible && Theme.opticalEffects
+                        }
+                    }
+                }
+
                 Sym {
                     anchors.centerIn: parent
                     name: root.cueActive && root.feedbackCue === "securityKey" ? "passkey" : "lock"
                     size: Theme.iconLarge
-                    color: Theme.accentText
+                    color: root.hasError ? Theme.redText : Theme.accentText
                 }
             }
 

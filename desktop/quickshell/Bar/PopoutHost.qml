@@ -787,6 +787,12 @@ Item {
                 }
             }
         }
+
+        OpticalRim {
+            anchors.fill: surface
+            z: 50
+            radius: surface.radius
+        }
     }
 
     // The layer-shell input region. Rectangular and untransformed — a mask

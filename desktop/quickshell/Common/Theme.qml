@@ -132,6 +132,11 @@ Singleton {
     // remain the translucent variants; disabling glass swaps in opaque
     // references without making nested chip/tile fills opaque.
     readonly property bool glassActive: Settings.glassEnabled && !Settings.highContrast
+    // Optional tactile GPU lighting and surface transitions (Settings →
+    // Appearance → Optical effects). Automatically pauses under reduced motion,
+    // power saver, high contrast or an unattended session.
+    readonly property bool opticalEffects: Settings.opticalEffects
+        && !reducedMotion && !Settings.highContrast && !Activity.idle
     readonly property color barSurface: glassActive ? glass : barBg
     readonly property color popoutSurface: glassActive ? glassPopout : popoutBg
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg

@@ -74,4 +74,11 @@ PopoutPanel {
         width: Math.max(0, parent.width - root.padding * 2)
         spacing: Theme.panelSectionSpacing
     }
+
+    OpticalRim {
+        anchors.fill: parent
+        z: 50
+        visible: root.drawBackground
+        radius: bg.radius
+    }
 }

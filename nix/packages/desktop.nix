@@ -95,6 +95,9 @@ in stdenv.mkDerivation {
   installPhase = ''
     mkdir -p $out/share/cybexos/runtime $out/bin $out/libexec
     cp -r desktop/quickshell $out/share/cybexos/runtime/
+    for shader in $out/share/cybexos/runtime/quickshell/Shaders/*.frag; do
+      ${lib.getExe' qt6.qtshadertools "qsb"} --qt6 --silent -o "$shader.qsb" "$shader"
+    done
     cp -r desktop/hypr $out/share/cybexos/runtime/
     cp -r desktop/defaults $out/share/cybexos/
     # fastfetch's logos, from the brand kit (scripts/export-brand.py).
@@ -159,8 +162,11 @@ in stdenv.mkDerivation {
     for module in bindings keybinding_helpers keybinding_json keybinding_preferences; do
       test -r "$out/share/cybexos/runtime/hypr/$module.lua"
     done
-    for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js; do
+    for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml; do
       test -r "$out/share/cybexos/runtime/quickshell/Common/$module"
+    done
+    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo; do
+      test -r "$out/share/cybexos/runtime/quickshell/Shaders/$shader.frag.qsb"
     done
     test -r $out/share/cybexos/software/catalogue.json
     test -r $out/share/cybexos/software/icons/firefox.png

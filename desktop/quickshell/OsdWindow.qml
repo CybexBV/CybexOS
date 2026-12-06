@@ -155,6 +155,7 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Theme.scaled(160)
                 height: Theme.scaled(8)
+                backlit: Theme.opticalEffects && !root.muted
                 fillColor: root.muted ? Qt.rgba(232 / 255, 131 / 255, 122 / 255, 0.45) : Theme.accent
                 value: Math.round(root.shown * width / (blockWidth + gap)) * (blockWidth + gap) / width
             }
@@ -224,6 +225,13 @@ PanelWindow {
                     Osd.show("brightness");
                 }
             }
+        }
+        OpticalRim {
+            anchors.fill: parent
+            z: 50
+            radius: pill.radius
+            trackPointer: false
+            rimStrength: 0.9
         }
     }
 }
