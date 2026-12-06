@@ -99,6 +99,7 @@ var ROWS = [
     { page: "security", pageLabel: "Security", group: "Security keys", label: "Add security key", key: "", terms: "yubikey fido2 u2f hardware token key lock screen sudo polkit two factor remove" },
     { page: "appearance", pageLabel: "Appearance", group: "Theme", label: "Mode", key: "themeMode", terms: "dark light theme" },
     { page: "appearance", pageLabel: "Appearance", group: "Theme", label: "Glass effect", key: "glassEnabled", terms: "blur translucent transparent" },
+    { page: "appearance", pageLabel: "Appearance", group: "Theme", label: "Optical effects", key: "opticalEffects", terms: "gpu shader specular lighting caustic rim glow transitions aura weather" },
     { page: "appearance", pageLabel: "Appearance", group: "Text & size", label: "Interface font", key: "font", terms: "typeface figtree mono typography" },
     { page: "appearance", pageLabel: "Appearance", group: "Text & size", label: "Base font size", key: "shellFontSize", terms: "typography font size pixels advanced" },
     { page: "appearance", pageLabel: "Appearance", group: "Text & size", label: "Text size", key: "textScale", terms: "scale large accessibility readability" },

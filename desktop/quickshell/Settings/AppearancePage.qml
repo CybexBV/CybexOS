@@ -243,6 +243,18 @@ SettingsPage {
                 disabledReason: Settings.highContrast
                     ? "Off while High contrast is on" : ""
             }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Optical effects")
+                settingKey: "opticalEffects"
+                description: Activity.powerSaver
+                    ? I18n.tr("Paused while Power saver is on")
+                    : I18n.tr("Subtle glass rims, lighting and surface transitions")
+                disabledReason: Settings.highContrast
+                    ? I18n.tr("Off while High contrast is on")
+                    : Settings.reducedMotion
+                    ? I18n.tr("Off while Reduce motion is on") : ""
+            }
         }
 
         SettingsGroup {

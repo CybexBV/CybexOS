@@ -46,6 +46,7 @@ Singleton {
     property string shuffle: defaults.shuffle
     property string themeMode: defaults.themeMode
     property bool glassEnabled: defaults.glassEnabled
+    property bool opticalEffects: defaults.opticalEffects
     property bool highContrast: defaults.highContrast
     property bool reducedMotion: defaults.reducedMotion
     property int shellFontSize: defaults.shellFontSize
@@ -366,7 +367,7 @@ Singleton {
     // Sound, Accounts) has no shell.json values, so it has no list.
     readonly property var sectionKeys: ({
         wallpaper: ["wall", "wallDir", "shuffle"],
-        appearance: ["themeMode", "glassEnabled", "highContrast", "reducedMotion",
+        appearance: ["themeMode", "glassEnabled", "opticalEffects", "highContrast", "reducedMotion",
             "textScale", "interfaceDensity", "shellFontSize", "shellScale", "surfaceBorderMode", "surfaceBorderColor", "surfaceBorderWidth", "surfaceBorderOpacity", "surfaceCornerRadius",
             "font", "accent", "paletteMode", "theme", "themePalette",
             "pluginScale", "pluginBorderMode", "pluginBorderColor", "pluginBorderWidth", "pluginBorderOpacity", "pluginRadius", "pluginThemeOverrides",
@@ -1190,6 +1191,7 @@ Singleton {
         scheduleSave();
         applyGlassEffect();
     }
+    onOpticalEffectsChanged: scheduleSave()
     onHighContrastChanged: {
         scheduleSave();
         applyGlassEffect();

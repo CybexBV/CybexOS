@@ -192,6 +192,10 @@ Displays and Network edits stay on their own page and do not join Changes.
 Applying either starts a keep-or-revert trial. Leaving the page reverts a
 running trial and drops edits that were not applied.
 
+## Optical effects
+
+**Appearance → Theme → Optical effects** (`opticalEffects`, off by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper and theme transitions, a living media aura, atmospheric weather skies, caustic dock lighting, voice silk waves, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
+
 ## Pointer
 
 **Appearance → Pointer** chooses the pointer's style, size and hand, and when

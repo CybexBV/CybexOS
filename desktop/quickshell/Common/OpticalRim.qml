@@ -1,0 +1,64 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+
+// Pointer-reactive chamfered specular glass rim + quiet optical micro-grain.
+// Stays at 0 fps when the pointer is still or away, and unloads completely
+// when optical effects are off or the software backend is in use.
+Item {
+    id: root
+
+    property real radius: Theme.panelRadius
+    property real rimStrength: 1.0
+    property real grainStrength: 1.0
+    property bool trackPointer: true
+    property bool hoveredOverride: false
+    property point pointerOverride: Qt.point(width * 0.5, 0)
+
+    readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property bool active: Theme.opticalEffects && visible && gpuReady
+        && width > 2 && height > 2
+    readonly property bool pointerHovered: trackPointer ? rimHover.hovered : hoveredOverride
+    property real hoverLevel: pointerHovered ? 1.0 : 0.0
+    property point lastPointer: Qt.point(width * 0.5, 0)
+
+    Behavior on hoverLevel {
+        enabled: Theme.opticalEffects
+        NumberAnimation {
+            duration: 220
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    onPointerOverrideChanged: {
+        if (!trackPointer && hoveredOverride)
+            lastPointer = pointerOverride;
+    }
+
+    HoverHandler {
+        id: rimHover
+        enabled: root.active && root.trackPointer
+        blocking: false
+        onPointChanged: {
+            if (hovered)
+                root.lastPointer = point.position;
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: root.active
+        sourceComponent: ShaderEffect {
+            readonly property color u_accent: Theme.accent
+            readonly property vector2d u_size: Qt.vector2d(width, height)
+            readonly property vector2d u_pointer: Qt.vector2d(root.lastPointer.x, root.lastPointer.y)
+            readonly property real u_radius: root.radius
+            readonly property real u_hover: root.hoverLevel
+            readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+            readonly property real u_rimStrength: root.rimStrength
+            readonly property real u_grainStrength: root.grainStrength
+
+            fragmentShader: Qt.resolvedUrl("../Shaders/specular_rim.frag.qsb")
+        }
+    }
+}
