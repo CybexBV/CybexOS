@@ -326,6 +326,21 @@ Singleton {
             entry.notif.dismiss();
     }
 
+    // Most recently copied verification code for brief "Copied" button feedback.
+    property string lastCopiedCode: ""
+
+    function reply(entry, text) {
+        const message = String(text || "").trim();
+        if (!entry || message === "")
+            return;
+        const current = entries.find(item => item.key === entry.key);
+        if (!current || !current.live || !current.notif || !current.notif.hasInlineReply)
+            return;
+        unpin(current.key);
+        current.notif.sendInlineReply(message);
+        hideToast(current, false);
+    }
+
     function invoke(entry, action) {
         if (!entry || !action)
             return;
@@ -339,6 +354,9 @@ Singleton {
             if ((current.codes || []).indexOf(action.value) < 0 || current.restored)
                 return;
             clipboardSecret = action.value;
+            lastCopiedCode = action.value;
+            if (typeof copiedCodeReset !== "undefined")
+                copiedCodeReset.restart();
             copyCode.command = ["wl-copy", "--sensitive", "--", action.value];
             copyCode.running = true;
             clipboardLife.restart();
@@ -579,6 +597,8 @@ Singleton {
         }
         const image = Helpers.textValue(source.image).slice(0, 2048);
         const appIcon = Helpers.textValue(source.appIcon).slice(0, 1024);
+        const rawProgress = typeof hints.value === "number" ? hints.value
+            : typeof hints["x-kde-progress"] === "number" ? hints["x-kde-progress"] : -1;
         const row = {
             appName: appName, appIcon: appIcon,
             desktopEntry: desktopEntry, image: image,
@@ -594,7 +614,8 @@ Singleton {
             expireTimeout: source.expireTimeout ?? -1,
             codes: detected.codes, links: detected.links,
             actionSignature: Helpers.actionSignature(source.actions),
-            progress: typeof hints.value === "number" || typeof hints["x-kde-progress"] === "number",
+            progress: rawProgress >= 0,
+            progressValue: rawProgress >= 0 ? Math.max(0, Math.min(100, rawProgress)) : -1,
             oversized: rawSummary.length > 2048 || rawBody.length > 32768
                 || Helpers.textValue(source.appName).length > 256
                 || Helpers.textValue(source.desktopEntry).length > 256
@@ -652,7 +673,8 @@ Singleton {
         bodySupported: true
         actionsSupported: true
         imageSupported: true
-        extraHints: ["x-kde-origin-name"]
+        inlineReplySupported: true
+        extraHints: ["x-kde-origin-name", "value", "x-kde-progress"]
 
         onNotification: notif => {
             notif.tracked = true;
@@ -811,6 +833,11 @@ Singleton {
                 Quickshell.clipboardText = "";
             root.clipboardSecret = "";
         }
+    }
+    Timer {
+        id: copiedCodeReset
+        interval: 2200
+        onTriggered: root.lastCopiedCode = ""
     }
 
     function historyRequest(op) {
