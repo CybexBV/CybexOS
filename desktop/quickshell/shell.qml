@@ -497,6 +497,69 @@ ShellRoot {
                     ? Math.ceil(wallpaperWindow.screen.width * wallpaperWindow.screen.devicePixelRatio) : 0
                 sourceSize.height: wallpaperWindow.screen
                     ? Math.ceil(wallpaperWindow.screen.height * wallpaperWindow.screen.devicePixelRatio) : 0
+
+                // Subtle per-output workspace wallpaper parallax: gently overscans
+                // by 3% per side once the handoff has settled so workspace glides
+                // shift the backdrop smoothly without ever exposing an edge.
+                readonly property bool parallaxActive: wallpaperWindow.presented
+                    && Theme.opticalEffects && !Theme.reducedMotion
+                    && wallpaperWindow.width > 0
+                readonly property var hyprMonitor: wallpaperWindow.screen
+                    ? Hyprland.monitorFor(wallpaperWindow.screen) : null
+                readonly property int activeWorkspaceSlot: {
+                    const liveId = hyprMonitor && hyprMonitor.activeWorkspace
+                        ? Number(hyprMonitor.activeWorkspace.id) : 0;
+                    if (liveId > 0) {
+                        const info = DesktopWorkspaces.workspace(liveId);
+                        if (info && info.localNumber > 0)
+                            return info.localNumber;
+                        return liveId;
+                    }
+                    const mon = wallpaperWindow.screen
+                        ? DesktopWorkspaces.monitor(wallpaperWindow.screen.name) : null;
+                    const snapId = mon ? Number(mon.activeWorkspace) : 0;
+                    if (snapId > 0) {
+                        const info = DesktopWorkspaces.workspace(snapId);
+                        if (info && info.localNumber > 0)
+                            return info.localNumber;
+                        return snapId;
+                    }
+                    return 1;
+                }
+                readonly property real parallaxScale: parallaxActive ? 1.06 : 1.0
+                readonly property real parallaxShift: parallaxActive
+                    ? -Math.tanh((activeWorkspaceSlot - 3) * 0.42) * wallpaperWindow.width * 0.025
+                    : 0
+
+                transform: [
+                    Scale {
+                        origin.x: wallpaperImage.width / 2
+                        origin.y: wallpaperImage.height / 2
+                        xScale: wallpaperImage.parallaxScale
+                        yScale: wallpaperImage.parallaxScale
+
+                        Behavior on xScale {
+                            enabled: wallpaperImage.parallaxActive
+                            NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on yScale {
+                            enabled: wallpaperImage.parallaxActive
+                            NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
+                        }
+                    },
+                    Translate {
+                        x: wallpaperImage.parallaxShift
+
+                        Behavior on x {
+                            enabled: wallpaperImage.parallaxActive
+                            NumberAnimation {
+                                duration: 350
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.popoutEnterCurve
+                            }
+                        }
+                    }
+                ]
             }
 
             WallpaperMorph {

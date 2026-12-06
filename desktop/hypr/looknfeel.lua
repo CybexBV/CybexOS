@@ -41,6 +41,16 @@ local function persisted_pointer()
 end
 local pointer_hide_typing, pointer_hide_idle = persisted_pointer()
 
+local function persisted_reduced_motion()
+  local home = os.getenv("HOME")
+  if not home then return false end
+  local file = io.open(home .. "/.config/cybexos/shell.json", "r")
+  if not file then return false end
+  local contents = file:read("*a")
+  file:close()
+  return contents:match('[,{]%s*"reducedMotion"%s*:%s*(%a+)') == "true"
+end
+
 hl.config({
   general = {
     gaps_in = 5,
@@ -239,13 +249,20 @@ system_theme.applied = system_theme_snapshot()
 -- wiki's sample values (7 and 6) took 700 and 600 ms, the last quarter of
 -- them a crawl.
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
+hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
+hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 1.0 }, { 0.36, 1.0 } } })
 hl.curve("cybexExit", { type = "bezier", points = { { 0.4, 0.0 }, { 1.0, 1.0 } } })
 hl.animation({ leaf = "windows", enabled = true, speed = 3, bezier = "cybexEnter" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, bezier = "cybexSpring", style = "popin 92%" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 2, bezier = "cybexExit", style = "popin 90%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.2, bezier = "cybexGlide" })
 hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
 hl.animation({ leaf = "fade", enabled = true, speed = 2.5, bezier = "cybexEnter" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.4, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "cybexEnter" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "cybexGlide", style = "slidefade 10%" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.2, bezier = "cybexEnter", style = "slidefadevert -8%" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would
 -- show as the whole desktop shrinking into place just as the boot splash
@@ -316,34 +333,74 @@ quickshell_blur_rule = hl.layer_rule({
 local power_saver = rawget(_G, "__cybexos_power_saver") or {}
 _G.__cybexos_power_saver = power_saver
 local power_saver_config = { decoration = { blur = { passes = 1 } }, animations = { enabled = false } }
--- Game mode (below) also holds animations off. Whichever of the two is
--- switched off first hands the value it replaced to the other, so the last
--- one off restores what was there before either.
+-- Game mode and Reduced motion (below) also hold animations off. One shared
+-- hold table tracks every active holder so whichever turns off last restores
+-- the pre-override `animations.enabled` (including any user.lua override).
 local game_mode = { error = nil }
 _G.__cybexos_game_mode = game_mode
+local anim_holds = rawget(_G, "__cybexos_anim_holds")
+  or { power_saver = false, game_mode = false, reduced_motion = false, restore = nil }
+_G.__cybexos_anim_holds = anim_holds
+
+local function any_anim_hold()
+  return anim_holds.power_saver or anim_holds.game_mode or anim_holds.reduced_motion
+end
+
+local function set_anim_hold(key, enabled)
+  if enabled then
+    if not any_anim_hold() then
+      anim_holds.restore = hl.get_config("animations.enabled")
+    end
+    anim_holds[key] = true
+    return false
+  end
+  anim_holds[key] = false
+  if any_anim_hold() then
+    return nil
+  end
+  local prev = anim_holds.restore
+  anim_holds.restore = nil
+  return prev
+end
+
+function cybexos_reduced_motion(enabled)
+  if enabled and not anim_holds.reduced_motion then
+    set_anim_hold("reduced_motion", true)
+    hl.config({ animations = { enabled = false } })
+  elseif not enabled and anim_holds.reduced_motion then
+    local restored = set_anim_hold("reduced_motion", false)
+    if restored ~= nil then
+      hl.config({ animations = { enabled = restored } })
+    end
+  end
+end
+
+if persisted_reduced_motion() then
+  hl.on("config.reloaded", function()
+    cybexos_reduced_motion(true)
+  end)
+  if not any_anim_hold() then
+    anim_holds.restore = true
+  end
+  anim_holds.reduced_motion = true
+  hl.config({ animations = { enabled = false } })
+end
 
 function cybexos_power_saver(enabled)
   if enabled and not power_saver.restore then
     local restore = {
       passes = hl.get_config("decoration.blur.passes"),
-      animations = hl.get_config("animations.enabled"),
     }
-    if game_mode.restore then
-      restore.animations = game_mode.restore["animations.enabled"]
-      game_mode.restore["animations.enabled"] = false
-    end
+    set_anim_hold("power_saver", true)
     hl.config(power_saver_config)
     power_saver.restore = restore
   elseif not enabled and power_saver.restore then
-    if game_mode.restore then
-      game_mode.restore["animations.enabled"] = power_saver.restore.animations
-      hl.config({ decoration = { blur = { passes = power_saver.restore.passes } } })
-    else
-      hl.config({
-        decoration = { blur = { passes = power_saver.restore.passes } },
-        animations = { enabled = power_saver.restore.animations },
-      })
+    local restored_anim = set_anim_hold("power_saver", false)
+    local patch = { decoration = { blur = { passes = power_saver.restore.passes } } }
+    if restored_anim ~= nil then
+      patch.animations = { enabled = restored_anim }
     end
+    hl.config(patch)
     power_saver.restore = nil
   end
 end
@@ -455,12 +512,21 @@ end
 function cybexos_game_mode(enabled)
   if enabled and not game_mode.restore then
     local restore = {}
-    for _, key in ipairs(GAME_MODE_KEYS) do restore[key] = hl.get_config(key) end
+    for _, key in ipairs(GAME_MODE_KEYS) do
+      if key ~= "animations.enabled" then restore[key] = hl.get_config(key) end
+    end
+    set_anim_hold("game_mode", true)
     hl.config(nested_config(GAME_MODE_VALUES))
     game_mode.restore = restore
     policy.suspend(true)
   elseif not enabled and game_mode.restore then
-    hl.config(nested_config(game_mode.restore))
+    local restored = {}
+    for key, val in pairs(game_mode.restore) do restored[key] = val end
+    local restored_anim = set_anim_hold("game_mode", false)
+    if restored_anim ~= nil then
+      restored["animations.enabled"] = restored_anim
+    end
+    hl.config(nested_config(restored))
     game_mode.restore = nil
     policy.suspend(false)
   end
