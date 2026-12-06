@@ -87,7 +87,7 @@ in stdenv.mkDerivation {
     ] ++ map (name: "desktop/${name}")
       (builtins.filter (lib.hasSuffix ".desktop") (builtins.attrNames (builtins.readDir (source + /desktop))));
   };
-  nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsNoGuiHook librsvg imagemagick qt6.qtshadertools ];
+  nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsNoGuiHook librsvg imagemagick ];
   buildInputs = [ python glib networkmanager libsecret gnome-online-accounts
     evolution-data-server libical fwupd glib-networking gsettings-desktop-schemas adwaita-icon-theme ];
   dontWrapGApps = true;
@@ -96,7 +96,7 @@ in stdenv.mkDerivation {
     mkdir -p $out/share/cybexos/runtime $out/bin $out/libexec
     cp -r desktop/quickshell $out/share/cybexos/runtime/
     for shader in $out/share/cybexos/runtime/quickshell/Shaders/*.frag; do
-      qsb --qt6 --silent -o "$shader.qsb" "$shader"
+      ${lib.getExe' qt6.qtshadertools "qsb"} --qt6 --silent -o "$shader.qsb" "$shader"
     done
     cp -r desktop/hypr $out/share/cybexos/runtime/
     cp -r desktop/defaults $out/share/cybexos/
