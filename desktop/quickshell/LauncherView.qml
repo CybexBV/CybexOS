@@ -12,7 +12,17 @@ import "Popovers"
 Surface {
     id: root
 
-    implicitWidth: Theme.fitWidth(Theme.scaled(460, Theme.contentScale), availableWidth > 0 ? availableWidth : Theme.scaled(460, Theme.contentScale))
+    readonly property real baseWidth: Theme.fitWidth(Theme.scaled(460, Theme.contentScale), availableWidth > 0 ? availableWidth : Theme.scaled(460, Theme.contentScale))
+    readonly property bool selectedHasRichPreview: selectedRow !== null && !asking
+        && (selectedRow.kind === "window" || selectedRow.kind === "clipboard"
+            || selectedRow.kind === "calc" || selectedRow.kind === "file")
+    readonly property bool splitPreviewActive: Launcher.open && selectedHasRichPreview
+        && (availableWidth <= 0 || availableWidth >= Theme.scaled(740, Theme.contentScale))
+    readonly property real splitExtraWidth: splitPreviewActive ? Theme.scaled(280, Theme.contentScale) : 0
+    readonly property real listColumnWidth: baseWidth - padding * 2
+
+    implicitWidth: Theme.fitWidth(baseWidth + splitExtraWidth,
+        availableWidth > 0 ? availableWidth : baseWidth + splitExtraWidth)
 
     readonly property int maxResults: LauncherProviders.maxResults
     readonly property int tabHeight: Theme.scaled(34)
@@ -459,13 +469,22 @@ Surface {
 
     // ---- Results ---------------------------------------------------------
     Item {
+        id: resultsSplit
         width: parent.width
-        height: Math.min(Math.min(root.maxResults * root.rowHeight, root.rows.length * root.rowHeight
-                + (root.selectedPreview ? root.previewRowHeight - root.rowHeight : 0)
-                + (root.asking ? root.askRowHeight - root.rowHeight : 0)
-                + root.groupLabelSpace),
-            root.availableHeight > 0 ? Math.max(0, root.availableHeight - root.padding * 2 - root.tabHeight - root.searchHeight - root.spacing * 2) : root.maxResults * root.rowHeight)
+        height: Math.max(listViewport.height, root.splitPreviewActive ? Theme.scaled(236) : 0)
         clip: true
+
+        Item {
+            id: listViewport
+            anchors.left: parent.left
+            anchors.top: parent.top
+            width: root.splitPreviewActive ? root.listColumnWidth : parent.width
+            height: Math.min(Math.min(root.maxResults * root.rowHeight, root.rows.length * root.rowHeight
+                    + (root.selectedPreview ? root.previewRowHeight - root.rowHeight : 0)
+                    + (root.asking ? root.askRowHeight - root.rowHeight : 0)
+                    + root.groupLabelSpace),
+                root.availableHeight > 0 ? Math.max(0, root.availableHeight - root.padding * 2 - root.tabHeight - root.searchHeight - root.spacing * 2) : root.maxResults * root.rowHeight)
+            clip: true
 
         // Spring-gliding frosted glass lens behind the selected result row when
         // Theme.opticalEffects is enabled (0 fps once settled).
@@ -732,6 +751,19 @@ Surface {
             anchors.fill: parent
             target: resultList
             fadeSize: Math.round(root.rowHeight * 0.75)
+        }
+        }
+
+        LauncherPreviewPane {
+            id: previewPane
+            visible: root.splitPreviewActive
+            active: root.splitPreviewActive
+            row: root.selectedRow
+            anchors.left: listViewport.right
+            anchors.leftMargin: Theme.scaled(10)
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
         }
     }
 
