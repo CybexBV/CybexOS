@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import "../Common"
 import "../Common/Format.js" as Format
 
@@ -83,35 +84,35 @@ Item {
     readonly property real activeCenterX: root.activeIndex >= 0
         ? root.activeIndex * root.pitch + root.blockWidth * 0.5 : 0
 
-    // Opt-in optical LED backlight under the leading active block (OsdWindow
-    // when Theme.opticalEffects is enabled). 0 fps once the fill settles.
-    Rectangle {
-        visible: root.backlit && root.activeIndex >= 0
-        x: Math.max(-root.blockWidth, Math.min(root.width - width + root.blockWidth,
-            root.activeCenterX - width * 0.5))
-        anchors.verticalCenter: parent.verticalCenter
-        width: root.blockWidth * 6
-        height: root.height + 12
-        radius: height / 2
-        color: root.fillColor
-        opacity: Theme.dark ? 0.22 : 0.16
-
-        Behavior on x {
-            enabled: !Theme.reducedMotion
-            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
-        }
+    // Opt-in optical LED backlight under the filled bar and leading active
+    // block (OsdWindow when Theme.opticalEffects is enabled). Rendered via
+    // GPU-diffused RectangularShadow so the glow has no hard rim and runs at
+    // 0 fps once the fill settles.
+    RectangularShadow {
+        readonly property color glowColor: root.fillColor
+        visible: root.backlit && root.fillWidth > 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
+        x: 0
+        y: 0
+        width: Math.max(0, root.fillWidth)
+        height: root.height
+        radius: 2
+        blur: 14
+        spread: 1
+        color: Qt.rgba(glowColor.r, glowColor.g, glowColor.b, Theme.dark ? 0.34 : 0.20)
     }
 
-    Rectangle {
-        visible: root.backlit && root.activeIndex >= 0
-        x: Math.max(-root.blockWidth * 0.5, Math.min(root.width - width + root.blockWidth * 0.5,
-            root.activeCenterX - width * 0.5))
-        anchors.verticalCenter: parent.verticalCenter
-        width: root.blockWidth * 2.8
-        height: root.height + 6
-        radius: height / 2
-        color: Qt.lighter(root.fillColor, 1.25)
-        opacity: Theme.dark ? 0.36 : 0.24
+    RectangularShadow {
+        readonly property color tipColor: Qt.lighter(root.fillColor, 1.32)
+        visible: root.backlit && root.activeIndex >= 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
+        x: Math.max(0, Math.min(root.width - root.blockWidth,
+            root.activeCenterX - root.blockWidth * 0.5))
+        y: 0
+        width: root.blockWidth
+        height: root.height
+        radius: 2
+        blur: 18
+        spread: 3
+        color: Qt.rgba(tipColor.r, tipColor.g, tipColor.b, Theme.dark ? 0.72 : 0.44)
 
         Behavior on x {
             enabled: !Theme.reducedMotion
