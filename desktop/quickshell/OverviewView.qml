@@ -441,6 +441,17 @@ FocusScope {
         color: Theme.scrim
     }
 
+    // Quiet optical depth vignette behind the workspace grid when enabled (0 fps).
+    Rectangle {
+        anchors.fill: parent
+        visible: Theme.opticalEffects
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.24 : 0.08) }
+            GradientStop { position: 0.45; color: "transparent" }
+            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.30 : 0.10) }
+        }
+    }
+
     // A click on the backdrop, outside every tile, closes the overview.
     MouseArea {
         anchors.fill: parent
@@ -692,6 +703,11 @@ FocusScope {
                     ? monitorState.activeWorkspace === modelData.id
                     : root.workspaceRecords.some(entry => entry.id === modelData.id && entry.active))
                 readonly property bool dropTarget: root.dropIndex === index
+                readonly property bool opticalActive: tile.current || tile.dropTarget
+                    || root.selectedTileIndex === tile.index
+                    || (root.selectedWindow !== null && !tile.modelData.isNew
+                        && root.selectedWindow.workspaceId === tile.modelData.id)
+                    || tileHover.hovered
                 // A tile's thumbnails are keyed by address alone. The string
                 // notifies only when the set really changes; `placement` is a
                 // fresh object on every geometry pass and would rebuild every
@@ -761,6 +777,24 @@ FocusScope {
                     y: (tile.cell ? tile.cell.tileY : 0) + (tile.placement ? tile.placement.box.y : 0)
                     width: tile.placement ? tile.placement.box.width : 0
                     height: tile.placement ? tile.placement.box.height : 0
+                    scale: Theme.opticalEffects ? (tile.opticalActive ? 1.022 : 0.985) : 1.0
+                    opacity: Theme.opticalEffects ? (tile.opticalActive ? 1.0 : 0.78) : 1.0
+
+                    Behavior on scale {
+                        enabled: Theme.opticalEffects
+                        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: Theme.opticalEffects
+                        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                    }
+
+                    HoverHandler {
+                        id: tileHover
+                        enabled: Theme.opticalEffects
+                        blocking: false
+                    }
 
                     // The workspace's own wallpaper. Only this static layer is
                     // clipped to the rounded corner: a clipping rectangle
@@ -945,6 +979,16 @@ FocusScope {
                             }
                         }
                     }
+
+                    OpticalRim {
+                        anchors.fill: parent
+                        z: 20
+                        visible: !tile.modelData.isNew && tile.opticalActive
+                        radius: surface.radius
+                        trackPointer: false
+                        rimStrength: 0.75
+                        grainStrength: 0.0
+                    }
                 }
 
                 // Hover and drop feedback around the whole tile.
@@ -953,6 +997,7 @@ FocusScope {
                     y: surface.y - 3
                     width: surface.width + 6
                     height: surface.height + 6
+                    scale: surface.scale
                     radius: surface.radius + 3
                     color: "transparent"
                     border.width: tile.dropTarget || root.selectedTileIndex === tile.index ? Theme.selectedBorderWidth : 1

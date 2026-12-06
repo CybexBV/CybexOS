@@ -467,10 +467,59 @@ Surface {
             root.availableHeight > 0 ? Math.max(0, root.availableHeight - root.padding * 2 - root.tabHeight - root.searchHeight - root.spacing * 2) : root.maxResults * root.rowHeight)
         clip: true
 
+        // Spring-gliding frosted glass lens behind the selected result row when
+        // Theme.opticalEffects is enabled (0 fps once settled).
+        Rectangle {
+            id: glassLens
+
+            readonly property int selectedLabelSpace: (root.groupLabels[root.selected] || "") !== ""
+                ? root.groupLabelHeight : 0
+            readonly property Item currentRow: resultList.currentItem
+
+            visible: Theme.opticalEffects && root.rows.length > 0 && currentRow !== null
+            z: -1
+            width: resultList.width
+            y: (currentRow ? currentRow.y : 0) + selectedLabelSpace - resultList.contentY
+            height: currentRow
+                ? Math.max(0, currentRow.height - selectedLabelSpace) : root.rowHeight
+            radius: Theme.rowRadius
+            color: Theme.chipHover
+            border.width: 1
+            border.color: Theme.dark
+                ? Qt.rgba(1, 1, 1, 0.10)
+                : Qt.rgba(Theme.lightInk.r, Theme.lightInk.g, Theme.lightInk.b, 0.12)
+
+            Behavior on y {
+                enabled: Theme.opticalEffects && Launcher.open && !resultList.moving
+                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            }
+
+            Behavior on height {
+                enabled: Theme.opticalEffects && Launcher.open
+                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            }
+
+            // Delicate top chamfer catch across the gliding glass lens.
+            Rectangle {
+                x: parent.radius
+                y: 1
+                width: Math.max(0, parent.width - parent.radius * 2)
+                height: 1
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: "transparent" }
+                    GradientStop { position: 0.5; color: Theme.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.72) }
+                    GradientStop { position: 1; color: "transparent" }
+                }
+            }
+        }
+
         ListView {
             id: resultList
             anchors.fill: parent
             model: root.rows
+            currentIndex: root.selected
+            highlightFollowsCurrentItem: false
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
@@ -529,7 +578,7 @@ Surface {
                     width: parent.width
                     height: Math.max(0, parent.height - y)
                     radius: Theme.rowRadius
-                    color: resultRow.isSelected ? Theme.chipHover : "transparent"
+                    color: resultRow.isSelected && !Theme.opticalEffects ? Theme.chipHover : "transparent"
                 }
 
                 Item {

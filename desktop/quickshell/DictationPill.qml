@@ -125,6 +125,11 @@ PanelWindow {
     Rectangle {
         id: pill
 
+        readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        readonly property bool silkActive: Theme.opticalEffects && gpuReady
+            && root.visible && (root.listening || root.working)
+
         x: root.pad + (root.maxPillWidth - width) / 2
         // No travel under reduced motion: the fade-out must not start with a jump.
         y: root.pad + (root.shown || Theme.reducedMotion ? 0 : root.atTop ? -16 : 16)
@@ -154,8 +159,50 @@ PanelWindow {
             }
         }
 
+        // Optional silky GPU voice ribbon along the bottom inner edge while
+        // listening or polishing; unloads completely at rest (0 fps).
+        Loader {
+            anchors.fill: parent
+            z: 0
+            active: pill.silkActive
+            sourceComponent: ShaderEffect {
+                id: silkShader
+                readonly property color u_primary: root.listening ? Theme.redText : Theme.accent
+                readonly property color u_warm: Theme.amber
+                readonly property vector2d u_size: Qt.vector2d(width, height)
+                readonly property real u_radius: pill.radius
+                property real u_time: 0.0
+                property real u_level: root.listening ? 0.65 : root.tidying ? 0.35 : 0.45
+                property real u_warmMix: root.tidying ? 1.0 : 0.0
+                readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+
+                Behavior on u_level {
+                    enabled: Theme.opticalEffects
+                    NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                }
+
+                Behavior on u_warmMix {
+                    enabled: Theme.opticalEffects
+                    NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                }
+
+                fragmentShader: Qt.resolvedUrl("Shaders/voice_silk.frag.qsb")
+
+                UniformAnimator {
+                    target: silkShader
+                    uniform: "u_time"
+                    from: 0.0
+                    to: 62.83185
+                    duration: 62832
+                    loops: Animation.Infinite
+                    running: pill.silkActive
+                }
+            }
+        }
+
         Row {
             id: content
+            z: 1
             x: Theme.panelPadding
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.controlSpacing
@@ -285,6 +332,13 @@ PanelWindow {
                 else
                     Dictation.typeOriginal();
             }
+        }
+        OpticalRim {
+            anchors.fill: parent
+            z: 50
+            radius: pill.radius
+            trackPointer: false
+            rimStrength: 0.9
         }
     }
 }
