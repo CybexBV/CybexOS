@@ -12,6 +12,10 @@ BarModule {
     id: root
 
     moduleId: "indicators"
+    restingWidth: activeRow.width
+    hoverDisclosureWidth: Settings.modOpts.indicators.mode === "hover"
+        && inactiveRevealer.visible
+        ? Math.max(0, root.width - activeRow.width) : 0
     readonly property string panelName: "reminders"
     readonly property string ocrScript:
         "screen-ocr"
@@ -441,6 +445,7 @@ BarModule {
     }
 
     Row {
+        id: activeRow
         spacing: 2
         Repeater {
             model: root.activeActions

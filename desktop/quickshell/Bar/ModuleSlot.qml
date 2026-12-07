@@ -30,6 +30,8 @@ Loader {
     readonly property BarModule mod: item as BarModule
     readonly property real detailSaving: mod ? mod.detailSaving : 0
     readonly property real detailShrinkable: mod ? mod.detailShrinkable : 0
+    readonly property real hoverDisclosureWidth: mod ? mod.hoverDisclosureWidth : 0
+    readonly property real restingWidth: mod ? mod.restingWidth : width
 
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     // Every output carries a bar, but only the mapped one is visible; the

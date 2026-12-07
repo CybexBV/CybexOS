@@ -113,7 +113,7 @@ test("narrow bars overflow low-priority modules but retain core status", () => {
         ["media", "updates", "weather", "tray", "bt"]);
 });
 
-test("asymmetric center extents pin the clock while actions reveal on its left", () => {
+test("asymmetric center extents pin the resting anchor while actions reveal on its left", () => {
     const hidden = H.fitBar({
         width: 1200, gutter: 8,
         widths: { left: 220, center: 180, right: 260 },
@@ -128,9 +128,58 @@ test("asymmetric center extents pin the clock while actions reveal on its left",
     });
     assert.equal(hidden.centerX + 40, 600);
     assert.equal(revealed.centerX + 190, 600,
-        "the semantic clock point must stay fixed as the left extent grows");
+        "the resting centre anchor must stay fixed as the left extent grows");
     assert.equal(hidden.centerOffset, 0);
     assert.equal(revealed.centerOffset, 0);
+});
+
+test("centerPin centres the whole resting middle section and holds it steady on hover reveal", () => {
+    const barCenter = 600;
+    // Default resting middle section: clock (110) + gap (6) + notes (28) = 144.
+    const restPin = H.centerPin({ totalWidth: 144, hoverWidth: 0, hoverSide: "left" });
+    assert.equal(restPin, 72);
+    const restX = barCenter - restPin;
+    assert.equal(restX, 528);
+    assert.equal(restX + 144, 672, "whole middle section is symmetric around the bar centre");
+
+    // Hovering the clock opens 160 px of inactive actions + 6 px Row gap on the left.
+    const revealedLeftPin = H.centerPin({ totalWidth: 144 + 166, hoverWidth: 166, hoverSide: "left" });
+    assert.equal(revealedLeftPin, 238);
+    const revealedLeftX = barCenter - revealedLeftPin;
+    assert.equal(revealedLeftX + 166, restX,
+        "clock and notes must not move when hover actions open on their left");
+    assert.equal(revealedLeftX + 166 + 144, restX + 144);
+
+    // With an active indicator (28 px) already shown at rest: [active(28), gap(6), clock(110), gap(6), notes(28)] = 178.
+    const activeRestPin = H.centerPin({ totalWidth: 178, hoverWidth: 0, hoverSide: "left" });
+    assert.equal(activeRestPin, 89);
+    const activeRevealedPin = H.centerPin({ totalWidth: 178 + 132, hoverWidth: 132, hoverSide: "left" });
+    assert.equal(barCenter - activeRevealedPin + 132, barCenter - activeRestPin,
+        "active indicator, clock and notes stay fixed while inactive actions open beside them");
+
+    // If the user placed indicators to the right of the clock, hover reveal grows rightward.
+    const revealedRightPin = H.centerPin({ totalWidth: 144 + 166, hoverWidth: 166, hoverSide: "right" });
+    assert.equal(revealedRightPin, 72);
+    assert.equal(barCenter - revealedRightPin, restX,
+        "clock and notes must not move when hover actions open on their right");
+
+    // Indicators set to Always contribute hoverWidth 0, so everything centres together.
+    assert.equal(H.centerPin({ totalWidth: 310, hoverWidth: 0, hoverSide: "left" }), 155);
+});
+
+test("symmetric center compaction shrinks both centerExtents halves equally", () => {
+    const result = H.fitBar({
+        width: 560, gutter: 8,
+        widths: { left: 200, center: 180, right: 200 },
+        centerExtents: { left: 90, right: 90 },
+        entries: [
+            { id: "clock", col: "center", width: 110, saving: 40, policy: "auto", centerSide: "both" }
+        ]
+    });
+    assert.deepEqual(result.compact, ["clock"]);
+    assert.deepEqual(result.centerExtents, { left: 70, right: 70 });
+    assert.equal(result.centerX, 280 - 70);
+    assert.equal(result.centerOffset, 0);
 });
 
 test("high resolution wheel deltas emit only accumulated steps", () => {

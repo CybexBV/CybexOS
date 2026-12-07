@@ -25,9 +25,9 @@ PanelWindow {
     // How much of the media title the fit pass withholds so the chip ends a
     // gap short of the centre group (BarGeometry.fitMenubar).
     property real mediaTitleCut: 0
-    // Follow the clock's local geometry synchronously. Updating this from the
-    // deferred fit pass left it one rendered frame behind an animated child,
-    // which showed up as a right/left rebound during indicator disclosure.
+    // Follow the centre anchor synchronously. Updating this from the deferred
+    // fit pass left it one rendered frame behind an animated child, which
+    // showed up as a right/left rebound during indicator disclosure.
     readonly property real centerPinBias: {
         void slotRegistryRevision;
         const actual = currentCenterExtents();
@@ -556,7 +556,7 @@ PanelWindow {
     // would save and which column it would save it in.
     function measuredSlots() {
         const entries = [];
-        const metrics = currentCenterExtents();
+        const hover = hoverDisclosureExtent();
         for (const id of Object.keys(slotRegistry)) {
             const slot = slotRegistry[id];
             if (!slot || !slot.active)
@@ -572,37 +572,56 @@ PanelWindow {
                 width: slot.width + (moduleCompact(id) ? slot.detailSaving : 0) + cut,
                 currentWidth: slot.width + cut,
                 policy: slot.modelData.detail ?? "auto",
-                centerSide: slot.col === "center" && id !== "clock"
-                    && slot.mapToItem(centerCluster, 0, 0).x + slot.width / 2
-                        <= metrics.left ? "left" : "right"
+                centerSide: slot.col === "center"
+                    ? (id === "indicators" && hover > 0
+                        ? (indicatorsBeforeClock() ? "left" : "right")
+                        : "both")
+                    : ""
             });
         }
         return entries;
     }
 
-    function itemCenterXWithin(item, ancestor) {
-        let position = item.width / 2;
-        let current = item;
-        // Read every intermediate x explicitly. mapToItem() returns the same
-        // number, but its internal transform walk does not expose those notify
-        // dependencies to a QML binding, leaving the clock pin one layout
-        // update behind a Row whose preceding child is changing width.
-        while (current && current !== ancestor) {
-            position += current.x;
-            current = current.parent;
-        }
-        return current === ancestor ? position : ancestor.width / 2;
+    function indicatorsBeforeClock() {
+        const centerMods = Settings.mods.center;
+        const indIndex = centerMods.findIndex(entry => entry.id === "indicators");
+        if (indIndex === -1)
+            return true;
+        const clockIndex = centerMods.findIndex(entry => entry.id === "clock");
+        if (clockIndex !== -1)
+            return indIndex < clockIndex;
+        return indIndex < centerMods.length / 2;
     }
 
-    function currentClockPin() {
-        const clockSlot = slotRegistry.clock;
-        if (clockSlot && clockSlot.active && clockSlot.col === "center")
-            return itemCenterXWithin(clockSlot, centerCluster);
-        return centerCluster.width / 2;
+    function hoverDisclosureExtent() {
+        void slotRegistryRevision;
+        if (Settings.modOpts.indicators.mode !== "hover")
+            return 0;
+        const slot = slotRegistry.indicators;
+        if (!slot || !slot.active || slot.col !== "center"
+                || moduleOverflowed("indicators"))
+            return 0;
+        const extra = slot.hoverDisclosureWidth;
+        if (extra <= 0)
+            return 0;
+        // When Indicators had no resting width (no active actions), revealing
+        // its strip also introduces one Row spacing gap beside it.
+        const addedGap = slot.restingWidth <= 0
+            && centerCluster.width > slot.width
+            ? Theme.barSpacing : 0;
+        return extra + addedGap;
+    }
+
+    function currentCenterPin() {
+        return LayoutHelpers.centerPin({
+            totalWidth: centerCluster.width,
+            hoverWidth: hoverDisclosureExtent(),
+            hoverSide: indicatorsBeforeClock() ? "left" : "right"
+        });
     }
 
     function currentCenterExtents() {
-        const pin = currentClockPin();
+        const pin = currentCenterPin();
         return {
             left: Math.max(0, pin),
             right: Math.max(0, centerCluster.width - pin)
@@ -612,17 +631,25 @@ PanelWindow {
     function reconstructedCenterExtents(entries) {
         const actual = currentCenterExtents();
         const result = { left: actual.left, right: actual.right };
+        function addExtent(side, amount) {
+            if (side === "left") {
+                result.left += amount;
+            } else if (side === "right") {
+                result.right += amount;
+            } else {
+                result.left += amount / 2;
+                result.right += amount / 2;
+            }
+        }
         for (const entry of entries) {
             if (entry.col !== "center" || !moduleCompact(entry.id))
                 continue;
-            const side = entry.centerSide === "left" ? "left" : "right";
-            result[side] += entry.saving;
+            addExtent(entry.centerSide, entry.saving);
         }
         for (const entry of entries) {
             if (entry.col !== "center" || !moduleOverflowed(entry.id))
                 continue;
-            const side = entry.centerSide === "left" ? "left" : "right";
-            result[side] += entry.currentWidth;
+            addExtent(entry.centerSide, entry.currentWidth);
         }
         return result;
     }
@@ -1037,16 +1064,16 @@ PanelWindow {
             }
         }
 
-        // CENTER — independent action, calendar and forecast pills, pinned on
-        // the clock so disclosure grows outwards without moving the time.
+        // CENTER — the whole resting middle section centred together, with
+        // hover-only quick actions expanding outward without shifting the
+        // clock out from under the pointer.
         Row {
             id: centerCluster
             spacing: Theme.barSpacing
-            // Algebraically this is the former centered anchor plus pin bias,
-            // but as one binding it cannot render between the two halves of
-            // that cancellation. The clock's local center is the only moving
-            // input while indicators disclose on its left.
-            x: parent.width / 2 - barWindow.currentClockPin()
+            // Algebraically this is the centred anchor plus pin bias, kept in
+            // one binding so hover disclosure cannot render between the two
+            // halves of that cancellation.
+            x: parent.width / 2 - barWindow.currentCenterPin()
                 + barWindow.animatedCenterShift
             anchors.verticalCenter: parent.verticalCenter
             onImplicitWidthChanged: barWindow.scheduleFit()
