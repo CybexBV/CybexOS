@@ -28,6 +28,8 @@ Rectangle {
         monthOffset = 0;
     }
 
+    Component.onCompleted: syncMonth()
+
     onVisibleChanged: {
         if (visible)
             syncMonth();

@@ -5,10 +5,9 @@ import "../Common"
 import "../Common/CalendarHelpers.js" as CalendarHelpers
 
 // Calendar popover opened by the clock pill: a Monday-first month grid on the
-// left and a vertically scrollable schedule on the right. Choosing a day
-// scrolls the schedule to that day; choosing an event reveals its full details
-// with inline edit and delete actions; New event creates one directly in
-// Evolution Data Server.
+// left and a virtualized vertical schedule on the right. Event details and the
+// create/edit form are lazy-loaded on demand so cold opens stay lightweight and
+// warm-latched reopens are instant.
 Surface {
     id: root
 
@@ -24,6 +23,8 @@ Surface {
         enabled: root.visible
     }
 
+    readonly property var clockDate: clock.date
+
     // The month shown, as an offset from this one. Every open starts on
     // today's month; browsing asks the calendar for that month's events.
     property int monthOffset: 0
@@ -34,6 +35,9 @@ Surface {
         clock.date.getMonth(), clock.date.getDate())
     readonly property double selectedDayMs: Calendar.dayStart(selectedDate)
     readonly property var monthBounds: Calendar.monthWindow(shownMonth)
+    // Only set when the user explicitly clicks a day that has no events (and is
+    // not today), so clicking days with events never rebuilds agendaRows.
+    property double emptyAnchorDayMs: -1
 
     // Right-pane state: "agenda" | "detail" | "edit" | "new"
     property string viewMode: "agenda"
@@ -44,9 +48,12 @@ Surface {
     property bool pendingScrollToSelected: false
     // Which inline editor picker is expanded: "" | "startDate" | "startTime" | "endDate" | "endTime"
     property string activePicker: ""
+    // Incremented whenever a new create/edit draft starts so a live editor
+    // resyncs its text inputs.
+    property int draftGeneration: 0
 
-    // Draft fields for create/edit; stored on root so form views stay stateless
-    // and Escape/Cancel never writes partial edits back to EDS.
+    // Draft fields for create/edit; stored on root so lazy form views stay
+    // stateless and Escape/Cancel never writes partial edits back to EDS.
     property string draftUid: ""
     property string draftSourceCalendarUid: ""
     property string draftCalendarUid: ""
@@ -75,9 +82,9 @@ Surface {
         return parsed ? parsed.hours * 60 + parsed.minutes : -1;
     }
     readonly property bool isShowingToday: monthOffset === 0 && selectedDayMs === todayDayMs
-    readonly property var dayGroups: Calendar.enabled
-        ? CalendarHelpers.dayGroups(Calendar.events, monthBounds.start, monthBounds.end,
-            todayDayMs, selectedDayMs)
+    readonly property var agendaRows: Calendar.enabled
+        ? CalendarHelpers.agendaRows(Calendar.events, monthBounds.start, monthBounds.end,
+            todayDayMs, emptyAnchorDayMs)
         : []
     readonly property string activeMeetingUrl: activeEvent
         ? CalendarHelpers.extractMeetingUrl(activeEvent) : ""
@@ -97,11 +104,29 @@ Surface {
         return Math.max(Theme.scaled(240), Math.min(natural, availableHeight - reserve));
     }
 
+    // Deterministic virtualized row metrics for agendaList.
+    readonly property real agendaRowGap: Theme.scaled(6)
+    readonly property real agendaDayTopGap: Theme.scaled(6)
+    readonly property real agendaDayHeaderHeight: Theme.scaled(24)
+    readonly property real agendaEmptyCardHeight: Theme.scaled(42)
+    readonly property real agendaEventCardHeight: Theme.scaled(54)
+
+    function agendaRowHeight(row, rowIndex) {
+        if (!row)
+            return agendaEventCardHeight + agendaRowGap;
+        if (row.kind === "day")
+            return (rowIndex > 0 ? agendaDayTopGap : 0) + agendaDayHeaderHeight + agendaRowGap;
+        if (row.kind === "empty")
+            return agendaEmptyCardHeight + agendaRowGap;
+        return agendaEventCardHeight + agendaRowGap;
+    }
+
     onVisibleChanged: {
         if (visible) {
             monthOffset = 0;
-            selectedDate = new Date(clock.date.getFullYear(),
-                clock.date.getMonth(), clock.date.getDate());
+            const now = new Date();
+            selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            emptyAnchorDayMs = -1;
             viewMode = "agenda";
             activeEvent = null;
             deleteConfirming = false;
@@ -110,6 +135,13 @@ Surface {
             Calendar.clearMutationError();
             pendingScrollToSelected = true;
             Qt.callLater(() => root.scrollToDay(root.todayDayMs, false));
+        } else {
+            agendaScrollAnim.stop();
+            viewMode = "agenda";
+            activeEvent = null;
+            deleteConfirming = false;
+            activePicker = "";
+            formError = "";
         }
     }
 
@@ -121,6 +153,16 @@ Surface {
     function monthOffsetForDate(date) {
         return (date.getFullYear() - clock.date.getFullYear()) * 12
             + (date.getMonth() - clock.date.getMonth());
+    }
+
+    function updateEmptyAnchor(targetDayMs) {
+        const existingIndex = CalendarHelpers.dayRowIndex(agendaRows, targetDayMs);
+        if (existingIndex >= 0 && targetDayMs !== emptyAnchorDayMs) {
+            if (emptyAnchorDayMs >= 0)
+                emptyAnchorDayMs = -1;
+        } else if (existingIndex < 0) {
+            emptyAnchorDayMs = targetDayMs;
+        }
     }
 
     function chooseDay(date) {
@@ -140,17 +182,20 @@ Surface {
             return;
         }
 
+        const targetMs = Calendar.dayStart(normalized);
+        updateEmptyAnchor(targetMs);
         viewMode = "agenda";
         deleteConfirming = false;
         pendingScrollToSelected = true;
-        Qt.callLater(() => root.scrollToDay(Calendar.dayStart(normalized), true));
+        Qt.callLater(() => root.scrollToDay(targetMs, true));
     }
 
     function jumpToToday() {
-        const today = new Date(clock.date.getFullYear(),
-            clock.date.getMonth(), clock.date.getDate());
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         monthOffset = 0;
         selectedDate = today;
+        emptyAnchorDayMs = -1;
         if (!editing) {
             viewMode = "agenda";
             deleteConfirming = false;
@@ -160,28 +205,33 @@ Surface {
     }
 
     function scrollToDay(targetDayMs, animate) {
-        if (viewMode !== "agenda" || !agendaFlick.visible)
+        if (viewMode !== "agenda" || !agendaList.visible)
             return;
-        let targetIndex = -1;
-        for (let i = 0; i < dayGroups.length; i++) {
-            if (dayGroups[i].dayStartMs === targetDayMs) {
-                targetIndex = i;
-                break;
-            }
-        }
-        const targetItem = targetIndex >= 0 && targetIndex < groupRepeater.count
-            ? groupRepeater.itemAt(targetIndex) : null;
-        if (!targetItem)
+        const targetIndex = CalendarHelpers.dayRowIndex(agendaRows, targetDayMs);
+        if (targetIndex < 0)
             return;
-        const maxY = Math.max(0, agendaFlick.contentHeight - agendaFlick.height);
-        const targetY = Math.max(0, Math.min(maxY, targetItem.y));
         agendaScrollAnim.stop();
-        if (animate && !Theme.reducedMotion && Math.abs(agendaFlick.contentY - targetY) > 1) {
-            agendaScrollAnim.to = targetY;
-            agendaScrollAnim.start();
-        } else {
-            agendaFlick.contentY = targetY;
+        if (!animate || Theme.reducedMotion) {
+            agendaList.positionViewAtIndex(targetIndex, ListView.Beginning);
+            return;
         }
+        const fromY = agendaList.contentY;
+        const originBefore = agendaList.originY;
+        agendaList.positionViewAtIndex(targetIndex, ListView.Beginning);
+        const toY = agendaList.contentY;
+        if (agendaList.originY !== originBefore || Math.abs(toY - fromY) <= 1
+                || Math.abs(toY - fromY) > agendaList.height * 4)
+            return;
+        agendaList.contentY = fromY;
+        agendaScrollAnim.from = fromY;
+        agendaScrollAnim.to = toY;
+        agendaScrollAnim.start();
+    }
+
+    function returnToAgenda() {
+        deleteConfirming = false;
+        viewMode = "agenda";
+        Qt.callLater(() => root.scrollToDay(root.selectedDayMs, false));
     }
 
     function openDetail(event) {
@@ -194,15 +244,6 @@ Surface {
         formError = "";
         Calendar.clearMutationError();
         viewMode = "detail";
-        detailFlick.contentY = 0;
-    }
-
-    function syncFormInputs() {
-        titleInput.text = draftSummary;
-        locationInput.text = draftLocation;
-        notesEdit.syncing = true;
-        notesEdit.text = draftDescription;
-        notesEdit.syncing = false;
     }
 
     function formatPickerDate(dateIso) {
@@ -212,25 +253,9 @@ Surface {
         return I18n.formatDate(new Date(parsed.ms), "ddd d MMM yyyy");
     }
 
-    function ensureActivePickerVisible() {
-        if (!editing || activePicker === "")
-            return;
-        const section = (activePicker === "startDate" || activePicker === "startTime")
-            ? startSection : endSection;
-        const top = section.y;
-        const bottom = section.y + section.height + Theme.scaled(8);
-        const maxY = Math.max(0, formFlick.contentHeight - formFlick.height);
-        if (bottom > formFlick.contentY + formFlick.height)
-            formFlick.contentY = Math.min(maxY, Math.max(0, bottom - formFlick.height));
-        else if (top < formFlick.contentY)
-            formFlick.contentY = Math.max(0, top);
-    }
-
     function togglePicker(which) {
         activePicker = activePicker === which ? "" : which;
         formError = "";
-        if (activePicker !== "")
-            Qt.callLater(ensureActivePickerVisible);
     }
 
     function pickStartDate(date) {
@@ -347,13 +372,8 @@ Surface {
         activePicker = "";
         formError = "";
         Calendar.clearMutationError();
-        syncFormInputs();
+        draftGeneration++;
         viewMode = "new";
-        formFlick.contentY = 0;
-        Qt.callLater(() => {
-            if (root.visible && root.editing)
-                titleInput.forceActiveFocus();
-        });
     }
 
     function beginEdit(event) {
@@ -378,13 +398,8 @@ Surface {
         activePicker = "";
         formError = "";
         Calendar.clearMutationError();
-        syncFormInputs();
+        draftGeneration++;
         viewMode = "edit";
-        formFlick.contentY = 0;
-        Qt.callLater(() => {
-            if (root.visible && root.editing)
-                titleInput.forceActiveFocus();
-        });
     }
 
     function cancelForm() {
@@ -535,8 +550,7 @@ Surface {
             return true;
         }
         if (viewMode === "detail") {
-            viewMode = "agenda";
-            Qt.callLater(() => root.scrollToDay(root.selectedDayMs, false));
+            returnToAgenda();
             return true;
         }
         return false;
@@ -583,6 +597,7 @@ Surface {
                     const offset = root.monthOffsetForDate(target);
                     if (offset !== root.monthOffset)
                         root.monthOffset = offset;
+                    root.updateEmptyAnchor(Calendar.dayStart(target));
                 }
             } else if (action === "delete") {
                 root.activeEvent = null;
@@ -595,88 +610,283 @@ Surface {
 
     NumberAnimation {
         id: agendaScrollAnim
-        target: agendaFlick
+        target: agendaList
         property: "contentY"
         duration: Theme.pressDuration * 2
         easing.type: Easing.OutCubic
     }
 
-    component PickerPill: Rectangle {
-        id: pill
+    Component {
+        id: repeatIconComp
+        Sym {
+            name: "repeat"
+            size: Theme.iconTiny
+            color: Theme.textFaint
+        }
+    }
 
-        property string symbol: ""
-        property string valueText: ""
-        property string accessibleName: ""
-        property bool open: false
-        property bool numeric: false
-        signal triggered()
+    Component {
+        id: lockIconComp
+        Sym {
+            name: "lock"
+            size: Theme.iconTiny
+            color: Theme.textFaint
+        }
+    }
 
-        height: Theme.scaled(34)
-        radius: Theme.rowRadius
-        color: open ? Theme.selectedFill
-            : pillMouse.containsMouse ? Theme.chipHover : Theme.tile
-        border.width: Theme.focusWidth(activeFocus) > 0
-            ? Theme.focusWidth(activeFocus)
-            : open ? Theme.selectedBorderWidth : Theme.cardEdgeWidth
-        border.color: Theme.focusWidth(activeFocus) > 0
-            ? Theme.focusRing
-            : open ? Theme.selectedMark : Theme.cardEdge
-        activeFocusOnTab: enabled && visible
-        Accessible.role: Accessible.Button
-        Accessible.name: accessibleName + (valueText !== "" ? ": " + valueText : "")
-        Accessible.onPressAction: pill.triggered()
+    component AgendaDayRow: Item {
+        id: dayRow
+        required property var rowData
+        required property int rowIndex
+        readonly property bool isToday: rowData.dayStartMs === root.todayDayMs
+        readonly property bool isSelected: rowData.dayStartMs === root.selectedDayMs
 
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                    || event.key === Qt.Key_Space) {
-                pill.triggered();
-                event.accepted = true;
+        Rectangle {
+            y: dayRow.rowIndex > 0 ? root.agendaDayTopGap : 0
+            width: parent.width
+            height: root.agendaDayHeaderHeight
+            radius: Theme.concentricRadius(Theme.cardRadius, 1)
+            color: dayRow.isSelected ? Theme.accentBgSoft : "transparent"
+
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
+                anchors.right: dayCountLabel.left
+                anchors.rightMargin: Theme.scaled(8)
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.dayHeading(dayRow.rowData.dayStartMs)
+                elide: Text.ElideRight
+                font.family: Theme.fontLabel
+                font.pixelSize: Theme.typography.metadata
+                font.weight: Theme.weightSemibold
+                font.capitalization: Font.AllUppercase
+                color: dayRow.isToday || dayRow.isSelected
+                    ? Theme.accentText : Theme.textFaint
+            }
+
+            Text {
+                id: dayCountLabel
+                anchors.right: parent.right
+                anchors.rightMargin: dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
+                anchors.verticalCenter: parent.verticalCenter
+                text: dayRow.rowData.count === 0
+                    ? I18n.tr("Free")
+                    : dayRow.rowData.count === 1
+                        ? I18n.tr("1 event")
+                        : I18n.format("%1 events", [dayRow.rowData.count])
+                font.family: Theme.fontNumeric
+                font.pixelSize: Theme.typography.metadata
+                font.features: Theme.tabularNumberFeatures
+                color: Theme.textFaint
             }
         }
+    }
 
-        Sym {
-            id: pillLead
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(9)
-            anchors.verticalCenter: parent.verticalCenter
-            name: pill.symbol
-            size: Theme.iconSmall + 1
-            color: pill.open ? Theme.accentText : Theme.textFaint
+    component AgendaEmptyRow: Item {
+        id: emptyRow
+        required property var rowData
+
+        Rectangle {
+            width: parent.width
+            height: root.agendaEmptyCardHeight
+            radius: Theme.cardRadius
+            color: Theme.tile
+            border.width: Theme.cardEdgeWidth
+            border.color: Theme.cardEdge
+
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.scaled(12)
+                anchors.right: quickAddButton.visible
+                    ? quickAddButton.left : parent.right
+                anchors.rightMargin: Theme.scaled(8)
+                anchors.verticalCenter: parent.verticalCenter
+                text: Calendar.loading && !Calendar.ready
+                    ? I18n.tr("Loading events…")
+                    : I18n.tr("No events on this day")
+                elide: Text.ElideRight
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textFaint
+            }
+
+            ActionButton {
+                id: quickAddButton
+                visible: Calendar.writableCalendars.length > 0
+                    && !(Calendar.loading && !Calendar.ready)
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.scaled(6)
+                anchors.verticalCenter: parent.verticalCenter
+                label: I18n.tr("Add")
+                hPadding: 14
+                tint: Theme.accentText
+                fill: Theme.accentBgSoft
+                onTriggered: root.beginCreate(emptyRow.rowData.dayStartMs)
+            }
         }
+    }
 
-        Text {
-            anchors.left: pillLead.right
-            anchors.leftMargin: Theme.scaled(6)
-            anchors.right: pillChevron.left
-            anchors.rightMargin: Theme.scaled(4)
-            anchors.verticalCenter: parent.verticalCenter
-            text: pill.valueText
-            elide: Text.ElideRight
-            font.family: pill.numeric ? Theme.fontNumeric : Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
-            font.weight: pill.open ? Theme.weightSemibold : Theme.weightMedium
-            font.features: pill.numeric ? Theme.tabularNumberFeatures : ({})
-            color: Theme.textHi
-        }
+    component AgendaEventRow: Item {
+        id: eventRowShell
+        required property var rowData
+        readonly property var ev: rowData.event
 
-        Sym {
-            id: pillChevron
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(7)
-            anchors.verticalCenter: parent.verticalCenter
-            name: pill.open ? "expand_less" : "expand_more"
-            size: Theme.iconSmall
-            color: pill.open ? Theme.accentText : Theme.textFaint
-        }
+        Rectangle {
+            id: eventRow
+            readonly property bool ongoing: {
+                void clock.date;
+                const now = Date.now();
+                return eventRowShell.ev.startMs <= now && now < eventRowShell.ev.endMs;
+            }
+            readonly property string subtitle: {
+                const parts = [];
+                if (eventRowShell.ev.location !== "")
+                    parts.push(eventRowShell.ev.location);
+                if (eventRowShell.ev.calendar !== "")
+                    parts.push(eventRowShell.ev.calendar);
+                return parts.join(" · ");
+            }
 
-        MouseArea {
-            id: pillMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                pill.forceActiveFocus();
-                pill.triggered();
+            width: parent.width
+            height: root.agendaEventCardHeight
+            radius: Theme.cardRadius
+            color: eventMouse.containsMouse ? Theme.chipHover : Theme.chip
+            border.width: Theme.focusWidth(activeFocus) > 0
+                ? Theme.focusWidth(activeFocus) : Theme.cardEdgeWidth
+            border.color: Theme.focusWidth(activeFocus) > 0
+                ? Theme.focusRing : Theme.cardEdge
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: eventRowShell.ev.summary
+            Accessible.onPressAction: root.openDetail(eventRowShell.ev)
+
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                        || event.key === Qt.Key_Space) {
+                    root.openDetail(eventRowShell.ev);
+                    event.accepted = true;
+                }
+            }
+
+            Rectangle {
+                id: eventAccentBar
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.scaled(10)
+                anchors.verticalCenter: parent.verticalCenter
+                width: 3
+                height: Theme.scaled(30)
+                radius: 2
+                color: eventRowShell.ev.color
+            }
+
+            Column {
+                anchors.left: eventAccentBar.right
+                anchors.leftMargin: Theme.scaled(10)
+                anchors.right: eventTimeCol.left
+                anchors.rightMargin: Theme.scaled(8)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Row {
+                    width: parent.width
+                    spacing: Theme.scaled(5)
+
+                    Text {
+                        width: Math.min(implicitWidth,
+                            parent.width
+                            - (repeatIconLoader.active ? Theme.iconTiny + Theme.scaled(5) : 0)
+                            - (lockIconLoader.active ? Theme.iconTiny + Theme.scaled(5) : 0))
+                        text: eventRowShell.ev.summary
+                        elide: Text.ElideRight
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.primary
+                        font.weight: Theme.weightMedium
+                        color: Theme.textHi
+                    }
+
+                    Loader {
+                        id: repeatIconLoader
+                        active: eventRowShell.ev.recurring === true
+                        visible: active
+                        width: active ? Theme.iconTiny : 0
+                        height: active ? Theme.iconTiny : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: repeatIconComp
+                    }
+
+                    Loader {
+                        id: lockIconLoader
+                        active: eventRowShell.ev.readonly === true
+                        visible: active
+                        width: active ? Theme.iconTiny : 0
+                        height: active ? Theme.iconTiny : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: lockIconComp
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: eventRow.subtitle
+                    elide: Text.ElideRight
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textFaint
+                }
+            }
+
+            Column {
+                id: eventTimeCol
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.scaled(10)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+
+                Text {
+                    visible: eventRow.ongoing
+                    anchors.right: parent.right
+                    text: I18n.tr("Now")
+                    font.family: Theme.fontLabel
+                    font.pixelSize: Theme.typography.metadata
+                    font.weight: Theme.weightBold
+                    font.capitalization: Font.AllUppercase
+                    color: Theme.accentText
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    text: eventRowShell.ev.allDay
+                        ? I18n.tr("All day")
+                        : Qt.formatDateTime(new Date(eventRowShell.ev.startMs),
+                            Settings.timeFormat)
+                    font.family: Theme.fontNumeric
+                    font.pixelSize: Theme.typography.secondary
+                    font.weight: Theme.weightSemibold
+                    font.features: Theme.tabularNumberFeatures
+                    color: eventRow.ongoing ? Theme.accentText : Theme.textHi
+                }
+
+                Text {
+                    visible: !eventRowShell.ev.allDay
+                    anchors.right: parent.right
+                    text: Qt.formatDateTime(new Date(eventRowShell.ev.endMs),
+                        Settings.timeFormat)
+                    font.family: Theme.fontNumeric
+                    font.pixelSize: Theme.typography.metadata
+                    font.features: Theme.tabularNumberFeatures
+                    color: Theme.textFaint
+                }
+            }
+
+            MouseArea {
+                id: eventMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    eventRow.forceActiveFocus();
+                    root.openDetail(eventRowShell.ev);
+                }
             }
         }
     }
@@ -870,14 +1080,14 @@ Surface {
             color: Theme.hairlineSoft
         }
 
-        // ---- right column: vertical schedule / details / editor -----------
+        // ---- right column: virtualized schedule / lazy detail / lazy editor
         Item {
             id: rightPane
             width: root.rightWidth
             height: root.paneHeight
 
             // ================================================================
-            // VIEW 1: VERTICAL SCROLLABLE SCHEDULE
+            // VIEW 1: VIRTUALIZED VERTICAL SCHEDULE
             // ================================================================
             Column {
                 id: agendaView
@@ -992,287 +1202,58 @@ Surface {
                     }
                 }
 
-                // Scrollable day-grouped vertical schedule
+                // Virtualized day-grouped vertical schedule
                 Item {
                     visible: Calendar.enabled && Calendar.available
                     width: parent.width
                     height: Math.max(1, agendaView.height - agendaHeader.height - agendaView.spacing)
 
-                    Flickable {
-                        id: agendaFlick
+                    ListView {
+                        id: agendaList
+                        objectName: "calendarAgendaList"
                         anchors.fill: parent
-                        contentWidth: width
-                        contentHeight: agendaColumn.implicitHeight + Theme.scaled(8)
-                        flickableDirection: Flickable.VerticalFlick
+                        model: root.agendaRows
+                        clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         interactive: contentHeight > height
-                        clip: true
+                        cacheBuffer: Theme.scaled(120)
+                        bottomMargin: Theme.scaled(2)
 
-                        Column {
-                            id: agendaColumn
-                            width: Math.max(0, agendaFlick.width - Theme.scaled(10))
-                            spacing: Theme.scaled(12)
+                        delegate: Item {
+                            id: agendaRowShell
+                            required property var modelData
+                            required property int index
 
-                            Repeater {
-                                id: groupRepeater
-                                model: root.dayGroups
+                            width: Math.max(0, agendaList.width - Theme.scaled(10))
+                            height: root.agendaRowHeight(modelData, index)
 
-                                delegate: Column {
-                                    id: daySection
+                            Loader {
+                                anchors.fill: parent
+                                sourceComponent: agendaRowShell.modelData.kind === "day"
+                                    ? dayRowComp
+                                    : agendaRowShell.modelData.kind === "empty"
+                                        ? emptyRowComp
+                                        : eventRowComp
 
-                                    required property var modelData
-                                    readonly property double dayStartMs: modelData.dayStartMs
-                                    readonly property bool isToday: dayStartMs === root.todayDayMs
-                                    readonly property bool isSelected: dayStartMs === root.selectedDayMs
-                                    readonly property var dayEvents: modelData.events
-
-                                    width: agendaColumn.width
-                                    spacing: Theme.scaled(6)
-
-                                    Rectangle {
-                                        width: parent.width
-                                        height: Theme.scaled(24)
-                                        radius: Theme.concentricRadius(Theme.cardRadius, 1)
-                                        color: daySection.isSelected ? Theme.accentBgSoft : "transparent"
-
-                                        Text {
-                                            anchors.left: parent.left
-                                            anchors.leftMargin: daySection.isSelected ? Theme.scaled(8) : Theme.scaled(2)
-                                            anchors.right: dayCountLabel.left
-                                            anchors.rightMargin: Theme.scaled(8)
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: root.dayHeading(daySection.dayStartMs)
-                                            elide: Text.ElideRight
-                                            font.family: Theme.fontLabel
-                                            font.pixelSize: Theme.typography.metadata
-                                            font.weight: Theme.weightSemibold
-                                            font.capitalization: Font.AllUppercase
-                                            color: daySection.isToday || daySection.isSelected
-                                                ? Theme.accentText : Theme.textFaint
-                                        }
-
-                                        Text {
-                                            id: dayCountLabel
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: daySection.isSelected ? Theme.scaled(8) : Theme.scaled(2)
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: daySection.dayEvents.length === 0
-                                                ? I18n.tr("Free")
-                                                : daySection.dayEvents.length === 1
-                                                    ? I18n.tr("1 event")
-                                                    : I18n.format("%1 events", [daySection.dayEvents.length])
-                                            font.family: Theme.fontNumeric
-                                            font.pixelSize: Theme.typography.metadata
-                                            font.features: Theme.tabularNumberFeatures
-                                            color: Theme.textFaint
-                                        }
+                                Component {
+                                    id: dayRowComp
+                                    AgendaDayRow {
+                                        rowData: agendaRowShell.modelData
+                                        rowIndex: agendaRowShell.index
                                     }
+                                }
 
-                                    // Empty day card with quick "+ Add" action
-                                    Rectangle {
-                                        visible: daySection.dayEvents.length === 0
-                                        width: parent.width
-                                        height: Theme.scaled(42)
-                                        radius: Theme.cardRadius
-                                        color: Theme.tile
-                                        border.width: Theme.cardEdgeWidth
-                                        border.color: Theme.cardEdge
-
-                                        Text {
-                                            anchors.left: parent.left
-                                            anchors.leftMargin: Theme.scaled(12)
-                                            anchors.right: quickAddButton.visible
-                                                ? quickAddButton.left : parent.right
-                                            anchors.rightMargin: Theme.scaled(8)
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: Calendar.loading && !Calendar.ready
-                                                ? I18n.tr("Loading events…")
-                                                : I18n.tr("No events on this day")
-                                            elide: Text.ElideRight
-                                            font.family: Theme.fontMenu
-                                            font.pixelSize: Theme.typography.secondary
-                                            color: Theme.textFaint
-                                        }
-
-                                        ActionButton {
-                                            id: quickAddButton
-                                            visible: Calendar.writableCalendars.length > 0
-                                                && !(Calendar.loading && !Calendar.ready)
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: Theme.scaled(6)
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            label: I18n.tr("Add")
-                                            hPadding: 14
-                                            tint: Theme.accentText
-                                            fill: Theme.accentBgSoft
-                                            onTriggered: root.beginCreate(daySection.dayStartMs)
-                                        }
+                                Component {
+                                    id: emptyRowComp
+                                    AgendaEmptyRow {
+                                        rowData: agendaRowShell.modelData
                                     }
+                                }
 
-                                    // Vertical list of event rows for this day
-                                    Repeater {
-                                        model: daySection.dayEvents
-
-                                        delegate: Rectangle {
-                                            id: eventRow
-
-                                            required property var modelData
-                                            readonly property bool ongoing: {
-                                                void clock.date;
-                                                const now = Date.now();
-                                                return modelData.startMs <= now && now < modelData.endMs;
-                                            }
-                                            readonly property string subtitle: {
-                                                const parts = [];
-                                                if (modelData.location !== "")
-                                                    parts.push(modelData.location);
-                                                if (modelData.calendar !== "")
-                                                    parts.push(modelData.calendar);
-                                                return parts.join(" · ");
-                                            }
-
-                                            width: daySection.width
-                                            height: Theme.scaled(54)
-                                            radius: Theme.cardRadius
-                                            color: eventMouse.containsMouse
-                                                ? Theme.chipHover : Theme.chip
-                                            border.width: Theme.focusWidth(activeFocus) > 0
-                                                ? Theme.focusWidth(activeFocus) : Theme.cardEdgeWidth
-                                            border.color: Theme.focusWidth(activeFocus) > 0
-                                                ? Theme.focusRing : Theme.cardEdge
-                                            activeFocusOnTab: true
-                                            Accessible.role: Accessible.Button
-                                            Accessible.name: modelData.summary
-                                            Accessible.onPressAction: root.openDetail(eventRow.modelData)
-
-                                            Keys.onPressed: event => {
-                                                if (event.key === Qt.Key_Return
-                                                        || event.key === Qt.Key_Enter
-                                                        || event.key === Qt.Key_Space) {
-                                                    root.openDetail(eventRow.modelData);
-                                                    event.accepted = true;
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                id: eventAccentBar
-                                                anchors.left: parent.left
-                                                anchors.leftMargin: Theme.scaled(10)
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: 3
-                                                height: Theme.scaled(30)
-                                                radius: 2
-                                                color: eventRow.modelData.color
-                                            }
-
-                                            Column {
-                                                anchors.left: eventAccentBar.right
-                                                anchors.leftMargin: Theme.scaled(10)
-                                                anchors.right: eventTimeCol.left
-                                                anchors.rightMargin: Theme.scaled(8)
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 2
-
-                                                Row {
-                                                    width: parent.width
-                                                    spacing: Theme.scaled(5)
-
-                                                    Text {
-                                                        width: Math.min(implicitWidth,
-                                                            parent.width
-                                                            - (repeatIcon.visible ? repeatIcon.width + Theme.scaled(5) : 0)
-                                                            - (lockIcon.visible ? lockIcon.width + Theme.scaled(5) : 0))
-                                                        text: eventRow.modelData.summary
-                                                        elide: Text.ElideRight
-                                                        font.family: Theme.fontMenu
-                                                        font.pixelSize: Theme.typography.primary
-                                                        font.weight: Theme.weightMedium
-                                                        color: Theme.textHi
-                                                    }
-
-                                                    Sym {
-                                                        id: repeatIcon
-                                                        visible: eventRow.modelData.recurring
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        name: "repeat"
-                                                        size: Theme.iconTiny
-                                                        color: Theme.textFaint
-                                                    }
-
-                                                    Sym {
-                                                        id: lockIcon
-                                                        visible: eventRow.modelData.readonly
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        name: "lock"
-                                                        size: Theme.iconTiny
-                                                        color: Theme.textFaint
-                                                    }
-                                                }
-
-                                                Text {
-                                                    width: parent.width
-                                                    text: eventRow.subtitle
-                                                    elide: Text.ElideRight
-                                                    font.family: Theme.fontMenu
-                                                    font.pixelSize: Theme.typography.secondary
-                                                    color: Theme.textFaint
-                                                }
-                                            }
-
-                                            Column {
-                                                id: eventTimeCol
-                                                anchors.right: parent.right
-                                                anchors.rightMargin: Theme.scaled(10)
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 1
-
-                                                Text {
-                                                    visible: eventRow.ongoing
-                                                    anchors.right: parent.right
-                                                    text: I18n.tr("Now")
-                                                    font.family: Theme.fontLabel
-                                                    font.pixelSize: Theme.typography.metadata
-                                                    font.weight: Theme.weightBold
-                                                    font.capitalization: Font.AllUppercase
-                                                    color: Theme.accentText
-                                                }
-
-                                                Text {
-                                                    anchors.right: parent.right
-                                                    text: eventRow.modelData.allDay
-                                                        ? I18n.tr("All day")
-                                                        : Qt.formatDateTime(new Date(eventRow.modelData.startMs),
-                                                            Settings.timeFormat)
-                                                    font.family: Theme.fontNumeric
-                                                    font.pixelSize: Theme.typography.secondary
-                                                    font.weight: Theme.weightSemibold
-                                                    font.features: Theme.tabularNumberFeatures
-                                                    color: eventRow.ongoing ? Theme.accentText : Theme.textHi
-                                                }
-
-                                                Text {
-                                                    visible: !eventRow.modelData.allDay
-                                                    anchors.right: parent.right
-                                                    text: Qt.formatDateTime(new Date(eventRow.modelData.endMs),
-                                                        Settings.timeFormat)
-                                                    font.family: Theme.fontNumeric
-                                                    font.pixelSize: Theme.typography.metadata
-                                                    font.features: Theme.tabularNumberFeatures
-                                                    color: Theme.textFaint
-                                                }
-                                            }
-
-                                            MouseArea {
-                                                id: eventMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    eventRow.forceActiveFocus();
-                                                    root.openDetail(eventRow.modelData);
-                                                }
-                                            }
-                                        }
+                                Component {
+                                    id: eventRowComp
+                                    AgendaEventRow {
+                                        rowData: agendaRowShell.modelData
                                     }
                                 }
                             }
@@ -1280,8 +1261,8 @@ Surface {
                     }
 
                     ScrollChrome {
-                        anchors.fill: agendaFlick
-                        target: agendaFlick
+                        anchors.fill: agendaList
+                        target: agendaList
                         edgeColor: root.surfaceColor
                         thumbColor: Theme.accent
                     }
@@ -1289,1125 +1270,43 @@ Surface {
             }
 
             // ================================================================
-            // VIEW 2: EVENT DETAILS
+            // VIEW 2: LAZY-LOADED EVENT DETAILS
             // ================================================================
-            Column {
-                id: detailView
-                visible: root.viewMode === "detail" && root.activeEvent !== null
+            Loader {
+                id: detailLoader
+                objectName: "calendarDetailLoader"
                 anchors.fill: parent
-                spacing: Theme.scaled(10)
-
-                Item {
-                    id: detailHeader
-                    width: parent.width
-                    height: Theme.inlineActionHeight
-
-                    ActionButton {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        label: I18n.tr("Back")
-                        hPadding: 14
-                        fill: "transparent"
-                        tint: Theme.textMid
-                        onTriggered: {
-                            root.deleteConfirming = false;
-                            root.viewMode = "agenda";
-                            Qt.callLater(() => root.scrollToDay(root.selectedDayMs, false));
-                        }
-                    }
-
-                    Row {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Theme.scaled(6)
-
-                        Rectangle {
-                            visible: root.activeEvent !== null && root.activeEvent.readonly
-                            height: Theme.scaled(26)
-                            width: roLabel.implicitWidth + Theme.scaled(16)
-                            radius: Theme.chipRadius
-                            color: Theme.tile
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            Text {
-                                id: roLabel
-                                anchors.centerIn: parent
-                                text: I18n.tr("Read-only")
-                                font.family: Theme.fontLabel
-                                font.pixelSize: Theme.typography.metadata
-                                font.weight: Theme.weightMedium
-                                color: Theme.textFaint
-                            }
-                        }
-
-                        ActionButton {
-                            visible: root.activeEvent !== null && !root.activeEvent.readonly
-                            label: I18n.tr("Edit")
-                            hPadding: 16
-                            tint: Theme.accentText
-                            fill: Theme.accentBgSoft
-                            enabled: !Calendar.mutating
-                            onTriggered: root.beginEdit(root.activeEvent)
-                        }
-
-                        ActionButton {
-                            visible: root.activeEvent !== null && !root.activeEvent.readonly
-                            label: I18n.tr("Delete")
-                            hPadding: 14
-                            tint: Theme.redText
-                            fill: Theme.redBgSoft
-                            enabled: !Calendar.mutating
-                            onTriggered: {
-                                Calendar.clearMutationError();
-                                root.deleteConfirming = !root.deleteConfirming;
-                            }
-                        }
-                    }
-                }
-
-                Item {
-                    width: parent.width
-                    height: Math.max(1, detailView.height - detailHeader.height
-                        - detailFooter.height - detailView.spacing * 2)
-
-                    Flickable {
-                        id: detailFlick
-                        anchors.fill: parent
-                        contentWidth: width
-                        contentHeight: detailColumn.implicitHeight + Theme.scaled(6)
-                        flickableDirection: Flickable.VerticalFlick
-                        boundsBehavior: Flickable.StopAtBounds
-                        interactive: contentHeight > height
-                        clip: true
-
-                        Column {
-                            id: detailColumn
-                            width: Math.max(0, detailFlick.width - Theme.scaled(10))
-                            spacing: Theme.scaled(12)
-
-                            // Title and calendar badge
-                            Row {
-                                width: parent.width
-                                spacing: Theme.scaled(10)
-
-                                Rectangle {
-                                    width: 4
-                                    height: Math.max(Theme.scaled(36), detailHeroCol.implicitHeight)
-                                    radius: 2
-                                    color: root.activeEvent ? root.activeEvent.color : Theme.accent
-                                }
-
-                                Column {
-                                    id: detailHeroCol
-                                    width: Math.max(0, parent.width - Theme.scaled(14))
-                                    spacing: Theme.scaled(6)
-
-                                    Text {
-                                        width: parent.width
-                                        text: root.activeEvent ? root.activeEvent.summary : ""
-                                        wrapMode: Text.Wrap
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.heading
-                                        font.weight: Theme.weightBold
-                                        color: Theme.textHi
-                                    }
-
-                                    Rectangle {
-                                        height: Theme.scaled(24)
-                                        width: calPillRow.implicitWidth + Theme.scaled(14)
-                                        radius: Theme.pillRadius
-                                        color: Theme.chip
-
-                                        Row {
-                                            id: calPillRow
-                                            anchors.centerIn: parent
-                                            spacing: Theme.scaled(6)
-
-                                            Rectangle {
-                                                width: Theme.scaled(7)
-                                                height: Theme.scaled(7)
-                                                radius: width / 2
-                                                color: root.activeEvent
-                                                    ? root.activeEvent.color : Theme.accent
-                                                anchors.verticalCenter: parent.verticalCenter
-                                            }
-
-                                            Text {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: root.activeEvent ? root.activeEvent.calendar : ""
-                                                font.family: Theme.fontMenu
-                                                font.pixelSize: Theme.typography.metadata
-                                                font.weight: Theme.weightMedium
-                                                color: Theme.textMid
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Inline delete confirmation
-                            Rectangle {
-                                visible: root.deleteConfirming && root.activeEvent !== null
-                                width: parent.width
-                                height: deleteConfirmCol.implicitHeight + Theme.scaled(20)
-                                radius: Theme.cardRadius
-                                color: Theme.redBgSoft
-                                border.width: 1
-                                border.color: Theme.redBorder
-
-                                Column {
-                                    id: deleteConfirmCol
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.margins: Theme.scaled(10)
-                                    spacing: Theme.scaled(8)
-
-                                    Text {
-                                        width: parent.width
-                                        text: root.activeEvent && root.activeEvent.recurring
-                                            ? I18n.tr("Delete recurring event?")
-                                            : I18n.tr("Delete this event?")
-                                        wrapMode: Text.Wrap
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.secondary
-                                        font.weight: Theme.weightSemibold
-                                        color: Theme.redText
-                                    }
-
-                                    Flow {
-                                        width: parent.width
-                                        spacing: Theme.scaled(6)
-
-                                        ActionButton {
-                                            visible: root.activeEvent !== null && root.activeEvent.recurring
-                                            label: Calendar.mutating
-                                                ? I18n.tr("Deleting…") : I18n.tr("This event")
-                                            hPadding: 14
-                                            tint: Theme.redText
-                                            fill: Theme.redBg
-                                            enabled: !Calendar.mutating
-                                            onTriggered: root.confirmDelete("this")
-                                        }
-
-                                        ActionButton {
-                                            visible: root.activeEvent !== null && root.activeEvent.recurring
-                                            label: I18n.tr("All events")
-                                            hPadding: 14
-                                            tint: Theme.redText
-                                            fill: Theme.redBg
-                                            enabled: !Calendar.mutating
-                                            onTriggered: root.confirmDelete("all")
-                                        }
-
-                                        ActionButton {
-                                            visible: root.activeEvent !== null && !root.activeEvent.recurring
-                                            label: Calendar.mutating
-                                                ? I18n.tr("Deleting…") : I18n.tr("Confirm delete")
-                                            hPadding: 16
-                                            tint: Theme.redText
-                                            fill: Theme.redBg
-                                            enabled: !Calendar.mutating
-                                            onTriggered: root.confirmDelete("all")
-                                        }
-
-                                        ActionButton {
-                                            label: I18n.tr("Cancel")
-                                            hPadding: 14
-                                            tint: Theme.textMid
-                                            fill: Theme.chip
-                                            enabled: !Calendar.mutating
-                                            onTriggered: root.deleteConfirming = false
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Mutation error
-                            Text {
-                                visible: Calendar.mutationError !== ""
-                                width: parent.width
-                                text: Calendar.mutationError
-                                wrapMode: Text.Wrap
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.secondary
-                                color: Theme.redText
-                            }
-
-                            // Date & time metadata
-                            Row {
-                                width: parent.width
-                                spacing: Theme.scaled(9)
-
-                                Sym {
-                                    name: "schedule"
-                                    size: Theme.iconSmall + 2
-                                    color: Theme.textFaint
-                                    y: Theme.scaled(2)
-                                }
-
-                                Column {
-                                    width: Math.max(0, parent.width - Theme.scaled(26))
-                                    spacing: 2
-
-                                    Text {
-                                        width: parent.width
-                                        text: root.formatEventTimeRange(root.activeEvent)
-                                        wrapMode: Text.Wrap
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.secondary
-                                        font.weight: Theme.weightMedium
-                                        color: Theme.textHi
-                                    }
-
-                                    Text {
-                                        visible: root.activeEvent !== null && root.activeEvent.recurring
-                                        width: parent.width
-                                        text: root.recurrenceLabel(root.activeEvent)
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.metadata
-                                        color: Theme.textFaint
-                                    }
-                                }
-                            }
-
-                            // Location
-                            Row {
-                                visible: root.activeEvent !== null && root.activeEvent.location !== ""
-                                width: parent.width
-                                spacing: Theme.scaled(9)
-
-                                Sym {
-                                    name: "place"
-                                    size: Theme.iconSmall + 2
-                                    color: Theme.textFaint
-                                    y: Theme.scaled(2)
-                                }
-
-                                Text {
-                                    width: Math.max(0, parent.width - Theme.scaled(26))
-                                    text: root.activeEvent ? root.activeEvent.location : ""
-                                    wrapMode: Text.Wrap
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.secondary
-                                    color: Theme.textMid
-                                }
-                            }
-
-                            // Safe https:// meeting link
-                            Row {
-                                visible: root.activeMeetingUrl !== ""
-                                width: parent.width
-                                spacing: Theme.scaled(9)
-
-                                Sym {
-                                    name: "link"
-                                    size: Theme.iconSmall + 2
-                                    color: Theme.textFaint
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-
-                                ActionButton {
-                                    label: I18n.tr("Open link")
-                                    hPadding: 14
-                                    tint: Theme.accentText
-                                    fill: Theme.accentBgSoft
-                                    onTriggered: {
-                                        Popouts.close();
-                                        AppEnvironment.run(["xdg-open", root.activeMeetingUrl]);
-                                    }
-                                }
-                            }
-
-                            // Attendees
-                            Row {
-                                visible: root.attendeesSummary(root.activeEvent) !== ""
-                                width: parent.width
-                                spacing: Theme.scaled(9)
-
-                                Sym {
-                                    name: "group"
-                                    size: Theme.iconSmall + 2
-                                    color: Theme.textFaint
-                                    y: Theme.scaled(2)
-                                }
-
-                                Text {
-                                    width: Math.max(0, parent.width - Theme.scaled(26))
-                                    text: root.attendeesSummary(root.activeEvent)
-                                    wrapMode: Text.Wrap
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.secondary
-                                    color: Theme.textMid
-                                }
-                            }
-
-                            // Description / Notes
-                            Rectangle {
-                                visible: root.activeEvent !== null && root.activeEvent.description !== ""
-                                width: parent.width
-                                height: detailNotesText.implicitHeight + Theme.scaled(20)
-                                radius: Theme.cardRadius
-                                color: Theme.tile
-
-                                Text {
-                                    id: detailNotesText
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: Theme.scaled(10)
-                                    text: root.activeEvent ? root.activeEvent.description : ""
-                                    wrapMode: Text.Wrap
-                                    lineHeight: Theme.proseLineHeight
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.secondary
-                                    color: Theme.textMid
-                                }
-                            }
-                        }
-                    }
-
-                    ScrollChrome {
-                        anchors.fill: detailFlick
-                        target: detailFlick
-                        edgeColor: root.surfaceColor
-                        thumbColor: Theme.accent
-                    }
-                }
-
-                Item {
-                    id: detailFooter
-                    width: parent.width
-                    height: Theme.scaled(30)
-
-                    HDivider {
-                        anchors.top: parent.top
-                        width: parent.width
-                    }
-
-                    ActionButton {
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        label: I18n.tr("Open in Calendar")
-                        hPadding: 14
-                        fill: "transparent"
-                        tint: Theme.textLow
-                        onTriggered: {
-                            Popouts.close();
-                            if (root.activeEvent)
-                                Calendar.openCalendar(root.activeEvent.startMs);
-                        }
-                    }
-                }
+                active: root.viewMode === "detail" && root.activeEvent !== null
+                visible: active
+                sourceComponent: detailViewComponent
             }
 
             // ================================================================
-            // VIEW 3: EDIT / NEW EVENT FORM (THEMED SCROLLCHROME SCROLLBAR)
+            // VIEW 3: LAZY-LOADED CREATE / EDIT EVENT FORM
             // ================================================================
-            FocusScope {
-                id: editorView
-                visible: root.editing
+            Loader {
+                id: editorLoader
+                objectName: "calendarEditorLoader"
                 anchors.fill: parent
-
-                Keys.onPressed: event => {
-                    if ((event.modifiers & Qt.ControlModifier)
-                            && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                        root.saveForm();
-                        event.accepted = true;
-                    }
-                }
-
-                Column {
-                    id: editorShell
-                    anchors.fill: parent
-                    spacing: Theme.scaled(10)
-
-                    Item {
-                        id: editorHeader
-                        width: parent.width
-                        height: Theme.inlineActionHeight
-
-                        ActionButton {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            label: I18n.tr("Cancel")
-                            hPadding: 14
-                            fill: "transparent"
-                            tint: Theme.textMid
-                            enabled: !Calendar.mutating
-                            onTriggered: root.cancelForm()
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.viewMode === "edit"
-                                ? I18n.tr("Edit event") : I18n.tr("New event")
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.primary
-                            font.weight: Theme.weightSemibold
-                            color: Theme.textHi
-                        }
-
-                        ActionButton {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            label: Calendar.mutating ? I18n.tr("Saving…") : I18n.tr("Save")
-                            hPadding: 16
-                            tint: Theme.accentFg
-                            fill: Theme.accent
-                            enabled: !Calendar.mutating && Calendar.writableCalendars.length > 0
-                            onTriggered: root.saveForm()
-                        }
-                    }
-
-                    Item {
-                        width: parent.width
-                        height: Math.max(1, editorShell.height - editorHeader.height
-                            - editorShell.spacing)
-
-                        Flickable {
-                            id: formFlick
-                            anchors.fill: parent
-                            contentWidth: width
-                            contentHeight: formColumn.implicitHeight + Theme.scaled(8)
-                            flickableDirection: Flickable.VerticalFlick
-                            boundsBehavior: Flickable.StopAtBounds
-                            interactive: contentHeight > height
-                            clip: true
-
-                            Column {
-                                id: formColumn
-                                width: Math.max(0, formFlick.width - Theme.scaled(10))
-                                spacing: Theme.scaled(10)
-
-                                // Validation / backend error
-                                Rectangle {
-                                    visible: root.effectiveFormError !== ""
-                                    width: parent.width
-                                    height: formErrorText.implicitHeight + Theme.scaled(14)
-                                    radius: Theme.cardRadius
-                                    color: Theme.redBgSoft
-                                    border.width: 1
-                                    border.color: Theme.redBorder
-
-                                    Text {
-                                        id: formErrorText
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        anchors.margins: Theme.scaled(8)
-                                        text: root.effectiveFormError
-                                        wrapMode: Text.Wrap
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.secondary
-                                        color: Theme.redText
-                                    }
-                                }
-
-                                // Title
-                                Column {
-                                    width: parent.width
-                                    spacing: Theme.scaled(4)
-
-                                    Text {
-                                        text: I18n.tr("Title")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Rectangle {
-                                        width: parent.width
-                                        height: Theme.scaled(34)
-                                        radius: Theme.rowRadius
-                                        color: titleInput.activeFocus ? Theme.chipHover : Theme.tile
-                                        border.width: titleInput.activeFocus ? 1 : Theme.cardEdgeWidth
-                                        border.color: titleInput.activeFocus
-                                            ? Theme.accentText : Theme.cardEdge
-
-                                        TextInput {
-                                            id: titleInput
-                                            anchors.fill: parent
-                                            anchors.leftMargin: Theme.scaled(10)
-                                            anchors.rightMargin: Theme.scaled(10)
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            onTextEdited: {
-                                                root.draftSummary = text;
-                                                root.formError = "";
-                                            }
-                                            font.family: Theme.fontMenu
-                                            font.pixelSize: Theme.typography.control
-                                            color: Theme.textHi
-                                            selectionColor: Theme.accentBg
-                                            selectByMouse: true
-                                            activeFocusOnTab: true
-                                            clip: true
-                                            Accessible.role: Accessible.EditableText
-                                            Accessible.name: I18n.tr("Event title")
-
-                                            Text {
-                                                visible: titleInput.text === ""
-                                                anchors.fill: parent
-                                                verticalAlignment: Text.AlignVCenter
-                                                text: I18n.tr("Event title")
-                                                font: titleInput.font
-                                                color: Theme.textFaint
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Writable calendar picker
-                                Column {
-                                    width: parent.width
-                                    spacing: Theme.scaled(4)
-
-                                    Text {
-                                        text: I18n.tr("Calendar")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Flow {
-                                        width: parent.width
-                                        spacing: Theme.scaled(6)
-
-                                        Repeater {
-                                            model: Calendar.writableCalendars
-
-                                            delegate: Rectangle {
-                                                id: calChip
-                                                required property var modelData
-                                                readonly property bool chosen:
-                                                    root.draftCalendarUid === modelData.uid
-
-                                                height: Theme.scaled(30)
-                                                width: calChipRow.implicitWidth + Theme.scaled(18)
-                                                radius: Theme.chipRadius
-                                                color: chosen ? Theme.selectedFill
-                                                    : calChipMouse.containsMouse
-                                                        ? Theme.chipHover : Theme.tile
-                                                border.width: Theme.focusWidth(activeFocus) > 0
-                                                    ? Theme.focusWidth(activeFocus)
-                                                    : chosen ? Theme.selectedBorderWidth
-                                                    : Theme.cardEdgeWidth
-                                                border.color: Theme.focusWidth(activeFocus) > 0
-                                                    ? Theme.focusRing
-                                                    : chosen ? Theme.selectedMark
-                                                    : Theme.cardEdge
-                                                activeFocusOnTab: true
-                                                Accessible.role: Accessible.RadioButton
-                                                Accessible.checked: chosen
-                                                Accessible.name: modelData.name
-                                                Accessible.onPressAction:
-                                                    root.draftCalendarUid = calChip.modelData.uid
-
-                                                Keys.onPressed: event => {
-                                                    if (event.key === Qt.Key_Return
-                                                            || event.key === Qt.Key_Enter
-                                                            || event.key === Qt.Key_Space) {
-                                                        root.draftCalendarUid = calChip.modelData.uid;
-                                                        event.accepted = true;
-                                                    }
-                                                }
-
-                                                Row {
-                                                    id: calChipRow
-                                                    anchors.centerIn: parent
-                                                    spacing: Theme.scaled(6)
-
-                                                    Rectangle {
-                                                        width: Theme.scaled(7)
-                                                        height: Theme.scaled(7)
-                                                        radius: width / 2
-                                                        color: calChip.modelData.color
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-
-                                                    Text {
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: calChip.modelData.name
-                                                        font.family: Theme.fontMenu
-                                                        font.pixelSize: Theme.typography.secondary
-                                                        font.weight: calChip.chosen
-                                                            ? Theme.weightSemibold : Theme.weightMedium
-                                                        color: calChip.chosen ? Theme.textHi : Theme.textMid
-                                                    }
-                                                }
-
-                                                MouseArea {
-                                                    id: calChipMouse
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        calChip.forceActiveFocus();
-                                                        root.draftCalendarUid = calChip.modelData.uid;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // All day toggle
-                                Item {
-                                    width: parent.width
-                                    height: Theme.scaled(32)
-
-                                    Text {
-                                        anchors.left: parent.left
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: I18n.tr("All day")
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.primary
-                                        font.weight: Theme.weightMedium
-                                        color: Theme.textHi
-                                    }
-
-                                    Toggle {
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        checked: root.draftAllDay
-                                        accessibleName: I18n.tr("All day")
-                                        onToggled: value => {
-                                            root.draftAllDay = value;
-                                            if (value && (root.activePicker === "startTime"
-                                                    || root.activePicker === "endTime"))
-                                                root.activePicker = "";
-                                            root.formError = "";
-                                        }
-                                    }
-                                }
-
-                                // Start date & time pickers
-                                Column {
-                                    id: startSection
-                                    width: parent.width
-                                    spacing: Theme.scaled(6)
-
-                                    Text {
-                                        text: I18n.tr("Starts")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Row {
-                                        width: parent.width
-                                        spacing: Theme.scaled(6)
-
-                                        PickerPill {
-                                            width: root.draftAllDay
-                                                ? parent.width
-                                                : Math.max(Theme.scaled(120),
-                                                    parent.width - Theme.scaled(114) - parent.spacing)
-                                            symbol: "event"
-                                            valueText: root.formatPickerDate(root.draftStartDate)
-                                            accessibleName: I18n.tr("Start date")
-                                            open: root.activePicker === "startDate"
-                                            onTriggered: root.togglePicker("startDate")
-                                        }
-
-                                        PickerPill {
-                                            visible: !root.draftAllDay
-                                            width: Theme.scaled(114)
-                                            symbol: "schedule"
-                                            valueText: root.draftStartTime
-                                            accessibleName: I18n.tr("Start time")
-                                            open: root.activePicker === "startTime"
-                                            numeric: true
-                                            onTriggered: root.togglePicker("startTime")
-                                        }
-                                    }
-
-                                    CalendarDatePicker {
-                                        visible: root.activePicker === "startDate"
-                                        width: parent.width
-                                        selectedDate: root.draftStartDateObj
-                                        today: clock.date
-                                        events: Calendar.enabled ? Calendar.events : []
-                                        onPicked: date => root.pickStartDate(date)
-                                    }
-
-                                    CalendarTimePicker {
-                                        visible: !root.draftAllDay && root.activePicker === "startTime"
-                                        width: parent.width
-                                        timeText: root.draftStartTime
-                                        edgeColor: root.surfaceColor
-                                        onPicked: (hours, minutes, closePicker) =>
-                                            root.pickStartTime(hours, minutes, closePicker)
-                                    }
-                                }
-
-                                // End date & time pickers
-                                Column {
-                                    id: endSection
-                                    width: parent.width
-                                    spacing: Theme.scaled(6)
-
-                                    Text {
-                                        text: I18n.tr("Ends")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Row {
-                                        width: parent.width
-                                        spacing: Theme.scaled(6)
-
-                                        PickerPill {
-                                            width: root.draftAllDay
-                                                ? parent.width
-                                                : Math.max(Theme.scaled(120),
-                                                    parent.width - Theme.scaled(114) - parent.spacing)
-                                            symbol: "event"
-                                            valueText: root.formatPickerDate(root.draftEndDate)
-                                            accessibleName: I18n.tr("End date")
-                                            open: root.activePicker === "endDate"
-                                            onTriggered: root.togglePicker("endDate")
-                                        }
-
-                                        PickerPill {
-                                            visible: !root.draftAllDay
-                                            width: Theme.scaled(114)
-                                            symbol: "schedule"
-                                            valueText: root.draftEndTime
-                                            accessibleName: I18n.tr("End time")
-                                            open: root.activePicker === "endTime"
-                                            numeric: true
-                                            onTriggered: root.togglePicker("endTime")
-                                        }
-                                    }
-
-                                    CalendarDatePicker {
-                                        visible: root.activePicker === "endDate"
-                                        width: parent.width
-                                        selectedDate: root.draftEndDateObj
-                                        today: clock.date
-                                        events: Calendar.enabled ? Calendar.events : []
-                                        onPicked: date => root.pickEndDate(date)
-                                    }
-
-                                    CalendarTimePicker {
-                                        visible: !root.draftAllDay && root.activePicker === "endTime"
-                                        width: parent.width
-                                        timeText: root.draftEndTime
-                                        referenceStartMinutes: root.sameDayEndReferenceMinutes
-                                        edgeColor: root.surfaceColor
-                                        onPicked: (hours, minutes, closePicker) =>
-                                            root.pickEndTime(hours, minutes, closePicker)
-                                    }
-                                }
-
-                                // Quick duration presets (timed events)
-                                Flow {
-                                    visible: !root.draftAllDay
-                                    width: parent.width
-                                    spacing: Theme.scaled(5)
-
-                                    Repeater {
-                                        model: [
-                                            { minutes: 15, label: I18n.format("%1 min", [15]) },
-                                            { minutes: 30, label: I18n.format("%1 min", [30]) },
-                                            { minutes: 45, label: I18n.format("%1 min", [45]) },
-                                            { minutes: 60, label: I18n.format("%1 h", [1]) },
-                                            { minutes: 120, label: I18n.format("%1 h", [2]) }
-                                        ]
-
-                                        delegate: Rectangle {
-                                            id: durChip
-                                            required property var modelData
-                                            readonly property bool chosen:
-                                                root.draftDurationMinutes === modelData.minutes
-
-                                            height: Theme.scaled(26)
-                                            width: durText.implicitWidth + Theme.scaled(16)
-                                            radius: Theme.chipRadius
-                                            color: chosen ? Theme.selectedFill
-                                                : durMouse.containsMouse ? Theme.chipHover : Theme.tile
-                                            border.width: Theme.focusWidth(activeFocus) > 0
-                                                ? Theme.focusWidth(activeFocus)
-                                                : chosen ? Theme.selectedBorderWidth
-                                                : Theme.cardEdgeWidth
-                                            border.color: Theme.focusWidth(activeFocus) > 0
-                                                ? Theme.focusRing
-                                                : chosen ? Theme.selectedMark : Theme.cardEdge
-                                            activeFocusOnTab: true
-                                            Accessible.role: Accessible.Button
-                                            Accessible.name: modelData.label
-                                            Accessible.onPressAction:
-                                                root.chooseDuration(durChip.modelData.minutes)
-
-                                            Keys.onPressed: event => {
-                                                if (event.key === Qt.Key_Return
-                                                        || event.key === Qt.Key_Enter
-                                                        || event.key === Qt.Key_Space) {
-                                                    root.chooseDuration(durChip.modelData.minutes);
-                                                    event.accepted = true;
-                                                }
-                                            }
-
-                                            Text {
-                                                id: durText
-                                                anchors.centerIn: parent
-                                                text: durChip.modelData.label
-                                                font.family: Theme.fontNumeric
-                                                font.pixelSize: Theme.typography.metadata
-                                                font.weight: durChip.chosen
-                                                    ? Theme.weightSemibold : Theme.weightMedium
-                                                font.features: Theme.tabularNumberFeatures
-                                                color: durChip.chosen ? Theme.textHi : Theme.textFaint
-                                            }
-
-                                            MouseArea {
-                                                id: durMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    durChip.forceActiveFocus();
-                                                    root.chooseDuration(durChip.modelData.minutes);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Recurring scope when modifying a repeating event
-                                Rectangle {
-                                    visible: root.viewMode === "edit" && root.draftRecurring
-                                    width: parent.width
-                                    height: Theme.scaled(36)
-                                    radius: Theme.cardRadius
-                                    color: Theme.tile
-
-                                    Text {
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: Theme.scaled(10)
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: I18n.tr("Apply to")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Row {
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: Theme.scaled(4)
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: Theme.scaled(4)
-
-                                        Repeater {
-                                            model: [
-                                                { value: "this", label: I18n.tr("This event") },
-                                                { value: "all", label: I18n.tr("All events") }
-                                            ]
-
-                                            delegate: Rectangle {
-                                                id: scopeChip
-                                                required property var modelData
-                                                readonly property bool chosen:
-                                                    root.recurScope === modelData.value
-
-                                                height: Theme.scaled(28)
-                                                width: scopeText.implicitWidth + Theme.scaled(16)
-                                                radius: Theme.concentricRadius(Theme.cardRadius, 2)
-                                                color: chosen ? Theme.segmentSelected : "transparent"
-                                                border.width: Theme.focusWidth(activeFocus)
-                                                border.color: Theme.focusRing
-                                                activeFocusOnTab: true
-                                                Accessible.role: Accessible.RadioButton
-                                                Accessible.checked: chosen
-                                                Accessible.name: modelData.label
-                                                Accessible.onPressAction:
-                                                    root.recurScope = scopeChip.modelData.value
-
-                                                Keys.onPressed: event => {
-                                                    if (event.key === Qt.Key_Return
-                                                            || event.key === Qt.Key_Enter
-                                                            || event.key === Qt.Key_Space) {
-                                                        root.recurScope = scopeChip.modelData.value;
-                                                        event.accepted = true;
-                                                    }
-                                                }
-
-                                                Text {
-                                                    id: scopeText
-                                                    anchors.centerIn: parent
-                                                    text: scopeChip.modelData.label
-                                                    font.family: Theme.fontMenu
-                                                    font.pixelSize: Theme.typography.metadata
-                                                    font.weight: scopeChip.chosen
-                                                        ? Theme.weightSemibold : Theme.weightMedium
-                                                    color: scopeChip.chosen ? Theme.textHi : Theme.textFaint
-                                                }
-
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        scopeChip.forceActiveFocus();
-                                                        root.recurScope = scopeChip.modelData.value;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Location
-                                Column {
-                                    width: parent.width
-                                    spacing: Theme.scaled(4)
-
-                                    Text {
-                                        text: I18n.tr("Location")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Rectangle {
-                                        width: parent.width
-                                        height: Theme.scaled(34)
-                                        radius: Theme.rowRadius
-                                        color: locationInput.activeFocus ? Theme.chipHover : Theme.tile
-                                        border.width: locationInput.activeFocus
-                                            ? 1 : Theme.cardEdgeWidth
-                                        border.color: locationInput.activeFocus
-                                            ? Theme.accentText : Theme.cardEdge
-
-                                        TextInput {
-                                            id: locationInput
-                                            anchors.fill: parent
-                                            anchors.leftMargin: Theme.scaled(10)
-                                            anchors.rightMargin: Theme.scaled(10)
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            onTextEdited: root.draftLocation = text
-                                            font.family: Theme.fontMenu
-                                            font.pixelSize: Theme.typography.control
-                                            color: Theme.textHi
-                                            selectionColor: Theme.accentBg
-                                            selectByMouse: true
-                                            activeFocusOnTab: true
-                                            clip: true
-                                            Accessible.role: Accessible.EditableText
-                                            Accessible.name: I18n.tr("Location")
-
-                                            Text {
-                                                visible: locationInput.text === ""
-                                                anchors.fill: parent
-                                                verticalAlignment: Text.AlignVCenter
-                                                text: I18n.tr("Add location or link")
-                                                font: locationInput.font
-                                                color: Theme.textFaint
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Notes (auto-growing inside formFlick so only the themed
-                                // ScrollChrome scrollbar appears)
-                                Column {
-                                    width: parent.width
-                                    spacing: Theme.scaled(4)
-
-                                    Text {
-                                        text: I18n.tr("Notes")
-                                        font.family: Theme.fontLabel
-                                        font.pixelSize: Theme.typography.metadata
-                                        font.weight: Theme.weightSemibold
-                                        font.capitalization: Font.AllUppercase
-                                        color: Theme.textFaint
-                                    }
-
-                                    Rectangle {
-                                        id: notesBox
-                                        width: parent.width
-                                        height: Math.max(Theme.scaled(72),
-                                            notesEdit.contentHeight + Theme.scaled(16))
-                                        radius: Theme.rowRadius
-                                        color: notesEdit.activeFocus ? Theme.chipHover : Theme.tile
-                                        border.width: notesEdit.activeFocus
-                                            ? 1 : Theme.cardEdgeWidth
-                                        border.color: notesEdit.activeFocus
-                                            ? Theme.accentText : Theme.cardEdge
-
-                                        TextEdit {
-                                            id: notesEdit
-                                            property bool syncing: false
-                                            anchors.fill: parent
-                                            anchors.margins: Theme.scaled(8)
-                                            onTextChanged: {
-                                                if (!syncing)
-                                                    root.draftDescription = text;
-                                            }
-                                            wrapMode: TextEdit.Wrap
-                                            font.family: Theme.fontMenu
-                                            font.pixelSize: Theme.typography.secondary
-                                            color: Theme.textHi
-                                            selectionColor: Theme.accentBg
-                                            selectByMouse: true
-                                            activeFocusOnTab: true
-                                            Accessible.role: Accessible.EditableText
-                                            Accessible.name: I18n.tr("Notes")
-
-                                            onCursorRectangleChanged: {
-                                                if (!activeFocus)
-                                                    return;
-                                                const top = notesBox.parent.y + notesBox.y
-                                                    + cursorRectangle.y + Theme.scaled(8);
-                                                const bottom = top + cursorRectangle.height
-                                                    + Theme.scaled(12);
-                                                if (top < formFlick.contentY)
-                                                    formFlick.contentY = Math.max(0, top);
-                                                else if (bottom > formFlick.contentY + formFlick.height) {
-                                                    const maxY = Math.max(0,
-                                                        formFlick.contentHeight - formFlick.height);
-                                                    formFlick.contentY = Math.min(maxY,
-                                                        bottom - formFlick.height);
-                                                }
-                                            }
-
-                                            Text {
-                                                visible: notesEdit.text === ""
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                text: I18n.tr("Add details…")
-                                                font: notesEdit.font
-                                                color: Theme.textFaint
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        ScrollChrome {
-                            anchors.fill: formFlick
-                            target: formFlick
-                            edgeColor: root.surfaceColor
-                            thumbColor: Theme.accent
-                        }
-                    }
-                }
+                active: root.editing
+                visible: active
+                focus: active
+                sourceComponent: editorViewComponent
             }
+        }
+    }
+
+    Component {
+        id: detailViewComponent
+        CalendarEventDetail {
+            sheet: root
+        }
+    }
+
+    Component {
+        id: editorViewComponent
+        CalendarEventEditor {
+            sheet: root
         }
     }
 

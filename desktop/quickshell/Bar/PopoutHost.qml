@@ -36,8 +36,8 @@ Item {
     // Panels whose instance may outlive a close, so reopening them skips
     // incubation entirely. Entry criteria: every piece of state the view
     // holds is derived from a singleton, and nothing in it keeps working
-    // while it is hidden.
-    readonly property var warmNames: ["control"]
+    // while it is hidden. At most one slot is kept warm at a time (latchSlot).
+    readonly property var warmNames: ["control", "calendar"]
 
     property bool presented: false
     property bool closing: false

@@ -367,8 +367,9 @@ function inclusiveEndDateIso(event) {
 }
 
 // Group events by local day across [windowStartMs, windowEndMs). Today (when
-// inside the window) and the selected date always get a section so clicking an
-// empty day on the month grid has a visible anchor to scroll to.
+// inside the window) and an optional selected/anchor date always get a section
+// so clicking an empty day on the month grid has a visible anchor to scroll to.
+// Uses a single O(N + D) pass over the window days instead of D linear scans.
 function dayGroups(events, windowStartMs, windowEndMs, todayMs, selectedMs) {
     var list = (Array.isArray(events) || events instanceof Array) ? events : [];
     var startDay = localDayStartMs(windowStartMs);
@@ -376,49 +377,177 @@ function dayGroups(events, windowStartMs, windowEndMs, todayMs, selectedMs) {
     if (!Number.isFinite(startDay) || !Number.isFinite(endDay) || endDay <= startDay)
         return [];
 
-    var todayDay = Number.isFinite(Number(todayMs)) ? localDayStartMs(todayMs) : NaN;
-    var selectedDay = Number.isFinite(Number(selectedMs)) ? localDayStartMs(selectedMs) : NaN;
-    var groups = [];
-    var seenSelected = false;
+    var validMs = function(value) {
+        return value !== null && value !== undefined && value !== ""
+            && Number.isFinite(Number(value)) && Number(value) >= 0;
+    };
+    var todayDay = validMs(todayMs) ? localDayStartMs(todayMs) : NaN;
+    var selectedDay = validMs(selectedMs) ? localDayStartMs(selectedMs) : NaN;
 
+    var dayDates = [];
+    var dayStarts = [];
     var cursor = new Date(startDay);
     var safety = 0;
     while (cursor.getTime() < endDay && safety < 400) {
         safety++;
-        var dayStart = cursor.getTime();
-        var next = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
-        var nextStart = next.getTime();
-        var matches = eventsInRange(list, dayStart, nextStart);
-        matches.sort(function(a, b) {
-            if (a.allDay !== b.allDay)
-                return a.allDay ? -1 : 1;
-            return a.startMs - b.startMs || a.endMs - b.endMs
-                || a.summary.localeCompare(b.summary);
-        });
+        dayDates.push(cursor);
+        dayStarts.push(cursor.getTime());
+        cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+    }
+    var dayCount = dayDates.length;
+    if (dayCount === 0)
+        return [];
+    dayStarts.push(cursor.getTime());
+    var actualEnd = dayStarts[dayCount];
+
+    var buckets = new Array(dayCount);
+    for (var b = 0; b < dayCount; b++)
+        buckets[b] = [];
+
+    for (var i = 0; i < list.length; i++) {
+        var ev = list[i];
+        if (!ev || ev.endMs <= startDay || ev.startMs >= actualEnd)
+            continue;
+        var approx = Math.max(0, Math.floor((ev.startMs - startDay) / DAY_MS) - 1);
+        while (approx < dayCount && dayStarts[approx + 1] <= ev.startMs)
+            approx++;
+        for (var idx = approx; idx < dayCount && dayStarts[idx] < ev.endMs; idx++) {
+            if (ev.startMs < dayStarts[idx + 1])
+                buckets[idx].push(ev);
+        }
+    }
+
+    var groups = [];
+    var seenSelected = false;
+    for (var d = 0; d < dayCount; d++) {
+        var dayStart = dayStarts[d];
+        var matches = buckets[d];
+        if (matches.length > 1) {
+            matches.sort(function(a, b) {
+                if (a.allDay !== b.allDay)
+                    return a.allDay ? -1 : 1;
+                return a.startMs - b.startMs || a.endMs - b.endMs
+                    || a.summary.localeCompare(b.summary);
+            });
+        }
         var keep = matches.length > 0 || dayStart === todayDay || dayStart === selectedDay;
         if (keep) {
             if (dayStart === selectedDay)
                 seenSelected = true;
             groups.push({
                 dayStartMs: dayStart,
-                dateIso: formatDateIso(cursor),
+                dateIso: formatDateIso(dayDates[d]),
                 events: matches
             });
         }
-        cursor = next;
     }
 
     if (Number.isFinite(selectedDay) && !seenSelected) {
         var selDate = new Date(selectedDay);
         var selNext = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() + 1);
+        var selMatches = eventsInRange(list, selectedDay, selNext.getTime());
+        if (selMatches.length > 1) {
+            selMatches.sort(function(a, b) {
+                if (a.allDay !== b.allDay)
+                    return a.allDay ? -1 : 1;
+                return a.startMs - b.startMs || a.endMs - b.endMs
+                    || a.summary.localeCompare(b.summary);
+            });
+        }
         groups.push({
             dayStartMs: selectedDay,
             dateIso: formatDateIso(selDate),
-            events: eventsInRange(list, selectedDay, selNext.getTime())
+            events: selMatches
         });
         groups.sort(function(a, b) { return a.dayStartMs - b.dayStartMs; });
     }
     return groups;
+}
+
+// Single O(N) pass that buckets event colours into all 42 cells of a
+// Monday-first month grid (at most `limit` marks per cell). Replaces 42
+// per-cell eventsInRange() scans and 42 nested dot Repeaters.
+function monthDayDots(events, firstOfMonth, limit) {
+    var max = limit === undefined ? 3 : Math.max(0, Math.floor(limit));
+    var buckets = new Array(42);
+    for (var i = 0; i < 42; i++)
+        buckets[i] = [];
+    var list = (Array.isArray(events) || events instanceof Array) ? events : [];
+    var first = firstOfMonth instanceof Date ? firstOfMonth : new Date(firstOfMonth);
+    if (list.length === 0 || max === 0 || !Number.isFinite(first.getTime()))
+        return buckets;
+
+    var startOffset = (first.getDay() + 6) % 7;
+    var starts = new Array(43);
+    for (var d = 0; d <= 42; d++)
+        starts[d] = new Date(first.getFullYear(), first.getMonth(), 1 - startOffset + d).getTime();
+    var gridStart = starts[0];
+    var gridEnd = starts[42];
+
+    for (var e = 0; e < list.length; e++) {
+        var ev = list[e];
+        if (!ev || ev.endMs <= gridStart || ev.startMs >= gridEnd)
+            continue;
+        var approx = Math.max(0, Math.floor((ev.startMs - gridStart) / DAY_MS) - 1);
+        while (approx < 42 && starts[approx + 1] <= ev.startMs)
+            approx++;
+        for (var idx = approx; idx < 42 && starts[idx] < ev.endMs; idx++) {
+            if (ev.startMs < starts[idx + 1] && buckets[idx].length < max)
+                buckets[idx].push(ev.color || DEFAULT_COLOR);
+        }
+    }
+    return buckets;
+}
+
+// Flat row model for a virtualized ListView schedule. Only builds the visible
+// viewport rows instead of instantiating every event across a 6-week window.
+function agendaRows(events, windowStartMs, windowEndMs, todayMs, emptyAnchorMs) {
+    var groups = dayGroups(events, windowStartMs, windowEndMs, todayMs, emptyAnchorMs);
+    var rows = [];
+    for (var i = 0; i < groups.length; i++) {
+        var group = groups[i];
+        rows.push({
+            kind: "day",
+            key: "day:" + group.dateIso,
+            dayStartMs: group.dayStartMs,
+            dateIso: group.dateIso,
+            count: group.events.length,
+            event: null
+        });
+        if (group.events.length === 0) {
+            rows.push({
+                kind: "empty",
+                key: "empty:" + group.dateIso,
+                dayStartMs: group.dayStartMs,
+                dateIso: group.dateIso,
+                count: 0,
+                event: null
+            });
+        } else {
+            for (var j = 0; j < group.events.length; j++) {
+                var ev = group.events[j];
+                rows.push({
+                    kind: "event",
+                    key: "ev:" + group.dateIso + ":" + (ev.id || ev.uid || j),
+                    dayStartMs: group.dayStartMs,
+                    dateIso: group.dateIso,
+                    count: group.events.length,
+                    event: ev
+                });
+            }
+        }
+    }
+    return rows;
+}
+
+function dayRowIndex(rows, targetDayMs) {
+    if (!(Array.isArray(rows) || rows instanceof Array) || !Number.isFinite(Number(targetDayMs)))
+        return -1;
+    for (var i = 0; i < rows.length; i++) {
+        if (rows[i] && rows[i].kind === "day" && rows[i].dayStartMs === targetDayMs)
+            return i;
+    }
+    return -1;
 }
 
 function writableCalendars(calendars) {
@@ -561,6 +690,9 @@ var exported = {
     addDaysIso: addDaysIso,
     inclusiveEndDateIso: inclusiveEndDateIso,
     dayGroups: dayGroups,
+    monthDayDots: monthDayDots,
+    agendaRows: agendaRows,
+    dayRowIndex: dayRowIndex,
     writableCalendars: writableCalendars,
     defaultCalendarUid: defaultCalendarUid,
     recurrenceKind: recurrenceKind,

@@ -34,6 +34,7 @@ Singleton {
     property var calendars: []
     property var events: []
     property var sourceErrors: []
+    property string lastPayloadFingerprint: ""
     property bool mutating: false
     property string mutationError: ""
     property string pendingMutationAction: ""
@@ -284,9 +285,13 @@ Singleton {
         fetchError = payload.available ? "" : payload.error
             || "GNOME calendar support is unavailable";
         goaError = payload.goaError;
-        calendars = payload.calendars;
-        events = payload.events;
-        sourceErrors = payload.sourceErrors;
+        const fingerprint = JSON.stringify([payload.calendars, payload.events, payload.sourceErrors]);
+        if (fingerprint !== lastPayloadFingerprint) {
+            lastPayloadFingerprint = fingerprint;
+            calendars = payload.calendars;
+            events = payload.events;
+            sourceErrors = payload.sourceErrors;
+        }
         rangeStartMs = payload.rangeStartMs || requestStartMs;
         rangeEndMs = payload.rangeEndMs || requestEndMs;
         updatedAt = Date.now();
