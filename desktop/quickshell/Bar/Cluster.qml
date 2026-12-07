@@ -79,10 +79,42 @@ Item {
                 // from the laid-out items, so it never lags a frame behind.
                 function shownBefore(at) {
                     for (let i = 0; i < at && i < items.length; i++) {
+                        if (coversWeather && items[i].entry.id === "weather")
+                            continue;
                         if (root.host.moduleShown(root.liveEntry(items[i].entry.id)))
                             return true;
                     }
                     return false;
+                }
+
+                // The clock's pill carries the bar's live activity (assistant
+                // turns, Software Update, recording) as its last segment.
+                // While one runs it takes the forecast's place at the
+                // forecast's width, so the pill and the centred middle of
+                // the bar keep their size; with no forecast it adds one
+                // fixed-width segment that does not follow the label.
+                readonly property bool holdsClock: {
+                    for (let i = 0; i < items.length; i++) {
+                        if (items[i].entry.id === "clock")
+                            return true;
+                    }
+                    return false;
+                }
+                readonly property bool holdsActivity: holdsClock
+                    && root.host.activityInClock && root.host.liveActivity.active
+                readonly property bool coversWeather: {
+                    if (!holdsActivity)
+                        return false;
+                    for (let i = 0; i < items.length; i++) {
+                        if (items[i].entry.id === "weather")
+                            return root.host.moduleShown(root.liveEntry("weather"));
+                    }
+                    return false;
+                }
+                readonly property real weatherWidth: {
+                    void root.host.slotRegistryRevision;
+                    const slot = root.host.slotRegistry.weather;
+                    return coversWeather && slot ? slot.width : 0;
                 }
 
                 visible: populated
@@ -152,6 +184,8 @@ Item {
                                 // registers) never gets on screen.
                                 visible: slotLoader.active
                                     && !root.host.moduleOverflowed(entry.modelData.entry.id)
+                                    && !(group.coversWeather
+                                        && entry.modelData.entry.id === "weather")
                                 // Null-guarded: the delegate evaluates once
                                 // while it is still being reparented, and an
                                 // unguarded read lands a TypeError in the
@@ -177,6 +211,21 @@ Item {
                                     groupHovered: entry.modelData.entry.id === "indicators"
                                         && root.host.indicatorTriggerHovered
                                 }
+                            }
+                        }
+
+                        Loader {
+                            active: group.holdsActivity
+                            visible: active
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            sourceComponent: LiveActivitySegment {
+                                host: root.host
+                                activity: root.host.liveActivity
+                                rule: group.shownBefore(group.items.length)
+                                slotWidth: group.coversWeather
+                                    ? Math.max(group.weatherWidth, Theme.scaled(96))
+                                    : Theme.scaled(116)
                             }
                         }
                     }
