@@ -98,7 +98,7 @@ ShellRoot {
             { uid: "work", name: "Work", color: "#60a5fa", isOnline: true, readonly: false, isDefault: true },
             { uid: "birthdays", name: "Birthdays", color: "#c084fc", isOnline: false, readonly: true, isDefault: false }
         ];
-        Common.Calendar.events = [
+        const sampleEvents = [
             {
                 id: "work:e1:" + todayStart, uid: "e1", calendarUid: "work",
                 calendar: "Work", color: "#60a5fa", isOnline: true, readonly: false,
@@ -116,6 +116,30 @@ ShellRoot {
                 startMs: tomorrowStart, endMs: tomorrowStart + 86400000, allDay: true
             }
         ];
+        const emptyDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3);
+        const todayDate = now.getDate();
+        const tomorrowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getDate();
+        const emptyDate = emptyDay.getMonth() === now.getMonth() ? emptyDay.getDate() : -1;
+        // Populate a busy month (15 days x 3 events = 45 events) inside the
+        // current month so agendaRows always has > 50 rows regardless of date.
+        for (let dayNum = 1; dayNum <= 25 && sampleEvents.length < 47; dayNum++) {
+            if (dayNum === todayDate || dayNum === tomorrowDate || dayNum === emptyDate)
+                continue;
+            for (let slot = 0; slot < 3; slot++) {
+                const startMs = new Date(now.getFullYear(), now.getMonth(),
+                    dayNum, 9 + slot * 2, 0).getTime();
+                sampleEvents.push({
+                    id: "work:bulk-" + dayNum + "-" + slot, uid: "bulk-" + dayNum + "-" + slot,
+                    calendarUid: "work", calendar: "Work", color: "#60a5fa",
+                    isOnline: true, readonly: false,
+                    summary: "Meeting " + dayNum + "." + slot, location: "", description: "",
+                    url: "", recurrenceId: "", occurrenceId: "", recurring: false,
+                    recurrenceRule: "", organizer: "", attendees: [],
+                    startMs: startMs, endMs: startMs + 3600000, allDay: false
+                });
+            }
+        }
+        Common.Calendar.events = sampleEvents;
         Common.Calendar.available = true;
         Common.Calendar.ready = true;
 
@@ -128,24 +152,41 @@ ShellRoot {
         root.check(cal !== null, "DaySheetPopover did not construct");
         root.check(wx !== null, "WeatherPopover did not construct");
         if (cal) {
+            const detailLoader = descendant(cal, "calendarDetailLoader");
+            const editorLoader = descendant(cal, "calendarEditorLoader");
+            const initialNodes = descendants(cal, () => true).length;
             root.check(cal.viewMode === "agenda", "calendar popover did not open in agenda mode");
-            root.check(cal.dayGroups.length >= 2, "calendar dayGroups missed sample days");
+            root.check(cal.agendaRows.length > 50,
+                "calendar agendaRows missed busy-month rows: " + cal.agendaRows.length);
+            root.check(detailLoader !== null && detailLoader.item === null,
+                "calendar detail view should stay unloaded on open");
+            root.check(editorLoader !== null && editorLoader.item === null,
+                "calendar editor view should stay unloaded on open");
+            root.check(initialNodes < 600,
+                "calendar popover instantiated too many eager QML items: " + initialNodes);
 
-            // Clicking an empty day keeps a section for it so scrolling lands cleanly.
-            const emptyDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3);
+            // Clicking a day that already has events does not rebuild agendaRows.
+            const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+            cal.chooseDay(tomorrow);
+            root.check(cal.emptyAnchorDayMs < 0,
+                "clicking a day with events unnecessarily set emptyAnchorDayMs");
+
+            // Clicking an empty day inserts its anchor row so scrolling lands cleanly.
             cal.chooseDay(emptyDay);
             root.check(cal.selectedDayMs === Common.Calendar.dayStart(emptyDay),
                 "chooseDay did not select the clicked day");
-            root.check(cal.dayGroups.some(g => g.dayStartMs === cal.selectedDayMs),
-                "empty selected day is missing from dayGroups");
+            root.check(cal.agendaRows.some(r => r.kind === "empty" && r.dayStartMs === cal.selectedDayMs),
+                "empty selected day is missing from agendaRows");
 
-            // Open details -> edit -> inline date/time pickers + Escape stepping.
+            // Open details -> edit -> lazy inline date/time pickers + Escape stepping.
             cal.openDetail(Common.Calendar.events[0]);
-            root.check(cal.viewMode === "detail" && cal.activeEvent.uid === "e1",
-                "openDetail did not show the clicked event");
+            root.check(cal.viewMode === "detail" && cal.activeEvent.uid === "e1"
+                && detailLoader.item !== null,
+                "openDetail did not lazy-load the detail view");
             cal.beginEdit(Common.Calendar.events[0]);
-            root.check(cal.viewMode === "edit" && cal.draftSummary === "Standup",
-                "beginEdit did not populate draft fields");
+            root.check(cal.viewMode === "edit" && cal.draftSummary === "Standup"
+                && editorLoader.item !== null && detailLoader.item === null,
+                "beginEdit did not swap lazy detail view for editor");
             cal.togglePicker("startTime");
             root.check(cal.activePicker === "startTime", "togglePicker did not open startTime picker");
             cal.pickStartTime(14, 0, true);
@@ -171,14 +212,20 @@ ShellRoot {
             cal.beginEdit(Common.Calendar.events[1]);
             root.check(cal.viewMode === "detail", "read-only event entered edit mode");
 
-            // New event validation rejects blank titles without invoking EDS.
+            // New event validation rejects blank titles without invoking EDS,
+            // and hiding the popover tears down lazy subviews for warm latch.
             cal.beginCreate(emptyDay);
             root.check(cal.viewMode === "new" && cal.draftCalendarUid === "work",
                 "beginCreate did not select default writable calendar");
             cal.saveForm();
             root.check(cal.formError !== "", "saveForm allowed an empty title");
-            cal.cancelForm();
-            root.check(cal.viewMode === "agenda", "cancelForm did not return to agenda");
+            cal.visible = true;
+            cal.beginCreate(emptyDay);
+            root.check(editorLoader.item !== null, "editor did not load while visible");
+            cal.visible = false;
+            root.check(cal.viewMode === "agenda" && editorLoader.item === null
+                && detailLoader.item === null && Common.Calendar.watchers === 0,
+                "hiding calendar popover did not tear down lazy subviews and release claim");
             cal.destroy();
         }
         if (wx)

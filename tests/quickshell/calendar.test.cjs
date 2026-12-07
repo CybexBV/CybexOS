@@ -439,19 +439,31 @@ test("the Day sheet says when a calendar could not be read", () => {
     assert.match(read("Popovers/DaySheetPopover.qml"), warning);
 });
 
-test("the Day sheet is a calendar-only vertical agenda with edit/create and themed scrollbars", () => {
+test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and themed scrollbars", () => {
     const grid = read("Popovers/MonthGrid.qml");
     const sheet = read("Popovers/DaySheetPopover.qml");
+    const detail = read("Popovers/CalendarEventDetail.qml");
+    const editor = read("Popovers/CalendarEventEditor.qml");
+    const timePicker = read("Popovers/CalendarTimePicker.qml");
+    const host = read("Bar/PopoutHost.qml");
+    const calendarSvc = read("Common/Calendar.qml");
     const weather = read("Popovers/WeatherPopover.qml");
+    const qmldir = read("Popovers/qmldir");
 
-    assert.match(read("Popovers/qmldir"), /^MonthGrid MonthGrid\.qml$/m);
-    assert.match(read("Popovers/qmldir"), /^WeatherPopover WeatherPopover\.qml$/m);
+    assert.match(qmldir, /^MonthGrid MonthGrid\.qml$/m);
+    assert.match(qmldir, /^WeatherPopover WeatherPopover\.qml$/m);
+    assert.match(qmldir, /^CalendarEventDetail CalendarEventDetail\.qml$/m);
+    assert.match(qmldir, /^CalendarEventEditor CalendarEventEditor\.qml$/m);
+    assert.match(qmldir, /^CalendarDatePicker CalendarDatePicker\.qml$/m);
+    assert.match(qmldir, /^CalendarTimePicker CalendarTimePicker\.qml$/m);
 
-    // Six Monday-first weeks; three marks at most; today is the accent pill
-    // and a chosen date a selected tile.
+    // Six Monday-first weeks; single O(N) dot-bucketing pass instead of 42
+    // per-cell scans or nested Repeaters; today is the accent pill and a
+    // chosen date a selected tile.
     assert.match(grid, /model: 42/);
-    assert.match(grid, /const startOffset = \(root\.first\.getDay\(\) \+ 6\) % 7;/);
-    assert.match(grid, /CalendarHelpers\.eventsInRange\([\s\S]*?, 3\)/);
+    assert.match(grid, /readonly property int startOffset: \(first\.getDay\(\) \+ 6\) % 7/);
+    assert.match(grid, /CalendarHelpers\.monthDayDots\(root\.events, root\.first, 3\)/);
+    assert.doesNotMatch(grid, /eventsInRange/);
     assert.match(grid, /color: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
     assert.match(grid, /: day\.inMonth \|\| day\.isSelected \? Theme\.textHi : Theme\.textFaint/);
     assert.match(grid, /property real cellHeight: Math\.max\(32, Theme\.scaled\(32\)\)/);
@@ -462,36 +474,50 @@ test("the Day sheet is a calendar-only vertical agenda with edit/create and them
     assert.doesNotMatch(sheet, /Theme\.typography\.clock/);
     assert.doesNotMatch(sheet, /weather_sky\.frag\.qsb/);
 
-    // Choosing a date on the month grid selects it and scrolls the vertical
-    // schedule to that day rather than closing the popover.
+    // Choosing a date on the month grid selects it and scrolls the virtualized
+    // ListView schedule to that day rather than closing the popover.
     assert.match(sheet, /MonthGrid \{[\s\S]*?month: root\.shownMonth[\s\S]*?selected: root\.selectedDate[\s\S]*?onChosen: date => root\.chooseDay\(date\)/);
     assert.match(sheet, /onVisibleChanged: \{\s*if \(visible\) \{[\s\S]{0,120}?monthOffset = 0;/);
     assert.match(sheet, /Calendar\.ensureMonth\(shownMonth, false\)/);
+    assert.match(sheet, /ListView \{\s*id: agendaList/);
 
-    // Every scrollable area (agenda, event details, edit/new form) uses
-    // Cybex OS's themed ScrollChrome as a viewport sibling, never a standard
-    // Qt ScrollBar or ScrollView.
-    assert.doesNotMatch(sheet, /\bScrollBar\b|\bScrollView\b/);
-    for (const target of ["agendaFlick", "detailFlick", "formFlick"]) {
-        assert.match(sheet, new RegExp(
-            `ScrollChrome \\{\\s*anchors\\.fill: ${target}\\s*target: ${target}\\s*edgeColor: root\\.surfaceColor\\s*thumbColor: Theme\\.accent`
-        ), `${target} must pair with a viewport-pinned themed ScrollChrome`);
+    // Detail view, event editor, and inline pickers are lazy-loaded so opening
+    // the calendar popover only instantiates the visible month + agenda rows.
+    assert.match(sheet, /Loader \{\s*id: detailLoader[\s\S]*?active: root\.viewMode === "detail" && root\.activeEvent !== null/);
+    assert.match(sheet, /Loader \{\s*id: editorLoader[\s\S]*?active: root\.editing/);
+    assert.doesNotMatch(sheet, /CalendarDatePicker \{|CalendarTimePicker \{/);
+    assert.match(editor, /Loader \{\s*active: root\.sheet\.activePicker === "startDate"/);
+    assert.match(editor, /Loader \{\s*active: !root\.sheet\.draftAllDay\s*&& root\.sheet\.activePicker === "startTime"/);
+    assert.match(editor, /CalendarDatePicker \{/);
+    assert.match(editor, /CalendarTimePicker \{/);
+
+    // Warm-latch calendar in PopoutHost so reopens skip incubation, and skip
+    // unchanged payload reassignments on background refreshes.
+    assert.match(host, /warmNames:\s*\[[^\]]*"calendar"/);
+    assert.match(calendarSvc, /lastPayloadFingerprint/);
+
+    // Every scrollable area (agenda, event details, edit/new form, time slots)
+    // uses Cybex OS's themed ScrollChrome as a viewport sibling, never a
+    // standard Qt ScrollBar or ScrollView.
+    for (const [label, src] of [
+        ["DaySheetPopover", sheet],
+        ["CalendarEventDetail", detail],
+        ["CalendarEventEditor", editor],
+        ["CalendarTimePicker", timePicker]
+    ]) {
+        assert.doesNotMatch(src, /\bScrollBar\b|\bScrollView\b/, `${label} must not use Qt ScrollBar/ScrollView`);
     }
+    assert.match(sheet, /ScrollChrome \{\s*anchors\.fill: agendaList\s*target: agendaList\s*edgeColor: root\.surfaceColor\s*thumbColor: Theme\.accent/);
+    assert.match(detail, /ScrollChrome \{\s*anchors\.fill: detailFlick\s*target: detailFlick\s*edgeColor: root\.sheet\.surfaceColor\s*thumbColor: Theme\.accent/);
+    assert.match(editor, /ScrollChrome \{\s*anchors\.fill: formFlick\s*target: formFlick\s*edgeColor: root\.sheet\.surfaceColor\s*thumbColor: Theme\.accent/);
+    assert.match(timePicker, /ListView \{\s*id: slotList/);
+    assert.match(timePicker, /ScrollChrome \{\s*anchors\.fill: slotList\s*target: slotList\s*edgeColor: root\.edgeColor\s*thumbColor: Theme\.accent/);
 
     // Event detail, edit, create, and delete actions wire cleanly into Calendar.
     assert.match(sheet, /Calendar\.createEvent\(/);
     assert.match(sheet, /Calendar\.updateEvent\(/);
     assert.match(sheet, /Calendar\.deleteEvent\(/);
     assert.match(sheet, /function handleEscape\(\): bool/);
-
-    // Inline date and time pickers (with themed ScrollChrome) replace raw date/time typing.
-    assert.match(read("Popovers/qmldir"), /^CalendarDatePicker CalendarDatePicker\.qml$/m);
-    assert.match(read("Popovers/qmldir"), /^CalendarTimePicker CalendarTimePicker\.qml$/m);
-    assert.match(sheet, /CalendarDatePicker \{/);
-    assert.match(sheet, /CalendarTimePicker \{/);
-    const timePicker = read("Popovers/CalendarTimePicker.qml");
-    assert.doesNotMatch(timePicker, /\bScrollBar\b|\bScrollView\b/);
-    assert.match(timePicker, /ScrollChrome \{\s*anchors\.fill: slotFlick\s*target: slotFlick\s*edgeColor: root\.edgeColor\s*thumbColor: Theme\.accent/);
 
     // WeatherPopover retains the no-location prompt for the optional Weather pill.
     assert.match(weather, /id: locationPrompt\s*visible: !Weather\.locationSet/);
@@ -556,6 +582,43 @@ test("CalendarHelpers groups days, expands multi-day events, and keeps empty sel
     // All-day event sorts before timed event on dec7, and spans dec8 too.
     assert.deepEqual(groups[1].events.map(e => e.summary), ["Trip", "Standup"]);
     assert.deepEqual(groups[2].events.map(e => e.summary), ["Trip", "Dentist"]);
+
+    // Negative/unset anchor values (-1, null, NaN) never synthesize a 1970 day.
+    const noAnchor = Calendar.dayGroups(list, dec1, dec10, dec7, -1);
+    assert.deepEqual(noAnchor.map(g => g.dateIso), ["2026-12-07", "2026-12-08"]);
+
+    // Flat virtualized agendaRows + dayRowIndex lookup.
+    const rows = Calendar.agendaRows(list, dec1, dec10, dec7, dec5);
+    assert.deepEqual(rows.map(r => `${r.kind}:${r.dateIso}`), [
+        "day:2026-12-05",
+        "empty:2026-12-05",
+        "day:2026-12-07",
+        "event:2026-12-07",
+        "event:2026-12-07",
+        "day:2026-12-08",
+        "event:2026-12-08",
+        "event:2026-12-08"
+    ]);
+    assert.equal(Calendar.dayRowIndex(rows, dec5), 0);
+    assert.equal(Calendar.dayRowIndex(rows, dec7), 2);
+    assert.equal(Calendar.dayRowIndex(rows, dec8), 5);
+    assert.equal(Calendar.dayRowIndex(rows, dec9), -1);
+
+    // Single-pass monthDayDots buckets at most 3 colors across all 42 cells.
+    const dec2026First = new Date(2026, 11, 1); // Tuesday -> startOffset 1 (Nov 30 is cell 0)
+    const dense = [
+        event("A", new Date(2026, 11, 7, 8, 0).getTime(), new Date(2026, 11, 7, 9, 0).getTime(), { color: "#111111" }),
+        event("B", new Date(2026, 11, 7, 10, 0).getTime(), new Date(2026, 11, 7, 11, 0).getTime(), { color: "#222222" }),
+        event("C", new Date(2026, 11, 7, 12, 0).getTime(), new Date(2026, 11, 7, 13, 0).getTime(), { color: "#333333" }),
+        event("D", new Date(2026, 11, 7, 14, 0).getTime(), new Date(2026, 11, 7, 15, 0).getTime(), { color: "#444444" }),
+        event("Span", dec7, dec9, { allDay: true, color: "#555555" })
+    ];
+    const dots = Calendar.monthDayDots(dense, dec2026First, 3);
+    assert.equal(dots.length, 42);
+    // Dec 7 is offset 1 + 6 = cell 7; Dec 8 is cell 8; Dec 9 (exclusive end) is cell 9.
+    assert.deepEqual(dots[7], ["#111111", "#222222", "#333333"]);
+    assert.deepEqual(dots[8], ["#555555"]);
+    assert.deepEqual(dots[9], []);
 });
 
 test("CalendarHelpers validates drafts, parses 12h/24h times, and extracts meeting URLs", () => {
