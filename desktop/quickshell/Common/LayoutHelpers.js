@@ -131,6 +131,27 @@ function stackedDropIndex(columns, y) {
     return { col: column.id, idx: index };
 }
 
+// Where the centre section's horizontal anchor sits inside `centerCluster`,
+// in local coordinates (`centerCluster.x = barWidth / 2 - centerPin(...)`).
+//
+// At rest the entire middle section is centred around its own midpoint
+// (`totalWidth / 2`), so widgets beside the clock (Notes, Weather, plugins,
+// active quick actions, live activity) balance around the centre of the bar.
+// When hover-only quick actions expand, they grow outward on their own side
+// without sliding the clock out from under the pointer.
+function centerPin(options) {
+    options = options || {};
+    var totalWidth = Math.max(0, Number(options.totalWidth) || 0);
+    var hoverWidth = Math.max(0, Number(options.hoverWidth) || 0);
+    if (hoverWidth <= 0)
+        return totalWidth / 2;
+    var side = options.hoverSide === "right" ? "right" : "left";
+    var capped = Math.min(totalWidth, hoverWidth);
+    return side === "left"
+        ? (totalWidth + capped) / 2
+        : (totalWidth - capped) / 2;
+}
+
 function fitBar(options) {
     options = options || {};
     var available = Math.max(0, (options.width || 0) - 2 * (options.sideMargin || 0));
@@ -153,29 +174,32 @@ function fitBar(options) {
     var compact = [];
     var overflow = [];
 
+    function shrinkCenter(side, amount) {
+        if (asymmetricCenter && side === "left") {
+            center.left = Math.max(0, center.left - amount);
+        } else if (asymmetricCenter && side === "right") {
+            center.right = Math.max(0, center.right - amount);
+        } else {
+            center.left = Math.max(0, center.left - amount / 2);
+            center.right = Math.max(0, center.right - amount / 2);
+        }
+    }
+
     function apply(entry) {
         if (!entry || compact.indexOf(entry.id) !== -1)
             return;
         compact.push(entry.id);
         if (entry.col in widths) {
             widths[entry.col] = Math.max(0, widths[entry.col] - Math.max(0, entry.saving || 0));
-            if (entry.col === "center") {
-                var amount = Math.max(0, entry.saving || 0);
-                if (asymmetricCenter) {
-                    var side = entry.centerSide === "left" ? "left" : "right";
-                    center[side] = Math.max(0, center[side] - amount);
-                } else {
-                    center.left = Math.max(0, center.left - amount / 2);
-                    center.right = Math.max(0, center.right - amount / 2);
-                }
-            }
+            if (entry.col === "center")
+                shrinkCenter(entry.centerSide, Math.max(0, entry.saving || 0));
         }
     }
 
     function geometry() {
-        // Pin the semantic center (the clock slot), not the midpoint of a
-        // center cluster whose left and right contents can have different
-        // widths. Revealing quick actions then grows outward from the clock.
+        // Pin the centre section's anchor: its resting midpoint, so hover-only
+        // quick actions grow outward on their own side without shifting the
+        // clock out from under the pointer.
         var desired = available / 2 - center.left;
         var rightX = available - widths.right;
         return {
@@ -237,10 +261,8 @@ function fitBar(options) {
                 - (compact.indexOf(hidden.id) !== -1
                     ? Math.max(0, hidden.saving || 0) : 0));
             widths[hidden.col] = Math.max(0, widths[hidden.col] - hiddenWidth);
-            if (hidden.col === "center") {
-                var hiddenSide = hidden.centerSide === "left" ? "left" : "right";
-                center[hiddenSide] = Math.max(0, center[hiddenSide] - hiddenWidth);
-            }
+            if (hidden.col === "center")
+                shrinkCenter(hidden.centerSide, hiddenWidth);
             state = geometry();
             centerX = state.desired;
             shifted = false;
@@ -309,6 +331,7 @@ var exported = {
     barDropColumn: barDropColumn,
     barDropIndex: barDropIndex,
     stackedDropIndex: stackedDropIndex,
+    centerPin: centerPin,
     fitBar: fitBar,
     accumulateWheel: accumulateWheel,
     edgeFlareRadii: edgeFlareRadii

@@ -135,8 +135,14 @@ function priorityFit(fitBar, options) {
     if (media.col in widths)
         widths[media.col] = Math.max(0, widths[media.col] - chip);
     if (media.col === "center" && extents) {
-        var side = media.centerSide === "left" ? "left" : "right";
-        extents[side] = Math.max(0, extents[side] - chip);
+        if (media.centerSide === "left") {
+            extents.left = Math.max(0, extents.left - chip);
+        } else if (media.centerSide === "right") {
+            extents.right = Math.max(0, extents.right - chip);
+        } else {
+            extents.left = Math.max(0, extents.left - chip / 2);
+            extents.right = Math.max(0, extents.right - chip / 2);
+        }
     }
     // The More button holding the chip is on screen from the start.
     widths.right += Math.max(0, Number(options.overflowWidth) || 0);

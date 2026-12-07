@@ -118,14 +118,17 @@ test("inactive disclosure and persistent active actions use separate animated bl
         "the indicators must not depend on a shared notification-center target");
     assert.match(bar,
         /readonly property real centerPinBias:[\s\S]{0,180}?currentCenterExtents\(\)/,
-        "the clock pin must follow reveal geometry synchronously");
+        "the centre pin must follow reveal geometry synchronously");
     assert.doesNotMatch(bar, /centerPinBias\s*=/,
-        "the deferred fit pass must not assign the clock pin a frame late");
+        "the deferred fit pass must not assign the centre pin a frame late");
     assert.match(bar,
-        /id:\s*centerCluster[\s\S]*?x:\s*parent\.width \/ 2 - barWindow\.currentClockPin\(\)/,
-        "center placement must use the clock pin directly, without cancelling two changing widths");
-    assert.match(bar, /function itemCenterXWithin\([\s\S]*?position \+= current\.x/,
-        "clock placement must react to each intermediate Row layout position");
+        /id:\s*centerCluster[\s\S]*?x:\s*parent\.width \/ 2 - barWindow\.currentCenterPin\(\)/,
+        "center placement must use the centre pin directly, without cancelling two changing widths");
+    assert.match(bar, /LayoutHelpers\.centerPin\(/,
+        "center placement must centre the resting middle section while excluding hover-only disclosure");
+    assert.match(indicators, /restingWidth:\s*activeRow\.width/);
+    assert.match(indicators,
+        /hoverDisclosureWidth:\s*Settings\.modOpts\.indicators\.mode === "hover"[\s\S]{0,100}?root\.width - activeRow\.width/);
 });
 
 test("clock and weather own their targets without covering indicator actions", () => {
