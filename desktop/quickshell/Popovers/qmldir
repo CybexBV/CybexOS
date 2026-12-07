@@ -16,3 +16,4 @@ ReminderPopover ReminderPopover.qml
 PopoutPanel PopoutPanel.qml
 SectionLabel SectionLabel.qml
 Surface Surface.qml
+WeatherPopover WeatherPopover.qml

@@ -34,6 +34,15 @@ Singleton {
     property var calendars: []
     property var events: []
     property var sourceErrors: []
+    property bool mutating: false
+    property string mutationError: ""
+    property string pendingMutationAction: ""
+
+    readonly property var writableCalendars: CalendarHelpers.writableCalendars(calendars)
+    readonly property string defaultCalendarUid: CalendarHelpers.defaultCalendarUid(calendars)
+
+    signal mutationSucceeded(string action, string uid, string calendarUid)
+    signal mutationFailed(string message)
 
     // The Day sheet is the only surface that shows events, so it is the only
     // reason to poll: each open view holds a claim and asks for a fresh
@@ -168,6 +177,70 @@ Singleton {
         return CalendarHelpers.upcoming(events, now, end, limit);
     }
 
+    function dayGroups(windowStartMs, windowEndMs, todayMs, selectedMs) {
+        return CalendarHelpers.dayGroups(events, windowStartMs, windowEndMs,
+            todayMs, selectedMs);
+    }
+
+    function clearMutationError() {
+        mutationError = "";
+    }
+
+    function runMutation(action, payload) {
+        if (mutating || mutateRequest.running)
+            return false;
+        mutationError = "";
+        pendingMutationAction = action;
+        mutating = true;
+        const body = Object.assign({}, payload, { action: action });
+        mutateRequest.inputText = JSON.stringify(body) + "\n";
+        mutateRequest.running = true;
+        return true;
+    }
+
+    function createEvent(payload) {
+        return runMutation("create", payload);
+    }
+
+    function updateEvent(payload) {
+        return runMutation("update", payload);
+    }
+
+    function deleteEvent(calendarUid, uid, recurrenceId, scope) {
+        return runMutation("delete", {
+            calendarUid: calendarUid || "",
+            uid: uid || "",
+            recurrenceId: recurrenceId || "",
+            scope: scope || "all"
+        });
+    }
+
+    function finishMutation(code, body, errText) {
+        const action = pendingMutationAction;
+        pendingMutationAction = "";
+        mutating = false;
+        let reply = null;
+        try {
+            reply = JSON.parse(body);
+        } catch (error) {
+            console.warn("calendar mutation parse failed:", error);
+        }
+        if (code === 0 && reply && reply.ok === true) {
+            mutationError = "";
+            refresh();
+            mutationSucceeded(reply.action || action,
+                typeof reply.uid === "string" ? reply.uid : "",
+                typeof reply.calendarUid === "string" ? reply.calendarUid : "");
+            return;
+        }
+        const reason = (reply && typeof reply.error === "string" && reply.error.trim() !== "")
+            ? reply.error.trim()
+            : ProcHelpers.commandError("calendar-mutate.py", code, errText);
+        mutationError = reason;
+        console.warn("calendar mutation failed:", reason);
+        mutationFailed(reason);
+    }
+
     function manageAccounts() {
         Settings.showPanel("accounts");
     }
@@ -258,6 +331,18 @@ Singleton {
                 root.settle(exitSeen ? lastExit : ProcHelpers.NOT_STARTED, body, errText);
             }
         }
+    }
+
+    CommandRequest {
+        id: mutateRequest
+        command: [
+            "timeout", "25s",
+            "python3", "-B", Quickshell.shellDir + "/scripts/calendar-mutate.py"
+        ]
+        stdinEnabled: true
+        timeoutMs: 30000
+        timeoutMessage: I18n.tr("Calendar update timed out")
+        onCompleted: (code, body, errText) => root.finishMutation(code, body, errText)
     }
 
     Timer {

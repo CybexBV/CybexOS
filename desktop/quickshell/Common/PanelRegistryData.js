@@ -40,6 +40,7 @@
 
 var DRAWER_SOURCE = "Popovers/Drawer/DrawerPopover.qml";
 var DAY_SHEET_SOURCE = "Popovers/DaySheetPopover.qml";
+var WEATHER_SOURCE = "Popovers/WeatherPopover.qml";
 
 var PANELS = [
     // The Control Dashboard. One surface, six tabs; each established status
@@ -52,11 +53,10 @@ var PANELS = [
     { name: "battery", island: "right", moduleId: "batt", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "power" },
     { name: "notifications", island: "right", moduleId: "notifications", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "notifications" },
 
-    // The Day sheet: one view shared by the clock and the weather pill.
-    // centerAnchored so it opens in the same centred spot no matter which of
-    // the two triggers it — hovering between them must not move the surface.
+    // The clock opens the calendar sheet; the optional weather pill opens its
+    // own compact weather sheet. Both stay centred under the bar.
     { name: "calendar", island: "center", moduleId: "clock", source: DAY_SHEET_SOURCE, attached: true, centerAnchored: true },
-    { name: "weather", island: "center", moduleId: "weather", source: DAY_SHEET_SOURCE, attached: true, centerAnchored: true },
+    { name: "weather", island: "center", moduleId: "weather", source: WEATHER_SOURCE, attached: true, centerAnchored: true },
 
     { name: "notes", island: "center", moduleId: "notes", source: "Popovers/NotesPopover.qml" },
 

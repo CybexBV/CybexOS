@@ -1,8 +1,13 @@
-// Pure normalization and range helpers for the EDS calendar bridge. Keep Qt
-// APIs out of this file so the process/UI contract can be exercised by Node.
+// Pure normalization, grouping and validation helpers for the EDS calendar
+// bridge. Keep Qt APIs out of this file so the process/UI contract can be
+// exercised by Node.
 
 var DAY_MS = 24 * 60 * 60 * 1000;
 var DEFAULT_COLOR = "#62a0ea";
+var ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+var TIME_24_RE = /^(\d{1,2}):(\d{2})$/;
+var TIME_12_RE = /^(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)$/i;
+var HTTPS_URL_RE = /https:\/\/[^\s<>"')\]]+/i;
 
 function stringIn(value, fallback, limit) {
     var text = typeof value === "string" ? value : fallback;
@@ -20,6 +25,24 @@ function colorIn(value) {
         ? value : DEFAULT_COLOR;
 }
 
+function pad2(value) {
+    return value < 10 ? "0" + value : String(value);
+}
+
+function normalizeAttendee(value) {
+    if (!value || typeof value !== "object")
+        return null;
+    var name = stringIn(value.name, "", 160);
+    var email = stringIn(value.email, "", 200);
+    if (!name && !email)
+        return null;
+    return {
+        name: name || email,
+        email: email,
+        status: stringIn(value.status, "", 32)
+    };
+}
+
 function normalizeCalendar(value) {
     if (!value || typeof value !== "object")
         return null;
@@ -27,7 +50,9 @@ function normalizeCalendar(value) {
         uid: stringIn(value.uid, "", 300),
         name: stringIn(value.name, "Calendar", 160),
         color: colorIn(value.color),
-        isOnline: value.isOnline === true
+        isOnline: value.isOnline === true,
+        readonly: value.readonly === true,
+        isDefault: value.isDefault === true
     };
 }
 
@@ -39,6 +64,17 @@ function normalizeEvent(value) {
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs)
         return null;
     var allDay = value.allDay === true;
+    var rawAttendees = (Array.isArray(value.attendees) || value.attendees instanceof Array)
+        ? value.attendees : [];
+    var attendees = [];
+    for (var i = 0; i < rawAttendees.length && attendees.length < 40; i++) {
+        var attendee = normalizeAttendee(rawAttendees[i]);
+        if (attendee)
+            attendees.push(attendee);
+    }
+    var recurrenceId = stringIn(value.recurrenceId, "", 80);
+    var occurrenceId = stringIn(value.occurrenceId, recurrenceId, 80);
+    var recurrenceRule = stringIn(value.recurrenceRule, "", 240);
     return {
         id: stringIn(value.id, "", 700),
         uid: stringIn(value.uid, "", 300),
@@ -46,9 +82,18 @@ function normalizeEvent(value) {
         calendar: stringIn(value.calendar, "Calendar", 160),
         color: colorIn(value.color),
         isOnline: value.isOnline === true,
+        readonly: value.readonly === true,
         summary: stringIn(value.summary, "(Untitled event)", 500)
             || "(Untitled event)",
         location: stringIn(value.location, "", 500),
+        description: stringIn(value.description, "", 4000),
+        url: stringIn(value.url, "", 500),
+        recurrenceId: recurrenceId,
+        occurrenceId: occurrenceId,
+        recurring: value.recurring === true || recurrenceId !== "" || recurrenceRule !== "",
+        recurrenceRule: recurrenceRule,
+        organizer: stringIn(value.organizer, "", 200),
+        attendees: attendees,
         startMs: Math.floor(startMs),
         endMs: Math.floor(endMs),
         allDay: allDay
@@ -145,13 +190,288 @@ function upcoming(events, nowMs, endMs, limit) {
     return out.slice(0, limit === undefined ? out.length : Math.max(0, limit));
 }
 
+function localDayStartMs(value) {
+    var date = value instanceof Date ? value : new Date(value);
+    if (!Number.isFinite(date.getTime()))
+        return NaN;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function formatDateIso(value) {
+    var date = value instanceof Date ? value : new Date(value);
+    if (!Number.isFinite(date.getTime()))
+        return "";
+    return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate());
+}
+
+function parseDateIso(value) {
+    if (typeof value !== "string")
+        return null;
+    var match = ISO_DATE_RE.exec(value.trim());
+    if (!match)
+        return null;
+    var year = Number(match[1]);
+    var month = Number(match[2]);
+    var day = Number(match[3]);
+    var date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day)
+        return null;
+    return { year: year, month: month, day: day, ms: date.getTime() };
+}
+
+function parseTimeText(value) {
+    if (typeof value !== "string")
+        return null;
+    var trimmed = value.trim();
+    var m12 = TIME_12_RE.exec(trimmed);
+    if (m12) {
+        var h12 = Number(m12[1]);
+        var min12 = m12[2] === undefined ? 0 : Number(m12[2]);
+        var period = m12[3].toLowerCase().replace(/\./g, "");
+        if (h12 < 1 || h12 > 12 || min12 < 0 || min12 > 59)
+            return null;
+        var h24 = period === "pm" ? (h12 % 12) + 12 : (h12 % 12);
+        return { hours: h24, minutes: min12 };
+    }
+    var m24 = TIME_24_RE.exec(trimmed);
+    if (m24) {
+        var hours = Number(m24[1]);
+        var minutes = Number(m24[2]);
+        if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59)
+            return null;
+        return { hours: hours, minutes: minutes };
+    }
+    return null;
+}
+
+function formatTimeInput(value, use24Hour) {
+    var date = value instanceof Date ? value : new Date(value);
+    if (!Number.isFinite(date.getTime()))
+        return "";
+    var hours = date.getHours();
+    var minutes = date.getMinutes();
+    if (use24Hour)
+        return pad2(hours) + ":" + pad2(minutes);
+    var suffix = hours >= 12 ? "PM" : "AM";
+    var hour12 = hours % 12;
+    if (hour12 === 0)
+        hour12 = 12;
+    return hour12 + ":" + pad2(minutes) + " " + suffix;
+}
+
+function addDaysIso(dateIso, days) {
+    var parsed = parseDateIso(dateIso);
+    if (!parsed)
+        return "";
+    return formatDateIso(new Date(parsed.year, parsed.month - 1, parsed.day + days));
+}
+
+function inclusiveEndDateIso(event) {
+    if (!event)
+        return "";
+    if (!event.allDay)
+        return formatDateIso(event.endMs);
+    var endDay = new Date(event.endMs);
+    var startDayMs = localDayStartMs(event.startMs);
+    var inclusive = new Date(endDay.getFullYear(), endDay.getMonth(), endDay.getDate() - 1);
+    if (inclusive.getTime() < startDayMs)
+        return formatDateIso(startDayMs);
+    return formatDateIso(inclusive);
+}
+
+// Group events by local day across [windowStartMs, windowEndMs). Today (when
+// inside the window) and the selected date always get a section so clicking an
+// empty day on the month grid has a visible anchor to scroll to.
+function dayGroups(events, windowStartMs, windowEndMs, todayMs, selectedMs) {
+    var list = (Array.isArray(events) || events instanceof Array) ? events : [];
+    var startDay = localDayStartMs(windowStartMs);
+    var endDay = localDayStartMs(windowEndMs);
+    if (!Number.isFinite(startDay) || !Number.isFinite(endDay) || endDay <= startDay)
+        return [];
+
+    var todayDay = Number.isFinite(Number(todayMs)) ? localDayStartMs(todayMs) : NaN;
+    var selectedDay = Number.isFinite(Number(selectedMs)) ? localDayStartMs(selectedMs) : NaN;
+    var groups = [];
+    var seenSelected = false;
+
+    var cursor = new Date(startDay);
+    var safety = 0;
+    while (cursor.getTime() < endDay && safety < 400) {
+        safety++;
+        var dayStart = cursor.getTime();
+        var next = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+        var nextStart = next.getTime();
+        var matches = eventsInRange(list, dayStart, nextStart);
+        matches.sort(function(a, b) {
+            if (a.allDay !== b.allDay)
+                return a.allDay ? -1 : 1;
+            return a.startMs - b.startMs || a.endMs - b.endMs
+                || a.summary.localeCompare(b.summary);
+        });
+        var keep = matches.length > 0 || dayStart === todayDay || dayStart === selectedDay;
+        if (keep) {
+            if (dayStart === selectedDay)
+                seenSelected = true;
+            groups.push({
+                dayStartMs: dayStart,
+                dateIso: formatDateIso(cursor),
+                events: matches
+            });
+        }
+        cursor = next;
+    }
+
+    if (Number.isFinite(selectedDay) && !seenSelected) {
+        var selDate = new Date(selectedDay);
+        var selNext = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() + 1);
+        groups.push({
+            dayStartMs: selectedDay,
+            dateIso: formatDateIso(selDate),
+            events: eventsInRange(list, selectedDay, selNext.getTime())
+        });
+        groups.sort(function(a, b) { return a.dayStartMs - b.dayStartMs; });
+    }
+    return groups;
+}
+
+function writableCalendars(calendars) {
+    if (!(Array.isArray(calendars) || calendars instanceof Array))
+        return [];
+    return calendars.filter(function(cal) { return cal && cal.readonly !== true; });
+}
+
+function defaultCalendarUid(calendars) {
+    var writable = writableCalendars(calendars);
+    for (var i = 0; i < writable.length; i++) {
+        if (writable[i].isDefault)
+            return writable[i].uid;
+    }
+    return writable.length > 0 ? writable[0].uid : "";
+}
+
+function recurrenceKind(rrule) {
+    if (typeof rrule !== "string" || rrule.trim() === "")
+        return "none";
+    var parts = {};
+    rrule.toUpperCase().split(";").forEach(function(token) {
+        var idx = token.indexOf("=");
+        if (idx > 0)
+            parts[token.slice(0, idx).trim()] = token.slice(idx + 1).trim();
+    });
+    var freq = parts.FREQ || "";
+    var interval = Number(parts.INTERVAL || "1");
+    if (!Number.isFinite(interval) || interval < 1)
+        interval = 1;
+    if (freq === "DAILY" && interval === 1)
+        return "daily";
+    if (freq === "WEEKLY" && interval === 1 && parts.BYDAY === "MO,TU,WE,TH,FR")
+        return "weekdays";
+    if (freq === "WEEKLY" && interval === 1)
+        return "weekly";
+    if (freq === "MONTHLY" && interval === 1)
+        return "monthly";
+    if (freq === "YEARLY" && interval === 1)
+        return "yearly";
+    return freq !== "" ? "custom" : "none";
+}
+
+function extractMeetingUrl(event) {
+    if (!event || typeof event !== "object")
+        return "";
+    var fields = [event.url, event.location, event.description];
+    for (var i = 0; i < fields.length; i++) {
+        if (typeof fields[i] !== "string" || fields[i] === "")
+            continue;
+        var match = HTTPS_URL_RE.exec(fields[i]);
+        if (match)
+            return match[0].replace(/[.,;:!?]+$/, "");
+    }
+    return "";
+}
+
+function validateDraft(draft) {
+    if (!draft || typeof draft !== "object")
+        return { ok: false, errorKey: "invalid" };
+    var summary = stringIn(draft.summary, "", 500).trim();
+    if (!summary)
+        return { ok: false, errorKey: "missingTitle" };
+    var calendarUid = stringIn(draft.calendarUid, "", 300).trim();
+    if (!calendarUid)
+        return { ok: false, errorKey: "missingCalendar" };
+
+    var allDay = draft.allDay === true;
+    var startDate = parseDateIso(draft.startDate);
+    if (!startDate)
+        return { ok: false, errorKey: "invalidDate" };
+
+    var endDateText = typeof draft.endDate === "string" && draft.endDate.trim() !== ""
+        ? draft.endDate.trim() : draft.startDate.trim();
+    var endDate = parseDateIso(endDateText);
+    if (!endDate)
+        return { ok: false, errorKey: "invalidDate" };
+
+    var startMs;
+    var endMs;
+    var startDateIso = formatDateIso(new Date(startDate.year, startDate.month - 1, startDate.day));
+    var endDateIso;
+
+    if (allDay) {
+        if (endDate.ms < startDate.ms)
+            return { ok: false, errorKey: "endBeforeStart" };
+        startMs = startDate.ms;
+        var exclusiveEnd = new Date(endDate.year, endDate.month - 1, endDate.day + 1);
+        endMs = exclusiveEnd.getTime();
+        endDateIso = formatDateIso(exclusiveEnd);
+    } else {
+        var startTime = parseTimeText(draft.startTime);
+        var endTime = parseTimeText(draft.endTime);
+        if (!startTime || !endTime)
+            return { ok: false, errorKey: "invalidTime" };
+        startMs = new Date(startDate.year, startDate.month - 1, startDate.day,
+            startTime.hours, startTime.minutes, 0, 0).getTime();
+        endMs = new Date(endDate.year, endDate.month - 1, endDate.day,
+            endTime.hours, endTime.minutes, 0, 0).getTime();
+        if (endMs <= startMs)
+            return { ok: false, errorKey: "endBeforeStart" };
+        endDateIso = formatDateIso(new Date(endDate.year, endDate.month - 1, endDate.day));
+    }
+
+    return {
+        ok: true,
+        payload: {
+            calendarUid: calendarUid,
+            summary: summary,
+            location: stringIn(draft.location, "", 500).trim(),
+            description: stringIn(draft.description, "", 4000).trim(),
+            allDay: allDay,
+            startMs: startMs,
+            endMs: endMs,
+            startDate: startDateIso,
+            endDate: endDateIso
+        }
+    };
+}
+
 var exported = {
     DAY_MS: DAY_MS,
     DEFAULT_COLOR: DEFAULT_COLOR,
     normalizePayload: normalizePayload,
     overlaps: overlaps,
     eventsInRange: eventsInRange,
-    upcoming: upcoming
+    upcoming: upcoming,
+    localDayStartMs: localDayStartMs,
+    formatDateIso: formatDateIso,
+    parseDateIso: parseDateIso,
+    parseTimeText: parseTimeText,
+    formatTimeInput: formatTimeInput,
+    addDaysIso: addDaysIso,
+    inclusiveEndDateIso: inclusiveEndDateIso,
+    dayGroups: dayGroups,
+    writableCalendars: writableCalendars,
+    defaultCalendarUid: defaultCalendarUid,
+    recurrenceKind: recurrenceKind,
+    extractMeetingUrl: extractMeetingUrl,
+    validateDraft: validateDraft
 };
 
 if (typeof module !== "undefined" && module.exports)

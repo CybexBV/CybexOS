@@ -49,7 +49,7 @@ test("calendar payloads are bounded, sorted and deduplicated", () => {
     assert.deepEqual(payload.events.map(item => item.summary), ["First", "Later"]);
     assert.equal(payload.events[1].color, Calendar.DEFAULT_COLOR);
     assert.deepEqual(payload.calendars, [
-        { uid: "work", name: "Work", color: "#abc123", isOnline: true }
+        { uid: "work", name: "Work", color: "#abc123", isOnline: true, readonly: false, isDefault: false }
     ]);
     assert.deepEqual(payload.sourceErrors,
         [{ calendar: "Private", message: "offline" }]);
@@ -109,8 +109,10 @@ LOG_LOCK = threading.Lock()
 
 
 class _Time:
-    def __init__(self, seconds):
+    def __init__(self, seconds, is_date=False, ical_str=None):
         self.seconds = seconds
+        self._is_date = is_date
+        self._ical_str = ical_str or f"T{seconds}"
     def is_null_time(self):
         return False
     def get_timezone(self):
@@ -118,12 +120,41 @@ class _Time:
     def as_timet_with_zone(self, zone):
         return self.seconds
     def is_date(self):
-        return False
+        return self._is_date
+    def as_ical_string(self):
+        return self._ical_str
+
+
+class _Param:
+    def __init__(self, value):
+        self.value = value
+    def get_cn(self):
+        return self.value
+    def get_partstat(self):
+        return self.value
+
+
+class _Prop:
+    def __init__(self, kind, value, params=None):
+        self.kind = kind
+        self.value = value
+        self.params = params or {}
+    def get_value_as_string(self):
+        return self.value
+    def get_url(self):
+        return self.value
+    def get_organizer(self):
+        return self.value
+    def get_attendee(self):
+        return self.value
+    def get_first_parameter(self, kind):
+        return _Param(self.params[kind]) if kind in self.params else None
 
 
 class _Component:
     def __init__(self, spec):
         self.spec = spec
+        self._iter_pos = {}
     def get_status(self):
         return self.spec.get("status", "confirmed")
     def get_uid(self):
@@ -131,19 +162,48 @@ class _Component:
     def get_summary(self):
         return self.spec.get("summary")
     def get_location(self):
-        return ""
+        return self.spec.get("location", "")
+    def get_description(self):
+        return self.spec.get("description", "")
+    def get_recurrenceid(self):
+        rid = self.spec.get("recurrenceId")
+        return _Time(self.spec["start"], ical_str=rid) if rid else None
+    def _props_for(self, kind):
+        if kind == "URL" and self.spec.get("url"):
+            return [_Prop("URL", self.spec["url"])]
+        if kind == "RRULE" and self.spec.get("rrule"):
+            return [_Prop("RRULE", self.spec["rrule"])]
+        if kind == "ATTENDEE":
+            return [
+                _Prop("ATTENDEE", f"mailto:{a['email']}", {"CN": a.get("name", ""), "PARTSTAT": a.get("status", "ACCEPTED")})
+                for a in self.spec.get("attendees", [])
+            ]
+        return []
+    def get_first_property(self, kind):
+        props = self._props_for(kind)
+        self._iter_pos[kind] = 1
+        return props[0] if props else None
+    def get_next_property(self, kind):
+        props = self._props_for(kind)
+        idx = self._iter_pos.get(kind, 0)
+        self._iter_pos[kind] = idx + 1
+        return props[idx] if idx < len(props) else None
 
 
 class _Client:
     def __init__(self, spec):
         self.spec = spec
+    def is_readonly(self):
+        return bool(self.spec.get("readonly", False))
     def set_default_timezone(self, zone):
         pass
     def generate_instances_sync(self, start, end, cancellable, callback, data):
         if self.spec.get("generateError"):
             raise RuntimeError(self.spec["generateError"])
         for event in self.spec.get("events", []):
-            callback(_Component(event), _Time(event["start"]), _Time(event["end"]),
+            callback(_Component(event),
+                     _Time(event["start"], bool(event.get("allDay", False))),
+                     _Time(event["end"], bool(event.get("allDay", False))),
                      None, None)
 
 
@@ -179,6 +239,14 @@ class _Registry:
     def list_sources(self, extension):
         return [_Source(spec) for spec in CONFIG["sources"]]
     def ref_source(self, uid):
+        for spec in CONFIG["sources"]:
+            if spec["uid"] == uid:
+                return _Source(spec)
+        return None
+    def ref_default_calendar(self):
+        for spec in CONFIG["sources"]:
+            if spec.get("default"):
+                return _Source(spec)
         return None
 
 
@@ -190,6 +258,15 @@ class ICalGLib:
     class PropertyStatus:
         CANCELLED = "cancelled"
         DELETED = "deleted"
+    class PropertyKind:
+        URL_PROPERTY = "URL"
+        RRULE_PROPERTY = "RRULE"
+        RDATE_PROPERTY = "RDATE"
+        ORGANIZER_PROPERTY = "ORGANIZER"
+        ATTENDEE_PROPERTY = "ATTENDEE"
+    class ParameterKind:
+        CN_PARAMETER = "CN"
+        PARTSTAT_PARAMETER = "PARTSTAT"
 
 
 class ECal:
@@ -357,33 +434,548 @@ test("the deadline keeps the calendars that answered and names the one that did 
 
 test("the Day sheet says when a calendar could not be read", () => {
     // A timed-out calendar leaves the others' events on screen; without a
-    // note the Day sheet's week and next events look complete.
-    const warning = /Text \{\s*visible: Calendar\.partialWarning !== "" && Calendar\.ready[\s\S]{0,120}?text: Calendar\.partialWarning/;
+    // note the Day sheet's schedule looks complete.
+    const warning = /Text \{\s*id: partialWarningText\s*visible: Calendar\.partialWarning !== "" && Calendar\.ready[\s\S]{0,120}?text: Calendar\.partialWarning/;
     assert.match(read("Popovers/DaySheetPopover.qml"), warning);
 });
 
-test("the Day sheet draws the shared month grid", () => {
+test("the Day sheet is a calendar-only vertical agenda with edit/create and themed scrollbars", () => {
     const grid = read("Popovers/MonthGrid.qml");
     const sheet = read("Popovers/DaySheetPopover.qml");
+    const weather = read("Popovers/WeatherPopover.qml");
 
     assert.match(read("Popovers/qmldir"), /^MonthGrid MonthGrid\.qml$/m);
+    assert.match(read("Popovers/qmldir"), /^WeatherPopover WeatherPopover\.qml$/m);
+
     // Six Monday-first weeks; three marks at most; today is the accent pill
     // and a chosen date a selected tile.
     assert.match(grid, /model: 42/);
     assert.match(grid, /const startOffset = \(root\.first\.getDay\(\) \+ 6\) % 7;/);
     assert.match(grid, /CalendarHelpers\.eventsInRange\([\s\S]*?, 3\)/);
     assert.match(grid, /color: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
-    // The month shown is in full-strength text and the months either side
-    // in the faintest 4.5:1 step, and every date is at least a 32 px target
-    // (2026-11-24).
     assert.match(grid, /: day\.inMonth \|\| day\.isSelected \? Theme\.textHi : Theme\.textFaint/);
     assert.match(grid, /property real cellHeight: Math\.max\(32, Theme\.scaled\(32\)\)/);
     assert.match(grid, /signal chosen\(var date\)/);
-    // The sheet's grid opens the calendar app on the date, as its week did.
-    assert.match(sheet, /MonthGrid \{[\s\S]*?month: root\.shownMonth[\s\S]*?onChosen: date => \{\s*Popouts\.close\(\);\s*Calendar\.openCalendar\(date\);/);
-    // Browsing another month fetches its events; each open starts on today's.
-    assert.match(sheet, /onVisibleChanged: \{\s*if \(visible\)\s*monthOffset = 0;/);
+
+    // Clock hero and weather details moved off the calendar popover.
+    assert.doesNotMatch(sheet, /\bWeather\./);
+    assert.doesNotMatch(sheet, /Theme\.typography\.clock/);
+    assert.doesNotMatch(sheet, /weather_sky\.frag\.qsb/);
+
+    // Choosing a date on the month grid selects it and scrolls the vertical
+    // schedule to that day rather than closing the popover.
+    assert.match(sheet, /MonthGrid \{[\s\S]*?month: root\.shownMonth[\s\S]*?selected: root\.selectedDate[\s\S]*?onChosen: date => root\.chooseDay\(date\)/);
+    assert.match(sheet, /onVisibleChanged: \{\s*if \(visible\) \{[\s\S]{0,120}?monthOffset = 0;/);
     assert.match(sheet, /Calendar\.ensureMonth\(shownMonth, false\)/);
-    // The sky without a location is a prompt with one action.
-    assert.match(sheet, /id: locationPrompt\s*visible: !Weather\.locationSet/);
+
+    // Every scrollable area (agenda, event details, edit/new form) uses
+    // Cybex OS's themed ScrollChrome as a viewport sibling, never a standard
+    // Qt ScrollBar or ScrollView.
+    assert.doesNotMatch(sheet, /\bScrollBar\b|\bScrollView\b/);
+    for (const target of ["agendaFlick", "detailFlick", "formFlick"]) {
+        assert.match(sheet, new RegExp(
+            `ScrollChrome \\{\\s*anchors\\.fill: ${target}\\s*target: ${target}\\s*edgeColor: root\\.surfaceColor\\s*thumbColor: Theme\\.accent`
+        ), `${target} must pair with a viewport-pinned themed ScrollChrome`);
+    }
+
+    // Event detail, edit, create, and delete actions wire cleanly into Calendar.
+    assert.match(sheet, /Calendar\.createEvent\(/);
+    assert.match(sheet, /Calendar\.updateEvent\(/);
+    assert.match(sheet, /Calendar\.deleteEvent\(/);
+    assert.match(sheet, /function handleEscape\(\): bool/);
+
+    // WeatherPopover retains the no-location prompt for the optional Weather pill.
+    assert.match(weather, /id: locationPrompt\s*visible: !Weather\.locationSet/);
+});
+
+test("CalendarHelpers groups days, expands multi-day events, and keeps empty selected days", () => {
+    const dec1 = new Date(2026, 11, 1).getTime();
+    const dec10 = new Date(2026, 11, 10).getTime();
+    const dec7 = new Date(2026, 11, 7).getTime();
+    const dec8 = new Date(2026, 11, 8).getTime();
+    const dec9 = new Date(2026, 11, 9).getTime();
+
+    const list = [
+        event("Trip", dec7, dec9, { allDay: true }),
+        event("Standup", new Date(2026, 11, 7, 9, 30).getTime(),
+            new Date(2026, 11, 7, 10, 0).getTime()),
+        event("Dentist", new Date(2026, 11, 8, 11, 0).getTime(),
+            new Date(2026, 11, 8, 11, 45).getTime())
+    ];
+    // Selected day dec5 has no events, today is dec7.
+    const dec5 = new Date(2026, 11, 5).getTime();
+    const groups = Calendar.dayGroups(list, dec1, dec10, dec7, dec5);
+    assert.deepEqual(groups.map(g => g.dateIso), ["2026-12-05", "2026-12-07", "2026-12-08"]);
+    assert.deepEqual(groups[0].events, []);
+    // All-day event sorts before timed event on dec7, and spans dec8 too.
+    assert.deepEqual(groups[1].events.map(e => e.summary), ["Trip", "Standup"]);
+    assert.deepEqual(groups[2].events.map(e => e.summary), ["Trip", "Dentist"]);
+});
+
+test("CalendarHelpers validates drafts, parses 12h/24h times, and extracts meeting URLs", () => {
+    assert.equal(Calendar.parseDateIso("2026-02-30"), null);
+    assert.deepEqual(Calendar.parseTimeText("9:30"), { hours: 9, minutes: 30 });
+    assert.deepEqual(Calendar.parseTimeText("2:15 PM"), { hours: 14, minutes: 15 });
+    assert.deepEqual(Calendar.parseTimeText("12:00 am"), { hours: 0, minutes: 0 });
+    assert.equal(Calendar.parseTimeText("25:00"), null);
+
+    const missingTitle = Calendar.validateDraft({
+        calendarUid: "work", summary: "   ", allDay: false,
+        startDate: "2026-12-07", startTime: "09:00", endTime: "10:00"
+    });
+    assert.equal(missingTitle.ok, false);
+    assert.equal(missingTitle.errorKey, "missingTitle");
+
+    const reversed = Calendar.validateDraft({
+        calendarUid: "work", summary: "Sync", allDay: false,
+        startDate: "2026-12-07", endDate: "2026-12-07",
+        startTime: "11:00", endTime: "10:00"
+    });
+    assert.equal(reversed.ok, false);
+    assert.equal(reversed.errorKey, "endBeforeStart");
+
+    const allDay = Calendar.validateDraft({
+        calendarUid: "work", summary: "Conference", allDay: true,
+        startDate: "2026-12-07", endDate: "2026-12-08",
+        location: "Amsterdam", description: "Bring badge"
+    });
+    assert.equal(allDay.ok, true);
+    assert.equal(allDay.payload.startDate, "2026-12-07");
+    assert.equal(allDay.payload.endDate, "2026-12-09"); // exclusive for iCal
+
+    assert.equal(Calendar.recurrenceKind("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), "weekdays");
+    assert.equal(Calendar.recurrenceKind("FREQ=DAILY"), "daily");
+    assert.equal(Calendar.recurrenceKind("FREQ=YEARLY"), "yearly");
+    assert.equal(Calendar.extractMeetingUrl({
+        url: "", location: "Join at https://meet.example.com/abc-123.", description: ""
+    }), "https://meet.example.com/abc-123");
+    assert.equal(Calendar.extractMeetingUrl({
+        url: "javascript:alert(1)", location: "http://insecure.example", description: ""
+    }), "");
+
+    const cals = [
+        { uid: "ro", name: "Birthdays", readonly: true, isDefault: true },
+        { uid: "home", name: "Home", readonly: false, isDefault: false },
+        { uid: "work", name: "Work", readonly: false, isDefault: true }
+    ];
+    assert.deepEqual(Calendar.writableCalendars(cals).map(c => c.uid), ["home", "work"]);
+    assert.equal(Calendar.defaultCalendarUid(cals), "work");
+});
+
+test("calendar-events.py reports readonly, default calendar, notes, recurrence, and attendees", () => {
+    const { run, payload } = runFakeEds([
+        {
+            uid: "work", name: "Work", default: true, readonly: false,
+            events: [{
+                uid: "m1", summary: "Standup", start: 3000, end: 4800,
+                location: "Room 4B", description: "Daily check-in",
+                url: "https://meet.example.com/standup",
+                rrule: "FREQ=WEEKLY;BYDAY=MO",
+                attendees: [{ name: "Anna", email: "anna@example.com", status: "ACCEPTED" }]
+            }]
+        },
+        {
+            uid: "birthdays", name: "Birthdays", readonly: true,
+            events: [{ uid: "b1", summary: "Emma", start: 5000, end: 91400, allDay: true }]
+        }
+    ], 10);
+    assert.equal(run.status, 0, run.stderr);
+    const workCal = payload.calendars.find(c => c.uid === "work");
+    const bdayCal = payload.calendars.find(c => c.uid === "birthdays");
+    assert.equal(workCal.readonly, false);
+    assert.equal(workCal.isDefault, true);
+    assert.equal(bdayCal.readonly, true);
+    assert.equal(bdayCal.isDefault, false);
+
+    const standup = payload.events.find(e => e.uid === "m1");
+    assert.equal(standup.description, "Daily check-in");
+    assert.equal(standup.url, "https://meet.example.com/standup");
+    assert.equal(standup.recurring, true);
+    assert.equal(standup.recurrenceRule, "FREQ=WEEKLY;BYDAY=MO");
+    assert.equal(standup.occurrenceId, "T3000");
+    assert.equal(standup.readonly, false);
+    assert.deepEqual(standup.attendees, [
+        { name: "Anna", email: "anna@example.com", status: "ACCEPTED" }
+    ]);
+    const bday = payload.events.find(e => e.uid === "b1");
+    assert.equal(bday.readonly, true);
+});
+
+const FAKE_MUTATE_GI = String.raw`
+import json, os
+
+STATE = json.loads(os.environ["FAKE_MUTATE_STATE"])
+OUT_LOG = os.environ["FAKE_MUTATE_LOG"]
+
+
+def record(entry):
+    with open(OUT_LOG, "a") as handle:
+        handle.write(json.dumps(entry) + "\n")
+
+
+class _Zone:
+    def __init__(self, tzid):
+        self._tzid = tzid
+    def get_tzid(self):
+        return self._tzid
+
+
+class _Time:
+    def __init__(self, seconds=0, is_date=False, raw="", is_utc=False):
+        self.seconds = seconds
+        self._is_date = is_date
+        self.raw = raw
+        self._is_utc = is_utc
+    def is_null_time(self):
+        return False
+    def is_date(self):
+        return self._is_date
+    def is_utc(self):
+        return self._is_utc
+    def get_timezone(self):
+        return None
+    def as_timet_with_zone(self, zone):
+        return self.seconds
+
+
+class _Param:
+    def __init__(self, name, value):
+        self.name = name
+        self.value = value
+
+
+class _Prop:
+    def __init__(self, kind, value):
+        self.kind = kind
+        self.value = value
+        self.params = []
+    def add_parameter(self, param):
+        self.params.append((param.name, param.value))
+
+
+class _Component:
+    def __init__(self, data=None):
+        data = data or {}
+        self.uid = data.get("uid", "")
+        self.props = {}
+        for key in ("SUMMARY", "LOCATION", "DESCRIPTION", "RRULE", "DURATION", "ATTENDEE", "X-KEEP"):
+            if key in data:
+                self.props[key] = [_Prop(key, data[key])]
+        if "start" in data:
+            self.props["DTSTART"] = [_Prop("DTSTART", _Time(seconds=data["start"], is_date=bool(data.get("allDay", False))))]
+        if "end" in data:
+            self.props["DTEND"] = [_Prop("DTEND", _Time(seconds=data["end"], is_date=bool(data.get("allDay", False))))]
+    def get_uid(self):
+        return self.uid
+    def get_dtstart(self):
+        items = self.props.get("DTSTART")
+        return items[0].value if items else None
+    def get_first_property(self, kind):
+        items = self.props.get(kind)
+        return items[0] if items else None
+    def remove_property(self, prop):
+        items = self.props.get(prop.kind, [])
+        if prop in items:
+            items.remove(prop)
+    def add_property(self, prop):
+        self.props.setdefault(prop.kind, []).append(prop)
+    def set_summary(self, value):
+        self.props["SUMMARY"] = [_Prop("SUMMARY", value)]
+    def set_location(self, value):
+        self.props["LOCATION"] = [_Prop("LOCATION", value)]
+    def set_description(self, value):
+        self.props["DESCRIPTION"] = [_Prop("DESCRIPTION", value)]
+    def snapshot(self):
+        out = {}
+        for kind, items in self.props.items():
+            if not items:
+                continue
+            val = items[0].value
+            if isinstance(val, _Time):
+                out[kind] = {"seconds": val.seconds, "isDate": val._is_date, "raw": val.raw, "params": items[0].params}
+            else:
+                out[kind] = val
+        return out
+
+
+class _Client:
+    def __init__(self, spec):
+        self.spec = spec
+    def is_readonly(self):
+        return bool(self.spec.get("readonly", False))
+    def set_default_timezone(self, zone):
+        pass
+    def add_timezone_sync(self, zone, cancellable):
+        return True
+    def get_object_sync(self, uid, rid, cancellable):
+        key = f"{uid}:{rid}" if rid else uid
+        found = self.spec.get("objects", {}).get(key)
+        if found is None:
+            raise RuntimeError("not found")
+        return True, _Component(found)
+    def create_object_sync(self, comp, flags, cancellable):
+        if self.spec.get("failCreate"):
+            return False, ""
+        uid = self.spec.get("createdUid", "created-1")
+        comp.uid = uid
+        record({"op": "create", "cal": self.spec["uid"], "uid": uid, "comp": comp.snapshot()})
+        return True, uid
+    def modify_object_sync(self, comp, mod, flags, cancellable):
+        record({"op": "modify", "cal": self.spec["uid"], "uid": comp.uid, "mod": mod, "comp": comp.snapshot()})
+        return True
+    def remove_object_sync(self, uid, rid, mod, flags, cancellable):
+        record({"op": "remove", "cal": self.spec["uid"], "uid": uid, "rid": rid, "mod": mod})
+        return True
+
+
+class _Source:
+    def __init__(self, spec):
+        self.spec = spec
+    def get_enabled(self):
+        return self.spec.get("enabled", True)
+
+
+class _Registry:
+    def ref_source(self, uid):
+        for spec in STATE["sources"]:
+            if spec["uid"] == uid:
+                return _Source(spec)
+        return None
+
+
+class EDataServer:
+    class SourceRegistry:
+        @staticmethod
+        def new_sync(cancellable):
+            return _Registry()
+
+
+class ECal:
+    class ClientSourceType:
+        EVENTS = "events"
+    class OperationFlags:
+        NONE = 0
+    class ObjModType:
+        THIS = "THIS"
+        ALL = "ALL"
+    @staticmethod
+    def util_get_system_timezone():
+        return _Zone("Europe/Amsterdam")
+    class Client:
+        @staticmethod
+        def connect_sync(source, source_type, wait, cancellable):
+            return _Client(source.spec)
+
+
+class ICalGLib:
+    class PropertyKind:
+        SUMMARY_PROPERTY = "SUMMARY"
+        LOCATION_PROPERTY = "LOCATION"
+        DESCRIPTION_PROPERTY = "DESCRIPTION"
+        DTSTART_PROPERTY = "DTSTART"
+        DTEND_PROPERTY = "DTEND"
+        DTSTAMP_PROPERTY = "DTSTAMP"
+        DURATION_PROPERTY = "DURATION"
+        RRULE_PROPERTY = "RRULE"
+        RDATE_PROPERTY = "RDATE"
+        EXDATE_PROPERTY = "EXDATE"
+        RECURRENCEID_PROPERTY = "RECURRENCEID"
+        UID_PROPERTY = "UID"
+    class Timezone:
+        @staticmethod
+        def get_utc_timezone():
+            return _Zone("UTC")
+    class Parameter:
+        @staticmethod
+        def new_tzid(tzid):
+            return _Param("TZID", tzid)
+    class Property:
+        @staticmethod
+        def new_dtstart(t): return _Prop("DTSTART", t)
+        @staticmethod
+        def new_dtend(t): return _Prop("DTEND", t)
+        @staticmethod
+        def new_dtstamp(t): return _Prop("DTSTAMP", t)
+        @staticmethod
+        def new_recurrenceid(t): return _Prop("RECURRENCEID", t)
+    class Time:
+        @staticmethod
+        def new_from_string(s):
+            return _Time(is_date=(len(s) == 8), raw=s, is_utc=s.endswith("Z"))
+        @staticmethod
+        def new_from_timet_with_zone(seconds, only_date, zone):
+            return _Time(seconds=seconds, is_date=bool(only_date), is_utc=(zone.get_tzid() == "UTC"))
+        @staticmethod
+        def new_current_with_zone(zone):
+            return _Time(seconds=999999, is_utc=True)
+    class Component:
+        @staticmethod
+        def new_vevent():
+            return _Component()
+`;
+
+function runFakeMutate(sources, request) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "calendar-mutate-"));
+    try {
+        const gi = path.join(tmp, "gi");
+        fs.mkdirSync(path.join(gi, "repository"), { recursive: true });
+        fs.writeFileSync(path.join(gi, "__init__.py"),
+            "def require_version(namespace, version):\n    pass\n");
+        fs.writeFileSync(path.join(gi, "repository", "__init__.py"), FAKE_MUTATE_GI);
+        const log = path.join(tmp, "ops.log");
+        fs.writeFileSync(log, "");
+        const helper = path.join(shellDir, "scripts", "calendar-mutate.py");
+        const script = [
+            "import importlib.util, sys",
+            `sys.path.insert(0, ${JSON.stringify(tmp)})`,
+            `spec = importlib.util.spec_from_file_location("calendar_mutate", ${JSON.stringify(helper)})`,
+            "module = importlib.util.module_from_spec(spec)",
+            "spec.loader.exec_module(module)",
+            "module.main(sys.stdin.readline())",
+        ].join("\n");
+        const run = spawnSync("python3", ["-B", "-c", script], {
+            encoding: "utf8",
+            input: JSON.stringify(request) + "\n",
+            timeout: 15000,
+            env: {
+                ...process.env,
+                FAKE_MUTATE_STATE: JSON.stringify({ sources }),
+                FAKE_MUTATE_LOG: log,
+            },
+        });
+        return {
+            run,
+            reply: run.stdout ? JSON.parse(run.stdout) : null,
+            ops: fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean)
+                .map(line => JSON.parse(line)),
+        };
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+}
+
+test("calendar-mutate.py creates timed and all-day events and rejects read-only calendars", () => {
+    const sources = [
+        { uid: "work", readonly: false, createdUid: "new-42" },
+        { uid: "birthdays", readonly: true }
+    ];
+    const created = runFakeMutate(sources, {
+        action: "create", calendarUid: "work", summary: "Design sync",
+        location: "Room 4B", description: "Agenda notes",
+        allDay: false, startMs: 1796634000000, endMs: 1796637600000
+    });
+    assert.equal(created.run.status, 0, created.run.stderr);
+    assert.deepEqual(created.reply, { ok: true, action: "create", uid: "new-42", calendarUid: "work" });
+    assert.equal(created.ops.length, 1);
+    assert.equal(created.ops[0].comp.SUMMARY, "Design sync");
+    assert.equal(created.ops[0].comp.LOCATION, "Room 4B");
+    assert.equal(created.ops[0].comp.DTSTART.isDate, false);
+    assert.deepEqual(created.ops[0].comp.DTSTART.params, [["TZID", "Europe/Amsterdam"]]);
+
+    const allDay = runFakeMutate(sources, {
+        action: "create", calendarUid: "work", summary: "Offsite",
+        allDay: true, startMs: 1796601600000, endMs: 1796688000000,
+        startDate: "2026-12-07", endDate: "2026-12-08"
+    });
+    assert.equal(allDay.reply.ok, true);
+    assert.equal(allDay.ops[0].comp.DTSTART.isDate, true);
+    assert.equal(allDay.ops[0].comp.DTSTART.raw, "20261207");
+    assert.equal(allDay.ops[0].comp.DTEND.raw, "20261208");
+
+    const ro = runFakeMutate(sources, {
+        action: "create", calendarUid: "birthdays", summary: "Nope",
+        allDay: false, startMs: 1000, endMs: 2000
+    });
+    assert.equal(ro.reply.ok, false);
+    assert.match(ro.reply.error, /read-only/i);
+    assert.equal(ro.ops.length, 0);
+});
+
+test("calendar-mutate.py modifies preserving unknown fields, handles recurring scope, moves, and deletes", () => {
+    const sources = [
+        {
+            uid: "work", readonly: false,
+            objects: {
+                "e1": {
+                    uid: "e1", SUMMARY: "Old title", LOCATION: "Room 1",
+                    DESCRIPTION: "Old note", DURATION: "PT1H",
+                    ATTENDEE: "mailto:anna@example.com", "X-KEEP": "yes",
+                    start: 10000, end: 13600
+                },
+                "rec1": {
+                    uid: "rec1", SUMMARY: "Weekly sync", RRULE: "FREQ=WEEKLY",
+                    start: 100000, end: 103600
+                }
+            }
+        },
+        { uid: "personal", readonly: false, createdUid: "moved-9" },
+        { uid: "broken", readonly: false, failCreate: true }
+    ];
+
+    // Modify preserves ATTENDEE and X-KEEP, strips DURATION, and clears empty LOCATION.
+    const edited = runFakeMutate(sources, {
+        action: "update", calendarUid: "work", uid: "e1",
+        summary: "New title", location: "", description: "Updated",
+        allDay: false, startMs: 20000000, endMs: 23600000
+    });
+    assert.equal(edited.reply.ok, true);
+    assert.equal(edited.ops[0].op, "modify");
+    assert.equal(edited.ops[0].comp.SUMMARY, "New title");
+    assert.equal(edited.ops[0].comp.LOCATION, undefined);
+    assert.equal(edited.ops[0].comp.DURATION, undefined);
+    assert.equal(edited.ops[0].comp.ATTENDEE, "mailto:anna@example.com");
+    assert.equal(edited.ops[0].comp["X-KEEP"], "yes");
+
+    // Recurring edit with scope="this" detaches with RECURRENCE-ID and drops RRULE.
+    const editThis = runFakeMutate(sources, {
+        action: "update", calendarUid: "work", uid: "rec1",
+        recurring: true, recurrenceId: "20261214T093000", scope: "this",
+        originalStartMs: 500000000,
+        summary: "One-off sync", allDay: false, startMs: 500000000, endMs: 503600000
+    });
+    assert.equal(editThis.reply.ok, true);
+    assert.equal(editThis.ops[0].mod, "THIS");
+    assert.equal(editThis.ops[0].comp.RRULE, undefined);
+    assert.equal(editThis.ops[0].comp.RECURRENCEID.raw, "20261214T093000");
+
+    // Recurring edit with scope="all" shifts master start by delta (+1800s) instead of jumping to occurrence date.
+    const editAll = runFakeMutate(sources, {
+        action: "update", calendarUid: "work", uid: "rec1",
+        recurring: true, recurrenceId: "20261214T093000", scope: "all",
+        originalStartMs: 500000000,
+        summary: "Weekly sync renamed", allDay: false, startMs: 501800000, endMs: 505400000
+    });
+    assert.equal(editAll.reply.ok, true);
+    assert.equal(editAll.ops[0].mod, "ALL");
+    assert.equal(editAll.ops[0].comp.DTSTART.seconds, 101800);
+    assert.equal(editAll.ops[0].comp.DTEND.seconds, 105400);
+
+    // Move across calendars creates in target first, then removes from source.
+    const moved = runFakeMutate(sources, {
+        action: "update", calendarUid: "work", targetCalendarUid: "personal",
+        uid: "e1", summary: "Moved event", allDay: false,
+        startMs: 20000000, endMs: 23600000
+    });
+    assert.equal(moved.reply.ok, true);
+    assert.equal(moved.reply.calendarUid, "personal");
+    assert.deepEqual(moved.ops.map(o => [o.op, o.cal]), [["create", "personal"], ["remove", "work"]]);
+
+    // If creating in the target fails, the source copy must NOT be deleted.
+    const failedMove = runFakeMutate(sources, {
+        action: "update", calendarUid: "work", targetCalendarUid: "broken",
+        uid: "e1", summary: "Should stay", allDay: false,
+        startMs: 20000000, endMs: 23600000
+    });
+    assert.equal(failedMove.reply.ok, false);
+    assert.equal(failedMove.ops.length, 0);
+
+    // Delete single instance vs whole series.
+    const delThis = runFakeMutate(sources, {
+        action: "delete", calendarUid: "work", uid: "rec1",
+        recurrenceId: "20261214T093000", scope: "this"
+    });
+    assert.equal(delThis.reply.ok, true);
+    assert.deepEqual(delThis.ops[0], {
+        op: "remove", cal: "work", uid: "rec1", rid: "20261214T093000", mod: "THIS"
+    });
 });
