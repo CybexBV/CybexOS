@@ -1,9 +1,7 @@
-# Cybex OS 1.0.56
+# Cybex OS 1.0.57
 
-Clicking the clock now opens a focused calendar popover without the large clock or weather details, pairing the month grid with a vertically scrollable day-by-day schedule. Clicking any day on the calendar scrolls straight to that day's events, and empty days include a quick button to add one.
+Creating or editing a calendar event now uses inline date and time pickers instead of raw text fields. Clicking a start or end date opens a compact month calendar with Today and Tomorrow shortcuts, clicking a time opens 15-minute slots with quick steppers and optional direct typing, and duration presets (15 min, 30 min, 45 min, 1 h, 2 h) set the end time in one click while keeping your chosen duration when you move the start date or time.
 
-Clicking an event opens its full details—calendar, time range, repeat schedule, location, meeting link, guests and notes—with inline Edit and Delete actions for writable calendars and a read-only indicator for calendars like Birthdays. You can also add new events or move existing ones between calendars directly from the popover; changes save through Evolution Data Server and sync automatically with your connected accounts, with themed scrollbars throughout.
-
-If you enable the optional Weather widget in the top bar, clicking it now opens its own compact weather popover with the current sky, five-day forecast and location prompt.
+Opening the calendar popover is now much faster. The schedule and time picker only build visible rows, event details and the editor load on demand, reopening the calendar skips rebuilding the panel, and clicking days that already have events scrolls straight to them without rebuilding the list.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
