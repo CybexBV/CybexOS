@@ -7,7 +7,7 @@ import "../Common"
 Column {
     id: root
 
-    required property DaySheetPopover sheet
+    required property var sheet
     spacing: Theme.scaled(10)
 
     Item {

@@ -8,7 +8,7 @@ import "../Common"
 FocusScope {
     id: root
 
-    required property DaySheetPopover sheet
+    required property var sheet
 
     function syncInputs() {
         titleInput.text = sheet.draftSummary;
