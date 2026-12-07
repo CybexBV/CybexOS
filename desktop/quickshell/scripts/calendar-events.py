@@ -86,6 +86,7 @@ class Results:
         self.range_end = end
         self.header = header
         self.calendars: list[dict[str, Any]] = []
+        self.calendars_by_uid: dict[str, dict[str, Any]] = {}
         self.events: list[dict[str, Any]] = []
         self.source_errors: list[dict[str, str]] = []
         self.pending: dict[str, str] = {}
@@ -93,6 +94,7 @@ class Results:
     def add_calendar(self, calendar: dict[str, Any]) -> None:
         with self.lock:
             self.calendars.append(calendar)
+            self.calendars_by_uid[calendar["uid"]] = calendar
             self.pending[calendar["uid"]] = calendar["name"]
 
     def finish(
@@ -101,9 +103,12 @@ class Results:
         source_name: str,
         events: list[dict[str, Any]],
         error: Any = None,
+        readonly: bool | None = None,
     ) -> None:
         with self.lock:
             self.pending.pop(source_uid, None)
+            if readonly is not None and source_uid in self.calendars_by_uid:
+                self.calendars_by_uid[source_uid]["readonly"] = bool(readonly)
             self.events.extend(events)
             if error is not None:
                 self.source_errors.append(
@@ -270,6 +275,153 @@ def main(arguments: list[str]) -> int:
         zone = value.get_timezone() or system_timezone
         return int(value.as_timet_with_zone(zone)) * 1000
 
+    def ical_time_string(value: Any) -> str:
+        if value is None or value.is_null_time():
+            return ""
+        formatter = getattr(value, "as_ical_string", None)
+        if formatter is None:
+            return ""
+        return text(formatter(), "", 80)
+
+    def strip_mailto(value: str) -> str:
+        if value.lower().startswith("mailto:"):
+            return value[7:].strip()
+        return value.strip()
+
+    def property_param(prop: Any, kind_name: str) -> str:
+        param_kind = getattr(getattr(ICalGLib, "ParameterKind", None), kind_name, None)
+        getter = getattr(prop, "get_first_parameter", None)
+        if param_kind is None or getter is None:
+            return ""
+        param = getter(param_kind)
+        if param is None:
+            return ""
+        for attr in ("get_cn", "get_partstat", "get_value_as_string", "as_ical_string"):
+            fn = getattr(param, attr, None)
+            if fn is None:
+                continue
+            try:
+                raw = fn()
+            except Exception:
+                continue
+            if raw is None:
+                continue
+            # Enum values (e.g. PARTSTAT) expose a nick/name or string form.
+            nick = getattr(raw, "value_nick", None)
+            if nick:
+                return text(nick, "", 60).upper()
+            val = text(raw, "", 200)
+            if val:
+                return val
+        return ""
+
+    def extract_component_meta(component: Any, instance_start: Any) -> dict[str, Any]:
+        description = ""
+        get_desc = getattr(component, "get_description", None)
+        if get_desc is not None:
+            description = text(get_desc(), "", 4000)
+
+        recurrence_id = ""
+        get_rid = getattr(component, "get_recurrenceid", None)
+        if get_rid is not None:
+            try:
+                recurrence_id = ical_time_string(get_rid())
+            except Exception:
+                recurrence_id = ""
+
+        url = ""
+        rrule = ""
+        has_rdate = False
+        organizer = ""
+        attendees: list[dict[str, str]] = []
+
+        prop_kind = getattr(ICalGLib, "PropertyKind", None)
+        get_first = getattr(component, "get_first_property", None)
+        get_next = getattr(component, "get_next_property", None)
+
+        if prop_kind is not None and get_first is not None:
+            url_kind = getattr(prop_kind, "URL_PROPERTY", None)
+            if url_kind is not None:
+                prop = get_first(url_kind)
+                if prop is not None:
+                    getter = getattr(prop, "get_url", None) or getattr(
+                        prop, "get_value_as_string", None
+                    )
+                    if getter is not None:
+                        url = text(getter(), "", 500)
+
+            rrule_kind = getattr(prop_kind, "RRULE_PROPERTY", None)
+            if rrule_kind is not None:
+                prop = get_first(rrule_kind)
+                if prop is not None:
+                    getter = getattr(prop, "get_value_as_string", None)
+                    if getter is not None:
+                        rrule = text(getter(), "", 240)
+                    elif hasattr(prop, "get_rrule"):
+                        rule_obj = prop.get_rrule()
+                        if rule_obj is not None and hasattr(rule_obj, "as_ical_string"):
+                            rrule = text(rule_obj.as_ical_string(), "", 240)
+
+            rdate_kind = getattr(prop_kind, "RDATE_PROPERTY", None)
+            if rdate_kind is not None and get_first(rdate_kind) is not None:
+                has_rdate = True
+
+            org_kind = getattr(prop_kind, "ORGANIZER_PROPERTY", None)
+            if org_kind is not None:
+                prop = get_first(org_kind)
+                if prop is not None:
+                    cn = property_param(prop, "CN_PARAMETER")
+                    getter = getattr(prop, "get_organizer", None) or getattr(
+                        prop, "get_value_as_string", None
+                    )
+                    email = strip_mailto(text(getter() if getter else "", "", 200))
+                    organizer = text(cn or email, "", 200)
+
+            att_kind = getattr(prop_kind, "ATTENDEE_PROPERTY", None)
+            if att_kind is not None:
+                prop = get_first(att_kind)
+                while prop is not None and len(attendees) < 40:
+                    getter = getattr(prop, "get_attendee", None) or getattr(
+                        prop, "get_value_as_string", None
+                    )
+                    email = strip_mailto(text(getter() if getter else "", "", 200))
+                    cn = property_param(prop, "CN_PARAMETER")
+                    partstat = property_param(prop, "PARTSTAT_PARAMETER")
+                    if cn or email:
+                        attendees.append(
+                            {
+                                "name": text(cn or email, "", 160),
+                                "email": text(email, "", 200),
+                                "status": text(partstat, "", 32),
+                            }
+                        )
+                    prop = get_next(att_kind) if get_next is not None else None
+
+        recurring = bool(recurrence_id or rrule or has_rdate)
+        occurrence_id = recurrence_id or (
+            ical_time_string(instance_start) if recurring else ""
+        )
+        return {
+            "description": description,
+            "url": url,
+            "recurrenceId": recurrence_id,
+            "occurrenceId": occurrence_id,
+            "recurring": recurring,
+            "recurrenceRule": rrule,
+            "organizer": organizer,
+            "attendees": attendees,
+        }
+
+    default_calendar_uid = ""
+    try:
+        ref_default = getattr(registry, "ref_default_calendar", None)
+        if ref_default is not None:
+            default_source = ref_default()
+            if default_source is not None:
+                default_calendar_uid = text(default_source.get_uid(), "", 300)
+    except Exception:
+        default_calendar_uid = ""
+
     results = Results(
         start,
         end,
@@ -290,6 +442,7 @@ def main(arguments: list[str]) -> int:
         events: list[dict[str, Any]] = []
         seen_events: set[tuple[str, int, int]] = set()
         first_error: Any = None
+        source_readonly: bool = False
 
         def add_instance(
             component: Any,
@@ -320,6 +473,7 @@ def main(arguments: list[str]) -> int:
                 if identity in seen_events:
                     return True
                 seen_events.add(identity)
+                meta = extract_component_meta(component, instance_start)
                 events.append(
                     {
                         "id": f"{source_uid}:{event_uid}:{start_ms}",
@@ -328,10 +482,19 @@ def main(arguments: list[str]) -> int:
                         "calendar": source_name,
                         "color": source_color,
                         "isOnline": is_online,
+                        "readonly": source_readonly,
                         "summary": text(
                             component.get_summary(), "(Untitled event)", 500
                         ),
                         "location": text(component.get_location(), "", 500),
+                        "description": meta["description"],
+                        "url": meta["url"],
+                        "recurrenceId": meta["recurrenceId"],
+                        "occurrenceId": meta["occurrenceId"],
+                        "recurring": meta["recurring"],
+                        "recurrenceRule": meta["recurrenceRule"],
+                        "organizer": meta["organizer"],
+                        "attendees": meta["attendees"],
                         "startMs": start_ms,
                         "endMs": end_ms,
                         "allDay": all_day,
@@ -342,12 +505,16 @@ def main(arguments: list[str]) -> int:
                     first_error = error
             return True
 
+        connected_readonly: bool | None = None
         try:
             client = ECal.Client.connect_sync(
                 source, ECal.ClientSourceType.EVENTS, CONNECT_WAIT_SECONDS, None
             )
             if client is None:
                 raise RuntimeError("calendar backend did not return a client")
+            is_ro_fn = getattr(client, "is_readonly", None)
+            source_readonly = bool(is_ro_fn()) if is_ro_fn is not None else False
+            connected_readonly = source_readonly
             client.set_default_timezone(system_timezone)
             # EDS expands RRULE/RDATE recurrence, exclusions and detached
             # exceptions before invoking the callback.  Doing this here avoids
@@ -357,7 +524,7 @@ def main(arguments: list[str]) -> int:
         except Exception as error:
             if first_error is None:
                 first_error = error
-        results.finish(source_uid, source_name, events, first_error)
+        results.finish(source_uid, source_name, events, first_error, connected_readonly)
 
     jobs: list[tuple[Any, str, str, str, bool]] = []
     sources = registry.list_sources(EDataServer.SOURCE_EXTENSION_CALENDAR)
@@ -381,6 +548,8 @@ def main(arguments: list[str]) -> int:
                 "name": source_name,
                 "color": source_color,
                 "isOnline": is_online,
+                "readonly": True,
+                "isDefault": source_uid == default_calendar_uid,
             }
         )
         jobs.append((source, source_uid, source_name, source_color, is_online))
