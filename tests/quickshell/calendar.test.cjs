@@ -484,8 +484,54 @@ test("the Day sheet is a calendar-only vertical agenda with edit/create and them
     assert.match(sheet, /Calendar\.deleteEvent\(/);
     assert.match(sheet, /function handleEscape\(\): bool/);
 
+    // Inline date and time pickers (with themed ScrollChrome) replace raw date/time typing.
+    assert.match(read("Popovers/qmldir"), /^CalendarDatePicker CalendarDatePicker\.qml$/m);
+    assert.match(read("Popovers/qmldir"), /^CalendarTimePicker CalendarTimePicker\.qml$/m);
+    assert.match(sheet, /CalendarDatePicker \{/);
+    assert.match(sheet, /CalendarTimePicker \{/);
+    const timePicker = read("Popovers/CalendarTimePicker.qml");
+    assert.doesNotMatch(timePicker, /\bScrollBar\b|\bScrollView\b/);
+    assert.match(timePicker, /ScrollChrome \{\s*anchors\.fill: slotFlick\s*target: slotFlick\s*edgeColor: root\.edgeColor\s*thumbColor: Theme\.accent/);
+
     // WeatherPopover retains the no-location prompt for the optional Weather pill.
     assert.match(weather, /id: locationPrompt\s*visible: !Weather\.locationSet/);
+});
+
+test("CalendarHelpers time slots, steppers, duration presets, and duration-preserving shifts", () => {
+    assert.deepEqual(Calendar.parseTimeText("0930"), { hours: 9, minutes: 30 });
+    assert.deepEqual(Calendar.parseTimeText("14.45"), { hours: 14, minutes: 45 });
+    assert.deepEqual(Calendar.parseTimeText("9pm"), { hours: 21, minutes: 0 });
+
+    assert.deepEqual(Calendar.stepTimeMinutes(0, 0, -15), { hours: 23, minutes: 45 });
+    assert.deepEqual(Calendar.stepTimeMinutes(23, 45, 30), { hours: 0, minutes: 15 });
+
+    const slots = Calendar.timeSlots(15);
+    assert.equal(slots.length, 96);
+    assert.deepEqual(slots[0], { hours: 0, minutes: 0, totalMinutes: 0 });
+    assert.deepEqual(slots[95], { hours: 23, minutes: 45, totalMinutes: 1425 });
+
+    assert.equal(
+        Calendar.durationMinutesBetween("2026-12-07", "09:30", "2026-12-07", "10:15"),
+        45
+    );
+    assert.deepEqual(
+        Calendar.applyDuration("2026-12-07", "23:30", 60, true),
+        { endDate: "2026-12-08", endTime: "00:30" }
+    );
+    assert.deepEqual(
+        Calendar.shiftPreservingDuration(
+            "2026-12-07", "09:00", "2026-12-07", "09:45",
+            "2026-12-07", "14:30", true
+        ),
+        { startDate: "2026-12-07", startTime: "14:30", endDate: "2026-12-07", endTime: "15:15" }
+    );
+    assert.deepEqual(
+        Calendar.shiftPreservingDuration(
+            "2026-12-07", "09:00", "2026-12-07", "10:00",
+            "2026-12-07", "23:30", false
+        ),
+        { startDate: "2026-12-07", startTime: "23:30", endDate: "2026-12-08", endTime: "12:30 AM" }
+    );
 });
 
 test("CalendarHelpers groups days, expands multi-day events, and keeps empty selected days", () => {

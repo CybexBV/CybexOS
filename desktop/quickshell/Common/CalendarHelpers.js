@@ -5,8 +5,9 @@
 var DAY_MS = 24 * 60 * 60 * 1000;
 var DEFAULT_COLOR = "#62a0ea";
 var ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-var TIME_24_RE = /^(\d{1,2}):(\d{2})$/;
-var TIME_12_RE = /^(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)$/i;
+var TIME_24_RE = /^(\d{1,2})[:.](\d{2})$/;
+var TIME_COMPACT_RE = /^(\d{2})(\d{2})$/;
+var TIME_12_RE = /^(\d{1,2})(?:[:.](\d{2}))?\s*([ap]\.?m\.?)$/i;
 var HTTPS_URL_RE = /https:\/\/[^\s<>"')\]]+/i;
 
 function stringIn(value, fallback, limit) {
@@ -241,22 +242,108 @@ function parseTimeText(value) {
             return null;
         return { hours: hours, minutes: minutes };
     }
+    var mCompact = TIME_COMPACT_RE.exec(trimmed);
+    if (mCompact) {
+        var ch = Number(mCompact[1]);
+        var cm = Number(mCompact[2]);
+        if (ch < 0 || ch > 23 || cm < 0 || cm > 59)
+            return null;
+        return { hours: ch, minutes: cm };
+    }
     return null;
+}
+
+function formatHoursMinutes(hours, minutes, use24Hour) {
+    var h = Math.max(0, Math.min(23, Math.floor(Number(hours) || 0)));
+    var m = Math.max(0, Math.min(59, Math.floor(Number(minutes) || 0)));
+    if (use24Hour)
+        return pad2(h) + ":" + pad2(m);
+    var suffix = h >= 12 ? "PM" : "AM";
+    var hour12 = h % 12;
+    if (hour12 === 0)
+        hour12 = 12;
+    return hour12 + ":" + pad2(m) + " " + suffix;
 }
 
 function formatTimeInput(value, use24Hour) {
     var date = value instanceof Date ? value : new Date(value);
     if (!Number.isFinite(date.getTime()))
         return "";
-    var hours = date.getHours();
-    var minutes = date.getMinutes();
-    if (use24Hour)
-        return pad2(hours) + ":" + pad2(minutes);
-    var suffix = hours >= 12 ? "PM" : "AM";
-    var hour12 = hours % 12;
-    if (hour12 === 0)
-        hour12 = 12;
-    return hour12 + ":" + pad2(minutes) + " " + suffix;
+    return formatHoursMinutes(date.getHours(), date.getMinutes(), use24Hour);
+}
+
+function stepTimeMinutes(hours, minutes, deltaMinutes) {
+    var base = (Math.floor(Number(hours) || 0) * 60) + Math.floor(Number(minutes) || 0);
+    var wrapped = ((base + Math.floor(Number(deltaMinutes) || 0)) % 1440 + 1440) % 1440;
+    return { hours: Math.floor(wrapped / 60), minutes: wrapped % 60 };
+}
+
+function timeSlots(stepMinutes) {
+    var step = Math.max(5, Math.min(60, Math.floor(Number(stepMinutes) || 15)));
+    var out = [];
+    for (var total = 0; total < 1440; total += step) {
+        out.push({
+            hours: Math.floor(total / 60),
+            minutes: total % 60,
+            totalMinutes: total
+        });
+    }
+    return out;
+}
+
+function dateFromIso(dateIso, fallbackDate) {
+    var parsed = parseDateIso(dateIso);
+    if (parsed)
+        return new Date(parsed.year, parsed.month - 1, parsed.day);
+    var fb = fallbackDate instanceof Date ? fallbackDate : new Date();
+    return new Date(fb.getFullYear(), fb.getMonth(), fb.getDate());
+}
+
+function durationMinutesBetween(startDateIso, startTimeText, endDateIso, endTimeText) {
+    var sDate = parseDateIso(startDateIso);
+    var eDate = parseDateIso(endDateIso || startDateIso);
+    var sTime = parseTimeText(startTimeText);
+    var eTime = parseTimeText(endTimeText);
+    if (!sDate || !eDate || !sTime || !eTime)
+        return 0;
+    var startMs = new Date(sDate.year, sDate.month - 1, sDate.day,
+        sTime.hours, sTime.minutes, 0, 0).getTime();
+    var endMs = new Date(eDate.year, eDate.month - 1, eDate.day,
+        eTime.hours, eTime.minutes, 0, 0).getTime();
+    if (endMs <= startMs)
+        return 0;
+    return Math.round((endMs - startMs) / 60000);
+}
+
+function applyDuration(startDateIso, startTimeText, durationMinutes, use24Hour) {
+    var sDate = parseDateIso(startDateIso);
+    var sTime = parseTimeText(startTimeText);
+    var mins = Math.max(5, Math.floor(Number(durationMinutes) || 60));
+    if (!sDate || !sTime)
+        return null;
+    var start = new Date(sDate.year, sDate.month - 1, sDate.day,
+        sTime.hours, sTime.minutes, 0, 0);
+    var end = new Date(start.getTime() + mins * 60000);
+    return {
+        endDate: formatDateIso(end),
+        endTime: formatHoursMinutes(end.getHours(), end.getMinutes(), use24Hour)
+    };
+}
+
+function shiftPreservingDuration(prevStartDate, prevStartTime, prevEndDate, prevEndTime,
+        nextStartDate, nextStartTime, use24Hour) {
+    var prevDuration = durationMinutesBetween(prevStartDate, prevStartTime,
+        prevEndDate, prevEndTime);
+    var keepMinutes = prevDuration > 0 ? prevDuration : 60;
+    var shifted = applyDuration(nextStartDate, nextStartTime, keepMinutes, use24Hour);
+    if (!shifted)
+        return null;
+    return {
+        startDate: nextStartDate,
+        startTime: nextStartTime,
+        endDate: shifted.endDate,
+        endTime: shifted.endTime
+    };
 }
 
 function addDaysIso(dateIso, days) {
@@ -463,7 +550,14 @@ var exported = {
     formatDateIso: formatDateIso,
     parseDateIso: parseDateIso,
     parseTimeText: parseTimeText,
+    formatHoursMinutes: formatHoursMinutes,
     formatTimeInput: formatTimeInput,
+    stepTimeMinutes: stepTimeMinutes,
+    timeSlots: timeSlots,
+    dateFromIso: dateFromIso,
+    durationMinutesBetween: durationMinutesBetween,
+    applyDuration: applyDuration,
+    shiftPreservingDuration: shiftPreservingDuration,
     addDaysIso: addDaysIso,
     inclusiveEndDateIso: inclusiveEndDateIso,
     dayGroups: dayGroups,

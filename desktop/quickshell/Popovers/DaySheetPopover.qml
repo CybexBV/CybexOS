@@ -42,6 +42,8 @@ Surface {
     property string recurScope: "this"
     property string formError: ""
     property bool pendingScrollToSelected: false
+    // Which inline editor picker is expanded: "" | "startDate" | "startTime" | "endDate" | "endTime"
+    property string activePicker: ""
 
     // Draft fields for create/edit; stored on root so form views stay stateless
     // and Escape/Cancel never writes partial edits back to EDS.
@@ -61,6 +63,17 @@ Surface {
     property string draftDescription: ""
 
     readonly property bool editing: viewMode === "edit" || viewMode === "new"
+    readonly property var draftStartDateObj: CalendarHelpers.dateFromIso(draftStartDate, clock.date)
+    readonly property var draftEndDateObj: CalendarHelpers.dateFromIso(draftEndDate, draftStartDateObj)
+    readonly property int draftDurationMinutes: draftAllDay ? 0
+        : CalendarHelpers.durationMinutesBetween(draftStartDate, draftStartTime,
+            draftEndDate, draftEndTime)
+    readonly property int sameDayEndReferenceMinutes: {
+        if (draftAllDay || draftStartDate === "" || draftEndDate !== draftStartDate)
+            return -1;
+        const parsed = CalendarHelpers.parseTimeText(draftStartTime);
+        return parsed ? parsed.hours * 60 + parsed.minutes : -1;
+    }
     readonly property bool isShowingToday: monthOffset === 0 && selectedDayMs === todayDayMs
     readonly property var dayGroups: Calendar.enabled
         ? CalendarHelpers.dayGroups(Calendar.events, monthBounds.start, monthBounds.end,
@@ -92,6 +105,7 @@ Surface {
             viewMode = "agenda";
             activeEvent = null;
             deleteConfirming = false;
+            activePicker = "";
             formError = "";
             Calendar.clearMutationError();
             pendingScrollToSelected = true;
@@ -119,19 +133,10 @@ Surface {
             monthOffset = nextOffset;
 
         if (editing) {
-            const newStartIso = CalendarHelpers.formatDateIso(normalized);
-            const prevStart = CalendarHelpers.parseDateIso(draftStartDate);
-            const prevEnd = CalendarHelpers.parseDateIso(draftEndDate);
-            if (prevStart && prevEnd && prevEnd.ms >= prevStart.ms) {
-                const spanDays = Math.round((prevEnd.ms - prevStart.ms) / CalendarHelpers.DAY_MS);
-                draftEndDate = CalendarHelpers.addDaysIso(newStartIso, spanDays);
-            } else {
-                draftEndDate = newStartIso;
-            }
-            draftStartDate = newStartIso;
-            startDateInput.text = draftStartDate;
-            endDateInput.text = draftEndDate;
-            formError = "";
+            if (activePicker === "endDate")
+                pickEndDate(normalized);
+            else
+                pickStartDate(normalized);
             return;
         }
 
@@ -194,14 +199,122 @@ Surface {
 
     function syncFormInputs() {
         titleInput.text = draftSummary;
-        startDateInput.text = draftStartDate;
-        endDateInput.text = draftEndDate;
-        startTimeInput.text = draftStartTime;
-        endTimeInput.text = draftEndTime;
         locationInput.text = draftLocation;
         notesEdit.syncing = true;
         notesEdit.text = draftDescription;
         notesEdit.syncing = false;
+    }
+
+    function formatPickerDate(dateIso) {
+        const parsed = CalendarHelpers.parseDateIso(dateIso);
+        if (!parsed)
+            return dateIso;
+        return I18n.formatDate(new Date(parsed.ms), "ddd d MMM yyyy");
+    }
+
+    function ensureActivePickerVisible() {
+        if (!editing || activePicker === "")
+            return;
+        const section = (activePicker === "startDate" || activePicker === "startTime")
+            ? startSection : endSection;
+        const top = section.y;
+        const bottom = section.y + section.height + Theme.scaled(8);
+        const maxY = Math.max(0, formFlick.contentHeight - formFlick.height);
+        if (bottom > formFlick.contentY + formFlick.height)
+            formFlick.contentY = Math.min(maxY, Math.max(0, bottom - formFlick.height));
+        else if (top < formFlick.contentY)
+            formFlick.contentY = Math.max(0, top);
+    }
+
+    function togglePicker(which) {
+        activePicker = activePicker === which ? "" : which;
+        formError = "";
+        if (activePicker !== "")
+            Qt.callLater(ensureActivePickerVisible);
+    }
+
+    function pickStartDate(date) {
+        if (!date)
+            return;
+        const normalized = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const nextStartIso = CalendarHelpers.formatDateIso(normalized);
+        if (draftAllDay) {
+            const prevStart = CalendarHelpers.parseDateIso(draftStartDate);
+            const prevEnd = CalendarHelpers.parseDateIso(draftEndDate);
+            if (prevStart && prevEnd && prevEnd.ms >= prevStart.ms) {
+                const spanDays = Math.round((prevEnd.ms - prevStart.ms) / CalendarHelpers.DAY_MS);
+                draftEndDate = CalendarHelpers.addDaysIso(nextStartIso, spanDays);
+            } else {
+                draftEndDate = nextStartIso;
+            }
+            draftStartDate = nextStartIso;
+        } else {
+            const shifted = CalendarHelpers.shiftPreservingDuration(
+                draftStartDate, draftStartTime, draftEndDate, draftEndTime,
+                nextStartIso, draftStartTime, Settings.clock24);
+            if (shifted) {
+                draftStartDate = shifted.startDate;
+                draftEndDate = shifted.endDate;
+                draftEndTime = shifted.endTime;
+            } else {
+                draftStartDate = nextStartIso;
+                draftEndDate = nextStartIso;
+            }
+        }
+        selectedDate = normalized;
+        const nextOffset = monthOffsetForDate(normalized);
+        if (nextOffset !== monthOffset)
+            monthOffset = nextOffset;
+        activePicker = "";
+        formError = "";
+    }
+
+    function pickEndDate(date) {
+        if (!date)
+            return;
+        const normalized = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const nextEndIso = CalendarHelpers.formatDateIso(normalized);
+        const startParsed = CalendarHelpers.parseDateIso(draftStartDate);
+        if (startParsed && normalized.getTime() < startParsed.ms)
+            draftStartDate = nextEndIso;
+        draftEndDate = nextEndIso;
+        activePicker = "";
+        formError = "";
+    }
+
+    function pickStartTime(hours, minutes, closePicker) {
+        const nextStartTime = CalendarHelpers.formatHoursMinutes(hours, minutes, Settings.clock24);
+        const shifted = CalendarHelpers.shiftPreservingDuration(
+            draftStartDate, draftStartTime, draftEndDate, draftEndTime,
+            draftStartDate, nextStartTime, Settings.clock24);
+        if (shifted) {
+            draftStartTime = shifted.startTime;
+            draftEndDate = shifted.endDate;
+            draftEndTime = shifted.endTime;
+        } else {
+            draftStartTime = nextStartTime;
+        }
+        if (closePicker)
+            activePicker = "";
+        formError = "";
+    }
+
+    function pickEndTime(hours, minutes, closePicker) {
+        draftEndTime = CalendarHelpers.formatHoursMinutes(hours, minutes, Settings.clock24);
+        if (closePicker)
+            activePicker = "";
+        formError = "";
+    }
+
+    function chooseDuration(minutes) {
+        const applied = CalendarHelpers.applyDuration(
+            draftStartDate, draftStartTime, minutes, Settings.clock24);
+        if (!applied)
+            return;
+        draftEndDate = applied.endDate;
+        draftEndTime = applied.endTime;
+        activePicker = "";
+        formError = "";
     }
 
     function beginCreate(dateValue) {
@@ -231,6 +344,7 @@ Surface {
         draftDescription = "";
         recurScope = "all";
         deleteConfirming = false;
+        activePicker = "";
         formError = "";
         Calendar.clearMutationError();
         syncFormInputs();
@@ -261,6 +375,7 @@ Surface {
         draftDescription = event.description || "";
         recurScope = "this";
         deleteConfirming = false;
+        activePicker = "";
         formError = "";
         Calendar.clearMutationError();
         syncFormInputs();
@@ -275,6 +390,7 @@ Surface {
     function cancelForm() {
         if (Calendar.mutating)
             return;
+        activePicker = "";
         formError = "";
         Calendar.clearMutationError();
         viewMode = viewMode === "edit" && activeEvent ? "detail" : "agenda";
@@ -410,6 +526,10 @@ Surface {
             deleteConfirming = false;
             return true;
         }
+        if (activePicker !== "") {
+            activePicker = "";
+            return true;
+        }
         if (editing) {
             cancelForm();
             return true;
@@ -453,6 +573,7 @@ Surface {
 
         function onMutationSucceeded(action, uid, calendarUid) {
             root.deleteConfirming = false;
+            root.activePicker = "";
             root.formError = "";
             if (action === "create" || action === "update") {
                 const parsed = CalendarHelpers.parseDateIso(root.draftStartDate);
@@ -478,6 +599,86 @@ Surface {
         property: "contentY"
         duration: Theme.pressDuration * 2
         easing.type: Easing.OutCubic
+    }
+
+    component PickerPill: Rectangle {
+        id: pill
+
+        property string symbol: ""
+        property string valueText: ""
+        property string accessibleName: ""
+        property bool open: false
+        property bool numeric: false
+        signal triggered()
+
+        height: Theme.scaled(34)
+        radius: Theme.rowRadius
+        color: open ? Theme.selectedFill
+            : pillMouse.containsMouse ? Theme.chipHover : Theme.tile
+        border.width: Theme.focusWidth(activeFocus) > 0
+            ? Theme.focusWidth(activeFocus)
+            : open ? Theme.selectedBorderWidth : Theme.cardEdgeWidth
+        border.color: Theme.focusWidth(activeFocus) > 0
+            ? Theme.focusRing
+            : open ? Theme.selectedMark : Theme.cardEdge
+        activeFocusOnTab: enabled && visible
+        Accessible.role: Accessible.Button
+        Accessible.name: accessibleName + (valueText !== "" ? ": " + valueText : "")
+        Accessible.onPressAction: pill.triggered()
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space) {
+                pill.triggered();
+                event.accepted = true;
+            }
+        }
+
+        Sym {
+            id: pillLead
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.scaled(9)
+            anchors.verticalCenter: parent.verticalCenter
+            name: pill.symbol
+            size: Theme.iconSmall + 1
+            color: pill.open ? Theme.accentText : Theme.textFaint
+        }
+
+        Text {
+            anchors.left: pillLead.right
+            anchors.leftMargin: Theme.scaled(6)
+            anchors.right: pillChevron.left
+            anchors.rightMargin: Theme.scaled(4)
+            anchors.verticalCenter: parent.verticalCenter
+            text: pill.valueText
+            elide: Text.ElideRight
+            font.family: pill.numeric ? Theme.fontNumeric : Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            font.weight: pill.open ? Theme.weightSemibold : Theme.weightMedium
+            font.features: pill.numeric ? Theme.tabularNumberFeatures : ({})
+            color: Theme.textHi
+        }
+
+        Sym {
+            id: pillChevron
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(7)
+            anchors.verticalCenter: parent.verticalCenter
+            name: pill.open ? "expand_less" : "expand_more"
+            size: Theme.iconSmall
+            color: pill.open ? Theme.accentText : Theme.textFaint
+        }
+
+        MouseArea {
+            id: pillMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                pill.forceActiveFocus();
+                pill.triggered();
+            }
+        }
     }
 
     // ---- main two-column body ---------------------------------------------
@@ -1776,15 +1977,19 @@ Surface {
                                         accessibleName: I18n.tr("All day")
                                         onToggled: value => {
                                             root.draftAllDay = value;
+                                            if (value && (root.activePicker === "startTime"
+                                                    || root.activePicker === "endTime"))
+                                                root.activePicker = "";
                                             root.formError = "";
                                         }
                                     }
                                 }
 
-                                // Start date & time
+                                // Start date & time pickers
                                 Column {
+                                    id: startSection
                                     width: parent.width
-                                    spacing: Theme.scaled(4)
+                                    spacing: Theme.scaled(6)
 
                                     Text {
                                         text: I18n.tr("Starts")
@@ -1799,90 +2004,54 @@ Surface {
                                         width: parent.width
                                         spacing: Theme.scaled(6)
 
-                                        Rectangle {
+                                        PickerPill {
                                             width: root.draftAllDay
                                                 ? parent.width
-                                                : Math.max(Theme.scaled(110),
-                                                    parent.width - Theme.scaled(98) - parent.spacing)
-                                            height: Theme.scaled(34)
-                                            radius: Theme.rowRadius
-                                            color: startDateInput.activeFocus
-                                                ? Theme.chipHover : Theme.tile
-                                            border.width: startDateInput.activeFocus
-                                                ? 1 : Theme.cardEdgeWidth
-                                            border.color: startDateInput.activeFocus
-                                                ? Theme.accentText : Theme.cardEdge
-
-                                            TextInput {
-                                                id: startDateInput
-                                                anchors.fill: parent
-                                                anchors.leftMargin: Theme.scaled(10)
-                                                anchors.rightMargin: Theme.scaled(10)
-                                                verticalAlignment: TextInput.AlignVCenter
-                                                onTextEdited: {
-                                                    const keepSameEnd = root.draftEndDate === root.draftStartDate;
-                                                    root.draftStartDate = text;
-                                                    if (keepSameEnd) {
-                                                        root.draftEndDate = text;
-                                                        endDateInput.text = text;
-                                                    }
-                                                    root.formError = "";
-                                                }
-                                                font.family: Theme.fontNumeric
-                                                font.pixelSize: Theme.typography.secondary
-                                                font.features: Theme.tabularNumberFeatures
-                                                color: Theme.textHi
-                                                selectionColor: Theme.accentBg
-                                                selectByMouse: true
-                                                activeFocusOnTab: true
-                                                clip: true
-                                                Accessible.role: Accessible.EditableText
-                                                Accessible.name: I18n.tr("Start date")
-                                            }
+                                                : Math.max(Theme.scaled(120),
+                                                    parent.width - Theme.scaled(114) - parent.spacing)
+                                            symbol: "event"
+                                            valueText: root.formatPickerDate(root.draftStartDate)
+                                            accessibleName: I18n.tr("Start date")
+                                            open: root.activePicker === "startDate"
+                                            onTriggered: root.togglePicker("startDate")
                                         }
 
-                                        Rectangle {
+                                        PickerPill {
                                             visible: !root.draftAllDay
-                                            width: Theme.scaled(98)
-                                            height: Theme.scaled(34)
-                                            radius: Theme.rowRadius
-                                            color: startTimeInput.activeFocus
-                                                ? Theme.chipHover : Theme.tile
-                                            border.width: startTimeInput.activeFocus
-                                                ? 1 : Theme.cardEdgeWidth
-                                            border.color: startTimeInput.activeFocus
-                                                ? Theme.accentText : Theme.cardEdge
-
-                                            TextInput {
-                                                id: startTimeInput
-                                                anchors.fill: parent
-                                                anchors.leftMargin: Theme.scaled(8)
-                                                anchors.rightMargin: Theme.scaled(8)
-                                                horizontalAlignment: TextInput.AlignHCenter
-                                                verticalAlignment: TextInput.AlignVCenter
-                                                onTextEdited: {
-                                                    root.draftStartTime = text;
-                                                    root.formError = "";
-                                                }
-                                                font.family: Theme.fontNumeric
-                                                font.pixelSize: Theme.typography.secondary
-                                                font.features: Theme.tabularNumberFeatures
-                                                color: Theme.textHi
-                                                selectionColor: Theme.accentBg
-                                                selectByMouse: true
-                                                activeFocusOnTab: !root.draftAllDay
-                                                clip: true
-                                                Accessible.role: Accessible.EditableText
-                                                Accessible.name: I18n.tr("Start time")
-                                            }
+                                            width: Theme.scaled(114)
+                                            symbol: "schedule"
+                                            valueText: root.draftStartTime
+                                            accessibleName: I18n.tr("Start time")
+                                            open: root.activePicker === "startTime"
+                                            numeric: true
+                                            onTriggered: root.togglePicker("startTime")
                                         }
+                                    }
+
+                                    CalendarDatePicker {
+                                        visible: root.activePicker === "startDate"
+                                        width: parent.width
+                                        selectedDate: root.draftStartDateObj
+                                        today: clock.date
+                                        events: Calendar.enabled ? Calendar.events : []
+                                        onPicked: date => root.pickStartDate(date)
+                                    }
+
+                                    CalendarTimePicker {
+                                        visible: !root.draftAllDay && root.activePicker === "startTime"
+                                        width: parent.width
+                                        timeText: root.draftStartTime
+                                        edgeColor: root.surfaceColor
+                                        onPicked: (hours, minutes, closePicker) =>
+                                            root.pickStartTime(hours, minutes, closePicker)
                                     }
                                 }
 
-                                // End date & time
+                                // End date & time pickers
                                 Column {
+                                    id: endSection
                                     width: parent.width
-                                    spacing: Theme.scaled(4)
+                                    spacing: Theme.scaled(6)
 
                                     Text {
                                         text: I18n.tr("Ends")
@@ -1897,76 +2066,119 @@ Surface {
                                         width: parent.width
                                         spacing: Theme.scaled(6)
 
-                                        Rectangle {
+                                        PickerPill {
                                             width: root.draftAllDay
                                                 ? parent.width
-                                                : Math.max(Theme.scaled(110),
-                                                    parent.width - Theme.scaled(98) - parent.spacing)
-                                            height: Theme.scaled(34)
-                                            radius: Theme.rowRadius
-                                            color: endDateInput.activeFocus
-                                                ? Theme.chipHover : Theme.tile
-                                            border.width: endDateInput.activeFocus
-                                                ? 1 : Theme.cardEdgeWidth
-                                            border.color: endDateInput.activeFocus
-                                                ? Theme.accentText : Theme.cardEdge
-
-                                            TextInput {
-                                                id: endDateInput
-                                                anchors.fill: parent
-                                                anchors.leftMargin: Theme.scaled(10)
-                                                anchors.rightMargin: Theme.scaled(10)
-                                                verticalAlignment: TextInput.AlignVCenter
-                                                onTextEdited: {
-                                                    root.draftEndDate = text;
-                                                    root.formError = "";
-                                                }
-                                                font.family: Theme.fontNumeric
-                                                font.pixelSize: Theme.typography.secondary
-                                                font.features: Theme.tabularNumberFeatures
-                                                color: Theme.textHi
-                                                selectionColor: Theme.accentBg
-                                                selectByMouse: true
-                                                activeFocusOnTab: true
-                                                clip: true
-                                                Accessible.role: Accessible.EditableText
-                                                Accessible.name: I18n.tr("End date")
-                                            }
+                                                : Math.max(Theme.scaled(120),
+                                                    parent.width - Theme.scaled(114) - parent.spacing)
+                                            symbol: "event"
+                                            valueText: root.formatPickerDate(root.draftEndDate)
+                                            accessibleName: I18n.tr("End date")
+                                            open: root.activePicker === "endDate"
+                                            onTriggered: root.togglePicker("endDate")
                                         }
 
-                                        Rectangle {
+                                        PickerPill {
                                             visible: !root.draftAllDay
-                                            width: Theme.scaled(98)
-                                            height: Theme.scaled(34)
-                                            radius: Theme.rowRadius
-                                            color: endTimeInput.activeFocus
-                                                ? Theme.chipHover : Theme.tile
-                                            border.width: endTimeInput.activeFocus
-                                                ? 1 : Theme.cardEdgeWidth
-                                            border.color: endTimeInput.activeFocus
-                                                ? Theme.accentText : Theme.cardEdge
+                                            width: Theme.scaled(114)
+                                            symbol: "schedule"
+                                            valueText: root.draftEndTime
+                                            accessibleName: I18n.tr("End time")
+                                            open: root.activePicker === "endTime"
+                                            numeric: true
+                                            onTriggered: root.togglePicker("endTime")
+                                        }
+                                    }
 
-                                            TextInput {
-                                                id: endTimeInput
-                                                anchors.fill: parent
-                                                anchors.leftMargin: Theme.scaled(8)
-                                                anchors.rightMargin: Theme.scaled(8)
-                                                horizontalAlignment: TextInput.AlignHCenter
-                                                verticalAlignment: TextInput.AlignVCenter
-                                                onTextEdited: {
-                                                    root.draftEndTime = text;
-                                                    root.formError = "";
+                                    CalendarDatePicker {
+                                        visible: root.activePicker === "endDate"
+                                        width: parent.width
+                                        selectedDate: root.draftEndDateObj
+                                        today: clock.date
+                                        events: Calendar.enabled ? Calendar.events : []
+                                        onPicked: date => root.pickEndDate(date)
+                                    }
+
+                                    CalendarTimePicker {
+                                        visible: !root.draftAllDay && root.activePicker === "endTime"
+                                        width: parent.width
+                                        timeText: root.draftEndTime
+                                        referenceStartMinutes: root.sameDayEndReferenceMinutes
+                                        edgeColor: root.surfaceColor
+                                        onPicked: (hours, minutes, closePicker) =>
+                                            root.pickEndTime(hours, minutes, closePicker)
+                                    }
+                                }
+
+                                // Quick duration presets (timed events)
+                                Flow {
+                                    visible: !root.draftAllDay
+                                    width: parent.width
+                                    spacing: Theme.scaled(5)
+
+                                    Repeater {
+                                        model: [
+                                            { minutes: 15, label: I18n.format("%1 min", [15]) },
+                                            { minutes: 30, label: I18n.format("%1 min", [30]) },
+                                            { minutes: 45, label: I18n.format("%1 min", [45]) },
+                                            { minutes: 60, label: I18n.format("%1 h", [1]) },
+                                            { minutes: 120, label: I18n.format("%1 h", [2]) }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            id: durChip
+                                            required property var modelData
+                                            readonly property bool chosen:
+                                                root.draftDurationMinutes === modelData.minutes
+
+                                            height: Theme.scaled(26)
+                                            width: durText.implicitWidth + Theme.scaled(16)
+                                            radius: Theme.chipRadius
+                                            color: chosen ? Theme.selectedFill
+                                                : durMouse.containsMouse ? Theme.chipHover : Theme.tile
+                                            border.width: Theme.focusWidth(activeFocus) > 0
+                                                ? Theme.focusWidth(activeFocus)
+                                                : chosen ? Theme.selectedBorderWidth
+                                                : Theme.cardEdgeWidth
+                                            border.color: Theme.focusWidth(activeFocus) > 0
+                                                ? Theme.focusRing
+                                                : chosen ? Theme.selectedMark : Theme.cardEdge
+                                            activeFocusOnTab: true
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: modelData.label
+                                            Accessible.onPressAction:
+                                                root.chooseDuration(durChip.modelData.minutes)
+
+                                            Keys.onPressed: event => {
+                                                if (event.key === Qt.Key_Return
+                                                        || event.key === Qt.Key_Enter
+                                                        || event.key === Qt.Key_Space) {
+                                                    root.chooseDuration(durChip.modelData.minutes);
+                                                    event.accepted = true;
                                                 }
+                                            }
+
+                                            Text {
+                                                id: durText
+                                                anchors.centerIn: parent
+                                                text: durChip.modelData.label
                                                 font.family: Theme.fontNumeric
-                                                font.pixelSize: Theme.typography.secondary
+                                                font.pixelSize: Theme.typography.metadata
+                                                font.weight: durChip.chosen
+                                                    ? Theme.weightSemibold : Theme.weightMedium
                                                 font.features: Theme.tabularNumberFeatures
-                                                color: Theme.textHi
-                                                selectionColor: Theme.accentBg
-                                                selectByMouse: true
-                                                activeFocusOnTab: !root.draftAllDay
-                                                clip: true
-                                                Accessible.role: Accessible.EditableText
-                                                Accessible.name: I18n.tr("End time")
+                                                color: durChip.chosen ? Theme.textHi : Theme.textFaint
+                                            }
+
+                                            MouseArea {
+                                                id: durMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    durChip.forceActiveFocus();
+                                                    root.chooseDuration(durChip.modelData.minutes);
+                                                }
                                             }
                                         }
                                     }

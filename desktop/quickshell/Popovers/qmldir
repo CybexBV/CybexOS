@@ -4,6 +4,8 @@
 # Popovers/*.qml type must be listed. qmldir.test.cjs enforces that.
 ActionButton ActionButton.qml
 BlockMeter BlockMeter.qml
+CalendarDatePicker CalendarDatePicker.qml
+CalendarTimePicker CalendarTimePicker.qml
 DaySheetPopover DaySheetPopover.qml
 HDivider HDivider.qml
 IconButton IconButton.qml
