@@ -4,6 +4,7 @@ import Quickshell
 import "Common" as Common
 import "Common/SettingsHelpers.js" as SettingsHelpers
 import "Settings" as SettingsUi
+import "Popovers" as PopoversUi
 import "Popovers/Drawer" as DrawerUi
 
 // tests/qml-lifecycle.py (run by tests/shell-checks) overlays this file on an
@@ -89,8 +90,104 @@ ShellRoot {
         SettingsUi.HotspotGroup { width: 560 }
     }
 
+    function runCalendarPopovers() {
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0).getTime();
+        const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 14, 0).getTime();
+        Common.Calendar.calendars = [
+            { uid: "work", name: "Work", color: "#60a5fa", isOnline: true, readonly: false, isDefault: true },
+            { uid: "birthdays", name: "Birthdays", color: "#c084fc", isOnline: false, readonly: true, isDefault: false }
+        ];
+        Common.Calendar.events = [
+            {
+                id: "work:e1:" + todayStart, uid: "e1", calendarUid: "work",
+                calendar: "Work", color: "#60a5fa", isOnline: true, readonly: false,
+                summary: "Standup", location: "Room 4B", description: "Daily sync",
+                url: "", recurrenceId: "", occurrenceId: "", recurring: false,
+                recurrenceRule: "", organizer: "", attendees: [],
+                startMs: todayStart, endMs: todayStart + 1800000, allDay: false
+            },
+            {
+                id: "birthdays:e2:" + tomorrowStart, uid: "e2", calendarUid: "birthdays",
+                calendar: "Birthdays", color: "#c084fc", isOnline: false, readonly: true,
+                summary: "Emma's birthday", location: "", description: "",
+                url: "", recurrenceId: "", occurrenceId: "", recurring: true,
+                recurrenceRule: "FREQ=YEARLY", organizer: "", attendees: [],
+                startMs: tomorrowStart, endMs: tomorrowStart + 86400000, allDay: true
+            }
+        ];
+        Common.Calendar.available = true;
+        Common.Calendar.ready = true;
+
+        const cal = calendarPopoverComponent.createObject(harness, {
+            availableWidth: 700, availableHeight: 520, visible: false
+        });
+        const wx = weatherPopoverComponent.createObject(harness, {
+            availableWidth: 400, availableHeight: 400, visible: false
+        });
+        root.check(cal !== null, "DaySheetPopover did not construct");
+        root.check(wx !== null, "WeatherPopover did not construct");
+        if (cal) {
+            root.check(cal.viewMode === "agenda", "calendar popover did not open in agenda mode");
+            root.check(cal.dayGroups.length >= 2, "calendar dayGroups missed sample days");
+
+            // Clicking an empty day keeps a section for it so scrolling lands cleanly.
+            const emptyDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3);
+            cal.chooseDay(emptyDay);
+            root.check(cal.selectedDayMs === Common.Calendar.dayStart(emptyDay),
+                "chooseDay did not select the clicked day");
+            root.check(cal.dayGroups.some(g => g.dayStartMs === cal.selectedDayMs),
+                "empty selected day is missing from dayGroups");
+
+            // Open details -> edit -> Escape steps back one view at a time.
+            cal.openDetail(Common.Calendar.events[0]);
+            root.check(cal.viewMode === "detail" && cal.activeEvent.uid === "e1",
+                "openDetail did not show the clicked event");
+            cal.beginEdit(Common.Calendar.events[0]);
+            root.check(cal.viewMode === "edit" && cal.draftSummary === "Standup",
+                "beginEdit did not populate draft fields");
+            cal.chooseDay(emptyDay);
+            root.check(cal.draftStartDate !== "", "clicking a day while editing did not update start date");
+            root.check(cal.handleEscape() === true && cal.viewMode === "detail",
+                "Escape in edit mode did not return to event details");
+            root.check(cal.handleEscape() === true && cal.viewMode === "agenda",
+                "Escape in detail mode did not return to agenda");
+            root.check(cal.handleEscape() === false,
+                "Escape in agenda mode should let the host dismiss");
+
+            // Read-only events cannot enter edit mode.
+            cal.openDetail(Common.Calendar.events[1]);
+            cal.beginEdit(Common.Calendar.events[1]);
+            root.check(cal.viewMode === "detail", "read-only event entered edit mode");
+
+            // New event validation rejects blank titles without invoking EDS.
+            cal.beginCreate(emptyDay);
+            root.check(cal.viewMode === "new" && cal.draftCalendarUid === "work",
+                "beginCreate did not select default writable calendar");
+            cal.saveForm();
+            root.check(cal.formError !== "", "saveForm allowed an empty title");
+            cal.cancelForm();
+            root.check(cal.viewMode === "agenda", "cancelForm did not return to agenda");
+            cal.destroy();
+        }
+        if (wx)
+            wx.destroy();
+        Common.Calendar.events = [];
+        Common.Calendar.calendars = [];
+    }
+
+    Component {
+        id: calendarPopoverComponent
+        PopoversUi.DaySheetPopover {}
+    }
+    Component {
+        id: weatherPopoverComponent
+        PopoversUi.WeatherPopover {}
+    }
+
     function runLifecycle() {
         runNetworkGroups();
+        runCalendarPopovers();
         runPolkitLifecycle();
         root.revealer = revealerComponent.createObject(harness, { reveal: false });
         root.toggle = toggleComponent.createObject(harness);

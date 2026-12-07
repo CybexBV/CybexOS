@@ -95,7 +95,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Common/OpticalRim.qml",
         "Common/WallpaperMorph.qml",
         "Popovers/MediaPopover.qml",
-        "Popovers/DaySheetPopover.qml",
+        "Popovers/WeatherPopover.qml",
         "DockWindow.qml",
         "DictationPill.qml",
         "Assistant/AssistantVisualizer.qml",
@@ -114,7 +114,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
     // Infinite UniformAnimators must run only while visible and active (0 fps at rest).
     const loopingHolders = [
         ["Popovers/MediaPopover.qml", /running:\s*root\.visible && root\.playing && Theme\.opticalEffects/],
-        ["Popovers/DaySheetPopover.qml", /running:\s*skyBackdrop\.activeSky/],
+        ["Popovers/WeatherPopover.qml", /running:\s*skyBackdrop\.activeSky/],
         ["DictationPill.qml", /running:\s*pill\.silkActive/],
         ["Assistant/AssistantVisualizer.qml", /running:\s*root\.silkActive/],
         ["PolkitPrompt.qml", /running:\s*root\.waitingHalo && root\.visible && Theme\.opticalEffects/]

@@ -17,7 +17,7 @@ function read(relative) {
 
 test("weather is fetched only for a set location someone is shown", () => {
     const weather = read("Common/Weather.qml");
-    const sheet = read("Popovers/DaySheetPopover.qml");
+    const sheet = read("Popovers/WeatherPopover.qml");
     const vm = require("node:vm");
 
     const locationSet = weather.match(/readonly property bool locationSet: ([^\n]*\n[^\n]*)/)[1];
