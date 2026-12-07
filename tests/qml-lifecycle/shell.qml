@@ -139,13 +139,24 @@ ShellRoot {
             root.check(cal.dayGroups.some(g => g.dayStartMs === cal.selectedDayMs),
                 "empty selected day is missing from dayGroups");
 
-            // Open details -> edit -> Escape steps back one view at a time.
+            // Open details -> edit -> inline date/time pickers + Escape stepping.
             cal.openDetail(Common.Calendar.events[0]);
             root.check(cal.viewMode === "detail" && cal.activeEvent.uid === "e1",
                 "openDetail did not show the clicked event");
             cal.beginEdit(Common.Calendar.events[0]);
             root.check(cal.viewMode === "edit" && cal.draftSummary === "Standup",
                 "beginEdit did not populate draft fields");
+            cal.togglePicker("startTime");
+            root.check(cal.activePicker === "startTime", "togglePicker did not open startTime picker");
+            cal.pickStartTime(14, 0, true);
+            root.check(cal.activePicker === "" && cal.draftDurationMinutes === 30,
+                "pickStartTime did not preserve 30m duration and close picker");
+            cal.chooseDuration(45);
+            root.check(cal.draftDurationMinutes === 45, "chooseDuration did not apply 45m preset");
+            cal.togglePicker("endDate");
+            root.check(cal.activePicker === "endDate", "togglePicker did not open endDate picker");
+            root.check(cal.handleEscape() === true && cal.activePicker === "" && cal.viewMode === "edit",
+                "Escape with an open picker did not close the picker before leaving edit mode");
             cal.chooseDay(emptyDay);
             root.check(cal.draftStartDate !== "", "clicking a day while editing did not update start date");
             root.check(cal.handleEscape() === true && cal.viewMode === "detail",
