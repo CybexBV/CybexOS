@@ -28,6 +28,8 @@ Grid {
     signal chosen(var date)
 
     readonly property var first: new Date(month.getFullYear(), month.getMonth(), 1)
+    readonly property int startOffset: (first.getDay() + 6) % 7
+    readonly property var dayDots: CalendarHelpers.monthDayDots(root.events, root.first, 3)
 
     function sameDay(left, right) {
         return !!left && !!right && left.getFullYear() === right.getFullYear()
@@ -64,20 +66,13 @@ Grid {
             id: day
 
             required property int index
-            readonly property var cell: {
-                const startOffset = (root.first.getDay() + 6) % 7;
-                return new Date(root.first.getFullYear(), root.first.getMonth(),
-                    1 - startOffset + index);
-            }
+            readonly property var cell: new Date(root.first.getFullYear(),
+                root.first.getMonth(), 1 - root.startOffset + index)
             readonly property bool inMonth: cell.getMonth() === root.first.getMonth()
                 && cell.getFullYear() === root.first.getFullYear()
             readonly property bool isToday: root.sameDay(cell, root.today)
             readonly property bool isSelected: root.sameDay(cell, root.selected)
-            readonly property var matches: root.events.length > 0
-                ? CalendarHelpers.eventsInRange(root.events,
-                    new Date(cell.getFullYear(), cell.getMonth(), cell.getDate()).getTime(),
-                    new Date(cell.getFullYear(), cell.getMonth(), cell.getDate() + 1).getTime(), 3)
-                : []
+            readonly property var dots: root.dayDots[index] || []
 
             width: root.width / 7
             height: root.cellHeight
@@ -93,7 +88,7 @@ Grid {
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: I18n.formatDate(cell, "dddd d MMMM")
-                + (matches.length > 0 ? ", " + I18n.format("%1 events", [matches.length]) : "")
+                + (dots.length > 0 ? ", " + I18n.format("%1 events", [dots.length]) : "")
             Accessible.onPressAction: root.chosen(day.cell)
 
             Keys.onPressed: event => {
@@ -107,7 +102,7 @@ Grid {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: day.matches.length > 0 ? -Theme.scaled(2) : 0
+                anchors.verticalCenterOffset: day.dots.length > 0 ? -Theme.scaled(2) : 0
                 text: day.cell.getDate()
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.typography.primary
@@ -119,21 +114,37 @@ Grid {
             }
 
             Row {
+                visible: day.dots.length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 3
                 spacing: 2
 
-                Repeater {
-                    model: day.matches
+                Rectangle {
+                    visible: day.dots.length > 0
+                    width: 3
+                    height: 3
+                    radius: 2
+                    color: day.isToday ? Theme.accentFg
+                        : (day.dots.length > 0 ? day.dots[0] : "transparent")
+                }
 
-                    delegate: Rectangle {
-                        required property var modelData
-                        width: 3
-                        height: 3
-                        radius: 2
-                        color: day.isToday ? Theme.accentFg : modelData.color
-                    }
+                Rectangle {
+                    visible: day.dots.length > 1
+                    width: 3
+                    height: 3
+                    radius: 2
+                    color: day.isToday ? Theme.accentFg
+                        : (day.dots.length > 1 ? day.dots[1] : "transparent")
+                }
+
+                Rectangle {
+                    visible: day.dots.length > 2
+                    width: 3
+                    height: 3
+                    radius: 2
+                    color: day.isToday ? Theme.accentFg
+                        : (day.dots.length > 2 ? day.dots[2] : "transparent")
                 }
             }
 

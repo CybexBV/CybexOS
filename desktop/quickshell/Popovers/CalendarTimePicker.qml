@@ -62,10 +62,7 @@ Rectangle {
     function scrollToCurrentSlot() {
         const targetIndex = Math.max(0, Math.min(slots.length - 1,
             Math.floor(currentTotalMinutes / 15)));
-        const rowPitch = slotHeight + slotSpacing;
-        const idealY = targetIndex * rowPitch - Math.round((slotFlick.height - slotHeight) / 2);
-        const maxY = Math.max(0, slotFlick.contentHeight - slotFlick.height);
-        slotFlick.contentY = Math.max(0, Math.min(maxY, idealY));
+        slotList.positionViewAtIndex(targetIndex, ListView.Center);
     }
 
     onTimeTextChanged: {
@@ -75,11 +72,26 @@ Rectangle {
         }
     }
 
+    Component.onCompleted: {
+        directInput.text = CalendarHelpers.formatHoursMinutes(
+            currentHours, currentMinutes, Settings.clock24);
+        Qt.callLater(scrollToCurrentSlot);
+    }
+
     onVisibleChanged: {
         if (visible) {
             directInput.text = CalendarHelpers.formatHoursMinutes(
                 currentHours, currentMinutes, Settings.clock24);
             Qt.callLater(scrollToCurrentSlot);
+        }
+    }
+
+    Component {
+        id: chosenCheckComp
+        Sym {
+            name: "check"
+            size: Theme.iconSmall
+            color: Theme.accentText
         }
     }
 
@@ -269,128 +281,118 @@ Rectangle {
             width: parent.width
         }
 
-        // Scrollable 15-minute slot list with themed ScrollChrome
+        // Virtualized 15-minute slot list with themed ScrollChrome (instantiates
+        // only the ~6 visible rows instead of all 96 slots eagerly).
         Item {
             width: parent.width
             height: Theme.scaled(164)
 
-            Flickable {
-                id: slotFlick
+            ListView {
+                id: slotList
                 anchors.fill: parent
-                contentWidth: width
-                contentHeight: slotColumn.implicitHeight
-                flickableDirection: Flickable.VerticalFlick
+                model: root.slots
+                spacing: root.slotSpacing
                 boundsBehavior: Flickable.StopAtBounds
-                interactive: contentHeight > height
                 clip: true
+                cacheBuffer: root.slotHeight * 3
 
-                Column {
-                    id: slotColumn
-                    width: Math.max(0, slotFlick.width - Theme.scaled(10))
-                    spacing: root.slotSpacing
+                delegate: Rectangle {
+                    id: slotRow
+                    required property var modelData
+                    readonly property bool chosen:
+                        modelData.totalMinutes === root.currentTotalMinutes
+                    readonly property string durationText:
+                        root.durationTag(modelData.totalMinutes)
+                    readonly property string formattedTime:
+                        CalendarHelpers.formatHoursMinutes(
+                            modelData.hours, modelData.minutes, Settings.clock24)
 
-                    Repeater {
-                        model: root.slots
+                    width: Math.max(0, slotList.width - Theme.scaled(10))
+                    height: root.slotHeight
+                    radius: Theme.chipRadius
+                    color: chosen ? Theme.selectedFill
+                        : slotMouse.containsMouse ? Theme.chipHover : "transparent"
+                    border.width: Theme.focusWidth(activeFocus)
+                    border.color: Theme.focusRing
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: durationText !== ""
+                        ? formattedTime + ", " + durationText : formattedTime
+                    Accessible.onPressAction: root.picked(
+                        slotRow.modelData.hours, slotRow.modelData.minutes, true)
 
-                        delegate: Rectangle {
-                            id: slotRow
-                            required property var modelData
-                            readonly property bool chosen:
-                                modelData.totalMinutes === root.currentTotalMinutes
-                            readonly property string durationText:
-                                root.durationTag(modelData.totalMinutes)
-                            readonly property string formattedTime:
-                                CalendarHelpers.formatHoursMinutes(
-                                    modelData.hours, modelData.minutes, Settings.clock24)
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                || event.key === Qt.Key_Space) {
+                            root.picked(slotRow.modelData.hours,
+                                slotRow.modelData.minutes, true);
+                            event.accepted = true;
+                        }
+                    }
 
-                            width: slotColumn.width
-                            height: root.slotHeight
-                            radius: Theme.chipRadius
-                            color: chosen ? Theme.selectedFill
-                                : slotMouse.containsMouse ? Theme.chipHover : "transparent"
-                            border.width: Theme.focusWidth(activeFocus)
-                            border.color: Theme.focusRing
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.Button
-                            Accessible.name: durationText !== ""
-                                ? formattedTime + ", " + durationText : formattedTime
-                            Accessible.onPressAction: root.picked(
-                                slotRow.modelData.hours, slotRow.modelData.minutes, true)
+                    Rectangle {
+                        visible: slotRow.chosen
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.selectedEdgeWidth
+                        height: Theme.scaled(16)
+                        radius: 2
+                        color: Theme.selectedMark
+                    }
 
-                            Keys.onPressed: event => {
-                                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                                        || event.key === Qt.Key_Space) {
-                                    root.picked(slotRow.modelData.hours,
-                                        slotRow.modelData.minutes, true);
-                                    event.accepted = true;
-                                }
-                            }
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.scaled(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: slotRow.formattedTime
+                        font.family: Theme.fontNumeric
+                        font.pixelSize: Theme.typography.secondary
+                        font.weight: slotRow.chosen
+                            ? Theme.weightSemibold : Theme.weightMedium
+                        font.features: Theme.tabularNumberFeatures
+                        color: slotRow.chosen ? Theme.textHi : Theme.textMid
+                    }
 
-                            Rectangle {
-                                visible: slotRow.chosen
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Theme.selectedEdgeWidth
-                                height: Theme.scaled(16)
-                                radius: 2
-                                color: Theme.selectedMark
-                            }
+                    Text {
+                        visible: slotRow.durationText !== ""
+                        anchors.right: chosenCheckLoader.active
+                            ? chosenCheckLoader.left : parent.right
+                        anchors.rightMargin: Theme.scaled(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: slotRow.durationText
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        color: Theme.textFaint
+                    }
 
-                            Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: Theme.scaled(10)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: slotRow.formattedTime
-                                font.family: Theme.fontNumeric
-                                font.pixelSize: Theme.typography.secondary
-                                font.weight: slotRow.chosen
-                                    ? Theme.weightSemibold : Theme.weightMedium
-                                font.features: Theme.tabularNumberFeatures
-                                color: slotRow.chosen ? Theme.textHi : Theme.textMid
-                            }
+                    Loader {
+                        id: chosenCheckLoader
+                        active: slotRow.chosen
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.scaled(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: active ? Theme.iconSmall : 0
+                        height: active ? Theme.iconSmall : 0
+                        sourceComponent: chosenCheckComp
+                    }
 
-                            Text {
-                                visible: slotRow.durationText !== ""
-                                anchors.right: chosenCheck.visible
-                                    ? chosenCheck.left : parent.right
-                                anchors.rightMargin: Theme.scaled(8)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: slotRow.durationText
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.metadata
-                                color: Theme.textFaint
-                            }
-
-                            Sym {
-                                id: chosenCheck
-                                visible: slotRow.chosen
-                                anchors.right: parent.right
-                                anchors.rightMargin: Theme.scaled(8)
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "check"
-                                size: Theme.iconSmall
-                                color: Theme.accentText
-                            }
-
-                            MouseArea {
-                                id: slotMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    slotRow.forceActiveFocus();
-                                    root.picked(slotRow.modelData.hours,
-                                        slotRow.modelData.minutes, true);
-                                }
-                            }
+                    MouseArea {
+                        id: slotMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            slotRow.forceActiveFocus();
+                            root.picked(slotRow.modelData.hours,
+                                slotRow.modelData.minutes, true);
                         }
                     }
                 }
             }
 
             ScrollChrome {
-                anchors.fill: slotFlick
-                target: slotFlick
+                anchors.fill: slotList
+                target: slotList
                 edgeColor: root.edgeColor
                 thumbColor: Theme.accent
             }

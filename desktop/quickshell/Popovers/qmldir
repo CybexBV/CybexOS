@@ -5,6 +5,8 @@
 ActionButton ActionButton.qml
 BlockMeter BlockMeter.qml
 CalendarDatePicker CalendarDatePicker.qml
+CalendarEventDetail CalendarEventDetail.qml
+CalendarEventEditor CalendarEventEditor.qml
 CalendarTimePicker CalendarTimePicker.qml
 DaySheetPopover DaySheetPopover.qml
 HDivider HDivider.qml
