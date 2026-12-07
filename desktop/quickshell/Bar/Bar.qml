@@ -25,6 +25,15 @@ PanelWindow {
     // How much of the media title the fit pass withholds so the chip ends a
     // gap short of the centre group (BarGeometry.fitMenubar).
     property real mediaTitleCut: 0
+    // Background work the bar reports (assistant turns, Software Update,
+    // recording and the rest). It shows inside the clock pill whenever the
+    // clock is on this bar, and on a chip of its own otherwise.
+    readonly property LiveActivity liveActivity: liveActivityModel
+    readonly property bool activityInClock: {
+        void slotRegistryRevision;
+        const slot = slotRegistry.clock;
+        return !!slot && slot.active && !moduleOverflowed("clock");
+    }
     // Follow the centre anchor synchronously. Updating this from the deferred
     // fit pass left it one rendered frame behind an animated child, which
     // showed up as a right/left rebound during indicator disclosure.
@@ -1090,9 +1099,14 @@ PanelWindow {
                 screenName: barWindow.outputName
                 availableWidth: Math.max(0, barWindow.width * 0.15)
             }
+            LiveActivity {
+                id: liveActivityModel
+                host: barWindow
+            }
             LiveActivityPill {
                 id: liveActivityPill
                 host: barWindow
+                activity: barWindow.liveActivity
             }
         }
 

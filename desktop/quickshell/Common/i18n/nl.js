@@ -457,7 +457,7 @@ var MESSAGES = {
     "Assistant is waiting for your reply": "Assistent wacht op je antwoord",
     "Assistant is working · Click to open": "Assistent is bezig · Klik om te openen",
     "Assistant settings": "Assistentinstellingen",
-    "Assistant working": "Assistent bezig",
+    "Assistant: %1 · Click to open": "Assistent: %1 · Klik om te openen",
     "At sign-in": "Bij inloggen",
     "Attach the screen": "Scherm bijvoegen",
     "Attached": "Verankerd",
