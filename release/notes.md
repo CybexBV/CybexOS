@@ -1,5 +1,5 @@
-# Cybex OS 1.0.59
+# Cybex OS 1.0.60
 
-Assistant and Software Update status now shows inside the clock pill instead of as a separate bright button. It uses the bar's own colours, with a coloured icon and a small pulsing dot while work runs, and it keeps one width, so the clock and the middle of the menubar no longer shift as each step changes. With weather shown, the status takes the weather's place until it ends.
+The boot splash's loading bar is now a slim warm-white hairline with a red leading tip that matches the Cybex wordmark instead of the wider blue bar. While the system starts, the bar glitches in sync with the logo and settles back to plain before the desktop or installer takes over the screen.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
