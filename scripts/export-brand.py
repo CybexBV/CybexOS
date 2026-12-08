@@ -102,13 +102,54 @@ splash = Image.new('RGB', (640, 480), '#0d0d0d')
 logo = Image.open(io.BytesIO(raster(wordmark, 360, 85))).convert('RGBA')
 splash.paste(logo, (140, 58), logo)
 write('desktop/boot/splash.png', png(splash))
-# Preserve the existing entry/masking geometry and use blue for boot progress.
-progress_path = ROOT / 'desktop/plymouth/progress_bar.png'
-progress = Image.open(progress_path).convert('RGBA')
-alpha = progress.getchannel('A')
-progress = Image.new('RGBA', progress.size, UI_ACCENT)
-progress.putalpha(alpha)
-write('desktop/plymouth/progress_bar.png', png(progress))
+# Precision hairline progress bar (220x4): dark slate track, warm-white fill
+# mirroring the wordmark ink, and a brand-red leading tip echoing the X.
+BAR_WIDTH, BAR_HEIGHT, BAR_RADIUS, BAR_TIP_WIDTH = 220, 4, 2, 8
+BAR_TRACK = '#1E2025'
+BAR_GLITCH_PAD, BAR_GLITCH_VPAD = 24, 4
+
+
+def pill(width, height, colour, radius=BAR_RADIUS):
+    image = Image.new('RGBA', (width * 2, height * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rounded_rectangle(
+        (0, 0, width * 2 - 1, height * 2 - 1), radius=radius * 2, fill=colour)
+    return image.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def scanline_rgba(image, darken):
+    rgb = image.convert('RGB')
+    alpha = image.getchannel('A')
+    dark = rgb.point(lambda value: int(value * (1 - darken)))
+    rows = Image.new('L', image.size, 0)
+    rows_draw = ImageDraw.Draw(rows)
+    for row in range(1, image.height, 2):
+        rows_draw.line((0, row, image.width - 1, row), fill=255)
+    shaded = Image.composite(dark, rgb, rows).convert('RGBA')
+    shaded.putalpha(alpha)
+    return shaded
+
+
+def png_opt(image):
+    output = io.BytesIO()
+    image.save(output, format='PNG', optimize=True)
+    return output.getvalue()
+
+
+write('desktop/plymouth/progress_box.png', png_opt(pill(BAR_WIDTH, BAR_HEIGHT, BAR_TRACK)))
+bar_fill = pill(BAR_WIDTH, BAR_HEIGHT, INK)
+bar_tip = pill(BAR_TIP_WIDTH, BAR_HEIGHT, LOGO_ACCENT)
+write('desktop/plymouth/progress_bar.png', png_opt(bar_fill))
+write('desktop/plymouth/progress_tip.png', png_opt(bar_tip))
+write('desktop/plymouth/progress_bar_red.png',
+      png_opt(scanline_rgba(pill(BAR_WIDTH, BAR_HEIGHT, LOGO_ACCENT), 0.35)))
+write('desktop/plymouth/progress_bar_blue.png',
+      png_opt(scanline_rgba(pill(BAR_WIDTH, BAR_HEIGHT, UI_ACCENT), 0.35)))
+bar_fill_scan = scanline_rgba(bar_fill, 0.40)
+write('desktop/plymouth/progress_bar_top.png', png_opt(bar_fill_scan.crop((0, 0, BAR_WIDTH, 2))))
+write('desktop/plymouth/progress_bar_bot.png', png_opt(bar_fill_scan.crop((0, 2, BAR_WIDTH, BAR_HEIGHT))))
+bar_tip_scan = scanline_rgba(bar_tip, 0.40)
+write('desktop/plymouth/progress_tip_top.png', png_opt(bar_tip_scan.crop((0, 0, BAR_TIP_WIDTH, 2))))
+write('desktop/plymouth/progress_tip_bot.png', png_opt(bar_tip_scan.crop((0, 2, BAR_TIP_WIDTH, BAR_HEIGHT))))
 
 
 # Now and then the boot splash's logo glitches for a moment, like a corrupted
@@ -179,6 +220,63 @@ for number, strength in enumerate(GLITCH_STRENGTHS, start=1):
     output = io.BytesIO()
     glitch_frame(number, strength).save(output, format='PNG', optimize=True)
     write(f'desktop/plymouth/glitch-{number}.png', output.getvalue())
+
+
+def bar_glitch_frames(number, strength):
+    """Torn track (background) and signal blocks (foreground) for the bar."""
+    rng = random.Random(number * 97 + 13)
+    width = BAR_WIDTH + 2 * BAR_GLITCH_PAD
+    height = BAR_HEIGHT + 2 * BAR_GLITCH_VPAD
+    pad, vpad = BAR_GLITCH_PAD, BAR_GLITCH_VPAD
+
+    # Background track: dark pill with subtle red/blue edge ghosts, torn in two
+    # 2 px horizontal bands.
+    track_base = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+    shift = max(2, round(6 * strength))
+    ghost_alpha = round(95 * strength)
+    for colour, dx in ((LOGO_ACCENT, shift), (UI_ACCENT, -shift)):
+        ghost = pill(BAR_WIDTH, BAR_HEIGHT, colour)
+        alpha = ghost.getchannel('A').point(lambda v, a=ghost_alpha: v * a // 255)
+        ghost.putalpha(alpha)
+        track_base.alpha_composite(ghost, (pad + dx, vpad))
+    track_base.alpha_composite(pill(BAR_WIDTH, BAR_HEIGHT, BAR_TRACK), (pad, vpad))
+
+    track = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+    for band_y in (vpad, vpad + 2):
+        dx = round((rng.random() * 2 - 1) * 14 * strength)
+        dx = max(-pad + 2, min(pad - 2, dx))
+        slice_ = track_base.crop((0, band_y, width, band_y + 2))
+        track.paste(ImageChops.offset(slice_, dx, 0), (0, band_y))
+    track = scanline_rgba(track, GLITCH_SCANLINES * strength)
+
+    # Foreground signal interference: small corrupted red/blue blocks drawn over
+    # the live-width fill, staying inside the 12 px vertical band.
+    fg = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(fg)
+    blocks = max(1, round(3 * strength))
+    for index in range(blocks):
+        bw = rng.randint(6, 18)
+        bh = rng.randint(2, 3)
+        if index == 0 and strength >= 0.7:
+            # Place one fragment in the side margin on strong bursts so the
+            # signal tear visibly breaks past the bar's edges like the logo.
+            if number % 2 == 1:
+                x0 = rng.randint(4, pad - bw + 4)
+            else:
+                x0 = rng.randint(pad + BAR_WIDTH - 4, width - bw - 4)
+        else:
+            x0 = rng.randint(pad - 8, pad + BAR_WIDTH + 8 - bw)
+        y0 = rng.randint(2, height - bh - 2)
+        draw.rectangle((x0, y0, x0 + bw - 1, y0 + bh - 1),
+                       fill=rng.choice((LOGO_ACCENT, UI_ACCENT)))
+    fg = scanline_rgba(fg, GLITCH_SCANLINES * strength)
+    return track, fg
+
+
+for number, strength in enumerate(GLITCH_STRENGTHS, start=1):
+    track, fg = bar_glitch_frames(number, strength)
+    write(f'desktop/plymouth/bar-glitch-{number}.png', png_opt(track))
+    write(f'desktop/plymouth/bar-glitch-fg-{number}.png', png_opt(fg))
 
 for name, size in [('favicon-16x16.png', 16), ('favicon-32x32.png', 32), ('favicon-48x48.png', 48),
                    ('apple-touch-icon.png', 180), ('icon-192.png', 192), ('icon-512.png', 512),
