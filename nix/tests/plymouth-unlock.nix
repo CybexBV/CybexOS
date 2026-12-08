@@ -61,9 +61,12 @@ pkgs.testers.runNixOSTest {
     # y 348 and the field spans 354..926 x 428..524.
     GAP, FIELD, BELOW = (480, 330, 800, 362), (497, 366, 783, 414), (300, 330, 980, 800)
     GAP2, FIELD2, BELOW2 = (340, 352, 940, 424), (354, 428, 926, 524), (300, 352, 980, 800)
-    # The progress bar's last tenth at double scale: the bar (300x10) takes
-    # the field's place, 340..940 x 466..486.
-    BAR_END2 = (880, 468, 936, 484)
+    # The progress bar's right end at double scale: the bar (220x4) takes
+    # the field's place, 420..860 x 472..480.
+    BAR_END2 = (780, 472, 860, 480)
+    # Beside the bar at double scale (420..860 x 472..480), where only its
+    # glitch frames draw (372..908 x 464..488): torn slices, ghosts and blocks.
+    BAR_BESIDE2 = ((374, 464, 416, 488), (864, 464, 906, 488))
     # Beside the logo at double scale (451..829 x 260..348), where only its
     # glitch frames draw (401..879): torn slices and the split ghosts.
     BESIDE2 = ((403, 262, 447, 346), (833, 262, 877, 346))
@@ -150,15 +153,24 @@ pkgs.testers.runNixOSTest {
     machine.succeed("plymouth update --status=systemd-cryptsetup@check.service")
     time.sleep(0.5)
     machine.screenshot("11-double-scale-unlocked")
+    # Wait for a synced glitch burst while the progress bar is visible.
+    deadline = time.monotonic() + 20
+    while True:
+        machine.screenshot("11b-double-scale-bar-glitch")
+        if sum(lit(crop("11b-double-scale-bar-glitch", box)) for box in BAR_BESIDE2) > 15:
+            break
+        assert time.monotonic() < deadline, "the progress bar never glitched"
     # What plymouth-quit sends just before the login manager signs in by
     # itself (nix/modules/desktop.nix): the bar fills before the splash stops
     # drawing and leaves its last frame to the desktop.
     machine.succeed("plymouth update --status=cybexos-desktop-ready")
     time.sleep(0.5)
     machine.screenshot("12-double-scale-desktop-ready")
-    # The frame left to the desktop shows the plain logo.
+    # The frame left to the desktop shows the plain logo and plain bar.
     assert all(lit(crop("12-double-scale-desktop-ready", box)) == 0 for box in BESIDE2), \
         "the logo still glitches when the desktop takes over"
+    assert all(lit(crop("12-double-scale-desktop-ready", box)) == 0 for box in BAR_BESIDE2), \
+        "the progress bar still glitches when the desktop takes over"
     machine.succeed("plymouth quit")
     for name in ("09-double-scale-empty", "10-double-scale-typing"):
         plain_field(name, GAP2, FIELD2, BELOW2)

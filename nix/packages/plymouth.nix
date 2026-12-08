@@ -4,7 +4,7 @@ stdenvNoCC.mkDerivation {
   # Not the release version: the splash is in every boot's early image, so a
   # release that leaves it alone must leave that image identical, and the
   # updater then installs the release without a test boot.
-  version = "2";
+  version = "3";
   src = import ../package-source.nix {
     inherit lib source;
     paths = [ "desktop/plymouth" ];
