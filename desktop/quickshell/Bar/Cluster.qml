@@ -208,6 +208,8 @@ Item {
                                     modelData: root.liveEntry(entry.modelData.entry.id)
                                         ?? entry.modelData.entry
                                     index: entry.modelData.index
+                                    renderedWidth: group.items.length === 1
+                                        ? group.width : width
                                     groupHovered: entry.modelData.entry.id === "indicators"
                                         && root.host.indicatorTriggerHovered
                                 }

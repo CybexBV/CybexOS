@@ -565,7 +565,9 @@ PanelWindow {
     // would save and which column it would save it in.
     function measuredSlots() {
         const entries = [];
-        const hover = hoverDisclosureExtent();
+        const excluded = indicatorsCenterExtent();
+        const indicatorsOneSided = excluded > 0
+            || (moduleOverflowed("indicators") && centerCluster.width > 0);
         for (const id of Object.keys(slotRegistry)) {
             const slot = slotRegistry[id];
             if (!slot || !slot.active)
@@ -582,7 +584,7 @@ PanelWindow {
                 currentWidth: slot.width + cut,
                 policy: slot.modelData.detail ?? "auto",
                 centerSide: slot.col === "center"
-                    ? (id === "indicators" && hover > 0
+                    ? (id === "indicators" && indicatorsOneSided
                         ? (indicatorsBeforeClock() ? "left" : "right")
                         : "both")
                     : ""
@@ -602,30 +604,28 @@ PanelWindow {
         return indIndex < centerMods.length / 2;
     }
 
-    function hoverDisclosureExtent() {
+    // Width of the quick-actions strip (plus its Row spacing gap) excluded
+    // from centring the middle section. Every visible quick icon — active,
+    // always-shown, or hover-revealed — stays attached beside the centred
+    // widgets without shifting them, unless quick actions are the only
+    // visible widget in the middle.
+    function indicatorsCenterExtent() {
         void slotRegistryRevision;
-        if (Settings.modOpts.indicators.mode !== "hover")
-            return 0;
         const slot = slotRegistry.indicators;
         if (!slot || !slot.active || slot.col !== "center"
                 || moduleOverflowed("indicators"))
             return 0;
-        const extra = slot.hoverDisclosureWidth;
-        if (extra <= 0)
+        const shown = slot.renderedWidth;
+        if (shown <= 0 || centerCluster.width <= shown + Theme.barSpacing)
             return 0;
-        // When Indicators had no resting width (no active actions), revealing
-        // its strip also introduces one Row spacing gap beside it.
-        const addedGap = slot.restingWidth <= 0
-            && centerCluster.width > slot.width
-            ? Theme.barSpacing : 0;
-        return extra + addedGap;
+        return shown + Theme.barSpacing;
     }
 
     function currentCenterPin() {
         return LayoutHelpers.centerPin({
             totalWidth: centerCluster.width,
-            hoverWidth: hoverDisclosureExtent(),
-            hoverSide: indicatorsBeforeClock() ? "left" : "right"
+            excludedWidth: indicatorsCenterExtent(),
+            excludedSide: indicatorsBeforeClock() ? "left" : "right"
         });
     }
 
@@ -1073,9 +1073,10 @@ PanelWindow {
             }
         }
 
-        // CENTER — the whole resting middle section centred together, with
-        // hover-only quick actions expanding outward without shifting the
-        // clock out from under the pointer.
+        // CENTER — the middle widgets other than quick actions centred
+        // together, with quick-action icons (active, always-shown, or
+        // hover-revealed) hanging off their own side without shifting the
+        // centred widgets.
         Row {
             id: centerCluster
             spacing: Theme.barSpacing

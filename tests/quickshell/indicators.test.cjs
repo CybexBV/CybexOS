@@ -124,11 +124,13 @@ test("inactive disclosure and persistent active actions use separate animated bl
     assert.match(bar,
         /id:\s*centerCluster[\s\S]*?x:\s*parent\.width \/ 2 - barWindow\.currentCenterPin\(\)/,
         "center placement must use the centre pin directly, without cancelling two changing widths");
-    assert.match(bar, /LayoutHelpers\.centerPin\(/,
-        "center placement must centre the resting middle section while excluding hover-only disclosure");
-    assert.match(indicators, /restingWidth:\s*activeRow\.width/);
-    assert.match(indicators,
-        /hoverDisclosureWidth:\s*Settings\.modOpts\.indicators\.mode === "hover"[\s\S]{0,100}?root\.width - activeRow\.width/);
+    assert.match(bar, /LayoutHelpers\.centerPin\(\{[\s\S]{0,180}?excludedWidth:\s*indicatorsCenterExtent\(\)/,
+        "center placement must centre the other middle widgets while excluding quick icons");
+    assert.match(bar, /const shown = slot\.renderedWidth;[\s\S]{0,120}?centerCluster\.width <= shown \+ Theme\.barSpacing/,
+        "indicators exclusion must follow the animated rendered width and fall back when alone");
+    assert.match(cluster, /renderedWidth:\s*group\.items\.length === 1\s*\?\s*group\.width : width/,
+        "ModuleSlot must expose the group pill's live animated width for frame-synchronous pinning");
+    assert.doesNotMatch(indicators, /restingWidth|hoverDisclosureWidth/);
 });
 
 test("clock and weather own their targets without covering indicator actions", () => {

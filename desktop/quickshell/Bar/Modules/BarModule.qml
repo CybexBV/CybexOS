@@ -51,12 +51,6 @@ Row {
     // only the media title does. The fit pass shrinks it to the room left
     // (Bar.mediaTitleCut, BarGeometry.fitMenubar) before compacting it.
     property real detailShrinkable: 0
-    // Temporary width added only by hover disclosure (Indicators in hover
-    // mode) and the width this module keeps at rest. Bar.qml excludes the
-    // hover-only part when centring the middle section so hovering the clock
-    // does not slide it away from the pointer.
-    property real hoverDisclosureWidth: 0
-    property real restingWidth: width
 
     spacing: 0
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
