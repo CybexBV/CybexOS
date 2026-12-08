@@ -39,6 +39,9 @@ global.animation_frame = 0;
 global.fake_progress_start_time = 0;  # Track when fake progress started
 global.password_shown = 0;  # Track if password dialog has been shown
 global.max_progress = 0.0;  # Track the maximum progress reached to prevent backwards movement
+global.bar_visible = 0;  # Whether the progress bar is currently shown
+global.bar_width = 1;  # Current rendered fill width in pixels
+global.glitch_frame = -1;  # Active glitch frame index (0..5), or -1 when plain
 global.layout_width = 0;
 global.layout_height = 0;
 global.desktop_ready = 0;  # the desktop is taking over the screen
@@ -80,30 +83,136 @@ fun refresh_callback ()
 
 #----------------------------------------- Helper Functions --------------------------------
 
+fun apply_bar_plain()
+  {
+    progress_box.sprite.SetOpacity(1);
+    width = global.bar_width;
+    if (width >= 10)
+      {
+        fill_w = width - 2;
+        progress_bar.image = progress_bar.original_image.Scale(fill_w, progress_bar.original_image.GetHeight());
+        progress_bar.sprite.SetImage(progress_bar.image);
+        progress_bar.sprite.SetOpacity(1);
+        progress_tip.sprite.SetPosition(progress_bar.x + width - progress_tip.image.GetWidth(), progress_bar.y, 2);
+        progress_tip.sprite.SetOpacity(1);
+      }
+    else
+      {
+        progress_bar.image = progress_bar.original_image.Scale(width, progress_bar.original_image.GetHeight());
+        progress_bar.sprite.SetImage(progress_bar.image);
+        progress_bar.sprite.SetOpacity(1);
+        progress_tip.sprite.SetOpacity(0);
+      }
+  }
+
+fun bar_glitch_hide()
+  {
+    bar_glitch.track_sprite.SetOpacity(0);
+    bar_glitch.fg_sprite.SetOpacity(0);
+    bar_glitch.blue_sprite.SetOpacity(0);
+    bar_glitch.red_sprite.SetOpacity(0);
+    bar_glitch.top_sprite.SetOpacity(0);
+    bar_glitch.bot_sprite.SetOpacity(0);
+    bar_glitch.tip_top_sprite.SetOpacity(0);
+    bar_glitch.tip_bot_sprite.SetOpacity(0);
+  }
+
+fun bar_glitch_apply(index)
+  {
+    progress_box.sprite.SetOpacity(0);
+    progress_bar.sprite.SetOpacity(0);
+    progress_tip.sprite.SetOpacity(0);
+
+    bar_glitch.track_sprite.SetImage(bar_glitch.track_images[index]);
+    bar_glitch.track_sprite.SetPosition(bar_glitch.x, bar_glitch.y, 0);
+    bar_glitch.track_sprite.SetOpacity(1);
+
+    bar_glitch.fg_sprite.SetImage(bar_glitch.fg_images[index]);
+    bar_glitch.fg_sprite.SetPosition(bar_glitch.x, bar_glitch.y, 5);
+    bar_glitch.fg_sprite.SetOpacity(1);
+
+    width = global.bar_width;
+    shift = bar_glitch.shift[index];
+    dx_top = bar_glitch.dx_top[index];
+    dx_bot = bar_glitch.dx_bot[index];
+    ghost_op = bar_glitch.ghost_opacity[index];
+
+    bar_glitch.blue_sprite.SetImage(bar_glitch.blue_image.Scale(width, bar_glitch.bar_height));
+    bar_glitch.blue_sprite.SetPosition(progress_bar.x - shift, progress_bar.y, 1);
+    bar_glitch.blue_sprite.SetOpacity(ghost_op);
+
+    bar_glitch.red_sprite.SetImage(bar_glitch.red_image.Scale(width, bar_glitch.bar_height));
+    bar_glitch.red_sprite.SetPosition(progress_bar.x + shift, progress_bar.y, 2);
+    bar_glitch.red_sprite.SetOpacity(ghost_op);
+
+    fill_w = width;
+    if (width >= 10)
+      fill_w = width - 2;
+
+    bar_glitch.top_sprite.SetImage(bar_glitch.top_image.Scale(fill_w, 2));
+    bar_glitch.top_sprite.SetPosition(progress_bar.x + dx_top, progress_bar.y, 3);
+    bar_glitch.top_sprite.SetOpacity(1);
+
+    bar_glitch.bot_sprite.SetImage(bar_glitch.bot_image.Scale(fill_w, 2));
+    bar_glitch.bot_sprite.SetPosition(progress_bar.x + dx_bot, progress_bar.y + 2, 3);
+    bar_glitch.bot_sprite.SetOpacity(1);
+
+    if (width >= 10)
+      {
+        tip_x = progress_bar.x + width - progress_tip.image.GetWidth();
+        bar_glitch.tip_top_sprite.SetPosition(tip_x + dx_top, progress_bar.y, 4);
+        bar_glitch.tip_top_sprite.SetOpacity(1);
+        bar_glitch.tip_bot_sprite.SetPosition(tip_x + dx_bot, progress_bar.y + 2, 4);
+        bar_glitch.tip_bot_sprite.SetOpacity(1);
+      }
+    else
+      {
+        bar_glitch.tip_top_sprite.SetOpacity(0);
+        bar_glitch.tip_bot_sprite.SetOpacity(0);
+      }
+  }
+
 fun update_progress_bar(progress)
   {
     # Only update if progress is moving forward
     if (progress > global.max_progress)
       {
         global.max_progress = progress;
-        width = Math.Int(progress_bar.original_image.GetWidth() * progress);
+        max_w = progress_bar.original_image.GetWidth();
+        width = Math.Int(max_w * progress);
         if (width < 1) width = 1;  # Ensure minimum width of 1 pixel
+        if (width > max_w) width = max_w;
+        global.bar_width = width;
 
-        progress_bar.image = progress_bar.original_image.Scale(width, progress_bar.original_image.GetHeight());
-        progress_bar.sprite.SetImage(progress_bar.image);
+        if (global.bar_visible == 1)
+          {
+            if (global.glitch_frame >= 0)
+              bar_glitch_apply(global.glitch_frame);
+            else
+              apply_bar_plain();
+          }
       }
   }
 
 fun show_progress_bar()
   {
-    progress_box.sprite.SetOpacity(1);
-    progress_bar.sprite.SetOpacity(1);
+    global.bar_visible = 1;
+    if (global.glitch_frame >= 0)
+      bar_glitch_apply(global.glitch_frame);
+    else
+      {
+        bar_glitch_hide();
+        apply_bar_plain();
+      }
   }
 
 fun hide_progress_bar()
   {
+    global.bar_visible = 0;
     progress_box.sprite.SetOpacity(0);
     progress_bar.sprite.SetOpacity(0);
+    progress_tip.sprite.SetOpacity(0);
+    bar_glitch_hide();
   }
 
 fun show_password_dialog()
@@ -180,6 +289,7 @@ fun display_password_callback (prompt, bullets)
     stop_fake_progress();
     hide_progress_bar();
     global.max_progress = 0.0;
+    global.bar_width = 1;
     global.fake_progress = 0.0;
     global.real_progress = 0.0;
     show_password_dialog();
@@ -242,6 +352,59 @@ progress_bar.y = progress_box.y + (progress_box.image.GetHeight() - progress_bar
 progress_bar.sprite.SetPosition(progress_bar.x, progress_bar.y, 1);
 progress_bar.sprite.SetOpacity(0);
 
+progress_tip.image = Image("progress_tip.png");
+progress_tip.sprite = Sprite(progress_tip.image);
+progress_tip.sprite.SetPosition(progress_bar.x, progress_bar.y, 2);
+progress_tip.sprite.SetOpacity(0);
+
+# Loading bar glitch layers, synced with the logo's glitch bursts: torn dark
+# track (z 0), red/blue split fill ghosts (z 1..2), horizontally torn fill
+# slices (z 3..4) and corrupted signal blocks on top (z 5).
+bar_glitch.track_images = [];
+bar_glitch.fg_images = [];
+for (index = 0; index < 6; index++)
+  {
+    bar_glitch.track_images[index] = Image("bar-glitch-" + (index + 1) + ".png");
+    bar_glitch.fg_images[index] = Image("bar-glitch-fg-" + (index + 1) + ".png");
+  }
+bar_glitch.bar_height = progress_bar.original_image.GetHeight();
+bar_glitch.blue_image = Image("progress_bar_blue.png");
+bar_glitch.red_image = Image("progress_bar_red.png");
+bar_glitch.top_image = Image("progress_bar_top.png");
+bar_glitch.bot_image = Image("progress_bar_bot.png");
+bar_glitch.tip_top_image = Image("progress_tip_top.png");
+bar_glitch.tip_bot_image = Image("progress_tip_bot.png");
+
+bar_glitch.track_sprite = Sprite(bar_glitch.track_images[0]);
+bar_glitch.fg_sprite = Sprite(bar_glitch.fg_images[0]);
+bar_glitch.blue_sprite = Sprite();
+bar_glitch.red_sprite = Sprite();
+bar_glitch.top_sprite = Sprite();
+bar_glitch.bot_sprite = Sprite();
+bar_glitch.tip_top_sprite = Sprite(bar_glitch.tip_top_image);
+bar_glitch.tip_bot_sprite = Sprite(bar_glitch.tip_bot_image);
+
+bar_glitch.x = Window.GetWidth() / 2 - bar_glitch.track_images[0].GetWidth() / 2;
+bar_glitch.y = progress_box.y - (bar_glitch.track_images[0].GetHeight() - progress_box.image.GetHeight()) / 2;
+bar_glitch_hide();
+
+bar_glitch.shift = [];
+bar_glitch.shift[0] = 5; bar_glitch.shift[1] = 2; bar_glitch.shift[2] = 4;
+bar_glitch.shift[3] = 2; bar_glitch.shift[4] = 1; bar_glitch.shift[5] = 3;
+
+bar_glitch.dx_top = [];
+bar_glitch.dx_top[0] = -9; bar_glitch.dx_top[1] = 3;  bar_glitch.dx_top[2] = 7;
+bar_glitch.dx_top[3] = -2; bar_glitch.dx_top[4] = 1;  bar_glitch.dx_top[5] = -4;
+
+bar_glitch.dx_bot = [];
+bar_glitch.dx_bot[0] = 6;  bar_glitch.dx_bot[1] = -3; bar_glitch.dx_bot[2] = -8;
+bar_glitch.dx_bot[3] = 2;  bar_glitch.dx_bot[4] = -1; bar_glitch.dx_bot[5] = 4;
+
+bar_glitch.ghost_opacity = [];
+bar_glitch.ghost_opacity[0] = 0.85; bar_glitch.ghost_opacity[1] = 0.6;
+bar_glitch.ghost_opacity[2] = 0.8;  bar_glitch.ghost_opacity[3] = 0.45;
+bar_glitch.ghost_opacity[4] = 0.3;  bar_glitch.ghost_opacity[5] = 0.65;
+
 # Plymouth starts on the firmware framebuffer before xe exposes the internal
 # panel and the Apple display's two tiles. The script plugin then changes its
 # global canvas and centers every display inside it. Recenter the sprites when
@@ -285,6 +448,16 @@ fun update_layout ()
     progress_bar.x = new_width / 2 - progress_bar.original_image.GetWidth() / 2;
     progress_bar.y = progress_box.y + (progress_box.image.GetHeight() - progress_bar.original_image.GetHeight()) / 2;
     progress_bar.sprite.SetPosition(progress_bar.x, progress_bar.y, 1);
+
+    bar_glitch.x = new_width / 2 - bar_glitch.track_images[0].GetWidth() / 2;
+    bar_glitch.y = progress_box.y - (bar_glitch.track_images[0].GetHeight() - progress_box.image.GetHeight()) / 2;
+    if (global.bar_visible == 1)
+      {
+        if (global.glitch_frame >= 0)
+          bar_glitch_apply(global.glitch_frame);
+        else
+          apply_bar_plain();
+      }
   }
 
 fun progress_callback (duration, progress)
@@ -398,15 +571,24 @@ global.glitch_frames = 0;    # and how many it shows
 
 fun glitch_show (index)
   {
+    if (global.glitch_frame == index)
+      return;
+    global.glitch_frame = index;
     glitch.sprite.SetImage(glitch.images[index]);
     glitch.sprite.SetOpacity(1);
     logo.sprite.SetOpacity(0);
+    if (global.bar_visible == 1)
+      bar_glitch_apply(index);
   }
 
 fun glitch_clear ()
   {
+    global.glitch_frame = -1;
     glitch.sprite.SetOpacity(0);
     logo.sprite.SetOpacity(1);
+    bar_glitch_hide();
+    if (global.bar_visible == 1)
+      apply_bar_plain();
   }
 
 fun glitch_after (seconds, first, frames)
