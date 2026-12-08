@@ -133,38 +133,49 @@ test("asymmetric center extents pin the resting anchor while actions reveal on i
     assert.equal(revealed.centerOffset, 0);
 });
 
-test("centerPin centres the whole resting middle section and holds it steady on hover reveal", () => {
+test("centerPin centres middle widgets without counting quick icons", () => {
     const barCenter = 600;
-    // Default resting middle section: clock (110) + gap (6) + notes (28) = 144.
-    const restPin = H.centerPin({ totalWidth: 144, hoverWidth: 0, hoverSide: "left" });
+    // Default middle widgets without quick icons: clock (110) + gap (6) + notes (28) = 144.
+    const restPin = H.centerPin({ totalWidth: 144, excludedWidth: 0, excludedSide: "left" });
     assert.equal(restPin, 72);
     const restX = barCenter - restPin;
     assert.equal(restX, 528);
-    assert.equal(restX + 144, 672, "whole middle section is symmetric around the bar centre");
+    assert.equal(restX + 144, 672, "middle widgets are symmetric around the bar centre");
 
-    // Hovering the clock opens 160 px of inactive actions + 6 px Row gap on the left.
-    const revealedLeftPin = H.centerPin({ totalWidth: 144 + 166, hoverWidth: 166, hoverSide: "left" });
+    // Hovering the clock opens 160 px of inactive quick icons + 6 px Row gap on the left.
+    const revealedLeftPin = H.centerPin({ totalWidth: 144 + 166, excludedWidth: 166, excludedSide: "left" });
     assert.equal(revealedLeftPin, 238);
     const revealedLeftX = barCenter - revealedLeftPin;
     assert.equal(revealedLeftX + 166, restX,
-        "clock and notes must not move when hover actions open on their left");
+        "clock and notes stay centred when quick icons open on their left");
     assert.equal(revealedLeftX + 166 + 144, restX + 144);
 
-    // With an active indicator (28 px) already shown at rest: [active(28), gap(6), clock(110), gap(6), notes(28)] = 178.
-    const activeRestPin = H.centerPin({ totalWidth: 178, hoverWidth: 0, hoverSide: "left" });
-    assert.equal(activeRestPin, 89);
-    const activeRevealedPin = H.centerPin({ totalWidth: 178 + 132, hoverWidth: 132, hoverSide: "left" });
+    // An active indicator (28 px + 6 px gap) stays excluded from centring too:
+    // [active(28), gap(6), clock(110), gap(6), notes(28)] = 178.
+    const activeRestPin = H.centerPin({ totalWidth: 178, excludedWidth: 34, excludedSide: "left" });
+    assert.equal(activeRestPin, 106);
+    assert.equal(barCenter - activeRestPin + 34, restX,
+        "active quick icons do not shift the centred middle widgets");
+    const activeRevealedPin = H.centerPin({ totalWidth: 178 + 132, excludedWidth: 166, excludedSide: "left" });
+    assert.equal(barCenter - activeRevealedPin + 166, restX,
+        "opening inactive quick icons beside active ones keeps the middle widgets fixed");
     assert.equal(barCenter - activeRevealedPin + 132, barCenter - activeRestPin,
-        "active indicator, clock and notes stay fixed while inactive actions open beside them");
+        "active quick icons stay put while inactive ones open to their left");
 
-    // If the user placed indicators to the right of the clock, hover reveal grows rightward.
-    const revealedRightPin = H.centerPin({ totalWidth: 144 + 166, hoverWidth: 166, hoverSide: "right" });
-    assert.equal(revealedRightPin, 72);
-    assert.equal(barCenter - revealedRightPin, restX,
-        "clock and notes must not move when hover actions open on their right");
+    // Quick icons set to Always (160 px + 6 px gap) are also excluded on the left.
+    const alwaysPin = H.centerPin({ totalWidth: 144 + 166, excludedWidth: 166, excludedSide: "left" });
+    assert.equal(barCenter - alwaysPin + 166, restX,
+        "always-shown quick icons do not push the clock and notes off-centre");
 
-    // Indicators set to Always contribute hoverWidth 0, so everything centres together.
-    assert.equal(H.centerPin({ totalWidth: 310, hoverWidth: 0, hoverSide: "left" }), 155);
+    // If the user placed quick icons to the right of the clock, they stay excluded on the right.
+    const rightPin = H.centerPin({ totalWidth: 144 + 166, excludedWidth: 166, excludedSide: "right" });
+    assert.equal(rightPin, 72);
+    assert.equal(barCenter - rightPin, restX,
+        "clock and notes stay centred when quick icons sit on their right");
+
+    // When quick icons are the only visible middle widget, they centre normally.
+    assert.equal(H.centerPin({ totalWidth: 160, excludedWidth: 160, excludedSide: "left" }), 80);
+    assert.equal(H.centerPin({ totalWidth: 160, excludedWidth: 166, excludedSide: "right" }), 80);
 });
 
 test("symmetric center compaction shrinks both centerExtents halves equally", () => {

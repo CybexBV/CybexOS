@@ -46,6 +46,9 @@ Item {
             compare(result.idx, 1);
             compare(result.mods.left[0].id, "b");
             compare(result.mods.center[1].id, "a");
+            compare(Layout.centerPin({ totalWidth: 310, excludedWidth: 166, excludedSide: "left" }), 238);
+            compare(Layout.centerPin({ totalWidth: 310, excludedWidth: 166, excludedSide: "right" }), 72);
+            compare(Layout.centerPin({ totalWidth: 160, excludedWidth: 160, excludedSide: "left" }), 80);
         }
 
         function test_sysinfo_parsers_match_the_qml_javascript_runtime() {

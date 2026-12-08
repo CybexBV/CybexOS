@@ -134,22 +134,22 @@ function stackedDropIndex(columns, y) {
 // Where the centre section's horizontal anchor sits inside `centerCluster`,
 // in local coordinates (`centerCluster.x = barWidth / 2 - centerPin(...)`).
 //
-// At rest the entire middle section is centred around its own midpoint
-// (`totalWidth / 2`), so widgets beside the clock (Notes, Weather, plugins,
-// active quick actions, live activity) balance around the centre of the bar.
-// When hover-only quick actions expand, they grow outward on their own side
-// without sliding the clock out from under the pointer.
+// The middle widgets other than quick actions (Clock, Weather, Notes, plugins,
+// live activity) are centred around their combined midpoint, leaving the
+// quick-action icons attached to whichever side they sit on without shifting
+// the centred widgets — whether those icons are active, always shown, or
+// revealed on hover. When quick actions are the only visible middle widget,
+// they centre normally.
 function centerPin(options) {
     options = options || {};
     var totalWidth = Math.max(0, Number(options.totalWidth) || 0);
-    var hoverWidth = Math.max(0, Number(options.hoverWidth) || 0);
-    if (hoverWidth <= 0)
+    var excludedWidth = Math.max(0, Number(options.excludedWidth) || 0);
+    if (excludedWidth <= 0 || excludedWidth >= totalWidth)
         return totalWidth / 2;
-    var side = options.hoverSide === "right" ? "right" : "left";
-    var capped = Math.min(totalWidth, hoverWidth);
+    var side = options.excludedSide === "right" ? "right" : "left";
     return side === "left"
-        ? (totalWidth + capped) / 2
-        : (totalWidth - capped) / 2;
+        ? (totalWidth + excludedWidth) / 2
+        : (totalWidth - excludedWidth) / 2;
 }
 
 function fitBar(options) {
@@ -197,9 +197,9 @@ function fitBar(options) {
     }
 
     function geometry() {
-        // Pin the centre section's anchor: its resting midpoint, so hover-only
-        // quick actions grow outward on their own side without shifting the
-        // clock out from under the pointer.
+        // Pin the centre section's anchor: the midpoint of the non-indicator
+        // middle widgets, so quick actions hang off their own side without
+        // shifting the centred widgets while still counting toward fit checks.
         var desired = available / 2 - center.left;
         var rightX = available - widths.right;
         return {
