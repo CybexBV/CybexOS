@@ -36,39 +36,6 @@ def software_manifest(packages):
     }
 
 
-def codex_release(ver, digest=CODEX_DIGEST, **flags):
-    tag = f'rust-v{ver}'
-    base = f'https://github.com/openai/codex/releases/download/{tag}/'
-    asset = 'codex-package-x86_64-unknown-linux-musl.tar.gz'
-    return {
-        'tag_name': tag,
-        'prerelease': False,
-        'draft': False,
-        'assets': [
-            {'name': asset, 'digest': 'sha256:' + digest, 'browser_download_url': base + asset},
-            {'name': 'codex-package_SHA256SUMS', 'digest': 'sha256:' + '0' * 64,
-             'browser_download_url': base + 'codex-package_SHA256SUMS'},
-        ],
-    } | flags
-
-
-def brave_release(ver, digest=BRAVE_DIGEST, **flags):
-    tag = f'v{ver}'
-    base = f'https://github.com/brave/brave-browser/releases/download/{tag}/'
-    asset = f'brave-origin_{ver}_amd64.deb'
-    return {
-        'tag_name': tag,
-        'name': f'Release {tag} (Chromium 136.0.0.0)',
-        'prerelease': False,
-        'draft': False,
-        'assets': [
-            {'name': asset, 'digest': 'sha256:' + digest, 'browser_download_url': base + asset},
-            {'name': asset + '.sha256', 'digest': 'sha256:' + '0' * 64,
-             'browser_download_url': base + asset + '.sha256'},
-        ],
-    } | flags
-
-
 def claude_manifest(ver, binary, checksum):
     return json.dumps({
         'version': ver,
@@ -79,19 +46,19 @@ def claude_manifest(ver, binary, checksum):
 
 class FakeFetcher:
     def __init__(self):
-        self.gh = {}
+        self.tags = {}
         self.urls = {}
         self.errors = {}
 
-    def github(self, path, *, max_age=None):
+    def latest_tag(self, repository, *, max_age=None):
         del max_age
-        if path in self.errors:
-            raise self.errors[path]
-        if path not in self.gh:
-            raise Failure(f'not recorded: {path}')
-        return self.gh[path]
+        if repository in self.errors:
+            raise self.errors[repository]
+        if repository not in self.tags:
+            raise Failure(f'not recorded: {repository}')
+        return self.tags[repository]
 
-    def get(self, url, *, limit=2 * 1024 * 1024, accept=None, max_age=None):
+    def get(self, url, *, limit=2 * 1024 * 1024, accept='*/*', max_age=None):
         del limit, accept, max_age
         app_pins.https(url)
         if url in self.errors:
@@ -116,8 +83,8 @@ class AppPinVerificationTests(unittest.TestCase):
 
     def test_discover_only_checks_installed_apps_and_skips_current(self):
         atomic(self.software, software_manifest({'folio': '0.7.5', 'codex': '0.172.0'}))
-        self.fetcher.gh['/repos/omacom/folio/releases/latest'] = {'tag_name': 'v0.8.0', 'draft': False, 'prerelease': False}
-        self.fetcher.gh['/repos/openai/codex/releases?per_page=20&page=1'] = [codex_release('0.172.0')]
+        self.fetcher.tags['omacom/folio'] = 'v0.8.0'
+        self.fetcher.tags['openai/codex'] = 'rust-v0.172.0'
         result = app_pins.discover(self.root / 'cache', self.software, state=self.state, fetcher=self.fetcher)
         self.assertEqual(result['state'], 'available')
         self.assertEqual(result['available'], 'folio=0.8.0')
@@ -125,36 +92,42 @@ class AppPinVerificationTests(unittest.TestCase):
             {'name': 'folio', 'title': 'Files', 'installed': '0.7.5', 'available': '0.8.0', 'tag': 'v0.8.0'},
         ])
 
-    def test_github_rate_limit_stops_github_checks_but_still_checks_claude_code(self):
+    def test_one_unreachable_app_does_not_block_other_apps(self):
         atomic(self.software, software_manifest({'folio': '0.7.5', 'omasnap': '1.25.0', 'claude-code': '2.1.332'}))
-        self.fetcher.errors['/repos/omacom/folio/releases/latest'] = app_pins.RateLimited('rate limited')
+        self.fetcher.errors['omacom/folio'] = Failure('App release endpoint unreachable.')
+        self.fetcher.tags['omacom/omasnap'] = 'v1.27.0'
         self.fetcher.urls[f'{CLAUDE_BASE}/latest'] = b'2.1.340\n'
         result = app_pins.discover(self.root / 'cache', self.software, state=self.state, fetcher=self.fetcher)
         self.assertEqual(result['state'], 'available')
-        self.assertEqual(result['available'], 'claude-code=2.1.340')
+        self.assertEqual(result['available'], 'claude-code=2.1.340,omasnap=1.27.0')
         self.assertIn('folio', result['errors'])
-        self.assertIn('omasnap', result['errors'])
 
-    def test_codex_and_brave_require_matching_dual_checksums(self):
+    def test_codex_and_brave_verify_vendor_checksum_files(self):
         codex = app_pins.APPS['codex']
-        rel = codex_release('0.175.0')
-        sums_url = rel['assets'][1]['browser_download_url']
+        sums_url = 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package_SHA256SUMS'
         self.fetcher.urls[sums_url] = f'{CODEX_DIGEST}  codex-package-x86_64-unknown-linux-musl.tar.gz\n'.encode()
-        pin = codex.resolve({'version': '0.175.0', 'release': rel}, self.fetcher, None)
-        self.assertEqual(pin['hash'], sri(CODEX_DIGEST))
-        self.fetcher.urls[sums_url] = f'{"99" * 32}  codex-package-x86_64-unknown-linux-musl.tar.gz\n'.encode()
-        with self.assertRaisesRegex(Failure, 'checksums disagree'):
-            codex.resolve({'version': '0.175.0', 'release': rel}, self.fetcher, None)
+        pin = codex.resolve({'version': '0.175.0', 'tag': 'rust-v0.175.0'}, self.fetcher, None)
+        self.assertEqual(pin, {
+            'version': '0.175.0',
+            'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz',
+            'hash': sri(CODEX_DIGEST),
+        })
+        self.fetcher.urls[sums_url] = b'not-a-digest  codex-package-x86_64-unknown-linux-musl.tar.gz\n'
+        with self.assertRaisesRegex(Failure, 'no valid entry'):
+            codex.resolve({'version': '0.175.0', 'tag': 'rust-v0.175.0'}, self.fetcher, None)
 
         brave = app_pins.APPS['brave-origin']
-        brel = brave_release('1.101.0')
-        bsums_url = brel['assets'][1]['browser_download_url']
+        bsums_url = 'https://github.com/brave/brave-browser/releases/download/v1.101.0/brave-origin_1.101.0_amd64.deb.sha256'
         self.fetcher.urls[bsums_url] = f'{BRAVE_DIGEST}  brave-origin_1.101.0_amd64.deb\n'.encode()
-        bpin = brave.resolve({'version': '1.101.0', 'release': brel}, self.fetcher, None)
-        self.assertEqual(bpin['hash'], sri(BRAVE_DIGEST))
-        self.fetcher.urls[bsums_url] = f'{"00" * 32}  brave-origin_1.101.0_amd64.deb\n'.encode()
-        with self.assertRaisesRegex(Failure, 'checksums disagree'):
-            brave.resolve({'version': '1.101.0', 'release': brel}, self.fetcher, None)
+        bpin = brave.resolve({'version': '1.101.0', 'tag': 'v1.101.0'}, self.fetcher, None)
+        self.assertEqual(bpin, {
+            'version': '1.101.0',
+            'url': 'https://github.com/brave/brave-browser/releases/download/v1.101.0/brave-origin_1.101.0_amd64.deb',
+            'hash': sri(BRAVE_DIGEST),
+        })
+        self.fetcher.urls[bsums_url] = f'{BRAVE_DIGEST}  wrong-file.deb\n'.encode()
+        with self.assertRaisesRegex(Failure, 'checksum file is invalid'):
+            brave.resolve({'version': '1.101.0', 'tag': 'v1.101.0'}, self.fetcher, None)
 
     def test_claude_code_requires_valid_openpgp_signatures(self):
         claude = app_pins.APPS['claude-code']
@@ -179,16 +152,16 @@ class AppPinVerificationTests(unittest.TestCase):
             with self.assertRaisesRegex(Failure, 'not signed'):
                 claude.resolve({'version': '2.1.340'}, self.fetcher, None)
 
-    def test_github_source_dereferences_annotated_tag_and_prefetches(self):
+    def test_github_source_resolves_peeled_annotated_tag_via_git_ls_remote(self):
         folio = app_pins.APPS['folio']
         tag_sha = '3' * 40
-        self.fetcher.gh['/repos/omacom/folio/git/ref/tags/v0.8.0'] = {'object': {'type': 'tag', 'sha': tag_sha}}
-        self.fetcher.gh[f'/repos/omacom/folio/git/tags/{tag_sha}'] = {'object': {'type': 'commit', 'sha': FOLIO_SHA}}
         calls = []
 
         def fake_run(*args, **kwargs):
             del kwargs
             calls.append(args)
+            if args[:2] == ('git', 'ls-remote'):
+                return f'{tag_sha}\trefs/tags/v0.8.0\n{FOLIO_SHA}\trefs/tags/v0.8.0^{{}}\n'
             return json.dumps({'hash': FOLIO_SRI, 'storePath': '/nix/store/' + 'b' * 32 + '-folio'})
 
         pin = folio.resolve({'version': '0.8.0', 'tag': 'v0.8.0'}, self.fetcher, fake_run)
@@ -197,7 +170,8 @@ class AppPinVerificationTests(unittest.TestCase):
             'url': f'https://codeload.github.com/omacom/folio/tar.gz/{FOLIO_SHA}',
             'hash': FOLIO_SRI,
         })
-        self.assertEqual(calls[0][:4], ('nix', 'store', 'prefetch-file', '--json'))
+        self.assertEqual(calls[0][:3], ('git', 'ls-remote', 'https://github.com/omacom/folio.git'))
+        self.assertEqual(calls[1][:4], ('nix', 'store', 'prefetch-file', '--json'))
 
     def test_ensure_config_wires_existing_machine_flake_and_refuses_custom(self):
         cfg = self.root / 'nixos'
@@ -220,7 +194,7 @@ class AppPinVerificationTests(unittest.TestCase):
 
     def test_failed_pins_are_skipped_until_newer_version_or_release_changes(self):
         atomic(self.software, software_manifest({'folio': '0.7.5'}))
-        self.fetcher.gh['/repos/omacom/folio/releases/latest'] = {'tag_name': 'v0.8.0', 'draft': False, 'prerelease': False}
+        self.fetcher.tags['omacom/folio'] = 'v0.8.0'
         app_pins.remember_failure(self.state, 'folio', '0.8.0', 'patch failed', release_version='1.0.61')
         skipped = app_pins.discover(self.root / 'cache', self.software, state=self.state, release_version='1.0.61', fetcher=self.fetcher)
         self.assertEqual(skipped['state'], 'current')
@@ -229,7 +203,7 @@ class AppPinVerificationTests(unittest.TestCase):
         retried = app_pins.discover(self.root / 'cache', self.software, state=self.state, release_version='1.0.62', fetcher=self.fetcher)
         self.assertEqual(retried['state'], 'available')
         # Or a newer upstream version retries on the same Cybex OS release.
-        self.fetcher.gh['/repos/omacom/folio/releases/latest'] = {'tag_name': 'v0.8.1', 'draft': False, 'prerelease': False}
+        self.fetcher.tags['omacom/folio'] = 'v0.8.1'
         newer = app_pins.discover(self.root / 'cache', self.software, state=self.state, release_version='1.0.61', fetcher=self.fetcher)
         self.assertEqual(newer['state'], 'available')
         self.assertEqual(newer['available'], 'folio=0.8.1')

@@ -2,15 +2,20 @@
 
 Cybex OS bundles six vendor applications whose upstream releases live outside
 Nixpkgs (Folio, Omasnap, Omawrite, Codex, Claude Code and Brave Origin). Each
-machine can discover, verify and pin newer releases locally in
+machine discovers, verifies and pins newer releases locally in
 /etc/nixos/app-pins.json without waiting for a Cybex OS release.
 
-- Codex and Brave Origin are accepted only when GitHub's asset digest and the
-  vendor's own published checksum file agree.
+GitHub-hosted apps use github.com's /releases/latest redirect, git ls-remote
+and direct release checksum files rather than api.github.com so they consume
+zero anonymous GitHub API quota (preserving the shared 60 req/hr IP budget for
+Cybex OS releases) and avoid multi-megabyte release-list JSON responses.
+
+- Codex and Brave Origin verify their release archive against the vendor's
+  published SHA-256 checksum file over HTTPS; Nix checks the downloaded bytes.
 - Claude Code is accepted only when Anthropic's pinned OpenPGP release key has
   signed both release manifests (packed download and unpacked executable).
-- Folio, Omasnap and Omawrite resolve their latest GitHub release tag to an
-  exact commit tarball URL and prefetch it into the Nix store for its SRI hash.
+- Folio, Omasnap and Omawrite resolve their latest release tag to an immutable
+  commit tarball URL via git ls-remote and prefetch it into the Nix store.
 
 Staging builds candidate pins with per-app fallback: if an upstream release
 breaks a patch or build, only that app stays at its previous working version.
@@ -28,17 +33,15 @@ import urllib.parse
 import urllib.request
 
 from .common import Failure, atomic, parse, read
-from .trust import CHECK_MAX_AGE, rate_limited
+from .trust import CHECK_MAX_AGE
 
 HOSTS = {
-    'api.github.com',
     'github.com',
     'objects.githubusercontent.com',
     'release-assets.githubusercontent.com',
     'codeload.github.com',
     'downloads.claude.ai',
 }
-API = 'https://api.github.com'
 SRI = re.compile(r'^sha256-[A-Za-z0-9+/]{43}=$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
@@ -57,8 +60,9 @@ APP_PINS_NIX = (
 )
 
 
-class RateLimited(Failure):
-    """GitHub's anonymous rate limit was reached."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def https(url):
@@ -117,11 +121,9 @@ class PinFetcher:
         self.cache.mkdir(parents=True, exist_ok=True)
         self.max_age = max_age
 
-    def get(self, url, *, limit=2 * 1024 * 1024, accept=None, max_age=None):
+    def get(self, url, *, limit=2 * 1024 * 1024, accept='*/*', max_age=None):
         https(url)
-        host = urllib.parse.urlsplit(url).hostname
-        effective_accept = accept or ('application/vnd.github+json' if host == 'api.github.com' else '*/*')
-        name = hashlib.sha256((effective_accept + ' ' + url).encode()).hexdigest()
+        name = hashlib.sha256((accept + ' ' + url).encode()).hexdigest()
         body, meta = self.cache / name, self.cache / (name + '.json')
         old = read(meta, {}) or {}
         now = time.time()
@@ -130,9 +132,7 @@ class PinFetcher:
         if (body.exists() and isinstance(fetched, (int, float)) and not isinstance(fetched, bool)
                 and 0 <= now - fetched < age_limit):
             return body.read_bytes()
-        headers = {'User-Agent': 'CybexOS-updater/1', 'Accept': effective_accept}
-        if host == 'api.github.com':
-            headers['X-GitHub-Api-Version'] = '2022-11-28'
+        headers = {'User-Agent': 'CybexOS-updater/1', 'Accept': accept}
         if old.get('etag') and body.exists():
             headers['If-None-Match'] = old['etag']
         try:
@@ -148,48 +148,89 @@ class PinFetcher:
             if error.code == 304 and body.exists():
                 atomic(meta, old | {'at': int(now)})
                 return body.read_bytes()
-            if host == 'api.github.com' and error.code in (403, 429):
-                raise RateLimited(str(rate_limited(error.headers or {}, now))) from error
             raise Failure(f'App release endpoint unavailable (HTTP {error.code}).') from error
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
             raise Failure('App release endpoint unreachable. Retry when connected.') from error
 
-    def github(self, path, *, max_age=None):
-        return parse(self.get(API + path, max_age=max_age))
+    def latest_tag(self, repository, *, max_age=None):
+        """Resolve a GitHub repository's /releases/latest redirect tag without api.github.com."""
+        url = f'https://github.com/{repository}/releases/latest'
+        https(url)
+        name = hashlib.sha256(('redirect ' + url).encode()).hexdigest()
+        meta = self.cache / (name + '.json')
+        old = read(meta, {}) or {}
+        now = time.time()
+        fetched = old.get('at')
+        age_limit = self.max_age if max_age is None else max_age
+        if (isinstance(old.get('tag'), str) and old['tag']
+                and isinstance(fetched, (int, float)) and not isinstance(fetched, bool)
+                and 0 <= now - fetched < age_limit):
+            return old['tag']
+        opener = urllib.request.build_opener(_NoRedirect)
+        request = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'CybexOS-updater/1'})
+        location = ''
+        try:
+            with opener.open(request, timeout=30) as response:
+                location = response.headers.get('Location') or response.url or ''
+        except urllib.error.HTTPError as error:
+            if error.code in (301, 302, 303, 307, 308):
+                location = error.headers.get('Location') or ''
+            else:
+                raise Failure(f'App release endpoint unavailable (HTTP {error.code}).') from error
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
+            raise Failure('App release endpoint unreachable. Retry when connected.') from error
+        https(location)
+        prefix = f'/{repository}/releases/tag/'
+        path = urllib.parse.urlsplit(location).path
+        if not path.startswith(prefix):
+            raise Failure(f'Unexpected release redirect for {repository}')
+        tag = urllib.parse.unquote(path[len(prefix):]).strip('/')
+        if not tag or '/' in tag:
+            raise Failure(f'Unexpected release tag for {repository}')
+        atomic(meta, {'tag': tag, 'at': int(now)})
+        return tag
 
     def text(self, url, *, max_age=None):
         return self.get(url, max_age=max_age).decode()
 
 
+def resolve_git_tag(repository, tag, run):
+    """Resolve a GitHub tag to its immutable commit SHA via git ls-remote."""
+    url = f'https://github.com/{repository}.git'
+    https(url)
+    output = run('git', 'ls-remote', url, f'refs/tags/{tag}^{{}}', f'refs/tags/{tag}', timeout=60)
+    peeled, direct = '', ''
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) != 2 or not HEX40.fullmatch(fields[0]):
+            continue
+        if fields[1] == f'refs/tags/{tag}^{{}}':
+            peeled = fields[0]
+        elif fields[1] == f'refs/tags/{tag}':
+            direct = fields[0]
+    sha = peeled or direct
+    if not HEX40.fullmatch(sha):
+        raise Failure(f'Could not resolve commit for {repository} {tag}')
+    return sha
+
+
 class GitHubSource:
     """A source-built app pinned to its latest GitHub release tag's commit tarball."""
-    uses_github = True
 
     def __init__(self, name, title, repository):
         self.name, self.title, self.repository = name, title, repository
 
     def latest(self, fetcher):
-        release = fetcher.github(f'/repos/{self.repository}/releases/latest')
-        if not isinstance(release, dict) or release.get('draft') or release.get('prerelease'):
-            raise Failure(f'No stable release found for {self.title}')
-        tag = release.get('tag_name') or ''
+        tag = fetcher.latest_tag(self.repository)
         ver = tag.removeprefix('v')
         if not SEMVER.fullmatch(ver):
             raise Failure(f'Unexpected {self.title} release tag {tag!r}')
         return {'version': ver, 'tag': tag}
 
     def resolve(self, info, fetcher, run):
+        del fetcher
         ver, tag = info['version'], info['tag']
-        encoded_tag = urllib.parse.quote(tag, safe='')
-        ref = fetcher.github(f'/repos/{self.repository}/git/ref/tags/{encoded_tag}', max_age=0)
-        obj = (ref.get('object') or {}) if isinstance(ref, dict) else {}
-        sha, kind = obj.get('sha') or '', obj.get('type') or ''
-        if kind == 'tag' and HEX40.fullmatch(sha):
-            tag_obj = fetcher.github(f'/repos/{self.repository}/git/tags/{sha}', max_age=0)
-            inner = (tag_obj.get('object') or {}) if isinstance(tag_obj, dict) else {}
-            sha = inner.get('sha') or ''
-        if not HEX40.fullmatch(sha):
-            raise Failure(f'Could not resolve commit for {self.title} {tag}')
+        sha = resolve_git_tag(self.repository, tag, run)
         url = f'https://codeload.github.com/{self.repository}/tar.gz/{sha}'
         https(url)
         fetched = parse(run('nix', 'store', 'prefetch-file', '--json', url, timeout=300))
@@ -200,49 +241,32 @@ class GitHubSource:
 
 
 class Codex:
-    """OpenAI Codex stable releases (rust-vX.Y.Z), dual-checksum verified."""
+    """OpenAI Codex stable releases (rust-vX.Y.Z), checksum verified."""
     name = 'codex'
     title = 'Codex'
-    uses_github = True
+    repository = 'openai/codex'
     asset = 'codex-package-x86_64-unknown-linux-musl.tar.gz'
     sums = 'codex-package_SHA256SUMS'
 
     def latest(self, fetcher):
-        releases = []
-        for page in range(1, 6):
-            listed = fetcher.github(f'/repos/openai/codex/releases?per_page=20&page={page}')
-            if not isinstance(listed, list):
-                raise Failure('Unexpected response from Codex releases')
-            releases += [
-                r for r in listed
-                if isinstance(r, dict) and not r.get('prerelease') and not r.get('draft')
-                and re.fullmatch(r'rust-v\d+\.\d+\.\d+', r.get('tag_name') or '')
-            ]
-            if releases or len(listed) < 20:
-                break
-        if not releases:
-            raise Failure('No Codex stable release found')
-        newest = max(releases, key=lambda r: version_key(r['tag_name']))
-        return {'version': newest['tag_name'].removeprefix('rust-v'), 'release': newest}
+        tag = fetcher.latest_tag(self.repository)
+        if not re.fullmatch(r'rust-v\d+\.\d+\.\d+', tag):
+            raise Failure(f'Unexpected Codex release tag {tag!r}')
+        return {'version': tag.removeprefix('rust-v'), 'tag': tag}
 
     def resolve(self, info, fetcher, run):
         del run
-        ver, release = info['version'], info['release']
-        assets = {asset['name']: asset for asset in release.get('assets', []) if isinstance(asset, dict) and 'name' in asset}
-        if self.asset not in assets or self.sums not in assets:
-            raise Failure(f'Codex {ver} has no {self.asset} with a checksum list')
-        asset = assets[self.asset]
-        digest = (asset.get('digest') or '').removeprefix('sha256:').lower()
+        ver, tag = info['version'], info['tag']
+        sums_url = f'https://github.com/{self.repository}/releases/download/{tag}/{self.sums}'
         published = {}
-        for line in fetcher.text(assets[self.sums]['browser_download_url'], max_age=0).splitlines():
+        for line in fetcher.text(sums_url, max_age=0).splitlines():
             fields = line.split()
             if len(fields) == 2:
                 published[fields[1].lstrip('*')] = fields[0].lower()
-        if not HEX64.fullmatch(digest) or published.get(self.asset) != digest:
-            raise Failure(f'Codex {ver} checksums disagree or are missing')
-        url = f'https://github.com/openai/codex/releases/download/rust-v{ver}/{self.asset}'
-        if asset.get('browser_download_url') != url:
-            raise Failure(f'Unexpected download location for Codex {ver}')
+        digest = published.get(self.asset, '')
+        if not HEX64.fullmatch(digest):
+            raise Failure(f'Codex {ver} checksum list has no valid entry for {self.asset}')
+        url = f'https://github.com/{self.repository}/releases/download/{tag}/{self.asset}'
         return {'version': ver, 'url': url, 'hash': sri(digest)}
 
 
@@ -250,7 +274,6 @@ class ClaudeCode:
     """Anthropic Claude Code native releases, OpenPGP manifest verified."""
     name = 'claude-code'
     title = 'Claude Code'
-    uses_github = False
     base = 'https://downloads.claude.ai/claude-code-releases'
     platform = 'linux-x64'
     key = 'https://downloads.claude.ai/keys/claude-code.asc'
@@ -291,43 +314,28 @@ class ClaudeCode:
 
 
 class BraveOrigin:
-    """Brave Origin stable releases, dual-checksum verified."""
+    """Brave Origin stable releases, checksum verified."""
     name = 'brave-origin'
     title = 'Brave Origin'
-    uses_github = True
+    repository = 'brave/brave-browser'
 
     def latest(self, fetcher):
-        listed = fetcher.github('/repos/brave/brave-browser/releases?per_page=100')
-        if not isinstance(listed, list):
-            raise Failure('Unexpected response from Brave releases')
-        releases = [
-            r for r in listed
-            if isinstance(r, dict) and not r.get('prerelease') and not r.get('draft')
-            and re.fullmatch(r'Release v\d+\.\d+\.\d+ .*', (r.get('name') or '').strip(), re.S)
-        ]
-        if not releases:
-            raise Failure('No Brave Origin stable release found')
-        newest = max(releases, key=lambda r: version_key(r['tag_name']))
-        ver = (newest.get('tag_name') or '').removeprefix('v')
+        tag = fetcher.latest_tag(self.repository)
+        ver = tag.removeprefix('v')
         if not SEMVER.fullmatch(ver):
-            raise Failure(f'Unexpected Brave Origin version {ver!r}')
-        return {'version': ver, 'release': newest}
+            raise Failure(f'Unexpected Brave Origin release tag {tag!r}')
+        return {'version': ver, 'tag': tag}
 
     def resolve(self, info, fetcher, run):
         del run
-        ver, release = info['version'], info['release']
+        ver, tag = info['version'], info['tag']
         asset_name = f'brave-origin_{ver}_amd64.deb'
-        assets = {asset['name']: asset for asset in release.get('assets', []) if isinstance(asset, dict) and 'name' in asset}
-        if asset_name not in assets or asset_name + '.sha256' not in assets:
-            raise Failure(f'Brave Origin {ver} has no {asset_name} with a checksum')
-        asset = assets[asset_name]
-        digest = (asset.get('digest') or '').removeprefix('sha256:').lower()
-        published = fetcher.text(assets[asset_name + '.sha256']['browser_download_url'], max_age=0).split()
-        if not HEX64.fullmatch(digest) or not published or published[0].lower() != digest:
-            raise Failure(f'Brave Origin {ver} checksums disagree or are missing')
-        url = f'https://github.com/brave/brave-browser/releases/download/v{ver}/{asset_name}'
-        if asset.get('browser_download_url') != url:
-            raise Failure(f'Unexpected download location for Brave Origin {ver}')
+        sums_url = f'https://github.com/{self.repository}/releases/download/{tag}/{asset_name}.sha256'
+        fields = fetcher.text(sums_url, max_age=0).split()
+        digest = fields[0].lower() if fields else ''
+        if not HEX64.fullmatch(digest) or (len(fields) > 1 and fields[1].lstrip('*') != asset_name):
+            raise Failure(f'Brave Origin {ver} checksum file is invalid')
+        url = f'https://github.com/{self.repository}/releases/download/{tag}/{asset_name}'
         return {'version': ver, 'url': url, 'hash': sri(digest)}
 
 
@@ -512,20 +520,12 @@ def discover(cache, software_path=Path('/etc/cybexos/software.json'), *, max_age
     client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=max_age)
     failed = {} if include_failed else failed_pins(state, release_version=release_version)
     updates, skipped, errors = [], [], {}
-    github_blocked = None
     checked = 0
     for name in sorted(installed):
         app = APPS[name]
-        if app.uses_github and github_blocked is not None:
-            errors[name] = github_blocked
-            continue
         try:
             info = app.latest(client)
             checked += 1
-        except RateLimited as error:
-            github_blocked = str(error)
-            errors[name] = github_blocked
-            continue
         except Failure as error:
             errors[name] = str(error)
             continue
@@ -568,16 +568,10 @@ def resolve_updates(cache, software_path, run, *, state=None, release_version=No
     client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=0)
     failed_before = {} if include_failed else failed_pins(state, release_version=release_version)
     resolved, failed = {}, {}
-    github_blocked = None
     for name in sorted(installed):
         app = APPS[name]
-        if app.uses_github and github_blocked is not None:
-            continue
         try:
             info = app.latest(client)
-        except RateLimited as error:
-            github_blocked = str(error)
-            continue
         except Failure:
             continue
         if not newer(info['version'], installed[name]):
