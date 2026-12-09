@@ -69,7 +69,7 @@ def enqueue(state, action, payload):
 
 def update_arguments(action, values):
     identifier = lambda value: isinstance(value, str) and re.fullmatch('[0-9a-f]{32}', value)
-    valid = ((action == 'stage' and len(values) == 1 and values[0] in ('upstream', 'cybexos', 'both', 'local', 'firmware'))
+    valid = ((action == 'stage' and len(values) == 1 and values[0] in ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware'))
              or (action == 'apply' and len(values) == 2 and identifier(values[0])
                  and isinstance(values[1], str) and re.fullmatch('[0-9a-f]{64}', values[1]))
              or (action == 'confirm' and not values)
@@ -174,6 +174,8 @@ def run_check(cached=False):
     engine.state.mkdir(parents=True, exist_ok=True)
     engine.working = Path('/etc/nixos')
     engine.release = Path('/etc/cybexos/release.json')
+    engine.software = Path('/etc/cybexos/software.json')
+    engine.app_defaults = Path('/etc/cybexos/app-pins.json')
     engine.policy = channels.DECLARED
     engine.channel_state = Path('/var/lib/cybexos')
     from .common import Runner
@@ -290,7 +292,7 @@ def _build_parser():
                                  help='Check, prepare and apply updates',
                                  description='Check, prepare, review and apply Cybex OS and NixOS updates. '
                                              'Run with no subcommand for a guided update.')
-    update.add_argument('--scope', choices=('both', 'cybexos', 'upstream', 'local', 'firmware'),
+    update.add_argument('--scope', choices=('both', 'cybexos', 'upstream', 'apps', 'local', 'firmware'),
                         help='Choose which update source to prepare')
     update.add_argument('-y', '--yes', action='store_true', help='Apply after showing changes without asking')
     update.add_argument('--no-apply', action='store_true', help='Prepare and review without applying')
@@ -308,7 +310,7 @@ def _build_parser():
     log = sub.add_parser('log', parents=[json_parent], help='Show the build log for a deployment')
     log.add_argument('transaction', nargs='?', help='Deployment ID (or prefix); defaults to the current one')
     stage = sub.add_parser('stage', parents=[json_parent], help='Prepare an update without applying')
-    stage.add_argument('scope', choices=('upstream', 'cybexos', 'both', 'local', 'firmware'))
+    stage.add_argument('scope', choices=('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware'))
     stage.add_argument('--no-wait', action='store_true', help='Start staging in the background and exit')
     apply = sub.add_parser('apply', parents=[json_parent], help='Apply a prepared update')
     apply.add_argument('transaction', nargs='?')

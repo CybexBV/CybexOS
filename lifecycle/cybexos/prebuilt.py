@@ -51,6 +51,8 @@ def hold_target(status, sources):
         return ''
     if (sources.get('firmware') or {}).get('state') == 'available':
         return 'changed'
+    if (sources.get('apps') or {}).get('state') == 'available':
+        return 'changed'
     selected = status.get('inputs') or {}
     known, unknown = False, False
     for source, name, field in (('upstream', 'nixpkgs', 'available'), ('cybexos', 'cybexos', 'revision')):

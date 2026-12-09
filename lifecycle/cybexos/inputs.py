@@ -114,7 +114,7 @@ def validate_delta(old, new, scope):
     validate_machine(new)
     if set(root_inputs(old)) != set(root_inputs(new)):
         raise Failure('Update changed the set of personal inputs')
-    allowed = {'upstream': {'nixpkgs'}, 'cybexos': {'cybexos'}, 'both': {'nixpkgs', 'cybexos'}, 'local': set()}[scope]
+    allowed = {'upstream': {'nixpkgs'}, 'cybexos': {'cybexos'}, 'both': {'nixpkgs', 'cybexos'}, 'apps': set(), 'local': set()}[scope]
     for name in root_inputs(old):
         if name not in allowed and not unchanged_graph(old, new, name):
             raise Failure(f'Update unexpectedly refreshed {name}; staged configuration rejected')

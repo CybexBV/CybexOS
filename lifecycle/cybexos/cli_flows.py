@@ -16,7 +16,7 @@ REQUEST_BIN = '/run/current-system/sw/bin/cybexos-request'
 RECORDS_BIN = '/run/current-system/sw/bin/cybexos-update-records'
 ROUTINE_BIN = '/run/current-system/sw/bin/cybexos-update-routine'
 # Preparing from these sources is what background preparation does unasked.
-ROUTINE_SCOPES = ('upstream', 'cybexos', 'both', 'firmware')
+ROUTINE_SCOPES = ('upstream', 'cybexos', 'both', 'apps', 'firmware')
 POLL_INTERVAL = 0.5
 BUSY_STATES = ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware')
 
@@ -321,11 +321,13 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
         discovery = cli.run_check()
         vendor = discovery.get('cybexos') or {}
         upstream = discovery.get('upstream') or {}
+        apps = discovery.get('apps') or {}
         fw = discovery.get('firmware') or {}
         has_vendor = vendor.get('state') == 'available'
         has_upstream = upstream.get('state') == 'available'
+        has_apps = apps.get('state') == 'available'
         has_fw = fw.get('state') == 'available'
-        if not (has_vendor or has_upstream or has_fw):
+        if not (has_vendor or has_upstream or has_apps or has_fw):
             print(fmt.format_update_check(discovery, style=style))
             return
         if has_vendor and has_upstream:
@@ -334,12 +336,18 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
             chosen_scope = 'cybexos'
         elif has_upstream:
             chosen_scope = 'upstream'
+        elif has_apps:
+            chosen_scope = 'apps'
         else:
             chosen_scope = 'firmware'
         if has_vendor:
             print(f'{style.ok("Update available:")} Cybex OS {vendor.get("installed", "")} → {style.ok(vendor.get("available", ""))}')
         elif has_upstream:
             print(style.ok('NixOS package updates available.'))
+        elif has_apps:
+            names = ', '.join(f'{u.get("title", u.get("name", ""))} {u.get("available", "")}'.strip()
+                              for u in (apps.get('updates') or [])[:4])
+            print(f'{style.ok("App updates available:")} {names}' if names else style.ok('App updates available.'))
         elif has_fw:
             print(style.ok('Device firmware updates available.'))
         print()

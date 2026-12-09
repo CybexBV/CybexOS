@@ -6,12 +6,12 @@ import shutil
 import time
 import uuid
 
-from . import compatibility, firmware, inputs, prebuilt, review
+from . import app_pins, compatibility, firmware, inputs, prebuilt, review
 from .common import CommandFailure, Failure, atomic, locked, parse, read
 from .config_tree import config_digest, copy_config
 from .trust import FORMER_REPOS, REPO
 
-SCOPES = ('upstream', 'cybexos', 'both', 'local', 'firmware')
+SCOPES = ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware')
 # A derivation that failed to build here doesn't build again for this long
 # unless Nixpkgs or Cybex OS changes it (a new derivation path): a held
 # update is checked again daily without compiling the same failure each time.
@@ -80,7 +80,7 @@ class StagingMixin:
 
     def stage(self, scope, region=None, software=None, maintenance=None, request_id=None, channel_max_age=0):
         if scope not in SCOPES:
-            raise Failure('Select upstream, cybexos, both, firmware, or local')
+            raise Failure('Select upstream, cybexos, both, apps, firmware, or local')
         with locked(self.state / 'operation.lock'):
             self.finish_cleanup()
             if self.pending_path.exists():
@@ -119,16 +119,12 @@ class StagingMixin:
                     # Lock generation evaluates the selected flake to learn its
                     # inputs. Pin its content and check its declarations first.
                     candidate = self.release_source(candidate)
-                config, baseline, old, new, selections = self._prepare_staged_config(
-                    tx, scope, candidate, region, software, maintenance)
-                self._verify_prebuilt(kind, scope, config, tx, old, new, candidate, request_id)
-                if region is not None:
-                    from .configuration import verify_region
-                    verify_region(config, region, self.run)
-                system = self._build_candidate_system(kind, scope, config, old, new)
+                config, baseline, old, new, selections, app_state = self._prepare_staged_config(
+                    tx, scope, candidate, region, software, maintenance, request_id)
+                system = self._build_with_app_fallback(kind, scope, config, tx, old, new, candidate, request_id, region, app_state)
                 return self._validate_and_publish_stage(
                     identifier, tx, scope, kind, request_id, baseline, config, new,
-                    candidate, selections, device_firmware, system, replacing, previous)
+                    candidate, selections, device_firmware, system, replacing, previous, app_state)
             except IncompatibleNixpkgs as error:
                 self.conclude(identifier, 'failed')
                 if replacing:
@@ -177,7 +173,7 @@ class StagingMixin:
                     packageChanges=[], changes='', reviewToken=record['reviewToken'])
         return record
 
-    def _prepare_staged_config(self, tx, scope, candidate, region, software, maintenance):
+    def _prepare_staged_config(self, tx, scope, candidate, region, software, maintenance, request_id=None):
         config = tx / 'config'
         baseline = config_digest(self.working)
         copy_config(self.working, config)
@@ -246,13 +242,80 @@ class StagingMixin:
             state_version = self.follow_state_version(config, new)
             if state_version:
                 atomic(tx / 'state-version.json', state_version)
+        app_state = {'previous': {}, 'candidates': {}, 'defaults': {}, 'skipped': [], 'release': ''}
+        if region is None and software is None and maintenance is None and scope in ('apps', 'upstream', 'cybexos', 'both'):
+            app_state = self._prepare_app_pins(config, scope, request_id)
         # Retain the attempted identities even when the prebuilt guard
         # holds this candidate, so discovery can recognise it after reboot.
         self.status(inputs={name: inputs.identity(new, name) for name in ('nixpkgs', 'cybexos')},
                     baseline=baseline)
         self.status(state='building', phase='Downloading inputs and building the complete system')
         self.archive(config, tx)
-        return config, baseline, old, new, selections
+        return config, baseline, old, new, selections, app_state
+
+    def _prepare_app_pins(self, config, scope, request_id):
+        """Resolve and write verified machine-managed app pins to the staged config."""
+        previous_pins = app_pins.read_pins(config)
+        defaults = app_pins.release_defaults(self.app_defaults)
+        try:
+            installed_release = (read(self.release, {}) or {}).get('version') or ''
+        except Failure:
+            installed_release = ''
+        include_failed = scope == 'apps' and not self.background(request_id)
+        resolved, failed = app_pins.resolve_updates(
+            self.state / 'cache',
+            self.software,
+            self.run,
+            state=self.state,
+            release_version=installed_release,
+            include_failed=include_failed,
+        )
+        skipped = []
+        for name, (ver, err) in sorted(failed.items()):
+            app_pins.remember_failure(self.state, name, ver, err, release_version=installed_release)
+            skipped.append({'name': name, 'version': ver, 'error': err[:256]})
+        merged = app_pins.prune_pins(previous_pins | resolved, defaults)
+        if resolved or merged != previous_pins:
+            app_pins.write_pins(config, merged)
+        if scope == 'apps' and not resolved:
+            if skipped:
+                raise NotBuilt([f"{item['name']}-{item['version']}" for item in skipped])
+            raise Failure('All managed apps are already up to date.')
+        return {'previous': previous_pins, 'candidates': resolved, 'defaults': defaults,
+                'skipped': skipped, 'release': installed_release}
+
+    def _build_with_app_fallback(self, kind, scope, config, tx, old, new, candidate, request_id, region, app_state):
+        """Build the candidate system, dropping only an app pin whose own build fails."""
+        while True:
+            self._verify_prebuilt(kind, scope, config, tx, old, new, candidate, request_id)
+            if region is not None:
+                from .configuration import verify_region
+                verify_region(config, region, self.run)
+            try:
+                system = self._build_candidate_system(kind, scope, config, old, new)
+                for name in app_state['candidates']:
+                    app_pins.clear_failure(self.state, name)
+                return system
+            except (CommandFailure, NotBuilt) as error:
+                if not app_state['candidates']:
+                    raise
+                output = getattr(error, 'output', '') or getattr(getattr(error, '__cause__', None), 'output', '')
+                failed_drvs = prebuilt.failed_builds(output)
+                culprits = app_pins.match_failed_derivations(failed_drvs, app_state['candidates'])
+                if not culprits:
+                    raise
+                for name in culprits:
+                    broken = app_state['candidates'].pop(name)
+                    app_pins.remember_failure(self.state, name, broken['version'], str(error),
+                                              release_version=app_state['release'])
+                    app_state['skipped'].append({'name': name, 'version': broken['version'],
+                                                 'error': str(error)[:256]})
+                remaining = app_pins.prune_pins(app_state['previous'] | app_state['candidates'], app_state['defaults'])
+                if remaining or (config / 'app-pins.json').exists():
+                    app_pins.write_pins(config, remaining)
+                self.archive(config, tx)
+                if scope == 'apps' and not app_state['candidates']:
+                    raise NotBuilt([f"{item['name']}-{item['version']}" for item in app_state['skipped']]) from error
 
     def follow_state_version(self, config, lock):
         """Move machine.nix's system.stateVersion with a stable NixOS branch.
@@ -335,7 +398,7 @@ class StagingMixin:
         return system
 
     def _validate_and_publish_stage(self, identifier, tx, scope, kind, request_id, baseline, config, new,
-                                    candidate, selections, device_firmware, system, replacing, previous):
+                                    candidate, selections, device_firmware, system, replacing, previous, app_state=None):
         retry_authorizations = []
         for failed in (self.state / 'transactions').glob('*/failed.json'):
             prior = read(failed.parent / 'deployment.json', {})
@@ -361,12 +424,15 @@ class StagingMixin:
                                        self.components(system), changes)
         session = self.session_restarts(previous_system, system)
         atomic(tx / 'changes.txt', changes.encode())
+        app_updates = ','.join(f"{name}={pin['version']}" for name, pin in sorted(((app_state or {}).get('candidates') or {}).items()))
+        skipped_apps = list((app_state or {}).get('skipped') or [])
         record = {'id': identifier, 'scope': scope, 'system': system, 'previousSystem': previous_system,
                   'baseline': baseline, 'configDigest': config_digest(config), 'createdAt': int(time.time()),
                   'inputs': {name: inputs.identity(new, name) for name in ('nixpkgs', 'cybexos')},
                   'changeKind': kind, 'requestId': request_id, 'software': selections,
                   'packageChanges': package_changes, 'highlights': highlights,
-                  'firmware': device_firmware, 'sessionRestarts': session,
+                  'firmware': device_firmware, 'appUpdates': app_updates, 'skippedApps': skipped_apps,
+                  'sessionRestarts': session,
                   'channel': candidate.get('channel') if candidate else None,
                   'stateVersion': read(tx / 'state-version.json', None)}
         record['reviewToken'] = hashlib.sha256((record['configDigest'] + changes + review.identity(package_changes)
@@ -375,6 +441,7 @@ class StagingMixin:
         atomic(tx / 'deployment.json', record)
         self.status(state='ready', phase='Built and checked; review changes before applying',
                     changes=changes, packageChanges=package_changes, highlights=highlights, firmware=device_firmware,
+                    appUpdates=app_updates, skippedApps=skipped_apps,
                     reviewToken=record['reviewToken'], inputs=record['inputs'],
                     installedVersion=read(self.release)['version'],
                     availableVersion=candidate['version'] if candidate else read(self.release)['version'],
@@ -395,7 +462,7 @@ class StagingMixin:
         """A prepared, unapplied update of Nixpkgs and/or Cybex OS (operation lock held)."""
         transaction = status.get('transaction')
         if (status.get('state') != 'ready' or status.get('changeKind') != 'update'
-                or status.get('scope') not in ('upstream', 'cybexos', 'both')
+                or status.get('scope') not in ('upstream', 'cybexos', 'both', 'apps')
                 or not isinstance(transaction, str) or self.pending_path.exists()):
             return False
         try:
