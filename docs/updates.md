@@ -86,10 +86,14 @@ release:
 
 - Only apps installed on that computer (`/etc/cybexos/software.json`) are
   checked.
-- Codex and Brave Origin require matching GitHub digests and vendor checksum
-  files; Claude Code requires valid OpenPGP signatures from Anthropic's pinned
-  release key on both manifests; Folio, Omasnap and Omawrite resolve their
-  release tag to an immutable commit tarball prefetched into the Nix store.
+- GitHub-hosted apps use `github.com`'s `/releases/latest` redirect, `git
+  ls-remote` and direct release checksum files rather than `api.github.com`,
+  so they never consume the shared anonymous GitHub API rate limit.
+- Codex and Brave Origin verify their release archive against the vendor's
+  published SHA-256 checksum file over HTTPS; Claude Code requires valid
+  OpenPGP signatures from Anthropic's pinned release key on both manifests;
+  Folio, Omasnap and Omawrite resolve their release tag to an immutable commit
+  tarball prefetched into the Nix store.
 - Background preparation (`cybexos-update-auto.service`) prepares app updates
   automatically (combined with any Cybex OS or NixOS update, or on their own as
   scope `apps`). Installing stays one click in Software Update and needs no
