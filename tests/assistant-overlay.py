@@ -15,7 +15,10 @@ reaches the assistant once the launcher has closed, kept behind sign-in while
 no agent is signed in. The reply's own field and the model picker are used
 with real pointer clicks and typed keys: a click gives the field the
 keyboard (the box's on-demand keyboard mode), and an effort chosen in the
-picker reaches the agent. With --screenshots DIR (grim, and the installed
+picker reaches the agent. A picture on the clipboard (put there with
+wl-copy, as Omasnap copies a capture) pastes into the reply's field and a
+new question's with Ctrl+V and with Shift+Insert, the keys Super+V sends,
+and reaches the agent as an image. With --screenshots DIR (grim, and the installed
 desktop's fonts from tests/shell_fonts.py), that row and the empty
 notification centre, with Do Not Disturb off and on, are saved there. Those
 runs draw with OpenGL on Mesa's llvmpipe (CYBEXOS_TEST_MESA, or the flake's
@@ -26,6 +29,7 @@ ClippingRectangle, so its card would be missing from the picture.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -38,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,6 +170,12 @@ while True:
     elif "alongside" in text:
         hold("go-side")
         reply("Nothing needs changing.")
+    elif "picture" in text:
+        # What pasted pictures reach the agent as: each image block's type and data.
+        images = [block["source"] for block in message["message"]["content"] if block.get("type") == "image"]
+        with (home.parent / "claude-images.jsonl").open("a") as stream:
+            stream.write(json.dumps([[image["media_type"], image["data"]] for image in images]) + "\n")
+        reply(f"Pictures: {len(images)}.")
     elif "what's new" in text:
         # Refused the way an exhausted plan is: Claude Code's own words.
         emit({"type": "result", "subtype": "success", "is_error": True, "session_id": session,
@@ -218,6 +229,15 @@ def opengl():
         cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()[0]
     return {"__EGL_VENDOR_LIBRARY_FILENAMES": f"{mesa}/share/glvnd/egl_vendor.d/50_mesa.json",
             "LIBGL_DRIVERS_PATH": f"{mesa}/lib/dri"}
+
+
+def tiny_png():
+    """A 4×4 PNG, as a screenshot tool puts one on the clipboard."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + bytes((0x2a, 0x7b, 0xd6)) * 4 for _ in range(4))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 class VirtualPointer:
@@ -311,6 +331,7 @@ class Session:
             ' shell.testCounting = on; return seen; }'
             '\n        function draft(): string { return Assistant.draft; }'
             '\n        function clearDraft(): void { Assistant.draft = ""; }'
+            '\n        function attachments(): string { return JSON.stringify(Assistant.attachments); }'
             '\n        function item(name: string): string { return shell.testItem(name); }'
             '\n        function setting(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }'
             '\n        function close(): void { Assistant.closeBox(); }'
@@ -425,6 +446,38 @@ class Session:
         """Keys through a virtual keyboard, to whichever surface holds focus."""
         subprocess.run(["wtype", "-s", "200", "-d", "12", *args, "-s", "100"], env=self.env,
                        check=True, timeout=20)
+
+    def copy_picture(self, data):
+        """`data` on the clipboard as a PNG only, as Omasnap copies a capture."""
+        path = self.base / "clipboard.png"
+        path.write_bytes(data)
+        # wl-copy keeps its copy under TMPDIR: the session's own, as the dev
+        # shell's belongs to root and this test runs as nobody there.
+        copy = self.start(["sh", "-c", 'exec wl-copy --foreground --type image/png < "$1"', "sh", str(path)],
+                          "wl-copy.log", {"TMPDIR": str(self.base)})
+        seen = []
+
+        def listed():
+            result = subprocess.run(["wl-paste", "--list-types"], env=self.env, capture_output=True, text=True,
+                                    timeout=10)
+            seen[:] = [result.returncode, result.stdout, result.stderr, copy.poll()]
+            return "image/png" in result.stdout.split()
+        try:
+            self.wait(listed, "the picture on the clipboard", timeout=10)
+        except AssertionError:
+            raise AssertionError(f"wl-paste --list-types (status, out, err, wl-copy's exit) {seen}; wl-copy: "
+                                 f"{(self.base / 'wl-copy.log').read_text(errors='replace')!r}") from None
+
+    def attachments(self):
+        try:
+            return json.loads(self.ipc("attachments") or "[]")
+        except (json.JSONDecodeError, subprocess.TimeoutExpired):
+            return []
+
+    def pasted_pictures(self, count):
+        """The draft's `count` pasted pictures, once each is copied, or None."""
+        pictures = [item for item in self.attachments() if item.get("kind") == "image"]
+        return pictures if len(pictures) == count and all(item.get("status") == "" for item in pictures) else None
 
     def ask_from_launcher(self, query, screenshot=None):
         """Super+Space, a query nothing matches, and its one row: Ask Whiz."""
@@ -554,7 +607,7 @@ def main():
     # Always runs, also while another Quickshell is alive (a desktop's, or
     # another test's): this one has a home, runtime directory, session bus and
     # compositor of its own, so the two can't see each other.
-    for executable in ("qs", "wtype", *(("grim",) if options.screenshots else ())):
+    for executable in ("qs", "wtype", "wl-copy", *(("grim",) if options.screenshots else ())):
         if not shutil.which(executable):
             raise SystemExit(f"{executable} is required; use nix develop")
     # A short path: Quickshell's IPC socket lives below XDG_RUNTIME_DIR and
@@ -1002,6 +1055,49 @@ def main():
             assert "--effort" in argv and argv[argv.index("--effort") + 1] == "high", argv
             session.wait(lambda: session.shell_state().get("turn") == "completed", "the answer with more effort")
 
+            # A picture on the clipboard (a capture Omasnap copied) pastes
+            # into the reply's field as a chip with each paste key: Ctrl+V,
+            # and Shift+Insert, which Super+V sends (desktop/hypr/bindings.lua).
+            # The words typed stay as they are, and both pictures go to the
+            # agent as PNG images with the question, in the same conversation.
+            picture = tiny_png()
+            session.copy_picture(picture)
+            session.click_item("assistantReplyField")
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "the reply field's keyboard for a paste")
+            session.press("What is in this picture")
+            for count, keys in enumerate((("-M", "ctrl", "v", "-m", "ctrl"),
+                                          ("-M", "shift", "-k", "Insert", "-m", "shift")), 1):
+                session.press(*keys)
+                pasted = session.wait(lambda: session.pasted_pictures(count),
+                                      f"the picture pasted with {' '.join(keys)} into the reply's field")
+            assert session.ipc("draft") == "What is in this picture", session.ipc("draft")
+            assert {item["label"] for item in pasted} == {"Pasted image"}, pasted
+            assert len({item["path"] for item in pasted}) == 2, pasted
+            assert all(Path(item["path"]).read_bytes() == picture for item in pasted), pasted
+            session.screenshot("assistant-pasted-pictures.png")
+            session.press("-k", "Return")
+            seen = session.finished("What is in this picture")
+            assert seen["conversation"] == turn["conversation"] and seen["text"] == "Pictures: 2.", seen
+            sent = json.loads((session.base / "claude-images.jsonl").read_text().splitlines()[-1])
+            assert sent == [["image/png", base64.b64encode(picture).decode()]] * 2, sent
+            session.wait(lambda: session.shell_state().get("turn") == "completed", "the answer about the pictures")
+            assert session.attachments() == [], session.attachments()
+            # A new question's field takes one the same way.
+            session.ipc("compose")
+            session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(session.shell_state()),
+                         "a new question for a paste")
+            session.wait(lambda: session.item("assistantComposerField").get("focus"), "the new question's keyboard")
+            session.press("-M", "shift", "-k", "Insert", "-m", "shift")
+            [pasted] = session.wait(lambda: session.pasted_pictures(1), "the picture pasted into a new question")
+            assert Path(pasted["path"]).read_bytes() == picture, pasted
+            session.press("Describe this picture")
+            session.press("-k", "Return")
+            described = session.finished("Describe this picture")
+            assert described["text"] == "Pictures: 1." and described["conversation"] != turn["conversation"], described
+            sent = json.loads((session.base / "claude-images.jsonl").read_text().splitlines()[-1])
+            assert sent == [["image/png", base64.b64encode(picture).decode()]], sent
+            session.wait(lambda: session.shell_state().get("turn") == "completed", "the answer about the new picture")
+
             # A long answer scrolls inside the box, with More to say so.
             session.ipc("ask", "Check for missing drivers")
             checked = session.finished("Check for missing drivers")
@@ -1148,8 +1244,8 @@ def main():
             assert [row["title"] for row in rows] == [
                 "Create a CPU temperature widget", "Clean up my old downloads", "Show me your poses again",
                 "Reboot the computer for me", "Show me your poses", "Look alongside for a moment",
-                "Clean up these downloads", "Check for missing drivers", "Make the menubar transparent",
-                "connect my printer"], rows
+                "Clean up these downloads", "Check for missing drivers", "Describe this picture",
+                "Make the menubar transparent", "connect my printer"], rows
 
             # History. Shown again, the character is clicked (Super+I's tap
             # does the same): a new conversation, with the recent ones under

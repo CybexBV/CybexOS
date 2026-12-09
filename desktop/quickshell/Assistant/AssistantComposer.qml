@@ -757,6 +757,7 @@ AssistantSurface {
                     id: input
                     property bool syncing: false
 
+                    objectName: "assistantComposerField"
                     width: inputFlick.width
                     height: Math.max(inputFlick.height, contentHeight)
                     wrapMode: TextEdit.Wrap
