@@ -180,7 +180,7 @@
       });
       devShells = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
         default = pkgs.mkShell {
-          packages = with pkgs; [ openssl nixfmt git nodejs quickshell matugen grim wtype imagemagick qt6.qtdeclarative restic systemd
+          packages = with pkgs; [ openssl nixfmt git nodejs quickshell matugen grim wtype wl-clipboard imagemagick qt6.qtdeclarative restic systemd
             qt6.qttools qt6.qtshadertools cmake ninja pkg-config qt6.qtbase sway qemu OVMF dbus util-linux lua5_5 luajit fish jq procps hyprland xorriso mtools squashfsTools xdg-terminal-exec desktop-file-utils hostapd dnsmasq iw
             ruff shellcheck actionlint deadnix
             # visudo parses the passwordless-sudo rule; ping checks the network

@@ -757,6 +757,7 @@ AssistantSurface {
                     id: input
                     property bool syncing: false
 
+                    objectName: "assistantComposerField"
                     width: inputFlick.width
                     height: Math.max(inputFlick.height, contentHeight)
                     wrapMode: TextEdit.Wrap
@@ -797,8 +798,9 @@ AssistantSurface {
                             else
                                 Assistant.send();
                             event.accepted = true;
-                        } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
+                        } else if (event.matches(StandardKey.Paste)) {
                             // A picture on the clipboard is attached; text pastes as usual.
+                            // Every paste key: Ctrl+V, and Shift+Insert, which Super+V sends.
                             Assistant.pasteImage();
                         }
                     }
