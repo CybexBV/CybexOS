@@ -2,7 +2,7 @@
 # them by these attribute names beside Nixpkgs' (cybexos.software.packages).
 # Like unfree vendor apps, they unpack their maker's download on the computer
 # (nix/modules/prebuilt.nix).
-{ pkgs }: {
+{ pkgs, pins ? {} }: {
   # Brave Origin, an install in Software's browser picker.
-  brave-origin = pkgs.callPackage ./brave { };
+  brave-origin = pkgs.callPackage ./brave { pin = pins.brave-origin or null; };
 }

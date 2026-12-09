@@ -1,11 +1,17 @@
-{ lib, stdenv, fetchurl, cmake, ninja, qt6, dbus, makeFontsConf, dejavu_fonts, wqy_microhei, fontconfig }:
-stdenv.mkDerivation (finalAttrs: {
-  pname = "omawrite";
-  version = "0.7.8";
-  src = fetchurl {
-    name = "omawrite-source.tar.gz";
+{ lib, stdenv, fetchurl, cmake, ninja, qt6, dbus, makeFontsConf, dejavu_fonts, wqy_microhei, fontconfig, pin ? null }:
+let
+  default = {
+    version = "0.7.8";
     url = "https://codeload.github.com/omacom/omawrite/tar.gz/1c09d424bdcb7e08a1f19f79e44d687bf0777ddc";
     hash = "sha256-webmCzl5SwK/oHTPNMe1zE0Z1MW8oGh6RMyxBsPYwBc=";
+  };
+  release = if pin != null && builtins.compareVersions pin.version default.version > 0 then pin else default;
+in stdenv.mkDerivation (finalAttrs: {
+  pname = "omawrite";
+  inherit (release) version;
+  src = fetchurl {
+    name = "omawrite-${release.version}.tar.gz";
+    inherit (release) url hash;
   };
   nativeBuildInputs = [ cmake ninja qt6.wrapQtAppsHook ];
   buildInputs = [ qt6.qtbase qt6.qtdeclarative qt6.qtwayland ];
@@ -21,7 +27,9 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm644 ../pkgbuild/omawrite.svg $out/share/icons/hicolor/scalable/apps/omawrite.svg
     runHook postInstall
   '';
-  passthru.tests.suite = finalAttrs.finalPackage.overrideAttrs {
+  passthru = {
+    defaultVersion = default.version;
+    tests.suite = finalAttrs.finalPackage.overrideAttrs {
     doCheck = true;
     nativeCheckInputs = [ dbus ];
     preCheck = ''
@@ -50,6 +58,7 @@ stdenv.mkDerivation (finalAttrs: {
         includes = [ "${fontconfig.out}/etc/fonts/conf.d" ];
       }}
     '';
+  };
   };
   meta = {
     license = lib.licenses.gpl3Only;

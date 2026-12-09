@@ -1,5 +1,5 @@
 { lib, stdenv, fetchurl, autoPatchelfHook, installShellFiles,
-  versionCheckHook, writableTmpDirAsHomeHook }:
+  versionCheckHook, writableTmpDirAsHomeHook, pin ? null }:
 # Codex from OpenAI's own release build: the codex-package archive its
 # installer (https://chatgpt.com/codex/install.sh) installs, never compiled
 # here, so an update does not wait for NixOS's build farm. release.json
@@ -14,7 +14,8 @@
 # store Codex counts as neither a standalone nor a package-manager
 # installation, so it offers no self-update command, as with Nixpkgs' codex.
 let
-  release = lib.importJSON ./release.json;
+  default = lib.importJSON ./release.json;
+  release = if pin != null && builtins.compareVersions pin.version default.version > 0 then pin else default;
 in
 stdenv.mkDerivation {
   pname = "codex";
@@ -57,6 +58,8 @@ stdenv.mkDerivation {
   doInstallCheck = true;
   nativeInstallCheckInputs = [ writableTmpDirAsHomeHook versionCheckHook ];
   versionCheckKeepEnvironment = [ "HOME" ];
+
+  passthru.defaultVersion = default.version;
 
   meta = {
     description = "OpenAI's lightweight coding agent for the terminal (official release build)";

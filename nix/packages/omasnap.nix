@@ -13,17 +13,25 @@
 #
 # The smoke suite is long to compile, so machines build without it and
 # `checks.<system>.omasnap` runs it (passthru.tests.smoke).
-{ lib, stdenv, fetchFromGitHub, cmake, ninja, pkg-config, qt6, kdePackages,
+{ lib, stdenv, fetchFromGitHub, fetchurl, cmake, ninja, pkg-config, qt6, kdePackages,
   wayland, wayland-scanner, wayland-protocols, libdeflate,
   hyprland, wl-clipboard, tesseract, xdg-utils, libnotify, bash, coreutils,
-  makeFontsConf, dejavu_fonts, fontconfig }:
-stdenv.mkDerivation (finalAttrs: {
+  makeFontsConf, dejavu_fonts, fontconfig, pin ? null }:
+let
+  default = {
+    version = "1.25.0";
+  };
+  usePin = pin != null && builtins.compareVersions pin.version default.version > 0;
+in stdenv.mkDerivation (finalAttrs: {
   pname = "omasnap";
-  version = "1.25.0";
-  src = fetchFromGitHub {
+  version = if usePin then pin.version else default.version;
+  src = if usePin then fetchurl {
+    name = "omasnap-${pin.version}.tar.gz";
+    inherit (pin) url hash;
+  } else fetchFromGitHub {
     owner = "omacom";
     repo = "omasnap";
-    tag = "v${finalAttrs.version}";
+    tag = "v${default.version}";
     hash = "sha256-tFnTqAGKmNHQqjPsBq/XvgRh/5jXiD0Mxj6h1SLEpyI=";
   };
   postPatch = ''
@@ -31,10 +39,12 @@ stdenv.mkDerivation (finalAttrs: {
       --replace-fail /usr/share/wayland-protocols ${wayland-protocols}/share/wayland-protocols
     substituteInPlace src/chrome-theme.cpp \
       --replace-fail '".local/state/omarchy/current/theme"' '".local/state/cybexos/theme/omasnap"'
-    # The smoke tests write helper scripts; the build sandbox has /bin/sh only.
-    substituteInPlace tests/*.cpp \
-      --replace-quiet "/usr/bin/env bash" "${bash}/bin/bash" \
-      --replace-quiet /bin/cat "${coreutils}/bin/cat"
+    ${lib.optionalString finalAttrs.doCheck ''
+      # The smoke tests write helper scripts; the build sandbox has /bin/sh only.
+      substituteInPlace tests/*.cpp \
+        --replace-quiet "/usr/bin/env bash" "${bash}/bin/bash" \
+        --replace-quiet /bin/cat "${coreutils}/bin/cat"
+    ''}
   '';
   strictDeps = true;
   nativeBuildInputs = [ cmake ninja pkg-config wayland-scanner qt6.wrapQtAppsHook ];
@@ -69,7 +79,10 @@ stdenv.mkDerivation (finalAttrs: {
     "--prefix" "PATH" ":" "${placeholder "out"}/libexec/omasnap"
     "--suffix" "PATH" ":" (lib.makeBinPath [ hyprland wl-clipboard tesseract xdg-utils ])
   ];
-  passthru.tests.smoke = finalAttrs.finalPackage.overrideAttrs { doCheck = true; };
+  passthru = {
+    defaultVersion = default.version;
+    tests.smoke = finalAttrs.finalPackage.overrideAttrs { doCheck = true; };
+  };
   meta = {
     description = "Wayland screenshot and annotation overlay for Hyprland";
     homepage = "https://github.com/omacom/omasnap";

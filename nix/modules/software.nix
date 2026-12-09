@@ -34,8 +34,8 @@ in {
   # Software's catalogue and check read these from the machine's configuration.
   options.cybexos.software.optionalPackages = lib.mkOption {
     type = lib.types.attrsOf lib.types.package;
-    default = import ../packages/optional.nix { inherit pkgs; };
-    defaultText = lib.literalExpression "import nix/packages/optional.nix { inherit pkgs; }";
+    default = import ../packages/optional.nix { inherit pkgs; pins = cfg.apps.pins; };
+    defaultText = lib.literalExpression "import nix/packages/optional.nix { inherit pkgs; pins = config.cybexos.apps.pins; }";
     readOnly = true;
     internal = true;
     description = "Cybex OS's own packages that Software installs by name, like Nixpkgs attributes.";

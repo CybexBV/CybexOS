@@ -1,6 +1,6 @@
 { lib, stdenvNoCC, fetchurl, autoPatchelfHook, makeBinaryWrapper, zstd,
   alsa-lib, procps, ripgrep, bubblewrap, socat,
-  versionCheckHook, writableTmpDirAsHomeHook }:
+  versionCheckHook, writableTmpDirAsHomeHook, pin ? null }:
 # Claude Code from Anthropic's own native build: the binary its installer
 # (https://claude.ai/install.sh) downloads from downloads.claude.ai, never
 # compiled here, so an update does not wait for NixOS's build farm.
@@ -11,7 +11,9 @@
 # manifest.json below. The wrapper matches Nixpkgs' claude-code: Cybex OS
 # updates Claude Code, Claude Code does not update or relocate itself.
 let
-  release = lib.importJSON ./release.json;
+  default = lib.importJSON ./release.json;
+  release = if pin != null && (pin.binarySha256 or null) != null
+    && builtins.compareVersions pin.version default.version > 0 then pin else default;
 in
 stdenvNoCC.mkDerivation {
   pname = "claude-code";
@@ -55,6 +57,8 @@ stdenvNoCC.mkDerivation {
   nativeInstallCheckInputs = [ writableTmpDirAsHomeHook versionCheckHook ];
   versionCheckKeepEnvironment = [ "HOME" ];
   versionCheckProgramArg = "--version";
+
+  passthru.defaultVersion = default.version;
 
   meta = {
     description = "Anthropic's agentic coding tool for the terminal (official native build)";
