@@ -207,3 +207,32 @@ def take(lock, pinned):
                       'narHash': pinned['narHash'], 'lastModified': pinned['lastModified']}
     node['original'] = {'type': 'github', 'owner': 'NixOS', 'repo': 'nixpkgs', 'ref': pinned['ref']}
     return lock
+
+
+def take_cybexos(lock, revision, nar_hash, last_modified):
+    """The machine lock with Cybex OS moved to a verified release whose only input is nixpkgs."""
+    owner, repo = REPO.split('/')
+    cybexos_id = root_inputs(lock)['cybexos']
+    lock['nodes'][cybexos_id] = {
+        'inputs': {'nixpkgs': ['nixpkgs']},
+        'locked': {'type': 'github', 'owner': owner, 'repo': repo, 'rev': revision,
+                   'narHash': nar_hash, 'lastModified': last_modified},
+        'original': {'type': 'github', 'owner': owner, 'repo': repo, 'rev': revision},
+    }
+    # Prune orphaned nodes that belonged only to the previous Cybex OS graph
+    # (for instance a dropped vendor dependency such as Lanzaboote).
+    keep = {lock['root']}
+
+    def visit(node_id):
+        if node_id in keep:
+            return
+        keep.add(node_id)
+        for child in lock['nodes'][node_id].get('inputs', {}).values():
+            if isinstance(child, str):
+                visit(child)
+
+    for child in root_inputs(lock).values():
+        if isinstance(child, str):
+            visit(child)
+    lock['nodes'] = {node_id: node for node_id, node in lock['nodes'].items() if node_id in keep}
+    return lock

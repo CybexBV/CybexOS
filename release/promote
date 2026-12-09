@@ -19,8 +19,8 @@ current stable release installed. Its notes become the combined notes of every
 release since the current stable one, so What's New on a stable machine covers
 everything it receives; edit them before promoting (or pass --notes FILE).
 
-The GitHub repository stays the trust root: promotion needs the same access
-as publishing, and is visible in the release's own history.
+The GitHub release and Ed25519-signed channel manifests on download.cybex.net
+are updated together so both current and legacy updaters see the promotion.
 """
 import argparse
 import datetime
@@ -284,6 +284,10 @@ def main():
     after = next((item for item in releases() if item['version'] == args.version), None)
     if not after or not stable(after):
         fail(f'GitHub still lists {tag} as a prerelease; check the release page')
+    if os.environ.get('CYBEXOS_SKIP_R2') != '1':
+        sync = subprocess.run([str(ROOT / 'release/sync-r2')], cwd=ROOT)
+        if sync.returncode != 0:
+            fail(f'{tag} is promoted on GitHub, but syncing download.cybex.net failed; fix and re-run release/sync-r2')
     print(f'Promoted {tag} to stable.')
 
 

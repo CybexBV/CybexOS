@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Sync Cybex OS release archives and Ed25519-signed channel manifests to download.cybex.net (Cloudflare R2).
+
+    release/sync-r2 [--dry-run] [--all-archives] [--no-verify-public]
+
+Reads published releases from GitHub (using authenticated `gh`), builds
+deterministic source tarballs for the newest beta and stable releases, computes
+their Nix NAR hashes, signs `cybexos/channels/beta.json` and
+`cybexos/channels/stable.json` with `cybexos-release-1`, uploads to Cloudflare R2
+(`cybexos-downloads`), and verifies public readback from `https://download.cybex.net`.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / 'release'))
+sys.path.insert(0, str(ROOT / 'lifecycle'))
+
+from cybexos.common import Failure  # noqa: E402
+from r2_manifest import (  # noqa: E402
+    DEFAULT_CREDENTIALS,
+    DEFAULT_KEY_ID,
+    DEFAULT_KEY_PATH,
+    R2Client,
+    build_channel_manifests,
+    load_r2_config,
+    sign_and_verify_channels,
+    verify_public_channels,
+)
+
+REPO = os.environ.get('CYBEXOS_RELEASE_REPO', 'CybexBV/CybexOS')
+
+
+def fail(message):
+    print(f'release/sync-r2: {message}', file=sys.stderr)
+    sys.exit(1)
+
+
+def run(*arguments):
+    result = subprocess.run(arguments, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        fail(f"{' '.join(arguments[:3])} failed: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
+
+
+def gh_releases():
+    text = run('gh', 'api', '--paginate', f'repos/{REPO}/releases?per_page=100')
+    decoder, position, listing = json.JSONDecoder(), 0, []
+    try:
+        while text[position:].strip():
+            position = len(text) - len(text[position:].lstrip())
+            page, position = decoder.raw_decode(text, position)
+            if not isinstance(page, list):
+                fail('GitHub returned an invalid release listing')
+            listing += page
+    except json.JSONDecodeError:
+        fail('GitHub returned an invalid release listing')
+    return listing
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='release/sync-r2', description=__doc__.splitlines()[0])
+    parser.add_argument('--dry-run', action='store_true', help='build and sign locally without uploading to R2')
+    parser.add_argument('--all-archives', action='store_true', help='upload source tarballs for all published releases')
+    parser.add_argument('--no-verify-public', action='store_true', help='skip public download.cybex.net verification')
+    parser.add_argument('--key', type=Path, default=Path(os.environ.get('CYBEXOS_SIGNING_KEY') or DEFAULT_KEY_PATH))
+    parser.add_argument('--key-id', default=os.environ.get('CYBEXOS_SIGNING_KEY_ID') or DEFAULT_KEY_ID)
+    parser.add_argument('--credentials', type=Path, default=Path(os.environ.get('CYBEXOS_R2_CREDENTIALS') or DEFAULT_CREDENTIALS))
+    args = parser.parse_args()
+
+    if not args.key.is_file():
+        fail(f'Ed25519 signing key not found at {args.key}')
+
+    run('git', 'fetch', '--quiet', '--tags', 'origin')
+    listing = gh_releases()
+
+    with tempfile.TemporaryDirectory(prefix='cybexos-sync-r2-') as temp_dir:
+        try:
+            manifests, archives = build_channel_manifests(
+                listing, ROOT, archive_dir=temp_dir, all_archives=args.all_archives,
+            )
+            signed = sign_and_verify_channels(manifests, key_id=args.key_id, private_key_path=args.key)
+        except Failure as error:
+            fail(str(error))
+
+        beta_ver = manifests['beta']['releases'][0]['version'] if manifests['beta']['releases'] else None
+        stable_ver = manifests['stable']['releases'][0]['version'] if manifests['stable']['releases'] else None
+        print(f'Prepared signed manifests: stable={stable_ver or "none"} ({len(manifests["stable"]["releases"])} releases), '
+              f'beta={beta_ver or "none"} ({len(manifests["beta"]["releases"])} releases), '
+              f'{len(archives)} source archive(s).')
+
+        if args.dry_run:
+            for rev, (path, nar_hash) in sorted(archives.items()):
+                print(f'  [dry-run] would upload cybexos/src/{rev}.tar.gz ({path.stat().st_size} bytes, {nar_hash})')
+            for channel, data in signed.items():
+                print(f'  [dry-run] would upload cybexos/channels/{channel}.json ({len(data)} bytes)')
+            return
+
+        try:
+            client = R2Client(load_r2_config(credentials_path=args.credentials))
+            for rev, (path, nar_hash) in sorted(archives.items()):
+                key = f'cybexos/src/{rev}.tar.gz'
+                exists, size, _ = client.head_object(key)
+                data = path.read_bytes()
+                if exists and size == len(data):
+                    print(f'  kept existing {key} ({size} bytes, {nar_hash})')
+                else:
+                    client.put_object(
+                        key, data,
+                        content_type='application/gzip',
+                        cache_control='public, max-age=31536000, immutable',
+                    )
+                    print(f'  uploaded {key} ({len(data)} bytes, {nar_hash})')
+
+            for channel in ('beta', 'stable'):
+                key = f'cybexos/channels/{channel}.json'
+                data = signed[channel]
+                client.put_object(
+                    key, data,
+                    content_type='application/json; charset=utf-8',
+                    cache_control='public, max-age=60, must-revalidate',
+                )
+                print(f'  uploaded {key} ({len(data)} bytes)')
+
+            if not args.no_verify_public:
+                verify_public_channels({'beta': beta_ver, 'stable': stable_ver})
+                print('Verified public download.cybex.net signed channel manifests and archives.')
+        except Failure as error:
+            fail(str(error))
+
+
+if __name__ == '__main__':
+    main()

@@ -27,9 +27,11 @@ combination Cybex OS already built; only personal modules are new to it.
 - NixOS packages alone (`upstream`) move to the installed release's revision.
   That is newer than the machine's only after a release was installed alone.
 - `cybex update check` reports NixOS packages as available only when the
-  release it would install (or the installed one) pins a newer revision. It
-  reads the available release's `flake.lock` through the same GitHub API as
-  the release listing (`Engine.release_pin`).
+  release it would install (or the installed one) pins a newer revision. The
+  available release's Nixpkgs pin comes directly from the signed channel
+  manifest on `download.cybex.net` with no extra requests (falling back to
+  reading `flake.lock` from the immutable source archive on `download.cybex.net`
+  if omitted, `Engine.release_pin`).
 - A release on a later NixOS branch (from nixos-unstable to nixos-26.11, or
   from 26.11 to 27.05) also rewrites the literal `nixpkgs.url` in the machine
   flake, so the lock stays what the flake declares. Branches only move

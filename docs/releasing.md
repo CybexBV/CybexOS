@@ -1,10 +1,12 @@
 # Releases
 
-A Cybex OS release is a published GitHub release of `CybexBV/CybexOS` with a
-semantic tag (`v1.2.3`, `v1.2.3-beta.1`) on a commit whose `VERSION` file holds
-the same version. The GitHub repository is the trust root: there are no
-publisher keys, signed manifests or channel documents, and installed machines
-need no GitHub account or credential. A release is always installed by exact
+A Cybex OS release is published as a GitHub release of `CybexBV/CybexOS` (with
+a semantic tag `v1.2.3` / `v1.2.3-beta.1` matching `VERSION`) and mirrored to
+`download.cybex.net` as an immutable source tarball (`cybexos/src/<commit>.tar.gz`)
+listed in Ed25519-signed channel manifests (`cybexos/channels/stable.json` and
+`cybexos/channels/beta.json`). Installed machines verify the manifest signature
+against pinned public keys (`cybexos-release-1`) and never call `api.github.com`
+or require any account or credential. A release is always installed by exact
 commit and content (NAR) identity, never by following a moving branch.
 
 ## Channels
@@ -50,41 +52,43 @@ update, since every stable release is on beta too.
 
 ## What an installed machine checks
 
-`cybex update check` and `cybex update stage cybexos` read the release listing
-and resolve the selected tag to its exact commit through the GitHub API: only
-`api.github.com`, with bounded responses and an ETag cache. GitHub answers 60
-requests an hour from one internet address without an account, shared by
-every computer behind it, and counts a conditional 304 too unless the request
-is signed in. So the desktop's own checks (`cybex update check --cached`: the
-shell's timer, opening Software Update, the network coming back) reuse its
-answers from the last 3 hours (`trust.CHECK_MAX_AGE`); a check someone asks
-for (Check for updates, the launcher, `cybex update check`) and every update
-ask again, and a release's `flake.lock` at its commit is read once and kept.
-At the limit, the error names the time GitHub gives for it to lift. The listing comes
-in pages of 30, newest first: the updater follows GitHub's next-page links
-(only to the release listing on `api.github.com`) until it has a release on
-its channel and has reached its installed version, at most 20 pages. Updaters
-up to 1.0.32 read a single page of 100 releases (2 MiB at most). Staging then:
+`cybex update check` and `cybex update stage cybexos` read the single
+Ed25519-signed channel manifest from `https://download.cybex.net/cybexos/channels/<channel>.json`
+with bounded responses and an ETag (`If-None-Match` / `304 Not Modified`) cache.
+Background desktop checks (`cybex update check --cached`) reuse a recent
+manifest for 15 minutes (`trust.CHECK_MAX_AGE`); manual checks and every update
+revalidate immediately. Each release entry in the signed manifest already carries
+its exact commit, content hash (`narHash`), source archive URL
+(`https://download.cybex.net/cybexos/src/<commit>.tar.gz`), release notes, and
+pinned Nixpkgs revision, so discovery makes a single HTTPS GET with zero
+`api.github.com` requests. Staging then:
 
-1. downloads that commit once with `nix flake prefetch` and records the
-   content hash of what it received;
-2. reads the release's own `VERSION` and `release/compatibility.json` from that
-   download. The version must equal the tag; the schema, configuration and
+1. verifies the Ed25519 manifest signature against the pinned public key
+   (`trust.TRUSTED_KEYS`), downloads the release archive from
+   `download.cybex.net/cybexos/src/<commit>.tar.gz` via
+   `nix store prefetch-file --unpack --name source --expected-hash <narHash>`,
+   and confirms the unpacked NAR hash matches the signed manifest;
+2. reads the release's own `VERSION`, `release/compatibility.json` and
+   `flake.lock` from that store path. The version must equal the release, its
+   Nixpkgs pin must agree with the manifest, and the schema, configuration and
    plugin APIs, minimum updater API, architecture and NixOS branch must suit
    this machine;
-3. locks the machine flake to `github:CybexBV/CybexOS/<commit>` and requires the
-   lock's revision and NAR to equal what it checked.
+3. locks the machine flake to `github:CybexBV/CybexOS/<commit>` with that exact
+   revision and NAR hash (resolved directly from the prefetched store path).
 
 All of this precedes evaluation of the selected code. A version older than the
 installed one is refused (explicit generation rollback is separate), and so is
 a published version whose commit or content changed after this machine
-installed it. An endpoint failure means unknown availability, never current.
-Interrupted downloads do not change the working lock.
+installed it. An endpoint failure or invalid signature means unknown
+availability, never current. Interrupted downloads do not change the working
+lock.
 
-The security boundary is the repository: whoever can push a `v*` tag and
-publish a release reaches every machine on that channel. Require two-factor
-authentication for maintainers, protect `v*` tags and the default branch, and
-review what a release contains before publishing it.
+The security boundary is the Ed25519 release signing key (`cybexos-release-1`,
+held offline by maintainers in `~/.config/cybexos/release-signing.key`) and the
+repository itself: whoever can push a `v*` tag, publish a release and sign the
+channel manifests reaches machines on that channel. GitHub Releases continue to
+be updated alongside `download.cybex.net` so machines running pre-R2 updaters
+(1.0.62 and earlier) can still upgrade cleanly onto the signed R2 path.
 
 Installation media install only their own bundled source
 ([installation](installation.md#release-identity)); a release published later

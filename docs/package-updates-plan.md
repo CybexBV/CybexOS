@@ -48,10 +48,11 @@ updater, and a broken updater can't be fixed by a later release.
     hardware profiles, run with that revision's own Nix;
   - a build of Cybex OS's own local packages and `nvidia-kernels`, without
     unfree vendor downloads.
-- A passing revision is added to a small JSON list on a data branch in this
-  repository: rev, narHash, lastModified, branch and the time it was tested.
-  Machines read it through the existing GitHub API path (`trust.py`). A
-  failure opens an issue.
+- A passing revision is added to a small Ed25519-signed JSON list published on
+  `download.cybex.net` (`https://download.cybex.net/cybexos/snapshots/`): rev,
+  narHash, lastModified, branch and the time it was tested. Machines read and
+  verify it through the same signed `download.cybex.net` path (`trust.py`),
+  with zero `api.github.com` calls. A failure opens an issue.
 - An entry marked `"yanked": true` stops machines that haven't installed it
   yet. It is the quick stop for a bad snapshot, without a release.
 - The daily canary removed on 2026-11-24 (`4d20a468`) did most of these

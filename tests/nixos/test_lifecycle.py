@@ -11,9 +11,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.request
@@ -68,10 +68,25 @@ def release():
     return {'version': '1.1.0', 'revision': REV_NEW, 'notes': 'A qualified release'}
 
 
-def listing(*entries):
-    """A GitHub release listing: (tag, prerelease, draft) entries, newest first."""
-    return json.dumps([{'tag_name': tag, 'prerelease': prerelease, 'draft': draft, 'body': 'Notes for ' + tag}
-                       for tag, prerelease, draft in entries]).encode()
+def make_ed25519_keypair(directory):
+    """Generate a throwaway Ed25519 signing keypair for unit tests."""
+    priv, pub = Path(directory) / 'test-ed25519.key', Path(directory) / 'test-ed25519.pub'
+    subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', str(priv)], check=True, capture_output=True)
+    subprocess.run(['openssl', 'pkey', '-in', str(priv), '-pubout', '-out', str(pub)], check=True, capture_output=True)
+    return priv, pub.read_text()
+
+
+def channel_manifest(channel, entries, *, key_id='test-1', private_key=None):
+    """A signed channel manifest for `entries`: list of dicts or (ver, prerelease, rev, notes) tuples."""
+    releases = []
+    for item in entries:
+        if isinstance(item, dict):
+            releases.append(item)
+        else:
+            ver, prerelease, rev, notes = item
+            releases.append({'version': ver, 'prerelease': prerelease, 'revision': rev, 'notes': notes})
+    payload = {'schema': 1, 'channel': channel, 'releases': releases}
+    return trust.sign_manifest(payload, key_id, private_key)
 
 
 class ConfigurationIdentityTests(unittest.TestCase):
@@ -188,130 +203,198 @@ class ConfigurationIdentityTests(unittest.TestCase):
 
 
 class TrustTests(unittest.TestCase):
-    """Keyless release discovery: the GitHub repository is the trust root."""
-    API = 'https://api.github.com/repos/CybexBV/CybexOS'
+    """Signed release discovery: Ed25519 channel manifests on download.cybex.net."""
+    CHANNELS = 'https://download.cybex.net/cybexos/channels'
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
+        self.priv, self.pub = make_ed25519_keypair(self.base)
+        self.keys = {'test-1': self.pub}
 
-    FIRST = API + '/releases?per_page=30'
-    PAGE = 'https://api.github.com/repositories/1438845778/releases?per_page=30&page={}'
+    def fetch(self, bodies):
+        """Serves signed channel manifest bytes mapped by channel name or full URL."""
+        channels = self.CHANNELS
+        mapping = {}
+        for key, data in bodies.items():
+            url = key if key.startswith('https://') else f'{channels}/{key}.json'
+            mapping[url] = data
 
-    def fetch(self, releases, commits=None):
-        """Serves a listing, or a list of listing pages linked as GitHub links them."""
-        api, first, page = self.API, self.FIRST, self.PAGE
-        pages = releases if isinstance(releases, list) else [releases]
-        urls = [first] + [page.format(number) for number in range(2, len(pages) + 1)]
         class Fetch:
             requests = []
-            def page(inner, url, limit=None, accept='application/vnd.github+json'):
+            def get(inner, url, limit=None, accept='application/json', max_age=None):
                 inner.requests.append((url, accept))
-                if url in urls:
-                    index = urls.index(url)
-                    return pages[index], urls[index + 1] if index + 1 < len(urls) else ''
-                raise AssertionError('Unexpected request ' + url)
-            def get(inner, url, limit=None, accept='application/vnd.github+json'):
-                inner.requests.append((url, accept))
-                tag = url.removeprefix(api + '/commits/')
-                if tag != url and accept == 'application/vnd.github.sha':
-                    return (commits or {}).get(tag, REV_NEW).encode()
+                if url in mapping:
+                    return mapping[url]
                 raise AssertionError('Unexpected request ' + url)
         return Fetch()
 
+    def signed(self, channel, entries, *, key_id='test-1', priv=None):
+        return channel_manifest(channel, entries, key_id=key_id, private_key=priv or self.priv)
+
     def test_newest_published_release_per_channel(self):
-        releases = listing(('v1.2.0-beta.1', True, False), ('v1.3.0', False, True), ('nightly', False, False),
-                           ('v1.1.0', False, False), ('v1.1.0-rc.2', False, False), ('v1.0.0', False, False))
-        fetch = self.fetch(releases, {'v1.1.0': REV_NEW, 'v1.2.0-beta.1': REV_OLD})
-        self.assertEqual(trust.discover(fetch, 'stable', '1.0.0'),
-                         {'version': '1.1.0', 'revision': REV_NEW, 'notes': 'Notes for v1.1.0', 'releases': ['1.1.0']})
-        self.assertEqual(trust.discover(fetch, 'beta', '1.0.0')['version'], '1.2.0-beta.1')
-        self.assertEqual(trust.discover(fetch, 'beta', '1.0.0')['revision'], REV_OLD)
-        # A release marked as a prerelease, or with a prerelease version, is beta only.
-        self.assertEqual(trust.discover(self.fetch(listing(('v1.4.0', True, False), ('v1.1.0', False, False))),
-                                        'stable', '1.0.0')['version'], '1.1.0')
+        stable_body = self.signed('stable', [
+            ('1.1.0', False, REV_NEW, 'Notes for v1.1.0'),
+            ('1.0.0', False, REV_OLD, 'Notes for v1.0.0'),
+        ])
+        beta_body = self.signed('beta', [
+            ('1.2.0-beta.1', True, REV_OLD, 'Notes for v1.2.0-beta.1'),
+            ('1.1.0', False, REV_NEW, 'Notes for v1.1.0'),
+            ('1.1.0-rc.2', False, REV_OLD, 'Notes for v1.1.0-rc.2'),
+            ('1.0.0', False, REV_OLD, 'Notes for v1.0.0'),
+        ])
+        fetch = self.fetch({'stable': stable_body, 'beta': beta_body})
+        self.assertEqual(
+            trust.discover(fetch, 'stable', '1.0.0', keys=self.keys),
+            {'version': '1.1.0', 'revision': REV_NEW, 'notes': 'Notes for v1.1.0', 'releases': ['1.1.0']},
+        )
+        self.assertEqual(trust.discover(fetch, 'beta', '1.0.0', keys=self.keys)['version'], '1.2.0-beta.1')
+        self.assertEqual(trust.discover(fetch, 'beta', '1.0.0', keys=self.keys)['revision'], REV_OLD)
+        # Prereleases in a stable manifest are ignored defensively.
+        mixed = self.signed('stable', [
+            ('1.4.0', True, REV_NEW, 'Beta'),
+            ('1.1.0', False, REV_OLD, 'Stable'),
+        ])
+        self.assertEqual(trust.discover(self.fetch({'stable': mixed}), 'stable', '1.0.0', keys=self.keys)['version'], '1.1.0')
         with self.assertRaises(Failure):
-            trust.discover(fetch, 'nightly', '1.0.0')
+            trust.discover(fetch, 'nightly', '1.0.0', keys=self.keys)
+
+    def test_signed_manifest_carries_source_identity_and_nixpkgs_pin(self):
+        src_url = f'https://download.cybex.net/cybexos/src/{REV_NEW}.tar.gz'
+        body = self.signed('stable', [{
+            'version': '1.1.0',
+            'revision': REV_NEW,
+            'prerelease': False,
+            'notes': 'Signed with source',
+            'sourceUrl': src_url,
+            'narHash': NAR_NEW,
+            'lastModified': 2000,
+            'nixpkgs': PIN_NEW,
+        }])
+        found = trust.discover(self.fetch({'stable': body}), 'stable', '1.0.0', keys=self.keys)
+        self.assertEqual(found['sourceUrl'], src_url)
+        self.assertEqual(found['narHash'], NAR_NEW)
+        self.assertEqual(found['lastModified'], 2000)
+        self.assertEqual(found['nixpkgs'], PIN_NEW)
+
+    def test_signature_tampering_wrong_key_and_channel_swap_are_rejected(self):
+        body = self.signed('beta', [('1.1.0', True, REV_NEW, 'Beta')])
+        # Channel swap: beta manifest served at stable URL is rejected.
+        with self.assertRaisesRegex(Failure, 'channel manifest'):
+            trust.discover(self.fetch({'stable': body}), 'stable', '1.0.0', keys=self.keys)
+        # Tampered payload byte is rejected.
+        env = json.loads(body)
+        env['payload'] = env['payload'].replace('1.1.0', '9.9.9')
+        with self.assertRaisesRegex(Failure, 'signature is invalid'):
+            trust.discover(self.fetch({'beta': json.dumps(env).encode()}), 'beta', '1.0.0', keys=self.keys)
+        # Signed by an untrusted key is rejected.
+        other_dir = self.base / 'other'; other_dir.mkdir()
+        other_priv, _ = make_ed25519_keypair(other_dir)
+        forged = self.signed('beta', [('1.1.0', True, REV_NEW, 'Forged')], priv=other_priv)
+        with self.assertRaisesRegex(Failure, 'signature is invalid'):
+            trust.discover(self.fetch({'beta': forged}), 'beta', '1.0.0', keys=self.keys)
+        # Unknown keyId is rejected.
+        unknown = self.signed('beta', [('1.1.0', True, REV_NEW, 'Unknown')], key_id='unknown-key')
+        with self.assertRaisesRegex(Failure, 'unknown key'):
+            trust.discover(self.fetch({'beta': unknown}), 'beta', '1.0.0', keys=self.keys)
+        # Untrusted sourceUrl or mismatched sourceUrl revision is rejected.
+        for bad_url in (
+            f'https://evil.example/cybexos/src/{REV_NEW}.tar.gz',
+            f'https://download.cybex.net/cybexos/src/{REV_OLD}.tar.gz',
+        ):
+            bad = self.signed('stable', [{'version': '1.1.0', 'revision': REV_NEW, 'prerelease': False,
+                                          'notes': '', 'sourceUrl': bad_url}])
+            with self.subTest(bad_url=bad_url), self.assertRaises(Failure):
+                trust.discover(self.fetch({'stable': bad}), 'stable', '1.0.0', keys=self.keys)
 
     def test_one_update_brings_the_notes_of_every_skipped_release(self):
-        def notes(*entries):
-            return json.dumps([{'tag_name': tag, 'prerelease': prerelease, 'draft': False, 'body': body}
-                               for tag, prerelease, body in entries]).encode()
-        fetch = self.fetch(notes(
-            ('v1.0.4', True, '# Cybex OS 1.0.4\n\nNewest change.\n'),
-            ('v1.0.3', False, '# Cybex OS 1.0.3\n\nStable change.'),
-            ('v1.0.2', True, 'Unheaded beta change.'),
-            ('v1.0.1', False, '# Cybex OS 1.0.1\n\nInstalled already.'),
-            ('v1.0.0', False, 'Older.')))
-        result = trust.discover(fetch, 'beta', '1.0.1')
+        entries = [
+            ('1.0.4', True, REV_NEW, '# Cybex OS 1.0.4\n\nNewest change.\n'),
+            ('1.0.3', False, REV_NEW, '# Cybex OS 1.0.3\n\nStable change.'),
+            ('1.0.2', True, REV_OLD, 'Unheaded beta change.'),
+            ('1.0.1', False, REV_OLD, '# Cybex OS 1.0.1\n\nInstalled already.'),
+            ('1.0.0', False, REV_OLD, 'Older.'),
+        ]
+        fetch = self.fetch({
+            'beta': self.signed('beta', entries),
+            'stable': self.signed('stable', [e for e in entries if not e[1]]),
+        })
+        result = trust.discover(fetch, 'beta', '1.0.1', keys=self.keys)
         self.assertEqual((result['version'], result['releases']), ('1.0.4', ['1.0.4', '1.0.3', '1.0.2']))
         self.assertEqual(result['notes'], '# Cybex OS 1.0.4\n\nThis update also includes Cybex OS 1.0.2 and 1.0.3.\n\n'
                          'Newest change.\n\n## From Cybex OS 1.0.3\n\nStable change.\n\n'
                          '## From Cybex OS 1.0.2\n\nUnheaded beta change.\n')
         # Stable leaves beta releases out; a single release keeps its own notes.
-        stable = trust.discover(fetch, 'stable', '1.0.1')
+        stable = trust.discover(fetch, 'stable', '1.0.1', keys=self.keys)
         self.assertEqual((stable['version'], stable['releases'], stable['notes']),
                          ('1.0.3', ['1.0.3'], '# Cybex OS 1.0.3\n\nStable change.'))
-        self.assertEqual(trust.discover(fetch, 'stable', '1.0.0')['notes'].splitlines()[2],
+        self.assertEqual(trust.discover(fetch, 'stable', '1.0.0', keys=self.keys)['notes'].splitlines()[2],
                          'This update also includes Cybex OS 1.0.1.')
         # A promoted release carries its betas' notes for stable; beta lists those
         # betas itself, so each appears once, and an installed one not at all.
-        promoted = self.fetch(notes(
-            ('v1.0.6', True, '# Cybex OS 1.0.6\n\nAfter promotion.'),
-            ('v1.0.5', False, '# Cybex OS 1.0.5\n\nThis stable release also includes 1.0.2, 1.0.4, published on '
-                              'the beta channel since Cybex OS 1.0.3.\n\nPromoted change.\n\n'
-                              '## From Cybex OS 1.0.4\n\nNewest change.\n\n## From Cybex OS 1.0.2\n\nOld.'),
-            ('v1.0.4', True, '# Cybex OS 1.0.4\n\nNewest change.\n')))
-        self.assertEqual(trust.discover(promoted, 'beta', '1.0.4')['notes'],
+        promoted_entries = [
+            ('1.0.6', True, REV_NEW, '# Cybex OS 1.0.6\n\nAfter promotion.'),
+            ('1.0.5', False, REV_NEW, '# Cybex OS 1.0.5\n\nThis stable release also includes 1.0.2, 1.0.4, published on '
+                                      'the beta channel since Cybex OS 1.0.3.\n\nPromoted change.\n\n'
+                                      '## From Cybex OS 1.0.4\n\nNewest change.\n\n## From Cybex OS 1.0.2\n\nOld.'),
+            ('1.0.4', True, REV_OLD, '# Cybex OS 1.0.4\n\nNewest change.\n'),
+        ]
+        promoted = self.fetch({
+            'beta': self.signed('beta', promoted_entries),
+            'stable': self.signed('stable', [e for e in promoted_entries if not e[1]]),
+        })
+        self.assertEqual(trust.discover(promoted, 'beta', '1.0.4', keys=self.keys)['notes'],
                          '# Cybex OS 1.0.6\n\nThis update also includes Cybex OS 1.0.5.\n\n'
                          'After promotion.\n\n## From Cybex OS 1.0.5\n\nPromoted change.\n')
-        self.assertIn('## From Cybex OS 1.0.2', trust.discover(promoted, 'stable', '1.0.3')['notes'])
+        self.assertIn('## From Cybex OS 1.0.2', trust.discover(promoted, 'stable', '1.0.3', keys=self.keys)['notes'])
         # Nothing to install: the newest release's notes, no included releases.
-        current = trust.discover(fetch, 'beta', '1.0.4')
+        current = trust.discover(fetch, 'beta', '1.0.4', keys=self.keys)
         self.assertEqual((current['releases'], current['notes']), ([], '# Cybex OS 1.0.4\n\nNewest change.\n'))
         # The oldest sections give way when the whole would exceed the limit.
         with patch('cybexos.trust.NOTES_LIMIT', 140):
-            short = trust.discover(fetch, 'beta', '1.0.1')
+            short = trust.discover(fetch, 'beta', '1.0.1', keys=self.keys)
         self.assertIn('## From Cybex OS 1.0.3', short['notes'])
         self.assertNotIn('1.0.2\n\nUnheaded', short['notes'])
         self.assertLessEqual(len(short['notes']), 141)
 
-    def test_nothing_published_and_unavailable_listing(self):
+    def test_nothing_published_and_unavailable_manifest(self):
         with self.assertRaises(trust.NoPublishedRelease):
-            trust.discover(self.fetch(listing()), 'stable', '1.0.0')
+            trust.discover(self.fetch({'stable': self.signed('stable', [])}), 'stable', '1.0.0', keys=self.keys)
         with self.assertRaises(trust.NoPublishedRelease):
-            trust.discover(self.fetch(listing(('v1.1.0-beta.1', True, False), ('v1.2.0', False, True))), 'stable', '1.0.0')
+            trust.discover(self.fetch({'stable': self.signed('stable', [('1.1.0-beta.1', True, REV_NEW, '')])}),
+                           'stable', '1.0.0', keys=self.keys)
         class Missing:
-            def page(self, url, limit=None, accept=None):
+            def get(self, url, limit=None, accept=None):
                 raise trust.EndpointNotFound('gone')
-        with self.assertRaisesRegex(Failure, 'repository is unavailable'):
-            trust.discover(Missing(), 'stable', '1.0.0')
-        for body in (b'{}', b'[{"tag_name":"v1.1.0","prerelease":"no","draft":false}]',
-                     b'[{"tag_name":"v1.1.0","tag_name":"v9.0.0","prerelease":false,"draft":false}]'):
+        with self.assertRaisesRegex(Failure, 'channel is unavailable'):
+            trust.discover(Missing(), 'stable', '1.0.0', keys=self.keys)
+        for body in (b'{}', b'[]', b'{"schema":1,"keyId":"test-1","signature":"bad","payload":"{}"}'):
             with self.subTest(body=body), self.assertRaises(Failure):
-                trust.discover(self.fetch(body), 'stable', '1.0.0')
+                trust.discover(self.fetch({'stable': body}), 'stable', '1.0.0', keys=self.keys)
 
-    def test_downgrade_and_inexact_tags_rejected(self):
+    def test_downgrade_and_inexact_revisions_rejected(self):
         # Never a downgrade: a machine ahead of its channel waits for its next release.
+        body = self.signed('stable', [('1.0.0', False, REV_OLD, 'Old')])
         with self.assertRaisesRegex(trust.AheadOfChannel, 'next stable release after 1.1.0'):
-            trust.discover(self.fetch(listing(('v1.0.0', False, False))), 'stable', '1.1.0')
-        self.assertEqual(trust.discover(self.fetch(listing(('v1.0.0', False, False))), 'stable', '1.0.0')['version'], '1.0.0')
+            trust.discover(self.fetch({'stable': body}), 'stable', '1.1.0', keys=self.keys)
+        self.assertEqual(trust.discover(self.fetch({'stable': body}), 'stable', '1.0.0', keys=self.keys)['version'], '1.0.0')
         for answer in ('main', 'a' * 39, 'A' * 40, ''):
+            bad = self.signed('stable', [('1.1.0', False, answer, 'Bad')])
             with self.subTest(answer=answer), self.assertRaisesRegex(Failure, 'exact Git commit'):
-                trust.discover(self.fetch(listing(('v1.1.0', False, False)), {'v1.1.0': answer}), 'stable', '1.0.0')
+                trust.discover(self.fetch({'stable': bad}), 'stable', '1.0.0', keys=self.keys)
 
-    def test_only_the_github_api_is_contacted(self):
-        for url in ('https://example.com/releases', 'http://api.github.com/repos/CybexBV/CybexOS/releases',
-                    'https://cybexhq.github.io/CybexOS/channels/stable.json',
-                    'https://user:token@api.github.com/repos/CybexBV/CybexOS/releases'):
+    def test_only_download_cybex_net_is_contacted(self):
+        for url in ('https://example.com/releases', 'http://download.cybex.net/cybexos/channels/stable.json',
+                    'https://api.github.com/repos/CybexBV/CybexOS/releases',
+                    'https://user:token@download.cybex.net/cybexos/channels/stable.json'):
             with self.subTest(url=url), self.assertRaises(Failure):
                 trust.Fetcher(self.base / 'cache').get(url)
-        redirected = Mock(); redirected.url = 'https://example.com/releases'
+        redirected = Mock(); redirected.url = 'https://example.com/channels/stable.json'
         redirected.__enter__ = Mock(return_value=redirected); redirected.__exit__ = Mock(return_value=False)
         with patch('cybexos.trust.urllib.request.urlopen', return_value=redirected), \
-                self.assertRaisesRegex(Failure, 'outside the trusted GitHub endpoints'):
-            trust.Fetcher(self.base / 'cache').get(self.API + '/releases?per_page=30')
+                self.assertRaisesRegex(Failure, 'outside the trusted update endpoints'):
+            trust.Fetcher(self.base / 'cache').get(self.CHANNELS + '/stable.json')
 
     def test_interrupted_chunked_metadata_retains_cache_and_independent_upstream_result(self):
         class Interrupted(http.server.BaseHTTPRequestHandler):
@@ -326,7 +409,7 @@ class TrustTests(unittest.TestCase):
                 self.close_connection = True
             def log_message(self, *args):
                 pass
-        endpoint = 'https://api.github.com/repos/CybexBV/CybexOS/releases?per_page=30'
+        endpoint = self.CHANNELS + '/stable.json'
         requests = []
         real_urlopen = urllib.request.urlopen
         with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Interrupted) as server:
@@ -342,7 +425,7 @@ class TrustTests(unittest.TestCase):
                 return response
             try:
                 fetcher = trust.Fetcher(self.base / 'cache')
-                cached = fetcher.cache / hashlib.sha256(('application/vnd.github+json ' + endpoint).encode()).hexdigest()
+                cached = fetcher.cache / hashlib.sha256(('application/json ' + endpoint).encode()).hexdigest()
                 atomic(cached, b'previous complete cached metadata')
                 with patch('cybexos.trust.urllib.request.urlopen', side_effect=transport):
                     with self.assertRaisesRegex(Failure, 'endpoint unreachable'):
@@ -364,118 +447,9 @@ class TrustTests(unittest.TestCase):
                 server.shutdown()
                 thread.join(timeout=5)
 
-    def test_the_listing_is_read_page_by_page_back_to_the_installed_version(self):
-        # 1.0.65 to 1.0.36 on page 1 are beta; 1.0.20 on page 2 is the newest stable.
-        tags = [('v1.0.%d' % number, number not in (20, 10, 5), False)
-                for number in range(65, 0, -1)]
-        pages = [listing(*tags[start:start + 30]) for start in range(0, len(tags), 30)]
-        self.assertEqual(len(pages), 3)
-        fetch = self.fetch(pages)
-        def read():
-            return [url for url, _ in fetch.requests if '/releases' in url]
-        stable = trust.discover(fetch, 'stable', '1.0.10')
-        self.assertEqual((stable['version'], stable['releases']), ('1.0.20', ['1.0.20']))
-        # Page 2 still holds releases newer than 1.0.10; page 3 holds none.
-        self.assertEqual(read(), [self.FIRST, self.PAGE.format(2), self.PAGE.format(3)])
-        fetch.requests.clear()
-        # A beta machine reads until a page holds nothing newer than it.
-        self.assertEqual(trust.discover(fetch, 'beta', '1.0.60')['releases'], ['1.0.65', '1.0.64', '1.0.63', '1.0.62', '1.0.61'])
-        self.assertEqual(read(), [self.FIRST, self.PAGE.format(2)])
-        fetch.requests.clear()
-        # An up-to-date one reads one page.
-        trust.discover(fetch, 'beta', '1.0.65')
-        self.assertEqual(read(), [self.FIRST])
-        fetch.requests.clear()
-        # Combined notes span the pages back to the installed version.
-        behind = trust.discover(fetch, 'beta', '1.0.30')
-        self.assertEqual(behind['releases'], ['1.0.%d' % number for number in range(65, 30, -1)])
-        self.assertIn('## From Cybex OS 1.0.36\n\nNotes for v1.0.36', behind['notes'])
-        self.assertIn('## From Cybex OS 1.0.31\n\nNotes for v1.0.31', behind['notes'])
-        self.assertNotIn('1.0.30\n', behind['notes'])
-        self.assertEqual(read(), [self.FIRST, self.PAGE.format(2), self.PAGE.format(3)])
-        fetch.requests.clear()
-        # The walk is bounded. A machine further behind still gets the
-        # newest release, with the notes the pages it read hold; a channel
-        # with no release in reach is reported, not taken for none at all.
-        with patch('cybexos.trust.MAX_PAGES', 1):
-            far = trust.discover(fetch, 'beta', '1.0.1')
-            self.assertEqual((far['version'], far['releases'][-1]), ('1.0.65', '1.0.36'))
-            with self.assertRaisesRegex(Failure, 'No stable release is among the newest 30') as raised:
-                trust.discover(fetch, 'stable', '1.0.1')
-            self.assertNotIsInstance(raised.exception, trust.NoPublishedRelease)
-        # A listing that links back to a page it already read is refused.
-        looping = self.fetch(pages[:1])
-        looping.page = lambda url, limit=None, accept=None: (pages[0], self.FIRST)
-        with self.assertRaisesRegex(Failure, 'Invalid release listing'):
-            trust.discover(looping, 'stable', '1.0.10')
-
-    def test_a_page_of_drafts_and_other_tags_does_not_end_the_walk(self):
-        pages = [listing(('v1.0.35', False, False)),
-                 listing(('v1.0.40', False, True), ('nightly', False, False)),
-                 listing(('v1.0.36', False, False), ('v1.0.30', False, False))]
-        found = trust.discover(self.fetch(pages), 'stable', '1.0.30')
-        self.assertEqual((found['version'], found['releases']), ('1.0.36', ['1.0.36', '1.0.35']))
-
-    def test_a_higher_version_created_earlier_on_a_later_page_is_found(self):
-        # GitHub orders by creation: 1.0.36's draft was made before 1.0.35
-        # and published after it, so it sits on page 2.
-        pages = [listing(('v1.0.35', False, False), ('v1.0.34', False, False)),
-                 listing(('v1.0.36', False, False), ('v1.0.33', False, False)),
-                 listing(('v1.0.32', False, False))]
-        fetch = self.fetch(pages)
-        found = trust.discover(fetch, 'stable', '1.0.34')
-        self.assertEqual((found['version'], found['releases']), ('1.0.36', ['1.0.36', '1.0.35']))
-
-    def test_listing_pages_follow_only_trusted_links_and_keep_their_own_cache(self):
-        first = self.API + '/releases?per_page=30'
-        second = 'https://api.github.com/repositories/1438845778/releases?per_page=30&page=2'
-        responses, sent = {}, []
-
-        class Response(io.BytesIO):
-            def __init__(self, url, data, headers):
-                super().__init__(data)
-                self.url, self.headers = url, headers
-
-        def transport(request, timeout=30):
-            sent.append((request.full_url, request.get_header('If-none-match')))
-            status, data, headers = responses[request.full_url]
-            if status == 304:
-                raise urllib.error.HTTPError(request.full_url, 304, 'Not Modified', headers, None)
-            return Response(request.full_url, data, headers)
-
-        fetcher = trust.Fetcher(self.base / 'cache')
-        responses[first] = (200, b'[1]', {'ETag': '"one"', 'Link': f'<{second}>; rel="next", <{second}>; rel="last"'})
-        responses[second] = (200, b'[2]', {'ETag': '"two"', 'Link': f'<{first}>; rel="prev", <{first}>; rel="first"'})
-        with patch('cybexos.trust.urllib.request.urlopen', side_effect=transport):
-            self.assertEqual(fetcher.page(first), (b'[1]', second))
-            self.assertEqual(fetcher.page(second), (b'[2]', ''))
-            # Unchanged pages answer 304, each from its own cached body and link.
-            responses[first], responses[second] = (304, b'', {}), (304, b'', {})
-            self.assertEqual(fetcher.page(first), (b'[1]', second))
-            self.assertEqual(fetcher.page(second), (b'[2]', ''))
-            self.assertEqual(fetcher.get(first), b'[1]')
-            self.assertEqual(sent[2:], [(first, '"one"'), (second, '"two"'), (first, '"one"')])
-            # A next link that leaves the release listing on api.github.com is refused.
-            for link in ('https://example.com/repos/CybexBV/CybexOS/releases?page=2',
-                         'http://api.github.com/repositories/1438845778/releases?page=2',
-                         'https://api.github.com/repos/someone/else/releases?page=2',
-                         'https://api.github.com/repositories/1438845778/contents/flake.lock',
-                         'https://user:token@api.github.com/repositories/1/releases?page=2'):
-                responses[first] = (200, b'[3]', {'ETag': '"three"', 'Link': f'<{link}>; rel="next"'})
-                with self.subTest(link=link), self.assertRaisesRegex(Failure, 'outside the trusted GitHub endpoints'):
-                    fetcher.page(first)
-            # The refused page left the previous cached page and link in place.
-            responses[first] = (304, b'', {})
-            self.assertEqual(fetcher.page(first), (b'[1]', second))
-        self.assertEqual(trust.next_page('<https://api.github.com/repos/CybexHQ/CybexOS/releases?page=2>; rel="next"'),
-                         'https://api.github.com/repos/CybexHQ/CybexOS/releases?page=2')
-        self.assertEqual(trust.next_page(''), '')
-        self.assertEqual(trust.next_page(f'<{second}>; rel="last"'), '')
-
-    def test_a_desktop_check_reuses_recent_answers_and_names_when_the_limit_lifts(self):
-        # GitHub counts every anonymous request, a 304 too, against 60 an
-        # hour per internet address: the desktop's own checks reuse answers.
-        url = self.API + '/releases?per_page=30'
+    def test_fetcher_uses_etag_and_check_max_age_with_single_request(self):
+        url = self.CHANNELS + '/stable.json'
+        body = self.signed('stable', [('1.1.0', False, REV_NEW, 'Signed release')])
         sent, answers, clock = [], {}, [1_800_000_000.0]
 
         class Response(io.BytesIO):
@@ -484,63 +458,31 @@ class TrustTests(unittest.TestCase):
                 self.url, self.headers = url, headers
 
         def transport(request, timeout=30):
-            sent.append(request.full_url)
+            sent.append((request.full_url, request.get_header('If-none-match')))
             status, data, headers = answers[request.full_url]
             if status != 200:
-                raise urllib.error.HTTPError(request.full_url, status, 'refused', headers, None)
+                raise urllib.error.HTTPError(request.full_url, status, 'status', headers, None)
             return Response(request.full_url, data, headers)
 
-        answers[url] = (200, b'[1]', {'ETag': '"one"'})
+        answers[url] = (200, body, {'ETag': '"one"'})
         with patch('cybexos.trust.urllib.request.urlopen', side_effect=transport), \
                 patch('cybexos.trust.time.time', side_effect=lambda: clock[0]):
             desktop = trust.Fetcher(self.base / 'cache', trust.CHECK_MAX_AGE)
-            self.assertEqual(desktop.get(url), b'[1]')
+            found = trust.discover(desktop, 'stable', '1.0.0', keys=self.keys)
+            self.assertEqual((found['version'], found['revision']), ('1.1.0', REV_NEW))
             clock[0] += trust.CHECK_MAX_AGE - 60
-            self.assertEqual(desktop.get(url), b'[1]')
-            self.assertEqual(len(sent), 1, 'a recent answer is used again without asking')
-            # A check someone asked for, and every update, asks again; its
-            # 304 is a fresh answer for the desktop's next check.
+            found2 = trust.discover(desktop, 'stable', '1.0.0', keys=self.keys)
+            self.assertEqual(found2['version'], '1.1.0')
+            self.assertEqual(len(sent), 1, 'a recent manifest is reused without asking')
+            # A check someone asked for revalidates with If-None-Match and reuses on 304.
             answers[url] = (304, b'', {})
-            self.assertEqual(trust.Fetcher(self.base / 'cache').get(url), b'[1]')
+            found3 = trust.discover(trust.Fetcher(self.base / 'cache'), 'stable', '1.0.0', keys=self.keys)
+            self.assertEqual(found3['version'], '1.1.0')
+            self.assertEqual(sent[1], (url, '"one"'))
+            # Inside the refreshed window, background checks again make 0 requests.
             clock[0] += trust.CHECK_MAX_AGE - 60
-            self.assertEqual(desktop.get(url), b'[1]')
+            self.assertEqual(trust.discover(desktop, 'stable', '1.0.0', keys=self.keys)['version'], '1.1.0')
             self.assertEqual(len(sent), 2)
-            clock[0] += 120
-            reset = int(clock[0]) + 1500
-            answers[url] = (403, b'', {'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': str(reset)})
-            with self.assertRaises(Failure) as limited:
-                desktop.get(url)
-            self.assertIn('used up until ' + time.strftime('%H:%M', time.localtime(reset)), str(limited.exception))
-            self.assertIn('Every computer on the same internet connection shares', str(limited.exception))
-            for headers, text in (({'Retry-After': '120'}, 'used up until'), ({}, 'Retry within the hour'),
-                                  ({'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': 'soon'}, 'Retry within'),
-                                  ({'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': str(reset + 86400)}, 'Retry within')):
-                answers[url] = (429, b'', headers)
-                with self.subTest(headers=headers), self.assertRaisesRegex(Failure, text):
-                    desktop.get(url)
-
-    def test_a_desktop_check_reads_the_listing_and_tag_once_in_its_window(self):
-        listed = listing(('v1.1.0', False, False))
-        commit = '1' * 40
-        sent = []
-
-        class Response(io.BytesIO):
-            def __init__(self, url, data):
-                super().__init__(data)
-                self.url, self.headers = url, {}
-
-        def transport(request, timeout=30):
-            sent.append(request.full_url)
-            data = listed if '/releases?' in request.full_url else commit.encode()
-            return Response(request.full_url, data)
-
-        with patch('cybexos.trust.urllib.request.urlopen', side_effect=transport):
-            for _ in range(3):
-                found = trust.discover(trust.Fetcher(self.base / 'cache', trust.CHECK_MAX_AGE), 'stable', '1.0.0')
-                self.assertEqual((found['version'], found['revision']), ('1.1.0', commit))
-            self.assertEqual(len(sent), 2, 'the listing and the tag once each')
-            trust.discover(trust.Fetcher(self.base / 'cache'), 'stable', '1.0.0')
-            self.assertEqual(len(sent), 4, 'staging asks again')
 
     def test_release_source_declares_its_version_and_requirements(self):
         trust.validate_source('1.1.0\n', COMPATIBILITY, release(), INSTALLED)
@@ -653,7 +595,7 @@ class FakeRunner:
             atomic(config/'flake.lock',data)
         if args[:3]==('nix','flake','archive'):
             return json.dumps({'path':'/nix/store/'+'c'*32+'-config','inputs':{'nixpkgs':{'path':'/nix/store/'+'d'*32+'-source','inputs':{}}}})
-        if args[:3]==('nix','flake','prefetch'):
+        if args[:3]==('nix','flake','prefetch') or args[:3]==('nix','store','prefetch-file'):
             return json.dumps({'hash': NAR_NEW, 'storePath': STORE_SOURCE})
         # The selected release's own declarations in its downloaded source.
         if args[:2] == ('cat', STORE_SOURCE + '/VERSION'):
@@ -1368,7 +1310,16 @@ class EngineTests(unittest.TestCase):
         atomic(self.release, read(self.release) | {'nixpkgs': None})
         self.assertEqual(self.engine.check()['upstream']['state'], 'current')
 
-    def test_check_takes_the_available_release_pin(self):
+    def test_check_takes_the_available_release_pin_from_manifest_without_extra_fetches(self):
+        manifest_pin = PIN_NEW | {'rev': '4' * 40, 'lastModified': 4000}
+        self.engine.channel = lambda max_age=0: release() | {'nixpkgs': manifest_pin}
+        self.engine.release_pin = lambda revision: self.fail('should not fetch archive when manifest carries nixpkgs')
+        result = self.engine.check()
+        self.assertEqual(result['cybexos']['state'], 'available')
+        self.assertEqual((result['upstream']['state'], result['upstream']['available'], result['upstream']['release']),
+                         ('available', '4' * 40, '1.1.0'))
+
+    def test_check_falls_back_to_release_pin_when_manifest_omits_nixpkgs(self):
         pins = []
         def pinned(revision):
             pins.append(revision)
@@ -1387,22 +1338,55 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn('available', result['upstream'])
         self.assertEqual(result['cybexos']['state'], 'available')
 
-    def test_release_pin_reads_the_release_flake_lock_through_the_trusted_api(self):
+    def test_release_pin_reads_the_release_flake_lock_from_the_source_archive(self):
         seen = []
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+            raw = json.dumps(release_lock()).encode()
+            info = tarfile.TarInfo(name=f'CybexOS-{REV_NEW}/flake.lock')
+            info.size = len(raw)
+            tar.addfile(info, io.BytesIO(raw))
+        archive_bytes = buf.getvalue()
         def get(fetcher, url, limit=0, accept='', max_age=None):
             seen.append((url, accept, max_age))
-            return json.dumps(release_lock()).encode()
+            return archive_bytes
         with patch.object(trust.Fetcher, 'get', get):
             self.assertEqual(Engine.release_pin(self.engine, REV_NEW), PIN_NEW)
-        # A commit's flake.lock never changes: it is asked for once and kept.
-        self.assertEqual(seen, [('https://api.github.com/repos/CybexBV/CybexOS/contents/flake.lock?ref=' + REV_NEW,
-                                 'application/vnd.github.raw+json', trust.FOREVER)])
+        # A commit's archive never changes: it is asked for once and kept.
+        self.assertEqual(seen, [('https://download.cybex.net/cybexos/src/' + REV_NEW + '.tar.gz',
+                                 'application/gzip', trust.FOREVER)])
         for broken in ({'rev': 'main'}, {'narHash': 'sha1-x'}, {'lastModified': 0}, {'ref': 'nixos-26.05'}):
             with self.subTest(broken=broken), self.assertRaises(Failure):
                 inputs.pin(PIN_NEW | broken)
         other = release_lock(); other['nodes']['nixpkgs']['locked']['owner'] = 'someone'
         with self.assertRaises(Failure):
             inputs.pin(other)
+
+    def test_r2_release_stages_from_download_cybex_net_without_nix_flake_update(self):
+        src_url = f'https://download.cybex.net/cybexos/src/{REV_NEW}.tar.gz'
+        self.engine.channel = lambda max_age=0: release() | {
+            'sourceUrl': src_url, 'narHash': NAR_NEW, 'lastModified': 2000, 'nixpkgs': PIN_NEW,
+        }
+        record = self.engine.stage('both')
+        calls = self.runner.calls
+        self.assertTrue(any(
+            args[:7] == ('nix', 'store', 'prefetch-file', '--unpack', '--name', 'source', '--json')
+            and '--expected-hash' in args and NAR_NEW in args and src_url in args
+            for args in calls
+        ), calls)
+        self.assertFalse(any(args[:3] == ('nix', 'flake', 'update') for args in calls), calls)
+        staged_lock = read(self.engine.tx(record['id']) / 'config/flake.lock')
+        self.assertEqual(inputs.identity(staged_lock, 'cybexos')['rev'], REV_NEW)
+        self.assertEqual(inputs.identity(staged_lock, 'cybexos')['narHash'], NAR_NEW)
+        self.assertEqual(inputs.identity(staged_lock, 'cybexos')['owner'], 'CybexBV')
+        self.assertNotIn('lanzaboote', staged_lock['nodes'])
+        self.assertIn('personal', staged_lock['nodes'])
+        # A release archive whose narHash disagrees with the signed manifest is rejected.
+        self.engine.channel = lambda max_age=0: release() | {
+            'sourceUrl': src_url, 'narHash': NAR_OLD, 'lastModified': 2000, 'nixpkgs': PIN_NEW,
+        }
+        with self.assertRaisesRegex(Failure, 'signed content hash'):
+            self.engine.stage('cybexos')
 
     def test_a_release_update_never_moves_nixpkgs_past_the_pin(self):
         # An edited nixpkgs.url makes Nix lock Nixpkgs again with the release:
