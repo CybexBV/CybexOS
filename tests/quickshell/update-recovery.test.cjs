@@ -503,3 +503,21 @@ test("release notes render as Markdown that never fetches anything", () => {
     assert.equal(H.releaseNotes(""), "");
     assert.equal(H.releaseNotes(undefined), "");
 });
+
+test("machine-managed app updates select the apps scope and track their own target", () => {
+    const appsOnly = {
+        upstream: { state: "current" },
+        cybexos: { state: "current" },
+        apps: { state: "available", available: "folio=0.8.0", updates: [{ name: "folio", title: "Files", installed: "0.7.5", available: "0.8.0" }] },
+        firmware: { state: "current", devices: [] }
+    };
+    assert.equal(H.scope(appsOnly, ["upstream", "cybexos"]), "apps");
+    assert.equal(H.scopeLabel("apps"), "App updates");
+    assert.equal(H.preparedUpdate({ state: "ready", changeKind: "update", scope: "apps" }), true);
+    assert.equal(H.holdTarget({ state: "failed", changeKind: "update", notPrebuilt: ["foo"], inputs: {} }, appsOnly), "changed");
+    assert.notEqual(
+        H.targetKey(appsOnly, "id1"),
+        H.targetKey({ ...appsOnly, apps: { state: "current", available: "" } }, "id1"),
+        "app updates produce their own background-preparation target"
+    );
+});

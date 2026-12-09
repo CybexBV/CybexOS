@@ -50,12 +50,14 @@ function scope(sources, selected) {
     const upstream = selected.includes("upstream") && sources.upstream.state === "available"
         && (!withRelease || vendor);
     return upstream && vendor ? "both" : upstream ? "upstream" : vendor ? "cybexos"
+        : (sources.apps || {}).state === "available" ? "apps"
         : (sources.firmware || {}).state === "available" ? "firmware" : "";
 }
 
 function scopeLabel(value) {
     return value === "both" ? "NixOS packages and Cybex OS"
         : value === "upstream" ? "NixOS packages" : value === "cybexos" ? "Cybex OS"
+        : value === "apps" ? "App updates"
         : value === "firmware" ? "Device firmware" : "Your system configuration";
 }
 
@@ -127,6 +129,7 @@ function holdTarget(deployment, sources) {
     if (!held(deployment)) return "";
     const available = sources || {};
     if ((available.firmware || {}).state === "available") return "changed";
+    if ((available.apps || {}).state === "available") return "changed";
     const selected = deployment.inputs || {};
     let known = false, unknown = false;
     for (const [source, name, field] of [["upstream", "nixpkgs", "available"], ["cybexos", "cybexos", "revision"]]) {
@@ -422,8 +425,11 @@ function sizeChange(bytes) {
 // A discovered target, so background preparation is requested once for it.
 function targetKey(sources, installedIdentity) {
     const pick = source => source && source.state === "available" ? source.available || "" : "";
-    return JSON.stringify([installedIdentity || "", pick((sources || {}).upstream), pick((sources || {}).cybexos),
-        ((sources || {}).firmware || {}).devices || []]);
+    const parts = [installedIdentity || "", pick((sources || {}).upstream), pick((sources || {}).cybexos),
+        ((sources || {}).firmware || {}).devices || []];
+    const apps = pick((sources || {}).apps);
+    if (apps !== "") parts.push(apps);
+    return JSON.stringify(parts);
 }
 
 // A prepared update counts too: a newer release prepares it again, so the
@@ -439,7 +445,7 @@ function autoPrepare(hasUpdates, automatic, state, busy, waitingForPackages, pre
 function preparedUpdate(deployment) {
     const value = deployment || {};
     return value.state === "ready" && value.changeKind === "update"
-        && ["upstream", "cybexos", "both"].includes(value.scope);
+        && ["upstream", "cybexos", "both", "apps"].includes(value.scope);
 }
 
 // Preparing a prepared update again did not finish, so it stays installable.
@@ -454,7 +460,7 @@ function replacement(deployment, newer) {
     if (newer ? version !== newer : version !== "" && version !== value.availableVersion)
         return null;
     return { state: attempt.state, error: String(attempt.error || ""), version: version,
-        scope: ["upstream", "cybexos", "both"].includes(attempt.scope) ? attempt.scope : value.scope };
+        scope: ["upstream", "cybexos", "both", "apps"].includes(attempt.scope) ? attempt.scope : value.scope };
 }
 
 // The failed request that prepared again; the review reports it instead.

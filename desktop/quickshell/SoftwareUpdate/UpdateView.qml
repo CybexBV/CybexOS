@@ -107,10 +107,16 @@ Item {
     // technical details still name NixOS.
     function availableBody() {
         const upstream = service.sources.upstream.state === "available";
-        const lead = vendor.state === "available" && upstream
+        const apps = (service.sources.apps || {}).state === "available";
+        const appNames = ((service.sources.apps || {}).updates || []).map(item => item.title || item.name).filter(Boolean);
+        const lead = vendor.state === "available" && (upstream || apps)
             ? I18n.format("Cybex OS %1 is available, with updates for the system and your apps.", [vendor.available])
             : vendor.state === "available" ? I18n.format("Cybex OS %1 is available.", [vendor.available])
-            : upstream ? I18n.tr("Updates for the system and your apps are available.") : I18n.tr("Device firmware updates are available.");
+            : upstream ? I18n.tr("Updates for the system and your apps are available.")
+            : apps ? (appNames.length > 0
+                ? I18n.format("Updates are available for %1.", [appNames.join(", ")])
+                : I18n.tr("Updates for your apps are available."))
+            : I18n.tr("Device firmware updates are available.");
         return lead + " " + I18n.tr("Prepare the update to see exactly what changes. Nothing is installed until you choose to.");
     }
 
