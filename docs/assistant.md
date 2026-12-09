@@ -80,10 +80,11 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
     selection attached;
   - files and images dropped on Whiz (a ring shows where, and he is curious,
     hands out to catch it, while one is held over him) or on the box, and
-    images pasted with `Ctrl+V`. Images go to the agent as images; other
-    files as text, up to 256 KB, and the service refuses anything that is
-    neither. Dropped and pasted images are copied to the scratch folder and
-    deleted with the answer, like screenshots.
+    images pasted with `Super+V` or `Ctrl+V`, such as a screenshot just
+    taken. Images go to the agent as images; other files as text, up to
+    256 KB, and the service refuses anything that is neither. Dropped and
+    pasted images are copied to the scratch folder and deleted with the
+    answer, like screenshots.
 
   The new box and a reply's own field show the same chips
   (`AssistantAttachments`): what is attached in one is there in the other
@@ -260,8 +261,9 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   keyboard focus, and every button takes the pointer over at least 32 px.
   Each code block has its own **Copy** button. The reply's field carries
   attachments as the new box does: its screen button (with screen context
-  on), `Ctrl+V` for an image, and a file dropped on the open reply, which
-  joins that conversation's next question, all shown as chips above it.
+  on), `Super+V` or `Ctrl+V` for an image, and a file dropped on the open
+  reply, which joins that conversation's next question, all shown as chips
+  above it.
 - **What he did.** Under an answer, a quiet **N steps** toggle opens the
   numbered list of the tools he used (the service keeps at most 60), each
   with its file, command or place in grey (`AssistantSteps`). It starts

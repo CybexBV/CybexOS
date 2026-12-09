@@ -121,6 +121,12 @@ test("the reply keeps its draft, offers steps, Try again, Edit, attachments and 
     assert.match(reply, /objectName: "assistantEditQuestion"/);
     assert.match(reply, /AssistantAttachments \{/);
     assert.match(reply, /Assistant\.pasteImage\(\)/);
+    // Every paste key attaches a picture, in the reply's field and a new
+    // question's: Ctrl+V, and Shift+Insert, which Super+V sends.
+    for (const field of [reply, read("Assistant/AssistantComposer.qml")]) {
+        assert.match(field, /else if \(event\.matches\(StandardKey\.Paste\)\) \{[^}]*Assistant\.pasteImage\(\);/);
+        assert.doesNotMatch(field, /Qt\.Key_V/);
+    }
     assert.match(reply, /Assistant\.toggleScreen\(\)/);
     assert.match(reply, /Assistant\.attachUrls\(drop\.urls\)/);
     assert.match(reply, /visible: root\.contextLost/);
