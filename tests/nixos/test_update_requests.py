@@ -110,14 +110,14 @@ class UpdateRequests(unittest.TestCase):
         self.assertEqual(asked, [0, cli.RETRY_MAX_AGE, cli.RETRY_MAX_AGE])
         self.assertLessEqual(cli.RETRY_MAX_AGE, 10 * 60)
 
-    def test_the_reused_lookup_asks_github_once(self):
+    def test_the_reused_lookup_asks_download_host_once(self):
         from cybexos import trust
         fetcher = lambda max_age: trust.Fetcher(self.engine.state / 'lookups', max_age)
-        url = 'https://api.github.com/repos/CybexBV/CybexOS/releases?per_page=100'
+        url = 'https://download.cybex.net/cybexos/channels/stable.json'
         class Response:
-            url = 'https://api.github.com/repos/CybexBV/CybexOS/releases?per_page=100'
+            url = 'https://download.cybex.net/cybexos/channels/stable.json'
             headers = {'ETag': 'x'}
-            def read(self, limit): return b'[]'
+            def read(self, limit): return b'{}'
             def __enter__(self): return self
             def __exit__(self, *args): return False
         with patch('cybexos.trust.urllib.request.urlopen', return_value=Response()) as opened:

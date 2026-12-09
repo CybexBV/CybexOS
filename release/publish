@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Publish a Cybex OS release: tag the checked commit and create its GitHub
-# release. The GitHub repository is the trust root; there is no signing step.
+# Publish a Cybex OS release: tag the checked commit, create its GitHub
+# release (for machines upgrading from earlier releases) and publish its
+# source archive and Ed25519-signed channel manifests to download.cybex.net.
 # Installed machines take the newest release on their channel.
 #
 # Run it from the release-VERSION branch the full check passed, or from main.
@@ -170,6 +171,9 @@ if ((drafts)); then
 else
     gh release create "$tag" --repo "$REPO" --verify-tag --title "Cybex OS $version" \
         --notes-file release/notes.md "${kind[@]}" "${assets[@]}"
+fi
+if [[ ${CYBEXOS_SKIP_R2:-0} != 1 ]]; then
+    release/sync-r2 || fail "GitHub release $tag is published, but syncing download.cybex.net failed; fix and re-run release/sync-r2"
 fi
 echo "Published $tag at $revision to $REPO for $channel."
 if [[ $branch != main ]]; then

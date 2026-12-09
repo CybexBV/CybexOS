@@ -44,9 +44,10 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
-from cybexos.inputs import BRANCH_OFF, branch_order  # noqa: E402
+from cybexos.common import Failure  # noqa: E402
+from cybexos.inputs import BRANCH_OFF, branch_order, pin  # noqa: E402
 from cybexos.staging import FOLLOW_STATE_VERSION  # noqa: E402
-from cybexos.trust import next_page, version  # noqa: E402
+from cybexos.trust import SRC_BASE, sign_manifest, version  # noqa: E402
 
 REPO = 'CybexBV/CybexOS'
 # The repository under its current and former names: updaters before 1.0.32
@@ -115,19 +116,25 @@ def served_listing(listing, target):
     return [entry] + kept
 
 
-def route(method, path, accept, target_version):
+def route(method, path, accept, target_version, target_revision=''):
     """What the stand-in does with a request: answer it itself, or pass it on."""
     parts = urllib.parse.urlsplit(path)
     segments = [urllib.parse.unquote(part) for part in parts.path.split('/')[1:]]
     if parts.path.startswith(PROBE):
         return 'probe'
-    if method in ('GET', 'HEAD') and len(segments) >= 4 and segments[0] == 'repos' \
-            and '/'.join(segments[1:3]).lower() in OWNERS:
-        rest = segments[3:]
-        if rest == ['releases']:
-            return 'listing'
-        if rest == ['commits', 'v' + target_version] and 'application/vnd.github.sha' in accept:
-            return 'revision'
+    if method in ('GET', 'HEAD'):
+        if parts.path == '/cybexos/channels/beta.json':
+            return 'channel-beta'
+        if parts.path == '/cybexos/channels/stable.json':
+            return 'channel-stable'
+        if target_revision and parts.path == f'/cybexos/src/{target_revision}.tar.gz':
+            return 'source-archive'
+        if len(segments) >= 4 and segments[0] == 'repos' and '/'.join(segments[1:3]).lower() in OWNERS:
+            rest = segments[3:]
+            if rest == ['releases']:
+                return 'listing'
+            if rest == ['commits', 'v' + target_version] and 'application/vnd.github.sha' in accept:
+                return 'revision'
     return 'proxy'
 
 
@@ -260,6 +267,17 @@ def github(path, accept='application/vnd.github+json'):
         return response.read()
 
 
+def _next_github_page(link):
+    """The rel="next" URL of a GitHub API Link header, or '' when there is none."""
+    for part in link.split(','):
+        match = re.fullmatch(r'\s*<([^<>]*)>\s*((?:;\s*[^;]*)*)', part)
+        if match and re.search(r';\s*rel="?([^";]*\s)?next(\s[^";]*)?"?\s*(;|$)', match[2]):
+            parsed = urllib.parse.urlsplit(match[1])
+            if parsed.scheme == 'https' and parsed.hostname == 'api.github.com':
+                return match[1]
+    return ''
+
+
 def listing(pages=20):
     """Every published release, page by page along GitHub's Link header."""
     url, releases = f'https://api.github.com/repos/{REPO}/releases?per_page=100', []
@@ -271,7 +289,7 @@ def listing(pages=20):
             headers['Authorization'] = 'Bearer ' + token
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
             releases += json.loads(response.read())
-            url = next_page(response.headers.get('Link', ''))
+            url = _next_github_page(response.headers.get('Link', ''))
         if not url:
             return releases
     raise ValueError(f'The release listing has more than {pages} pages')
@@ -318,39 +336,118 @@ def resolve_target(reference, releases):
             'notes': item.get('body') or '', 'lock': lock}
 
 
-# -- The stand-in for api.github.com ------------------------------------------
+# -- The stand-in for download.cybex.net and api.github.com -------------------
 
 HOP_BY_HOP = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer',
               'transfer-encoding', 'upgrade', 'host', 'content-length'}
+STANDIN_KEY_ID = 'standin-1'
 
 
 def test_certificates(directory):
-    """A throwaway CA and its certificate for api.github.com, valid for two days."""
+    """A throwaway CA and its certificate for download.cybex.net and api.github.com, valid for two days."""
     def openssl(*args):
         subprocess.run(['openssl', *args], check=True, capture_output=True, cwd=directory)
     openssl('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2',
             '-keyout', 'ca.key', '-out', 'ca.pem', '-subj', '/CN=Cybex OS upgrade qualification CA',
             '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
     openssl('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-            '-keyout', 'server.key', '-out', 'server.csr', '-subj', '/CN=api.github.com')
-    (directory / 'server.ext').write_text('subjectAltName=DNS:api.github.com\nbasicConstraints=critical,CA:FALSE\n'
-                                          'keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n'
-                                          'subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n')
+            '-keyout', 'server.key', '-out', 'server.csr', '-subj', '/CN=download.cybex.net')
+    (directory / 'server.ext').write_text(
+        'subjectAltName=DNS:download.cybex.net,DNS:api.github.com\n'
+        'basicConstraints=critical,CA:FALSE\n'
+        'keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n'
+        'subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n'
+    )
     openssl('x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial',
             '-days', '2', '-extfile', 'server.ext', '-out', 'server.pem')
     return directory / 'ca.pem', directory / 'server.pem', directory / 'server.key'
 
 
+def test_signing_key(directory):
+    """A throwaway Ed25519 signing keypair for the stand-in's R2 channel manifests."""
+    priv, pub = directory / 'manifest-signing.key', directory / 'manifest-signing.pub'
+    subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', str(priv)], check=True, capture_output=True)
+    subprocess.run(['openssl', 'pkey', '-in', str(priv), '-pubout', '-out', str(pub)], check=True, capture_output=True)
+    return priv, pub.read_text()
+
+
+def build_target_archive(directory, revision):
+    """Build a source tar.gz and compute its Nix narHash and commit timestamp when the revision is in local Git."""
+    check = subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e', f'{revision}^{{commit}}'],
+                           capture_output=True, text=True)
+    if check.returncode != 0:
+        return None
+    tar_path = directory / f'{revision}.tar.gz'
+    subprocess.run(
+        ['git', '-C', str(ROOT), 'archive', '--format=tar.gz',
+         f'--prefix=CybexOS-{revision}/', '-o', str(tar_path), revision],
+        check=True, capture_output=True,
+    )
+    ts = int(subprocess.run(['git', '-C', str(ROOT), 'log', '-1', '--format=%ct', revision],
+                            check=True, capture_output=True, text=True).stdout.strip())
+    nar_hash = None
+    nix = subprocess.run(
+        ['nix', '--extra-experimental-features', 'nix-command flakes',
+         'store', 'prefetch-file', '--unpack', '--name', 'source', '--json',
+         'file://' + str(tar_path.resolve())],
+        capture_output=True, text=True,
+    )
+    if nix.returncode == 0:
+        nar_hash = json.loads(nix.stdout).get('hash')
+    return {'path': tar_path, 'lastModified': ts, 'narHash': nar_hash}
+
+
+def served_manifests(releases, target, key_id, private_key_path, archive_info=None):
+    """Signed beta and stable R2 channel manifests matching served_listing(releases, target)."""
+    items = served_listing(releases, target)
+    target_pin = None
+    if isinstance(target.get('lock'), dict):
+        try:
+            target_pin = pin(target['lock'])
+        except Failure:
+            target_pin = None
+    entries = []
+    for idx, item in enumerate(items):
+        tag = item['tag_name']
+        ver = tag[1:]
+        rev = item.get('target_commitish') if re.fullmatch('[0-9a-f]{40}', item.get('target_commitish') or '') \
+            else hashlib.sha1(tag.encode()).hexdigest()
+        rec = {
+            'version': ver,
+            'revision': target['revision'] if idx == 0 else rev,
+            'prerelease': item.get('prerelease') is True,
+            'notes': item.get('body') or '',
+        }
+        if idx == 0:
+            if target_pin is not None:
+                rec['nixpkgs'] = target_pin
+            if archive_info is not None:
+                rec['sourceUrl'] = f'{SRC_BASE}/{target["revision"]}.tar.gz'
+                rec['lastModified'] = archive_info['lastModified']
+                if archive_info.get('narHash'):
+                    rec['narHash'] = archive_info['narHash']
+        entries.append(rec)
+    stable_entries = [entry for entry in entries if not entry['prerelease'] and '-' not in entry['version']]
+    return {
+        'beta': sign_manifest({'schema': 1, 'channel': 'beta', 'releases': entries}, key_id, private_key_path),
+        'stable': sign_manifest({'schema': 1, 'channel': 'stable', 'releases': stable_entries}, key_id, private_key_path),
+    }
+
+
 class StandIn(ThreadingHTTPServer):
-    """api.github.com for the guest: the listing and tag under test, the rest passed on."""
+    """download.cybex.net and api.github.com for the guest: signed manifests and legacy listing under test."""
     daemon_threads = True
 
     def __init__(self, directory, releases, target):
         self.ca, certificate, key = test_certificates(directory)
+        signing_key, signing_pub = test_signing_key(directory)
+        self.trust_keys = {STANDIN_KEY_ID: signing_pub}
         self.context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         self.context.load_cert_chain(certificate, key)
         self.listing = json.dumps(served_listing(releases, target)).encode()
         self.target = target
+        self.archive = build_target_archive(directory, target['revision'])
+        self.channels = served_manifests(releases, target, STANDIN_KEY_ID, signing_key, self.archive)
         self.token = os.environ.get('CYBEXOS_UPGRADE_PROXY_TOKEN')
         # GitHub links following release pages by repository id.
         self.repository_id = None
@@ -431,10 +528,20 @@ class StandInHandler(BaseHTTPRequestHandler):
 
     def respond(self):
         server = self.server
-        kind = route(self.command, self.path, self.headers.get('Accept', ''), server.target['version'])
+        kind = route(self.command, self.path, self.headers.get('Accept', ''),
+                     server.target['version'], server.target['revision'])
         if kind == 'probe':
             status = 200
             self.send(status, f'cybexos-upgrade-test {server.nonce}\n'.encode(), [('Content-Type', 'text/plain')])
+        elif kind == 'channel-beta':
+            status = 200
+            self.send(status, server.channels['beta'], [('Content-Type', 'application/json; charset=utf-8')])
+        elif kind == 'channel-stable':
+            status = 200
+            self.send(status, server.channels['stable'], [('Content-Type', 'application/json; charset=utf-8')])
+        elif kind == 'source-archive' and server.archive is not None:
+            status = 200
+            self.send(status, server.archive['path'].read_bytes(), [('Content-Type', 'application/gzip')])
         elif kind == 'listing':
             status = 200
             self.send(status, server.listing, [('Content-Type', 'application/json; charset=utf-8')])
@@ -448,11 +555,14 @@ class StandInHandler(BaseHTTPRequestHandler):
     def proxy(self):
         length = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(length) if length else None
+        host_header = (self.headers.get('Host') or '').split(':', 1)[0].lower()
+        upstream = 'download.cybex.net' if host_header == 'download.cybex.net' else 'api.github.com'
         headers = {name: value for name, value in self.headers.items() if name.lower() not in HOP_BY_HOP}
-        if (self.server.token and lends_token(self.command, self.path, self.server.repository_id)
+        if (upstream == 'api.github.com' and self.server.token
+                and lends_token(self.command, self.path, self.server.repository_id)
                 and not any(name.lower() == 'authorization' for name in headers)):
             headers['Authorization'] = 'Bearer ' + self.server.token
-        connection = http.client.HTTPSConnection('api.github.com', timeout=120, context=ssl.create_default_context())
+        connection = http.client.HTTPSConnection(upstream, timeout=120, context=ssl.create_default_context())
         try:
             connection.request(self.command, self.path, body=body, headers=headers)
             response = connection.getresponse()
@@ -462,7 +572,7 @@ class StandInHandler(BaseHTTPRequestHandler):
                       [(name, value) for name, value in response.getheaders() if name.lower() not in HOP_BY_HOP])
             return response.status
         except (OSError, http.client.HTTPException) as error:
-            self.send(502, f'Stand-in could not reach api.github.com: {type(error).__name__}\n'.encode())
+            self.send(502, f'Stand-in could not reach {upstream}: {type(error).__name__}\n'.encode())
             return 502
         finally:
             connection.close()
@@ -533,30 +643,35 @@ def machine_inputs(vm):
 
 
 def redirect(vm, standin):
-    """Trust the test CA and send api.github.com to the stand-in, until the next boot.
+    """Trust the test CA + signing key and send download.cybex.net & api.github.com to the stand-in, until the next boot.
 
-    The bundles and /etc/hosts are NixOS-managed links; the next activation
-    of a booted generation puts them back.
+    The bundles, /run/cybexos/trust-keys.json and /etc/hosts are ephemeral or
+    NixOS-managed; the next boot clears /run and puts /etc links back.
     """
     write_file(vm, '/run/qa-github-ca.pem', standin.ca.read_text())
     write_file(vm, '/run/qa-github-forward.py', FORWARDER)
+    write_file(vm, '/run/qa-trust-keys.json', json.dumps(standin.trust_keys))
     port = standin.server_address[1]
-    vm.command(f'''for bundle in /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-bundle.crt /etc/pki/tls/certs/ca-bundle.crt; do
+    vm.command(f'''install -d -m 0755 -o root -g root /run/cybexos
+install -m 0644 -o root -g root /run/qa-trust-keys.json /run/cybexos/trust-keys.json
+for bundle in /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-bundle.crt /etc/pki/tls/certs/ca-bundle.crt; do
   test -e "$bundle" || continue
   cat "$bundle" /run/qa-github-ca.pem > /run/qa-bundle
   rm -f "$bundle"
   install -m 0644 /run/qa-bundle "$bundle"
 done
-{{ grep -v 'api\\.github\\.com' /etc/hosts; echo '127.0.0.1 api.github.com'; }} > /run/qa-hosts
+{{ grep -Ev 'api\\.github\\.com|download\\.cybex\\.net' /etc/hosts; echo '127.0.0.1 api.github.com download.cybex.net'; }} > /run/qa-hosts
 rm -f /etc/hosts
 install -m 0644 /run/qa-hosts /etc/hosts
 # systemd-resolved answers from its own copy of /etc/hosts, re-read only a
-# couple of seconds after a change: wait until the name resolves here.
+# couple of seconds after a change: wait until both names resolve here.
 resolvectl flush-caches 2>/dev/null || true
-for n in $(seq 1 30); do
-  test "$(getent ahostsv4 api.github.com | awk 'NR == 1 {{print $1}}')" = 127.0.0.1 && break
-  test "$n" = 30 && {{ echo 'api.github.com does not resolve to the stand-in' >&2; exit 1; }}
-  sleep 1
+for host in api.github.com download.cybex.net; do
+  for n in $(seq 1 30); do
+    test "$(getent ahostsv4 "$host" | awk 'NR == 1 {{print $1}}')" = 127.0.0.1 && break
+    test "$n" = 30 && {{ echo "$host does not resolve to the stand-in" >&2; exit 1; }}
+    sleep 1
+  done
 done
 systemd-run --unit=qa-github-forward --collect "$(command -v python3)" -I /run/qa-github-forward.py 10.0.2.2 {port}
 for n in $(seq 1 30); do python3 -c 'import socket; socket.create_connection(("127.0.0.1", 443), 2)' 2>/dev/null && exit 0; sleep 1; done
@@ -571,7 +686,7 @@ exit 1''')
         python = nix = ''
         try:
             python = vm.command("python3 -I -c 'import urllib.request; "
-                                f"print(urllib.request.urlopen(\"https://api.github.com{PROBE}python/{fresh}\", timeout=30).read().decode().strip())'").strip()
+                                f"print(urllib.request.urlopen(\"https://download.cybex.net{PROBE}python/{fresh}\", timeout=30).read().decode().strip())'").strip()
             nix = vm.command("nix --extra-experimental-features nix-command eval --raw --impure --expr "
                              f"'builtins.readFile (builtins.fetchurl \"https://api.github.com{PROBE}nix/{fresh}\")'").strip()
         except RuntimeError as error:

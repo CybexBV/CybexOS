@@ -32,23 +32,19 @@ TARGET = {'version': '1.0.32', 'revision': REVISION, 'notes': '# Cybex OS 1.0.32
 
 
 class FakeFetcher:
-    """What the updater's Fetcher reads, answered by the stand-in's routing."""
+    """What the updater's Fetcher reads, answered by the stand-in's signed R2 manifests."""
 
-    def __init__(self, listing, target):
-        self.listing, self.target = listing, target
+    def __init__(self, channels, target):
+        self.channels, self.target = channels, target
 
-    def page(self, url, limit=0, accept='application/vnd.github+json'):
-        """One page of the listing: the stand-in serves it whole, with no next page."""
-        return self.get(url, limit, accept), ''
-
-    def get(self, url, limit=0, accept='application/vnd.github+json'):
-        path = url.removeprefix('https://api.github.com')
-        kind = upgrade.route('GET', path, accept, self.target['version'])
-        if kind == 'listing':
-            return json.dumps(self.listing).encode()
-        if kind == 'revision':
-            return self.target['revision'].encode()
-        raise AssertionError('passed on to GitHub: ' + path)
+    def get(self, url, limit=0, accept='application/json'):
+        path = url.removeprefix('https://download.cybex.net')
+        kind = upgrade.route('GET', path, accept, self.target['version'], self.target['revision'])
+        if kind == 'channel-beta':
+            return self.channels['beta']
+        if kind == 'channel-stable':
+            return self.channels['stable']
+        raise AssertionError('unexpected path: ' + path)
 
 
 class ReleaseChoiceTests(unittest.TestCase):
@@ -73,15 +69,20 @@ class ReleaseChoiceTests(unittest.TestCase):
         older = upgrade.served_listing(LISTING, TARGET | {'version': '1.0.30'})
         self.assertEqual([item['tag_name'] for item in older][:2], ['v1.0.30', 'v1.0.26'])
 
+    @unittest.skipUnless(shutil.which('openssl'), 'needs openssl')
     def test_an_installed_updater_discovers_the_release_under_test_on_either_channel(self):
-        fetch = FakeFetcher(upgrade.served_listing(LISTING, TARGET), TARGET)
-        for channel, installed, included in (('stable', '1.0.25', ['1.0.32']),
-                                             ('beta', '1.0.25', ['1.0.32', '1.0.31', '1.0.26']),
-                                             ('beta', '1.0.31', ['1.0.32'])):
-            with self.subTest(channel=channel, installed=installed):
-                found = discover(fetch, channel, installed)
-                self.assertEqual((found['version'], found['revision'], found['releases']), ('1.0.32', REVISION, included))
-                self.assertIn('Under test.', found['notes'])
+        with tempfile.TemporaryDirectory(prefix='cybexos-qualify-keys-') as directory:
+            priv, pub = upgrade.test_signing_key(Path(directory))
+            channels = upgrade.served_manifests(LISTING, TARGET, upgrade.STANDIN_KEY_ID, priv)
+            fetch = FakeFetcher(channels, TARGET)
+            keys = {upgrade.STANDIN_KEY_ID: pub}
+            for channel, installed, included in (('stable', '1.0.25', ['1.0.32']),
+                                                 ('beta', '1.0.25', ['1.0.32', '1.0.31', '1.0.26']),
+                                                 ('beta', '1.0.31', ['1.0.32'])):
+                with self.subTest(channel=channel, installed=installed):
+                    found = discover(fetch, channel, installed, keys=keys)
+                    self.assertEqual((found['version'], found['revision'], found['releases']), ('1.0.32', REVISION, included))
+                    self.assertIn('Under test.', found['notes'])
 
 
 class RouteTests(unittest.TestCase):
@@ -106,6 +107,9 @@ class RouteTests(unittest.TestCase):
                              ('GET', '/repositories/123/releases')):
             self.assertEqual(upgrade.route(method, path, 'application/vnd.github+json', '1.0.32'), 'proxy', path)
         self.assertEqual(upgrade.route('GET', '/cybexos-upgrade-test/nix', '*/*', '1.0.32'), 'probe')
+        self.assertEqual(upgrade.route('GET', '/cybexos/channels/beta.json', 'application/json', '1.0.32'), 'channel-beta')
+        self.assertEqual(upgrade.route('GET', '/cybexos/channels/stable.json', 'application/json', '1.0.32'), 'channel-stable')
+        self.assertEqual(upgrade.route('GET', f'/cybexos/src/{REVISION}.tar.gz', '*/*', '1.0.32', REVISION), 'source-archive')
 
 
 class UpdaterPathTests(unittest.TestCase):
@@ -213,10 +217,10 @@ class StandInTests(unittest.TestCase):
             port = standin.server_address[1]
             context = ssl.create_default_context(cafile=str(standin.ca))
 
-            def get(path, accept='application/vnd.github+json', method='GET'):
-                connection = http.client.HTTPSConnection('api.github.com', context=context, timeout=10)
+            def get(path, accept='application/vnd.github+json', method='GET', host='api.github.com'):
+                connection = http.client.HTTPSConnection(host, context=context, timeout=10)
                 connection.sock = context.wrap_socket(socket.create_connection(('127.0.0.1', port), 10),
-                                                      server_hostname='api.github.com')
+                                                      server_hostname=host)
                 connection.request(method, path, headers={'Accept': accept})
                 response = connection.getresponse()
                 body = response.read()
@@ -227,16 +231,22 @@ class StandInTests(unittest.TestCase):
             self.assertEqual((status, json.loads(body)[0]['tag_name']), (200, 'v1.0.32'))
             self.assertEqual(get('/repos/CybexBV/CybexOS/commits/v1.0.32', 'application/vnd.github.sha'),
                              (200, REVISION.encode()))
+            r2_status, r2_body = get('/cybexos/channels/stable.json', 'application/json', host='download.cybex.net')
+            self.assertEqual(r2_status, 200)
+            from cybexos.trust import verify_manifest
+            verified = verify_manifest(r2_body, 'stable', keys=standin.trust_keys)
+            self.assertEqual(verified['releases'][0]['version'], '1.0.32')
             self.assertEqual(get('/cybexos-upgrade-test/python'), (200, f'cybexos-upgrade-test {standin.nonce}\n'.encode()))
             # Writes are never passed on to GitHub.
             self.assertEqual(get('/repos/CybexBV/CybexOS/issues', method='POST')[0], 405)
             self.assertEqual([(row['route'], row['count'], row['status']) for row in standin.summary()],
-                             [('listing', 1, [200]), ('revision', 1, [200]), ('probe', 1, [200]),
-                              ('refused', 1, [405])])
-            # Without the test CA it is not api.github.com.
-            with self.assertRaises(ssl.SSLCertVerificationError):
-                ssl.create_default_context().wrap_socket(socket.create_connection(('127.0.0.1', port), 10),
-                                                         server_hostname='api.github.com')
+                             [('listing', 1, [200]), ('revision', 1, [200]), ('channel-stable', 1, [200]),
+                              ('probe', 1, [200]), ('refused', 1, [405])])
+            # Without the test CA it is neither api.github.com nor download.cybex.net.
+            for host in ('api.github.com', 'download.cybex.net'):
+                with self.assertRaises(ssl.SSLCertVerificationError):
+                    ssl.create_default_context().wrap_socket(socket.create_connection(('127.0.0.1', port), 10),
+                                                             server_hostname=host)
 
 
 

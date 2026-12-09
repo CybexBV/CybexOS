@@ -221,23 +221,32 @@ class StagingMixin:
             atomic(flake, text.encode())
             # The Nixpkgs chosen above, which this update must not move.
             intended = inputs.resolved(read(config / 'flake.lock'), 'nixpkgs')
-            self.nix('flake', 'update', 'cybexos', '--flake', f'path:{config}', step='inputs')
-            final = inputs.resolved(read(config / 'flake.lock'), 'nixpkgs')
-            # Nix locks an input again when the flake names it otherwise
-            # than the lock (an edited nixpkgs.url): that would be the
-            # channel head after all.
-            if (final['original'] != intended['original']
-                    or {key: final['locked'].get(key) for key in ('rev', 'narHash')}
-                    != {key: intended['locked'].get(key) for key in ('rev', 'narHash')}):
-                raise Failure('Updating Cybex OS also moved NixOS packages: /etc/nixos/flake.nix names '
-                              'another Nixpkgs than its lock. Restore its nixpkgs.url.')
+            if (candidate.get('sourceUrl') and candidate.get('_onlyNixpkgs')
+                    and type(candidate.get('lastModified')) is int and candidate['lastModified'] > 0):
+                declared_nixpkgs = re.findall(r'\bnixpkgs\.url\s*=\s*"([^"]+)"\s*;', text)
+                if declared_nixpkgs and declared_nixpkgs != ['github:NixOS/nixpkgs/' + intended['original']['ref']]:
+                    raise Failure('Updating Cybex OS also moved NixOS packages: /etc/nixos/flake.nix names '
+                                  'another Nixpkgs than its lock. Restore its nixpkgs.url.')
+                atomic(config / 'flake.lock', inputs.take_cybexos(
+                    read(config / 'flake.lock'), candidate['revision'], candidate['narHash'], candidate['lastModified']))
+            else:
+                self.nix('flake', 'update', 'cybexos', '--flake', f'path:{config}', step='inputs')
+                final = inputs.resolved(read(config / 'flake.lock'), 'nixpkgs')
+                # Nix locks an input again when the flake names it otherwise
+                # than the lock (an edited nixpkgs.url): that would be the
+                # channel head after all.
+                if (final['original'] != intended['original']
+                        or {key: final['locked'].get(key) for key in ('rev', 'narHash')}
+                        != {key: intended['locked'].get(key) for key in ('rev', 'narHash')}):
+                    raise Failure('Updating Cybex OS also moved NixOS packages: /etc/nixos/flake.nix names '
+                                  'another Nixpkgs than its lock. Restore its nixpkgs.url.')
         new = read(config / 'flake.lock')
         inputs.validate_delta(old, new, scope)
         if candidate:
             selected = inputs.identity(new, 'cybexos')
             if selected.get('rev') != candidate['revision'] or selected.get('narHash') != candidate['narHash']:
                 raise Failure('Selected source does not match the release revision and its downloaded content')
-            atomic(tx / 'release.json', candidate)
+            atomic(tx / 'release.json', {k: v for k, v in candidate.items() if not k.startswith('_')})
         if region is None and software is None and maintenance is None and scope != 'local':
             state_version = self.follow_state_version(config, new)
             if state_version:

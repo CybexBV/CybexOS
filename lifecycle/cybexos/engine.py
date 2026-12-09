@@ -1,7 +1,9 @@
 """Serialized staged NixOS deployments with durable recovery boundaries."""
 import hashlib
+import io
 from pathlib import Path
 import re
+import tarfile
 import time
 
 from . import channel as channels
@@ -25,7 +27,19 @@ from .staging import (
     NotPrebuilt,
     StagingMixin,
 )
-from .trust import FOREVER, GITHUB_API, REPO, AheadOfChannel, Fetcher, NoPublishedRelease, discover, validate_source, version
+from .trust import (
+    FOREVER,
+    HOSTS,
+    REPO,
+    SRC_BASE,
+    AheadOfChannel,
+    Fetcher,
+    NoPublishedRelease,
+    discover,
+    https,
+    validate_source,
+    version,
+)
 
 __all__ = [
     'BUSY',
@@ -140,7 +154,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
 
     def channel(self, max_age=0):
         """The newest release on the selected channel; `max_age` lets a check
-        the desktop makes on its own reuse GitHub's recent answers."""
+        the desktop makes on its own reuse a recent manifest."""
         installed, selected = read(self.release), self.selected_channel()
         candidate = discover(Fetcher(self.state / 'cache', max_age), selected, installed['version'])
         if self.replaced(candidate, installed, candidate['revision'] != installed.get('revision')):
@@ -178,11 +192,23 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
     def release_source(self, candidate):
         """Download the selected release once, pin its content and read its own declarations."""
         installed = read(self.release)
-        fetched = parse(self.nix('flake', 'prefetch', '--json', f'github:{REPO}/' + candidate['revision'], step='inputs'))
+        source_url = candidate.get('sourceUrl')
+        expected_hash = candidate.get('narHash')
+        if source_url:
+            https(source_url, HOSTS)
+            prefetch_args = ['store', 'prefetch-file', '--unpack', '--name', 'source', '--json']
+            if expected_hash:
+                prefetch_args += ['--expected-hash', expected_hash]
+            prefetch_args.append(source_url)
+            fetched = parse(self.nix(*prefetch_args, step='inputs'))
+        else:
+            fetched = parse(self.nix('flake', 'prefetch', '--json', f'github:{REPO}/' + candidate['revision'], step='inputs'))
         nar_hash, store = fetched.get('hash'), fetched.get('storePath')
         if (not isinstance(nar_hash, str) or not re.fullmatch(r'sha256-[A-Za-z0-9+/]{43}=', nar_hash)
                 or not isinstance(store, str) or not re.fullmatch(r'/nix/store/[a-z0-9]{32}-[^/]+', store)):
             raise Failure('Downloaded release source has no valid content identity')
+        if expected_hash and nar_hash != expected_hash:
+            raise Failure('Downloaded release source does not match its signed content hash')
         validate_source(self.run('cat', store + '/VERSION', sensitive=True),
                         parse(self.run('cat', store + '/release/compatibility.json', sensitive=True)),
                         candidate, installed | {'nixos': self.installed_branch()})
@@ -190,8 +216,15 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             raise Failure('Published version was replaced with different source content. Update rejected.')
         # The Nixpkgs revision this release was checked with, from its own
         # content-addressed source: what the machine's Nixpkgs moves to.
-        pinned = inputs.pin(parse(self.run('cat', store + '/flake.lock', sensitive=True)))
-        return candidate | {'narHash': nar_hash, 'nixpkgs': pinned}
+        release_lock = parse(self.run('cat', store + '/flake.lock', sensitive=True))
+        pinned = inputs.pin(release_lock)
+        if candidate.get('nixpkgs') is not None and inputs.pin(candidate['nixpkgs']) != pinned:
+            raise Failure('Release manifest Nixpkgs revision disagrees with its source flake.lock')
+        root_inputs = (release_lock.get('nodes') or {}).get(release_lock.get('root', ''), {}).get('inputs') or {}
+        result = candidate | {'narHash': nar_hash, 'nixpkgs': pinned}
+        if source_url and set(root_inputs) == {'nixpkgs'}:
+            result['_onlyNixpkgs'] = True
+        return result
 
     def installed_branch(self):
         """The NixOS branch this machine's Nixpkgs follows ("unstable", "26.11").
@@ -208,11 +241,26 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
 
     def release_pin(self, revision):
         """The Nixpkgs revision a published release was checked with: its
-        flake.lock at that commit, read through the trusted GitHub API. A
-        commit's file never changes, so it is asked for once."""
-        return inputs.pin(parse(Fetcher(self.state / 'cache').get(
-            f'{GITHUB_API}/contents/flake.lock?ref={revision}', limit=1024 * 1024,
-            accept='application/vnd.github.raw+json', max_age=FOREVER)))
+        flake.lock inside the immutable source archive on download.cybex.net.
+        Used only when a candidate does not already include its signed pin."""
+        if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}', revision):
+            raise Failure('Release revision is invalid')
+        archive = Fetcher(self.state / 'cache').get(
+            f'{SRC_BASE}/{revision}.tar.gz', limit=64 * 1024 * 1024,
+            accept='application/gzip', max_age=FOREVER)
+        try:
+            with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
+                member = next((m for m in tar.getmembers()
+                               if m.isfile() and len(Path(m.name).parts) == 2 and Path(m.name).parts[1] == 'flake.lock'),
+                              None)
+                if member is None or member.size > 1024 * 1024:
+                    raise Failure('Release archive has no valid flake.lock')
+                extracted = tar.extractfile(member)
+                if extracted is None:
+                    raise Failure('Release archive has no valid flake.lock')
+                return inputs.pin(parse(extracted.read(1024 * 1024 + 1)))
+        except (tarfile.TarError, OSError, EOFError) as error:
+            raise Failure('Release archive could not be read') from error
 
     def release_brings_nixpkgs(self, lock):
         """The newer release whose Nixpkgs revision is newer than the lock's, or None.
@@ -224,7 +272,9 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             candidate = self.channel()
             if version(candidate['version']) <= version(read(self.release)['version']):
                 return None
-            return candidate['version'] if inputs.newer(self.release_pin(candidate['revision']), lock) else None
+            pinned = (inputs.pin(candidate['nixpkgs']) if candidate.get('nixpkgs') is not None
+                      else self.release_pin(candidate['revision']))
+            return candidate['version'] if inputs.newer(pinned, lock) else None
         except (Failure, KeyError, TypeError, ValueError):
             return None
 
@@ -285,6 +335,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             selected = self.selected_channel()
         except (Failure, KeyError, TypeError, ValueError):
             selected = ''
+        candidate = None
         try:
             candidate = self.channel(max_age)
             result['cybexos'] = {'state': 'available' if version(candidate['version']) > version(read(self.release)['version']) else 'current',
@@ -299,10 +350,10 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         except (Failure, KeyError, TypeError, ValueError) as error:
             result['cybexos'] = {'state': 'unavailable', 'installed': read(self.release)['version'], 'error': str(error)}
         result['cybexos']['channel'] = selected
-        result['upstream'] = self.upstream(old, result['cybexos'])
+        result['upstream'] = self.upstream(old, result['cybexos'], candidate=candidate)
         return result
 
-    def upstream(self, lock, vendor):
+    def upstream(self, lock, vendor, candidate=None):
         """The NixOS packages an update would bring.
 
         Not the channel head: the Nixpkgs revision the release it installs
@@ -314,7 +365,10 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         source = vendor.get('available') if available else read(self.release).get('version')
         try:
             if available:
-                pinned = self.release_pin(vendor['revision'])
+                if isinstance(candidate, dict) and candidate.get('nixpkgs') is not None:
+                    pinned = inputs.pin(candidate['nixpkgs'])
+                else:
+                    pinned = self.release_pin(vendor['revision'])
             else:
                 pinned = self.installed_pin()
         except (Failure, KeyError, TypeError, ValueError):

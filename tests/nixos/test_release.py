@@ -53,7 +53,8 @@ class PublishTests(unittest.TestCase):
         self.runs, self.api = base / 'runs.log', base / 'api.log'
         self.environment = os.environ | {'PATH': f'{tools}:{os.environ["PATH"]}', 'GH_LOG': str(self.log),
                                          'GH_RUNS': str(self.runs), 'GH_API': str(self.api),
-                                         'CYBEXOS_RELEASE_REPO': 'CybexBV/CybexOS', 'PYTHONDONTWRITEBYTECODE': '1'}
+                                         'CYBEXOS_RELEASE_REPO': 'CybexBV/CybexOS', 'PYTHONDONTWRITEBYTECODE': '1',
+                                         'CYBEXOS_SKIP_R2': '1'}
 
     def git(self, *arguments, cwd=None):
         return subprocess.run(['git', *arguments], cwd=cwd or self.work, check=True, capture_output=True, text=True).stdout
@@ -332,6 +333,21 @@ class PublishTests(unittest.TestCase):
         result = self.publish('1.0.1')
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_publish_runs_sync_r2_unless_skipped(self):
+        sync_log = self.work.parent / 'sync-r2.log'
+        sync = self.work / 'release/sync-r2'
+        sync.write_text(f'#!/bin/sh\necho synced >> "{sync_log}"\n')
+        sync.chmod(0o755)
+        self.git('add', 'release/sync-r2')
+        self.git('commit', '--quiet', '-m', 'Add fake sync-r2')
+        self.git('push', '--quiet', 'origin', 'main')
+        env = dict(self.environment)
+        env.pop('CYBEXOS_SKIP_R2', None)
+        result = subprocess.run([str(self.work / 'release/publish'), '1.0.1'], cwd=self.work,
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sync_log.read_text().splitlines(), ['synced'])
+
 
 # A recording gh that serves the release listing as installed machines read it
 # and applies `release edit` to it, as GitHub does.
@@ -389,7 +405,7 @@ class PromoteTests(unittest.TestCase):
         self.environment = {key: value for key, value in os.environ.items() if key not in ('VISUAL', 'EDITOR')}
         self.environment |= {'PATH': f'{tools}:{os.environ["PATH"]}', 'GH_LOG': str(self.log),
                              'GH_STATE': str(self.state), 'CYBEXOS_RELEASE_REPO': 'CybexBV/CybexOS',
-                             'PYTHONDONTWRITEBYTECODE': '1'}
+                             'PYTHONDONTWRITEBYTECODE': '1', 'CYBEXOS_SKIP_R2': '1'}
         # 1.0.1 is stable, on NixOS unstable; 1.0.2 and 1.0.3 have been on
         # beta for over a week.
         self.release('1.0.1', prerelease=False, hours=400, branch='nixos-unstable')

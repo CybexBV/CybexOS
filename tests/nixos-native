@@ -241,7 +241,7 @@ class DeliveryHandler(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.settimeout(20)
         connect = self.headers(self.request).splitlines()[0].split()
-        assert connect[0] == 'CONNECT' and connect[1] == 'api.github.com:443'
+        assert connect[0] == 'CONNECT' and connect[1] == 'download.cybex.net:443'
         self.request.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
         with self.server.tls.wrap_socket(self.request, server_side=True) as connection:
             headers = self.headers(connection).splitlines()
@@ -261,7 +261,7 @@ def delivery(base):
     cert, key = base / 'transport.pem', base / 'transport-key.pem'
     command('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
             '-subj', '/CN=Cybex OS isolated native integration',
-            '-addext', 'subjectAltName=DNS:api.github.com',
+            '-addext', 'subjectAltName=DNS:download.cybex.net',
             '-keyout', key, '-out', cert)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
@@ -287,39 +287,56 @@ def delivery(base):
 
 
 def release_delivery(base, revision):
-    """Keyless release discovery over isolated HTTPS: the production Fetcher,
-    its endpoint checks and ETag cache, and the real GitHub API shapes."""
-    api = 'https://api.github.com/repos/CybexBV/CybexOS'
-    releases = [{'tag_name': 'v1.0.0-beta.3', 'prerelease': True, 'draft': True, 'body': 'Unpublished draft'},
-                {'tag_name': 'v1.0.0-beta.2', 'prerelease': True, 'draft': False,
-                 'body': 'Isolated keyless delivery qualification'}]
+    """Signed release discovery over isolated HTTPS: the production Fetcher,
+    its endpoint checks, Ed25519 signature verification and ETag cache."""
+    from cybexos.trust import CHANNELS_BASE, sign_manifest
+    priv, pub = base / 'manifest-signing.key', base / 'manifest-signing.pub'
+    command('openssl', 'genpkey', '-algorithm', 'ED25519', '-out', priv)
+    command('openssl', 'pkey', '-in', priv, '-pubout', '-out', pub)
+    keys = {'native-test-1': pub.read_text()}
+
+    beta_manifest = sign_manifest({
+        'schema': 1, 'channel': 'beta',
+        'releases': [{'version': '1.0.0-beta.2', 'revision': revision, 'prerelease': True,
+                      'notes': 'Isolated signed delivery qualification'}],
+    }, 'native-test-1', priv)
+    stable_manifest = sign_manifest({'schema': 1, 'channel': 'stable', 'releases': []}, 'native-test-1', priv)
+    bad_rev_manifest = sign_manifest({
+        'schema': 1, 'channel': 'beta',
+        'releases': [{'version': '1.0.0-beta.2', 'revision': 'main', 'prerelease': True, 'notes': 'bad'}],
+    }, 'native-test-1', priv)
 
     def route(routes, url, status, body):
         parsed = urlsplit(url)
         routes[parsed.hostname, parsed.path + ('?' + parsed.query if parsed.query else '')] = status, body
 
     with delivery(base) as routes:
-        route(routes, api + '/releases?per_page=30', 200, json.dumps(releases).encode())
-        route(routes, api + '/commits/v1.0.0-beta.2', 200, revision.encode())
+        route(routes, CHANNELS_BASE + '/beta.json', 200, beta_manifest)
+        route(routes, CHANNELS_BASE + '/stable.json', 200, stable_manifest)
         fetcher = Fetcher(base / 'metadata-cache')
         def found():
-            result = discover(fetcher, 'beta', '1.0.0-beta.1')
-            # Its notes are the skipped releases' combined notes; this one's text is in them.
-            assert 'Isolated keyless delivery qualification' in result.pop('notes'), result
+            result = discover(fetcher, 'beta', '1.0.0-beta.1', keys=keys)
+            assert 'Isolated signed delivery qualification' in result.pop('notes'), result
             return result
         expected = {'version': '1.0.0-beta.2', 'revision': revision, 'releases': ['1.0.0-beta.2']}
         assert found() == expected
         assert found() == expected, 'ETag cache refresh failed'
-        checks = {'keylessHttpsDiscoveryAndCache': {'result': 'passed'}}
+        checks = {'signedHttpsDiscoveryAndCache': {'result': 'passed'}}
+        tampered = json.loads(beta_manifest)
+        tampered['payload'] = tampered['payload'].replace('1.0.0-beta.2', '9.9.9')
         for name, setup, channel, installed, message in (
             ('noStableRelease', lambda: None, 'stable', '1.0.0-beta.1', 'no cybex os release'),
             ('aheadOfChannel', lambda: None, 'beta', '1.0.0', 'next beta release after 1.0.0'),
-            ('inexactTag', lambda: route(routes, api + '/commits/v1.0.0-beta.2', 200, b'main'), 'beta', '1.0.0-beta.1', 'exact git commit'),
-            ('unavailableListing', lambda: route(routes, api + '/releases?per_page=30', 503, b'unavailable'), 'beta', '1.0.0-beta.1', 'unavailable'),
+            ('inexactRevision', lambda: route(routes, CHANNELS_BASE + '/beta.json', 200, bad_rev_manifest),
+             'beta', '1.0.0-beta.1', 'exact git commit'),
+            ('tamperedSignature', lambda: route(routes, CHANNELS_BASE + '/beta.json', 200, json.dumps(tampered).encode()),
+             'beta', '1.0.0-beta.1', 'signature is invalid'),
+            ('unavailableManifest', lambda: route(routes, CHANNELS_BASE + '/beta.json', 503, b'unavailable'),
+             'beta', '1.0.0-beta.1', 'unavailable'),
         ):
             setup()
             try:
-                discover(fetcher, channel, installed)
+                discover(fetcher, channel, installed, keys=keys)
             except Failure as error:
                 assert message in str(error).lower(), str(error)
             else:
