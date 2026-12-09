@@ -1206,7 +1206,7 @@ def upstream_hold(status):
     hasn't built (or that fail to build), or a Nixpkgs that needs a newer
     Cybex OS release. A personal configuration is never a hold.
     """
-    if status.get('state') != 'failed' or status.get('changeKind') != 'update' or status.get('scope') != 'upstream':
+    if status.get('state') != 'failed' or status.get('changeKind') != 'update' or status.get('scope') not in ('upstream', 'apps'):
         return None
     names = status.get('notPrebuilt')
     if isinstance(names, list) and names and all(isinstance(name, str) and name.strip() for name in names):
@@ -1547,6 +1547,19 @@ QA
                 raise RuntimeError('Background preparation of the available upstream update failed: ' + json.dumps(upstream))
         elif 'nixos' not in [row['id'] for row in upstream['highlights']['components']]:
             raise RuntimeError('The readable review omits the changed NixOS build: ' + json.dumps(upstream['highlights']))
+    elif (discovery.get('apps') or {}).get('state') == 'available' or automatic.get('scope') == 'apps':
+        if automatic.get('scope') != 'apps' or not automatic.get('accepted'):
+            raise RuntimeError('Background preparation did not request the available app updates: ' + json.dumps(automatic))
+        wait_state(vm, ('ready', 'failed'), previous=previous)
+        vm.command('cybex update status --json > /run/qa-status.json')
+        import base64
+        upstream = json.loads(base64.b64decode(vm.command('base64 -w0 /run/qa-status.json').strip()))
+        if upstream['state'] == 'failed':
+            held = upstream_hold(upstream)
+            if not held:
+                raise RuntimeError('Background preparation of the available app updates failed: ' + json.dumps(upstream))
+        elif not upstream.get('appUpdates'):
+            raise RuntimeError('Background preparation of app updates recorded no appUpdates: ' + json.dumps(upstream))
     else:
         if automatic != {'skipped': 'current'}:
             raise RuntimeError('Background preparation acted without an available update: ' + json.dumps(automatic))
