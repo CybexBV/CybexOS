@@ -75,7 +75,32 @@ Linux 7.3), and the supported 580 closed branch remains independently selected.
 Hyprland, hypridle and their libraries come from Nixpkgs unchanged; there is
 no compatibility overlay. They advance with the release's Nixpkgs.
 
-`cybex update check` checks NixOS packages and Cybex OS separately. An
+## Machine-managed app updates
+
+Six bundled applications come from upstream releases outside Nixpkgs: **Files**
+(Folio), **Omasnap**, **Omawrite**, **Codex**, **Claude Code** and **Brave
+Origin**. Each installed computer can check those upstream releases itself
+(`lifecycle/cybexos/app_pins.py`) and record newer verified versions in
+`/etc/nixos/app-pins.json` (`cybexos.apps.pins`) without waiting for a Cybex OS
+release:
+
+- Only apps installed on that computer (`/etc/cybexos/software.json`) are
+  checked.
+- Codex and Brave Origin require matching GitHub digests and vendor checksum
+  files; Claude Code requires valid OpenPGP signatures from Anthropic's pinned
+  release key on both manifests; Folio, Omasnap and Omawrite resolve their
+  release tag to an immutable commit tarball prefetched into the Nix store.
+- Background preparation (`cybexos-update-auto.service`) prepares app updates
+  automatically (combined with any Cybex OS or NixOS update, or on their own as
+  scope `apps`). Installing stays one click in Software Update and needs no
+  restart.
+- Staging builds candidate pins with per-app fallback: if an upstream release
+  breaks a patch or build, only that app stays at its previous working version
+  and is skipped until a newer upstream version or Cybex OS release arrives. A
+  pin never downgrades an app below the Cybex OS release's built-in version.
+
+`cybex update check` checks NixOS packages, Cybex OS and managed apps
+separately. An
 unreachable source is unknown/unavailable, never reported current. Nixpkgs
 checks identify the release's revision; preview builds expose the actual
 package closure changes.

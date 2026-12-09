@@ -49,14 +49,17 @@ let
       ];
     };
   };
-  # The agent CLIs, from their makers' own release builds (pinned in
-  # nix/packages, kept current by the vendor-updates workflow), so an update
-  # never waits for NixOS to build them.
-  codexCli = pkgs.callPackage ../packages/codex {};
+  # The agent CLIs and vendor apps, from their makers' own releases (default
+  # pins in nix/packages, overridden by newer machine-managed pins in
+  # cybexos.apps.pins when present).
+  codexCli = pkgs.callPackage ../packages/codex { pin = cfg.apps.pins.codex or null; };
   # The file manager, every app's Open and Save dialog through
   # xdg-desktop-portal, and "Show in folder" (nix/packages/folio.nix).
-  folio = pkgs.callPackage ../packages/folio.nix {};
-  claudeCode = pkgs.callPackage ../packages/claude-code {};
+  folio = pkgs.callPackage ../packages/folio.nix { pin = cfg.apps.pins.folio or null; };
+  omasnap = pkgs.callPackage ../packages/omasnap.nix { pin = cfg.apps.pins.omasnap or null; };
+  omawrite = pkgs.callPackage ../packages/omawrite.nix { pin = cfg.apps.pins.omawrite or null; };
+  claudeCode = pkgs.callPackage ../packages/claude-code { pin = cfg.apps.pins.claude-code or null; };
+  braveOrigin = cfg.software.optionalPackages.brave-origin;
   # Claude in Chrome reaches Claude Code through a native messaging host.
   # Claude Code writes its own entry into each browser profile it knows on
   # its first /chrome, which Chrome then prefers; Brave Origin's profile is
@@ -72,6 +75,22 @@ let
     };
   };
 in {
+  options.cybexos.apps.pins = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.submodule {
+      options = {
+        version = lib.mkOption { type = lib.types.str; };
+        url = lib.mkOption { type = lib.types.str; };
+        hash = lib.mkOption { type = lib.types.str; };
+        binarySha256 = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
+      };
+    });
+    default = {};
+    description = ''
+      Machine-managed upstream release pins for Cybex OS vendor applications
+      (Folio, Omasnap, Omawrite, Codex, Claude Code, Brave Origin). A pin takes
+      effect only when its version is newer than the release's built-in pin.
+    '';
+  };
   options.cybexos.browser.policies = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;
     default = {};
@@ -94,7 +113,7 @@ in {
   config = lib.mkIf cfg.enable {
     environment.systemPackages = with pkgs; [
       cfg.desktopPackage cfg.updaterPackage
-      (pkgs.callPackage ../packages/omawrite.nix {}) (pkgs.callPackage ../packages/omasnap.nix {})
+      omawrite omasnap
       oh-my-posh cfg.dictationPackage
       hyprland quickshell hyprlock hypridle hyprsunset hyprpicker
       wl-clipboard cliphist grim slurp wayfreeze wf-recorder tesseract zbar qrencode
@@ -315,6 +334,17 @@ in {
       ++ lib.optional (cfg.features.proprietary && (chatgpt.primaryRuntime or null) != null) chatgpt.primaryRuntime
       ++ lib.optional config.programs.steam.enable config.programs.steam.package.run;
     services.libreswan.enable = lib.mkDefault true;
+    environment.etc."cybexos/app-pins.json".text = builtins.toJSON {
+      schema = 1;
+      defaults = {
+        folio = folio.defaultVersion;
+        omasnap = omasnap.defaultVersion;
+        omawrite = omawrite.defaultVersion;
+        codex = codexCli.defaultVersion;
+        claude-code = claudeCode.defaultVersion;
+        brave-origin = braveOrigin.defaultVersion;
+      };
+    };
     environment.etc."cybexos/emoji-test.txt".source = "${pkgs.unicode-emoji}/share/unicode/emoji/emoji-test.txt";
     i18n.inputMethod = { enable = true; type = "ibus"; ibus.engines = with pkgs.ibus-engines; [ anthy chewing hangul libpinyin m17n typing-booster ]; };
   };

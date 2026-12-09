@@ -1,4 +1,4 @@
-{ lib, callPackage,
+{ lib, callPackage, pin ? null,
   # Keep the former shortcut flags in the package, so desktop-entry launches,
   # private actions and the selected-browser helper retain camera/IME support.
   commandLineArgs ? "--ozone-platform=wayland --enable-features=TouchpadOverscrollHistoryNavigation,PipeWireCamera,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoEncoder --enable-wayland-ime --restore-last-session --hide-crash-restore-bubble"
@@ -10,7 +10,8 @@
 # Cybex OS is the browser's only maintainer: release.json follows every Brave
 # stable release, updated by scripts/vendor-pins (the vendor-updates workflow).
 let
-  release = lib.importJSON ./release.json;
+  default = lib.importJSON ./release.json;
+  release = if pin != null && builtins.compareVersions pin.version default.version > 0 then pin else default;
   inherit (release) version;
   brave = callPackage (import ./make-brave.nix {
     pname = "brave";
@@ -49,6 +50,7 @@ brave.overrideAttrs (old: {
       ln -s brave-browser.png "$(dirname "$icon")/brave-origin.png"
     done
   '';
+  passthru = (old.passthru or {}) // { defaultVersion = default.version; };
   meta = old.meta // {
     description = "Brave Origin privacy-oriented browser";
     platforms = [ "x86_64-linux" ];

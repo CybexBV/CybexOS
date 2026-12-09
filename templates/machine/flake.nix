@@ -12,7 +12,7 @@
   outputs = { nixpkgs, cybexos, ... }: {
     nixosConfigurations.cybexos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
-      modules = [ cybexos.nixosModules.default ./hardware-configuration.nix ./machine.nix ./settings.nix ./local ];
+      modules = [ cybexos.nixosModules.default ./hardware-configuration.nix ./machine.nix ./settings.nix ./app-pins.nix ./local ];
     };
   };
 }

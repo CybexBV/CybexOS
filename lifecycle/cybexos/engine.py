@@ -5,7 +5,7 @@ import re
 import time
 
 from . import channel as channels
-from . import firmware, inputs, review
+from . import app_pins, firmware, inputs, review
 from .activation import BUSY, ActivationMixin
 from .common import Failure, Runner, atomic, parse, read, syncdir
 from .config_tree import (
@@ -46,9 +46,13 @@ __all__ = [
 class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
     def __init__(self, state='/var/lib/cybexos', working='/etc/nixos', run=None,
                  release='/etc/cybexos/release.json', policy='/etc/cybexos/update.json',
-                 system='/run/current-system', booted='/run/booted-system', channel_state=None):
+                 system='/run/current-system', booted='/run/booted-system', channel_state=None,
+                 software=None, app_defaults=None):
         self.state, self.working = Path(state), Path(working)
         self.release, self.policy = map(Path, (release, policy))
+        release_dir = self.release.parent
+        self.software = Path(software) if software is not None else release_dir / 'software.json'
+        self.app_defaults = Path(app_defaults) if app_defaults is not None else release_dir / 'app-pins.json'
         # The administrator's channel choice; discovery as the signed-in
         # person uses its own cache directory as state, so it is separate.
         self.channel_state = Path(channel_state or state)
@@ -71,7 +75,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
                         'replacement': None, 'replaces': None,
                         'changes': '', 'packageChanges': [], 'highlights': None, 'reviewToken': None, 'inputs': {},
                         'recovery': '', 'retry': '', 'restart': '', 'restartRecommended': None, 'requestId': None,
-                        'workerUnit': None, 'software': None, 'firmware': None, 'notPrebuilt': None,
+                        'workerUnit': None, 'software': None, 'firmware': None, 'appUpdates': '', 'skippedApps': [], 'notPrebuilt': None,
                         'incompatible': None,
                         'sessionRestarts': [], 'desktopRestart': ''}
         if (values.get('state', previous.get('state')) != previous.get('state')
@@ -251,8 +255,22 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             cls.nixpkgs_branch(config, pinned['ref'])
         atomic(config / 'flake.lock', inputs.take(read(config / 'flake.lock'), pinned))
 
+    def check_apps(self, max_age=0):
+        try:
+            installed_release = (read(self.release, {}) or {}).get('version')
+        except Failure:
+            installed_release = None
+        return app_pins.discover(
+            self.state / 'cache',
+            self.software,
+            max_age=max_age,
+            state=self.channel_state,
+            release_version=installed_release,
+        )
+
     def check(self, max_age=0):
-        result = {'upstream': {}, 'cybexos': {}, 'firmware': firmware.discover(self.run, refresh=True),
+        result = {'upstream': {}, 'cybexos': {}, 'apps': self.check_apps(max_age),
+                  'firmware': firmware.discover(self.run, refresh=True),
                   'checkedAt': int(time.time())}
         try:
             lock_body = (self.working / 'flake.lock').read_bytes()

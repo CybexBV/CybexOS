@@ -24,18 +24,25 @@
 #
 # The suite takes a minute, so machines build without it and
 # `checks.<system>.folio` runs it (passthru.tests.suite).
-{ lib, stdenv, fetchFromGitHub, cmake, ninja, pkg-config, qt6, glib, fontconfig, zlib, wayland,
-  libarchive, poppler-utils, jq, shared-mime-info, coreutils }:
+{ lib, stdenv, fetchFromGitHub, fetchurl, cmake, ninja, pkg-config, qt6, glib, fontconfig, zlib, wayland,
+  libarchive, poppler-utils, jq, shared-mime-info, coreutils, pin ? null }:
 let
+  default = {
+    version = "0.7.5";
+  };
+  usePin = pin != null && builtins.compareVersions pin.version default.version > 0;
   # Folio's optional previews (Qt PDF, Qt Multimedia) load these at run time.
   qtModules = with qt6; [ qtbase qtdeclarative qtwayland qtsvg qtimageformats qtmultimedia qtwebengine ];
 in stdenv.mkDerivation (finalAttrs: {
   pname = "folio";
-  version = "0.7.5";
-  src = fetchFromGitHub {
+  version = if usePin then pin.version else default.version;
+  src = if usePin then fetchurl {
+    name = "folio-${pin.version}.tar.gz";
+    inherit (pin) url hash;
+  } else fetchFromGitHub {
     owner = "omacom";
     repo = "folio";
-    tag = "v${finalAttrs.version}";
+    tag = "v${default.version}";
     hash = "sha256-VOLVGgpqnaYuVmDlHOQCTrRff4sOfRA7msDD89ZkYGE=";
   };
   postPatch = ''
@@ -47,22 +54,24 @@ in stdenv.mkDerivation (finalAttrs: {
     substituteInPlace plugins/localsend/manifest.json \
       --replace-fail '"requires": ["localsend"]' '"requires": ["localsend_app"]' \
       --replace-fail '"command": ["localsend", "--headless", "send"]' '"command": ["localsend_app"]'
-    substituteInPlace tests/folio_tests.cpp \
-      --replace-fail '{{"localsend", "#!/bin/sh\n"}}' '{{"localsend_app", "#!/bin/sh\n"}}' \
-      --replace-fail 'QStringList({"localsend", "--headless", "send"})' 'QStringList({"localsend_app"})'
-    # The suite's stand-in thumbnailers name programs by their usual paths;
-    # the build sandbox has /bin/sh only.
-    substituteInPlace tests/folio_tests.cpp \
-      --replace-quiet /bin/cp ${coreutils}/bin/cp \
-      --replace-quiet /bin/true ${coreutils}/bin/true \
-      --replace-quiet /bin/false ${coreutils}/bin/false
-    # folderModelStopsReadingWhatsBeenOvertaken asks that the next folder
-    # shows in under half the time a big folder's search takes, in whole
-    # milliseconds. On a fast disk 20,000 files are searched in 3 ms and the
-    # overtaken search stops in 1 ms, so 1 < 3 / 2 failed 9 runs in 10
-    # (2026-11-27). 100,000 files take 16 ms; the claim is unchanged.
-    substituteInPlace tests/folio_tests.cpp \
-      --replace-fail $'i < 20000; ++i)\n            write(big.filePath' $'i < 100000; ++i)\n            write(big.filePath'
+    ${lib.optionalString finalAttrs.doCheck ''
+      substituteInPlace tests/folio_tests.cpp \
+        --replace-fail '{{"localsend", "#!/bin/sh\n"}}' '{{"localsend_app", "#!/bin/sh\n"}}' \
+        --replace-fail 'QStringList({"localsend", "--headless", "send"})' 'QStringList({"localsend_app"})'
+      # The suite's stand-in thumbnailers name programs by their usual paths;
+      # the build sandbox has /bin/sh only.
+      substituteInPlace tests/folio_tests.cpp \
+        --replace-quiet /bin/cp ${coreutils}/bin/cp \
+        --replace-quiet /bin/true ${coreutils}/bin/true \
+        --replace-quiet /bin/false ${coreutils}/bin/false
+      # folderModelStopsReadingWhatsBeenOvertaken asks that the next folder
+      # shows in under half the time a big folder's search takes, in whole
+      # milliseconds. On a fast disk 20,000 files are searched in 3 ms and the
+      # overtaken search stops in 1 ms, so 1 < 3 / 2 failed 9 runs in 10
+      # (2026-11-27). 100,000 files take 16 ms; the claim is unchanged.
+      substituteInPlace tests/folio_tests.cpp \
+        --replace-fail $'i < 20000; ++i)\n            write(big.filePath' $'i < 100000; ++i)\n            write(big.filePath'
+    ''}
   '';
   strictDeps = true;
   nativeBuildInputs = [ cmake ninja pkg-config qt6.wrapQtAppsHook ];
@@ -85,7 +94,10 @@ in stdenv.mkDerivation (finalAttrs: {
   # Archive listing and extraction (bsdtar) and PDF thumbnails (pdftoppm);
   # the session's own programs come first.
   qtWrapperArgs = [ "--suffix" "PATH" ":" (lib.makeBinPath [ libarchive poppler-utils ]) ];
-  passthru.tests.suite = finalAttrs.finalPackage.overrideAttrs { doCheck = true; };
+  passthru = {
+    defaultVersion = default.version;
+    tests.suite = finalAttrs.finalPackage.overrideAttrs { doCheck = true; };
+  };
   meta = {
     description = "Keyboard-first file manager and file chooser that follows the desktop theme";
     homepage = "https://github.com/omacom/folio";

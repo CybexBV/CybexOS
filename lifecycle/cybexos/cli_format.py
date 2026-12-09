@@ -243,6 +243,7 @@ def format_update_check(data, *, style=None):
     lines = []
     vendor = data.get('cybexos') or {}
     upstream = data.get('upstream') or {}
+    apps = data.get('apps') or {}
     fw = data.get('firmware') or {}
     channel = vendor.get('channel') or ''
     installed = vendor.get('installed') or ''
@@ -279,6 +280,22 @@ def format_update_check(data, *, style=None):
         lines.append(f'  Packages   {style.ok("Up to date")}')
     elif u_state:
         lines.append(f'  Packages   {style.warn(upstream.get("error") or u_state)}')
+
+    a_state = apps.get('state')
+    a_updates = apps.get('updates') or []
+    if a_state == 'available':
+        any_available = True
+        names = ', '.join(f'{u.get("title", u.get("name", ""))} {u.get("installed", "")} → {u.get("available", "")}'.strip()
+                          for u in a_updates[:4])
+        lines.append(f'  Apps       {style.ok(names or "Available")}')
+    elif a_state == 'current' and (apps.get('skipped') or []):
+        skipped_names = ', '.join(f'{s.get("title", s.get("name", ""))} {s.get("version", "")}'.strip()
+                                  for s in apps['skipped'][:3])
+        lines.append(f'  Apps       {style.ok("Up to date")} {style.dim(f"(skipped failed: {skipped_names})")}')
+    elif a_state == 'current':
+        lines.append(f'  Apps       {style.ok("Up to date")}')
+    elif a_state:
+        lines.append(f'  Apps       {style.warn(apps.get("error") or a_state)}')
 
     fw_state = fw.get('state')
     fw_devices = fw.get('devices') or []

@@ -64,7 +64,7 @@ Singleton {
     readonly property bool runActive: Helpers.active(deployment.state) || requestPending
     // Packages NixOS hasn't built yet are no update to offer (nixosPending).
     readonly property bool hasUpdates: sourcesLoaded && !nixosPending
-        && [sources.upstream, sources.cybexos, sources.firmware || {}].some(source => source.state === "available")
+        && [sources.upstream, sources.cybexos, sources.apps || {}, sources.firmware || {}].some(source => source.state === "available")
     readonly property var waitingPackages: Helpers.waitingPackages(deployment)
     // Waiting for a Cybex OS release that supports the new Nixpkgs, or null.
     readonly property var incompatible: Helpers.incompatible(deployment)
@@ -117,6 +117,7 @@ Singleton {
         Helpers.replacementRequest(deployment) || nixosPending ? "" : (deployment.request || {}).error || "",
         nixosPending ? "" : deployment.error || "",
         sources.error || "", sources.upstream.error || "", sources.cybexos.error || "",
+        (sources.apps || {}).state === "unreachable" ? (sources.apps.error || "") : "",
         (sources.firmware || {}).error || "", (deployment.firmware || {}).error || ""].filter(value => value))].join("\n\n")
     // An "ahead" source names its channel's older newest release, never an update.
     readonly property string projectVersion: ready ? deployment.availableVersion || ""

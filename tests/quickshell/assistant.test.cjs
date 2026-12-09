@@ -463,8 +463,8 @@ test("the installation feature carries the service, the agents and the menubar",
     // The agentic OS always carries an agent CLI: Codex everywhere, and Claude
     // Code whenever unfree packages are allowed (it is unfree). Both are the
     // makers' own release builds that Cybex OS pins (nix/packages).
-    assert.match(applications, /codexCli = pkgs\.callPackage \.\.\/packages\/codex \{\};/);
-    assert.match(applications, /claudeCode = pkgs\.callPackage \.\.\/packages\/claude-code \{\};/);
+    assert.match(applications, /codexCli = pkgs\.callPackage \.\.\/packages\/codex \{ pin = cfg\.apps\.pins\.codex or null; \};/);
+    assert.match(applications, /claudeCode = pkgs\.callPackage \.\.\/packages\/claude-code \{ pin = cfg\.apps\.pins\.claude-code or null; \};/);
     assert.match(applications, /# The agent CLIs are part of every installation\. Claude Code is unfree\.\s*codexCli\s*\]/);
     assert.match(applications, /lib\.optionals cfg\.features\.proprietary \[[^\]]*claudeCode \]/,
         "Claude Code is unfree: it still needs the proprietary feature");

@@ -29,7 +29,7 @@ OUTDATED_SECONDS = 3 * 24 * 3600
 # The requests background preparation submitted, newest last; their previews
 # may take in every available source, the person's own keep their sources.
 REMEMBERED = 8
-SOURCES = {'upstream': ('upstream',), 'cybexos': ('cybexos',), 'both': ('upstream', 'cybexos')}
+SOURCES = {'upstream': ('upstream',), 'cybexos': ('cybexos',), 'both': ('upstream', 'cybexos'), 'apps': ('apps',)}
 
 
 def policy(state=Path('/var/lib/cybexos')):
@@ -67,16 +67,23 @@ def metered(run=subprocess.run):
 def target(config, discovery):
     sources = {name: discovery[name].get('available') if discovery[name].get('state') == 'available' else None
                for name in ('upstream', 'cybexos')}
+    apps = discovery.get('apps') or {}
+    apps_available = apps.get('available') if apps.get('state') == 'available' else None
     scope = 'both' if all(sources.values()) else 'upstream' if sources['upstream'] else 'cybexos' if sources['cybexos'] else ''
     # The release's Nixpkgs revision couldn't be read (GitHub's rate limit):
     # preparing both still takes it from the release's own source, where
     # the release alone would leave the new packages for a second review.
     if scope == 'cybexos' and (discovery.get('upstream') or {}).get('state') == 'unreachable':
         scope = 'both'
+    if not scope and apps_available:
+        scope = 'apps'
     devices = (discovery.get('firmware') or {}).get('devices', [])
     if not scope and devices:
         scope = 'firmware'
-    identity = hashlib.sha256(json.dumps({'config': config, **sources, 'firmware': devices}, sort_keys=True).encode()).hexdigest()
+    payload = {'config': config, **sources, 'firmware': devices}
+    if apps_available:
+        payload['apps'] = apps_available
+    identity = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return scope, identity
 
 
@@ -95,19 +102,22 @@ def refresh(current, discovery, automatic, now):
     prepared keeps its sources (they may have left one out); one background
     preparation made takes in every available source.
     """
-    wanted = (('upstream', 'cybexos') if current.get('requestId') in automatic
+    wanted = (('upstream', 'cybexos', 'apps') if current.get('requestId') in automatic
               else SOURCES.get(current.get('scope'), ()))
-    vendor, upstream = discovery.get('cybexos') or {}, discovery.get('upstream') or {}
+    vendor, upstream, apps = discovery.get('cybexos') or {}, discovery.get('upstream') or {}, discovery.get('apps') or {}
     release = ('cybexos' in wanted and vendor.get('state') == 'available'
                and later(vendor.get('available'), current.get('availableVersion')))
     prepared_at = current.get('finishedAt') or current.get('updatedAt') or now
     packages = ('upstream' in wanted and upstream.get('state') == 'available'
                 and upstream.get('available') != ((current.get('inputs') or {}).get('nixpkgs') or {}).get('rev')
                 and now - prepared_at >= OUTDATED_SECONDS)
-    if not (release or packages):
+    app_updates = ('apps' in wanted and apps.get('state') == 'available'
+                   and apps.get('available') != (current.get('appUpdates') or '')
+                   and now - prepared_at >= OUTDATED_SECONDS)
+    if not (release or packages or app_updates):
         return None
     return discovery | {name: (discovery.get(name) or {}) | {'state': 'left-out'}
-                        for name in ('upstream', 'cybexos') if name not in wanted}
+                        for name in ('upstream', 'cybexos', 'apps') if name not in wanted}
 
 
 def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=metered, now=time.time):
