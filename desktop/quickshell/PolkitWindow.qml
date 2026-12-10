@@ -99,7 +99,14 @@ PanelWindow {
                 active: root.active
                 asynchronous: false
                 focus: true
-                source: active ? Qt.resolvedUrl("PolkitPrompt.qml") : ""
+                // PolkitPrompt requires its flow at creation: a plain source
+                // would leave it unset and Qt would refuse to create the prompt.
+                function load() {
+                    if (active) setSource(Qt.resolvedUrl("PolkitPrompt.qml"), { flow: agent.flow });
+                    else source = "";
+                }
+                onActiveChanged: load()
+                Component.onCompleted: load()
                 onLoaded: {
                     const loaded = root.loadedPrompt;
                     if (!loaded) return;

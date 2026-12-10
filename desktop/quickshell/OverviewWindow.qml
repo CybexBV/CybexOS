@@ -120,7 +120,14 @@ PanelWindow {
         focus: true
         active: root.visible && root.screen !== null
         asynchronous: false
-        source: active ? Qt.resolvedUrl("OverviewView.qml") : ""
+        // OverviewView requires its output at creation: a plain source would
+        // leave it unset and Qt would refuse to create the view.
+        function load() {
+            if (active) setSource(Qt.resolvedUrl("OverviewView.qml"), { output: root.screen });
+            else source = "";
+        }
+        onActiveChanged: load()
+        Component.onCompleted: load()
         onLoaded: {
             const loaded = root.loadedView;
             if (!loaded) return;
