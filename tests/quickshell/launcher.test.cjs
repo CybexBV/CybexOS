@@ -247,7 +247,7 @@ test("launcher IPC opens a requested tab, and Super+Ctrl+V opens History", () =>
         "opening an open launcher switches tabs instead of closing it");
     assert.match(view, /function onTargetRequested\(\) \{\s*root\.selectTab\(Launcher\.openRequest\.tab\);/);
     assert.match(bindings,
-        /mainMod \.\. " \+ CTRL \+ V", hl\.dsp\.exec_cmd\("cybexos-runtime ipc launcher open clipboard"\),\s*\{ description = "Clipboard: Clipboard history" \}/);
+        /mainMod \.\. " \+ CTRL \+ V", hl\.dsp\.global\("quickshell:clipboardHistory"\),\s*\{ description = "Clipboard: Clipboard history" \}/);
 });
 
 test("argument mode turns the field into a prompt that Escape backs out of", () => {
@@ -414,4 +414,12 @@ test("launcher match highlights use the contrast-checked accent text token", () 
     const fn = view.slice(view.indexOf("function highlight("), view.indexOf("function highlight(") + 600);
     assert.match(fn, /\$\{Theme\.accentText\}/);
     assert.doesNotMatch(fn, /\$\{Theme\.accent\}/);
+});
+
+test("Enter during pending file or calculator search waits for the new result instead of acting on stale rows", () => {
+    const providers = read("Common/LauncherProviders.qml");
+    assert.match(providers, /property bool fileOpenPending: false/);
+    assert.match(providers, /case "files":\s*if \(root\.fileLoading\) \{\s*root\.fileOpenPending = true;\s*break;\s*\}/);
+    assert.match(providers, /if \(root\.fileOpenPending\) \{\s*root\.fileOpenPending = false;\s*if \(Launcher\.open && root\.fileResults\.length > 0\)/);
+    assert.match(providers, /function resetPending\(\): void \{[\s\S]*?root\.calcCopyPending = false;\s*root\.fileOpenPending = false;/);
 });

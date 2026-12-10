@@ -537,6 +537,9 @@ Surface {
             id: resultList
             anchors.fill: parent
             model: root.rows
+            // Every key hands the list a new array; reusing the rows it
+            // releases keeps a keystroke from building them all again.
+            reuseItems: true
             currentIndex: root.selected
             highlightFollowsCurrentItem: false
             interactive: contentHeight > height

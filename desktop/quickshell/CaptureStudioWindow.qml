@@ -49,12 +49,21 @@ PanelWindow {
     property string encoderName: ""
     property string screenshotsDir: ""
 
+    // The shelf scan and the encoder probe run as two processes: the scan
+    // takes milliseconds, while screen-record's first encoder probe (vainfo,
+    // ffmpeg) takes hundreds, so the thumbnails never wait for it. The probe's
+    // answer is cached for the boot by recent-captures.py.
     function refreshRecent() {
-        if (scanProc.running)
-            return;
-        scanProc.buf = "";
-        scanProc.command = ["python3", "-B", Quickshell.shellPath("scripts/recent-captures.py")];
-        scanProc.running = true;
+        if (!scanProc.running) {
+            scanProc.buf = "";
+            scanProc.command = ["python3", "-B", Quickshell.shellPath("scripts/recent-captures.py"), "--no-encoder"];
+            scanProc.running = true;
+        }
+        if (!encoderProc.running) {
+            encoderProc.buf = "";
+            encoderProc.command = ["python3", "-B", Quickshell.shellPath("scripts/recent-captures.py"), "--encoder-only"];
+            encoderProc.running = true;
+        }
     }
 
     onVisibleChanged: if (visible) refreshRecent()
@@ -70,8 +79,21 @@ PanelWindow {
             try {
                 const data = JSON.parse(buf);
                 root.recentItems = (Array.isArray(data.items) || data.items instanceof Array) ? data.items : [];
-                root.encoderName = String(data.encoder || "");
                 root.screenshotsDir = String(data.screenshotsDir || "");
+            } catch (e) {}
+        }
+    }
+
+    Process {
+        id: encoderProc
+        property string buf: ""
+        stdout: SplitParser { onRead: line => { encoderProc.buf += line; } }
+        onRunningChanged: {
+            if (running)
+                return;
+            try {
+                const data = JSON.parse(buf);
+                root.encoderName = String(data.encoder || "");
             } catch (e) {}
         }
     }

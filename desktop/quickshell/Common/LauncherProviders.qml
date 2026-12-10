@@ -79,25 +79,56 @@ Singleton {
     // The question for Whiz waiting for the same.
     property string pendingQuestion: ""
 
+    // Each visible app's row fields and search text, read from the desktop
+    // entries once per change of the list, not once per keystroke: reading an
+    // entry's properties and lowering them was most of a keystroke's work.
+    // The lowered fields score exactly as the entry would (appScore lowers
+    // what it is given).
+    readonly property var appIndex: DesktopEntries.applications.values
+        .filter(app => !app.noDisplay)
+        .map(app => {
+            const name = app.name || "";
+            const genericName = app.genericName || "";
+            const keywords = app.keywords && typeof app.keywords.join === "function"
+                ? app.keywords.join(" ") : "";
+            return {
+                app: app,
+                title: name || I18n.tr("Application"),
+                subtitle: genericName && genericName !== name
+                    ? genericName : (app.comment || I18n.tr("Application")),
+                icon: app.icon || "",
+                search: {
+                    name: name.toLowerCase(),
+                    genericName: genericName.toLowerCase(),
+                    id: String(app.id || "").toLowerCase(),
+                    keywords: [keywords.toLowerCase()]
+                }
+            };
+        })
+
     readonly property var appRows: {
         if (root.activeProviderId !== "apps")
             return [];
-        return DesktopEntries.applications.values
-            .filter(app => !app.noDisplay)
-            .map(app => ({
+        const term = root.term;
+        const glyph = root.activeProvider.glyph;
+        const found = [];
+        for (const entry of root.appIndex) {
+            const score = ProviderHelpers.appScore(entry.search, term,
+                Launcher.usageBoost(entry.app));
+            if (score < 0)
+                continue;
+            found.push({
                 providerId: "apps",
                 kind: "app",
-                title: app.name || I18n.tr("Application"),
-                subtitle: app.genericName && app.genericName !== app.name
-                    ? app.genericName : (app.comment || I18n.tr("Application")),
-                glyph: root.activeProvider.glyph,
-                icon: app.icon || "",
-                app: app,
-                score: ProviderHelpers.appScore(app, root.term,
-                    Launcher.usageBoost(app))
-            }))
-            .filter(row => row.score >= 0)
-            .sort((a, b) => b.score - a.score
+                title: entry.title,
+                subtitle: entry.subtitle,
+                glyph: glyph,
+                icon: entry.icon,
+                app: entry.app,
+                score: score
+            });
+        }
+        return found.sort((a, b) => b.score - a.score
                 || a.title.localeCompare(b.title));
     }
 
@@ -278,12 +309,30 @@ Singleton {
         return I18n.tr("No matching results");
     }
 
+    // The provider and term a query selects, worked out from the query itself:
+    // in onQueryChanged the bindings from `query` to `activeProviderId` and
+    // `term` may not have run yet, and reading them there missed a pasted
+    // "= 12*7.5" or a quickly typed "/ab".
+    function searchFor(text) {
+        const prefixed = root.argumentMode ? null : ProviderHelpers.prefixedProviderFor(text);
+        const provider = prefixed !== null ? prefixed : ProviderHelpers.providerById(root.selectedProviderId);
+        return {
+            providerId: provider.id,
+            term: prefixed !== null ? ProviderHelpers.termFor(text, prefixed) : String(text).trim()
+        };
+    }
+
+    // The last results stay in view while the next search waits out its
+    // debounce, so the list does not blank on every key; a provider change or
+    // a term too short to search clears them.
     onQueryChanged: {
         root.confirmChoice = "";
         root.fileError = "";
         root.calcError = "";
-        if (root.activeProviderId === "files" && root.term.length >= 2) {
-            root.fileResults = [];
+        root.calcCopyPending = false;
+        root.fileOpenPending = false;
+        const search = root.searchFor(root.query);
+        if (search.providerId === "files" && search.term.length >= 2) {
             root.fileLoading = true;
             fileDebounce.restart();
         } else {
@@ -291,8 +340,7 @@ Singleton {
             root.fileLoading = false;
             root.fileResults = [];
         }
-        if (root.activeProviderId === "calculator" && root.term !== "") {
-            root.calcResult = "";
+        if (search.providerId === "calculator" && search.term !== "") {
             root.calcLoading = true;
             calcDebounce.restart();
         } else {
@@ -301,6 +349,11 @@ Singleton {
             root.calcResult = "";
         }
     }
+
+    // Enter on a calculator or file result that is still being worked out waits
+    // for the new result instead of acting on the previous query's stale row.
+    property bool calcCopyPending: false
+    property bool fileOpenPending: false
 
     onActiveProviderIdChanged: {
         if (root.activeProviderId === "clipboard")
@@ -333,6 +386,10 @@ Singleton {
             Launcher.close();
             break;
         case "files":
+            if (root.fileLoading) {
+                root.fileOpenPending = true;
+                break;
+            }
             AppEnvironment.run(["xdg-open", row.path]);
             Launcher.close();
             break;
@@ -340,6 +397,10 @@ Singleton {
             Launcher.executeCommand(row.command);
             break;
         case "calculator":
+            if (root.calcLoading) {
+                root.calcCopyPending = true;
+                break;
+            }
             Quickshell.clipboardText = row.value;
             Launcher.close();
             break;
@@ -476,6 +537,8 @@ Singleton {
         root.pendingAction = null;
         root.pendingReturnQuery = "";
         root.confirmChoice = "";
+        root.calcCopyPending = false;
+        root.fileOpenPending = false;
     }
 
     // The launcher's own rows name icons either by theme name or, for web
@@ -584,15 +647,25 @@ Singleton {
                 return;
             root.fileLoading = false;
             const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
-            if (code !== 0 && root.fileError === "")
+            if (code !== 0 && root.fileError === "") {
+                root.fileOpenPending = false;
                 root.fileError = ProcHelpers.commandError("File search", code, "");
+            }
         }
         stdout: StdioCollector {
             onStreamFinished: {
                 if (fileProc.request === root.term
-                        && root.activeProviderId === "files")
+                        && root.activeProviderId === "files") {
                     root.fileResults = text.trim() === "" ? []
                         : text.trim().split("\n").slice(0, root.maxResults);
+                    if (root.fileOpenPending) {
+                        root.fileOpenPending = false;
+                        if (Launcher.open && root.fileResults.length > 0) {
+                            AppEnvironment.run(["xdg-open", root.fileResults[0]]);
+                            Launcher.close();
+                        }
+                    }
+                }
             }
         }
         stderr: StdioCollector {
@@ -654,8 +727,16 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 if (calcProc.request === root.term
-                        && root.activeProviderId === "calculator")
+                        && root.activeProviderId === "calculator") {
                     root.calcResult = text.trim().split("\n").pop() || "";
+                    if (root.calcCopyPending && root.calcResult !== "") {
+                        root.calcCopyPending = false;
+                        if (Launcher.open) {
+                            Quickshell.clipboardText = root.calcResult;
+                            Launcher.close();
+                        }
+                    }
+                }
             }
         }
         stderr: StdioCollector {

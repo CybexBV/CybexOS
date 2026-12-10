@@ -75,6 +75,13 @@ PanelWindow {
         && !showHistory
     readonly property bool showComposer: Assistant.composing && !showHistory
         && (!Assistant.busy || readingOther)
+    // Each box that is not the composer is built when first shown, then kept.
+    property bool historyUsed: false
+    property bool workingUsed: false
+    property bool replyUsed: false
+    onShowHistoryChanged: if (showHistory) historyUsed = true
+    onShowWorkingChanged: if (showWorking) workingUsed = true
+    onShowReplyChanged: if (showReply) replyUsed = true
     // Assistant.shown: hidden, the box goes at once while he poofs away.
     readonly property bool boxOpen: Assistant.shown && (showComposer || showWorking || showReply || showHistory)
         && !Assistant.capturing && !covered && tuck === ""
@@ -947,34 +954,53 @@ PanelWindow {
                 room: dock.room
             }
 
-            AssistantHistory {
+            // History, the working box and the reply are built the first
+            // time they are shown and kept from then on: opening the box the
+            // first time builds the composer alone, and opening it again
+            // builds nothing. Hidden, they run no animation or timer.
+            Loader {
                 id: history
                 width: parent.width
-                tailX: dock.tailX
-                tailSide: root.tailSide
-                glow: root.mood
+                active: root.historyUsed || root.showHistory
                 visible: root.showHistory
-                room: dock.room
+                sourceComponent: AssistantHistory {
+                    width: dock.width
+                    tailX: dock.tailX
+                    tailSide: root.tailSide
+                    glow: root.mood
+                    visible: root.showHistory
+                    room: dock.room
+                }
             }
 
-            AssistantWorking {
+            Loader {
                 id: working
                 width: parent.width
-                tailX: dock.tailX
-                tailSide: root.tailSide
-                glow: root.mood
+                active: root.workingUsed || root.showWorking
                 visible: root.showWorking
-                room: dock.room
+                sourceComponent: AssistantWorking {
+                    width: dock.width
+                    tailX: dock.tailX
+                    tailSide: root.tailSide
+                    glow: root.mood
+                    visible: root.showWorking
+                    room: dock.room
+                }
             }
 
-            AssistantReply {
+            Loader {
                 id: replyCard
                 width: parent.width
-                tailX: dock.tailX
-                tailSide: root.tailSide
-                glow: root.mood
+                active: root.replyUsed || root.showReply
                 visible: root.showReply
-                room: dock.room
+                sourceComponent: AssistantReply {
+                    width: dock.width
+                    tailX: dock.tailX
+                    tailSide: root.tailSide
+                    glow: root.mood
+                    visible: root.showReply
+                    room: dock.room
+                }
             }
         }
 
