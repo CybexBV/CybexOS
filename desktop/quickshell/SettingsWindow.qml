@@ -21,9 +21,33 @@ AppWindow {
     onClosed: Settings.closePanel()
 
     property bool viewLoaded: false
+    property bool prewarm: false
     readonly property var view: viewLoader.item
     onOpenChanged: if (open) viewLoaded = true
-    Component.onCompleted: if (open) viewLoaded = true
+    Component.onCompleted: {
+        if (open)
+            viewLoaded = true;
+        else if (FirstFrame.passed)
+            prewarmTimer.start();
+    }
+
+    Connections {
+        target: FirstFrame
+
+        function onPassedChanged() {
+            if (FirstFrame.passed && !window.viewLoaded && !window.prewarm)
+                prewarmTimer.start();
+        }
+    }
+
+    Timer {
+        id: prewarmTimer
+        interval: 350
+        onTriggered: {
+            if (!window.viewLoaded)
+                window.prewarm = true;
+        }
+    }
 
     Connections {
         target: Settings
@@ -31,21 +55,23 @@ AppWindow {
         function onPresentPanel() { window.present(); }
     }
 
-    // Load the Settings UI by URL on first open so its pages are not compiled
-    // during login startup.
+    // Load the Settings UI by URL after the first frame paints so login
+    // startup stays lean while the first Super+, opens without compile lag.
+    // SettingsView keeps its pageLoader inactive while Settings.panelOpen is
+    // false, so prewarming the shell chrome allocates no pages or Claims.
     Loader {
         id: viewLoader
         anchors.fill: parent
         focus: true
-        active: window.open || window.viewLoaded
-        asynchronous: false
+        active: window.open || window.viewLoaded || window.prewarm
+        asynchronous: !window.open
         source: active ? Qt.resolvedUrl("Settings/SettingsView.qml") : ""
         onLoaded: {
             const loaded = window.view;
             if (!loaded) return;
             loaded.objectName = "settingsView";
-            loaded.availableWidth = Qt.binding(() => window.width);
-            loaded.availableHeight = Qt.binding(() => window.height);
+            loaded.availableWidth = Qt.binding(() => window.width > 0 ? window.width : window.implicitWidth);
+            loaded.availableHeight = Qt.binding(() => window.height > 0 ? window.height : window.implicitHeight);
             loaded.moveRequested.connect(() => window.startSystemMove());
         }
         Keys.onEscapePressed: event => {

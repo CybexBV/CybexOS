@@ -71,8 +71,10 @@ Flickable {
         return null;
     }
 
+    property bool alive: true
+
     function revealHighlight() {
-        if (Settings.highlightKey === "")
+        if (!alive || !contentRoot || Settings.highlightKey === "")
             return;
         const row = rowForKey(contentRoot, Settings.highlightKey);
         if (row)
@@ -103,6 +105,10 @@ Flickable {
     Component.onCompleted: {
         Qt.callLater(root.revealHighlight);
         highlightSettle.restart();
+    }
+    Component.onDestruction: {
+        alive = false;
+        highlightSettle.stop();
     }
 
     function revealFocus(item) {

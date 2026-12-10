@@ -299,7 +299,7 @@ test("settings improvements expose fitting, embedded folders, undo, and shortcut
     assert.match(settings,
         /if \(!ready \|\| migrationPending \|\| corruptBackupPending \|\| loadError\)/,
         "older files must wait for the next user mutation before a current-schema write");
-    assert.match(bindings, /mainMod \..*" \+ comma".*settings toggle/);
+    assert.match(bindings, /mainMod \..*" \+ comma".*(?:settings toggle|quickshell:settingsToggle)/);
 });
 
 test("touchpad scroll speed defaults to Hyprland's factor and applies live", () => {
@@ -724,4 +724,22 @@ test("settings use the verified atomic writer and production document queue", ()
     assert.doesNotMatch(source, /store\.setText/);
     // Real QML asynchronous transitions are exercised in tst_settings_document,
     // and settings-ownership.py exercises the actual atomic filesystem writer.
+});
+
+test("popout host syncs multi-view panels before presenting and prewarms only on the primary host", () => {
+    const host = read("Bar/PopoutHost.qml");
+    const barPopout = read("Bar/BarPopoutWindow.qml");
+    const panel = read("Popovers/PopoutPanel.qml");
+    const drawer = read("Popovers/Drawer/DrawerPopover.qml");
+    const drawerNet = read("Popovers/Drawer/DrawerNetwork.qml");
+    const settingsView = read("Settings/SettingsView.qml");
+
+    assert.match(panel, /function syncTarget\(name: string\): void/);
+    assert.match(drawer, /function syncTarget\(name: string\): void/);
+    assert.match(host, /panel\.syncTarget\(nameFor\(slot\)\);[\s\S]*?presented = true;/);
+    assert.match(host, /frontPanel\.syncTarget\(Popouts\.currentName\);\s*presented = true;/);
+    assert.match(host, /if \(!primaryHost \|\| Popouts\.open \|\| presented \|\| slotAName !== ""\)/);
+    assert.match(barPopout, /primaryHost:\s*root\.bar\.screen === Screens\.focused/);
+    assert.match(drawerNet, /onReleased:\s*\{\s*root\.foldCredentials\(\);/);
+    assert.match(settingsView, /id: pageLoader[\s\S]{0,300}?asynchronous:\s*true/);
 });

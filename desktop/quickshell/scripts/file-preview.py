@@ -2,13 +2,19 @@
 """Lightweight bounded file preview metadata for the launcher split pane."""
 from __future__ import annotations
 
+import heapq
 import json
 import mimetypes
+import os
 from pathlib import Path
 import sys
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg"}
 MAX_TEXT_BYTES = 4096
+MAX_DIR_ENTRIES = 12
+# A huge directory is listed from its first few thousand entries only, so a
+# preview never waits on a full scan. Smaller ones show their first names.
+MAX_DIR_SCAN = 4096
 
 
 def human_size(size: int) -> str:
@@ -28,7 +34,9 @@ def inspect(raw: str) -> dict[str, object]:
     parent = str(path.parent)
     if path.is_dir():
         try:
-            entries = sorted(p.name for p in path.iterdir())[:12]
+            with os.scandir(path) as listing:
+                names = (entry.name for _, entry in zip(range(MAX_DIR_SCAN), listing))
+                entries = heapq.nsmallest(MAX_DIR_ENTRIES, names)
         except OSError:
             entries = []
         return {"kind": "dir", "name": name, "dir": parent, "entries": entries}
@@ -44,7 +52,9 @@ def inspect(raw: str) -> dict[str, object]:
     if ext in IMAGE_EXTS:
         return {**base, "kind": "image", "url": path.resolve().as_uri()}
     try:
-        chunk = path.read_bytes()[:MAX_TEXT_BYTES]
+        # Only the preview's bytes: a large file is never read whole.
+        with path.open("rb") as source:
+            chunk = source.read(MAX_TEXT_BYTES)
     except OSError:
         return {**base, "kind": "binary"}
     if b"\x00" in chunk:

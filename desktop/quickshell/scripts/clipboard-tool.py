@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 MAX_PINS = 50
@@ -47,6 +49,18 @@ THUMBNAIL = "512x512>"
 DECODE_TIMEOUT = 10
 MAGICK_TIMEOUT = 30
 RAW_PREVIEW_LIMIT = 4 * 1024 * 1024
+PREVIEW_WORKERS = min(8, os.cpu_count() or 4)
+# Pillow renders ordinary images in this process within ImageMagick's own
+# limits below; larger ones, and anything Pillow cannot read, go to magick.
+THUMBNAIL_SIZE = 512
+MAX_SIDE = 16 * 1024
+MAX_PILLOW_PIXELS = 7680 * 4320
+LARGE_PIXELS = 3840 * 2160
+LARGE_DECODE_SLOTS = threading.BoundedSemaphore(2)
+PILLOW_FORMATS = {"png": "PNG", "jpg": "JPEG", "gif": "GIF", "bmp": "BMP", "webp": "WEBP"}
+PILLOW_MODES = ("RGB", "RGBA", "L", "LA", "P")
+_pillow: tuple | None = None
+_pillow_lock = threading.Lock()
 
 # Formats Qt and ImageMagick both read, recognized by their own bytes rather
 # than by anything the clipboard owner claimed. The coder prefix pins
@@ -161,14 +175,70 @@ def write_atomic(path: Path, data: bytes, mode: int = 0o600) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
-def thumbnail(data: bytes, extension: str, output: Path) -> bool:
-    """Write a PNG thumbnail of an image with ImageMagick under hard limits."""
-    if shutil.which("magick") is None:
+def pillow():
+    """(Image, ImageOps), imported once and only when needed; None without Pillow."""
+    global _pillow
+    with _pillow_lock:
+        if _pillow is None:
+            try:
+                from PIL import Image, ImageOps
+                _pillow = (Image, ImageOps)
+            except ImportError:
+                _pillow = ()
+    return _pillow or None
+
+
+def render_pillow(data: bytes, extension: str, temporary: str) -> bool:
+    """ImageMagick's [0] -auto-orient -thumbnail 512x512> -strip, in this process."""
+    modules = pillow()
+    if modules is None:
         return False
+    Image, ImageOps = modules
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            # The decoder the bytes were recognized for, as the coder prefix pins.
+            if image.format != PILLOW_FORMATS.get(extension):
+                return False
+            width, height = image.size
+            if (image.mode not in PILLOW_MODES or width > MAX_SIDE or height > MAX_SIDE
+                    or width * height > MAX_PILLOW_PIXELS):
+                return False
+            large = width * height > LARGE_PIXELS
+            if large:
+                LARGE_DECODE_SLOTS.acquire()
+            try:
+                if image.mode == "P":
+                    image = image.convert("RGBA" if "transparency" in image.info else "RGB")
+                # The box is square, so orienting after the (draft-assisted)
+                # shrink gives what orienting first would.
+                # A box reduction to 1.5x the target first, then Lanczos: far
+                # cheaper than Lanczos from full size, and indistinguishable.
+                image.thumbnail((THUMBNAIL_SIZE, THUMBNAIL_SIZE), Image.Resampling.LANCZOS, reducing_gap=1.5)
+                image = ImageOps.exif_transpose(image)
+            finally:
+                if large:
+                    LARGE_DECODE_SLOTS.release()
+            image.info = {}
+            # Fast compression: previews are short-lived files in the runtime
+            # directory, and the cache's byte bound has room for them.
+            image.save(temporary, "PNG", compress_level=1)
+        return os.path.getsize(temporary) > 0
+    except Exception:  # Pillow raises many types for unreadable images; magick decides.
+        return False
+
+
+def thumbnail(data: bytes, extension: str, output: Path) -> bool:
+    """Write a PNG thumbnail of an image under hard limits, with Pillow or ImageMagick."""
     descriptor, temporary = tempfile.mkstemp(prefix=f".{output.name}.", suffix=".png",
                                              dir=output.parent)
     os.close(descriptor)
     try:
+        if render_pillow(data, extension, temporary):
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, output)
+            return True
+        if shutil.which("magick") is None:
+            return False
         result = subprocess.run(
             ["magick", "-limit", "memory", "128MiB", "-limit", "map", "256MiB",
              "-limit", "width", "16KP", "-limit", "height", "16KP",
@@ -243,14 +313,51 @@ def prune_previews(directory: Path, keep: set[str]) -> None:
             entry.unlink(missing_ok=True)
 
 
+def run_parallel(jobs: list, workers: int) -> list:
+    """Each job's result, in order; jobs run on up to `workers` threads."""
+    results = [None] * len(jobs)
+    errors: list[BaseException] = []
+    pending = iter(enumerate(jobs))
+    lock = threading.Lock()
+
+    def worker() -> None:
+        while True:
+            with lock:
+                item = next(pending, None)
+            if item is None:
+                return
+            index, job = item
+            try:
+                results[index] = job()
+            except BaseException as error:  # re-raised in the caller's thread
+                with lock:
+                    errors.append(error)
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(workers, len(jobs)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if errors:
+        raise errors[0]
+    return results
+
+
 def previews(lines: list[str]) -> dict[str, str]:
     directory = private_directory(preview_root())
     wanted = [line for line in lines if is_image_line(line)][:PREVIEW_LIMIT]
-    made = {}
-    for line in wanted:
-        path = make_preview(directory, line)
+    # Cached previews are answered at once; the rest decode and render on
+    # worker threads, each its own cliphist run.
+    found = {line: cached_preview(directory, preview_key(line)) for line in wanted}
+    for path in found.values():
         if path is not None:
-            made[line] = path
+            with contextlib.suppress(OSError):
+                os.utime(path)
+    missing = list(dict.fromkeys(line for line, path in found.items() if path is None))
+    for line, path in zip(missing, run_parallel([lambda line=line: make_preview(directory, line)
+                                                 for line in missing], PREVIEW_WORKERS)):
+        found[line] = path
+    made = {line: path for line, path in found.items() if path is not None}
     prune_previews(directory, {preview_key(line) for line in wanted})
     # The size bound may have dropped the oldest of this run's own previews.
     return {line: path.resolve().as_uri() for line, path in made.items() if path.exists()}
