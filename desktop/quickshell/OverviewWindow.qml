@@ -110,6 +110,8 @@ PanelWindow {
             Overview.close();
     }
 
+    readonly property var loadedView: viewLoader.item
+
     Loader {
         id: viewLoader
         anchors.fill: parent
@@ -117,9 +119,13 @@ PanelWindow {
         // to take the keyboard the overlay holds.
         focus: true
         active: root.visible && root.screen !== null
-        sourceComponent: OverviewView {
-            output: root.screen
-            opacity: root.presence
+        asynchronous: false
+        source: active ? Qt.resolvedUrl("OverviewView.qml") : ""
+        onLoaded: {
+            const loaded = root.loadedView;
+            if (!loaded) return;
+            loaded.output = Qt.binding(() => root.screen);
+            loaded.opacity = Qt.binding(() => root.presence);
         }
     }
 

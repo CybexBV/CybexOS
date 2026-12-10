@@ -122,6 +122,40 @@ test("each icon name is searched once; names without an icon again once the appl
     assert.doesNotMatch(source, /property bool started/);
 });
 
+test("native icon index handles lookups without calling Quickshell.iconPath", () => {
+    const source = read("Common/Icons.qml");
+    let qtCalls = 0;
+    let refreshes = 0;
+    const map = new Map([["firefox", "file:///icons/firefox.svg"]]);
+    let memo = { names: Object.create(null), count: 0 };
+    let replaced = 0;
+    const context = {
+        Quickshell: { iconPath: () => { qtCalls++; return "should-not-run"; } },
+        DesktopEntries: { applications: { values: [] } },
+        root: {
+            nativeIndex: {
+                path: key => map.get(key) || "",
+                refresh: () => { refreshes++; }
+            }
+        }
+    };
+    Object.defineProperty(context.root, "memo", { get: () => memo, set: value => { memo = value; replaced++; } });
+    vm.createContext(context);
+    for (const name of ["path", "forget", "recheck"])
+        vm.runInContext(functionBody(source, name), context);
+
+    assert.equal(context.path("firefox"), "file:///icons/firefox.svg");
+    assert.equal(context.path("missing"), "");
+    assert.equal(qtCalls, 0);
+    context.recheck();
+    assert.equal(refreshes, 1);
+    assert.equal(replaced, 0, "native refresh updates bindings via revisionChanged");
+    context.forget();
+    assert.equal(refreshes, 2);
+    assert.equal(replaced, 1);
+    assert.equal(qtCalls, 0);
+});
+
 test("FirstFrame passes shortly after the wallpaper's first frame", () => {
     // Icons asks again for missing icons only once it has passed (Icons.qml).
     const gate = read("Common/FirstFrame.qml");

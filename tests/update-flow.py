@@ -264,8 +264,8 @@ class Session(welcome.Session):
         assert text.count('    SoftwareUpdateWindow {}\n') == 1
         text = text.replace('    SoftwareUpdateWindow {}\n',
             '    SoftwareUpdateWindow { id: updateWindow; Component.onCompleted: shell.updateTestWindow = updateWindow }\n')
-        text = text.replace('        AssistantWindow {}',
-            '        AssistantWindow { id: reviewAssistant; Component.onCompleted: shell.updateTestAssistant = reviewAssistant }', 1)
+        text = text.replace('        id: assistantLoader\n',
+            '        id: assistantLoader\n        onItemChanged: shell.updateTestAssistant = item\n', 1)
         entry.write_text(text)
         chip = shell / 'Bar/Modules/Updates.qml'
         chip.write_text(chip.read_text().replace('        id: chip', '        id: chip\n        objectName: "updateTestIndicator"', 1))

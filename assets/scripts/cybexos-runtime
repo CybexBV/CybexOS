@@ -358,8 +358,14 @@ strip_stale_data_dirs() {
 # Only for sessions started before 1.0.35 (see strip_stale_data_dirs).
 scrub_stale_session_data_dirs() {
   local cleaned env_output line session_dirs=""
-  if [[ -n ${XDG_DATA_DIRS:-} ]] && cleaned=$(strip_stale_data_dirs "$XDG_DATA_DIRS"); then
-    export XDG_DATA_DIRS=$cleaned
+  if [[ -n ${XDG_DATA_DIRS:-} ]]; then
+    if cleaned=$(strip_stale_data_dirs "$XDG_DATA_DIRS"); then
+      export XDG_DATA_DIRS=$cleaned
+    else
+      # quickshell.service inherits systemd --user's XDG_DATA_DIRS; when no
+      # stale entry is present here, skip querying systemd on clean logins.
+      return 0
+    fi
   fi
   [[ ${CYBEXOS_RUNTIME_TESTING:-0} != 1 ]] || return 0
   env_output=$(systemctl --user show-environment 2>/dev/null) || return 0
@@ -394,13 +400,15 @@ exec_runtime() {
       # agent synchronously before QML registers its listener; this also
       # handles an upgrade while the previous agent is still running.
       # Older releases remain usable when rolling back or leaving dev mode.
-      if [[ ${CYBEXOS_RUNTIME_TESTING:-0} != 1 ]] && {
-          systemctl --user is-active --quiet hyprpolkitagent.service ||
-          [[ $(systemctl --user show hyprpolkitagent.service -p LoadState --value 2>/dev/null) == loaded ]];
-        }; then
+      if [[ ${CYBEXOS_RUNTIME_TESTING:-0} != 1 ]]; then
         if [[ -f $selected/PolkitWindow.qml ]]; then
-          systemctl --user stop hyprpolkitagent.service
-        else
+          # Only stop the legacy agent when it is actually running; avoids two
+          # systemctl round-trips on every modern login where it is absent.
+          if pgrep -u "$(id -u)" hyprpolkitagen >/dev/null 2>&1; then
+            systemctl --user stop hyprpolkitagent.service 2>/dev/null || true
+          fi
+        elif systemctl --user is-active --quiet hyprpolkitagent.service ||
+            [[ $(systemctl --user show hyprpolkitagent.service -p LoadState --value 2>/dev/null) == loaded ]]; then
           systemctl --user start --no-block hyprpolkitagent.service
         fi
       fi

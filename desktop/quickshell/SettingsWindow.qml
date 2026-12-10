@@ -1,6 +1,5 @@
 import QtQuick
 import "Common"
-import "Settings" as SettingsUi
 
 // AppWindow maps it on the output Settings was opened from, and maps it
 // again when its window is gone.
@@ -21,23 +20,36 @@ AppWindow {
     minimumSize: Qt.size(480, 400)
     onClosed: Settings.closePanel()
 
+    property bool viewLoaded: false
+    readonly property var view: viewLoader.item
+    onOpenChanged: if (open) viewLoaded = true
+    Component.onCompleted: if (open) viewLoaded = true
+
     Connections {
         target: Settings
 
         function onPresentPanel() { window.present(); }
     }
 
-    SettingsUi.SettingsView {
-        id: view
-        objectName: "settingsView"
+    // Load the Settings UI by URL on first open so its pages are not compiled
+    // during login startup.
+    Loader {
+        id: viewLoader
         anchors.fill: parent
-        implicitWidth: preferredWidth
-        implicitHeight: preferredHeight
-        availableWidth: window.width
-        availableHeight: window.height
-        onMoveRequested: window.startSystemMove()
+        focus: true
+        active: window.open || window.viewLoaded
+        asynchronous: false
+        source: active ? Qt.resolvedUrl("Settings/SettingsView.qml") : ""
+        onLoaded: {
+            const loaded = window.view;
+            if (!loaded) return;
+            loaded.objectName = "settingsView";
+            loaded.availableWidth = Qt.binding(() => window.width);
+            loaded.availableHeight = Qt.binding(() => window.height);
+            loaded.moveRequested.connect(() => window.startSystemMove());
+        }
         Keys.onEscapePressed: event => {
-            if (!view.handleEscape())
+            if (!window.view || !window.view.handleEscape())
                 Settings.closePanel();
             event.accepted = true;
         }

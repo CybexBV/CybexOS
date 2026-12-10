@@ -53,7 +53,7 @@ test("Super+Tab and the overview IPC target reach one overview", () => {
 
 test("a closed overview maps nothing and captures nothing", () => {
     assert.match(overviewWindow, /visible: Overview\.open \|\| presence > 0\.001/);
-    assert.match(overviewWindow, /Loader \{[\s\S]*?active: root\.visible && root\.screen !== null[\s\S]*?OverviewView \{/,
+    assert.match(overviewWindow, /Loader \{[\s\S]*?active: root\.visible && root\.screen !== null[\s\S]*?source: active \? Qt\.resolvedUrl\("OverviewView\.qml"\) : ""/,
         "the view, and every capture in it, exists only while the surface is mapped");
     assert.match(overviewWindow, /WlrLayershell\.layer: WlrLayer\.Overlay/);
     assert.match(overviewWindow, /WlrLayershell\.namespace: "qs-overview"/);
@@ -163,6 +163,7 @@ test("running web apps reuse their launcher's icon, name and pinned group", () =
         webApps: [{ id: "whatsapp", url: "https://web.whatsapp.com/" }],
         DesktopEntries: { byId: id => entries[id] || null,
             heuristicLookup: () => entries["brave"] },
+        Icons: { indexed: false, path: name => name },
         Quickshell: { iconPath: name => name }
     };
     context.root = context;

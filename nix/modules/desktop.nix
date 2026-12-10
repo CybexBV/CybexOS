@@ -163,6 +163,25 @@ in {
     # pam_systemd_loadkey reads root's user keyring, which systemd-cryptsetup
     # filled at unlock; SDDM's own session keyring must be linked to it.
     systemd.services.display-manager.serviceConfig.KeyringMode = lib.mkIf cfg.autoLogin "shared";
+    # Indexing every installed manual page at multi-user.target burns CPU and
+    # disk I/O right through login and the shell's first frame; defer it until
+    # after the desktop settles and keep it at idle priority.
+    systemd.services.mandb = lib.mkIf config.documentation.man.cache.enable {
+      wantedBy = lib.mkForce [ ];
+      serviceConfig = {
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        CPUWeight = 10;
+      };
+    };
+    systemd.timers.mandb = lib.mkIf config.documentation.man.cache.enable {
+      description = "Index manual pages after boot";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "3min";
+        AccuracySec = "1min";
+      };
+    };
     systemd.suppressedSystemUnits = [ "systemd-user-sessions.service" ];
     assertions = [{
       assertion = (userSessionsUnit.enable or true) && (userSessionsUnit.aliases or [ ]) == [ ]
@@ -432,7 +451,15 @@ in {
       path = with pkgs; [ wtype wl-clipboard libnotify ];
       # Loading on demand is a config.toml choice: live text needs the model
       # resident, and Settings turns it off with live text (docs/dictation.md).
-      serviceConfig = { ExecStart = "${cfg.dictationPackage}/bin/voxtype daemon"; Restart = "on-failure"; RestartSec = 5; };
+      # Lower priority keeps model loading from competing with Quickshell at login.
+      serviceConfig = {
+        ExecStart = "${cfg.dictationPackage}/bin/voxtype daemon";
+        Restart = "on-failure";
+        RestartSec = 5;
+        Nice = 10;
+        IOSchedulingClass = "idle";
+        CPUWeight = 20;
+      };
     };
     # Owns the assistant's agent processes, so a Quickshell restart (including
     # one the assistant's own change causes) never ends a turn. The agents
@@ -482,13 +509,16 @@ in {
     systemd.user.services.cybexos-personal-init = {
       description = "Install vendor agent skills without replacing user skills";
       wantedBy = [ "hyprland-session.target" ];
-      # Both make the skill links; one at a time.
+      # Both make the skill links; one at a time. Runs alongside Quickshell
+      # rather than blocking it, so seeding defaults or adding Flathub never
+      # holds back the desktop.
       after = [ "cybexos-agent-skills.service" ];
-      before = [ "quickshell.service" ];
       # Adds the account's Flathub remote once (lifecycle/bin/cybexos-personal-init).
       path = lib.optional config.services.flatpak.enable config.services.flatpak.package;
       serviceConfig = {
         Type = "oneshot";
+        Nice = 10;
+        IOSchedulingClass = "idle";
         ExecStart = "${cfg.updaterPackage}/bin/cybexos-personal-init";
         # The helper records removed defaults and never recreates them.
         ExecStartPost = "-${cfg.desktopPackage}/bin/cybexos-webapp seed";

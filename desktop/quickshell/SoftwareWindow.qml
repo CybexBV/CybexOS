@@ -1,6 +1,5 @@
 import QtQuick
 import "Common"
-import "Software" as SoftwareUi
 
 // Software: Explore, install and remove native apps. Opened from the
 // launcher, Settings → Applications and `cybexos-software`. Every install is
@@ -21,14 +20,25 @@ AppWindow {
     minimumSize: Qt.size(760, 520)
     onClosed: Software.close()
 
+    property bool viewLoaded: false
+    onOpenChanged: if (open) viewLoaded = true
+    Component.onCompleted: if (open) viewLoaded = true
+
     Connections {
         target: Software
         function onPresent() { window.present(); }
     }
 
-    SoftwareUi.SoftwareView {
+    Loader {
         anchors.fill: parent
         focus: true
+        active: window.open || window.viewLoaded
+        asynchronous: false
+        source: active ? Qt.resolvedUrl("Software/SoftwareView.qml") : ""
+        onLoaded: {
+            const loaded = item as Item;
+            if (loaded) loaded.focus = true;
+        }
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).

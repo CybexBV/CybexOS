@@ -406,9 +406,13 @@ Singleton {
     }
 
     onEnabledChanged: {
-        if (enabled)
-            refreshDefault();
-        else {
+        if (enabled) {
+            if (watchers > 0 || ready || warmUp.done)
+                refreshDefault();
+            else
+                warmUp.restart();
+        } else {
+            warmUp.stop();
             fetchProc.staleRuns += fetchProc.running ? 1 : 0;
             fetchProc.running = false;
             loading = false;
@@ -416,7 +420,7 @@ Singleton {
         }
     }
     onDaysAheadChanged: {
-        if (enabled)
+        if (enabled && (watchers > 0 || ready || warmUp.done))
             refreshDefault();
     }
 
@@ -425,8 +429,10 @@ Singleton {
     // this one read is only so the first Day sheet opens with events drawn.
     Timer {
         id: warmUp
+        property bool done: false
         interval: 12000
         onTriggered: {
+            done = true;
             if (root.enabled && !root.ready && !root.loading)
                 root.refreshDefault();
         }

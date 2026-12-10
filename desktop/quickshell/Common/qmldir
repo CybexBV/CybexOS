@@ -1,6 +1,9 @@
 # Sibling-type resolution inside Common/ relies on this explicit index; a
 # directory carrying a qmldir is no longer implicitly scanned, so every
 # Common/*.qml type must be listed. qmldir.test.cjs enforces that.
+# NotifImageFingerprint.qml and NativeIconIndex.qml are exempt: they import
+# CybexOS.Images 1.0 and load via fixed Loader URLs so source previews without
+# the native module degrade cleanly.
 
 
 singleton Theme Theme.qml

@@ -137,6 +137,41 @@ in stdenv.mkDerivation {
     chmod +x $out/libexec/cybexos-desktop-runtime-check
     export PATH=${lib.makeBinPath [ python ]}:$PATH
     patchShebangs $out
+    # Quickshell loads -p configs via virtual qs:@/ URLs, which Qt refuses to
+    # load or save in its QML disk cache. Loading the real root through a tiny
+    # file:// entry stub lets Qt load precompiled sibling .qmlc/.jsc bytecode
+    # directly from the read-only Nix store on every boot, including the first
+    # boot after an install or update. Development checkouts keep the raw
+    # shell.qml and hot-reload untouched.
+    qsRoot=$out/share/cybexos/runtime/quickshell
+    grep -q '^ShellRoot {$' "$qsRoot/shell.qml"
+    sed '0,/^ShellRoot {$/s//Scope {/' "$qsRoot/shell.qml" > "$qsRoot/ShellMain.qml"
+    cat > "$qsRoot/shell.qml" <<'EOF'
+import Quickshell
+
+ShellRoot {
+    settings.watchFiles: false
+    LazyLoader {
+        active: true
+        source: "file://" + Quickshell.shellDir + "/ShellMain.qml"
+    }
+}
+EOF
+    # Nix canonicalizes every store file's mtime to 1; match that timestamp
+    # before generating bytecode so Qt accepts every sibling .qmlc/.jsc.
+    find "$qsRoot" -type f \( -name '*.qml' -o -name '*.js' \) \
+      ! -path "$qsRoot/shell.qml" ! -path "$qsRoot/safe-mode/*" \
+      ! -path "$qsRoot/scripts/*" ! -path "$qsRoot/compat/*" \
+      -exec touch -d @1 {} +
+    jobs=''${NIX_BUILD_CORES:-4}
+    [ "$jobs" -gt 0 ] 2>/dev/null || jobs=$(nproc)
+    [ "$jobs" -le 16 ] || jobs=16
+    find "$qsRoot" -type f \( -name '*.qml' -o -name '*.js' \) \
+      ! -path "$qsRoot/shell.qml" ! -path "$qsRoot/safe-mode/*" \
+      ! -path "$qsRoot/scripts/*" ! -path "$qsRoot/compat/*" -print0 \
+      | xargs -0 -P "$jobs" -I{} sh -eu -c '
+          exec "$2" --only-bytecode -o "$1c" "$1"
+        ' _ {} "${qt6.qtdeclarative}/libexec/qmlcachegen"
   '';
   # The desktop's own icons get a cache too, for the same reason as the icons
   # above: after fixup, whose GTK hook drops icon caches from packages.
@@ -167,6 +202,11 @@ in stdenv.mkDerivation {
     done
     for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo; do
       test -r "$out/share/cybexos/runtime/quickshell/Shaders/$shader.frag.qsb"
+    done
+    # Precompiled QML/JS bytecode sits beside each file for instant file:// loading.
+    for cached in ShellMain.qmlc Bar/Bar.qmlc Common/Settings.qmlc Common/SettingsHelpers.jsc; do
+      test -r "$out/share/cybexos/runtime/quickshell/$cached"
+      [ "$(head -c 8 "$out/share/cybexos/runtime/quickshell/$cached")" = "qv4cdata" ]
     done
     test -r $out/share/cybexos/software/catalogue.json
     test -r $out/share/cybexos/software/icons/firefox.png

@@ -40,7 +40,10 @@ const DIRS = typeDirs();
 const EXEMPT = {
     "Common/NotifImageFingerprint.qml":
         "imports the native image module; Notifs loads its fixed URL lazily so "
-        + "source previews without the module disable dynamic-image dedupe safely"
+        + "source previews without the module disable dynamic-image dedupe safely",
+    "Common/NativeIconIndex.qml":
+        "imports the native image module; Icons loads its fixed URL optionally so "
+        + "source previews without the module fall back to Quickshell.iconPath safely"
 };
 
 function read(relative) {
@@ -123,6 +126,8 @@ test("every exemption still exists and still says why", () => {
 test("notification image fingerprint wrapper loads through one fixed lazy URL", () => {
     assert.match(read("Common/Notifs.qml"), /active:\s*false\s+asynchronous:\s*false\s+source:\s*"NotifImageFingerprint\.qml"/);
     assert.match(read("Common/NotifImageFingerprint.qml"), /import CybexOS\.Images 1\.0/);
+    assert.match(read("Common/Icons.qml"), /active:\s*true\s+asynchronous:\s*false\s+source:\s*"NativeIconIndex\.qml"/);
+    assert.match(read("Common/NativeIconIndex.qml"), /import CybexOS\.Images 1\.0/);
 });
 
 test("every vendored directory exists, says where it came from, and has no qmldir", () => {
