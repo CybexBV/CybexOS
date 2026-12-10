@@ -182,6 +182,55 @@ def ipc_limit(command):
     return int(re.search(r'CYBEXOS_IPC_TIMEOUT=([0-9]+) ', command).group(1))
 
 
+class QuickshellParityTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.source, self.installed = Path(temporary.name, 'source'), Path(temporary.name, 'installed')
+        (self.source / 'Bar').mkdir(parents=True)
+        (self.source / 'shell.qml').write_text('import Quickshell\n\nShellRoot {\n    id: shell\n}\n')
+        (self.source / 'Bar/Bar.qml').write_text('Item {}\n')
+        (self.source / 'helpers.js').write_text('.pragma library\n')
+        (self.installed / 'Bar').mkdir(parents=True)
+        (self.installed / 'shell.qml').write_text(parity.SHELL_STUB)
+        (self.installed / 'ShellMain.qml').write_text('import Quickshell\n\nScope {\n    id: shell\n}\n')
+        (self.installed / 'ShellMain.qmlc').write_bytes(b'qv4cdata-0')
+        (self.installed / 'Bar/Bar.qml').write_text('Item {}\n')
+        (self.installed / 'Bar/Bar.qmlc').write_bytes(b'qv4cdata-1')
+        (self.installed / 'helpers.js').write_text('.pragma library\n')
+        (self.installed / 'helpers.jsc').write_bytes(b'qv4cdata-2')
+
+    def test_the_stub_is_the_one_the_desktop_package_writes(self):
+        self.assertIn(parity.SHELL_STUB, (ROOT / 'nix/packages/desktop.nix').read_text())
+
+    def test_the_generated_entry_and_bytecode_match(self):
+        self.assertEqual(parity.compare_quickshell(self.source, self.installed)['files'], 2)
+
+    def test_a_changed_source_file_differs(self):
+        (self.installed / 'Bar/Bar.qml').write_text('Item { visible: false }\n')
+        with self.assertRaisesRegex(parity.ParityFailure, 'Bar/Bar.qml'):
+            parity.compare_quickshell(self.source, self.installed)
+
+    def test_a_changed_root_differs(self):
+        (self.installed / 'ShellMain.qml').write_text('import Quickshell\n\nScope {\n    id: other\n}\n')
+        with self.assertRaisesRegex(parity.ParityFailure, 'ShellMain.qml'):
+            parity.compare_quickshell(self.source, self.installed)
+
+    def test_bytecode_needs_its_source_and_header(self):
+        (self.installed / 'Bar/Gone.qmlc').write_bytes(b'qv4cdata')
+        with self.assertRaisesRegex(parity.ParityFailure, 'unexpected bytecode: Bar/Gone.qmlc'):
+            parity.compare_quickshell(self.source, self.installed)
+        (self.installed / 'Bar/Gone.qmlc').unlink()
+        (self.installed / 'Bar/Bar.qmlc').write_bytes(b'not bytecode')
+        with self.assertRaisesRegex(parity.ParityFailure, 'unexpected bytecode: Bar/Bar.qmlc'):
+            parity.compare_quickshell(self.source, self.installed)
+
+    def test_leftover_compiler_output_differs(self):
+        (self.installed / 'Bar/Bar.qmlc.aotstats').write_text('{}')
+        with self.assertRaisesRegex(parity.ParityFailure, 'Bar.qmlc.aotstats'):
+            parity.compare_quickshell(self.source, self.installed)
+
+
 class ShellIpcTests(unittest.TestCase):
     def test_reads_the_session_shell_with_the_vm_limit(self):
         command = qualification.shell_ipc('welcome status')
