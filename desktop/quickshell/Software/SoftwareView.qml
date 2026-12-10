@@ -58,27 +58,41 @@ FocusScope {
         anchors.bottom: bar.visible ? bar.top : parent.bottom
         width: parent.width
 
-        // The tab roots, kept for their scroll positions.
+        // The tab roots, kept for their scroll positions. Installed and
+        // Updates are made the first time they are shown, so opening
+        // Software builds only Explore.
         ExplorePage {
             anchors.fill: parent
             visible: root.view === "explore"
         }
-        InstalledPage {
+        Loader {
+            id: installedTab
+            property bool kept: false
             anchors.fill: parent
             visible: root.view === "installed"
+            active: visible || kept
+            onLoaded: kept = true
+            sourceComponent: InstalledPage {}
         }
-        UpdatesPage {
+        Loader {
+            id: updatesTab
+            property bool kept: false
             anchors.fill: parent
             visible: root.view === "updates"
+            active: visible || kept
+            onLoaded: kept = true
+            sourceComponent: UpdatesPage {}
         }
         Loader {
             id: pageLoader
             anchors.fill: parent
             active: root.view === "search" || root.page !== null
             visible: active
-            // One instance per page entry; a new entry starts at the top.
+            // One instance per page entry; a new entry starts at the top. A
+            // category's subcategory is not a new entry: its page filters
+            // the apps it already shows (CategoryPage).
             readonly property var entry: root.page
-            readonly property string key: root.page ? root.page.kind + ":" + root.page.id + ":" + (root.page.sub || "") : root.view
+            readonly property string key: root.page ? root.page.kind + ":" + root.page.id : root.view
             onKeyChanged: {
                 if (!active)
                     return;
@@ -128,10 +142,12 @@ FocusScope {
             }
         }
 
-        // First load, and a catalogue that could not be read.
+        // First load, and a catalogue that could not be read. The catalogue
+        // that ships with the system fills Explore and search meanwhile
+        // (Software.previewed); what is installed waits for the real one.
         Rectangle {
             anchors.fill: parent
-            visible: !Software.loaded
+            visible: !Software.loaded && (!Software.previewed || Software.loadError !== "" || root.view === "installed")
             color: Theme.panelSurface
             Column {
                 anchors.centerIn: parent

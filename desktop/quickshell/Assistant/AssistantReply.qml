@@ -97,6 +97,11 @@ AssistantSurface {
         if (visible)
             Assistant.followReply();
     }
+    // The window builds the reply the first time it opens, already shown.
+    Component.onCompleted: {
+        if (visible)
+            Assistant.followReply();
+    }
 
     Connections {
         target: Assistant
@@ -314,7 +319,9 @@ AssistantSurface {
                     visible: root.answerText !== ""
                     blockRadius: root.innerRadius
                     lead: true
-                    text: root.answerText
+                    // Hidden (while the next answer streams in, the box shut),
+                    // the answer is not parsed and laid out on every word.
+                    text: root.visible ? root.answerText : ""
                     color: Theme.textHi
                 }
 

@@ -25,6 +25,8 @@ Singleton {
     property var thumbnailPaths: ({})
     property var thumbnailPending: ({})
     property var thumbnailQueue: []
+    property var settledQueue: []
+    property bool settledFlushQueued: false
     // Sources handed to the running helper, in argument order, and how many
     // of its one-line-per-source answers have arrived.
     property var activeThumbnailBatch: []
@@ -122,18 +124,35 @@ Singleton {
     }
 
     // Records one helper answer. Anything that is not a cached file URL keeps
-    // the old behavior of showing the full image.
+    // the old behavior of showing the full image. Lines arriving in the same
+    // event-loop tick coalesce into one dictionary update so visible grid
+    // cells do not re-evaluate O(N^2) times on burst stdout reads.
     function settleThumbnail(source, cached) {
-        const pending = Object.assign({}, thumbnailPending);
-        delete pending[source];
-        thumbnailPending = pending;
-        const paths = Object.assign({}, thumbnailPaths);
-        if (cached.indexOf("file:") === 0) {
-            paths[source] = cached;
-        } else {
-            paths[source] = source;
-            console.warn("wallpaper thumbnail generation failed for", source);
+        settledQueue.push({ source: source, cached: cached });
+        if (!settledFlushQueued) {
+            settledFlushQueued = true;
+            Qt.callLater(flushSettledThumbnails);
         }
+    }
+
+    function flushSettledThumbnails() {
+        settledFlushQueued = false;
+        if (settledQueue.length === 0)
+            return;
+        const batch = settledQueue;
+        settledQueue = [];
+        const pending = Object.assign({}, thumbnailPending);
+        const paths = Object.assign({}, thumbnailPaths);
+        for (const item of batch) {
+            delete pending[item.source];
+            if (item.cached.indexOf("file:") === 0) {
+                paths[item.source] = item.cached;
+            } else {
+                paths[item.source] = item.source;
+                console.warn("wallpaper thumbnail generation failed for", item.source);
+            }
+        }
+        thumbnailPending = pending;
         thumbnailPaths = paths;
     }
 
@@ -147,6 +166,7 @@ Singleton {
         thumbnailAnswered = 0;
         for (let i = answered; i < batch.length; i++)
             settleThumbnail(batch[i], "");
+        flushSettledThumbnails();
         Qt.callLater(startNextThumbnail);
     }
 

@@ -143,8 +143,11 @@ AssistantSurface {
     Item {
         id: stream
         objectName: "assistantStream"
-        readonly property string tail: root.turn && !Assistant.waiting
-            ? AssistantTurnViews.streamTail(root.turn.text || "") : ""
+        // Only the answer's end is read, not the whole of it on every few
+        // words (the cut it makes is the same). Hidden, nothing is worked out.
+        readonly property string tail: root.turn && !Assistant.waiting && root.visible
+            ? AssistantTurnViews.streamTail(root.turn.text
+                ? String(root.turn.text).slice(-4 * AssistantTurnViews.STREAM_TAIL) : "") : ""
         readonly property real lineHeight: Math.ceil(streamText.font.pixelSize * 1.35)
         readonly property real cap: Math.max(lineHeight * 2, Math.min(lineHeight * 5, root.room * 0.3))
         readonly property real inset: Theme.scaled(4) + Theme.iconMedium + Theme.scaled(10)

@@ -2243,10 +2243,7 @@ Singleton {
             adoptConversations(params.conversations || []);
             break;
         case "turn.delta":
-            if (turn && params.id === turn.id)
-                turn = Object.assign({}, turn, { text: (turn.text || "") + (params.text || "") });
-            else if (side && params.id === side.id)
-                side = Object.assign({}, side, { text: (side.text || "") + (params.text || "") });
+            queueDelta(params.id, params.text || "");
             break;
         case "speech.progress":
             if (params.id === speechId)
@@ -2265,9 +2262,65 @@ Singleton {
             && (!Screens.focused || !screen || Screens.focused.name === screen.name);
     }
 
+    // ---- streamed words --------------------------------------------------------------
+    // The service sends the answer a few words at a time, often a hundred
+    // times a second. Each one used to replace `turn`, and every binding on
+    // it across the shell ran again for each. They are gathered here instead
+    // and added once a frame. A snapshot of the turn (turn.updated, or a
+    // request's answer) already holds every word sent before it, so the
+    // gathered words of that turn are dropped as it is adopted: the finished
+    // answer lands at once, whole.
+    property var deltaQueue: []
+    readonly property int deltaFlushMs: 32
+
+    function queueDelta(id, text) {
+        if (text === "")
+            return;
+        const last = deltaQueue.length > 0 ? deltaQueue[deltaQueue.length - 1] : null;
+        if (last && last.id === id)
+            last.text += text;
+        else
+            deltaQueue.push({ id: id, text: text });
+        if (!deltaFlush.running)
+            deltaFlush.start();
+    }
+
+    function dropDeltas(id) {
+        if (deltaQueue.length > 0)
+            deltaQueue = deltaQueue.filter(entry => entry.id !== id);
+    }
+
+    function flushDeltas() {
+        deltaFlush.stop();
+        const queued = deltaQueue;
+        if (queued.length === 0)
+            return;
+        deltaQueue = [];
+        let nextTurn = turn;
+        let nextSide = side;
+        for (const entry of queued) {
+            if (nextTurn && entry.id === nextTurn.id)
+                nextTurn = Object.assign({}, nextTurn, { text: (nextTurn.text || "") + entry.text });
+            else if (nextSide && entry.id === nextSide.id)
+                nextSide = Object.assign({}, nextSide, { text: (nextSide.text || "") + entry.text });
+        }
+        if (nextTurn !== turn)
+            turn = nextTurn;
+        if (nextSide !== side)
+            side = nextSide;
+    }
+
+    Timer {
+        id: deltaFlush
+        interval: root.deltaFlushMs
+        onTriggered: root.flushDeltas()
+    }
+
     // Takes the service's snapshot of the current turn, and reacts to the
     // moment it finishes.
     function adopt(next) {
+        if (next)
+            dropDeltas(next.id);
         const previous = turn;
         turn = next || null;
         if (!next || !previous || previous.id !== next.id)
@@ -2330,6 +2383,8 @@ Singleton {
 
     // The side lane's question: shown in the working box under the main one.
     function adoptSide(next) {
+        if (next)
+            dropDeltas(next.id);
         side = next || null;
     }
 
@@ -2453,7 +2508,8 @@ Singleton {
             root.speechAvailable = !!(result.speech && result.speech.available);
             root.adoptConversations(result.conversations || []);
             // A reconnect adopts the service's view of the turn; nothing is
-            // replayed.
+            // replayed, and words gathered before it are in it already.
+            root.deltaQueue = [];
             root.side = result.side || null;
             root.queue = result.queue || null;
             root.routines = result.routines || [];

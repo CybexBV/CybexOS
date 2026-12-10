@@ -1,18 +1,138 @@
 #!/usr/bin/env python3
 """Personal default applications and argv-safe desktop launch entry points."""
-import argparse
-import configparser
-import contextlib
 import json
 import os
-from pathlib import Path
-import re
-import shlex
-import subprocess
 import sys
-import tempfile
-import time
-from urllib.parse import quote, unquote, urlencode, urlsplit
+
+
+def _config_dir():
+    return os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+
+
+def _cache_file():
+    base = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    return os.path.join(base, 'cybexos', 'apps-cache-v2.json')
+
+
+def _fast_cache_file():
+    base = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    return os.path.join(base, 'cybexos', 'apps-fast-v1')
+
+
+def _stat_sig(path):
+    try:
+        st = os.stat(path)
+        return [st.st_ino, st.st_mtime_ns, st.st_size]
+    except OSError:
+        return None
+
+
+def environment_fingerprint():
+    """Fast stdlib-only fingerprint of every file/directory that can affect default apps."""
+    desktops = [d.lower() for d in os.environ.get('XDG_CURRENT_DESKTOP', '').split(':') if d]
+    locale_env = [os.environ.get(k, '') for k in ('LANG', 'LC_ALL', 'LC_MESSAGES')]
+    cfg_home = _config_dir()
+    cfg_dirs = [cfg_home, *(p for p in (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':') if p)]
+    data_home = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    data_dirs = [data_home, *(p for p in (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') if p)]
+    pref_sig = _stat_sig(os.path.join(cfg_home, 'cybexos', 'default-applications.json'))
+    term_names = [*(d + '-xdg-terminals.list' for d in desktops), 'xdg-terminals.list']
+    mime_names = [*(d + '-mimeapps.list' for d in desktops), 'mimeapps.list']
+    cfg_sigs = []
+    for folder in cfg_dirs:
+        for name in (*term_names, *mime_names):
+            cfg_sigs.append(_stat_sig(os.path.join(folder, name)))
+    data_sigs = []
+    for idx, base in enumerate(data_dirs):
+        app_dir = os.path.join(base, 'applications')
+        try:
+            real = os.path.realpath(app_dir)
+            st = os.stat(app_dir)
+            item = [real, st.st_ino, st.st_mtime_ns, _stat_sig(os.path.join(app_dir, 'mimeinfo.cache')),
+                    [_stat_sig(os.path.join(app_dir, name)) for name in mime_names]]
+            if idx == 0:
+                entries = []
+                with os.scandir(app_dir) as it:
+                    for entry in it:
+                        if entry.name.endswith('.desktop'):
+                            est = entry.stat(follow_symlinks=True)
+                            entries.append([entry.name, est.st_ino, est.st_mtime_ns, est.st_size])
+                entries.sort()
+                item.append(entries)
+            data_sigs.append(item)
+        except OSError:
+            data_sigs.append(None)
+    return [desktops, locale_env, cfg_dirs, data_dirs, pref_sig, cfg_sigs, data_sigs]
+
+
+def read_apps_cache(fp):
+    path = _cache_file()
+    try:
+        if os.path.islink(path):
+            return None
+        with open(path, encoding='utf-8') as stream:
+            doc = json.load(stream)
+        if isinstance(doc, dict) and doc.get('v') == 2 and doc.get('fp') == fp:
+            return doc
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _fast_main():
+    argv = sys.argv[1:]
+    if argv not in (['status'], ['effective-defaults'], ['terminal'], ['terminal', '--']):
+        return False
+    pref_file = os.path.join(_config_dir(), 'cybexos', 'default-applications.json')
+    choices = {}
+    pending = {}
+    try:
+        with open(pref_file, encoding='utf-8') as stream:
+            val = json.load(stream)
+        if (not isinstance(val, dict) or val.get('schema') != 1
+                or not isinstance(val.get('choices'), dict)
+                or not isinstance(val.get('pending', {}), dict)):
+            return False
+        choices = val['choices']
+        pending = val.get('pending', {})
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return False
+    if argv[0] == 'status' and pending:
+        return False
+    if argv[0] == 'terminal' and choices.get('terminal'):
+        return False
+    fp = environment_fingerprint()
+    cached = read_apps_cache(fp)
+    if not cached:
+        return False
+    if argv[0] == 'status' and isinstance(cached.get('status'), dict):
+        sys.stdout.write(json.dumps(cached['status']) + '\n')
+        return True
+    if argv[0] == 'effective-defaults' and isinstance(cached.get('effective_defaults'), dict):
+        sys.stdout.write(json.dumps(cached['effective_defaults']) + '\n')
+        return True
+    if argv[0] == 'terminal':
+        bare = cached.get('terminal_bare')
+        if isinstance(bare, list) and bare:
+            os.execvp(bare[0], bare)
+    return False
+
+
+if __name__ == '__main__' and _fast_main():
+    sys.exit(0)
+
+import argparse  # noqa: E402
+import configparser  # noqa: E402
+import contextlib  # noqa: E402
+from pathlib import Path  # noqa: E402
+import re  # noqa: E402
+import shlex  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import time  # noqa: E402
+from urllib.parse import quote, unquote, urlencode, urlsplit  # noqa: E402
 
 ROLES = {'browser': ['x-scheme-handler/http', 'x-scheme-handler/https', 'text/html'],
          'editor': ['text/plain'], 'pdf': ['application/pdf'],
@@ -44,6 +164,9 @@ TERMINAL_OPTIONS = {
 
 
 def libraries():
+    if 'site' not in sys.modules:
+        import site
+        site.main()
     import gi
     gi.require_version('Gio', '2.0')
     from gi.repository import Gio, GLib
@@ -57,7 +180,159 @@ def libraries():
 
 
 def config_root():
-    return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+    return Path(_config_dir())
+
+
+def cache_path():
+    return Path(_cache_file())
+
+
+def invalidate_cache():
+    for target in (cache_path(), Path(_fast_cache_file())):
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _write_fast_cache(existing):
+    """Write the companion flat cache verified by the native C fast-path."""
+    fast_path = Path(_fast_cache_file())
+    if fast_path.is_symlink():
+        return
+    env_keys = ('XDG_CURRENT_DESKTOP', 'XDG_CONFIG_HOME', 'XDG_CONFIG_DIRS',
+                'XDG_DATA_HOME', 'XDG_DATA_DIRS', 'HOME', 'LANG', 'LC_ALL', 'LC_MESSAGES')
+    meta = ['CYBEXOS_APPS_FAST_V1']
+    for key in env_keys:
+        val = os.environ.get(key, '')
+        if '\n' in val or '\r' in val or '\0' in val:
+            return
+        meta.append(f'ENV\t{key}\t{val}')
+
+    def add_stat(path_str):
+        if '\n' in path_str or '\r' in path_str or '\0' in path_str:
+            return False
+        try:
+            st = os.stat(path_str)
+            sec, nsec = divmod(st.st_mtime_ns, 1_000_000_000)
+            meta.append(f'STAT\t{st.st_ino}\t{sec}\t{nsec}\t{st.st_size}\t{path_str}')
+        except OSError:
+            meta.append(f'MISS\t{path_str}')
+        return True
+
+    desktops = [d.lower() for d in os.environ.get('XDG_CURRENT_DESKTOP', '').split(':') if d]
+    cfg_home = _config_dir()
+    cfg_dirs = [cfg_home, *(p for p in (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':') if p)]
+    data_home = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    data_dirs = [data_home, *(p for p in (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') if p)]
+    term_names = [*(d + '-xdg-terminals.list' for d in desktops), 'xdg-terminals.list']
+    mime_names = [*(d + '-mimeapps.list' for d in desktops), 'mimeapps.list']
+
+    pref_file = os.path.join(cfg_home, 'cybexos', 'default-applications.json')
+    if not add_stat(pref_file):
+        return
+    for folder in cfg_dirs:
+        for name in (*term_names, *mime_names):
+            if not add_stat(os.path.join(folder, name)):
+                return
+    for idx, base in enumerate(data_dirs):
+        app_dir = os.path.join(base, 'applications')
+        if not add_stat(app_dir):
+            return
+        try:
+            real = os.path.realpath(app_dir)
+            if '\n' in real or '\r' in real or '\0' in real:
+                return
+            os.stat(app_dir)
+        except OSError:
+            continue
+        meta.append(f'REAL\t{real}\t{app_dir}')
+        if not add_stat(os.path.join(app_dir, 'mimeinfo.cache')):
+            return
+        for name in mime_names:
+            if not add_stat(os.path.join(app_dir, name)):
+                return
+        if idx == 0:
+            count = 0
+            try:
+                with os.scandir(app_dir) as it:
+                    for entry in it:
+                        if entry.name.endswith('.desktop'):
+                            count += 1
+                            if not add_stat(entry.path):
+                                return
+            except OSError:
+                return
+            meta.append(f'DCOUNT\t{count}\t{app_dir}')
+
+    has_pending = 0
+    has_term_choice = 0
+    try:
+        with open(pref_file, encoding='utf-8') as stream:
+            pref_doc = json.load(stream)
+        if isinstance(pref_doc, dict):
+            has_pending = 1 if pref_doc.get('pending') else 0
+            choices = pref_doc.get('choices')
+            has_term_choice = 1 if isinstance(choices, dict) and choices.get('terminal') else 0
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return
+
+    meta.append(f'HAS_PENDING\t{has_pending}')
+    meta.append(f'HAS_TERM_CHOICE\t{has_term_choice}')
+    meta.append('END_META')
+
+    parts = [('\n'.join(meta) + '\n').encode('utf-8')]
+    if isinstance(existing.get('status'), dict):
+        blob = (json.dumps(existing['status']) + '\n').encode('utf-8')
+        parts.append(f'STATUS\t{len(blob)}\n'.encode('ascii'))
+        parts.append(blob)
+    if isinstance(existing.get('effective_defaults'), dict):
+        blob = (json.dumps(existing['effective_defaults']) + '\n').encode('utf-8')
+        parts.append(f'DEFAULTS\t{len(blob)}\n'.encode('ascii'))
+        parts.append(blob)
+    bare = existing.get('terminal_bare')
+    if isinstance(bare, list) and bare and all(isinstance(a, str) and '\0' not in a for a in bare):
+        parts.append(f'TERM_ARGC\t{len(bare)}\n'.encode('ascii'))
+        for arg in bare:
+            ab = arg.encode('utf-8')
+            parts.append(f'ARG\t{len(ab)}\n'.encode('ascii'))
+            parts.append(ab + b'\n')
+
+    payload = b''.join(parts)
+    if len(payload) > 512 * 1024:
+        return
+    fast_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix='.apps-fast-', dir=fast_path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(payload)
+        os.replace(temporary, fast_path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def write_apps_cache(fp, **updates):
+    path = cache_path()
+    try:
+        if path.is_symlink():
+            return
+        existing = read_apps_cache(fp) or {'v': 2, 'fp': fp}
+        existing.update(updates)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix='.apps-cache-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'w') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump(existing, stream, separators=(',', ':'))
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+        _write_fast_cache(existing)
+    except OSError:
+        pass
 
 
 def preference_path():
@@ -155,27 +430,48 @@ def current(role):
     return Gio.AppInfo.get_default_for_type(ROLES[role][0], False)
 
 
+def declared_choices_map(system=False):
+    """Parse terminal lists and mimeapps.list files once for all roles."""
+    desktops = [d.lower() for d in os.environ.get('XDG_CURRENT_DESKTOP', '').split(':') if d]
+    config_dirs = [*([] if system else [config_root()]), *map(Path, (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':'))]
+    result = {role: '' for role in ROLES}
+    for folder in config_dirs:
+        for name in [*(d + '-xdg-terminals.list' for d in desktops), 'xdg-terminals.list']:
+            path = folder / name
+            if path.is_file():
+                entries = [line.strip() for line in path.read_text().splitlines() if line.strip() and not line.startswith('#')]
+                if entries:
+                    result['terminal'] = entries[0].split(':')[0]
+                    break
+        if result['terminal']:
+            break
+    data_dirs = [*([] if system else [Path(os.environ.get('XDG_DATA_HOME') or str(Path.home() / '.local/share'))]),
+                 *map(Path, (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':'))]
+    remaining = {role: ROLES[role][0] for role in ROLES if role != 'terminal'}
+    for folder in [*config_dirs, *(d / 'applications' for d in data_dirs)]:
+        if not remaining:
+            break
+        for name in [*(d + '-mimeapps.list' for d in desktops), 'mimeapps.list']:
+            if not remaining:
+                break
+            path = folder / name
+            if not path.is_file():
+                continue
+            document = configparser.ConfigParser(interpolation=None, strict=False)
+            document.read(path)
+            if not document.has_section('Default Applications'):
+                continue
+            for role, mime in list(remaining.items()):
+                value = document.get('Default Applications', mime, fallback='')
+                if value:
+                    result[role] = value.split(';')[0].strip()
+                    del remaining[role]
+    return result
+
+
 def declared_choice(role, system=False):
     """The first declared choice; `system` skips this account's own files."""
-    desktops = [d.lower() for d in os.environ.get('XDG_CURRENT_DESKTOP', '').split(':') if d]
-    config_dirs = [*([] if system else [config_root()]), *map(Path, os.environ.get('XDG_CONFIG_DIRS', '/etc/xdg').split(':'))]
-    if role == 'terminal':
-        for folder in config_dirs:
-            for name in [*(d + '-xdg-terminals.list' for d in desktops), 'xdg-terminals.list']:
-                path = folder / name
-                if path.is_file():
-                    entries = [line.strip() for line in path.read_text().splitlines() if line.strip() and not line.startswith('#')]
-                    if entries: return entries[0].split(':')[0]
-        return ''
-    data_dirs = [*([] if system else [Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share')))]),
-                 *map(Path, os.environ.get('XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':'))]
-    for folder in [*config_dirs, *(d / 'applications' for d in data_dirs)]:
-        for name in [*(d + '-mimeapps.list' for d in desktops), 'mimeapps.list']:
-            document = configparser.ConfigParser(interpolation=None, strict=False)
-            document.read(folder / name)
-            value = document.get('Default Applications', ROLES[role][0], fallback='')
-            if value: return value.split(';')[0].strip()
-    return ''
+    return declared_choices_map(system=system).get(role, '')
 
 
 def settle():
@@ -195,16 +491,42 @@ def settle():
     return settled
 
 
+def _terminal_bare_argv(identifier):
+    """Direct argv for launching the selected terminal with no command/options, or None."""
+    if not identifier:
+        return None
+    app = desktop_app(identifier)
+    if not app:
+        return None
+    try:
+        _, GLib, _ = libraries()
+        _, command = GLib.shell_parse_argv(app.get_commandline() or '')
+    except Exception:
+        return None
+    command = [token for token in command if not re.fullmatch(r'%[fFuU]', token)]
+    if not command or any('%' in token.replace('%%', '') for token in command):
+        return None
+    return [token.replace('%%', '%') for token in command]
+
+
 def status():
+    preferences = load_preferences()
+    fp = environment_fingerprint()
+    if not pending_choices(preferences):
+        cached = read_apps_cache(fp)
+        if cached and isinstance(cached.get('status'), dict):
+            return cached['status']
     Gio, _, Desktop = libraries()
     settled = settle()
     preferences = load_preferences()
     saved, waiting = preferences['choices'], pending_choices(preferences)
     applications = [a for a in Gio.AppInfo.get_all() if isinstance(a, Desktop)]
+    user_declared = declared_choices_map(system=False)
+    sys_declared = declared_choices_map(system=True)
     result = {}
     for role in ROLES:
         actual = current(role)
-        missing = saved.get(role) and declared_choice(role) == saved[role] and desktop_app(saved[role]) is None
+        missing = saved.get(role) and user_declared.get(role, '') == saved[role] and desktop_app(saved[role]) is None
         chosen = saved[role] if missing else actual.get_id() if actual else ''
         choices = [{'value': a.get_id(), 'label': a.get_display_name()} for a in applications
                    if listed(a, role) and compatible(a, role)]
@@ -215,9 +537,15 @@ def status():
                         'unavailable': bool(missing), 'choices': choices,
                         # What Cybex OS and the machine's configuration choose, and
                         # whether this account chose for itself in Settings or Software.
-                        'system': declared_choice(role, system=True), 'personal': role in saved,
+                        'system': sys_declared.get(role, ''), 'personal': role in saved,
                         'pending': waiting.get(role, '')}
-    return {'roles': result, 'settled': settled}
+    out = {'roles': result, 'settled': settled}
+    if not settled and not waiting:
+        eff = {role: result[role]['effective'] for role in ('browser', 'terminal', 'files')}
+        term_id = eff['terminal']
+        write_apps_cache(fp, status=out, effective_defaults=eff,
+                         terminal_id=term_id, terminal_bare=_terminal_bare_argv(term_id))
+    return out
 
 
 def effective_defaults():
@@ -225,10 +553,17 @@ def effective_defaults():
     # and every role's choice list. Use the same GIO/terminal
     # resolution as full status, including unavailable-default fallbacks.
     load_choices()
+    fp = environment_fingerprint()
+    cached = read_apps_cache(fp)
+    if cached and isinstance(cached.get('effective_defaults'), dict):
+        return cached['effective_defaults']
     result = {}
     for role in ('browser', 'terminal', 'files'):
         app = current(role)
         result[role] = app.get_id() if app else ''
+    term_id = result['terminal']
+    write_apps_cache(fp, effective_defaults=result,
+                     terminal_id=term_id, terminal_bare=_terminal_bare_argv(term_id))
     return result
 
 
@@ -254,6 +589,7 @@ def select(role, identifier):
     preferences['choices'][role] = identifier
     preferences['pending'].pop(role, None)
     save_preferences(preferences)
+    invalidate_cache()
 
 
 def choose(role, identifier, when_installed=False):
@@ -265,6 +601,7 @@ def choose(role, identifier, when_installed=False):
         preferences = load_preferences()
         preferences['pending'][role] = {'id': identifier, 'since': int(time.time())}
         save_preferences(preferences)
+        invalidate_cache()
     else:
         raise ValueError('Choose an installed application that supports this use.')
     return status()
@@ -274,6 +611,7 @@ def cancel(role):
     preferences = load_preferences()
     if preferences['pending'].pop(role, None) is not None:
         save_preferences(preferences)
+        invalidate_cache()
     return status()
 
 
@@ -313,6 +651,7 @@ def reset(role):
     preferences['choices'].pop(role, None)
     preferences['pending'].pop(role, None)
     save_preferences(preferences)
+    invalidate_cache()
     return status()
 
 
@@ -324,9 +663,10 @@ def notify(title, message):
 
 
 def warn_fallback(role):
-    _, _, Desktop = libraries()
     saved = load_choices().get(role)
-    if saved and declared_choice(role) == saved and desktop_app(saved) is None:
+    if not saved:
+        return
+    if declared_choice(role) == saved and desktop_app(saved) is None:
         notify('Default application unavailable',
                'Using an available application. Your saved choice is unchanged; review Settings → Applications.')
 
@@ -361,8 +701,19 @@ def own_terminal_argv(identifier, arguments):
 
 def terminal(arguments):
     warn_fallback('terminal')
-    result = subprocess.run(['xdg-terminal-exec', '--print-id'], text=True, capture_output=True, timeout=10)
-    identifier = result.stdout.strip().split(':')[0] if result.returncode == 0 else ''
+    fp = environment_fingerprint()
+    cached = read_apps_cache(fp)
+    if cached and isinstance(cached.get('terminal_id'), str):
+        identifier = cached['terminal_id']
+        bare = cached.get('terminal_bare')
+    else:
+        result = subprocess.run(['xdg-terminal-exec', '--print-id'], text=True, capture_output=True, timeout=10)
+        identifier = result.stdout.strip().split(':')[0] if result.returncode == 0 else ''
+        bare = _terminal_bare_argv(identifier)
+        if identifier:
+            write_apps_cache(fp, terminal_id=identifier, terminal_bare=bare)
+    if arguments in ([], ['--']) and isinstance(bare, list) and bare:
+        os.execvp(bare[0], bare)
     own = own_terminal_argv(identifier, arguments) if identifier in TERMINAL_OPTIONS else None
     if own:
         os.execvp(own[0], own)

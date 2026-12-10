@@ -17,8 +17,11 @@ PageScroll {
     readonly property string sub: entry.sub || ""
     readonly property color tint: category && Helpers.parseHex(category.color) ? category.color : Theme.accent
     readonly property var collection: Helpers.collection(profile, Software.appsById)
-    readonly property var apps: kind === "collection" ? collection.apps
-        : Helpers.inCategory(Software.apps, category ? category.id : "", sub)
+    // Every app of the category, made once: choosing a subcategory hides the
+    // other rows instead of making the page and its rows again.
+    readonly property var listed: kind === "collection" ? collection.apps
+        : Helpers.inCategory(Software.apps, category ? category.id : "", "")
+    readonly property var apps: sub === "" ? listed : listed.filter(app => root.shows(app))
     readonly property var picks: category ? Helpers.editorsChoice(Software.apps, Software.catalogue.featured || [], category.id, sub, 3) : []
     readonly property string subName: {
         const value = category ? (category.subcategories || []).find(item => item.id === root.sub) : null;
@@ -26,6 +29,11 @@ PageScroll {
     }
 
     objectName: "softwareCategoryPage"
+    // inCategory()'s filter for the subcategory; its sort is stable, so the
+    // rows shown keep the order a page for the subcategory alone had.
+    function shows(app) { return sub === "" || app.subcategory === sub; }
+    // A shorter list may end above the place the page was scrolled to.
+    onSubChanged: Qt.callLater(root.returnToBounds)
 
     Row {
         spacing: Theme.scaled(14)
@@ -128,7 +136,7 @@ PageScroll {
 
     SoftwareButton {
         objectName: "softwareCollectionInstallAll"
-        visible: root.profile !== null && root.collection.missing.length > 0
+        visible: !Software.previewed && root.profile !== null && root.collection.missing.length > 0
         big: true
         primary: true
         glyph: "plus"
@@ -170,10 +178,11 @@ PageScroll {
         columnSpacing: Theme.scaled(12)
         rowSpacing: Theme.scaled(2)
         Repeater {
-            model: root.apps
+            model: root.listed
             delegate: AppRow {
                 required property var modelData
                 objectName: "softwareAppRow"
+                visible: root.shows(modelData)
                 width: (grid.width - grid.columnSpacing * (grid.columns - 1)) / grid.columns
                 app: modelData
             }

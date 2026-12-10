@@ -31,8 +31,8 @@ Singleton {
         show(targetScreen);
     }
 
-    // `cybexos-runtime ipc launcher open clipboard` (Super+Ctrl+V). Opening
-    // never toggles closed: the key always shows the requested tab.
+    // Super+Ctrl+V (global shortcut) or `cybexos-runtime ipc launcher open clipboard`.
+    // Opening never toggles closed: the key always shows the requested tab.
     function openProvider(providerId, targetScreen) {
         openRequest = ProviderHelpers.openTarget(providerId);
         if (open) {

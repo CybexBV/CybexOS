@@ -25,6 +25,11 @@ Surface {
 
     property string tab: "overview"
     property bool closedSinceShown: false
+    // Prewarm DrawerNotifications right after the prewarmed drawer finishes
+    // loading. Using a synchronous load once the drawer itself is ready ensures
+    // Qt actually builds the tab behind the hidden window instead of stalling
+    // an async incubator until Super+N opens.
+    property bool notificationsWarm: false
 
     padding: Theme.panelPadding
     spacing: Theme.scaled(14)
@@ -99,6 +104,26 @@ Surface {
     Component.onCompleted: {
         const name = Popouts.currentName;
         tab = PanelRegistry.drawerTab(name) || "overview";
+        Qt.callLater(() => { root.notificationsWarm = true; });
+    }
+
+    function syncTarget(name: string): void {
+        if (!Popouts.open) {
+            root.closedSinceShown = true;
+            return;
+        }
+        if (name !== "" && name !== Popouts.currentName)
+            return;
+        const tab = PanelRegistry.drawerTab(Popouts.currentName);
+        if (tab === "")
+            return;
+        // A new opening forgets the heights the last one held.
+        if (root.closedSinceShown) {
+            root.closedSinceShown = false;
+            bodyViewport.tabHeights = ({});
+        }
+        root.tab = tab;
+        bodyViewport.remember();
     }
 
     // Follow the presenting name while it is a drawer name. When another
@@ -108,20 +133,7 @@ Surface {
         target: Popouts
 
         function onChanged() {
-            if (!Popouts.open) {
-                root.closedSinceShown = true;
-                return;
-            }
-            const tab = PanelRegistry.drawerTab(Popouts.currentName);
-            if (tab === "")
-                return;
-            // A new opening forgets the heights the last one held.
-            if (root.closedSinceShown) {
-                root.closedSinceShown = false;
-                bodyViewport.tabHeights = ({});
-            }
-            root.tab = tab;
-            bodyViewport.remember();
+            root.syncTarget(Popouts.currentName);
         }
     }
 
@@ -187,16 +199,94 @@ Surface {
             flickDeceleration: 3000
             clip: true
 
-            Loader {
+            // Keep visited tab bodies alive in per-tab Loaders gated by
+            // `visible: root.tab === "<id>"`. Hidden tabs still release every
+            // Claim immediately (visible === false), while switching tabs skips
+            // destroying and rebuilding 500-850 line tab trees synchronously.
+            Item {
                 id: bodyLoader
 
+                readonly property var activeLoader: root.tab === "sound" ? soundLoader
+                    : root.tab === "network" ? networkLoader
+                    : root.tab === "bluetooth" ? bluetoothLoader
+                    : root.tab === "power" ? powerLoader
+                    : root.tab === "notifications" ? notificationsLoader
+                    : overviewLoader
+                readonly property var item: activeLoader ? activeLoader.item : null
+
                 width: Math.max(0, bodyFlick.width - root.scrollGutter)
-                sourceComponent: root.tab === "sound" ? soundTab
-                    : root.tab === "network" ? networkTab
-                    : root.tab === "bluetooth" ? bluetoothTab
-                    : root.tab === "power" ? powerTab
-                    : root.tab === "notifications" ? notificationsTab
-                    : overviewTab
+                implicitHeight: activeLoader ? activeLoader.implicitHeight : 0
+                height: implicitHeight
+
+                Loader {
+                    id: overviewLoader
+                    property bool visited: false
+                    readonly property bool selected: root.tab === "overview"
+                    onSelectedChanged: if (selected) visited = true
+                    Component.onCompleted: if (selected) visited = true
+                    width: parent.width
+                    active: visited
+                    visible: selected
+                    sourceComponent: overviewTab
+                }
+                Loader {
+                    id: soundLoader
+                    property bool visited: false
+                    readonly property bool selected: root.tab === "sound"
+                    onSelectedChanged: if (selected) visited = true
+                    Component.onCompleted: if (selected) visited = true
+                    width: parent.width
+                    active: visited
+                    visible: selected
+                    sourceComponent: soundTab
+                }
+                Loader {
+                    id: networkLoader
+                    property bool visited: false
+                    readonly property bool selected: root.tab === "network"
+                    onSelectedChanged: if (selected) visited = true
+                    Component.onCompleted: if (selected) visited = true
+                    width: parent.width
+                    active: visited
+                    visible: selected
+                    sourceComponent: networkTab
+                }
+                Loader {
+                    id: bluetoothLoader
+                    property bool visited: false
+                    readonly property bool selected: root.tab === "bluetooth"
+                    onSelectedChanged: if (selected) visited = true
+                    Component.onCompleted: if (selected) visited = true
+                    width: parent.width
+                    active: visited
+                    visible: selected
+                    sourceComponent: bluetoothTab
+                }
+                Loader {
+                    id: powerLoader
+                    property bool visited: false
+                    readonly property bool selected: root.tab === "power"
+                    onSelectedChanged: if (selected) visited = true
+                    Component.onCompleted: if (selected) visited = true
+                    width: parent.width
+                    active: visited
+                    visible: selected
+                    sourceComponent: powerTab
+                }
+                Loader {
+                    id: notificationsLoader
+                    property bool visited: false
+                    readonly property bool selected: root.tab === "notifications"
+                    onSelectedChanged: if (selected) visited = true
+                    Component.onCompleted: if (selected) visited = true
+                    width: parent.width
+                    // DrawerNotifications holds no Claims, subprocesses or
+                    // active timers while hidden; prewarming it once the drawer
+                    // finishes loading makes cold Super+N instant.
+                    active: visited || root.notificationsWarm
+                    visible: selected
+                    sourceComponent: notificationsTab
+                }
             }
         }
 

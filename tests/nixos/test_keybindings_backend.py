@@ -248,6 +248,44 @@ class KeybindingsBackend(unittest.TestCase):
         self.assertFalse(result['success'])
         self.run.assert_not_called()
 
+    def test_hyprland_batch_socket_parses_binds_and_devices_without_hyprctl(self):
+        import socket
+        import threading
+        sig = 'test-hypr-sig'
+        with tempfile.TemporaryDirectory(prefix='hypr-batch-') as tmp:
+            sock_dir = Path(tmp) / 'hypr' / sig
+            sock_dir.mkdir(parents=True)
+            sock_path = sock_dir / '.socket.sock'
+            received = []
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(sock_path))
+            srv.listen(2)
+
+            def serve():
+                conn, _ = srv.accept()
+                with conn:
+                    received.append(conn.recv(256).decode())
+                    payload = json.dumps([{'modmask': 64, 'key': 'Return', 'dispatcher': 'exec'}]) \
+                        + '\n\n\n' \
+                        + json.dumps({'keyboards': [{'main': True, 'layout': 'us', 'active_keymap': 'English (US)'}]})
+                    conn.sendall(payload.encode())
+
+            t = threading.Thread(target=serve, daemon=True)
+            t.start()
+            try:
+                # Temporarily restore default `run` so snapshot takes the direct socket batch path.
+                with patch.object(backend, 'run', backend._default_run), \
+                        patch.dict(os.environ, {'XDG_RUNTIME_DIR': tmp, 'HYPRLAND_INSTANCE_SIGNATURE': sig}), \
+                        patch.object(backend, 'active_map', return_value={'36': 'Return'}) as active_map:
+                    snap = self.service.snapshot()
+            finally:
+                t.join(timeout=2)
+                srv.close()
+        self.assertEqual(received, ['[[BATCH]]j/binds;j/devices'])
+        self.assertEqual(len(snap['binds']), 1)
+        self.assertEqual(snap['binds'][0]['key'], 'Return')
+        active_map.assert_called_once_with([{'main': True, 'layout': 'us', 'active_keymap': 'English (US)'}])
+
 
 if __name__ == '__main__':
     unittest.main()

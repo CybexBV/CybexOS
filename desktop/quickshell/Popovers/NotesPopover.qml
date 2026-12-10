@@ -507,55 +507,51 @@ Surface {
                 }
             }
 
-            Flickable {
+            ListView {
                 id: noteList
 
                 visible: Notes.count > 0
                 width: parent.width
-                height: visible ? Math.min(noteColumn.implicitHeight,
+                readonly property real rowStride: Theme.scaled(44) + spacing
+                readonly property real fullContentHeight: Notes.count > 0
+                    ? Notes.count * Theme.scaled(44) + Math.max(0, Notes.count - 1) * spacing : 0
+                height: visible ? Math.min(fullContentHeight,
                     Math.max(1, root.heightEnvelope - root.padding * 2
                         - overviewHeader.height - overviewColumn.spacing
                         - (overviewStatus.visible
                             ? overviewStatus.height + overviewColumn.spacing : 0))) : 0
-                // Count is the canonical visibility gate; deriving it from
-                // descendants creates a zero-height cycle on some Qt builds.
-                contentWidth: width
-                contentHeight: noteColumn.implicitHeight
+                spacing: Theme.scaled(3)
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
+                reuseItems: true
+                cacheBuffer: Theme.scaled(220)
+                // Emptied while the list is hidden behind the editor, so
+                // a body commit does not rebuild every card unseen.
+                model: root.editing ? [] : Notes.records
 
-                Column {
-                    id: noteColumn
-                    width: parent.width
-                    spacing: Theme.scaled(3)
+                delegate: Rectangle {
+                    id: noteCard
 
-                    // Emptied while the list is hidden behind the editor, so
-                    // a body commit does not rebuild every card unseen.
-                    Repeater {
-                        model: root.editing ? [] : Notes.records
+                    required property var modelData
+                    required property int index
+                    readonly property bool titleBusy:
+                        Notes.titlePending(modelData.id)
+                    readonly property string titleFailure:
+                        Notes.titleError(modelData.id)
+                    readonly property string compactTime:
+                        NotesHelpers.relativeTimeLabel(
+                            modelData.updatedAt, root.relativeNow,
+                            (template, values) => I18n.format(template, values))
+                    readonly property string rowStatus: titleBusy
+                        ? I18n.tr("Generating…") : titleFailure !== ""
+                            ? I18n.tr("Title failed") : compactTime
+                    readonly property bool actionsRevealed: noteHover.hovered
+                        || activeFocus || cardActions.activeFocus
+                    readonly property string exactModified:
+                        root.modifiedDescription(modelData.updatedAt)
 
-                        delegate: Rectangle {
-                            id: noteCard
-
-                            required property var modelData
-                            readonly property bool titleBusy:
-                                Notes.titlePending(modelData.id)
-                            readonly property string titleFailure:
-                                Notes.titleError(modelData.id)
-                            readonly property string compactTime:
-                                NotesHelpers.relativeTimeLabel(
-                                    modelData.updatedAt, root.relativeNow,
-                                    (template, values) => I18n.format(template, values))
-                            readonly property string rowStatus: titleBusy
-                                ? I18n.tr("Generating…") : titleFailure !== ""
-                                    ? I18n.tr("Title failed") : compactTime
-                            readonly property bool actionsRevealed: noteHover.hovered
-                                || activeFocus || cardActions.activeFocus
-                            readonly property string exactModified:
-                                root.modifiedDescription(modelData.updatedAt)
-
-                            width: parent.width
-                            height: Theme.scaled(44)
+                    width: ListView.view ? ListView.view.width : 0
+                    height: Theme.scaled(44)
                             radius: Theme.rowRadius
                             color: noteHover.hovered || activeFocus
                                 || cardActions.activeFocus
@@ -563,6 +559,10 @@ Surface {
                             border.width: Theme.focusWidth(activeFocus)
                             border.color: Theme.focusRing
                             activeFocusOnTab: true
+                            onActiveFocusChanged: {
+                                if (activeFocus)
+                                    noteList.positionViewAtIndex(noteCard.index, ListView.Contain);
+                            }
                             Accessible.role: Accessible.Button
                             Accessible.name: I18n.format("Edit note: %1", [modelData.title])
                             Accessible.description: titleBusy
@@ -581,6 +581,22 @@ Surface {
                                 } else if (event.key === Qt.Key_Delete) {
                                     root.deleteCard(noteCard.modelData.id);
                                     event.accepted = true;
+                                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                                    const step = event.key === Qt.Key_Down ? 1 : -1;
+                                    const next = noteCard.index + step;
+                                    if (next >= 0 && next < noteList.count) {
+                                        noteList.positionViewAtIndex(next, ListView.Contain);
+                                        const target = noteList.itemAtIndex(next);
+                                        if (target)
+                                            target.forceActiveFocus();
+                                        else
+                                            Qt.callLater(() => {
+                                                const later = noteList.itemAtIndex(next);
+                                                if (later)
+                                                    later.forceActiveFocus();
+                                            });
+                                        event.accepted = true;
+                                    }
                                 }
                             }
 
@@ -665,8 +681,6 @@ Surface {
                                 font.weight: Theme.weightSemibold
                                 color: Theme.textHi
                             }
-                        }
-                    }
                 }
 
                 ScrollChrome {

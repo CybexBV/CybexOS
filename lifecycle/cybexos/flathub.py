@@ -14,19 +14,14 @@ itself is added from the copy of Flathub's repository file that ships here
 downloaded. Installs, updates and removals run in a transient user service,
 so closing Software or restarting the shell does not interrupt them.
 """
-import html
-from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import subprocess
+import threading
 import time
-import urllib.error
-import urllib.request
-import uuid
 
 from .common import CommandFailure, Failure, Runner, atomic, locked, read
 
@@ -70,6 +65,7 @@ def enabled(path=ENABLED):
 
 
 def architecture():
+    import platform
     machine = platform.machine()
     return {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(machine, machine)
 
@@ -84,6 +80,8 @@ def state_directory(state=None):
 
 def fetch(url, body=None, limit=2 * 1024 * 1024):
     """A JSON document from Flathub's API; None when it has no such entry."""
+    import urllib.error
+    import urllib.request
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(url, data=data, headers={
         'User-Agent': 'cybexos-software/1', 'Accept': 'application/json',
@@ -106,44 +104,55 @@ def fetch(url, body=None, limit=2 * 1024 * 1024):
 
 
 def text(value, limit):
-    return re.sub(r'\s+', ' ', html.unescape(value)).strip()[:limit] if isinstance(value, str) else ''
+    if not isinstance(value, str):
+        return ''
+    if '&' in value:
+        import html
+        value = html.unescape(value)
+    return re.sub(r'\s+', ' ', value).strip()[:limit]
 
 
 def media(url):
     return url if isinstance(url, str) and MEDIA.fullmatch(url) else ''
 
 
-class Paragraphs(HTMLParser):
-    """AppStream description markup reduced to paragraphs and list items."""
-    def __init__(self):
-        super().__init__()
-        self.blocks, self.current, self.item = [], [], False
+def _make_paragraphs_parser():
+    from html.parser import HTMLParser
 
-    def flush(self):
-        value = re.sub(r'\s+', ' ', ''.join(self.current)).strip()
-        if value:
-            self.blocks.append(('• ' if self.item else '') + value)
-        self.current = []
+    class Paragraphs(HTMLParser):
+        """AppStream description markup reduced to paragraphs and list items."""
+        def __init__(self):
+            super().__init__()
+            self.blocks, self.current, self.item = [], [], False
 
-    def handle_starttag(self, tag, attrs):
-        if tag in ('p', 'li'):
-            self.flush()
-            self.item = tag == 'li'
+        def flush(self):
+            value = re.sub(r'\s+', ' ', ''.join(self.current)).strip()
+            if value:
+                self.blocks.append(('• ' if self.item else '') + value)
+            self.current = []
 
-    def handle_endtag(self, tag):
-        if tag in ('p', 'li', 'ul', 'ol'):
-            self.flush()
-            self.item = False
+        def handle_starttag(self, tag, attrs):
+            if tag in ('p', 'li'):
+                self.flush()
+                self.item = tag == 'li'
 
-    def handle_data(self, data):
-        self.current.append(data)
+        def handle_endtag(self, tag):
+            if tag in ('p', 'li', 'ul', 'ol'):
+                self.flush()
+                self.item = False
+
+        def handle_data(self, data):
+            self.current.append(data)
+
+    return Paragraphs()
 
 
 def description(markup):
     """Paragraphs for the app page; Flathub's own packaging notes stay in."""
     if not isinstance(markup, str):
         return []
-    parser = Paragraphs()
+    import html
+    parser = _make_paragraphs_parser()
     parser.feed(markup)
     parser.close()
     parser.flush()
@@ -316,17 +325,43 @@ def details(app_id, *, run=None, get=None, allowed=None):
         raise Failure('Invalid Flathub app ID.')
     get = get or fetch
     allowed = proprietary_allowed() if allowed is None else allowed
-    data = get(API + 'appstream/' + app_id)
+    # The three answers don't depend on each other: ask for them at once with
+    # lightweight daemon threads (no concurrent.futures/logging import), so
+    # opening an app waits for one round trip, and an appstream error returns
+    # immediately without waiting for summary or verification to time out.
+    paths = ('appstream/' + app_id, 'summary/' + app_id, 'verification/' + app_id + '/status')
+    outcomes = [[None, None] for _ in paths]
+
+    def _ask(idx, url):
+        try:
+            outcomes[idx][0] = get(url)
+        except BaseException as exc:
+            outcomes[idx][1] = exc
+
+    threads = [threading.Thread(target=_ask, args=(i, API + p), daemon=True) for i, p in enumerate(paths)]
+    for t in threads:
+        t.start()
+    threads[0].join()
+    if outcomes[0][1] is not None:
+        raise outcomes[0][1]
+    data = outcomes[0][0]
     if data is None:
         raise Failure("Flathub doesn't have this app.")
     if not isinstance(data, dict) or data.get('id') != app_id:
         raise Failure('Flathub returned an invalid answer. Try again later.')
-    summary = get(API + 'summary/' + app_id) or {}
+    threads[1].join()
+    if outcomes[1][1] is not None:
+        raise outcomes[1][1]
+    summary = outcomes[1][0] or {}
     summary = summary if isinstance(summary, dict) else {}
-    try:
-        verification = get(API + 'verification/' + app_id + '/status') or {}
-    except Failure:
-        verification = {}
+    threads[2].join()
+    if outcomes[2][1] is not None:
+        if isinstance(outcomes[2][1], Failure):
+            verification = {}
+        else:
+            raise outcomes[2][1]
+    else:
+        verification = outcomes[2][0] or {}
     releases = data.get('releases') if isinstance(data.get('releases'), list) else []
     release = next((row for row in releases if isinstance(row, dict) and isinstance(row.get('version'), str)), {})
     urls = data.get('urls') if isinstance(data.get('urls'), dict) else {}
@@ -439,6 +474,7 @@ def start(action, ids, *, names=None, run=None, state=None, get=None, allowed=No
         previous = current_task(state, active=active)
         if previous and previous['state'] in ('queued', 'running'):
             raise Failure('Software is already changing a Flathub app. Wait for it to finish.')
+        import uuid
         identifier = uuid.uuid4().hex
         unit = f'cybexos-flathub-{identifier}.service'
         now = time.time()

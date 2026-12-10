@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "SoftwareHelpers.js" as Helpers
 
 // The Software app's state: the catalogue that ships with Cybex OS merged
@@ -30,6 +31,8 @@ Singleton {
     readonly property string view: page ? page.kind : searching ? "search" : tab
 
     function show() {
+        if (!loaded)
+            previewWanted = true;
         if (open)
             present();
         else
@@ -99,6 +102,10 @@ Singleton {
         desired: [], selected: [], icons: "" })
     property var catalogue: empty
     property bool loaded: false
+    // The catalogue that ships with the system, shown until the machine's
+    // first answer: nothing installed, no versions, no actions (AppAction).
+    property bool previewed: false
+    property bool previewWanted: false
     property string loadError: ""
     property bool reloadWanted: false
     readonly property bool loading: loader.busy
@@ -150,13 +157,73 @@ Singleton {
             // Desired packages and versions changed: earlier checks are stale.
             if (root.catalogue.identity !== value.identity)
                 root.checks = ({});
-            root.catalogue = value;
+            let nextCatalogue = value;
+            if (root.previewed && root.catalogue) {
+                const sameCats = JSON.stringify(root.catalogue.categories || [])
+                    === JSON.stringify(value.categories || []);
+                const sameProfs = JSON.stringify(root.catalogue.profiles || [])
+                    === JSON.stringify(value.profiles || []);
+                if (sameCats || sameProfs) {
+                    nextCatalogue = Object.assign({}, value,
+                        sameCats ? { categories: root.catalogue.categories } : {},
+                        sameProfs ? { profiles: root.catalogue.profiles } : {});
+                }
+            }
+            root.catalogue = nextCatalogue;
             root.loaded = true;
+            root.previewed = false;
             root.loadError = "";
-            root.queue = Helpers.prune(root.queue, value);
+            root.queue = Helpers.prune(root.queue, nextCatalogue);
         }
         onFailed: message => { root.loadError = message; }
     }
+    // Read once, when Software first opens: never while it is closed.
+    FileView {
+        id: shipped
+        path: root.previewWanted && !root.loaded ? root.shippedDirectory + "/catalogue.json" : ""
+        printErrors: false
+        onLoaded: root.preview(shipped.text())
+    }
+    // What `cybex software catalogue` reads (lifecycle/cybexos/software.py
+    // SHIPPED), checked the same way before any of it is shown.
+    readonly property string shippedDirectory: "/run/current-system/sw/share/cybexos/software"
+    function preview(text) {
+        if (loaded || previewed)
+            return;
+        let data = null;
+        try {
+            data = JSON.parse(text);
+        } catch (error) {
+            return;
+        }
+        const list = value => Array.isArray(value) || value instanceof Array ? value : null;
+        if (!data || data.schema !== 1 || !list(data.categories) || !list(data.profiles) || !list(data.featured) || !list(data.apps))
+            return;
+        const attribute = /^[A-Za-z0-9_][A-Za-z0-9_+-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_+-]*)*$/;
+        const desktop = /^[A-Za-z0-9_@.+-]{1,200}\.desktop$/;
+        const flatpak = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}$/;
+        const appId = value => typeof value === "string" && /^[a-z0-9]{2,32}$/.test(value);
+        const validAttribute = value => typeof value === "string" && value.length <= 200 && attribute.test(value);
+        const apps = data.apps.filter(app => app && typeof app === "object" && appId(app.id) && validAttribute(app.attribute))
+            .map(app => Object.assign({}, app, { installed: false, owner: "", installedVersion: "", version: "",
+                unavailable: "", selected: false, desired: false }));
+        const option = value => !!value && typeof value === "object" && appId(value.id)
+            && typeof value.desktop === "string" && desktop.test(value.desktop)
+            && (value.attribute === undefined || value.attribute === null || validAttribute(value.attribute))
+            && (value.flathub === undefined || value.flathub === null || (typeof value.flathub === "string"
+                && value.flathub.length <= 255 && flatpak.test(value.flathub) && value.flathubDesktop === value.flathub + ".desktop"))
+            && (!!value.attribute || !!value.flathub || value.included === true || value.web === true);
+        const roles = (list(data.roles) || []).filter(role => role && typeof role === "object"
+            && Object.prototype.hasOwnProperty.call(Helpers.ROLE_GLYPHS, role.id)
+            && list(role.options)).map(role => ({ id: role.id, options: role.options.filter(option)
+                .map(value => Object.assign({}, value, { unavailable: "", version: "" })) }));
+        catalogue = { schema: 1, identity: "", nixpkgs: data.nixpkgs || "", icons: shippedDirectory + "/icons",
+            allowUnfree: false, categories: data.categories, profiles: data.profiles,
+            featured: data.featured.filter(name => typeof name === "string"), apps: apps, packages: [], roles: roles,
+            selected: [], desired: [], configurationChanged: false };
+        previewed = true;
+    }
+
     Connections {
         target: loader
         function onBusyChanged() {

@@ -160,14 +160,49 @@ PageScroll {
             onClicked: root.showOther = !root.showOther
         }
     }
-    Repeater {
-        model: root.showOther ? root.groups.other : []
-        delegate: InstalledRow {
-            required property var modelData
-            objectName: "softwareInstalledOther"
-            width: root.innerWidth
-            implicitHeight: Theme.scaled(46)
-            row: modelData
+    // Often hundreds of packages: only the rows in sight are made. The list
+    // is as tall as all of them, and an inner view kept in step with this
+    // page's scrolling covers the part of it in sight, so unfolding or
+    // scrolling makes a screenful of rows, not every row at once.
+    Item {
+        id: others
+        readonly property var rows: root.showOther ? root.groups.other : []
+        readonly property real rowHeight: Theme.scaled(46)
+        // Where the list starts in the page's content, and the part in sight.
+        // Always keep at least one viewport buffered at the scroll position so
+        // expanding near the bottom of the page paints the first screenful
+        // right away without blanking on the first scroll tick.
+        readonly property real startsAt: y + (parent ? parent.y : 0)
+        readonly property real shownFrom: Math.max(0, Math.min(height, root.contentY - startsAt))
+        readonly property real shownTo: Math.max(shownFrom, Math.min(height, root.contentY + root.height - startsAt))
+        readonly property real windowHeight: rows.length > 0
+            ? Math.min(height, Math.max(shownTo - shownFrom, Math.max(root.height, Theme.scaled(640)))) : 0
+        readonly property real windowTop: Math.min(shownFrom, Math.max(0, height - windowHeight))
+
+        width: parent.width
+        visible: rows.length > 0
+        height: rows.length > 0 ? rows.length * (rowHeight + root.spacing) - root.spacing : 0
+
+        ListView {
+            id: otherList
+            y: others.windowTop
+            width: parent.width
+            height: others.windowHeight
+            contentY: others.windowTop
+            interactive: false
+            reuseItems: true
+            currentIndex: -1
+            highlightFollowsCurrentItem: false
+            keyNavigationEnabled: false
+            spacing: root.spacing
+            model: others.rows
+            delegate: InstalledRow {
+                required property var modelData
+                objectName: "softwareInstalledOther"
+                width: otherList.width
+                implicitHeight: others.rowHeight
+                row: modelData
+            }
         }
     }
 }

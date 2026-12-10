@@ -50,6 +50,9 @@ class Fprintd:
     """fprintd's system D-Bus API. Tests pass an object with the same methods."""
 
     def __init__(self):
+        if 'site' not in sys.modules:
+            import site
+            site.main()
         import gi
         gi.require_version('Gio', '2.0')
         from gi.repository import Gio, GLib
@@ -429,6 +432,9 @@ def enroll_main(argv, fprintd_factory=Fprintd, emit=emit_json):
     if not devices:
         emit({'event': 'failed', 'result': 'unavailable', 'message': 'No fingerprint reader is available.'})
         return 1
+    if 'site' not in sys.modules:
+        import site
+        site.main()
     import gi
     from gi.repository import GLib
     try:

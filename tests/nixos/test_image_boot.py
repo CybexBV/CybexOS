@@ -230,6 +230,66 @@ class QuickshellParityTests(unittest.TestCase):
         with self.assertRaisesRegex(parity.ParityFailure, 'Bar.qmlc.aotstats'):
             parity.compare_quickshell(self.source, self.installed)
 
+    def test_precompiled_python_bytecode_in_scripts_is_verified(self):
+        import py_compile
+        (self.source / 'scripts').mkdir()
+        (self.source / 'scripts/helper.py').write_text('#!/usr/bin/env python3\nprint(1)\n')
+        (self.installed / 'scripts').mkdir()
+        (self.installed / 'scripts/helper.py').write_text('#!/nix/store/aaaa-python3/bin/python3\nprint(1)\n')
+        pyc = Path(importlib.util.cache_from_source(str(self.installed / 'scripts/helper.py')))
+        py_compile.compile(str(self.installed / 'scripts/helper.py'), cfile=str(pyc),
+                           invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        self.assertEqual(parity.compare_quickshell(self.source, self.installed)['files'], 3)
+        # Modifying the source without recompiling fails the hash check.
+        (self.source / 'scripts/helper.py').write_text('#!/usr/bin/env python3\nprint(2)\n')
+        (self.installed / 'scripts/helper.py').write_text('#!/nix/store/aaaa-python3/bin/python3\nprint(2)\n')
+        with self.assertRaisesRegex(parity.ParityFailure, 'mismatched Python bytecode hash'):
+            parity.compare_quickshell(self.source, self.installed)
+
+
+class PythonBytecodeParityTests(unittest.TestCase):
+    def setUp(self):
+        import py_compile
+        self.py_compile = py_compile
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.source, self.installed = Path(temporary.name, 'source'), Path(temporary.name, 'installed')
+        self.source.mkdir()
+        self.installed.mkdir()
+        (self.source / 'mod.py').write_text('VALUE = 1\n')
+        (self.installed / 'mod.py').write_text('VALUE = 1\n')
+        self.pyc = Path(importlib.util.cache_from_source(str(self.installed / 'mod.py')))
+        py_compile.compile(str(self.installed / 'mod.py'), cfile=str(self.pyc),
+                           invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+
+    def test_valid_hash_based_bytecode_matches(self):
+        self.assertEqual(parity.compare_python_tree(self.source, self.installed, 'updaterCode')['files'], 1)
+
+    def test_rejects_orphan_timestamp_executable_stray_and_empty_pycache(self):
+        orphan = self.pyc.with_name('ghost.cpython-313.pyc')
+        orphan.write_bytes(self.pyc.read_bytes())
+        with self.assertRaisesRegex(parity.ParityFailure, 'unexpected Python bytecode'):
+            parity.compare_python_tree(self.source, self.installed, 'updaterCode')
+        orphan.unlink()
+
+        self.pyc.chmod(0o755)
+        with self.assertRaisesRegex(parity.ParityFailure, 'unexpected Python bytecode'):
+            parity.compare_python_tree(self.source, self.installed, 'updaterCode')
+        self.pyc.chmod(0o644)
+
+        self.py_compile.compile(str(self.installed / 'mod.py'), cfile=str(self.pyc),
+                                invalidation_mode=self.py_compile.PycInvalidationMode.TIMESTAMP)
+        with self.assertRaisesRegex(parity.ParityFailure, 'unexpected Python bytecode'):
+            parity.compare_python_tree(self.source, self.installed, 'updaterCode')
+
+        self.pyc.unlink()
+        with self.assertRaisesRegex(parity.ParityFailure, '__pycache__'):
+            parity.compare_python_tree(self.source, self.installed, 'updaterCode')
+
+        (self.pyc.parent / 'stray.txt').write_text('nope')
+        with self.assertRaisesRegex(parity.ParityFailure, 'unexpected Python bytecode'):
+            parity.compare_python_tree(self.source, self.installed, 'updaterCode')
+
 
 class ShellIpcTests(unittest.TestCase):
     def test_reads_the_session_shell_with_the_vm_limit(self):

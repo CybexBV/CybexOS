@@ -48,4 +48,10 @@ FocusScope {
     function handleEscape(): bool {
         return false;
     }
+
+    // Called by PopoutHost before measuring geometry or flipping `presented`
+    // true so multi-view panels (such as DrawerPopover) switch to `name` before
+    // any hidden sibling view becomes visible and fires its Claims.
+    function syncTarget(name: string): void {
+    }
 }

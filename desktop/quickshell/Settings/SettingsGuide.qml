@@ -225,6 +225,12 @@ Item {
                 root.hide();
         }
     }
+    Component.onCompleted: {
+        // If SettingsView finished incubating after Settings.showGuide bumped
+        // guideSerial, pick up the in-flight guide request immediately.
+        if (Settings.guideKey !== "" && Settings.guideState === "finding")
+            begin();
+    }
 
     // What moves the row on screen moves him with it.
     Connections {

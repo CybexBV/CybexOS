@@ -17,7 +17,9 @@ Column {
 
     objectName: "softwareDefaults"
     spacing: Theme.scaled(10)
-    Component.onCompleted: DefaultApplications.refresh()
+    // Built hidden in the background, it asks nothing: opening Software
+    // refreshes the defaults (Software.show()).
+    Component.onCompleted: if (Software.open) DefaultApplications.refresh()
 
     SectionTitle {
         width: parent.width

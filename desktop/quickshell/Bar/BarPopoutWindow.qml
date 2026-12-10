@@ -58,6 +58,8 @@ PanelWindow {
         width: root.bar.width
         height: root.implicitHeight
         live: root.live
+        primaryHost: root.bar.screen === Screens.focused
+            || (Screens.focused === null && Quickshell.screens.length > 0 && root.bar.screen === Quickshell.screens[0])
         outputAvailableHeight: root.screen ? root.screen.height : 560
         leftIslandRect: root.bar.leftIslandRect
         centerIslandRect: root.bar.centerIslandRect

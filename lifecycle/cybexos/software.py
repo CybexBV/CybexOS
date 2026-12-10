@@ -4,14 +4,23 @@ Software installs prebuilt packages only. `catalogue` merges the app
 catalogue shipped with Cybex OS with this machine's state; `check` asks Nix,
 without building anything, whether chosen packages would compile here.
 """
+from array import array
+from bisect import bisect_left, bisect_right
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import re
+import sys
 
-from . import prebuilt
 from .common import CommandFailure, Failure, Runner, atomic, locked, parse, read
+
+
+def _config_digest(config):
+    # config_tree, not engine: Software's plumbing must not import the updater.
+    from .config_tree import config_digest
+    return config_digest(config)
 
 ATTRIBUTE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_+-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_+-]*)*')
 APP_ID = re.compile(r'[a-z0-9]{2,32}')
@@ -114,6 +123,41 @@ def desktop_entries(path, limit=24):
     return entries
 
 
+# Desktop entries a store path installs, remembered per path: a /nix/store
+# path never changes, so opening Software reads one small file instead of
+# every installed package's applications folder.
+ENTRIES_FILE = 'desktop-entries.json'
+
+
+def remembered_entries(cache):
+    try:
+        value = read(Path(cache) / ENTRIES_FILE, {})
+    except Failure:
+        return {}
+    if not isinstance(value, dict) or value.get('schema') != 1 or not isinstance(value.get('paths'), dict):
+        return {}
+    valid = lambda entry: (isinstance(entry, dict) and set(entry) == {'id', 'name', 'icon'}  # noqa: E731
+                           and isinstance(entry['id'], str) and DESKTOP_ID.fullmatch(entry['id'])
+                           and isinstance(entry['name'], str) and 0 < len(entry['name']) <= 128
+                           and isinstance(entry['icon'], str) and len(entry['icon']) <= 512)
+    return {path: entries for path, entries in value['paths'].items()
+            if STORE_PATH.fullmatch(path) and isinstance(entries, list) and len(entries) <= 24
+            and all(valid(entry) for entry in entries)}
+
+
+def package_entries(path, memo, seen):
+    """desktop_entries(path), remembered for store paths that exist."""
+    if isinstance(path, str) and STORE_PATH.fullmatch(path):
+        if path in memo:
+            seen[path] = memo[path]
+            return [{'id': entry['id'], 'name': entry['name'], 'icon': entry['icon']} for entry in memo[path]]
+        entries = desktop_entries(path)
+        if os.path.isdir(path):
+            seen[path] = [dict(entry) for entry in entries]
+        return entries
+    return desktop_entries(path)
+
+
 def cache_directory(cache=None):
     path = Path(cache or (Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'cybexos/software'))
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -201,13 +245,12 @@ def catalogue(*, config='/etc/nixos', installed='/etc/cybexos/software.json', so
     carry their visible desktop entries, so the shell can tell apps apart.
     Metadata is evaluated offline once per configuration identity.
     """
-    from .engine import config_digest
     config = Path(config).resolve()
     data, apps = shipped_catalogue(source)
     roles = shipped_roles(data)
     attributes = sorted({app['attribute'] for app in apps} | {option['attribute'] for role in roles
                                                               for option in role['options'] if option.get('attribute')})
-    before = config_digest(config)
+    before = _config_digest(config)
     identity = hashlib.sha256((before + '\0' + '\0'.join(attributes)).encode()).hexdigest()
     cache = cache_directory(cache)
     run = run or Runner()
@@ -219,23 +262,30 @@ def catalogue(*, config='/etc/nixos', installed='/etc/cybexos/software.json', so
         if (not isinstance(index, dict) or index.get('identity') != identity
                 or not isinstance(index.get('packages'), dict) or not isinstance(index.get('allowUnfree'), bool)):
             index = evaluate(run, config, attributes) | {'identity': identity}
-            if config_digest(config) != before:
+            if _config_digest(config) != before:
                 raise Failure('The machine configuration changed while indexing. Refresh Software.')
             atomic(cache / 'apps.json', index)
     current = inventory(installed, config)
-    if config_digest(config) != before:
+    if _config_digest(config) != before:
         raise Failure('The machine configuration changed. Refresh Software.')
     rows, by_attribute, by_desktop, by_name = [], {}, {}, {}
+    memo, seen = remembered_entries(cache), {}
     for package in current.get('packages') or []:
         if not isinstance(package, dict) or not isinstance(package.get('name'), str):
             continue
-        row = package | {'owner': owner(package), 'apps': desktop_entries(package.get('path'))}
+        row = package | {'owner': owner(package), 'apps': package_entries(package.get('path'), memo, seen)}
         rows.append(row)
         for attribute in row.get('attributes') or []:
             by_attribute.setdefault(attribute, row)
         for entry in row['apps']:
             by_desktop.setdefault(entry['id'], row)
         by_name.setdefault(row['name'], []).append(row)
+    if seen != memo:
+        # Only the installed packages' paths are kept, so the file stays small.
+        try:
+            atomic(cache / ENTRIES_FILE, {'schema': 1, 'paths': seen})
+        except OSError:
+            pass
     selected, desired = set(current['selected']), set(current['desired'])
     allow_unfree = index['allowUnfree']
     merged = []
@@ -320,6 +370,7 @@ def check(attributes, *, config='/etc/nixos', run=None):
                         for attribute in roots]
         try:
             # The lock is never refreshed.
+            from . import prebuilt
             plan = prebuilt.dry_run(run, *installables, options=('--no-update-lock-file',))
             shared = Remembered(run)
             expected = [root for attribute, root in roots.items() if result[attribute]['vendor']]
@@ -337,48 +388,288 @@ def check(attributes, *, config='/etc/nixos', run=None):
             'downloadBytes': plan['downloadBytes'], 'compiles': compiles, 'packages': result}
 
 
+# ---- search ------------------------------------------------------------------
+#
+# catalogue.json (every package of the machine's Nixpkgs, tens of thousands)
+# stays the index search() trusts. Beside it, search.index holds the same rows
+# prepared for matching: each package's case-folded text, attribute and name,
+# and its row as catalogue.json holds it. A search then reads one file and
+# decodes only the rows it returns, instead of parsing every package. The
+# file names the catalogue.json it was made from (configuration identity and
+# file status) and is made again whenever either differs; anything about it
+# that doesn't add up sends search() back to catalogue.json.
+SEARCH_INDEX = 'search.index'
+SEARCH_MAGIC = b'cybexos-software-search 1\n'
+SEARCH_RESULTS = 200
+
+
+def _line(text):
+    """One line of UTF-8 for any text. The escape is a prefix code, so
+    equality and startswith mean the same on lines as on the text."""
+    return text.replace('\\', '\\\\').replace('\n', '\\n').encode('utf-8', 'surrogatepass')
+
+
+def _file_status(path):
+    status = os.stat(path)
+    return [status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns]
+
+
+class SearchIndex:
+    """catalogue.json's rows, sorted by attribute, ready to match.
+
+    One line per package in each text block: `texts` is what search() matches
+    terms against, case-folded, each run of white space one space (a term
+    never holds white space, so it is in a package's text exactly when it is
+    in this; UTF-8 keeps substrings). `attributes` and `names` are case-folded
+    for search()'s order, each line after a newline. `rows` holds the packages
+    as catalogue.json has them. `starts`, `name_starts` and `offsets` locate
+    the lines and rows, so a search decodes only the rows it returns.
+    """
+
+    BLOCKS = ('texts', 'starts', 'attributes', 'names', 'name_starts', 'offsets', 'rows')
+
+    def __init__(self, data, bounds, count, *, mapped=None):
+        self.data, self.bounds, self.count, self._mapped = data, bounds, count, mapped
+        self.starts, self.name_starts, self.offsets = (self.numbers(name) for name in ('starts', 'name_starts', 'offsets'))
+
+    def close(self):
+        if self._mapped is not None:
+            self._mapped.close()
+            self._mapped = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def numbers(self, name):
+        start, end = self.bounds[name]
+        value = array('Q')
+        value.frombytes(self.data[start:end])
+        return value
+
+    @staticmethod
+    def encode(packages, sort_keys):
+        """The index file's blocks and row count, or None for rows search() can't match."""
+        if not all(isinstance(p, dict) and isinstance(p.get('attribute'), str) and p['attribute']
+                   and isinstance(p.get('name'), str) and isinstance(p.get('description'), str) for p in packages):
+            return None
+        # The order of search()'s final sort when nothing else differs.
+        ordered = sorted(packages, key=lambda p: p['attribute'])
+        texts, attributes, names, rows = [], [], [], []
+        starts, name_starts, offsets = array('Q', [0]), array('Q', [1]), array('Q', [0])
+        for p in ordered:
+            text = ' '.join((p['attribute'] + ' ' + p['name'] + ' ' + p['description']).casefold().split())
+            texts.append(text.encode('utf-8', 'surrogatepass'))
+            starts.append(starts[-1] + len(texts[-1]) + 1)
+            attributes.append(_line(p['attribute'].casefold()))
+            names.append(_line(p['name'].casefold()))
+            name_starts.append(name_starts[-1] + len(names[-1]) + 1)
+            rows.append(json.dumps(p, sort_keys=sort_keys).encode())
+            offsets.append(offsets[-1] + len(rows[-1]))
+        lines = lambda values: b'\n' + b'\n'.join(values) + b'\n' if values else b''  # noqa: E731
+        blocks = [b'\n'.join(texts), starts.tobytes(), lines(attributes), lines(names), name_starts.tobytes(),
+                  offsets.tobytes(), b''.join(rows)]
+        return blocks, len(ordered)
+
+    @classmethod
+    def save(cls, cache, packages, identity, *, sort_keys):
+        """Write search.index for catalogue.json as it is now; never fails a search."""
+        path = Path(cache) / SEARCH_INDEX
+        try:
+            encoded = cls.encode(packages, sort_keys)
+            if encoded is None:
+                path.unlink(missing_ok=True)
+                return
+            blocks, count = encoded
+            header = {'identity': identity, 'source': _file_status(Path(cache) / 'catalogue.json'),
+                      'count': count, 'byteorder': sys.byteorder, 'sizes': [len(block) for block in blocks]}
+            atomic(path, b''.join([SEARCH_MAGIC, json.dumps(header).encode(), b'\n', *blocks]))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    @classmethod
+    def load(cls, cache, identity):
+        """The index made from this identity's catalogue.json as it is, or None."""
+        mapped = None
+        try:
+            with open(Path(cache) / SEARCH_INDEX, 'rb') as fh:
+                size = os.fstat(fh.fileno()).st_size
+                if size < len(SEARCH_MAGIC):
+                    return None
+                mapped = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+            if mapped[:len(SEARCH_MAGIC)] != SEARCH_MAGIC:
+                mapped.close()
+                return None
+            end = mapped.find(b'\n', len(SEARCH_MAGIC))
+            if end == -1:
+                mapped.close()
+                return None
+            header = json.loads(mapped[len(SEARCH_MAGIC):end])
+            sizes, count = header.get('sizes'), header.get('count')
+            if (header.get('identity') != identity or header.get('byteorder') != sys.byteorder
+                    or header.get('source') != _file_status(Path(cache) / 'catalogue.json')
+                    or not isinstance(count, int) or count < 0
+                    or not isinstance(sizes, list) or len(sizes) != len(cls.BLOCKS)
+                    or not all(isinstance(size, int) and size >= 0 for size in sizes)
+                    or sum(sizes) != len(mapped) - end - 1):
+                mapped.close()
+                return None
+            bounds, start = {}, end + 1
+            for name, bsize in zip(cls.BLOCKS, sizes):
+                bounds[name] = (start, start + bsize)
+                start += bsize
+            index = cls(mapped, bounds, count, mapped=mapped)
+            texts, names, rows = sizes[0], sizes[3], sizes[6]
+            if (any(len(numbers) != count + 1 for numbers in (index.starts, index.name_starts, index.offsets))
+                    or (index.starts[0], index.starts[-1]) != (0, texts + 1 if count else 0)
+                    or (index.name_starts[0], index.name_starts[-1]) != (1, names if count else 1)
+                    or (index.offsets[0], index.offsets[-1]) != (0, rows)):
+                index.close()
+                return None
+            return index
+        except (OSError, ValueError, AttributeError):
+            if mapped is not None:
+                mapped.close()
+            return None
+
+    def lines(self, name):
+        """A block's lines (`attributes` or `names`)."""
+        start, end = self.bounds[name]
+        value = self.data[start + 1:end - 1].split(b'\n') if self.count else []
+        if len(value) != self.count:
+            raise ValueError('Damaged search index')
+        return value
+
+    def matching(self, terms):
+        """Indices of the packages whose text holds every term, in order."""
+        if not terms:
+            return range(self.count)
+        data, (start, end), starts = self.data, self.bounds['texts'], self.starts
+        first, *others = terms
+        matched, line, position = [], 0, data.find(first, start, end)
+        while position != -1:
+            line = bisect_right(starts, position - start, line) - 1
+            matched.append(line)
+            # On from the next line: a line matches once, however often it holds the term.
+            position = data.find(first, start + max(starts[line + 1], position - start + 1), end)
+        for term in others:
+            matched = [line for line in matched if term in data[start + starts[line]:start + starts[line + 1] - 1]]
+        return matched
+
+    def prefixed(self, wanted):
+        """Indices of the packages whose case-folded name starts with `wanted`, in order."""
+        data, (start, end), starts = self.data, self.bounds['names'], self.name_starts
+        found, line, needle = [], 0, b'\n' + wanted
+        position = data.find(needle, start, end)
+        while position != -1:
+            line = bisect_left(starts, position + 1 - start, line)
+            if line >= self.count or starts[line] != position + 1 - start:
+                raise ValueError('Damaged search index')
+            found.append(line)
+            position = data.find(needle, position + 1, end)
+        return found
+
+    def search(self, query):
+        """search()'s matches for `query`: their number and the first rows,
+        in search()'s order (exact attribute, then name prefix, then attribute)."""
+        folded = query.casefold()
+        # The longest term is the rarest, as a rule: fewest lines to test.
+        terms = sorted((term.encode('utf-8', 'surrogatepass') for term in folded.split()), key=len, reverse=True)
+        matched = self.matching(terms)
+        wanted, data = _line(folded), self.data
+        if wanted:
+            start, end = self.bounds['attributes']
+            exact = []
+            if data.find(b'\n' + wanted + b'\n', start, end) != -1:
+                attributes = self.lines('attributes')
+                exact = [line for line in matched if attributes[line] == wanted]
+            # A name starting with the query holds every term: those lines matched.
+            named = self.prefixed(wanted)
+            first, skip = set(named), set(exact)
+
+            def ordered():
+                yield from (line for line in exact if line in first)
+                yield from (line for line in exact if line not in first)
+                yield from (line for line in named if line not in skip)
+                yield from (line for line in matched if line not in skip and line not in first)
+        else:
+            # Every name starts with "", and no attribute is "".
+            ordered = lambda: iter(matched)  # noqa: E731
+        rows, offsets, (start, _) = [], self.offsets, self.bounds['rows']
+        for line in ordered():
+            if len(rows) == SEARCH_RESULTS:
+                break
+            rows.append(json.loads(data[start + offsets[line]:start + offsets[line + 1]]))
+        return len(matched), rows
+
+
 def search(query='', *, config='/etc/nixos', installed='/etc/cybexos/software.json', cache=None, run=None):
-    from .engine import config_digest
+    return _search(query, config=config, installed=installed, cache=cache, run=run, indexed=True)
+
+
+def _search(query, *, config, installed, cache, run, indexed):
     if not isinstance(query, str) or len(query) > 200:
         raise Failure('Search is limited to 200 characters.')
     config = Path(config).resolve()
-    before = config_digest(config)
+    before = _config_digest(config)
     cache = cache_directory(cache)
     run = run or Runner()
     with locked(cache / 'catalogue.lock'):
-        try:
-            index = read(cache / 'catalogue.json', {})
-        except Failure:
-            index = {}  # a damaged cache is rebuilt, like catalogue()'s
-        if (not isinstance(index, dict) or index.get('identity') != before
-                or not isinstance(index.get('packages'), list)):
-            # Includes machine overlays; neither discovery nor lock refresh.
-            expression = 'import (builtins.toPath ' + json.dumps(str(EXPRESSION)) + ') { machine = ' + json.dumps('path:' + str(config)) + '; }'
+        prepared = SearchIndex.load(cache, before) if indexed else None
+        if prepared is None:
+            fresh = False
             try:
-                data = parse(run('nix', 'eval', '--json', '--offline', '--no-update-lock-file',
-                                 '--impure', '--expr', expression, timeout=600, sensitive=True))
-            except CommandFailure:
-                # Its message points at a deployment's build log; a search has none.
-                raise Failure("Software couldn't read this computer's package set. Check your configuration and refresh.") from None
-            if not isinstance(data, list):
-                raise Failure('Nix returned an invalid package catalogue.')
-            rows = []
-            for meta in data:
-                if not isinstance(meta, dict) or not ATTRIBUTE.fullmatch(meta.get('attribute', '')):
-                    continue
-                rows.append({'attribute': meta['attribute'], 'name': str(meta.get('name', meta['attribute'])),
-                             'version': str(meta.get('version', '')),
-                             'description': str(meta.get('description', ''))[:2048]})
-            if config_digest(config) != before:
-                raise Failure('The machine configuration changed while indexing. Refresh Software.')
-            index = {'identity': before, 'packages': rows}
-            atomic(cache / 'catalogue.json', index)
-    current = inventory(installed, config)
-    if config_digest(config) != before:
-        raise Failure('The machine configuration changed. Refresh Software.')
+                index = read(cache / 'catalogue.json', {})
+            except Failure:
+                index = {}  # a damaged cache is rebuilt, like catalogue()'s
+            if (not isinstance(index, dict) or index.get('identity') != before
+                    or not isinstance(index.get('packages'), list)):
+                # Includes machine overlays; neither discovery nor lock refresh.
+                expression = 'import (builtins.toPath ' + json.dumps(str(EXPRESSION)) + ') { machine = ' + json.dumps('path:' + str(config)) + '; }'
+                try:
+                    data = parse(run('nix', 'eval', '--json', '--offline', '--no-update-lock-file',
+                                     '--impure', '--expr', expression, timeout=600, sensitive=True))
+                except CommandFailure:
+                    # Its message points at a deployment's build log; a search has none.
+                    raise Failure("Software couldn't read this computer's package set. Check your configuration and refresh.") from None
+                if not isinstance(data, list):
+                    raise Failure('Nix returned an invalid package catalogue.')
+                rows = []
+                for meta in data:
+                    if not isinstance(meta, dict) or not ATTRIBUTE.fullmatch(meta.get('attribute', '')):
+                        continue
+                    rows.append({'attribute': meta['attribute'], 'name': str(meta.get('name', meta['attribute'])),
+                                 'version': str(meta.get('version', '')),
+                                 'description': str(meta.get('description', ''))[:2048]})
+                if _config_digest(config) != before:
+                    raise Failure('The machine configuration changed while indexing. Refresh Software.')
+                index = {'identity': before, 'packages': rows}
+                atomic(cache / 'catalogue.json', index)
+                fresh = True
+            if indexed:
+                # Rows read back from catalogue.json have its sorted keys.
+                SearchIndex.save(cache, index['packages'], before, sort_keys=fresh)
+    try:
+        current = inventory(installed, config)
+        if _config_digest(config) != before:
+            raise Failure('The machine configuration changed. Refresh Software.')
+        if prepared is not None:
+            try:
+                total, rows = prepared.search(query)
+            except (ValueError, IndexError, UnicodeError):
+                prepared.close()
+                prepared = None
+                (cache / SEARCH_INDEX).unlink(missing_ok=True)
+                return _search(query, config=config, installed=installed, cache=cache, run=run, indexed=False)
+            return current | {'identity': before, 'total': total, 'results': rows}
+    finally:
+        if prepared is not None:
+            prepared.close()
     terms = query.casefold().split()
     rows = [p for p in index['packages'] if all(term in
             (p['attribute'] + ' ' + p['name'] + ' ' + p['description']).casefold() for term in terms)]
     rows.sort(key=lambda p: (p['attribute'].casefold() != query.casefold(),
                             not p['name'].casefold().startswith(query.casefold()), p['attribute']))
-    return current | {'identity': before, 'total': len(rows), 'results': rows[:200]}
+    return current | {'identity': before, 'total': len(rows), 'results': rows[:SEARCH_RESULTS]}

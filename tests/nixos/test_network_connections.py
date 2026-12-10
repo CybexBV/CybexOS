@@ -696,5 +696,96 @@ class AgentOnPrivateBus(Stubbed):
         self.assertEqual(merged['answer'], 'org.freedesktop.NetworkManager.SecretAgent.UserCanceled')
         self.assertTrue(merged['unregistered'])
 
+
+class NetworkDbusFastPathTests(unittest.TestCase):
+    def test_network_settings_and_network_tool_constants_match(self):
+        import importlib
+        import importlib.machinery
+        import importlib.util
+        sys.path.insert(0, str(SCRIPTS))
+        net_settings = importlib.import_module('system_settings_network')
+        loader = importlib.machinery.SourceFileLoader('network_tool_parity', str(SCRIPTS / 'network-tool.py'))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        net_tool = importlib.util.module_from_spec(spec)
+        loader.exec_module(net_tool)
+        self.assertEqual(net_settings.VPN_LABELS, net_tool.VPN_LABELS)
+        self.assertEqual(net_settings.HOTSPOT_UUID, net_tool.HOTSPOT_UUID)
+        self.assertEqual(net_settings.HOTSPOT_NAME, net_tool.HOTSPOT_NAME)
+        self.assertEqual(net_settings.default_hotspot_ssid(), net_tool.default_hotspot_ssid())
+        sample_devs = [
+            {'interface': 'wlan0', 'ap': True, 'connected': True, 'state': 'connected'},
+            {'interface': 'wlan1', 'ap': True, 'connected': False, 'state': 'disconnected'},
+        ]
+        self.assertEqual(net_settings.choose_hotspot_device(sample_devs, ''),
+                         net_tool.choose_hotspot_device(sample_devs, ''))
+        self.assertEqual(net_settings.choose_hotspot_device(sample_devs, 'wlan0'),
+                         net_tool.choose_hotspot_device(sample_devs, 'wlan0'))
+
+    def test_dbus_snapshot_builder_and_fail_closed_fallback(self):
+        import importlib
+        import socket
+        import threading
+        from unittest.mock import patch
+        sys.path.insert(0, str(SCRIPTS))
+        net_settings = importlib.import_module('system_settings_network')
+        conn_path = '/org/freedesktop/NetworkManager/Settings/1'
+        dev_path = '/org/freedesktop/NetworkManager/Devices/2'
+        active_path = '/org/freedesktop/NetworkManager/ActiveConnection/3'
+        conn_items = [(conn_path, {'VersionId': 4})]
+        devices_map = {
+            dev_path: (
+                {'Interface': 'wlan0', 'DeviceType': 2, 'State': 100, 'ActiveConnection': active_path},
+                {'WirelessCapabilities': 0x100},
+            )
+        }
+        actives_map = {
+            active_path: {
+                'Uuid': OFFICE, 'Id': 'Home', 'State': 2, 'StateFlags': 0, 'Devices': [dev_path],
+            }
+        }
+        settings_by_path = {
+            conn_path: {
+                'connection': {'type': '802-11-wireless', 'uuid': OFFICE, 'id': 'Home',
+                               'autoconnect': True, 'metered': 0, 'timestamp': 100},
+                '802-11-wireless': {'mode': 'infrastructure', 'ssid': list(b'HomeNet')},
+                'ipv4': {'method': 'auto'},
+                'ipv6': {'method': 'auto'},
+            }
+        }
+        snap = net_settings._build_dbus_snapshot(conn_items, devices_map, actives_map, settings_by_path)
+        self.assertEqual(len(snap['profiles']), 1)
+        self.assertEqual(snap['profiles'][0]['name'], 'Home')
+        self.assertEqual(snap['profiles'][0]['version'], '4')
+        self.assertTrue(snap['profiles'][0]['active'])
+        self.assertTrue(snap['hotspot']['available'])
+
+        # Malformed Variant payload inside _snapshot_dbus must fail closed to None, never raise.
+        with tempfile.TemporaryDirectory(prefix='nm-dbus-bad-') as tmp:
+            sock_path = Path(tmp) / 'bus'
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(sock_path))
+            srv.listen(1)
+
+            def serve():
+                conn, _ = srv.accept()
+                with conn:
+                    conn.recv(512)
+                    conn.sendall(b'REJECTED EXTERNAL\r\n')
+            t = threading.Thread(target=serve, daemon=True)
+            t.start()
+            try:
+                with patch.dict(os.environ, {'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={sock_path}'}):
+                    self.assertIsNone(net_settings.snapshot_dbus())
+            finally:
+                t.join(timeout=2)
+                srv.close()
+        # Even if _build_dbus_snapshot raises ValueError/TypeError on bad NM variants,
+        # _snapshot_dbus catches it inside the fallback boundary.
+        with self.assertRaises((ValueError, TypeError)):
+            net_settings._build_dbus_snapshot(
+                [(conn_path, {'VersionId': 'not-an-int'})], devices_map, actives_map, settings_by_path,
+            )
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -48,6 +48,41 @@ ShellRoot {
         onPressed: Launcher.toggle()
     }
 
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "clipboardHistory"
+        description: I18n.tr("Clipboard history")
+        onPressed: Launcher.openProvider("clipboard")
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "settingsToggle"
+        description: I18n.tr("Cybex OS Settings")
+        onPressed: Settings.togglePanel(undefined, Screens.focused ? Screens.focused.name : "")
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "notificationsToggle"
+        description: I18n.tr("Notifications")
+        onPressed: Popouts.toggle("notifications", undefined, undefined, Screens.focused ? Screens.focused.name : "")
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "controlPanelToggle"
+        description: I18n.tr("Control Center")
+        onPressed: Popouts.toggle("control", undefined, undefined, Screens.focused ? Screens.focused.name : "")
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "shortcutsToggle"
+        description: I18n.tr("Keyboard shortcuts")
+        onPressed: Session.toggleKeys()
+    }
+
     // Super+Tab, in-process like the launcher. The `overview` IPC target in
     // OverviewWindow serves the touchpad gesture and scripts.
     GlobalShortcut {
@@ -670,7 +705,7 @@ ShellRoot {
         readonly property string target: "OsdWindow.qml"
         active: false
         function ensure() {
-            if (wanted && !active) { source = target; active = true; }
+            if ((wanted || shell.prewarmed) && !active) { source = target; active = true; }
         }
         onWantedChanged: ensure()
         Component.onCompleted: ensure()
@@ -684,7 +719,7 @@ ShellRoot {
         readonly property string target: "ShortcutsOverlay.qml"
         active: false
         function ensure() {
-            if (wanted && !active) { source = target; active = true; }
+            if ((wanted || shell.prewarmed) && !active) { source = target; active = true; }
         }
         onWantedChanged: ensure()
         Component.onCompleted: ensure()
@@ -743,8 +778,36 @@ ShellRoot {
     // non-critical first fetches stagger themselves behind their own
     // start-up timers (Reminders restore 8 s, Calendar 12 s,
     // Updates 20 s) so a login does not run them all at once.
+    // Lightweight post-FirstFrame prewarm: compiles lightweight modal overlays
+    // and caches heavy QML component prototypes asynchronously after the bar
+    // has painted, without instantiating hidden capture or assistant windows.
+    property bool prewarmed: false
+    property var _warmComponents: []
+
+    function runPrewarm() {
+        if (prewarmed) return;
+        prewarmed = true;
+        osdLoader.ensure();
+        shortcutsOverlayLoader.ensure();
+        // Pre-compile component prototypes only (zero instances, zero idle cost).
+        const urls = ["OverviewView.qml", "AssistantWindow.qml", "CaptureStudioWindow.qml"];
+        const compiled = [];
+        for (const u of urls)
+            compiled.push(Qt.createComponent(Qt.resolvedUrl(u), Component.Asynchronous));
+        _warmComponents = compiled;
+    }
+
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed)
+                Qt.callLater(shell.runPrewarm);
+        }
+    }
+
     Component.onCompleted: {
         void DesktopWorkspaces.ready;
+        void WindowSwitcher.open;
         void OmarchyPlugins.ready;
         void Notifs.server;
         void Calendar.enabled;
@@ -762,5 +825,7 @@ ShellRoot {
         void BatteryHistory.tracking;
         // A recovery boot must announce itself without waiting for Settings.
         void Recovery.recoveryBoot;
+        if (FirstFrame.passed)
+            Qt.callLater(shell.runPrewarm);
     }
 }

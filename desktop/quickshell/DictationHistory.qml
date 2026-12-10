@@ -103,24 +103,36 @@ PanelWindow {
         return Qt.formatTime(new Date(seconds * 1000), Settings.timeFormat);
     }
 
-    // Day headings between the entries that match the search.
+    // Each entry's search text, lowered once per load rather than per keystroke.
+    readonly property var haystacks: Dictation.historyEntries.map(entry =>
+        String(entry.text || "").toLowerCase() + "\n" + String(entry.app || "").toLowerCase())
+
+    // Day headings between the entries that match the search. A heading's
+    // label is formatted once per day, not once per entry.
     readonly property var rows: {
         const needle = query.trim().toLowerCase();
+        const entries = Dictation.historyEntries;
+        const haystacks = root.haystacks;
         const found = [];
-        let day = "";
-        for (const entry of Dictation.historyEntries) {
-            if (needle !== "" && String(entry.text || "").toLowerCase().indexOf(needle) === -1
-                    && String(entry.app || "").toLowerCase().indexOf(needle) === -1)
+        let dayKey = -1;
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            if (needle !== "" && (haystacks[i] || "").indexOf(needle) === -1)
                 continue;
-            const label = dayLabel(entry.time || 0);
-            if (label !== day) {
-                day = label;
-                found.push({kind: "day", label: label, key: "day-" + label});
+            const date = new Date((entry.time || 0) * 1000);
+            const key = date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
+            if (key !== dayKey) {
+                dayKey = key;
+                found.push({kind: "day", label: dayLabel(entry.time || 0), key: "day-" + key});
             }
-            found.push({kind: "entry", entry: entry, key: entry.id});
+            found.push({kind: "entry", entry: entry, key: "entry-" + entry.id});
         }
         return found;
     }
+
+    // The draft of the entry being corrected. Kept here, not in a row: the
+    // list reuses its rows as they scroll out of view.
+    property string editingDraft: ""
 
     Rectangle {
         id: card
@@ -276,236 +288,243 @@ PanelWindow {
                 }
 
                 // ---- the dictations
-                Flickable {
-                    id: list
+                Text {
+                    visible: root.rows.length === 0
                     width: parent.width
-                    height: Math.min(entries.implicitHeight, card.listRoom)
-                    contentHeight: entries.implicitHeight
+                    topPadding: Theme.scaled(18)
+                    bottomPadding: Theme.scaled(18)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: !Dictation.historyLoaded ? I18n.tr("Loading…")
+                        : root.query !== "" ? I18n.tr("No dictations match.")
+                        : I18n.tr("No dictations yet. Press F9 to dictate.")
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textLow
+                }
+
+                // Only the rows in view (and some around them) exist: a
+                // thousand dictations no longer build a thousand rows at once.
+                // The model diffs by key, so the refresh after typing, copying
+                // or deleting keeps the rows and the scroll position.
+                ListView {
+                    id: list
+                    visible: root.rows.length > 0
+                    width: parent.width
+                    height: visible ? Math.min(contentHeight, card.listRoom) : 0
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    reuseItems: true
+                    cacheBuffer: 400
+                    keyNavigationEnabled: false
+                    model: ScriptModel {
+                        values: root.rows
+                        objectProp: "key"
+                    }
                     Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
-                    Column {
-                        id: entries
+                    delegate: Item {
+                        id: row
+                        required property var modelData
+                        readonly property bool heading: modelData.kind === "day"
+                        readonly property var entry: modelData.entry || ({})
+                        readonly property bool failed: entry.status === "failed"
+                        readonly property bool editingThis: root.editing !== "" && root.editing === entry.id
+                        // A row built or reused for the entry being corrected
+                        // takes up its draft.
+                        onEditingThisChanged: if (editingThis) editor.text = root.editingDraft
+                        Component.onCompleted: if (editingThis) editor.text = root.editingDraft
                         width: list.width
+                        // From the parts, not the column's own height, which a
+                        // repeated delegate's binding did not follow.
+                        height: heading ? dayText.implicitHeight + Theme.scaled(14)
+                            : metaLine.height + entryColumn.spacing + Theme.scaled(16)
+                                + (editingThis ? editor.implicitHeight + entryColumn.spacing + editButtons.implicitHeight
+                                    : bodyText.implicitHeight)
 
                         Text {
-                            visible: root.rows.length === 0
-                            width: parent.width
-                            topPadding: Theme.scaled(18)
-                            bottomPadding: Theme.scaled(18)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: !Dictation.historyLoaded ? I18n.tr("Loading…")
-                                : root.query !== "" ? I18n.tr("No dictations match.")
-                                : I18n.tr("No dictations yet. Press F9 to dictate.")
+                            id: dayText
+                            visible: row.heading
+                            x: Theme.scaled(4)
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: Theme.scaled(4)
+                            text: row.modelData.label || ""
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.secondary
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightSemibold
                             color: Theme.textLow
                         }
 
-                        Repeater {
-                            model: root.rows
+                        Rectangle {
+                            visible: !row.heading
+                            anchors.fill: parent
+                            radius: Theme.chipRadius
+                            color: hover.hovered || row.editingThis ? Theme.hoverFill : "transparent"
+                        }
+
+                        HoverHandler {
+                            id: hover
+                            enabled: !row.heading
+                        }
+
+                        Column {
+                            id: entryColumn
+                            visible: !row.heading
+                            x: Theme.scaled(8)
+                            y: Theme.scaled(8)
+                            width: parent.width - Theme.scaled(16)
+                            spacing: Theme.scaled(4)
 
                             Item {
-                                id: row
-                                required property var modelData
-                                readonly property bool heading: modelData.kind === "day"
-                                readonly property var entry: modelData.entry || ({})
-                                readonly property bool failed: entry.status === "failed"
-                                readonly property bool editingThis: root.editing !== "" && root.editing === entry.id
-                                width: entries.width
-                                // From the parts, not the column's own height, which a
-                                // repeated delegate's binding did not follow.
-                                height: heading ? dayText.implicitHeight + Theme.scaled(14)
-                                    : metaLine.height + entryColumn.spacing + Theme.scaled(16)
-                                        + (editingThis ? editor.implicitHeight + entryColumn.spacing + editButtons.implicitHeight
-                                            : bodyText.implicitHeight)
+                                id: metaLine
+                                width: parent.width
+                                height: Math.max(meta.implicitHeight, Theme.chipHeight)
 
                                 Text {
-                                    id: dayText
-                                    visible: row.heading
-                                    x: Theme.scaled(4)
-                                    anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: Theme.scaled(4)
-                                    text: row.modelData.label || ""
+                                    id: meta
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - (actions.visible ? actions.width + Theme.controlSpacing : 0)
+                                    elide: Text.ElideRight
+                                    textFormat: Text.StyledText
+                                    text: {
+                                        const parts = [root.timeLabel(row.entry.time || 0)];
+                                        if (row.entry.app)
+                                            parts.push(row.entry.app);
+                                        parts.push(I18n.format("%1 words", [row.entry.words || 0]));
+                                        if ((row.entry.tidy === "basic" || row.entry.tidy === "polish")
+                                                && row.entry.original && row.entry.original !== row.entry.text)
+                                            parts.push(I18n.tr("tidied"));
+                                        if (row.entry.edited)
+                                            parts.push(I18n.tr("edited"));
+                                        let line = parts.join(" · ");
+                                        if (row.failed)
+                                            line += " · <font color=\"" + Theme.redText + "\">" + I18n.tr("Not typed") + "</font>";
+                                        else if (row.entry.status === "copied")
+                                            line += " · " + I18n.tr("copied");
+                                        return line;
+                                    }
                                     font.family: Theme.fontMenu
                                     font.pixelSize: Theme.typography.metadata
-                                    font.weight: Theme.weightSemibold
                                     color: Theme.textLow
                                 }
 
-                                Rectangle {
-                                    visible: !row.heading
-                                    anchors.fill: parent
+                                Row {
+                                    id: actions
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: !row.editingThis && (hover.hovered || row.failed)
+                                    spacing: 0
+
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: row.failed ? "refresh" : "keyboard"
+                                        text: row.failed ? I18n.tr("Type again") : I18n.tr("Type into the window below")
+                                        onTriggered: Dictation.typeEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: "copy"
+                                        text: I18n.tr("Copy")
+                                        onTriggered: Dictation.copyEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: "pencil"
+                                        text: I18n.tr("Correct")
+                                        onTriggered: {
+                                            root.editingDraft = row.entry.text || "";
+                                            root.editing = row.entry.id;
+                                            editor.forceActiveFocus();
+                                        }
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        visible: row.entry.audio === true
+                                        glyph: "player-play"
+                                        text: I18n.tr("Play recording")
+                                        onTriggered: Dictation.playEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        visible: row.entry.audio === true
+                                        glyph: "language"
+                                        text: I18n.tr("Transcribe again with the current speech model")
+                                        onTriggered: Dictation.retranscribeEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: "trash"
+                                        text: I18n.tr("Delete")
+                                        onTriggered: Dictation.deleteEntry(row.entry.id)
+                                    }
+                                }
+                            }
+
+                            Text {
+                                id: bodyText
+                                visible: !row.editingThis
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                maximumLineCount: hover.hovered ? 6 : 2
+                                elide: Text.ElideRight
+                                text: row.entry.text || ""
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.secondary
+                                color: Theme.textHi
+                            }
+
+                            Controls.TextArea {
+                                id: editor
+                                visible: row.editingThis
+                                width: parent.width
+                                wrapMode: TextEdit.Wrap
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.secondary
+                                color: Theme.textHi
+                                selectionColor: Theme.accentBg
+                                selectedTextColor: Theme.textHi
+                                Accessible.name: I18n.tr("Correct the dictation")
+                                onTextChanged: if (row.editingThis) root.editingDraft = text
+                                background: Rectangle {
                                     radius: Theme.chipRadius
-                                    color: hover.hovered || row.editingThis ? Theme.hoverFill : "transparent"
+                                    color: Theme.cardFill
+                                    border.width: 1
+                                    border.color: Theme.accentText
                                 }
-
-                                HoverHandler {
-                                    id: hover
-                                    enabled: !row.heading
+                                Keys.onReturnPressed: event => {
+                                    if (event.modifiers & Qt.ShiftModifier) {
+                                        event.accepted = false;
+                                        return;
+                                    }
+                                    Dictation.editEntry(row.entry.id, editor.text);
+                                    root.editing = "";
                                 }
+                            }
 
-                                Column {
-                                    id: entryColumn
-                                    visible: !row.heading
-                                    x: Theme.scaled(8)
-                                    y: Theme.scaled(8)
-                                    width: parent.width - Theme.scaled(16)
-                                    spacing: Theme.scaled(4)
+                            Row {
+                                id: editButtons
+                                visible: row.editingThis
+                                spacing: Theme.controlSpacing
 
-                                    Item {
-                                        id: metaLine
-                                        width: parent.width
-                                        height: Math.max(meta.implicitHeight, Theme.chipHeight)
-
-                                        Text {
-                                            id: meta
-                                            anchors.left: parent.left
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width - (actions.visible ? actions.width + Theme.controlSpacing : 0)
-                                            elide: Text.ElideRight
-                                            textFormat: Text.StyledText
-                                            text: {
-                                                const parts = [root.timeLabel(row.entry.time || 0)];
-                                                if (row.entry.app)
-                                                    parts.push(row.entry.app);
-                                                parts.push(I18n.format("%1 words", [row.entry.words || 0]));
-                                                if ((row.entry.tidy === "basic" || row.entry.tidy === "polish")
-                                                        && row.entry.original && row.entry.original !== row.entry.text)
-                                                    parts.push(I18n.tr("tidied"));
-                                                if (row.entry.edited)
-                                                    parts.push(I18n.tr("edited"));
-                                                let line = parts.join(" · ");
-                                                if (row.failed)
-                                                    line += " · <font color=\"" + Theme.redText + "\">" + I18n.tr("Not typed") + "</font>";
-                                                else if (row.entry.status === "copied")
-                                                    line += " · " + I18n.tr("copied");
-                                                return line;
-                                            }
-                                            font.family: Theme.fontMenu
-                                            font.pixelSize: Theme.typography.metadata
-                                            color: Theme.textLow
-                                        }
-
-                                        Row {
-                                            id: actions
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: !row.editingThis && (hover.hovered || row.failed)
-                                            spacing: 0
-
-                                            SettingsUi.SettingsAction {
-                                                compact: true
-                                                glyph: row.failed ? "refresh" : "keyboard"
-                                                text: row.failed ? I18n.tr("Type again") : I18n.tr("Type into the window below")
-                                                onTriggered: Dictation.typeEntry(row.entry.id)
-                                            }
-                                            SettingsUi.SettingsAction {
-                                                compact: true
-                                                glyph: "copy"
-                                                text: I18n.tr("Copy")
-                                                onTriggered: Dictation.copyEntry(row.entry.id)
-                                            }
-                                            SettingsUi.SettingsAction {
-                                                compact: true
-                                                glyph: "pencil"
-                                                text: I18n.tr("Correct")
-                                                onTriggered: {
-                                                    root.editing = row.entry.id;
-                                                    editor.text = row.entry.text || "";
-                                                    editor.forceActiveFocus();
-                                                }
-                                            }
-                                            SettingsUi.SettingsAction {
-                                                compact: true
-                                                visible: row.entry.audio === true
-                                                glyph: "player-play"
-                                                text: I18n.tr("Play recording")
-                                                onTriggered: Dictation.playEntry(row.entry.id)
-                                            }
-                                            SettingsUi.SettingsAction {
-                                                compact: true
-                                                visible: row.entry.audio === true
-                                                glyph: "language"
-                                                text: I18n.tr("Transcribe again with the current speech model")
-                                                onTriggered: Dictation.retranscribeEntry(row.entry.id)
-                                            }
-                                            SettingsUi.SettingsAction {
-                                                compact: true
-                                                glyph: "trash"
-                                                text: I18n.tr("Delete")
-                                                onTriggered: Dictation.deleteEntry(row.entry.id)
-                                            }
-                                        }
+                                SettingsUi.SettingsAction {
+                                    primary: true
+                                    text: I18n.tr("Save")
+                                    onTriggered: {
+                                        Dictation.editEntry(row.entry.id, editor.text);
+                                        root.editing = "";
                                     }
-
-                                    Text {
-                                        id: bodyText
-                                        visible: !row.editingThis
-                                        width: parent.width
-                                        wrapMode: Text.WordWrap
-                                        maximumLineCount: hover.hovered ? 6 : 2
-                                        elide: Text.ElideRight
-                                        text: row.entry.text || ""
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.secondary
-                                        color: Theme.textHi
-                                    }
-
-                                    Controls.TextArea {
-                                        id: editor
-                                        visible: row.editingThis
-                                        width: parent.width
-                                        wrapMode: TextEdit.Wrap
-                                        font.family: Theme.fontMenu
-                                        font.pixelSize: Theme.typography.secondary
-                                        color: Theme.textHi
-                                        selectionColor: Theme.accentBg
-                                        selectedTextColor: Theme.textHi
-                                        Accessible.name: I18n.tr("Correct the dictation")
-                                        background: Rectangle {
-                                            radius: Theme.chipRadius
-                                            color: Theme.cardFill
-                                            border.width: 1
-                                            border.color: Theme.accentText
-                                        }
-                                        Keys.onReturnPressed: event => {
-                                            if (event.modifiers & Qt.ShiftModifier) {
-                                                event.accepted = false;
-                                                return;
-                                            }
-                                            Dictation.editEntry(row.entry.id, editor.text);
-                                            root.editing = "";
-                                        }
-                                    }
-
-                                    Row {
-                                        id: editButtons
-                                        visible: row.editingThis
-                                        spacing: Theme.controlSpacing
-
-                                        SettingsUi.SettingsAction {
-                                            primary: true
-                                            text: I18n.tr("Save")
-                                            onTriggered: {
-                                                Dictation.editEntry(row.entry.id, editor.text);
-                                                root.editing = "";
-                                            }
-                                        }
-                                        SettingsUi.SettingsAction {
-                                            text: I18n.tr("Cancel")
-                                            onTriggered: root.editing = ""
-                                        }
-                                        Text {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: I18n.tr("Corrections you repeat become suggestions.")
-                                            font.family: Theme.fontMenu
-                                            font.pixelSize: Theme.typography.metadata
-                                            color: Theme.textLow
-                                        }
-                                    }
+                                }
+                                SettingsUi.SettingsAction {
+                                    text: I18n.tr("Cancel")
+                                    onTriggered: root.editing = ""
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: I18n.tr("Corrections you repeat become suggestions.")
+                                    font.family: Theme.fontMenu
+                                    font.pixelSize: Theme.typography.metadata
+                                    color: Theme.textLow
                                 }
                             }
                         }

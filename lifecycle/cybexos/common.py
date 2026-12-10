@@ -4,10 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
-import tempfile
-import selectors
-import threading
 import time
 
 
@@ -55,6 +51,7 @@ def syncdir(path):
 
 
 def atomic(path, value, mode=0o600):
+    import tempfile
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix='.publish-', dir=path.parent)
@@ -164,6 +161,9 @@ class Runner:
                 except Exception:
                     pass
 
+        import selectors
+        import subprocess
+        import threading
         with subprocess.Popen(list(map(str, args)), stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
             if input is not None:

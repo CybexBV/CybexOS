@@ -25,6 +25,11 @@ Column {
     // A code block's and a group's corner; the box passes its inner corner.
     property real blockRadius: Theme.assistantBlockRadius
     readonly property var blocks: plain ? [{ kind: "plain", text: text }] : AssistantHelpers.markdownBlocks(text)
+    // The blocks keyed by place and kind, so new words (an answer streaming
+    // in) update the blocks they change in place: the others keep their
+    // laid-out text instead of all being built again.
+    readonly property var keyedBlocks: blocks.map((block, index) =>
+        Object.assign({ blockKey: index + ":" + block.kind }, block))
     // The link under the pointer in any block, for the cursor.
     property string hoveredLink: ""
     // How inline Markdown draws: the link colour, the code chip, the monospace face.
@@ -56,13 +61,19 @@ Column {
     spacing: 0
 
     Repeater {
-        model: root.blocks
+        model: ScriptModel {
+            values: root.keyedBlocks
+            objectProp: "blockKey"
+        }
 
         delegate: Item {
             id: block
             required property var modelData
             required property int index
             readonly property real gap: root.gapAbove(index)
+            // A string property changes only when its words do: a block whose
+            // text is the same keeps its layout as the blocks around it change.
+            readonly property string source: modelData.text || ""
 
             width: root.width
             height: gap + loader.height
@@ -112,13 +123,13 @@ Column {
 
                 TextEdit {
                     readonly property string headline: root.lead && block.index === 0
-                        ? AssistantHelpers.leadHtml(block.modelData.text, root.leadStyle) : ""
+                        ? AssistantHelpers.leadHtml(block.source, root.leadStyle) : ""
 
                     width: block.width
                     readOnly: true
                     selectByMouse: true
                     textFormat: TextEdit.RichText
-                    text: headline !== "" ? headline : root.html(block.modelData.text)
+                    text: headline !== "" ? headline : root.html(block.source)
                     wrapMode: TextEdit.Wrap
                     color: root.color
                     selectionColor: Theme.accentSoft
@@ -142,7 +153,7 @@ Column {
                     readOnly: true
                     selectByMouse: true
                     textFormat: TextEdit.RichText
-                    text: root.html(block.modelData.text)
+                    text: root.html(block.source)
                     wrapMode: TextEdit.Wrap
                     color: root.color
                     selectionColor: Theme.accentSoft
@@ -167,7 +178,7 @@ Column {
                 Text {
                     width: block.width
                     textFormat: Text.RichText
-                    text: root.html(block.modelData.text)
+                    text: root.html(block.source)
                     wrapMode: Text.Wrap
                     color: Theme.textLow
                     font.family: Theme.fontMenu
@@ -356,7 +367,7 @@ Column {
                         readOnly: true
                         selectByMouse: true
                         textFormat: TextEdit.RichText
-                        text: root.html(block.modelData.text)
+                        text: root.html(block.source)
                         wrapMode: TextEdit.Wrap
                         color: Theme.textMid
                         selectionColor: Theme.accentSoft
@@ -378,7 +389,7 @@ Column {
                     readOnly: true
                     selectByMouse: true
                     textFormat: TextEdit.MarkdownText
-                    text: NotesHelpers.styleMarkdownLinks(block.modelData.text, Theme.accentText.toString())
+                    text: NotesHelpers.styleMarkdownLinks(block.source, Theme.accentText.toString())
                     wrapMode: TextEdit.Wrap
                     color: root.color
                     selectionColor: Theme.accentSoft

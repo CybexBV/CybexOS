@@ -1,6 +1,5 @@
 """PipeWire-Pulse capabilities absent from the installed Quickshell API."""
 import json
-import math
 import subprocess
 
 
@@ -17,6 +16,30 @@ def records(kind):
     if not isinstance(data, list):
         raise ValueError('Audio service returned an invalid device list')
     return data
+
+
+_records = records
+
+
+SNAPSHOT_KINDS = ('cards', 'sinks', 'sources', 'sink-inputs', 'source-outputs')
+
+
+def snapshot_records():
+    """Every list the snapshot needs, from one pactl run when it can."""
+    if records is _records:
+        try:
+            # Without a type, pactl lists everything as one JSON object whose
+            # members are named like the types, with underscores.
+            data = json.loads(pactl('--format=json', 'list'))
+            if isinstance(data, dict):
+                lists = {kind: data.get(kind.replace('-', '_')) for kind in SNAPSHOT_KINDS}
+                if all(isinstance(value, list) for value in lists.values()):
+                    return lists
+        except (ValueError, TypeError, RecursionError):
+            pass
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(SNAPSHOT_KINDS)) as pool:
+        return dict(zip(SNAPSHOT_KINDS, pool.map(records, SNAPSHOT_KINDS)))
 
 
 def choices(value):
@@ -45,8 +68,9 @@ def balance(item):
 
 class AudioSettings:
     def snapshot(self):
+        lists = snapshot_records()
         cards = []
-        for card in records('cards'):
+        for card in lists['cards']:
             profiles = [dict(value=p['name'], label=p.get('description', p['name']))
                         for p in choices(card.get('profiles'))
                         if p.get('available') not in ('no', False)]
@@ -62,12 +86,12 @@ class AudioSettings:
                                   balance=balance(d),
                                   stereo=(set(d.get('volume', {})) == {'front-left', 'front-right'}
                                           and d['name'] != 'xps_speaker_tuning'))
-                             for d in records(kind)
+                             for d in lists[kind]
                              if not (kind == 'sources' and (d['name'].endswith('.monitor')
                                      or d.get('properties', {}).get('device.class') == 'monitor'))]
         streams = []
         for kind, target in [('sink-inputs', 'sink'), ('source-outputs', 'source')]:
-            for stream in records(kind):
+            for stream in lists[kind]:
                 props = stream.get('properties', {})
                 # Internal filter-chain streams must keep their physical route.
                 if not props.get('application.name') or not identity(stream):
@@ -101,6 +125,7 @@ class AudioSettings:
                     raise ValueError('That audio port is no longer available')
                 pactl('set-' + target + '-port', device['name'], request['value'])
             else:
+                import math
                 balance = float(request.get('value', 0))
                 if not math.isfinite(balance) or not -1 <= balance <= 1:
                     raise ValueError('Balance must be between left and right')

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -39,10 +40,56 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WindowSwitcher.open
         ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
+    property bool hadKeyboardFocus: false
+    // Count rendered frames after wl_keyboard.leave so both
+    // set_keyboard_interactivity(None) and hyprland_focus_grab_v1.destroy()
+    // have completed a full Wayland FIFO roundtrip before dispatching
+    // focuswindow over Hyprland's separate IPC socket.
+    property int postLeaveFrames: 0
+    readonly property bool keyboardActive: root.contentItem.Window.active
+    onKeyboardActiveChanged: {
+        WindowSwitcher.surfaceKeyboardActive = keyboardActive;
+        if (keyboardActive) {
+            hadKeyboardFocus = true;
+            postLeaveFrames = 0;
+        } else if (!WindowSwitcher.open && WindowSwitcher.pendingActivation) {
+            postLeaveFrames = 0;
+            if (!root.visible)
+                WindowSwitcher.flushPendingActivation();
+        }
+    }
+    onVisibleChanged: {
+        if (!visible && !WindowSwitcher.open && WindowSwitcher.pendingActivation)
+            Qt.callLater(WindowSwitcher.flushPendingActivation);
+    }
+    Connections {
+        target: root.contentItem.Window.window
+        enabled: target !== null && !WindowSwitcher.open && !root.keyboardActive
+            && WindowSwitcher.pendingActivation !== null
+        function onFrameSwapped() {
+            root.postLeaveFrames++;
+            if (root.postLeaveFrames >= 2)
+                WindowSwitcher.flushPendingActivation();
+        }
+    }
+    Connections {
+        target: WindowSwitcher
+        function onOpenChanged() {
+            if (WindowSwitcher.open) {
+                root.hadKeyboardFocus = false;
+                root.postLeaveFrames = 0;
+            }
+        }
+    }
+    Component.onCompleted: WindowSwitcher.surfaceKeyboardActive = keyboardActive
+
     HyprlandFocusGrab {
         active: WindowSwitcher.open
         windows: [root]
-        onCleared: WindowSwitcher.cancel()
+        onCleared: {
+            if (WindowSwitcher.open && root.hadKeyboardFocus)
+                WindowSwitcher.cancel();
+        }
     }
 
     IpcHandler {
@@ -71,7 +118,17 @@ PanelWindow {
             readonly property real naturalStripWidth: WindowSwitcher.items.length * cardWidth
                 + Math.max(0, WindowSwitcher.items.length - 1) * cardGap + pad * 2
 
-            Component.onCompleted: forceActiveFocus()
+            property bool capturesReady: false
+            // Require real pointer movement before hover steals keyboard selection;
+            // otherwise opening the centred filmstrip under a resting cursor
+            // immediately selects whichever card appeared beneath it.
+            property bool hoverUnlocked: false
+            property real hoverStartX: -1
+            property real hoverStartY: -1
+            Component.onCompleted: {
+                forceActiveFocus();
+                Qt.callLater(() => { capturesReady = true; });
+            }
 
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Tab || event.key === Qt.Key_Right) {
@@ -137,6 +194,7 @@ PanelWindow {
                     orientation: ListView.Horizontal
                     spacing: stage.cardGap
                     clip: true
+                    cacheBuffer: 0
                     boundsBehavior: Flickable.StopAtBounds
                     currentIndex: WindowSwitcher.selectedIndex
                     model: WindowSwitcher.items
@@ -185,9 +243,9 @@ PanelWindow {
                                 id: liveThumb
                                 anchors.fill: parent
                                 visible: !card.modelData.minimized
-                                captureSource: WindowSwitcher.open && !card.modelData.minimized
+                                captureSource: stage.capturesReady && WindowSwitcher.open && !card.modelData.minimized
                                     && card.modelData.toplevel ? card.modelData.toplevel.wayland : null
-                                live: WindowSwitcher.open && !card.modelData.minimized
+                                live: stage.capturesReady && WindowSwitcher.open && !card.modelData.minimized
                                 paintCursor: false
                             }
 
@@ -259,7 +317,24 @@ PanelWindow {
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: WindowSwitcher.selectIndex(card.index)
+                            onEntered: {
+                                if (stage.hoverUnlocked)
+                                    WindowSwitcher.selectIndex(card.index);
+                            }
+                            onPositionChanged: mouse => {
+                                const pt = mapToItem(stage, mouse.x, mouse.y);
+                                if (stage.hoverStartX < 0) {
+                                    stage.hoverStartX = pt.x;
+                                    stage.hoverStartY = pt.y;
+                                    return;
+                                }
+                                if (!stage.hoverUnlocked
+                                        && (Math.abs(pt.x - stage.hoverStartX) >= 4
+                                            || Math.abs(pt.y - stage.hoverStartY) >= 4))
+                                    stage.hoverUnlocked = true;
+                                if (stage.hoverUnlocked)
+                                    WindowSwitcher.selectIndex(card.index);
+                            }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.MiddleButton) {
                                     const cmd = WindowCommands.closeWindow(card.modelData.address);

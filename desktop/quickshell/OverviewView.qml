@@ -43,6 +43,12 @@ FocusScope {
     // scratchpad) or one hidden behind its group's active tab is left out.
     readonly property var windows: toplevels.map(toplevel => root.record(toplevel))
         .filter(entry => entry !== null)
+    readonly property var windowByAddress: {
+        const map = {};
+        for (const entry of windows)
+            map[entry.address] = entry;
+        return map;
+    }
     readonly property var workspaceRecords: {
         const records = Hyprland.workspaces.values.map(workspace => ({
             id: workspace.id, name: workspace.name,
@@ -100,6 +106,15 @@ FocusScope {
         const perTile = [];
         const placements = [];
         const cells = layout.cells;
+        if (grid.width <= 0 || grid.height <= 0)
+            return { perTile: perTile, placements: placements };
+        const byWorkspace = {};
+        for (const entry of windows) {
+            const key = entry.workspaceId;
+            if (!byWorkspace[key])
+                byWorkspace[key] = [];
+            byWorkspace[key].push(entry);
+        }
         for (let index = 0; index < tiles.length; index++) {
             const tile = tiles[index];
             const cell = cells[index];
@@ -114,8 +129,7 @@ FocusScope {
             // the workspaces, not a big empty preview (2026-11-24 review).
             const box = tile.isNew && empty
                 ? OverviewHelpers.compactBox(full, Theme.scaled(176)) : full;
-            const inTile = tile.isNew ? []
-                : windows.filter(entry => entry.workspaceId === tile.id);
+            const inTile = tile.isNew ? [] : (byWorkspace[tile.id] || []);
             const rects = OverviewHelpers.windowRects(inTile, monitor, box.width, box.height,
                 { minSize: Theme.scaled(14) });
             perTile.push({
@@ -213,7 +227,7 @@ FocusScope {
     }
 
     function windowFor(address) {
-        return windows.find(entry => entry.address === address) ?? null;
+        return windowByAddress[address] ?? null;
     }
 
     function settleSelection() {
@@ -834,7 +848,6 @@ FocusScope {
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true
-                            mipmap: true
                         }
                     }
 

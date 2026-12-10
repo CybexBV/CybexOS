@@ -56,6 +56,9 @@ AssistantSurface {
     readonly property var recent: Assistant.conversations.slice(0, Math.max(0, Math.min(
         AssistantHelpers.RECENT_LIMIT, Math.floor((root.room - root.baseHeight) / root.recentRowHeight))))
     property bool menuOpen: false
+    // The header, for the transcript's room: inside the ListView `header`
+    // names the view's own header.
+    readonly property Item headerBar: header
     // The agent, model and effort picker under the field.
     property bool pickerOpen: false
     onVisibleChanged: {
@@ -385,297 +388,307 @@ AssistantSurface {
     }
 
     // ---- the conversation so far -----------------------------------------------------
-    Flickable {
+    // Only the answers in view (and some around them) are built: the list
+    // starts at the newest and runs from the bottom up, so a long
+    // conversation opens with its last few answers laid out and earlier ones
+    // arrive as it is scrolled back. Hidden, it holds no answers at all.
+    ListView {
         id: transcriptFlick
-        readonly property real chrome: header.height + field.height + (agentLine.visible ? agentLine.height : 0)
+        readonly property real chrome: root.headerBar.height + field.height + (agentLine.visible ? agentLine.height : 0)
             + (attached.visible ? attached.height + root.spacing : 0)
             + root.spacing * 4 + root.padding * 2 + Theme.scaled(24)
         readonly property var turns: root.thread ? root.thread.turns || [] : []
         readonly property string agent: root.thread ? root.thread.agent || "" : ""
         width: parent.width
         visible: root.continuing && root.thread !== null && !root.listening && !Assistant.setupRequired
-        height: visible ? Math.max(Theme.scaled(60), Math.min(transcript.implicitHeight, root.room - chrome)) : 0
-        contentWidth: width
-        contentHeight: transcript.implicitHeight
+        // The answers' height, taken up once the list has laid them out: laid
+        // out from the bottom, the list places them by its own height, so a
+        // height bound straight to its content height fed back into itself.
+        property real fitHeight: 0
+        height: visible ? Math.max(Theme.scaled(60), Math.min(fitHeight, root.room - chrome)) : 0
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
-        // The latest answer is where reading resumes.
-        onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
-        onHeightChanged: contentY = Math.max(0, contentHeight - height)
+        verticalLayoutDirection: ListView.BottomToTop
+        spacing: Theme.scaled(14)
+        cacheBuffer: 400
+        model: visible ? turns.slice().reverse() : []
+        // The latest answer is where reading resumes. Once the change has
+        // settled: positioning lays the list out, which changes its content
+        // height, which its height follows.
+        function settle() {
+            positionViewAtBeginning();
+        }
+        function fit() {
+            fitHeight = contentHeight;
+        }
+        onContentHeightChanged: Qt.callLater(fit)
+        onHeightChanged: Qt.callLater(settle)
+        onCountChanged: Qt.callLater(settle)
 
-        Column {
-            id: transcript
+        delegate: Column {
+            id: exchange
+            required property var modelData
+            required property int index
+            readonly property bool failed: modelData.status === "failed"
+            readonly property bool active: modelData.status === "running" || modelData.status === "waiting"
+            // The list runs from the bottom up, newest first (transcriptFlick).
+            readonly property bool latest: index === 0
+            readonly property string answer: modelData.text || ""
+            readonly property bool canCopy: !exchange.failed && exchange.answer !== ""
+            // The latest answer, failed or stopped, can be asked again.
+            readonly property bool canRetry: exchange.latest && AssistantTurnViews.retryable(exchange.modelData)
             width: transcriptFlick.width
-            spacing: Theme.scaled(14)
+            spacing: Theme.scaled(8)
 
-            Repeater {
-                model: transcriptFlick.turns
+            // The question, on the right, in the reply's bubble.
+            Item {
+                width: parent.width
+                height: bubble.height
 
-                delegate: Column {
-                    id: exchange
-                    required property var modelData
-                    required property int index
-                    readonly property bool failed: modelData.status === "failed"
-                    readonly property bool active: modelData.status === "running" || modelData.status === "waiting"
-                    readonly property bool latest: index === transcriptFlick.turns.length - 1
-                    readonly property string answer: modelData.text || ""
-                    readonly property bool canCopy: !exchange.failed && exchange.answer !== ""
-                    // The latest answer, failed or stopped, can be asked again.
-                    readonly property bool canRetry: exchange.latest && AssistantTurnViews.retryable(exchange.modelData)
-                    width: transcript.width
-                    spacing: Theme.scaled(8)
+                Rectangle {
+                    id: bubble
+                    anchors.right: parent.right
+                    width: question.width + Theme.scaled(22)
+                    height: question.height + Theme.scaled(14)
+                    radius: Theme.assistantPopupRadius
+                    bottomRightRadius: Theme.assistantPointRadius
+                    color: Theme.accentBgSoft
+                    border.width: 1
+                    border.color: Theme.accentAlpha(0.24)
 
-                    // The question, on the right, in the reply's bubble.
-                    Item {
-                        width: parent.width
-                        height: bubble.height
-
-                        Rectangle {
-                            id: bubble
-                            anchors.right: parent.right
-                            width: question.width + Theme.scaled(22)
-                            height: question.height + Theme.scaled(14)
-                            radius: Theme.assistantPopupRadius
-                            bottomRightRadius: Theme.assistantPointRadius
-                            color: Theme.accentBgSoft
-                            border.width: 1
-                            border.color: Theme.accentAlpha(0.24)
-
-                            Text {
-                                id: question
-                                x: Theme.scaled(11)
-                                y: Theme.scaled(7)
-                                width: Math.min(implicitWidth, exchange.width * 0.86 - Theme.scaled(22))
-                                text: exchange.modelData.prompt || ""
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                color: Theme.textHi
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.secondary
-                            }
-                        }
-                    }
-
-                    // Answered without the conversation's earlier messages,
-                    // as the reply says it.
-                    Row {
-                        objectName: "assistantConversationContextLost"
-                        width: parent.width
-                        visible: AssistantTurnViews.contextLost(exchange.modelData)
-                        spacing: Theme.scaled(7)
-
-                        Sym {
-                            id: lostGlyph
-                            name: "history"
-                            size: Theme.iconSmall
-                            color: Theme.amber
-                        }
-                        Text {
-                            width: parent.width - lostGlyph.width - parent.spacing
-                            text: I18n.tr("I lost track of our earlier messages, so I answered this one on its own.")
-                            wrapMode: Text.WordWrap
-                            color: Theme.textMid
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                        }
-                    }
-
-                    // The answer as the reply box shows it, led by its headline.
-                    AssistantMarkdown {
-                        width: parent.width
-                        blockRadius: root.innerRadius
-                        visible: !exchange.failed && !exchange.active && text !== ""
-                        lead: true
-                        text: exchange.modelData.status === "stopped" && exchange.answer === ""
-                            ? I18n.tr("Stopped.") : exchange.answer
+                    Text {
+                        id: question
+                        x: Theme.scaled(11)
+                        y: Theme.scaled(7)
+                        width: Math.min(implicitWidth, exchange.width * 0.86 - Theme.scaled(22))
+                        text: exchange.modelData.prompt || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
                         color: Theme.textHi
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
                     }
+                }
+            }
 
-                    AssistantFailure {
-                        width: parent.width
-                        visible: exchange.failed
-                        height: visible ? implicitHeight : 0
-                        radius: root.innerRadius
-                        answer: exchange.modelData
-                        agent: transcriptFlick.agent
-                        offersFix: exchange.latest
-                    }
+            // Answered without the conversation's earlier messages,
+            // as the reply says it.
+            Row {
+                objectName: "assistantConversationContextLost"
+                width: parent.width
+                visible: AssistantTurnViews.contextLost(exchange.modelData)
+                spacing: Theme.scaled(7)
 
-                    // What he did for it, folded until asked for.
-                    AssistantSteps {
-                        width: parent.width
-                        blockRadius: root.innerRadius
-                        visible: count > 0 && !exchange.active
-                        steps: exchange.modelData.steps || []
-                        turnId: exchange.modelData.id || ""
-                    }
+                Sym {
+                    id: lostGlyph
+                    name: "history"
+                    size: Theme.iconSmall
+                    color: Theme.amber
+                }
+                Text {
+                    width: parent.width - lostGlyph.width - parent.spacing
+                    text: I18n.tr("I lost track of our earlier messages, so I answered this one on its own.")
+                    wrapMode: Text.WordWrap
+                    color: Theme.textMid
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                }
+            }
 
-                    // Still running: quiet words and Whiz's three dots.
-                    Row {
-                        visible: exchange.active
-                        spacing: Theme.scaled(8)
+            // The answer as the reply box shows it, led by its headline.
+            AssistantMarkdown {
+                width: parent.width
+                blockRadius: root.innerRadius
+                visible: !exchange.failed && !exchange.active && text !== ""
+                lead: true
+                text: exchange.modelData.status === "stopped" && exchange.answer === ""
+                    ? I18n.tr("Stopped.") : exchange.answer
+                color: Theme.textHi
+            }
 
-                        Row {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.scaled(3)
+            AssistantFailure {
+                width: parent.width
+                visible: exchange.failed
+                height: visible ? implicitHeight : 0
+                radius: root.innerRadius
+                answer: exchange.modelData
+                agent: transcriptFlick.agent
+                offersFix: exchange.latest
+            }
 
-                            Repeater {
-                                model: 3
+            // What he did for it, folded until asked for.
+            AssistantSteps {
+                width: parent.width
+                blockRadius: root.innerRadius
+                visible: count > 0 && !exchange.active
+                steps: exchange.modelData.steps || []
+                turnId: exchange.modelData.id || ""
+            }
 
-                                delegate: Rectangle {
-                                    id: dot
-                                    required property int index
-                                    width: Theme.scaled(5)
-                                    height: width
-                                    radius: width / 2
-                                    color: Theme.accentText
-                                    opacity: 0.35
+            // Still running: quiet words and Whiz's three dots.
+            Row {
+                visible: exchange.active
+                spacing: Theme.scaled(8)
 
-                                    SequentialAnimation on opacity {
-                                        running: exchange.active && root.visible && !Theme.reducedMotion
-                                        loops: Animation.Infinite
-                                        PauseAnimation { duration: dot.index * 200 }
-                                        NumberAnimation { to: 1; duration: 300 }
-                                        NumberAnimation { to: 0.35; duration: 500 }
-                                        PauseAnimation { duration: (2 - dot.index) * 200 }
-                                    }
-                                }
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.scaled(3)
+
+                    Repeater {
+                        model: 3
+
+                        delegate: Rectangle {
+                            id: dot
+                            required property int index
+                            width: Theme.scaled(5)
+                            height: width
+                            radius: width / 2
+                            color: Theme.accentText
+                            opacity: 0.35
+
+                            SequentialAnimation on opacity {
+                                running: exchange.active && root.visible && !Theme.reducedMotion
+                                loops: Animation.Infinite
+                                PauseAnimation { duration: dot.index * 200 }
+                                NumberAnimation { to: 1; duration: 300 }
+                                NumberAnimation { to: 0.35; duration: 500 }
+                                PauseAnimation { duration: (2 - dot.index) * 200 }
                             }
                         }
+                    }
+                }
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Whiz is working on this…")
-                            color: Theme.textLow
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.secondary
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Whiz is working on this…")
+                    color: Theme.textLow
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                }
+            }
+
+            // Under the answer: the latest one's quiet actions, and
+            // who answered and how long.
+            Item {
+                width: parent.width
+                visible: !exchange.active && exchange.modelData.finishedAt > 0
+                height: !visible ? 0 : quietActions.visible ? Math.max(Theme.scaled(28), quietActions.height)
+                    : Theme.scaled(18)
+
+                // Wraps beside who answered rather than run into it
+                // (a stopped answer with words has all of them).
+                Flow {
+                    id: quietActions
+                    objectName: "assistantConversationActions"
+                    x: -Theme.scaled(6)
+                    width: parent.width - answeredBy.width - Theme.scaled(2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: exchange.latest && (exchange.canCopy || exchange.canRetry)
+                    spacing: Theme.scaled(2)
+
+                    // As the reply offers them: the same question
+                    // again in this conversation, or back in the
+                    // field to change first.
+                    AssistantButton {
+                        objectName: "assistantConversationRetry"
+                        visible: exchange.canRetry
+                        glyph: "refresh"
+                        label: I18n.tr("Try again")
+                        accessibleName: I18n.tr("Ask the same question again")
+                        tip: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
+                        controlHeight: Theme.scaled(28)
+                        color: "transparent"
+                        enabled: Assistant.connected && !Assistant.busy
+                        onTriggered: {
+                            root.pickerOpen = false;
+                            root.menuOpen = false;
+                            Assistant.retry(exchange.modelData);
                         }
                     }
 
-                    // Under the answer: the latest one's quiet actions, and
-                    // who answered and how long.
-                    Item {
-                        width: parent.width
-                        visible: !exchange.active && exchange.modelData.finishedAt > 0
-                        height: !visible ? 0 : quietActions.visible ? Math.max(Theme.scaled(28), quietActions.height)
-                            : Theme.scaled(18)
-
-                        // Wraps beside who answered rather than run into it
-                        // (a stopped answer with words has all of them).
-                        Flow {
-                            id: quietActions
-                            objectName: "assistantConversationActions"
-                            x: -Theme.scaled(6)
-                            width: parent.width - answeredBy.width - Theme.scaled(2)
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: exchange.latest && (exchange.canCopy || exchange.canRetry)
-                            spacing: Theme.scaled(2)
-
-                            // As the reply offers them: the same question
-                            // again in this conversation, or back in the
-                            // field to change first.
-                            AssistantButton {
-                                objectName: "assistantConversationRetry"
-                                visible: exchange.canRetry
-                                glyph: "refresh"
-                                label: I18n.tr("Try again")
-                                accessibleName: I18n.tr("Ask the same question again")
-                                tip: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
-                                controlHeight: Theme.scaled(28)
-                                color: "transparent"
-                                enabled: Assistant.connected && !Assistant.busy
-                                onTriggered: {
-                                    root.pickerOpen = false;
-                                    root.menuOpen = false;
-                                    Assistant.retry(exchange.modelData);
-                                }
-                            }
-
-                            AssistantButton {
-                                objectName: "assistantConversationEdit"
-                                visible: exchange.canRetry
-                                glyph: "edit"
-                                label: I18n.tr("Edit")
-                                accessibleName: I18n.tr("Edit the question")
-                                tip: I18n.tr("Edit the question")
-                                controlHeight: Theme.scaled(28)
-                                color: "transparent"
-                                onTriggered: {
-                                    Assistant.editQuestion(exchange.modelData);
-                                    input.forceActiveFocus();
-                                    input.cursorPosition = input.text.length;
-                                }
-                            }
-
-                            AssistantButton {
-                                visible: Assistant.speechAvailable && exchange.canCopy
-                                label: Assistant.speaking ? I18n.tr("Stop") : I18n.tr("Speak")
-                                glyph: Assistant.speaking ? "stop" : "volume_up"
-                                controlHeight: Theme.scaled(28)
-                                color: "transparent"
-                                onTriggered: {
-                                    if (Assistant.speaking)
-                                        Assistant.stopSpeaking();
-                                    else
-                                        Assistant.speak(exchange.modelData);
-                                }
-                            }
-
-                            AssistantButton {
-                                objectName: "assistantCopyAnswer"
-                                visible: exchange.canCopy
-                                glyph: "content_copy"
-                                label: I18n.tr("Copy")
-                                accessibleName: I18n.tr("Copy the reply")
-                                tip: I18n.tr("Copy the reply")
-                                controlHeight: Theme.scaled(28)
-                                color: "transparent"
-                                onTriggered: Assistant.copyReply(exchange.modelData)
-                            }
-
-                            // Beside Try again and Edit it would crowd who
-                            // answered; the ••• menu still offers it.
-                            AssistantButton {
-                                visible: exchange.canCopy && !exchange.canRetry && root.thread !== null
-                                    && root.thread.resumable === true
-                                glyph: "terminal"
-                                label: I18n.tr("Terminal")
-                                accessibleName: I18n.tr("Continue in a terminal")
-                                tip: I18n.tr("Continue in a terminal")
-                                controlHeight: Theme.scaled(28)
-                                color: "transparent"
-                                onTriggered: Assistant.handoff(Assistant.continuing)
-                            }
+                    AssistantButton {
+                        objectName: "assistantConversationEdit"
+                        visible: exchange.canRetry
+                        glyph: "edit"
+                        label: I18n.tr("Edit")
+                        accessibleName: I18n.tr("Edit the question")
+                        tip: I18n.tr("Edit the question")
+                        controlHeight: Theme.scaled(28)
+                        color: "transparent"
+                        onTriggered: {
+                            Assistant.editQuestion(exchange.modelData);
+                            input.forceActiveFocus();
+                            input.cursorPosition = input.text.length;
                         }
+                    }
 
-                        Row {
-                            id: answeredBy
-                            objectName: "assistantConversationAnsweredBy"
-                            anchors.right: parent.right
-                            // Level with the first row of actions.
-                            y: Math.max(0, ((quietActions.visible ? Theme.scaled(28) : parent.height) - implicitHeight) / 2)
-                            spacing: Theme.scaled(5)
-
-                            BrandIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: name !== ""
-                                width: Theme.iconSmall
-                                height: Theme.iconSmall
-                                name: AssistantHelpers.AGENT_ICONS[transcriptFlick.agent] || ""
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: (AssistantHelpers.AGENT_LABELS[transcriptFlick.agent] || "")
-                                    + " · " + AssistantHelpers.elapsedLabel(exchange.modelData.finishedAt
-                                        - exchange.modelData.startedAt)
-                                color: Theme.textFaint
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.metadata
-                                font.features: Theme.tabularNumberFeatures
-                            }
+                    AssistantButton {
+                        visible: Assistant.speechAvailable && exchange.canCopy
+                        label: Assistant.speaking ? I18n.tr("Stop") : I18n.tr("Speak")
+                        glyph: Assistant.speaking ? "stop" : "volume_up"
+                        controlHeight: Theme.scaled(28)
+                        color: "transparent"
+                        onTriggered: {
+                            if (Assistant.speaking)
+                                Assistant.stopSpeaking();
+                            else
+                                Assistant.speak(exchange.modelData);
                         }
+                    }
+
+                    AssistantButton {
+                        objectName: "assistantCopyAnswer"
+                        visible: exchange.canCopy
+                        glyph: "content_copy"
+                        label: I18n.tr("Copy")
+                        accessibleName: I18n.tr("Copy the reply")
+                        tip: I18n.tr("Copy the reply")
+                        controlHeight: Theme.scaled(28)
+                        color: "transparent"
+                        onTriggered: Assistant.copyReply(exchange.modelData)
+                    }
+
+                    // Beside Try again and Edit it would crowd who
+                    // answered; the ••• menu still offers it.
+                    AssistantButton {
+                        visible: exchange.canCopy && !exchange.canRetry && root.thread !== null
+                            && root.thread.resumable === true
+                        glyph: "terminal"
+                        label: I18n.tr("Terminal")
+                        accessibleName: I18n.tr("Continue in a terminal")
+                        tip: I18n.tr("Continue in a terminal")
+                        controlHeight: Theme.scaled(28)
+                        color: "transparent"
+                        onTriggered: Assistant.handoff(Assistant.continuing)
+                    }
+                }
+
+                Row {
+                    id: answeredBy
+                    objectName: "assistantConversationAnsweredBy"
+                    anchors.right: parent.right
+                    // Level with the first row of actions.
+                    y: Math.max(0, ((quietActions.visible ? Theme.scaled(28) : parent.height) - implicitHeight) / 2)
+                    spacing: Theme.scaled(5)
+
+                    BrandIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: name !== ""
+                        width: Theme.iconSmall
+                        height: Theme.iconSmall
+                        name: AssistantHelpers.AGENT_ICONS[transcriptFlick.agent] || ""
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: (AssistantHelpers.AGENT_LABELS[transcriptFlick.agent] || "")
+                            + " · " + AssistantHelpers.elapsedLabel(exchange.modelData.finishedAt
+                                - exchange.modelData.startedAt)
+                        color: Theme.textFaint
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        font.features: Theme.tabularNumberFeatures
                     }
                 }
             }
@@ -695,7 +708,7 @@ AssistantSurface {
         y: root.padding + transcriptFlick.y
         width: transcriptFlick.width
         height: Theme.scaled(24)
-        visible: transcriptFlick.visible && transcriptFlick.contentY > 1
+        visible: transcriptFlick.visible && !transcriptFlick.atYBeginning
         gradient: Gradient {
             GradientStop { position: 0; color: transcriptFade.ink }
             GradientStop { position: 1; color: Qt.rgba(transcriptFade.ink.r, transcriptFade.ink.g, transcriptFade.ink.b, 0) }

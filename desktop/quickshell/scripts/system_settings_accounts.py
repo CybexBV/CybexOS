@@ -6,6 +6,10 @@ ACCOUNT = BUS + '.Account'
 
 class AccountSettings:
     def __init__(self):
+        import sys
+        if 'site' not in sys.modules:
+            import site
+            site.main()
         import gi
         gi.require_version('Gio', '2.0')
         from gi.repository import Gio, GLib

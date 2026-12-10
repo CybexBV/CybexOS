@@ -198,22 +198,39 @@ SettingsPage {
         property: "watched"
         value: page.visible && Settings.panelOpen
     }
-    // The page loads asynchronously, often already visible, so a visibility
-    // edge alone would leave the first open showing a stale probe.
-    Component.onCompleted: {
-        ShellHealth.refresh();
-        Doctor.refreshIfStale();
-        Backup.refresh();
-    }
-    onVisibleChanged: {
-        if (visible) {
+    // Defer background probe subprocesses to the next event-loop turn so
+    // Settings paints frame 1 before spawning helper processes, and never run
+    // probes while HomePage is prewarmed behind a hidden Settings window.
+    property bool initialRefreshDone: false
+    function scheduleProbes(includeBackup) {
+        Qt.callLater(() => {
+            if (!page.visible || !Settings.panelOpen)
+                return;
             ShellHealth.refresh();
             Doctor.refreshIfStale();
+            if (includeBackup)
+                Backup.refresh();
+        });
+    }
+    Component.onCompleted: {
+        initialRefreshDone = true;
+        if (page.visible && Settings.panelOpen)
+            scheduleProbes(true);
+    }
+    onVisibleChanged: {
+        if (visible && Settings.panelOpen && initialRefreshDone)
+            scheduleProbes(false);
+    }
+    Connections {
+        target: Settings
+        function onPanelOpenChanged() {
+            if (Settings.panelOpen && page.visible)
+                page.scheduleProbes(true);
         }
     }
     Timer {
         interval: 60000
-        running: page.visible
+        running: page.visible && Settings.panelOpen
         repeat: true
         onTriggered: page.nowMs = Date.now()
     }

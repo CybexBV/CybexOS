@@ -1,15 +1,12 @@
 """Personal shortcuts: bounded data, optimistic concurrency and reload rollback."""
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import stat
-import tempfile
-import time
 
-from system_settings_input import run
+from system_settings_input import _default_run, hyprland_request, json_replies, run
 from system_settings_keymap import active_map
 
 MAX_BYTES = 65536
@@ -161,6 +158,7 @@ class KeybindingsSettings:
 
     def keep_backup(self, raw):
         """Copy the bytes about to be replaced beside the file. Never deleted."""
+        import time
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         for attempt in range(100):
             name = self.path.with_name('%s.invalid-%s%s' % (self.path.name, stamp, '-%d' % attempt if attempt else ''))
@@ -206,16 +204,30 @@ class KeybindingsSettings:
             for row in state['actions']:
                 if not isinstance(row.get('defaultKeys'), list) or not all(isinstance(key, str) for key in row['defaultKeys']):
                     raise ValueError('invalid default keys')
-            binds = decode(run(['hyprctl', '-j', 'binds']))
+            # Hyprland's socket answers binds and devices in one batch without
+            # starting hyprctl; tests that replace `run` keep that path.
+            binds, keyboards = None, None
+            if run is _default_run:
+                batch = hyprland_request('[[BATCH]]j/binds;j/devices')
+                replies = json_replies(batch, 2) if batch is not None else None
+                if replies is not None and isinstance(replies[0], list) and isinstance(replies[1], dict):
+                    binds = replies[0]
+                    raw_kbds = replies[1].get('keyboards')
+                    if isinstance(raw_kbds, list):
+                        keyboards = raw_kbds
+            if binds is None:
+                reply = hyprland_request('j/binds') if run is _default_run else None
+                binds = decode(reply.strip() if reply is not None else run(['hyprctl', '-j', 'binds']))
             if not isinstance(binds, list):
                 raise ValueError('invalid binds')
         except (ValueError, UnicodeError, RecursionError) as error:
             raise ValueError('Shortcut state could not be read. Reload Hyprland and retry.') from error
         # { "<xkb keycode>": "<level-1 keysym>" } for the recorder; {} when unknown.
         return {'state': state, 'preferences': document, 'version': version, 'binds': binds,
-                'preferencesError': problem, 'keymap': active_map()}
+                'preferencesError': problem, 'keymap': active_map(keyboards)}
 
     def atomic_write(self, raw):
+        import tempfile
         fd, name = tempfile.mkstemp(prefix='.keybindings-', dir=self.path.parent)
         try:
             with os.fdopen(fd, 'wb') as target:
@@ -243,6 +255,7 @@ class KeybindingsSettings:
         if len(payload) > MAX_BYTES:
             raise ValueError('Shortcut preferences are too large')
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        import fcntl
         lock_fd = os.open(self.path.with_suffix('.lock'), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         with os.fdopen(lock_fd, 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

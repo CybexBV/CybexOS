@@ -1,3 +1,18 @@
 #!/usr/bin/env python3
+import sys
+
+if sys.argv[1:] in ([], ['-h'], ['--help'], ['help']):
+    import json
+    import os
+    from cybexos.cli_format import format_help
+    try:
+        with open('/etc/cybexos/release.json', encoding='utf-8') as f:
+            doc = json.load(f)
+        ver = doc.get('version', '') if isinstance(doc, dict) else ''
+    except (OSError, ValueError):
+        ver = ''
+    print(format_help(installed=not os.path.exists('/etc/cybexos/installer'), release_version=ver))
+    raise SystemExit(0)
+
 from cybexos.cli import entry, main
 entry(main)

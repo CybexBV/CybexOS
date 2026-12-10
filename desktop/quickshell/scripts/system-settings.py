@@ -1,17 +1,29 @@
 #!/usr/bin/env python3
 """Bounded, unprivileged system settings requests. No credentials cross this API."""
+import importlib
 import json
 import sys
 
-from system_settings_audio import AudioSettings
-from system_settings_network import NetworkSettings
-from system_settings_accounts import AccountSettings
-from system_settings_input import InputSettings
-from system_settings_keybindings import KeybindingsSettings, reject_duplicates
-from system_settings_region import RegionSettings
-from system_settings_security import SecuritySettings
-from system_settings_ssh import SshSettings
-from system_settings_sudo import SudoSettings
+
+def _lazy(module, name):
+    # Import only the requested domain: every page reads through a fresh
+    # interpreter, and the other domains' imports (libnm, Gio, XML) would
+    # otherwise dominate its start-up.
+    def create():
+        return getattr(importlib.import_module(module), name)()
+    create.__name__ = name
+    return create
+
+
+AudioSettings = _lazy('system_settings_audio', 'AudioSettings')
+NetworkSettings = _lazy('system_settings_network', 'NetworkSettings')
+AccountSettings = _lazy('system_settings_accounts', 'AccountSettings')
+InputSettings = _lazy('system_settings_input', 'InputSettings')
+KeybindingsSettings = _lazy('system_settings_keybindings', 'KeybindingsSettings')
+RegionSettings = _lazy('system_settings_region', 'RegionSettings')
+SecuritySettings = _lazy('system_settings_security', 'SecuritySettings')
+SshSettings = _lazy('system_settings_ssh', 'SshSettings')
+SudoSettings = _lazy('system_settings_sudo', 'SudoSettings')
 
 
 def main():
@@ -22,7 +34,11 @@ def main():
         raw = sys.stdin.buffer.readline(65537)
         if len(raw) > 65536:
             raise ValueError('Settings request is too large')
-        request = json.loads(raw, object_pairs_hook=reject_duplicates if sys.argv[1] == 'keybindings' else None)
+        hook = None
+        if sys.argv[1] == 'keybindings':
+            from system_settings_keybindings import reject_duplicates
+            hook = reject_duplicates
+        request = json.loads(raw, object_pairs_hook=hook)
         if not isinstance(request, dict):
             raise ValueError('Invalid settings request')
         service = {'sound': AudioSettings, 'network': NetworkSettings,

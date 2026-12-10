@@ -10,7 +10,6 @@ No GitHub API calls, credentials, Nix evaluation or privilege escalation here.
 import base64
 import binascii
 import hashlib
-import http.client
 import json
 import math
 import os
@@ -20,11 +19,26 @@ import stat
 import subprocess
 import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+from urllib.parse import urlsplit
 
 from .common import Failure, atomic, parse, read
+
+
+def __getattr__(name):
+    # Lazy-load urllib.request/urllib.error/http.client on first network call
+    # (or test patch('cybexos.trust.urllib.request.urlopen')), so cached checks
+    # and status reads never pay ~30 ms importing http.client + ssl + email.
+    if name == 'urllib':
+        import urllib
+        import urllib.error
+        import urllib.request
+        globals()['urllib'] = urllib
+        return urllib
+    if name == 'http':
+        import http.client
+        globals()['http'] = http
+        return http
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 API = 1
 REPO = 'CybexBV/CybexOS'
@@ -80,7 +94,7 @@ def version(value):
 
 
 def https(url, hosts):
-    p = urllib.parse.urlsplit(url)
+    p = urlsplit(url)
     if p.scheme != 'https' or p.hostname not in hosts or p.username or p.password or p.fragment:
         raise Failure('Release URL is outside the trusted update endpoints')
     return url
@@ -231,6 +245,9 @@ class Fetcher:
         headers = {'User-Agent': 'CybexOS-updater/1', 'Accept': accept}
         if old.get('etag') and body.exists():
             headers['If-None-Match'] = old['etag']
+        import http.client
+        import urllib.error
+        import urllib.request
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
                 https(response.url, HOSTS)
@@ -274,7 +291,7 @@ def _validate_release_entry(item, channel):
         if not isinstance(source_url, str):
             raise Failure('Invalid release source URL')
         https(source_url, HOSTS)
-        if urllib.parse.urlsplit(source_url).path != f'/cybexos/src/{revision}.tar.gz':
+        if urlsplit(source_url).path != f'/cybexos/src/{revision}.tar.gz':
             raise Failure('Release source URL does not match its commit revision')
         entry['sourceUrl'] = source_url
     nar_hash = item.get('narHash')

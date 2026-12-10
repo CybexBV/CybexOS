@@ -21,19 +21,49 @@ AppWindow {
     onClosed: Software.close()
 
     property bool viewLoaded: false
+    property bool prewarm: false
     onOpenChanged: if (open) viewLoaded = true
-    Component.onCompleted: if (open) viewLoaded = true
+    Component.onCompleted: {
+        if (open)
+            viewLoaded = true;
+        else if (FirstFrame.passed)
+            prewarmTimer.start();
+    }
 
     Connections {
         target: Software
         function onPresent() { window.present(); }
     }
 
+    Connections {
+        target: FirstFrame
+
+        function onPassedChanged() {
+            if (FirstFrame.passed && !window.viewLoaded && !window.prewarm)
+                prewarmTimer.start();
+        }
+    }
+
+    // After Settings' own prewarm (350 ms), so the two don't build at once.
+    Timer {
+        id: prewarmTimer
+        interval: 400
+        onTriggered: {
+            if (!window.viewLoaded)
+                window.prewarm = true;
+        }
+    }
+
+    // Built in the background after the shell's first frame, so the first
+    // open shows the window at once instead of compiling Software then. The
+    // hidden view holds the empty catalogue until Software.show() asks for
+    // one: prewarming starts no command, download or Claim. Opened before
+    // the background build finishes, the Loader finishes it right away.
     Loader {
         anchors.fill: parent
         focus: true
-        active: window.open || window.viewLoaded
-        asynchronous: false
+        active: window.open || window.viewLoaded || window.prewarm
+        asynchronous: !window.open
         source: active ? Qt.resolvedUrl("Software/SoftwareView.qml") : ""
         onLoaded: {
             const loaded = item as Item;

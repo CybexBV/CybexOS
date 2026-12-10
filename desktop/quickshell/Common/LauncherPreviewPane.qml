@@ -27,7 +27,8 @@ Item {
         if (isWindow)
             return "w:" + (row.win.address || row.title || "");
         if (kind === "clipboard")
-            return "c:" + (row.pinId || row.rawLine || row.title || "");
+            // History rows carry their cliphist line as `raw` (LauncherProviders.js).
+            return "c:" + (row.pinId || row.raw || row.title || "");
         if (isFile)
             return "f:" + row.path;
         if (isCalc)
@@ -109,15 +110,23 @@ Item {
         onTriggered: {
             if (!root.active || !root.row)
                 return;
+            // A fetch still running is for a row the selection has left: stop
+            // it and try again, rather than leave this row without a preview.
+            if ((root.isClipboardText && clipDecodeProc.running) || (root.isFile && filePreviewProc.running)) {
+                clipDecodeProc.running = false;
+                filePreviewProc.running = false;
+                fetchDelay.restart();
+                return;
+            }
             if (root.isClipboardText && !clipDecodeProc.running) {
                 clipDecodeProc.buf = "";
                 clipDecodeProc.forKey = root.rowKey;
                 if (root.row.pinId)
                     clipDecodeProc.command = ["python3", "-B", Quickshell.shellPath("scripts/clipboard-tool.py"),
                         "decode-pin", String(root.row.pinId)];
-                else if (root.row.rawLine)
+                else if (root.row.raw)
                     clipDecodeProc.command = ["python3", "-B", Quickshell.shellPath("scripts/clipboard-tool.py"),
-                        "decode-line", String(root.row.rawLine)];
+                        "decode-line", String(root.row.raw)];
                 else
                     return;
                 clipDecodeProc.running = true;

@@ -37,9 +37,9 @@ partial files; one stopped by a network failure keeps them and resumes.
 
 from __future__ import annotations
 
-import argparse
-import difflib
-import hashlib
+# argparse, difflib, hashlib, tempfile, tomllib and urllib are imported where
+# they are used: `history list` runs every time the history opens and needs
+# none of them, and together they were most of its start-up time.
 import json
 import os
 from pathlib import Path
@@ -48,12 +48,8 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
-import tomllib
 from collections.abc import Callable
-import urllib.error
-import urllib.request
 import uuid
 
 
@@ -221,10 +217,12 @@ def open_url(url: str, start: int):
     headers = {"User-Agent": USER_AGENT}
     if start:
         headers["Range"] = f"bytes={start}-"
+    import urllib.request
     return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT)
 
 
 def sha256_of(path: Path) -> str:
+    import hashlib
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(CHUNK), b""):
@@ -233,6 +231,7 @@ def sha256_of(path: Path) -> str:
 
 
 def _fetch(model: str, entry: dict, opener, report: Callable[[int], None]) -> None:
+    import urllib.error
     target = file_path(model, entry)
     part = partial_path(model, entry)
     total = entry["size"]
@@ -369,6 +368,7 @@ def desired(model: str, languages: str, live: bool, vocabulary: str) -> dict:
 
 
 def current(path: Path) -> dict:
+    import tomllib
     try:
         with path.open("rb") as handle:
             config = tomllib.load(handle)
@@ -558,6 +558,7 @@ def polish(text: str, agent: str, abandoned: Callable[[], bool] = lambda: False,
     executable = agent_path("codex" if agent == "codex" else "claude")
     if not executable:
         raise RuntimeError(f"{agent} is not installed")
+    import tempfile
     with tempfile.TemporaryDirectory(prefix="cybexos-polish-") as scratch:
         output = Path(scratch) / "reply.txt"
         command = polish_command(agent, executable, output)
@@ -797,6 +798,7 @@ def changed_words(before: str, after: str) -> list[tuple[str, str]]:
     old = TOKEN.findall(before)
     new = TOKEN.findall(after)
     pairs = []
+    import difflib
     matcher = difflib.SequenceMatcher(a=[w.lower() for w in old], b=[w.lower() for w in new], autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag != "replace" or not (1 <= i2 - i1 <= 3 and 1 <= j2 - j1 <= 3):
@@ -1014,6 +1016,17 @@ def history_command(args, retention: str) -> int:
 # ---- command line --------------------------------------------------------------
 
 def main(argv: list[str]) -> int:
+    # The history's list runs each time the history opens: answer it without
+    # building the whole parser. Anything else goes through argparse.
+    if argv[:2] == ["history", "list"]:
+        rest = argv[2:]
+        if not rest:
+            emit_json(history_list())
+            return 0
+        if len(rest) == 2 and rest[0] == "--retention" and rest[1] in RETENTION:
+            emit_json(history_list(rest[1]))
+            return 0
+    import argparse
     parser = argparse.ArgumentParser(prog="dictation.py")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")

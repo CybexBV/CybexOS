@@ -309,5 +309,75 @@ class RegionTransactions(unittest.TestCase):
             run.assert_not_called()
         self.service.call.assert_not_called()
 
+
+class RegionFastPathTests(unittest.TestCase):
+    def test_dbus_read_message_roundtrip_and_rejects_trailing_bytes(self):
+        import socket
+        import struct
+        a, b = socket.socketpair()
+        try:
+            msg = region._method_call(7, 'org.freedesktop.timedate1', '/org/freedesktop/timedate1',
+                                      'org.freedesktop.DBus.Properties', 'GetAll', 'org.freedesktop.timedate1')
+            a.sendall(msg)
+            kind, fields, body = region._read_message(b)
+            self.assertEqual(kind, 1)
+            self.assertEqual(fields[1], '/org/freedesktop/timedate1')
+            self.assertEqual(body, ('org.freedesktop.timedate1',))
+
+            # Append an extra body byte beyond what the signature consumes -> rejected.
+            bad = bytearray(msg)
+            old_len = struct.unpack_from('<I', bad, 4)[0]
+            struct.pack_into('<I', bad, 4, old_len + 1)
+            bad.append(0x55)
+            a.sendall(bytes(bad))
+            with self.assertRaisesRegex(ValueError, 'trailing bytes'):
+                region._read_message(b)
+        finally:
+            a.close()
+            b.close()
+
+    def test_snapshot_resets_wire_cache_between_calls(self):
+        svc = region.RegionSettings()
+        replies = [
+            {region.TIME: {'Timezone': 'UTC'}, region.LOCALE: {'Locale': ['LANG=en_US.UTF-8']}},
+            {region.TIME: {'Timezone': 'Europe/Amsterdam'}, region.LOCALE: {'Locale': ['LANG=nl_NL.UTF-8']}},
+        ]
+        with patch.object(region, 'system_bus_get_all', side_effect=replies) as wire, \
+                patch.object(region, 'timezones', return_value=['Europe/Amsterdam', 'UTC']), \
+                patch.object(region, 'installed_locales', return_value=['en_US.UTF-8', 'nl_NL.UTF-8']):
+            first = svc.snapshot()
+            second = svc.snapshot()
+        self.assertEqual(first['timezone'], 'UTC')
+        self.assertEqual(second['timezone'], 'Europe/Amsterdam')
+        self.assertEqual(second['locale'], 'nl_NL.UTF-8')
+        self.assertEqual(wire.call_count, 2)
+
+    def test_tzdata_zones_reads_zi_and_invalidates_cache(self):
+        with tempfile.TemporaryDirectory(prefix='tzdata-test-') as tmp:
+            zdir = Path(tmp) / 'zoneinfo'
+            (zdir / 'Europe').mkdir(parents=True)
+            (zdir / 'Europe/Amsterdam').write_bytes(b'TZif2')
+            (zdir / 'UTC').write_bytes(b'TZif2')
+            (zdir / 'tzdata.zi').write_text(
+                'Z Europe/Amsterdam 0:19:32 - LMT\n'
+                'L Europe/Amsterdam Europe/Missing\n'
+                'Z UTC 0 - UTC\n'
+            )
+            cache_home = Path(tmp) / 'cache'
+            with patch.object(region, 'ZONEINFO', (str(zdir),)), \
+                    patch.dict(os.environ, {'XDG_CACHE_HOME': str(cache_home)}):
+                zones1 = region.tzdata_zones()
+                self.assertEqual(zones1, ['Europe/Amsterdam', 'UTC'])
+                # Second call hits cache; adding a new zone file + updating tzdata.zi invalidates it.
+                self.assertEqual(region.tzdata_zones(), ['Europe/Amsterdam', 'UTC'])
+                (zdir / 'Europe/Berlin').write_bytes(b'TZif2')
+                (zdir / 'tzdata.zi').write_text(
+                    'Z Europe/Amsterdam 0:19:32 - LMT\n'
+                    'Z Europe/Berlin 0:53:28 - LMT\n'
+                    'Z UTC 0 - UTC\n'
+                )
+                zones2 = region.tzdata_zones()
+                self.assertEqual(zones2, ['Europe/Amsterdam', 'Europe/Berlin', 'UTC'])
+
 if __name__ == '__main__':
     unittest.main()

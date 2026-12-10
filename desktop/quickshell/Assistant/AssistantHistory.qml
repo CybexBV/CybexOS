@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 
@@ -13,6 +14,17 @@ AssistantSurface {
 
     property real room: 400
     readonly property var groups: AssistantHelpers.groupConversations(Assistant.historyRows, Assistant.today)
+    // The groups as one list, each day's heading before its conversations,
+    // keyed so a refresh keeps the rows it still holds.
+    readonly property var entries: {
+        const flat = [];
+        for (const group of root.groups) {
+            flat.push({ heading: true, group: group.group, key: "group:" + group.group });
+            for (const row of group.rows)
+                flat.push({ heading: false, row: row, key: "row:" + row.id });
+        }
+        return flat;
+    }
     readonly property bool searching: Assistant.historyQuery.trim() !== ""
     readonly property real chromeHeight: header.height + searchField.height + footer.height
         + (toast.visible ? toast.height + spacing : 0) + spacing * 3 + padding * 2
@@ -48,6 +60,11 @@ AssistantSurface {
     }
 
     onVisibleChanged: {
+        if (visible)
+            Qt.callLater(() => searchInput.forceActiveFocus());
+    }
+    // The window builds History the first time it opens, already shown.
+    Component.onCompleted: {
         if (visible)
             Qt.callLater(() => searchInput.forceActiveFocus());
     }
@@ -166,102 +183,115 @@ AssistantSurface {
     }
 
     function focusFirstRow() {
-        for (let i = 0; i < list.children.length; i++) {
-            const rows = list.children[i].rowItems;
-            if (rows && rows.count > 0) {
-                rows.itemAt(0).forceActiveFocus();
-                return;
-            }
+        for (let i = 0; i < root.entries.length; i++) {
+            if (root.entries[i].heading)
+                continue;
+            listFlick.positionViewAtIndex(i, ListView.Contain);
+            // The row is the first thing Tab reaches in its entry.
+            const entry = listFlick.itemAtIndex(i);
+            const row = entry ? entry.nextItemInFocusChain(true) : null;
+            if (row)
+                row.forceActiveFocus();
+            return;
         }
     }
 
-    // ---- the conversations -------------------------------------------------------------
-    // A list taller than the room scrolls; its cut edge fades into the box
-    // so a half row never reads as the list's end (2026-11-24 review).
     Item {
         width: parent.width
         height: listFlick.height
 
-        Flickable {
+        // Only the conversations in view (and some around them) are built,
+        // however long the history is.
+        ListView {
             id: listFlick
             width: parent.width
-            height: Math.max(Theme.scaled(60), Math.min(list.implicitHeight, root.room - root.chromeHeight))
-            contentWidth: width
-            contentHeight: list.implicitHeight
+            height: Math.max(Theme.scaled(60), Math.min(contentHeight, root.room - root.chromeHeight))
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
+            reuseItems: true
+            cacheBuffer: 400
+            model: ScriptModel {
+                values: root.entries
+                objectProp: "key"
+            }
 
-            Column {
-                id: list
+            delegate: Item {
+                id: entry
+                required property var modelData
+                required property int index
                 width: listFlick.width
+                height: loader.height
 
-                Repeater {
-                    model: root.groups
-
-                    delegate: Column {
-                        id: group
-                        required property var modelData
-                        readonly property alias rowItems: rows
-                        width: list.width
-
-                        Text {
-                            width: parent.width
-                            topPadding: Theme.scaled(8)
-                            bottomPadding: Theme.scaled(2)
-                            text: root.groupLabel(group.modelData.group).toUpperCase()
-                            color: Theme.textFaint
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            font.weight: Theme.weightSemibold
-                            font.letterSpacing: 0.6
-                        }
-
-                        Repeater {
-                            id: rows
-                            model: group.modelData.rows
-
-                            delegate: AssistantConversationRow {
-                                required property var modelData
-                                width: group.width
-                                radius: Theme.assistantRowRadius
-                                row: modelData
-                                deletable: true
-                                onOpened: Assistant.openConversation(modelData.id)
-                                onDeleteRequested: Assistant.deleteConversation(modelData.id)
-                            }
-                        }
-                    }
+                Loader {
+                    id: loader
+                    width: parent.width
+                    sourceComponent: entry.modelData.heading ? headingText : conversationRow
                 }
 
-                Column {
-                    width: parent.width
-                    visible: Assistant.historyRows.length === 0
-                    topPadding: Theme.scaled(18)
-                    bottomPadding: Theme.scaled(14)
-                    spacing: Theme.scaled(3)
+                Component {
+                    id: headingText
 
                     Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.searching ? I18n.format("Nothing matches “%1”.", [Assistant.historyQuery.trim()])
-                            : I18n.tr("No conversations yet.")
-                        wrapMode: Text.Wrap
-                        color: Theme.textLow
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                    }
-
-                    Text {
-                        width: parent.width
-                        visible: !root.searching
-                        horizontalAlignment: Text.AlignHCenter
-                        text: I18n.tr("Questions you ask Whiz appear here.")
-                        wrapMode: Text.Wrap
+                        width: entry.width
+                        topPadding: Theme.scaled(8)
+                        bottomPadding: Theme.scaled(2)
+                        text: root.groupLabel(entry.modelData.group || "").toUpperCase()
                         color: Theme.textFaint
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
+                        font.weight: Theme.weightSemibold
+                        font.letterSpacing: 0.6
                     }
+                }
+
+                Component {
+                    id: conversationRow
+
+                    AssistantConversationRow {
+                        width: entry.width
+                        radius: Theme.assistantRowRadius
+                        row: entry.modelData.row || ({})
+                        deletable: true
+                        onOpened: Assistant.openConversation(entry.modelData.row.id)
+                        onDeleteRequested: Assistant.deleteConversation(entry.modelData.row.id)
+                        // Tab through the rows keeps the focused one in view.
+                        onActiveFocusChanged: {
+                            if (activeFocus)
+                                listFlick.positionViewAtIndex(entry.index, ListView.Contain);
+                        }
+                    }
+                }
+            }
+
+            footer: Column {
+                width: listFlick.width
+                visible: Assistant.historyRows.length === 0
+                height: visible ? implicitHeight : 0
+                topPadding: Theme.scaled(18)
+                bottomPadding: Theme.scaled(14)
+                spacing: Theme.scaled(3)
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.searching ? I18n.format("Nothing matches “%1”.", [Assistant.historyQuery.trim()])
+                        : I18n.tr("No conversations yet.")
+                    wrapMode: Text.Wrap
+                    color: Theme.textLow
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                }
+
+                Text {
+                    width: parent.width
+                    visible: !root.searching
+                    horizontalAlignment: Text.AlignHCenter
+                    text: I18n.tr("Questions you ask Whiz appear here.")
+                    wrapMode: Text.Wrap
+                    color: Theme.textFaint
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
                 }
             }
         }

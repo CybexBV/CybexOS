@@ -79,6 +79,33 @@ PopoutPanel {
     // view outlives every close (SettingsWindow builds it once).
     property bool searchHintSeen: false
     readonly property bool searchHintShown: compactNav && !searchHintSeen
+    // Prewarm the landing HomePage asynchronously after FirstFrame while the
+    // Settings window is hidden (HomePage gates all Claims/timers/probes on
+    // Settings.panelOpen, so idle cost is zero while first Super+, is instant).
+    property bool homeWarm: false
+    Component.onCompleted: {
+        Qt.callLater(() => {
+            if (FirstFrame.passed)
+                root.homeWarm = true;
+        });
+    }
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed && !Settings.panelOpen)
+                Qt.callLater(() => {
+                    if (!Settings.panelOpen)
+                        root.homeWarm = true;
+                });
+        }
+    }
+    Connections {
+        target: Settings
+        function onPanelOpenChanged() {
+            if (Settings.panelOpen)
+                root.homeWarm = false;
+        }
+    }
 
     function openPalette(text) {
         changesSheet.hide();
@@ -707,17 +734,15 @@ PopoutPanel {
         Loader {
             id: pageLoader
             objectName: "settingsPageLoader"
-            // Incubated off the frame that opens the panel: the pages are the
-            // bulk of this view and building one inline stalls the popout's
-            // open animation. The loader is explicitly sized, so a page that
-            // is one frame late changes nothing but its own content area, and
-            // every reader below already tolerates a null item.
+            // Incubate pages asynchronously so switching to heavy pages such as
+            // Shortcuts or Wallpaper never blocks the GUI thread; hidden Home
+            // prewarm already loads HomePage before the first open.
             asynchronous: true
             // The window outlives every close, and a page such as the
             // wallpaper grid holds thumbnails and models while it exists. Keep
             // it briefly so a quick reopen is instant, then release it;
             // Settings.page reopens the same page.
-            active: Settings.panelOpen || pageRelease.running
+            active: Settings.panelOpen || pageRelease.running || (Settings.page === "home" && root.homeWarm)
             x: root.gutter
             y: pageTabs.visible ? pageTabs.y + pageTabs.height + Theme.scaled(18)
                 : searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12)

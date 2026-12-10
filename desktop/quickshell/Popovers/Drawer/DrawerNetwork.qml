@@ -66,6 +66,7 @@ Column {
             Tailscale.acquireLive();
         }
         onReleased: {
+            root.foldCredentials();
             NetworkDetails.release();
             EthernetState.release();
             Tailscale.releaseLive();
