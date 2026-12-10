@@ -38,7 +38,7 @@ Singleton {
     property bool startupApplied: false
     readonly property bool quietActive: SettingsHelpers.quietActive(Settings.notifQuiet,
         Settings.notifQuietStart, Settings.notifQuietEnd,
-        quietClock.date.getHours() * 60 + quietClock.date.getMinutes())
+        WallClock.date.getHours() * 60 + WallClock.date.getMinutes())
     readonly property bool toastsSuppressed: dnd || quietActive
     // Bounded session history, newest first. Fields are copied so history
     // remains readable after the remote notification object expires.
@@ -229,9 +229,15 @@ Singleton {
         scheduleDndTick();
     }
 
-    SystemClock {
-        id: quietClock
-        precision: SystemClock.Minutes
+    // Monotonic QTimers pause during sleep; re-arm timed Focus and snoozes
+    // immediately when WallClock announces a resume or system clock step.
+    Connections {
+        target: WallClock
+
+        function onJumped() {
+            root.scheduleDndTick();
+            root.scheduleSnoozes();
+        }
     }
 
     // dndStatus only speaks in whole minutes, so wake when that label next

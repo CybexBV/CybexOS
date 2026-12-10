@@ -56,6 +56,15 @@ SettingsPage {
         enabled: page.visible
     }
 
+    Connections {
+        target: WallClock
+        enabled: page.visible
+
+        function onJumped() {
+            WallClock.resync(clock);
+        }
+    }
+
     Column {
         anchors.left: parent.left
         anchors.right: parent.right

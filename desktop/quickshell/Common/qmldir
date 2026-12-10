@@ -7,6 +7,7 @@ singleton Theme Theme.qml
 singleton FocusModality FocusModality.qml
 singleton I18n I18n.qml
 singleton Activity Activity.qml
+singleton WallClock WallClock.qml
 singleton Palette Palette.qml
 singleton SystemTheme SystemTheme.qml
 singleton Themes Themes.qml

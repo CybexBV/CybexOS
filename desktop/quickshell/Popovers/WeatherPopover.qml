@@ -21,6 +21,15 @@ Surface {
         enabled: root.visible
     }
 
+    Connections {
+        target: WallClock
+        enabled: root.visible
+
+        function onJumped() {
+            WallClock.resync(clock);
+        }
+    }
+
     readonly property var forecast: Weather.days.slice(0, 5).map((day, offset) => {
         const date = new Date(clock.date.getFullYear(), clock.date.getMonth(),
             clock.date.getDate() + offset);
