@@ -2,7 +2,7 @@
 import io
 from pathlib import Path
 import re
-import tarfile
+import threading
 import time
 
 from . import channel as channels
@@ -249,6 +249,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         archive = Fetcher(self.state / 'cache').get(
             f'{SRC_BASE}/{revision}.tar.gz', limit=64 * 1024 * 1024,
             accept='application/gzip', max_age=FOREVER)
+        import tarfile
         try:
             with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
                 member = next((m for m in tar.getmembers()
@@ -326,14 +327,44 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         pins_path = self.working / 'app-pins.json'
         pins_body = pins_path.read_bytes() if pins_path.is_file() else None
         software_body = self.software.read_bytes() if self.software.is_file() else None
-        result = {'upstream': {}, 'cybexos': {}, 'apps': self.check_apps(max_age),
-                  'firmware': firmware.discover(self.run, refresh=True),
-                  'checkedAt': int(time.time())}
         try:
             lock_body = (self.working / 'flake.lock').read_bytes()
             old = parse(lock_body)
             inputs.validate_machine(old)
         except (Failure, KeyError, TypeError, ValueError, OSError):
+            old = None
+        # App pins, device firmware and the release channel each wait on the
+        # network or fwupd, not on each other: they are asked at once. The
+        # channel is asked only of a machine whose lock is valid, as before.
+        # A check the desktop makes on its own (max_age) leaves fwupd's
+        # metadata as fwupd last refreshed it; a check someone asks for
+        # refreshes it.
+        outcomes = {'apps': [None, None], 'device': [None, None], 'release': [None, None]}
+
+        def _run_task(key, fn, *a, **kw):
+            try:
+                outcomes[key][0] = fn(*a, **kw)
+            except BaseException as exc:
+                outcomes[key][1] = exc
+
+        threads = [
+            threading.Thread(target=_run_task, args=('apps', self.check_apps, max_age), daemon=True),
+            threading.Thread(target=_run_task, args=('device', firmware.discover, self.run),
+                             kwargs={'refresh': max_age == 0}, daemon=True),
+        ]
+        if old is not None:
+            threads.append(threading.Thread(target=_run_task, args=('release', self.channel, max_age), daemon=True))
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if outcomes['apps'][1] is not None:
+            raise outcomes['apps'][1]
+        if outcomes['device'][1] is not None:
+            raise outcomes['device'][1]
+        result = {'upstream': {}, 'cybexos': {}, 'apps': outcomes['apps'][0], 'firmware': outcomes['device'][0],
+                  'checkedAt': int(time.time())}
+        if old is None:
             message = 'The machine update configuration is invalid or unavailable. Check /etc/nixos/flake.nix and flake.lock; no inputs were changed.'
             return result | {'upstream': {'state': 'unavailable', 'error': message},
                              'cybexos': {'state': 'unavailable'}, 'error': message}
@@ -345,7 +376,9 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             selected = ''
         candidate = None
         try:
-            candidate = self.channel(max_age)
+            if outcomes['release'][1] is not None:
+                raise outcomes['release'][1]
+            candidate = outcomes['release'][0]
             result['cybexos'] = {'state': 'available' if version(candidate['version']) > version(read(self.release)['version']) else 'current',
                                  'installed': read(self.release)['version'], 'available': candidate['version'],
                                  'revision': candidate['revision'], 'notes': candidate['notes'],

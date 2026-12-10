@@ -357,7 +357,8 @@ hour; a check you ask for asks again
 ([what a machine checks](releasing.md#what-an-installed-machine-checks)).
 
 Device firmware is included in the regular **Software Update** flow. Checks
-refresh fwupd's signed metadata; a firmware-only update uses the same
+you ask for refresh fwupd's signed metadata, while cached checks reuse its
+cached metadata; a firmware-only update uses the same
 **Prepare update → Install update** actions when the OS sources are current.
 The ready page lists each device and its old/new firmware versions. Preparation
 never flashes hardware. The reviewed device releases are bound to the review

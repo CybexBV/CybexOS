@@ -319,6 +319,65 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         rendered = cli_format.format_update_check(discovery)
         self.assertIn('Files 0.7.5 → 0.8.0', rendered)
 
+    def test_pin_fetcher_loads_urllib_submodules_in_fresh_process(self):
+        import os
+        import subprocess
+        import sys
+        # Fresh interpreter without pre-importing urllib.request/urllib.error:
+        # reproduces the bug where top-level `import urllib.parse` shadowed
+        # lazy loading of urllib.request and urllib.error.
+        script = (
+            'import sys, tempfile\n'
+            'from pathlib import Path\n'
+            'from unittest.mock import patch\n'
+            'from cybexos import app_pins\n'
+            'assert "urllib.request" not in sys.modules\n'
+            'assert "urllib.error" not in sys.modules\n'
+            'with tempfile.TemporaryDirectory() as tmp:\n'
+            '    fetcher = app_pins.PinFetcher(Path(tmp))\n'
+            '    class FakeResp:\n'
+            '        url = "https://github.com/omacom/folio/releases/tag/v0.9.0"\n'
+            '        headers = {"Location": "https://github.com/omacom/folio/releases/tag/v0.9.0", "ETag": "e1"}\n'
+            '        def __enter__(self): return self\n'
+            '        def __exit__(self, *a): return False\n'
+            '        def read(self, n=-1): return b"ok"\n'
+            '    class FakeOpener:\n'
+            '        def open(self, req, timeout=30): return FakeResp()\n'
+            '    import urllib.request as _ur\n'
+            '    with patch.object(_ur, "build_opener", return_value=FakeOpener()):\n'
+            '        assert fetcher.latest_tag("omacom/folio") == "v0.9.0"\n'
+            '    with patch.object(_ur, "urlopen", return_value=FakeResp()):\n'
+            '        assert fetcher.get("https://github.com/omacom/folio/releases/tag/v0.9.0") == b"ok"\n'
+            'print("PASS")\n'
+        )
+        # Also verify PinFetcher.latest_tag & get load urllib.request BEFORE any
+        # caller imports urllib.request at all (expecting Failure on stubbed socket, never AttributeError).
+        script_unimported = (
+            'import sys, tempfile, socket\n'
+            'from pathlib import Path\n'
+            'from unittest.mock import patch\n'
+            'from cybexos import app_pins\n'
+            'from cybexos.common import Failure\n'
+            'assert "urllib.request" not in sys.modules\n'
+            'assert "urllib.error" not in sys.modules\n'
+            'with tempfile.TemporaryDirectory() as tmp:\n'
+            '    fetcher = app_pins.PinFetcher(Path(tmp))\n'
+            '    with patch.object(socket, "create_connection", side_effect=OSError("offline")):\n'
+            '        for fn in (lambda: fetcher.latest_tag("omacom/folio"),\n'
+            '                   lambda: fetcher.get("https://github.com/omacom/folio/releases/latest")):\n'
+            '            try:\n'
+            '                fn()\n'
+            '                raise AssertionError("expected Failure")\n'
+            '            except Failure:\n'
+            '                pass\n'
+            'print("PASS_UNIMPORTED")\n'
+        )
+        env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[2] / 'lifecycle')}
+        for code, marker in ((script, 'PASS'), (script_unimported, 'PASS_UNIMPORTED')):
+            res = subprocess.run([sys.executable, '-B', '-c', code], env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(res.returncode, 0, f'stderr={res.stderr}')
+            self.assertIn(marker, res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

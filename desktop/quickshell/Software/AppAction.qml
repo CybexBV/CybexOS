@@ -29,7 +29,9 @@ SoftwareButton {
     readonly property bool inFlight: attribute !== "" && !app.installed
         && ["checking", "authorizing", "preparing", "ready", "installing"].includes(Software.phase)
         && Software.flowChange.installs.includes(attribute)
-    readonly property string mode: !app ? "none"
+    // The shipped catalogue shown before the machine's (Software.previewed)
+    // doesn't know what is installed: no action until it does.
+    readonly property string mode: !app || Software.previewed ? "none"
         : inFlight ? (Software.phase === "ready" ? "ready" : "installing")
         : app.installed || Software.viaFlathub(app) ? "open"
         : queuedAction === "install" ? "added"

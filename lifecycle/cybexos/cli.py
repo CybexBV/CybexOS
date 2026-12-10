@@ -1,4 +1,4 @@
-import argparse
+import importlib
 import json
 import os
 from pathlib import Path
@@ -6,14 +6,37 @@ import re
 import subprocess
 import sys
 import time
-import uuid
 
-from . import automatic
 from . import channel as channels
-from . import cli_flows, cli_format
 from .common import Failure, atomic, locked, read
-from .engine import Engine, config_digest, installed_identity
-from .trust import CHECK_MAX_AGE, version
+
+# The updater's own modules (engine, trust with http.client, automatic,
+# cli_format) are imported by the functions that use them: `cybex --help`
+# and the plumbing the desktop polls (`cybex software ...`) never pay for
+# importing the whole updater. `cli.Engine` and the rest still resolve
+# (PEP 562) for callers and tests that read them from this module.
+_LAZY = {
+    'automatic': ('.automatic', None),
+    'cli_flows': ('.cli_flows', None),
+    'cli_format': ('.cli_format', None),
+    'Engine': ('.engine', 'Engine'),
+    'config_digest': ('.engine', 'config_digest'),
+    'installed_identity': ('.engine', 'installed_identity'),
+    'CHECK_MAX_AGE': ('.trust', 'CHECK_MAX_AGE'),
+    'version': ('.trust', 'version'),
+}
+
+
+def __getattr__(name):
+    try:
+        module, attribute = _LAZY[name]
+    except KeyError:
+        raise AttributeError(f'module {__name__!r} has no attribute {name!r}') from None
+    value = importlib.import_module(module, __package__)
+    if attribute:
+        value = getattr(value, attribute)
+    globals()[name] = value
+    return value
 
 LIVE_MARKER = Path('/etc/cybexos/installer')
 PKEXEC = '/run/wrappers/bin/pkexec'
@@ -52,6 +75,7 @@ def request_status(identifier, state='/var/lib/cybexos'):
 
 
 def enqueue(state, action, payload):
+    import uuid
     identifier = uuid.uuid4().hex
     atomic(state / 'requests' / (identifier + '.json'), payload)
     worker = action if action in ('software', 'maintenance-policy') else 'maintenance'
@@ -80,6 +104,7 @@ def update_arguments(action, values):
 
 
 def enqueue_update(state, action, values):
+    import uuid
     update_arguments(action, values)
     with locked(state / 'update-request.lock'):
         latest = read(state / 'update-request.json', {})
@@ -115,6 +140,8 @@ def release_channel(state=Path('/var/lib/cybexos'), policy=channels.DECLARED):
 
 def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), policy=channels.DECLARED, software=None):
     """Read-only reconciliation; worker failure must survive polls and reloads."""
+    from . import automatic
+    from .engine import installed_identity
     state, working = Path(state), Path(working)
     status = read(state / 'status.json', {'state': 'idle'})
     now = time.time()
@@ -172,6 +199,8 @@ def run_check(cached=False):
     `cached` is for checks the desktop makes on its own: they reuse GitHub's
     answers from the last few hours (trust.CHECK_MAX_AGE).
     """
+    from .engine import Engine
+    from .trust import CHECK_MAX_AGE
     engine = object.__new__(Engine)
     engine.state = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'cybexos'
     engine.state.mkdir(parents=True, exist_ok=True)
@@ -215,6 +244,7 @@ def release_alone(engine, scope):
     """Whether a failed combined update leaves a newer release to prepare alone."""
     if scope != 'both':
         return False
+    from .trust import version
     try:
         candidate = engine.channel(max_age=RETRY_MAX_AGE)
         if version(candidate['version']) <= version(read(engine.release)['version']):
@@ -268,6 +298,7 @@ def _release_version():
 
 
 def _build_parser():
+    import argparse
     json_parent = argparse.ArgumentParser(add_help=False)
     json_parent.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                              help='Output machine-readable JSON')
@@ -474,7 +505,7 @@ def _handle_shell(passthrough_args, *, json_mode):
         except ValueError:
             sys.stdout.write(res.stdout)
             return
-        print(cli_format.format_shell_status(data))
+        print(__getattr__('cli_format').format_shell_status(data))
         return
     os.execvp('cybexos-runtime', ['cybexos-runtime', 'shell', *args])
 
@@ -510,7 +541,7 @@ def _handle_assistant(passthrough_args, *, json_mode):
         except ValueError:
             sys.stdout.write(res.stdout)
             return
-        print(cli_format.format_assistant_status(data))
+        print(__getattr__('cli_format').format_assistant_status(data))
         return
     if not args:
         args = ['--help']
@@ -519,6 +550,8 @@ def _handle_assistant(passthrough_args, *, json_mode):
 
 def _handle_update(args, *, json_mode):
     global _ERROR_FORMAT
+    from . import automatic, cli_flows
+    cli_format = None if json_mode else __getattr__('cli_format')
     action = args.action
     if action in ('request', 'retry-failed'):
         _ERROR_FORMAT = 'json'
@@ -647,8 +680,39 @@ def _handle_update(args, *, json_mode):
         print(style.ok('✓ Restored previous deployment.') + ' Restart if the previous kernel or boot changed.')
 
 
+# What `cybex` alone, `cybex -h`, `cybex --help` and `cybex help` print
+# needs no parser: answered before argparse and the subcommands are built.
+HELP_ARGUMENTS = ([], ['-h'], ['--help'], ['help'])
+
+
 def main():
     global _ERROR_FORMAT
+    argv = sys.argv[1:]
+    if argv in HELP_ARGUMENTS:
+        _ERROR_FORMAT = 'human'
+        print(__getattr__('cli_format').format_help(installed=not LIVE_MARKER.exists(), release_version=_release_version()))
+        return
+    # Fast-path hot desktop-plumbing software reads before constructing the full
+    # argparse subcommand tree (skips ~15 ms of argparse + formatter imports).
+    if len(argv) >= 2 and argv[0] == 'software':
+        if argv == ['software', 'catalogue']:
+            _ERROR_FORMAT = 'json'
+            require_installed()
+            from . import software as native
+            print(json.dumps(native.catalogue()))
+            return
+        if len(argv) == 3 and argv[1] == 'search' and not argv[2].startswith('-'):
+            _ERROR_FORMAT = 'json'
+            require_installed()
+            from . import software as native
+            print(json.dumps(native.search(argv[2])))
+            return
+        if len(argv) == 4 and argv[1] == 'flathub' and argv[2] in ('search', 'app') and not argv[3].startswith('-'):
+            _ERROR_FORMAT = 'json'
+            require_installed()
+            from . import flathub
+            print(json.dumps(flathub.search(argv[3]) if argv[2] == 'search' else flathub.details(argv[3])))
+            return
     parser = _build_parser()
     args, extra = parser.parse_known_args()
     json_mode = bool(getattr(args, 'json', False))
@@ -661,10 +725,12 @@ def main():
     if args.show_help or args.command in (None, 'help'):
         if extra:
             parser.error('unrecognized arguments: ' + ' '.join(extra))
-        print(cli_format.format_help(installed=not LIVE_MARKER.exists(), release_version=_release_version()))
+        print(__getattr__('cli_format').format_help(installed=not LIVE_MARKER.exists(), release_version=_release_version()))
         return
     if extra and args.command not in PASSTHROUGH:
         parser.error('unrecognized arguments: ' + ' '.join(extra))
+    if args.command in ('status', 'apps', 'cleanup', 'region', 'update'):
+        from . import cli_flows
 
     if args.command == 'version':
         ver = read('/etc/cybexos/release.json')['version']
@@ -672,12 +738,12 @@ def main():
         return
     if args.command == 'status':
         data = cli_flows.collect_status()
-        print(json.dumps(data, indent=2) if json_mode else cli_format.format_status_overview(data))
+        print(json.dumps(data, indent=2) if json_mode else __getattr__('cli_format').format_status_overview(data))
         return
     if args.command == 'hardware':
         from .hardware import report
         data = report()
-        print(json.dumps(data, indent=2) if json_mode else cli_format.format_hardware(data))
+        print(json.dumps(data, indent=2) if json_mode else __getattr__('cli_format').format_hardware(data))
         return
     if args.command == 'apps':
         cli_flows.handle_apps(args, json_mode=json_mode)
@@ -783,6 +849,7 @@ def choose_channel(state, name, policy=channels.DECLARED, engine=None):
     applies anything.
     """
     chosen = channels.choose(state, name, policy)
+    from .engine import Engine
     with locked(Path(state) / 'operation.lock', skip_busy=True) as held:
         if held:
             (engine or Engine(state=state, policy=policy)).channel_changed()
@@ -794,6 +861,7 @@ def request():
     if os.geteuid() != 0:
         raise Failure('Administrator authentication is required')
     require_installed()
+    from . import automatic
     args = sys.argv[1:]
     if not args:
         raise Failure('Missing lifecycle action')
@@ -893,6 +961,7 @@ def routine(state=Path('/var/lib/cybexos')):
         raise Failure('Administrator authentication is required')
     require_installed()
     action, *values = sys.argv[1:] or ['']
+    from . import cli_flows
     if not cli_flows.routine_request(action, values):
         raise Failure('Invalid update request')
     print(json.dumps(enqueue_update(state, action, values)))
@@ -902,6 +971,8 @@ def admin():
     if os.geteuid() != 0:
         raise Failure('Lifecycle worker requires root')
     require_installed()
+    from . import automatic
+    from .engine import Engine, config_digest
     engine = Engine()
     action, *values = sys.argv[1:]
     if action == 'update' and len(values) == 1:
@@ -968,7 +1039,10 @@ def entry(function):
     _ERROR_FORMAT = 'json'
     try:
         function()
-    except (Failure, ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+    except Exception as error:
+        if not (isinstance(error, (Failure, ValueError, KeyError, OSError))
+                or type(error).__module__ == 'subprocess'):
+            raise
         if function is main and _ERROR_FORMAT == 'human':
             print(f'cybex: {error}', file=sys.stderr)
         else:

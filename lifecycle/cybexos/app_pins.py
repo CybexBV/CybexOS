@@ -21,17 +21,11 @@ Staging builds candidate pins with per-app fallback: if an upstream release
 breaks a patch or build, only that app stays at its previous working version.
 """
 import base64
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import http.client
 from pathlib import Path
 import re
-import subprocess
-import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+from urllib.parse import unquote, urlsplit
 
 from .common import Failure, atomic, parse, read
 from .trust import CHECK_MAX_AGE
@@ -61,13 +55,18 @@ APP_PINS_NIX = (
 )
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+def _no_redirect_handler():
+    import urllib.request
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    return _NoRedirect
 
 
 def https(url):
-    parsed = urllib.parse.urlsplit(url)
+    parsed = urlsplit(url)
     if parsed.scheme != 'https' or parsed.hostname not in HOSTS or parsed.username or parsed.password or parsed.fragment:
         raise Failure(f'App update URL is outside the trusted endpoints: {url}')
     return url
@@ -92,6 +91,8 @@ def newer(candidate, current):
 
 def signed(data, signature, key, fingerprint):
     """Verify a detached OpenPGP signature against one pinned primary key."""
+    import subprocess
+    import tempfile
     with tempfile.TemporaryDirectory(prefix='cybexos-app-pins-gpg.') as home:
         files = {name: Path(home, name) for name in ('data', 'data.sig', 'key.gpg')}
         files['data'].write_bytes(data)
@@ -136,6 +137,9 @@ class PinFetcher:
         headers = {'User-Agent': 'CybexOS-updater/1', 'Accept': accept}
         if old.get('etag') and body.exists():
             headers['If-None-Match'] = old['etag']
+        import http.client
+        import urllib.error
+        import urllib.request
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
                 https(response.url)
@@ -167,7 +171,10 @@ class PinFetcher:
                 and isinstance(fetched, (int, float)) and not isinstance(fetched, bool)
                 and 0 <= now - fetched < age_limit):
             return old['tag']
-        opener = urllib.request.build_opener(_NoRedirect)
+        import http.client
+        import urllib.error
+        import urllib.request
+        opener = urllib.request.build_opener(_no_redirect_handler())
         request = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'CybexOS-updater/1'})
         location = ''
         try:
@@ -182,10 +189,10 @@ class PinFetcher:
             raise Failure('App release endpoint unreachable. Retry when connected.') from error
         https(location)
         prefix = f'/{repository}/releases/tag/'
-        path = urllib.parse.urlsplit(location).path
+        path = urlsplit(location).path
         if not path.startswith(prefix):
             raise Failure(f'Unexpected release redirect for {repository}')
-        tag = urllib.parse.unquote(path[len(prefix):]).strip('/')
+        tag = unquote(path[len(prefix):]).strip('/')
         if not tag or '/' in tag:
             raise Failure(f'Unexpected release tag for {repository}')
         atomic(meta, {'tag': tag, 'at': int(now)})
@@ -524,6 +531,7 @@ def _check_latest(installed, client):
 
     if len(names) <= 1:
         return [probe(name) for name in names]
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=len(names)) as pool:
         return list(pool.map(probe, names))
 

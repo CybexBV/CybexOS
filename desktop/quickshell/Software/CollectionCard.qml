@@ -124,7 +124,7 @@ Rectangle {
             objectName: "softwareCollectionInstall"
             anchors.right: parent.right
             anchors.verticalCenter: stack.verticalCenter
-            visible: root.summary.missing.length > 0
+            visible: !Software.previewed && root.summary.missing.length > 0
             queued: root.allAdded
             glyph: root.allAdded ? "check" : "plus"
             text: root.allAdded ? I18n.tr("All in queue") : I18n.tr("Add all to queue")

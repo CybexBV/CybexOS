@@ -452,3 +452,36 @@ class CatalogueAndCheckTests(unittest.TestCase):
                 cli.main()
             called.assert_called_once_with(*expected)
             self.assertEqual(json.loads(output.getvalue()), {'ok': True})
+
+    def test_search_index_matches_slow_search_and_falls_back_when_damaged(self):
+        rows = [
+            {'attribute': 'gimp', 'name': 'gimp', 'version': '3.0.6', 'description': 'GNU Image Manipulation Program'},
+            {'attribute': 'gimpPlugins.gmic', 'name': 'gmic', 'version': '3.4', 'description': 'Image filter for GIMP'},
+            {'attribute': 'firefox', 'name': 'firefox', 'version': '135.0', 'description': 'Mozilla web browser'},
+            {'attribute': 'kdePackages.okular', 'name': 'okular', 'version': '24.12', 'description': 'Document & PDF viewer'},
+            {'attribute': 'resume', 'name': 'résumé-editor', 'version': '1.0', 'description': 'Café document editor'},
+            {'attribute': 'zlib', 'name': 'zlib', 'version': '1.3', 'description': 'Compression library'},
+        ]
+        cache = self.base / 'search-cache'
+        cache.mkdir()
+        installed = self.base / 'installed-software.json'
+        atomic(installed, {'schema': 1, 'selected': [], 'packages': []})
+        atomic(self.config / 'local/software.json', {'schema': 1, 'packages': []})
+        identity = config_digest(self.config)
+        atomic(cache / 'catalogue.json', {'identity': identity, 'packages': rows})
+        # First call builds search.index; subsequent calls read it through mmap.
+        software.search('gimp', config=self.config, installed=installed, cache=cache, run=Nix())
+        self.assertTrue((cache / software.SEARCH_INDEX).is_file())
+        for query in ('gimp', 'image gimp', 'okular', 'kdePackages.okular', 'café', 'nonexistent', ''):
+            slow = software._search(query, config=self.config, installed=installed, cache=cache, run=Nix(), indexed=False)
+            fast = software.search(query, config=self.config, installed=installed, cache=cache, run=Nix())
+            self.assertEqual(fast, slow, f'SearchIndex mismatch for {query!r}')
+        loaded = software.SearchIndex.load(cache, identity)
+        self.assertIsNotNone(loaded)
+        loaded.close()
+        # Corrupt header / wrong identity fail closed to None and fallback still works.
+        (cache / software.SEARCH_INDEX).write_bytes(b'CORRUPT')
+        self.assertIsNone(software.SearchIndex.load(cache, identity))
+        fallback = software.search('gimp', config=self.config, installed=installed, cache=cache, run=Nix())
+        self.assertEqual(fallback['results'][0]['attribute'], 'gimp')
+        self.assertIsNone(software.SearchIndex.load(cache, 'wrong-identity'))
