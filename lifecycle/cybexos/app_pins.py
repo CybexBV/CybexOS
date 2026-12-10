@@ -21,6 +21,7 @@ Staging builds candidate pins with per-app fallback: if an upstream release
 breaks a patch or build, only that app stays at its previous working version.
 """
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 from pathlib import Path
@@ -511,6 +512,22 @@ def write_pins(config, pins):
     return validated
 
 
+def _check_latest(installed, client):
+    """Query latest upstream versions for installed apps concurrently."""
+    names = sorted(installed)
+
+    def probe(name):
+        try:
+            return name, APPS[name].latest(client), None
+        except Failure as error:
+            return name, None, str(error)
+
+    if len(names) <= 1:
+        return [probe(name) for name in names]
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        return list(pool.map(probe, names))
+
+
 def discover(cache, software_path=Path('/etc/cybexos/software.json'), *, max_age=0,
              state=None, release_version=None, fetcher=None, include_failed=False):
     """Discover upstream releases newer than the running system's installed apps."""
@@ -521,14 +538,12 @@ def discover(cache, software_path=Path('/etc/cybexos/software.json'), *, max_age
     failed = {} if include_failed else failed_pins(state, release_version=release_version)
     updates, skipped, errors = [], [], {}
     checked = 0
-    for name in sorted(installed):
+    for name, info, error in _check_latest(installed, client):
         app = APPS[name]
-        try:
-            info = app.latest(client)
-            checked += 1
-        except Failure as error:
-            errors[name] = str(error)
+        if error is not None:
+            errors[name] = error
             continue
+        checked += 1
         if not newer(info['version'], installed[name]):
             continue
         prior = failed.get(name)
@@ -568,22 +583,20 @@ def resolve_updates(cache, software_path, run, *, state=None, release_version=No
     client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=0)
     failed_before = {} if include_failed else failed_pins(state, release_version=release_version)
     resolved, failed = {}, {}
-    for name in sorted(installed):
-        app = APPS[name]
-        try:
-            info = app.latest(client)
-        except Failure:
+    for name, info, error in _check_latest(installed, client):
+        if error is not None:
             continue
         if not newer(info['version'], installed[name]):
             continue
         prior = failed_before.get(name)
         if prior and prior.get('version') == info['version']:
             continue
+        app = APPS[name]
         try:
             pin = validate_pin(name, app.resolve(info, client, run))
             resolved[name] = pin
-        except Failure as error:
-            failed[name] = (info['version'], str(error))
+        except Failure as resolve_error:
+            failed[name] = (info['version'], str(resolve_error))
     return resolved, failed
 
 

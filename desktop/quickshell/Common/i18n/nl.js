@@ -396,6 +396,7 @@ var MESSAGES = {
     "Any size": "Elk formaat",
     "App": "App",
     "App icons": "App-pictogrammen",
+    "App updates": "App-updates",
     "Appearance": "Weergave",
     "Appearance, bar, widgets and system": "Weergave, balk, widgets en systeem",
     "Application": "Toepassing",

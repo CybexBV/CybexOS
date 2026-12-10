@@ -1,5 +1,4 @@
 """Serialized staged NixOS deployments with durable recovery boundaries."""
-import hashlib
 import io
 from pathlib import Path
 import re
@@ -17,6 +16,7 @@ from .config_tree import (
     config_digest,
     configuration_paths,
     copy_config,
+    installed_identity,
 )
 from .progress import NixProgress
 from .staging import (
@@ -54,6 +54,7 @@ __all__ = [
     'config_digest',
     'configuration_paths',
     'copy_config',
+    'installed_identity',
 ]
 
 
@@ -88,7 +89,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             previous = {'schema': 1, 'startedAt': now, 'phase': '', 'error': '', 'notes': '', 'releases': [],
                         'replacement': None, 'replaces': None,
                         'changes': '', 'packageChanges': [], 'highlights': None, 'reviewToken': None, 'inputs': {},
-                        'recovery': '', 'retry': '', 'restart': '', 'restartRecommended': None, 'requestId': None,
+                        'recovery': '', 'retry': '', 'restart': '', 'restartRecommended': None, 'restartRequired': None, 'requestId': None,
                         'workerUnit': None, 'software': None, 'firmware': None, 'appUpdates': '', 'skippedApps': [], 'notPrebuilt': None,
                         'incompatible': None,
                         'sessionRestarts': [], 'desktopRestart': ''}
@@ -319,6 +320,12 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         )
 
     def check(self, max_age=0):
+        # Snapshot app pins and installed packages before discovery so an
+        # in-place activation during check() yields a mismatched identity and
+        # forces the desktop to discard the stale result.
+        pins_path = self.working / 'app-pins.json'
+        pins_body = pins_path.read_bytes() if pins_path.is_file() else None
+        software_body = self.software.read_bytes() if self.software.is_file() else None
         result = {'upstream': {}, 'cybexos': {}, 'apps': self.check_apps(max_age),
                   'firmware': firmware.discover(self.run, refresh=True),
                   'checkedAt': int(time.time())}
@@ -330,7 +337,8 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             message = 'The machine update configuration is invalid or unavailable. Check /etc/nixos/flake.nix and flake.lock; no inputs were changed.'
             return result | {'upstream': {'state': 'unavailable', 'error': message},
                              'cybexos': {'state': 'unavailable'}, 'error': message}
-        result['installedIdentity'] = hashlib.sha256(lock_body).hexdigest()
+        result['installedIdentity'] = installed_identity(
+            self.working, lock_body=lock_body, pins_body=pins_body, software_body=software_body)
         try:
             selected = self.selected_channel()
         except (Failure, KeyError, TypeError, ValueError):

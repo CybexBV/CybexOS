@@ -218,11 +218,14 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         flake = self.working / 'flake.nix'
         flake.write_text('inputs.cybexos.url = "github:CybexBV/CybexOS/' + 'b' * 40 + '";\nmodules = [ ./settings.nix ./app-pins.nix ];\n')
         orig_run = self.engine.run
+        last_cfg = [None]
 
         def wrapped_run(*args, **kwargs):
+            for arg in args:
+                if isinstance(arg, str) and arg.startswith('path:') and '#nixosConfigurations.' in arg:
+                    last_cfg[0] = Path(arg.split('#', 1)[0].removeprefix('path:'))
             if args[:2] == ('nix', 'build') and '--dry-run' not in args and build_fail_for:
-                cfg_arg = next(a for a in args if a.startswith('path:'))
-                cfg_dir = Path(cfg_arg.split('#', 1)[0].removeprefix('path:'))
+                cfg_dir = last_cfg[0]
                 pins = app_pins.read_pins(cfg_dir)
                 for name in build_fail_for:
                     if name in pins:
@@ -252,6 +255,33 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         tx_cfg = self.engine.tx(record['id']) / 'config'
         self.assertEqual((tx_cfg / 'flake.lock').read_text(), before_lock)
         self.assertEqual(sorted(app_pins.read_pins(tx_cfg)), ['codex', 'folio'])
+        # Single NixOS evaluation: dry-run and build reuse the evaluated .drv^out.
+        evals = [c for c in self.runner.calls if c[:2] == ('nix', 'eval')]
+        dry_runs = [c for c in self.runner.calls if c[:2] == ('nix', 'build') and '--dry-run' in c]
+        builds = [c for c in self.runner.calls if c[:2] == ('nix', 'build') and '--dry-run' not in c]
+        self.assertEqual(len(evals), 1)
+        self.assertTrue(any(a.endswith('.drv^out') for a in dry_runs[-1]), dry_runs[-1])
+        self.assertTrue(any(a.endswith('.drv^out') for a in builds[-1]), builds[-1])
+        self.assertFalse(any(a.startswith('path:') for a in dry_runs[-1]), dry_runs[-1])
+        self.assertFalse(any(a.startswith('path:') for a in builds[-1]), builds[-1])
+
+    def test_apps_scope_already_current_returns_idle_without_error_state(self):
+        record = self._stage_with_pins({})
+        self.assertIsNone(record)
+        status = lifecycle.read(self.engine.status_path)
+        self.assertEqual(status['state'], 'idle')
+        self.assertEqual(status['error'], '')
+        self.assertIn('already up to date', status['phase'])
+
+    def test_apps_scope_skips_state_version_probe(self):
+        lock_2611 = lifecycle.lock()
+        lock_2611['nodes']['nixpkgs']['original']['ref'] = 'nixos-26.11'
+        atomic(self.working / 'flake.lock', lock_2611)
+        (self.working / 'machine.nix').write_text('{ system.stateVersion = "26.05"; }\n')
+        pins = {'codex': {'version': '0.175.0', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz', 'hash': sri(CODEX_DIGEST)}}
+        self._stage_with_pins(pins)
+        raw_evals = [c for c in self.runner.calls if c[:3] == ('nix', 'eval', '--raw')]
+        self.assertEqual(raw_evals, [])
 
     def test_per_app_fallback_drops_only_broken_app_and_succeeds_with_rest(self):
         pins = {

@@ -11,8 +11,8 @@ import uuid
 from . import automatic
 from . import channel as channels
 from . import cli_flows, cli_format
-from .common import Failure, atomic, digest, locked, read
-from .engine import Engine, config_digest
+from .common import Failure, atomic, locked, read
+from .engine import Engine, config_digest, installed_identity
 from .trust import CHECK_MAX_AGE, version
 
 LIVE_MARKER = Path('/etc/cybexos/installer')
@@ -113,12 +113,15 @@ def release_channel(state=Path('/var/lib/cybexos'), policy=channels.DECLARED):
         return {'selected': '', 'declared': '', 'override': False}
 
 
-def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), policy=channels.DECLARED):
+def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), policy=channels.DECLARED, software=None):
     """Read-only reconciliation; worker failure must survive polls and reloads."""
     state, working = Path(state), Path(working)
     status = read(state / 'status.json', {'state': 'idle'})
     now = time.time()
-    status['installedIdentity'] = digest(working / 'flake.lock') if (working / 'flake.lock').is_file() else ''
+    software_path = (Path('/etc/cybexos/software.json')
+                     if software is None and working == Path('/etc/nixos')
+                     else Path(software) if software is not None else None)
+    status['installedIdentity'] = installed_identity(working, software=software_path)
     identifiers = {read(state / 'update-request.json', {}).get('id'), status.get('requestId')} - {None, ''}
     requests = [request_status(identifier, state) | {'id': identifier} for identifier in identifiers]
     latest = max(requests, key=lambda value: value.get('createdAt', 0)) if requests else {}

@@ -140,7 +140,7 @@ Item {
                         topPadding: Theme.scaled(6)
                         spacing: Theme.scaled(6)
                         Chip { text: root.firmwareOnly ? I18n.tr("Ready to install") : I18n.tr("Downloaded and checked"); ink: Theme.ok; fill: Theme.okBg }
-                        Chip { visible: !root.firmwareOnly || root.devices.some(device => device.needsReboot); text: root.devices.some(device => device.needsShutdown) ? I18n.tr("Shutdown required") : I18n.tr("Restart required"); ink: Theme.amber; fill: Theme.amberBg }
+                        Chip { objectName: "updateRestartChip"; visible: (!root.firmwareOnly && root.deployment.restartRequired !== false) || root.devices.some(device => device.needsReboot); text: root.devices.some(device => device.needsShutdown) ? I18n.tr("Shutdown required") : I18n.tr("Restart required"); ink: Theme.amber; fill: Theme.amberBg }
                         Chip { visible: root.size !== ""; text: I18n.format("%1 on disk", [root.size]) }
                     }
                 }
@@ -389,6 +389,8 @@ Item {
             Rectangle {
                 id: disclosure
                 objectName: "updateDetailsToggle"
+                signal triggered()
+                onTriggered: root.details = !root.details
                 width: parent.width
                 height: disclosureText.implicitHeight + Theme.scaled(22)
                 radius: Theme.chipRadius + 3
@@ -398,9 +400,10 @@ Item {
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: disclosureText.text
+                Accessible.onPressAction: disclosure.triggered()
                 Keys.onPressed: event => {
                     if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
-                        root.details = !root.details;
+                        disclosure.triggered();
                         event.accepted = true;
                     }
                 }
@@ -450,7 +453,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.details = !root.details
+                    onClicked: disclosure.triggered()
                 }
             }
 

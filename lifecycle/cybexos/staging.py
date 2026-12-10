@@ -24,6 +24,10 @@ FAILED_BUILDS = 7 * 24 * 3600
 FOLLOW_STATE_VERSION = {'nixos-26.11': ('26.05', '26.11')}
 
 
+class _AlreadyCurrent(Exception):
+    """Internal signal: all managed apps are already at their latest versions."""
+
+
 class NotPrebuilt(Failure):
     """A candidate would compile Nixpkgs packages NixOS has not built yet."""
     def __init__(self, names, *, kernel=False):
@@ -125,6 +129,14 @@ class StagingMixin:
                 return self._validate_and_publish_stage(
                     identifier, tx, scope, kind, request_id, baseline, config, new,
                     candidate, selections, device_firmware, system, replacing, previous, app_state)
+            except _AlreadyCurrent as notice:
+                self.conclude(identifier, 'current')
+                if replacing:
+                    atomic(self.status_path, previous | {'updatedAt': time.time()}, 0o644)
+                else:
+                    self.status(transaction=None, state='idle', changeKind=None, scope=None,
+                                phase=str(notice), error='', retry='')
+                return None
             except IncompatibleNixpkgs as error:
                 self.conclude(identifier, 'failed')
                 if replacing:
@@ -247,7 +259,7 @@ class StagingMixin:
             if selected.get('rev') != candidate['revision'] or selected.get('narHash') != candidate['narHash']:
                 raise Failure('Selected source does not match the release revision and its downloaded content')
             atomic(tx / 'release.json', {k: v for k, v in candidate.items() if not k.startswith('_')})
-        if region is None and software is None and maintenance is None and scope != 'local':
+        if region is None and software is None and maintenance is None and scope in ('upstream', 'cybexos', 'both'):
             state_version = self.follow_state_version(config, new)
             if state_version:
                 atomic(tx / 'state-version.json', state_version)
@@ -289,19 +301,19 @@ class StagingMixin:
         if scope == 'apps' and not resolved:
             if skipped:
                 raise NotBuilt([f"{item['name']}-{item['version']}" for item in skipped])
-            raise Failure('All managed apps are already up to date.')
+            raise _AlreadyCurrent('All managed apps are already up to date.')
         return {'previous': previous_pins, 'candidates': resolved, 'defaults': defaults,
                 'skipped': skipped, 'release': installed_release}
 
     def _build_with_app_fallback(self, kind, scope, config, tx, old, new, candidate, request_id, region, app_state):
         """Build the candidate system, dropping only an app pin whose own build fails."""
         while True:
-            self._verify_prebuilt(kind, scope, config, tx, old, new, candidate, request_id)
+            root = self._verify_prebuilt(kind, scope, config, tx, old, new, candidate, request_id)
             if region is not None:
                 from .configuration import verify_region
                 verify_region(config, region, self.run)
             try:
-                system = self._build_candidate_system(kind, scope, config, old, new)
+                system = self._build_candidate_system(kind, scope, config, old, new, root=root)
                 for name in app_state['candidates']:
                     app_pins.clear_failure(self.state, name)
                 return system
@@ -371,8 +383,8 @@ class StagingMixin:
                 # and Software changes build on the Nixpkgs in use.
                 # Background preparation skips them; a person who
                 # prepares again builds them again (a full disk, say).
-                self.require_prebuilt(config, remembered=kind == 'update' and scope in ('upstream', 'both')
-                                      and self.background(request_id))
+                root = self.require_prebuilt(config, remembered=kind == 'update' and scope in ('upstream', 'both')
+                                             and self.background(request_id))
             except CommandFailure as error:
                 if kind != 'update' or scope not in ('upstream', 'both'):
                     raise
@@ -383,15 +395,19 @@ class StagingMixin:
                     raise held from error
                 raise
             self.status(phase='Downloading inputs and building the complete system')
-            return
+            return root
         self.status(phase='Checking that the Linux kernel is prebuilt')
-        self.require_prebuilt(config, kernel_only=True)
+        root = self.require_prebuilt(config, kernel_only=True)
         self.status(phase='Downloading inputs and building the complete system')
+        return root
 
-    def _build_candidate_system(self, kind, scope, config, old, new):
+    def _build_candidate_system(self, kind, scope, config, old, new, root=None):
+        # Reuse the toplevel derivation already instantiated during prebuilt
+        # verification instead of evaluating the full NixOS flake again.
+        target = (f'{root}^out' if isinstance(root, str) and re.fullmatch(r'/nix/store/[a-z0-9]{32}-[^/]+\.drv', root)
+                  else f'path:{config}#nixosConfigurations.cybexos.config.system.build.toplevel')
         try:
-            out = parse(self.nix('build', '--no-link', '--json', '--no-update-lock-file',
-                                 f'path:{config}#nixosConfigurations.cybexos.config.system.build.toplevel'))
+            out = parse(self.nix('build', '--no-link', '--json', '--no-update-lock-file', target))
         except CommandFailure as error:
             # A new Nixpkgs that doesn't build here waits like one
             # NixOS hasn't built yet; anything else is a failure.
@@ -447,6 +463,8 @@ class StagingMixin:
         record['reviewToken'] = hashlib.sha256((record['configDigest'] + changes + review.identity(package_changes)
                                                 + review.identity(highlights) + review.identity(device_firmware)
                                                 + review.identity(session)).encode()).hexdigest()
+        restart_required = not (self.packages_only(record, tx) or self.boot_unchanged(record))
+        record['restartRequired'] = restart_required
         atomic(tx / 'deployment.json', record)
         self.status(state='ready', phase='Built and checked; review changes before applying',
                     changes=changes, packageChanges=package_changes, highlights=highlights, firmware=device_firmware,
@@ -458,7 +476,9 @@ class StagingMixin:
                     releases=candidate.get('releases', []) if candidate else [],
                     sessionRestarts=session, desktopRestart=review.session_notice(session),
                     stateVersion=record['stateVersion'],
-                    restart='Reboot may be required; no reboot is automatic.')
+                    restartRequired=restart_required,
+                    restart='Reboot may be required; no reboot is automatic.' if restart_required
+                        else 'No restart required.')
         # A failed preview must not spend explicit retry permission.
         for authorization in retry_authorizations:
             authorization.unlink(missing_ok=True)
@@ -551,7 +571,8 @@ class StagingMixin:
                     or any(not isinstance(lists.get(key), list) or any(not isinstance(item, str) for item in lists[key])
                            for key in ('expected', 'vendor', 'declared'))):
                 raise Failure('The candidate system has no valid build plan.')
-        plan = prebuilt.dry_run(self.run, build + '.toplevel', options=('--no-update-lock-file',))
+        target = f'{root}^out' if root else build + '.toplevel'
+        plan = prebuilt.dry_run(self.run, target, options=('--no-update-lock-file',))
         if not kernel_only and remembered:
             known = self.failed_before()
             again = sorted(prebuilt.name(path) for path in plan['build'] if path in known)
@@ -561,6 +582,7 @@ class StagingMixin:
                                   declared=lists['declared'], kernel_only=kernel_only) if plan['build'] else []
         if found:
             raise NotPrebuilt(found, kernel=kernel_only)
+        return root
 
     def background(self, request_id):
         """Whether automatic preparation made this request (automatic.submitted)."""

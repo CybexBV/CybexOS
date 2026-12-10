@@ -642,6 +642,16 @@ class UnchangedBoot(unittest.TestCase):
         self.assertFalse(self.engine.pending_path.exists())
         self.assertTrue((self.engine.tx(record['id']) / 'good.json').is_file())
 
+    def test_stage_reports_restart_required_from_boot_path(self):
+        with patch.object(type(self.engine), 'boot_unchanged', return_value=True):
+            record = self.engine.stage('upstream')
+        self.assertFalse(record['restartRequired'])
+        self.assertFalse(read(self.engine.status_path)['restartRequired'])
+        with patch.object(type(self.engine), 'boot_unchanged', return_value=False):
+            record = self.engine.stage('upstream')
+        self.assertTrue(record['restartRequired'])
+        self.assertTrue(read(self.engine.status_path)['restartRequired'])
+
 def check_prebuilt():
     """scripts/check-prebuilt as a module; its main() does not run."""
     import importlib.machinery

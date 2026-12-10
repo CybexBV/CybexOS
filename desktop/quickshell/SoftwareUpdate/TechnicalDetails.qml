@@ -19,7 +19,9 @@ Rectangle {
     function scopeName(scope) {
         return scope === "both" ? I18n.tr("NixOS packages and Cybex OS")
             : scope === "upstream" ? I18n.tr("NixOS packages")
-            : scope === "cybexos" ? I18n.tr("Cybex OS") : I18n.tr("Your system configuration");
+            : scope === "cybexos" ? I18n.tr("Cybex OS")
+            : scope === "apps" ? I18n.tr("App updates")
+            : scope === "firmware" ? I18n.tr("Device firmware") : I18n.tr("Your system configuration");
     }
 
     implicitHeight: body.implicitHeight + Theme.scaled(28)
@@ -54,6 +56,7 @@ Rectangle {
         spacing: Theme.scaled(10)
 
         Label {
+            objectName: "updateSourcesLabel"
             text: I18n.format("Sources: %1", [root.scopeName(root.service.deployment.scope || "")])
         }
         Label {
