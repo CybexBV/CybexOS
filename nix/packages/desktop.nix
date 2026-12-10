@@ -172,6 +172,8 @@ EOF
       | xargs -0 -P "$jobs" -I{} sh -eu -c '
           exec "$2" --only-bytecode -o "$1c" "$1"
         ' _ {} "${qt6.qtdeclarative}/libexec/qmlcachegen"
+    # qmlcachegen also writes compiler statistics, which nothing loads.
+    find "$qsRoot" -type f -name '*.aotstats' -delete
   '';
   # The desktop's own icons get a cache too, for the same reason as the icons
   # above: after fixup, whose GTK hook drops icon caches from packages.

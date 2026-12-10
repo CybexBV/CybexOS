@@ -77,6 +77,50 @@ def compare(left, right, label, normalize=False):
             'sha256': hashlib.sha256(json.dumps(a, sort_keys=True).encode()).hexdigest()}
 
 
+# The desktop package moves shell.qml's root into ShellMain.qml (ShellRoot
+# becomes Scope), puts this stub in its place and precompiles bytecode beside
+# each QML/JS file (nix/packages/desktop.nix).
+SHELL_STUB = '''import Quickshell
+
+ShellRoot {
+    settings.watchFiles: false
+    LazyLoader {
+        active: true
+        source: "file://" + Quickshell.shellDir + "/ShellMain.qml"
+    }
+}
+'''
+BYTECODE = {'.qmlc': '.qml', '.jsc': '.js'}
+
+
+def compare_quickshell(source, installed, label='quickshell'):
+    """The shell source against the installed shell, allowing exactly what its build generates."""
+    source, installed = Path(source), Path(installed)
+    a, b = manifest(source, True), manifest(installed, True)
+    if (installed / 'shell.qml').read_text() != SHELL_STUB:
+        raise ParityFailure(label + ' entry stub differs: shell.qml')
+    original = (source / 'shell.qml').read_text()
+    if not re.search(r'(?m)^ShellRoot \{$', original):
+        raise ParityFailure(label + ' source shell.qml has no ShellRoot')
+    if (installed / 'ShellMain.qml').read_text() != re.sub(r'(?m)^ShellRoot \{$', 'Scope {', original, count=1):
+        raise ParityFailure(label + ' differs: ShellMain.qml')
+    sources = {name for name, entry in a.items() if entry[0] == 'file'} | {'ShellMain.qml'}
+    for name in ('shell.qml', 'ShellMain.qml'):
+        a.pop(name, None)
+        b.pop(name, None)
+    for name in [name for name in b if name not in a and Path(name).suffix in BYTECODE]:
+        compiled = installed / name
+        if (b[name][0] != 'file' or b[name][1] or name[:-1] not in sources
+                or compiled.read_bytes()[:8] != b'qv4cdata'):
+            raise ParityFailure(label + ' has unexpected bytecode: ' + name)
+        del b[name]
+    if a != b:
+        differences = sorted(name for name in set(a) | set(b) if a.get(name) != b.get(name))
+        raise ParityFailure(label + ' differs: ' + ', '.join(differences[:12]))
+    return {'files': sum(v[0] == 'file' for v in a.values()),
+            'sha256': hashlib.sha256(json.dumps(a, sort_keys=True).encode()).hexdigest()}
+
+
 def compare_skill(source, installed):
     """The agent skill is its source plus the VERSION stamp of the release."""
     a = manifest(source / 'agent-skills/cybexos', True)
@@ -221,8 +265,8 @@ def check(iso, flake, staging=None):
         if hardware.get('schema') != 1 or not all(hardware.get('nvidia', {}).get(branch, {}).get('devices') for branch in ('open', 'closed')):
             raise ParityFailure('ISO hardware catalogue has no supported driver identities')
         runtime = selected['desktop'] / 'share/cybexos/runtime'
+        checks['quickshell'] = compare_quickshell(source / 'desktop/quickshell', runtime / 'quickshell')
         for label, relative, installed in (
-            ('quickshell', 'desktop/quickshell', runtime / 'quickshell'),
             ('hyprlandConfiguration', 'desktop/hypr', runtime / 'hypr'),
             ('machineTemplate', 'templates/machine', selected['updater'] / 'share/cybexos/machine'),
             ('updaterCode', 'lifecycle/cybexos', selected['updater'] / 'lib/cybexos'),

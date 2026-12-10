@@ -53,7 +53,7 @@ test("Super+Tab and the overview IPC target reach one overview", () => {
 
 test("a closed overview maps nothing and captures nothing", () => {
     assert.match(overviewWindow, /visible: Overview\.open \|\| presence > 0\.001/);
-    assert.match(overviewWindow, /Loader \{[\s\S]*?active: root\.visible && root\.screen !== null[\s\S]*?source: active \? Qt\.resolvedUrl\("OverviewView\.qml"\) : ""/,
+    assert.match(overviewWindow, /Loader \{[\s\S]*?active: root\.visible && root\.screen !== null[\s\S]*?if \(active\) setSource\(Qt\.resolvedUrl\("OverviewView\.qml"\), \{ output: root\.screen \}\)/,
         "the view, and every capture in it, exists only while the surface is mapped");
     assert.match(overviewWindow, /WlrLayershell\.layer: WlrLayer\.Overlay/);
     assert.match(overviewWindow, /WlrLayershell\.namespace: "qs-overview"/);
