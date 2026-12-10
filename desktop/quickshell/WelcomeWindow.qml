@@ -5,7 +5,6 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import "Common"
 import "Common/WindowCommands.js" as WindowCommands
-import "Assistant" as Character
 import "Welcome" as Guide
 
 // The welcome guide fills the focused screen like the installer did: an
@@ -32,8 +31,11 @@ Scope {
     property var closing: []
     readonly property bool closingWindows: closing.some(address => DesktopWorkspaces.isLive(address))
     readonly property bool shown: Welcome.open && !Welcome.aside || closingWindows
+    readonly property var view: viewLoader.item
+    readonly property var flyerItem: flyer.item
+    readonly property Item resumeItem: resumeLoader.item as Item
     // A peek shows the desktop as it is, the assistant's Whiz included.
-    readonly property bool covering: root.shown && !view.peeking || Welcome.handOff === "flying"
+    readonly property bool covering: root.shown && !(view && view.peeking) || Welcome.handOff === "flying"
     // Finished: the assistant's Whiz lands once nothing covers him any more.
     property bool arriving: false
     Binding { target: Welcome; property: "coversAssistant"; value: root.covering }
@@ -92,9 +94,9 @@ Scope {
                 root.cancelHandOff();
                 guide.screen = Screens.byName(Welcome.screenName) ?? Screens.focused;
             }
-            Qt.callLater(view.focusInitial);
+            Qt.callLater(() => { if (root.view) root.view.focusInitial(); });
         }
-        function onPresent() { Qt.callLater(view.focusInitial); }
+        function onPresent() { Qt.callLater(() => { if (root.view) root.view.focusInitial(); }); }
         function onFinishing() { root.handOver(); }
     }
 
@@ -110,7 +112,7 @@ Scope {
     property string flightPose: "idle"
     function handOver() {
         root.arriving = true;
-        const perch = view.perch;
+        const perch = root.view ? root.view.perch : null;
         const output = guide.screen;
         if (!perch || !perch.visible || !perch.animated || !Assistant.shown || !output
                 || Assistant.screenName !== output.name)
@@ -145,7 +147,7 @@ Scope {
     // swap to the assistant's surface shows no gap.
     function touchDown() {
         Welcome.handOff = "landed";
-        (flyer.item as Character.Wiz)?.arrive();
+        if (root.flyerItem) root.flyerItem.arrive();
         settle.restart();
     }
     function cancelHandOff() {
@@ -223,7 +225,7 @@ Scope {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-welcome"
         WlrLayershell.keyboardFocus: root.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        onVisibleChanged: if (visible) Qt.callLater(view.focusInitial)
+        onVisibleChanged: if (visible) Qt.callLater(() => { if (root.view) root.view.focusInitial(); })
         Binding {
             target: Guide.Kiosk
             property: "zoom"
@@ -238,14 +240,18 @@ Scope {
             Rectangle {
                 anchors.fill: parent
                 color: Guide.Kiosk.bg
-                opacity: view.peeking ? 0 : 1
+                opacity: root.view && root.view.peeking ? 0 : 1
                 // With the page (WelcomeView), so the peek fades as one.
                 Behavior on opacity { NumberAnimation { duration: Theme.popoutFadeInDuration } }
             }
-            Guide.WelcomeView {
-                id: view
+            Loader {
+                id: viewLoader
+                active: Welcome.open || root.shown || Welcome.handOff !== ""
+                asynchronous: false
+                source: active ? Qt.resolvedUrl("Welcome/WelcomeView.qml") : ""
                 x: Math.round((parent.width - width) / 2)
                 y: Math.max(0, Math.round((parent.height - height) / 2))
+                onLoaded: if (guide.visible && root.view) Qt.callLater(() => root.view.focusInitial())
             }
         }
         // Ready's Whiz on his way to the assistant's corner, drawn at his
@@ -253,12 +259,16 @@ Scope {
         Loader {
             id: flyer
             active: Welcome.handOff !== ""
+            asynchronous: false
+            source: active ? Qt.resolvedUrl("Assistant/Wiz.qml") : ""
             width: root.flightSize
             height: root.flightSize
             transformOrigin: Item.TopLeft
-            sourceComponent: Character.Wiz {
-                objectName: "welcomeFlyer"
-                pose: root.flightPose
+            onLoaded: {
+                const loaded = root.flyerItem;
+                if (!loaded) return;
+                loaded.objectName = "welcomeFlyer";
+                loaded.pose = Qt.binding(() => root.flightPose);
             }
         }
         // Pointer vs keyboard modality for the guide's focus rings
@@ -275,13 +285,18 @@ Scope {
         // qmllint disable unqualified
         margins { bottom: Guide.Kiosk.px(28) }
         // qmllint enable unqualified
-        implicitWidth: resume.width
-        implicitHeight: resume.height
+        implicitWidth: root.resumeItem ? root.resumeItem.width : 1
+        implicitHeight: root.resumeItem ? root.resumeItem.height : 1
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-welcome-resume"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        Guide.ResumePill { id: resume }
+        Loader {
+            id: resumeLoader
+            active: Welcome.open && Welcome.aside
+            asynchronous: false
+            source: active ? Qt.resolvedUrl("Welcome/ResumePill.qml") : ""
+        }
     }
 }

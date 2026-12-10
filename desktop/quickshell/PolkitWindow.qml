@@ -11,6 +11,7 @@ PanelWindow {
     id: root
 
     property string hostScreenName: ""
+    readonly property var loadedPrompt: promptLoader.item
     readonly property bool active: agent.flow !== null
         && !agent.flow.isCompleted && !agent.flow.isCancelled
     onActiveChanged: NetworkOverlayState.authenticationActive = active
@@ -96,10 +97,14 @@ PanelWindow {
                 id: promptLoader
                 width: parent.width
                 active: root.active
+                asynchronous: false
                 focus: true
-                sourceComponent: PolkitPrompt {
-                    flow: agent.flow
-                    width: promptLoader.width
+                source: active ? Qt.resolvedUrl("PolkitPrompt.qml") : ""
+                onLoaded: {
+                    const loaded = root.loadedPrompt;
+                    if (!loaded) return;
+                    loaded.flow = Qt.binding(() => agent.flow);
+                    loaded.width = Qt.binding(() => promptLoader.width);
                 }
             }
         }

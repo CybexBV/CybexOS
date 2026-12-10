@@ -84,7 +84,7 @@ test("a light camera format is preferred for the small bubble", () => {
 
 test("the camera exists only while a --webcam recording runs", () => {
     const shell = read("shell.qml");
-    assert.match(shell, /LazyLoader\s*\{\s*active:\s*Recorder\.webcamWanted\s*WebcamOverlay\s*\{\}\s*\}/);
+    assert.match(shell, /LazyLoader\s*\{\s*id:\s*webcamLoader[\s\S]{0,160}?wanted:\s*Recorder\.webcamWanted[\s\S]{0,160}?"WebcamOverlay\.qml"/);
     assert.match(read("qmldir"), /^WebcamOverlay WebcamOverlay\.qml$/m);
 
     const recorder = read("Common/Recorder.qml");

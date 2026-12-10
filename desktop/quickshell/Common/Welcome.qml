@@ -32,7 +32,11 @@ Singleton {
     readonly property bool hasHyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") !== ""
     property string firstName: Quickshell.env("USER") || ""
     property string fullName: ""
+    property bool userLoaded: false
     readonly property string userName: Quickshell.env("USER") || ""
+    onOpenChanged: {
+        if (open && !userLoaded && !userRequest.running) userRequest.running = true;
+    }
     // The guide fills the screen. It steps aside, leaving a resume pill, while
     // the person uses Settings, an app or a shell surface it opened; a
     // transient aside (the launcher, the overview) resumes when that closes.
@@ -399,8 +403,8 @@ Singleton {
     }
     CommandRequest {
         id: userRequest; command: ["getent", "passwd", Quickshell.env("USER") || ""]
-        running: true
         onCompleted: (code, body, detail) => {
+            root.userLoaded = true;
             root.firstName = Helpers.firstName(code === 0 ? body : "", Quickshell.env("USER"));
             root.fullName = Helpers.fullName(code === 0 ? body : "");
         }

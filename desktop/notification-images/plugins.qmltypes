@@ -14,4 +14,23 @@ Module {
         }
         Signal { name: "errorChanged" }
     }
+    Component {
+        name: "CybexOS::IconIndex"
+        prototype: "QObject"
+        exports: ["CybexOS.Images/IconIndex 1.0"]
+        isSingleton: true
+        exportMetaObjectRevisions: [256]
+        Property { name: "ready"; type: "bool"; isReadonly: true; notify: "readyChanged" }
+        Property { name: "revision"; type: "int"; isReadonly: true; notify: "revisionChanged" }
+        Method {
+            name: "path"
+            type: "QString"
+            Parameter { name: "name"; type: "QString" }
+        }
+        Method {
+            name: "refresh"
+        }
+        Signal { name: "readyChanged" }
+        Signal { name: "revisionChanged" }
+    }
 }

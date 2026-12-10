@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "iconindex.h"
 #include "imagefingerprints.h"
 #include <QQmlExtensionPlugin>
 #include <qqml.h>
@@ -11,6 +12,10 @@ public:
         qmlRegisterSingletonType<CybexOS::ImageFingerprints>(uri, 1, 0, "ImageFingerprints",
             [](QQmlEngine *engine, QJSEngine *) -> QObject * {
                 return new CybexOS::ImageFingerprints(engine);
+            });
+        qmlRegisterSingletonType<CybexOS::IconIndex>(uri, 1, 0, "IconIndex",
+            [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+                return new CybexOS::IconIndex(engine);
             });
     }
 };

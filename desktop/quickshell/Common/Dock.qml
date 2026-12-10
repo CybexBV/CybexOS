@@ -110,6 +110,11 @@ Singleton {
     function iconFor(app) {
         const entry = entryFor(app);
         const name = entry && entry.icon !== "" ? entry.icon : app ? app.appId : "";
+        const resolved = Icons.path(name);
+        if (resolved !== "")
+            return resolved;
+        if (Icons.indexed)
+            return Icons.path("application-x-executable");
         return Quickshell.iconPath(name, "application-x-executable");
     }
 

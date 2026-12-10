@@ -223,7 +223,33 @@ Singleton {
         }
     }
 
-    Component.onCompleted: refresh()
+    property bool startupRefreshed: false
+    function ensureLoaded() {
+        if (startupRefreshed)
+            return;
+        startupRefreshed = true;
+        refresh();
+    }
+
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed)
+                root.ensureLoaded();
+        }
+    }
+    Connections {
+        target: Settings
+        function onPanelOpenChanged() {
+            if (Settings.panelOpen)
+                root.ensureLoaded();
+        }
+    }
+
+    Component.onCompleted: {
+        if (FirstFrame.passed || Settings.panelOpen)
+            ensureLoaded();
+    }
 
     CommandRequest {
         id: listRequest
