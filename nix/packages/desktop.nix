@@ -1,4 +1,4 @@
-{ lib, stdenv, source, cmake, ninja, pkg-config, qt6, makeWrapper, bash, python3, coreutils, glibc,
+{ lib, stdenv, source, cmake, ninja, pkg-config, qt6, makeBinaryWrapper, bash, python3, coreutils, glibc,
   quickshell, hyprland, hyprlock, hypridle, systemd, dbus, glib, openssl, git,
   gobject-introspection, wrapGAppsNoGuiHook, networkmanager, libsecret,
   gnome-online-accounts, evolution-data-server, libical, fwupd, glib-networking,
@@ -81,13 +81,13 @@ in stdenv.mkDerivation {
       "desktop/quickshell" "desktop/hypr" "desktop/defaults"
       # Software's app catalogue and icons; not its maintainer sources.
       "desktop/software/catalogue.json" "desktop/software/icons" "desktop/software/marks/THIRD_PARTY_LICENSES.md"
-      "desktop/icons/hicolor" "desktop/bin" "assets/brand" "assets/wiz"
+      "desktop/icons/hicolor" "desktop/bin" "desktop/bin-src" "assets/brand" "assets/wiz"
       "assets/EDM115-newline2.omp.json" "assets/scripts"
       "nix/tests/desktop-runtime.py"
     ] ++ map (name: "desktop/${name}")
       (builtins.filter (lib.hasSuffix ".desktop") (builtins.attrNames (builtins.readDir (source + /desktop))));
   };
-  nativeBuildInputs = [ makeWrapper gobject-introspection wrapGAppsNoGuiHook librsvg imagemagick ];
+  nativeBuildInputs = [ makeBinaryWrapper gobject-introspection wrapGAppsNoGuiHook librsvg imagemagick ];
   buildInputs = [ python glib networkmanager libsecret gnome-online-accounts
     evolution-data-server libical fwupd glib-networking gsettings-desktop-schemas adwaita-icon-theme ];
   dontWrapGApps = true;
@@ -132,11 +132,30 @@ in stdenv.mkDerivation {
     cp assets/EDM115-newline2.omp.json $out/share/cybexos/defaults/prompt.json
     cp assets/scripts/* $out/bin/
     cp desktop/bin/* $out/bin/
+    # Install the authoritative Python `cybexos-apps` under share/cybexos (not
+    # libexec, so it is not double-wrapped with a second XDG_DATA_DIRS prefix)
+    # and put a tiny native C cache-hit fast-path at `$out/bin/cybexos-apps`.
+    mv $out/bin/cybexos-apps $out/share/cybexos/cybexos-apps.py
+    $CC -O2 -Wall -Wextra -Werror \
+      -DCYBEXOS_APPS_PY="\"$out/share/cybexos/cybexos-apps.py\"" \
+      desktop/bin-src/cybexos-apps-fast.c -o $out/bin/cybexos-apps
     cp nix/tests/desktop-runtime.py $out/libexec/cybexos-desktop-runtime-check
     chmod +x $out/bin/*
+    chmod +x $out/share/cybexos/cybexos-apps.py
     chmod +x $out/libexec/cybexos-desktop-runtime-check
+    chmod +x $out/share/cybexos/runtime/quickshell/scripts/system-settings.py
     export PATH=${lib.makeBinPath [ python ]}:$PATH
     patchShebangs $out
+    # Skip site.py's Nix site-packages scan and .pyc writes on the stdlib-first
+    # cybexos-apps fallback; it lazily invokes site.main() before importing gi.
+    # (system-settings.py is invoked via `python3 -SB` in QML so its installed
+    # file keeps an unchanged shebang for source/image parity.)
+    sed -i '1s|^\(#![^[:space:]]*python3\)$|\1 -SB|' "$out/share/cybexos/cybexos-apps.py"
+    # Precompile Python helper modules in the Nix store with unchecked-hash
+    # PEP 552 headers so hot snapshots skip reparsing and re-hashing immutable
+    # source on every invocation while scripts/check-image-parity verifies each
+    # .pyc's source hash against its sibling .py file.
+    ${python}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$out/share/cybexos/runtime/quickshell/scripts"
     # Quickshell loads -p configs via virtual qs:@/ URLs, which Qt refuses to
     # load or save in its QML disk cache. Loading the real root through a tiny
     # file:// entry stub lets Qt load precompiled sibling .qmlc/.jsc bytecode

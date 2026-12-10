@@ -1,12 +1,12 @@
-{ lib, stdenvNoCC, source, python3, makeWrapper, nix, openssl, gnupg, git, systemd, util-linux,
+{ lib, stdenv, source, python3, makeBinaryWrapper, nix, openssl, gnupg, git, systemd, util-linux,
   coreutils, glibc, bubblewrap, cryptsetup, parted, dosfstools, e2fsprogs, btrfs-progs, gptfdisk, shadow,
   nixos-install-tools, curl, dbus, procps, bash, callPackage, quickshell, hyprland, qt6, libxcrypt, iproute2 }:
 let desktopPackage = callPackage ./desktop.nix { inherit source; }; in
-stdenvNoCC.mkDerivation {
+stdenv.mkDerivation {
   pname = "cybexos-updater";
   version = lib.trim (builtins.readFile (source + /VERSION));
   src = source;
-  nativeBuildInputs = [ makeWrapper python3 ];
+  nativeBuildInputs = [ makeBinaryWrapper python3 ];
   dontBuild = true;
   installPhase = ''
     mkdir -p $out/lib/cybexos $out/bin $out/share/cybexos $out/share/fish/vendor_completions.d
@@ -27,6 +27,7 @@ stdenvNoCC.mkDerivation {
     ${builtins.toJSON { quickshell = quickshell.version; qt = qt6.qtbase.version; hyprland = hyprland.version; }}
     RUNTIME
     patchShebangs $out
+    ${python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$out/lib/cybexos"
     for script in $out/bin/*; do
       wrapProgram "$script" --prefix PYTHONPATH : $out/lib \
         --set PYTHONDONTWRITEBYTECODE 1 \
@@ -37,7 +38,7 @@ stdenvNoCC.mkDerivation {
         --prefix PATH : "$out/bin"
     done
   '';
-  doInstallCheck = stdenvNoCC.buildPlatform.canExecute stdenvNoCC.hostPlatform;
+  doInstallCheck = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
   installCheckPhase = ''
     # Dispatch must resolve sibling helpers without a system-profile PATH.
     # On a builder the helper should refuse the absent live marker cleanly.

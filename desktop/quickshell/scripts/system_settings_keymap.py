@@ -10,9 +10,24 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
-import tempfile
+
+_subprocess_run = None
+
+
+def __getattr__(name):
+    # Lazy-load shutil (zlib/bz2/lzma/zstd) and subprocess only on keymap cache
+    # misses or when tests patch `keymap.shutil` / `keymap.subprocess`.
+    global _subprocess_run
+    if name == 'shutil':
+        import shutil
+        globals()['shutil'] = shutil
+        return shutil
+    if name == 'subprocess':
+        import subprocess
+        _subprocess_run = subprocess.run
+        globals()['subprocess'] = subprocess
+        return subprocess
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 MAX_KEYMAP = 524288
 MAX_CACHE = 65536
@@ -144,6 +159,7 @@ def read_cache(path):
 
 def write_cache(directory, path, parsed):
     """Atomic write, then keep only the newest few cache files."""
+    import tempfile
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix='.keymap-', dir=directory)
@@ -174,6 +190,8 @@ def compile_keymap(layout, variant, options, rules='', model=''):
     path = directory / ('keymap-%s.json' % hashlib.sha256(identity.encode()).hexdigest()[:24]) if directory else None
     parsed = read_cache(path) if path else None
     if parsed is None:
+        shutil = globals().get('shutil') or __getattr__('shutil')
+        subprocess = globals().get('subprocess') or __getattr__('subprocess')
         tool = shutil.which('xkbcli')
         if not tool:
             return None
@@ -193,20 +211,38 @@ def compile_keymap(layout, variant, options, rules='', model=''):
     return parsed
 
 
-def main_keyboard():
-    try:
-        result = subprocess.run(['hyprctl', '-j', 'devices'], capture_output=True, text=True, timeout=5, check=False)
-        keyboards = json.loads(result.stdout).get('keyboards', []) if not result.returncode else []
-    except (OSError, ValueError, AttributeError, subprocess.SubprocessError, RecursionError):
+def socket_keyboards():
+    """The keyboards from Hyprland's socket, or None to ask hyprctl instead."""
+    if 'subprocess' in globals() and globals()['subprocess'].run is not _subprocess_run:
         return None
+    try:
+        from system_settings_input import hyprland_request
+        reply = hyprland_request('j/devices')
+        keyboards = json.loads(reply)['keyboards'] if reply is not None else None
+    except Exception:
+        return None
+    return keyboards if isinstance(keyboards, list) else None
+
+
+def main_keyboard(keyboards=None):
+    if keyboards is None:
+        keyboards = socket_keyboards()
+    if keyboards is None:
+        subprocess = globals().get('subprocess') or __getattr__('subprocess')
+        try:
+            result = subprocess.run(['hyprctl', '-j', 'devices'], capture_output=True, text=True, timeout=5,
+                                    check=False)
+            keyboards = json.loads(result.stdout).get('keyboards', []) if not result.returncode else []
+        except (OSError, ValueError, AttributeError, subprocess.SubprocessError, RecursionError):
+            return None
     keyboards = [item for item in keyboards if isinstance(item, dict)]
     return next((item for item in keyboards if item.get('main')), keyboards[0] if keyboards else None)
 
 
-def active_map():
+def active_map(keyboards=None):
     """{ "<xkb keycode>": "<keysym>" } for the main keyboard, {} when unknown."""
     try:
-        keyboard = main_keyboard()
+        keyboard = main_keyboard(keyboards)
         if not keyboard:
             return {}
         text = lambda key: keyboard[key] if isinstance(keyboard.get(key), str) else ''

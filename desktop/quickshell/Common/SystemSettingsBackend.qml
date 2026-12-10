@@ -126,7 +126,7 @@ Item {
         property string body: ""
         property int code: -1
         property int issuedRevision: 0
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/system-settings.py", root.domain]
+        command: ["python3", "-SB", Quickshell.shellDir + "/scripts/system-settings.py", root.domain]
         stdinEnabled: true
         stdout: StdioCollector { onStreamFinished: snapshotProc.body = text }
         stderr: StdioCollector {}
@@ -152,7 +152,7 @@ Item {
         id: actionProc
         property string body: ""
         property int code: -1
-        command: ["python3", "-B", Quickshell.shellDir + "/scripts/system-settings.py", root.domain]
+        command: ["python3", "-SB", Quickshell.shellDir + "/scripts/system-settings.py", root.domain]
         stdinEnabled: true
         stdout: StdioCollector { onStreamFinished: actionProc.body = text }
         stderr: StdioCollector {}
