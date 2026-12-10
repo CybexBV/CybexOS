@@ -26,6 +26,7 @@ Item {
     required property rect centerIslandRect
     required property rect rightIslandRect
     required property bool live
+    property bool primaryHost: true
     property real outputAvailableHeight: 560
 
     // Derived from Common/PanelRegistryData.js, which stores paths from the
@@ -37,7 +38,12 @@ Item {
     // incubation entirely. Entry criteria: every piece of state the view
     // holds is derived from a singleton, and nothing in it keeps working
     // while it is hidden. At most one slot is kept warm at a time (latchSlot).
-    readonly property var warmNames: ["control", "calendar"]
+    readonly property var warmNames: ["control", "calendar", "notes"]
+
+    function isWarmSlot(slot) {
+        return warmNames.some(warm => sameSource(warm, nameFor(slot)))
+            && loaderFor(slot).item !== null;
+    }
 
     property bool presented: false
     property bool closing: false
@@ -280,7 +286,16 @@ Item {
 
         requestedName = name;
         requestSerial++;
-        const slot = frontSlot < 0 ? 0 : 1 - frontSlot;
+        // Prefer a slot that already holds this view (prewarmed or latched),
+        // falling back to the inactive slot so an active panel can cross-fade.
+        let slot = frontSlot < 0 ? 0 : 1 - frontSlot;
+        if (!(sameSource(nameFor(slot), name) && loaderFor(slot).item !== null)) {
+            const other = 1 - slot;
+            if (other !== frontSlot && sameSource(nameFor(other), name) && loaderFor(other).item !== null)
+                slot = other;
+            else if (frontSlot < 0 && sameSource(nameFor(1), name) && loaderFor(1).item !== null)
+                slot = 1;
+        }
         const loader = loaderFor(slot);
         const held = nameFor(slot);
         setSerialFor(slot, requestSerial);
@@ -292,9 +307,11 @@ Item {
             // A previously inactive slot already contains this view —
             // possibly under a sibling name — and therefore will not emit
             // loaded again. It takes over the new name; the view itself
-            // follows Popouts.currentName for what to show.
+            // follows Popouts.currentName for what to show. Present at once
+            // without polling settleLoadTimer: the card already handles any
+            // late size polish through retargetFront().
             setNameFor(slot, name);
-            Qt.callLater(() => slotLoaded(slot));
+            presentSlot(slot, requestSerial);
         } else if (sameSource(held, name) && loader.status === Loader.Loading) {
             // A second Popouts.changed while this view is still incubating —
             // the serial bump above re-armed it; another setSource would
@@ -317,19 +334,20 @@ Item {
     }
 
     function slotLoaded(slot) {
-        // Present only once the panel's implicit size has stopped moving. A
-        // freshly created panel does not measure once: nested positioners
-        // propagate their heights one polish pass per frame — the GitHub
-        // inbox walks 28 → 161 → 397 → 661 → 711 over ~70ms — so measuring
-        // at onLoaded seated the card at a height the content then corrected
-        // in view: a twitch on every cold open, a mid-morph retarget on
-        // every switch. Only the newest request may present, so one timer is
-        // enough; the serial checks discard anything it supersedes.
+        if (!Popouts.open || !live || serialFor(slot) !== requestSerial)
+            return;
+        const item = loaderFor(slot).item;
+        if (!item)
+            return;
+        // Present only once the panel's implicit size has stopped moving. Seed
+        // lastW/lastH from the initial measurement so a panel whose size is
+        // already settled on load presents after one short polish pass rather
+        // than waiting two full intervals starting from -1.
         settleLoadTimer.stop();
         settleLoadTimer.slot = slot;
         settleLoadTimer.serial = serialFor(slot);
-        settleLoadTimer.lastW = -1;
-        settleLoadTimer.lastH = -1;
+        settleLoadTimer.lastW = item.implicitWidth > 1 ? item.implicitWidth : -1;
+        settleLoadTimer.lastH = item.implicitHeight > 1 ? item.implicitHeight : -1;
         settleLoadTimer.checks = 0;
         settleLoadTimer.start();
     }
@@ -379,8 +397,13 @@ Item {
         if (!loader.item)
             return;
         const panel = loader.item as PopoutPanel;
-        if (panel)
+        if (panel) {
             panel.drawBackground = false;
+            // Sync multi-view panels (e.g. DrawerPopover tabs) before measuring
+            // geometry or setting `presented = true`, so a prewarmed/latched
+            // drawer never exposes its previous tab and fires its Claims.
+            panel.syncTarget(nameFor(slot));
+        }
 
         updateAvailableSize(loader.item);
 
@@ -415,8 +438,19 @@ Item {
         presented = true;
         closeTimer.stop();
         rememberTargets(geometry);
-        if (firstOpen)
+        if (firstOpen) {
             snapClosed(geometry);
+            // On first open, surfaceOpacity already fades the whole card in;
+            // keep the incoming content at opacity 1 so it does not double-fade
+            // behind an empty glass card. Start animating immediately so the
+            // very first mapped frame draws the opening card instead of waiting
+            // an extra tick at opacity 0. Panel-to-panel morphs still cross-fade.
+            contentAnimations = false;
+            loader.opacity = 1;
+            contentAnimations = true;
+            animateToTargets();
+            loader.slideOffset = 0;
+        }
 
         Qt.callLater(() => {
             if (!live || !Popouts.open
@@ -430,8 +464,10 @@ Item {
             retargetFront();
             animateToTargets();
             loader.slideOffset = 0;
-            revealTimer.slot = slot;
-            revealTimer.restart();
+            if (!firstOpen) {
+                revealTimer.slot = slot;
+                revealTimer.restart();
+            }
         });
     }
 
@@ -503,6 +539,9 @@ Item {
                 requestSerial++;
                 setSerialFor(frontSlot, requestSerial);
             }
+            const frontPanel = loader.item as PopoutPanel;
+            if (frontPanel)
+                frontPanel.syncTarget(Popouts.currentName);
             presented = true;
             // A reused slot starts from wherever the card last closed, which
             // for a latched panel may be a different module's position. Seat
@@ -511,6 +550,9 @@ Item {
             if (openProgress < 0.01) {
                 updateAvailableSize(loader.item);
                 snapClosed(geometryFor(loader.item));
+                contentAnimations = false;
+                loader.opacity = 1;
+                contentAnimations = true;
             }
             retargetFront();
             if (loader.opacity < 0.99) {
@@ -562,10 +604,38 @@ Item {
         function onImplicitHeightChanged() { host.scheduleRetarget(); }
     }
 
+    function prewarmDefault() {
+        // Prewarm the shared edge drawer asynchronously after FirstFrame on the
+        // focused/primary host only while BarPopoutWindow is hidden (zero Claims).
+        if (!primaryHost || Popouts.open || presented || slotAName !== "")
+            return;
+        if (host.width <= 1)
+            return;
+        const env = envelope();
+        slotAName = "control";
+        loaderA.setSource(sources["control"], {
+            drawBackground: false,
+            availableWidth: env.availableWidth,
+            availableHeight: env.availableHeight
+        });
+    }
+
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed)
+                Qt.callLater(host.prewarmDefault);
+        }
+    }
+
     onLiveChanged: sync()
     onWidthChanged: retargetFront()
     onOutputAvailableHeightChanged: retargetFront()
-    Component.onCompleted: sync()
+    Component.onCompleted: {
+        sync();
+        if (FirstFrame.passed)
+            Qt.callLater(host.prewarmDefault);
+    }
 
     Timer {
         id: revealTimer
@@ -595,14 +665,12 @@ Item {
             host.geometryAnimations = false;
             host.surfaceOpacity = 0;
             host.contentAnimations = false;
-            // Keeping the latched slot in front is what makes the latch pay:
-            // sync() reuses frontSlot when its name matches, and prepareName
-            // always incubates into the *other* slot, so a different panel
-            // still gets a fresh instance.
+            // Keep both warm slots alive across close so Control/Notifications
+            // and Calendar never evict each other; release non-warm panels.
             const keep = host.latchSlot();
-            if (keep !== 0)
+            if (keep !== 0 && !host.isWarmSlot(0))
                 host.slotAName = "";
-            if (keep !== 1)
+            if (keep !== 1 && !host.isWarmSlot(1))
                 host.slotBName = "";
             host.frontSlot = keep;
             host.requestedName = keep >= 0 ? host.nameFor(keep) : "";

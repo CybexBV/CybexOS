@@ -130,12 +130,12 @@ if type(add_gesture) == "function" then
     gestures.active[#gestures.active + 1] = { name = name, fingers = spec.fingers, direction = spec.direction }
   end
   vendor_gesture("workspace", { fingers = 3, direction = "horizontal", action = "workspace" })
-  -- The shell runs from the Cybex OS runtime by path; cybexos-runtime names it.
+  -- In-process global shortcut, matching Super+Tab.
   vendor_gesture("overview", {
     fingers = 3,
     direction = "up",
     action = function()
-      hl.exec_cmd("cybexos-runtime ipc overview toggle")
+      hl.dispatch(hl.dsp.global("quickshell:overviewToggle"))
     end,
   })
 end

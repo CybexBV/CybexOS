@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import "ProcHelpers.js" as ProcHelpers
 import "KeybindHelpers.js" as KeybindHelpers
@@ -16,17 +17,38 @@ Singleton {
     property string actionError: ""
     property string actionOutput: ""
 
-    // The cheatsheet's groups, read from Hyprland's live bindings each time
-    // it opens (KeybindHelpers.js documents the description convention). A
-    // binding added in user.lua therefore appears without a shell restart,
-    // and a failed read shows as an error rather than as a stale list.
+    // The cheatsheet's groups, read from Hyprland's live bindings at idle and
+    // refreshed each time it opens (KeybindHelpers.js documents the description
+    // convention). Showing already-read groups while the refresh runs keeps
+    // Super+K instant while still picking up user.lua edits and reporting errors.
     property var shortcutGroups: []
     property string shortcutsError: ""
-    readonly property bool shortcutsLoading: bindsQuery.running
+    readonly property bool shortcutsLoading: bindsQuery.running && shortcutGroups.length === 0
 
     function refreshShortcuts() {
         if (!bindsQuery.running)
             bindsQuery.running = true;
+    }
+
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed && root.shortcutGroups.length === 0)
+                Qt.callLater(root.refreshShortcuts);
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event && event.name === "configreloaded")
+                root.refreshShortcuts();
+        }
+    }
+
+    Component.onCompleted: {
+        if (FirstFrame.passed && root.shortcutGroups.length === 0)
+            Qt.callLater(root.refreshShortcuts);
     }
 
     function openKeys(targetScreen) {

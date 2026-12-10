@@ -254,3 +254,24 @@ test("an overview with no windows says so and offers one way on", () => {
     assert.match(overviewView, /width: Math\.max\(1, Math\.min\(maxWidth, rowWidth\)\)/);
     assert.match(overviewView, /I18n\.format\("No windows match “%1”", \[root\.query\.trim\(\)\]\)/);
 });
+
+test("window switcher tracks live MRU order and waits for Wayland post-leave frames before focuswindow", () => {
+    const switcher = read("Common/WindowSwitcher.qml");
+    const switcherWindow = read("WindowSwitcherWindow.qml");
+    assert.match(switcher, /activewindowv2/);
+    assert.match(switcher, /closewindow/);
+    assert.match(switcher, /pendingActivation = target && target\.address[\s\S]*?open = false;/,
+        "pendingActivation must be set before closing open so synchronous focus loss sees it");
+    assert.match(switcher, /function cancel\(\) \{\s*if \(!open\)\s*return;/);
+    assert.match(switcherWindow, /postLeaveFrames >= 2/);
+    assert.match(switcherWindow, /onVisibleChanged:\s*\{\s*if \(!visible && !WindowSwitcher\.open && WindowSwitcher\.pendingActivation\)\s*Qt\.callLater\(WindowSwitcher\.flushPendingActivation\);/,
+        "surface teardown flushes pendingActivation after the current Wayland event-loop turn even under reduced motion");
+});
+
+test("assistant coalesces streaming deltas and drops stale queued deltas on full turn updates", () => {
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /readonly property int deltaFlushMs: 32/);
+    assert.match(assistant, /id: deltaFlush\s*interval: root\.deltaFlushMs\s*onTriggered: root\.flushDeltas\(\)/);
+    assert.match(assistant, /function queueDelta\(id, text\)/);
+    assert.match(assistant, /function dropDeltas\(id\)/);
+});

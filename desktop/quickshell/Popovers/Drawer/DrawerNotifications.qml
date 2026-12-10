@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Services.Notifications
 import "../../Common"
@@ -45,9 +46,53 @@ Column {
         NotificationUrgency.Critical)
     readonly property var earlierFold: NotifPolicy.historyFold(earlier, openGroups,
         NotificationUrgency.Critical)
+    // Visible (non-folded) rank across recent + earlier combined so only the
+    // first screenful of actually shown cards builds synchronously on open.
+    readonly property var visibleRanks: {
+        const ranks = {};
+        let rank = 0;
+        for (const entry of recentFold.entries) {
+            const f = recentFold.fold[entry.key];
+            if (!f || !f.hidden)
+                ranks[entry.key] = rank++;
+        }
+        for (const entry of earlierFold.entries) {
+            const f = earlierFold.fold[entry.key];
+            if (!f || !f.hidden)
+                ranks[entry.key] = rank++;
+        }
+        return ranks;
+    }
     // Cards for entries that arrive after this moment are new to the person
-    // looking at the list.
-    readonly property double shownAt: Date.now()
+    // looking at the list. Updated whenever the tab becomes visible so a
+    // prewarmed hidden tab never flags older arrivals as fresh.
+    property double shownAt: Date.now()
+    // Build only visible cards immediately on first open; off-fold or deep
+    // cards beyond the first screenful load asynchronously AFTER frame 1
+    // swaps onto the screen so Super+N never stalls building 50-200 NotifCards.
+    property bool deferredReady: false
+    Connections {
+        target: root.Window.window
+        enabled: root.visible && !root.deferredReady
+        function onFrameSwapped() {
+            root.deferredReady = true;
+        }
+    }
+    onVisibleChanged: {
+        if (visible) {
+            shownAt = Date.now();
+            if (!deferredReady && !root.Window.window)
+                Qt.callLater(() => { deferredReady = true; });
+        } else {
+            // Reset so a burst of new notifications arriving while closed still
+            // defers off-screen card builds past frame 1 on the next open.
+            deferredReady = false;
+        }
+    }
+    Component.onCompleted: {
+        if (visible && !root.Window.window)
+            Qt.callLater(() => { deferredReady = true; });
+    }
 
     readonly property var cardStyle: ({
         face: Theme.fontMenu,
@@ -81,7 +126,7 @@ Column {
     // The card at `index` in the list as it now stands — the one after a
     // dismissed card, or the last — else the Focus switch.
     function focusCardAt(index) {
-        const cards = shownCards();
+        const cards = shownCards().filter(Boolean);
         const card = index < 0 ? null : cards[Math.min(index, cards.length - 1)];
         if (card)
             card.forceActiveFocus();
@@ -91,7 +136,7 @@ Column {
 
     // A folded row's × clears its whole group, as the toast stack's does.
     function dismiss(row) {
-        const refocus = row.card.holdsFocus;
+        const refocus = row.card ? row.card.holdsFocus : false;
         const index = shownCards().indexOf(row.card);
         const members = (row.folded ? row.fold.members : [row.modelData]).slice();
         for (const entry of members)
@@ -111,8 +156,9 @@ Column {
         // takes the focus it held.
         if (refocus)
             Qt.callLater(() => {
-                if (refocus.visible)
-                    refocus.forceActiveFocus();
+                const target = refocus.item || refocus;
+                if (target && target.visible)
+                    target.forceActiveFocus();
             });
     }
 
@@ -124,22 +170,32 @@ Column {
         running: root.visible
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.nowMs = Date.now()
+        onTriggered: {
+            const now = Date.now();
+            if (now - root.nowMs >= 15000)
+                root.nowMs = now;
+        }
     }
 
     // One history row: an open group's header on its newest card, then the
-    // card. Folded members stay in the model, invisible, so opening a group
-    // keeps every card's own state.
+    // card. Folded members stay in the model, invisible, and defer building
+    // their NotifCard behind a Loader until unfolded, so 50-200 notifications
+    // only instantiate the visible leads on open.
     component HistoryRow: Column {
         id: row
 
         required property var modelData
+        required property int index
         property bool older: false
         readonly property var fold: (older ? root.earlierFold : root.recentFold).fold[modelData.key]
             || ({ source: "", lead: true, count: 1, hidden: false, open: false, members: [modelData] })
         // The newest of a closed group: it stands for the rest.
         readonly property bool folded: fold.lead && fold.count > 1 && !fold.open
-        readonly property alias card: rowCard
+        readonly property int visibleRank: {
+            const rank = root.visibleRanks[modelData.key];
+            return rank === undefined ? 9999 : rank;
+        }
+        readonly property var card: rowCard.item
         // Lit for a moment when it arrives while the list is open.
         property bool fresh: !older && modelData.arrived > root.shownAt
 
@@ -147,70 +203,86 @@ Column {
         width: parent ? parent.width : 0
         spacing: 4
 
-        Item {
-            visible: row.fold.open && row.fold.lead
+        Loader {
+            active: row.fold.open && row.fold.lead
+            visible: active
             width: parent.width
-            height: Math.max(Theme.inlineActionHeight, groupLabel.implicitHeight)
+            sourceComponent: Item {
+                implicitHeight: Math.max(Theme.inlineActionHeight, groupLabel.implicitHeight)
 
-            Text {
-                id: groupLabel
-                anchors.left: parent.left
-                anchors.leftMargin: 4
-                anchors.right: showLess.left
-                anchors.rightMargin: Theme.controlSpacing
-                anchors.verticalCenter: parent.verticalCenter
-                text: [row.modelData.displayAppName || "",
-                    I18n.format("%1 notifications", [row.fold.count])].filter(Boolean).join(" · ")
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightSemibold
-                color: Theme.textLow
-            }
+                Text {
+                    id: groupLabel
+                    anchors.left: parent.left
+                    anchors.leftMargin: 4
+                    anchors.right: showLess.left
+                    anchors.rightMargin: Theme.controlSpacing
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: [row.modelData.displayAppName || "",
+                        I18n.format("%1 notifications", [row.fold.count])].filter(Boolean).join(" · ")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                    font.weight: Theme.weightSemibold
+                    color: Theme.textLow
+                }
 
-            NotifButton {
-                id: showLess
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: I18n.tr("Show less")
-                onTriggered: root.toggleGroup(row.fold.source, rowCard)
+                NotifButton {
+                    id: showLess
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Show less")
+                    onTriggered: root.toggleGroup(row.fold.source, rowCard)
+                }
             }
         }
 
-        NotifCard {
+        Loader {
             id: rowCard
-
-            entry: row.modelData
-            style: root.cardStyle
-            nowMs: root.nowMs
-            groupCount: row.folded ? row.fold.count : 1
-            allowTextExpansion: true
-            keyboardEnabled: true
-            showIcon: true
-            framedIcon: true
-            iconWell: row.older ? Theme.chip : Theme.chipHover
-            iconExtent: Theme.scaled(32)
-            iconSize: Theme.scaled(22, Theme.typeScale)
+            readonly property var entry: row.modelData
+            // Once an entry's card has been unfolded and built, keep it alive
+            // across group fold/unfold so inline reply drafts and "show more"
+            // state are preserved, while unvisited folded entries never build.
+            property bool everLoaded: false
+            onLoaded: everLoaded = true
             width: parent.width
-            radius: 10
-            opacity: row.older ? 0.75 : 1
-            padV: row.older ? 8 : 12
-            color: rowCard.urgent && !row.older ? Theme.redBgSoft
-                : row.fresh ? Theme.selectedFill
-                : rowCard.hovered ? Theme.chipHover
-                : row.older ? "transparent" : Theme.chip
-            // A new arrival keeps its accent hairline; resting cards take
-            // light mode's card edge so they do not melt into the drawer.
-            border.width: row.fresh ? 1 : row.older ? 0 : Theme.cardEdgeWidth
-            border.color: row.fresh ? Theme.selectedMark : Theme.cardEdge
-            onActivated: {
-                if (row.folded)
-                    root.toggleGroup(row.fold.source, null);
-                else
-                    Notifs.activate(rowCard.entry);
+            active: everLoaded || (!row.fold.hidden && (row.visibleRank < 4 || root.deferredReady))
+            visible: !row.fold.hidden
+            asynchronous: row.visibleRank >= 4
+            sourceComponent: NotifCard {
+                id: cardItem
+
+                entry: row.modelData
+                style: root.cardStyle
+                nowMs: root.nowMs
+                groupCount: row.folded ? row.fold.count : 1
+                allowTextExpansion: true
+                keyboardEnabled: true
+                showIcon: true
+                framedIcon: true
+                iconWell: row.older ? Theme.chip : Theme.chipHover
+                iconExtent: Theme.scaled(32)
+                iconSize: Theme.scaled(22, Theme.typeScale)
+                width: rowCard.width
+                radius: 10
+                opacity: row.older ? 0.75 : 1
+                padV: row.older ? 8 : 12
+                color: cardItem.urgent && !row.older ? Theme.redBgSoft
+                    : row.fresh ? Theme.selectedFill
+                    : cardItem.hovered ? Theme.chipHover
+                    : row.older ? "transparent" : Theme.chip
+                // A new arrival keeps its accent hairline; resting cards take
+                // light mode's card edge so they do not melt into the drawer.
+                border.width: row.fresh ? 1 : row.older ? 0 : Theme.cardEdgeWidth
+                border.color: row.fresh ? Theme.selectedMark : Theme.cardEdge
+                onActivated: {
+                    if (row.folded)
+                        root.toggleGroup(row.fold.source, null);
+                    else
+                        Notifs.activate(rowCard.entry);
+                }
+                onCloseRequested: root.dismiss(row)
             }
-            onCloseRequested: root.dismiss(row)
         }
 
         Timer {

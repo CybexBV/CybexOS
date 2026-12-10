@@ -57,16 +57,16 @@ if features.assistant then
 end
 bind(mainMod .. " + CTRL + SHIFT + A", hl.dsp.exec_cmd(app("cybex agent --window")),
   { description = "Apps: AI agent" }, "apps.ai-agent")
--- The shell runs from the Cybex OS runtime by path, where a bare
--- `qs ipc call` finds no configuration; cybexos-runtime names the active one.
-bind(mainMod .. " + comma", hl.dsp.exec_cmd("cybexos-runtime ipc settings toggle"),
+-- In-process global shortcuts avoid spawning bash + Python + a fresh `qs ipc`
+-- client on every keypress; the shell's IPC handlers remain as fallbacks.
+bind(mainMod .. " + comma", hl.dsp.global("quickshell:settingsToggle"),
   { description = "Shell: Cybex OS Settings" }, "shell.settings")
 -- Shell surfaces the menubar also opens by click.
-bind(mainMod .. " + N", hl.dsp.exec_cmd("cybexos-runtime ipc popouts toggle notifications"),
+bind(mainMod .. " + N", hl.dsp.global("quickshell:notificationsToggle"),
   { description = "Shell: Notifications" }, "shell.notifications")
-bind(mainMod .. " + A", hl.dsp.exec_cmd("cybexos-runtime ipc popouts toggle control"),
+bind(mainMod .. " + A", hl.dsp.global("quickshell:controlPanelToggle"),
   { description = "Shell: Control Center" }, "shell.control-panel")
-bind(mainMod .. " + K", hl.dsp.exec_cmd("cybexos-runtime ipc session keys"),
+bind(mainMod .. " + K", hl.dsp.global("quickshell:shortcutsToggle"),
   { description = "Shell: Keyboard shortcuts" }, "shell.shortcuts")
 bind(mainMod .. " + E", hl.dsp.exec_cmd(app("cybexos-apps files")), { description = "Apps: Files" }, "apps.files")
 bind(mainMod .. " + B", hl.dsp.exec_cmd(browser), { description = "Apps: Browser" }, "apps.browser")
@@ -111,7 +111,7 @@ bind(mainMod .. " + V", function() send_shortcut_once("SHIFT", "Insert") end, { 
 bind(mainMod .. " + X", function() send_shortcut_once("CTRL", "X") end, { description = "Clipboard: Cut" }, "clipboard.cut")
 bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("clipboard-image-to-file"),
   { description = "Clipboard: Save copied image to a file" }, "clipboard.save-copied-image-to-a-file")
-bind(mainMod .. " + CTRL + V", hl.dsp.exec_cmd("cybexos-runtime ipc launcher open clipboard"),
+bind(mainMod .. " + CTRL + V", hl.dsp.global("quickshell:clipboardHistory"),
   { description = "Clipboard: Clipboard history" }, "clipboard.history")
 
 bind(mainMod .. " + Q", hl.dsp.window.close(), { description = "Windows: Close window" }, "windows.close")

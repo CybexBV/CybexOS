@@ -467,13 +467,28 @@ exec_runtime() {
 # CYBEXOS_IPC_TIMEOUT (whole seconds, 1-120) lengthens it for VM checks,
 # where a software-rendered shell can take longer to open a full-screen view.
 ipc_call() {
-  local selected limit=2
+  local selected limit=2 recovery_file recovery_body=""
   if [[ ${CYBEXOS_IPC_TIMEOUT:-} =~ ^[1-9][0-9]{0,2}$ ]] && ((CYBEXOS_IPC_TIMEOUT <= 120)); then
     limit=$CYBEXOS_IPC_TIMEOUT
   fi
-  selected=$(runtime_path quickshell)
+  if [[ ! -e $dev_source_file && ! -L $dev_source_file ]]; then
+    selected=$(readlink -f -- "$runtime_root/quickshell")
+  else
+    selected=$(runtime_path quickshell)
+  fi
+  # Fast-path the common healthy case: skip spawning Python to read
+  # shell-recovery.json unless the file indicates safe mode or looks unexpected.
   if [[ -f $selected/scripts/shell-recovery.py ]]; then
-    selected=$(python3 "$selected/scripts/shell-recovery.py" path "$selected")
+    recovery_file=${XDG_STATE_HOME:-$HOME/.local/state}/cybexos/shell-recovery.json
+    if [[ ! -e $recovery_file ]]; then
+      :
+    elif [[ -f $recovery_file && -r $recovery_file && ! -L $recovery_file ]] \
+        && { IFS= read -r recovery_body && ! IFS= read -r _; } <"$recovery_file" \
+        && [[ $recovery_body == '{'*'}' && $recovery_body == *'"safe": false'* && $recovery_body == *'"version": 1'* && $recovery_body != *'"safe": true'* ]]; then
+      :
+    else
+      selected=$(python3 "$selected/scripts/shell-recovery.py" path "$selected")
+    fi
   fi
   # --any-display: a caller started by systemd (a reminder timer) need not
   # carry the session's display. The -- keeps function names that shadow qs

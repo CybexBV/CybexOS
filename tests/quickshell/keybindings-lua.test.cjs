@@ -42,7 +42,16 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // through the session helper, which lets apps quit first (2026-12-03).
         // Apps, web apps and the calculator start through cybexos-launch, in
         // a scope of their own in app.slice (2026-12-05).
+        // Shell shortcuts route through Hyprland in-process GlobalShortcuts so
+        // they skip the cybexos-runtime -> shell-recovery -> qs IPC chain.
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
+        const globalShortcuts = {
+            'Clipboard: Clipboard history': 'quickshell:clipboardHistory',
+            'Shell: Cybex OS Settings': 'quickshell:settingsToggle',
+            'Shell: Notifications': 'quickshell:notificationsToggle',
+            'Shell: Control Center': 'quickshell:controlPanelToggle',
+            'Shell: Keyboard shortcuts': 'quickshell:shortcutsToggle',
+        };
         const removed = new Set(['Development: Nix development shell', 'Development: Arch container shell',
             'Development: Debian container shell', 'Apps: Portal']);
         const proprietary = features.includes('proprietary_apps=true');
@@ -53,7 +62,9 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                 return [{...row, dispatcher: {name: 'exec_cmd', args: ['cybexos-session-action logout']},
                     options: {...row.options, description: 'Shell: Log out'}}];
             if (renamed[row.options.description])
-                return [{...row, options: {...row.options, description: renamed[row.options.description]}}];
+                row = {...row, options: {...row.options, description: renamed[row.options.description]}};
+            if (globalShortcuts[row.options.description])
+                return [{...row, dispatcher: {name: 'global', args: [globalShortcuts[row.options.description]]}}];
             if (row.options.description === 'Windows: Overview') {
                 return [row, {
                     ...row,

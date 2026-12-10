@@ -34,8 +34,30 @@ PanelWindow {
         ? ShortcutEditor.sheetMarks(Keybindings.actions, Keybindings.userBinds) : ({})
     readonly property bool marked: Object.keys(marks).length > 0
 
+    property bool keybindingsDeferred: false
+    Component.onCompleted: {
+        if (Session.keysOpen)
+            Qt.callLater(() => {
+                if (Session.keysOpen)
+                    root.keybindingsDeferred = true;
+            });
+    }
+    Connections {
+        target: Session
+        function onKeysOpenChanged() {
+            if (Session.keysOpen) {
+                Qt.callLater(() => {
+                    if (Session.keysOpen)
+                        root.keybindingsDeferred = true;
+                });
+            } else {
+                root.keybindingsDeferred = false;
+            }
+        }
+    }
+
     Claim {
-        active: Session.keysOpen
+        active: Session.keysOpen && root.keybindingsDeferred
         onClaimed: Keybindings.acquire()
         onReleased: Keybindings.release()
     }

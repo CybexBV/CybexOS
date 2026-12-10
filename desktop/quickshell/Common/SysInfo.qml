@@ -950,8 +950,12 @@ Singleton {
         uptimeView.reload();
         if (tempPath !== "")
             tempView.reload();
-        refreshRootFs();
-        refreshBrightness();
+        Qt.callLater(() => {
+            if (root.watchers > 0) {
+                refreshRootFs();
+                refreshBrightness();
+            }
+        });
     }
 
     function release() {
