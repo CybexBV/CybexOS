@@ -127,6 +127,15 @@ SettingsPage {
         enabled: page.visible
     }
 
+    Connections {
+        target: WallClock
+        enabled: page.visible
+
+        function onJumped() {
+            WallClock.resync(clock);
+        }
+    }
+
     FolderDialog {
         id: folderDialog
         title: I18n.tr("Choose a backup folder")

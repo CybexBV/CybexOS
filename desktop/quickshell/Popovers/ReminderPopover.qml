@@ -55,6 +55,15 @@ Surface {
         }
     }
 
+    Connections {
+        target: WallClock
+        enabled: root.visible
+
+        function onJumped() {
+            root.scheduleTick();
+        }
+    }
+
     Timer {
         id: tick
         onTriggered: root.scheduleTick()

@@ -20,13 +20,26 @@ BarModule {
     // visibility rather than on the thing that actually decides.
     readonly property bool showDate: Settings.modOpts.clock.showDate && !compact
 
-    // Its own tick, the way the calendar popover and the settings preview
-    // each keep theirs. It needs no `enabled` gate: the bar only instantiates
-    // a module slot on a visible bar, so an unmapped output has no clock at
-    // all rather than a disabled one.
+    // Minute precision reads WallClock (CLOCK_REALTIME timerfd + logind
+    // resume), so waking from sleep or an NTP clock step updates the menubar
+    // immediately instead of waiting out a paused monotonic QTimer. Seconds
+    // precision runs a SystemClock only while enabled and resyncs it on wake.
+    readonly property bool showSeconds: Settings.modOpts.clock.seconds
+    readonly property date currentDate: showSeconds ? secondsClock.date : WallClock.date
+
     SystemClock {
-        id: clock
-        precision: Settings.modOpts.clock.seconds ? SystemClock.Seconds : SystemClock.Minutes
+        id: secondsClock
+        precision: SystemClock.Seconds
+        enabled: root.showSeconds
+    }
+
+    Connections {
+        target: WallClock
+
+        function onJumped() {
+            if (root.showSeconds)
+                WallClock.resync(secondsClock);
+        }
     }
 
     BarChip {
@@ -41,8 +54,8 @@ BarModule {
 
         AnimatedText {
             anchors.verticalCenter: parent.verticalCenter
-            animateChange: !Settings.modOpts.clock.seconds
-            text: Qt.formatDateTime(clock.date, Settings.clock24
+            animateChange: !Settings.modOpts.clock.seconds && !WallClock.snapping
+            text: Qt.formatDateTime(root.currentDate, Settings.clock24
                 ? (Settings.modOpts.clock.seconds ? "HH:mm:ss" : "HH:mm")
                 : (Settings.modOpts.clock.seconds ? "h:mm:ss AP" : "h:mm AP"))
             // The time is an instrument reading: Geist Mono, per the
@@ -65,7 +78,7 @@ BarModule {
             id: clockDate
             visible: root.showDate
             anchors.verticalCenter: parent.verticalCenter
-            text: I18n.formatDate(clock.date, Settings.modOpts.clock.dateFormat)
+            text: I18n.formatDate(root.currentDate, Settings.modOpts.clock.dateFormat)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
             font.weight: Theme.weightSemibold

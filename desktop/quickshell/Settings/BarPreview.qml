@@ -68,6 +68,15 @@ Item {
         enabled: root.visible
     }
 
+    Connections {
+        target: WallClock
+        enabled: root.visible
+
+        function onJumped() {
+            WallClock.resync(clock);
+        }
+    }
+
     ClippingRectangle {
         id: screen
         anchors.fill: parent

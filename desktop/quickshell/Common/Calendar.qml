@@ -391,6 +391,20 @@ Singleton {
         }
     }
 
+    Connections {
+        target: WallClock
+
+        function onJumped() {
+            if (!root.enabled)
+                return;
+            dayRollover.interval = root.msUntilNextDay();
+            dayRollover.restart();
+            if (root.requestIsDefault && root.watchers > 0 && root.updatedAt > 0
+                    && root.dayStart(new Date()) !== root.dayStart(root.updatedAt))
+                root.refreshDefault();
+        }
+    }
+
     onEnabledChanged: {
         if (enabled) {
             if (watchers > 0 || ready || warmUp.done)

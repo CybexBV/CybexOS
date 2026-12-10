@@ -53,6 +53,14 @@ Item {
     ]
     Claim { active: root.visible; onClaimed: EthernetState.acquire(); onReleased: EthernetState.release() }
     SystemClock { id: clock; precision: SystemClock.Minutes; enabled: root.visible }
+    Connections {
+        target: WallClock
+        enabled: root.visible
+
+        function onJumped() {
+            WallClock.resync(clock);
+        }
+    }
 
     // ---- Whiz ------------------------------------------------------------------
     // The step exists while the guide is closed too, so the greeting counts

@@ -23,6 +23,15 @@ Surface {
         enabled: root.visible
     }
 
+    Connections {
+        target: WallClock
+        enabled: root.visible
+
+        function onJumped() {
+            WallClock.resync(clock);
+        }
+    }
+
     readonly property var clockDate: clock.date
 
     // The month shown, as an offset from this one. Every open starts on

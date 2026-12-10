@@ -306,19 +306,34 @@ Singleton {
             syncIdleInhibit();
     }
 
+    function refreshIdleInhibitClock() {
+        idleInhibitClockMs = Date.now();
+        if (idleInhibitUntilMs > 0 && idleInhibitClockMs >= idleInhibitUntilMs)
+            setIdleInhibitMode("off");
+    }
+
     // Every reader shows whole minutes, so tick where the minute count
     // changes and at the deadline itself rather than once a second. Each tick
     // moves the clock, which re-arms the interval from the new reading; a
     // timer that fires early just lands one extra short tick.
     Timer {
+        id: idleInhibitTimer
         interval: SysInfoHelpers.countdownTickMs(root.idleInhibitUntilMs,
             root.idleInhibitClockMs)
         running: root.idleInhibitUntilMs > 0
         repeat: true
-        onTriggered: {
-            root.idleInhibitClockMs = Date.now();
-            if (root.idleInhibitClockMs >= root.idleInhibitUntilMs)
-                root.setIdleInhibitMode("off");
+        onTriggered: root.refreshIdleInhibitClock()
+    }
+
+    Connections {
+        target: WallClock
+
+        function onJumped() {
+            if (root.idleInhibitUntilMs > 0) {
+                root.refreshIdleInhibitClock();
+                if (root.idleInhibitUntilMs > 0)
+                    idleInhibitTimer.restart();
+            }
         }
     }
 

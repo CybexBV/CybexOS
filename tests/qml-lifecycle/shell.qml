@@ -243,7 +243,104 @@ ShellRoot {
         PopoversUi.WeatherPopover {}
     }
 
+    function runWallClock() {
+        const probe = wallClockProbeComponent.createObject(harness);
+        root.check(probe !== null, "WallClock probe did not construct");
+        if (!probe)
+            return;
+        const stale = new Date(2026, 0, 1, 3, 15, 0, 0);
+        const fresh = new Date(2026, 5, 15, 14, 42, 37, 500);
+        const expectedFresh = Qt.formatDateTime(fresh, "HH:mm");
+        const revBefore = Common.WallClock.resyncRevision;
+        let jumpedCount = 0;
+        const observedSnapping = [];
+        const onJump = () => { jumpedCount++; };
+        const onDate = () => { observedSnapping.push(Common.WallClock.snapping); };
+        Common.WallClock.jumped.connect(onJump);
+        Common.WallClock.dateChanged.connect(onDate);
+
+        Common.WallClock.date = stale;
+        observedSnapping.length = 0;
+        root.check(probe.labelText === "03:15",
+            "WallClock probe did not reflect stale time: " + probe.labelText);
+
+        // Going to sleep (PrepareForSleep true) must not fire a wake resync.
+        Common.WallClock.handleSleepLine(
+            "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (true,)");
+        root.check(jumpedCount === 0 && probe.labelText === "03:15",
+            "PrepareForSleep(true) unexpectedly triggered a wake refresh");
+
+        // A timerfd jump event snaps AnimatedText immediately to the new minute.
+        Common.WallClock.handleWatchLine("jump " + fresh.getTime());
+        root.check(jumpedCount === 1
+            && Common.WallClock.resyncRevision === revBefore + 1
+            && probe.labelText === expectedFresh
+            && Common.WallClock.date.getSeconds() === 0
+            && observedSnapping.length === 1 && observedSnapping[0] === true
+            && Common.WallClock.snapping === false,
+            "WallClock jump did not snap immediately: " + probe.labelText);
+
+        // An ordinary minute tick does not suppress AnimatedText's transition.
+        const nextMinute = new Date(fresh.getTime() + 60000);
+        observedSnapping.length = 0;
+        Common.WallClock.handleWatchLine("tick " + nextMinute.getTime());
+        root.check(jumpedCount === 1
+            && probe.labelText === Qt.formatDateTime(nextMinute, "HH:mm")
+            && observedSnapping.length === 1 && observedSnapping[0] === false,
+            "WallClock regular tick did not preserve animated transitions: " + probe.labelText);
+
+        // Waking from sleep via logind PrepareForSleep(false) refreshes a stale clock now.
+        Common.WallClock.date = stale;
+        observedSnapping.length = 0;
+        const nowBeforeWake = new Date();
+        Common.WallClock.handleSleepLine(
+            "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (false,)");
+        const nowAfterWake = new Date();
+        const wakeText = probe.labelText;
+        root.check(jumpedCount === 2
+            && observedSnapping.length === 1 && observedSnapping[0] === true
+            && (wakeText === Qt.formatDateTime(nowBeforeWake, "HH:mm")
+                || wakeText === Qt.formatDateTime(nowAfterWake, "HH:mm")),
+            "PrepareForSleep(false) did not refresh stale WallClock immediately: " + wakeText);
+
+        // resync() toggles an enabled SystemClock and leaves a disabled one off.
+        Common.WallClock.resync(probe.enabledClock);
+        Common.WallClock.resync(probe.disabledClock);
+        root.check(probe.enabledClock.enabled === true && probe.disabledClock.enabled === false,
+            "WallClock.resync altered SystemClock enabled gates");
+
+        Common.WallClock.dateChanged.disconnect(onDate);
+        Common.WallClock.jumped.disconnect(onJump);
+        Common.WallClock.refreshNow();
+        probe.destroy();
+    }
+
+    Component {
+        id: wallClockProbeComponent
+        Item {
+            readonly property string labelText: label.text
+            readonly property alias enabledClock: activeClock
+            readonly property alias disabledClock: pausedClock
+            Common.AnimatedText {
+                id: label
+                animateChange: !Common.WallClock.snapping
+                text: Qt.formatDateTime(Common.WallClock.date, "HH:mm")
+            }
+            SystemClock {
+                id: activeClock
+                precision: SystemClock.Minutes
+                enabled: true
+            }
+            SystemClock {
+                id: pausedClock
+                precision: SystemClock.Minutes
+                enabled: false
+            }
+        }
+    }
+
     function runLifecycle() {
+        runWallClock();
         runNetworkGroups();
         runCalendarPopovers();
         runPolkitLifecycle();
