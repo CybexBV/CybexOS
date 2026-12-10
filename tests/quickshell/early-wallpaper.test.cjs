@@ -319,7 +319,7 @@ test("the wallpaper window draws nothing over the early wallpaper until its pict
 test("the menubar fades in with the desktop at the first start of a session", () => {
     const bar = read("Bar/Bar.qml");
     assert.match(bar, /property real entrance: Startup\.firstStart \? 0 : 1/);
-    assert.match(bar, /entranceDue: drawnOnce && \(FirstFrame\.drawn \|\| FirstFrame\.passed\)/);
+    assert.match(bar, /entranceDue: drawnOnce && \(EarlyWallpaper\.underneath \|\| FirstFrame\.drawn \|\| FirstFrame\.passed\)/);
     assert.match(bar, /duration: Theme\.barEntranceDuration/);
     for (const id of ["slabLayer", "contentFrame"]) {
         const item = bar.slice(bar.indexOf(`id: ${id}`), bar.indexOf(`id: ${id}`) + 400);

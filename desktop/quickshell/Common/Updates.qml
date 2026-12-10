@@ -483,12 +483,28 @@ Singleton {
         }
     }
     // Status rests while nobody is at the machine (Activity.qml), except while
-    // work runs or the login confirmation above waits on it.
+    // work runs or the login confirmation above waits on it. Initial fetches
+    // wait until the first frame has settled so login stays quiet.
+    property bool startupFetched: false
+    function runStartupFetch() {
+        if (startupFetched) return;
+        startupFetched = true;
+        if (!statusLoaded) refreshStatus();
+        if (!sourcesLoaded) check();
+    }
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed) root.runStartupFetch();
+        }
+    }
+    Component.onCompleted: {
+        if (FirstFrame.passed) runStartupFetch();
+    }
     Timer {
         interval: Helpers.statusPollInterval(root.appOpen, root.runActive, root.deployment.state)
         repeat: true
         running: !Activity.idle || root.runActive || root.deployment.state === "awaiting-login"
-        triggeredOnStart: true
         onTriggered: root.refreshStatus()
     }
     Connections {
@@ -497,6 +513,6 @@ Singleton {
     }
     Timer {
         interval: Math.max(10, Number((Settings.modOpts.updates || {}).pollMins) || 60) * 60000
-        repeat: true; running: true; triggeredOnStart: true; onTriggered: root.check()
+        repeat: true; running: true; onTriggered: root.check()
     }
 }

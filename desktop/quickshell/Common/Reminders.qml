@@ -157,8 +157,25 @@ Singleton {
         }
     }
 
-    Component.onCompleted: {
+    property bool startupRefreshed: false
+    function ensureLoaded() {
+        if (startupRefreshed)
+            return;
+        startupRefreshed = true;
         refresh();
+    }
+
+    Connections {
+        target: FirstFrame
+        function onPassedChanged() {
+            if (FirstFrame.passed)
+                root.ensureLoaded();
+        }
+    }
+
+    Component.onCompleted: {
+        if (FirstFrame.passed)
+            ensureLoaded();
         startupRestore.start();
     }
 }

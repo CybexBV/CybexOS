@@ -126,11 +126,12 @@ PanelWindow {
     // ---- arriving -----------------------------------------------------
     // At the first start of a session the menubar comes in with the desktop:
     // drawn invisible from its first frame, it fades in once the wallpaper is
-    // on screen (FirstFrame, five seconds at the latest) instead of popping
-    // in over the early wallpaper. A shell restart shows it at once.
+    // already on screen (either the early wallpaper underneath or the shell's
+    // own, FirstFrame) instead of waiting for a second decode. A shell restart
+    // shows it at once.
     property real entrance: Startup.firstStart ? 0 : 1
     property bool drawnOnce: false
-    readonly property bool entranceDue: drawnOnce && (FirstFrame.drawn || FirstFrame.passed)
+    readonly property bool entranceDue: drawnOnce && (EarlyWallpaper.underneath || FirstFrame.drawn || FirstFrame.passed)
     // The last few pixels from the screen edge, under the fade.
     readonly property real entranceShift: (1 - entrance) * Theme.barEntranceTravel
         * (Settings.position === "bottom" ? 1 : -1)

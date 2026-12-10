@@ -51,8 +51,6 @@ def write_state(path: Path, value: dict[str, Any]) -> None:
         with os.fdopen(fd, "w") as stream:
             json.dump(value, stream, sort_keys=True)
             stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
