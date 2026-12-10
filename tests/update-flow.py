@@ -166,6 +166,7 @@ IPC = '''
     IpcHandler {
         target: "update-test"
         function refresh(): void { Updates.refreshStatus(); Updates.check(); }
+        function statusOnly(): void { Updates.refreshStatus(); }
         function assistantReply(): void {
             Assistant.show(Screens.focused ? Screens.focused.name : "");
             Assistant.turn = {id: "review-test", agent: "claude", status: "completed",
@@ -231,6 +232,8 @@ IPC = '''
                 firmwareRequests: shell.updateCount(content, "updateFirmwareRequest"),
                 apps: shell.updateCount(content, "updateApp"),
                 details: !!shell.updateItem("updateChanges"),
+                restartChip: !!shell.updateItem("updateRestartChip"),
+                sourcesLabel: (shell.updateItem("updateSourcesLabel") || {text: null}).text,
                 overviewRestart: !!shell.updateItem("overviewUpdateRestart"),
                 overviewReview: !!shell.updateItem("overviewUpdateReview"),
                 sessionQuestion: !!shell.updateItem("drawerSessionConfirm"),
@@ -791,6 +794,44 @@ def main():
                 session.wait(lambda:session.state().get('state')==name and session.state().get('primary'), name)
                 assert session.pose()==('needs-input',False) and session.state()['primary']['amber'], session.state()
             shot('software-update-interrupted.png')
+            # An app-only update with unchanged boot hides the restart badge,
+            # names App updates in Technical details, and re-checks on its own
+            # when in-place activation finishes instead of keeping stale apps.
+            app_sources = {'installedIdentity':'apps-before', 'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
+                'apps':{'state':'available','available':'folio=0.8.7',
+                        'updates':[{'name':'folio','title':'Files','installed':'0.8.6','available':'0.8.7'}]}}
+            session.fixture(sources=app_sources)
+            app_highlights = {'schema':1,'components':[],
+                'apps':[{'name':'folio','title':'Files','icon':'folder','kind':'updated','before':'0.8.6','after':'0.8.7'}],
+                'tools':[],'background':0,'sizeChange':0}
+            session.status(state='ready', transaction='a'*32, reviewToken='b'*64, scope='apps', changeKind='update',
+                           installedIdentity='apps-before', restartRequired=False, highlights=app_highlights,
+                           changes='folio: 0.8.6 -> 0.8.7',
+                           packageChanges=[{'name':'folio','kind':'updated','before':'0.8.6','after':'0.8.7'}])
+            session.wait(lambda:session.state().get('page')=='ready' and session.state().get('loaded'),
+                'app-only ready review')
+            state = session.state()
+            assert not state['restartChip'], ('app-only update needs no restart badge', state)
+            session.trigger('updateDetailsToggle')
+            session.wait(lambda:session.state().get('sourcesLabel')=='Sources: App updates',
+                'Technical details names App updates')
+            session.status(state='activating', transaction='a'*32, scope='apps', changeKind='update',
+                           installedIdentity='apps-before', phase='Activating under supervision')
+            session.wait(lambda:session.state().get('page')=='installing','app update activating')
+            # Activation finishes in-place: update status ONLY (no manual check)
+            # and verify Software Update re-checks and settles on up to date.
+            session.fixture(sources={'installedIdentity':'apps-after', 'upstream':{'state':'current'},
+                'cybexos':{'state':'current'}, 'apps':{'state':'current','available':'','updates':[]}})
+            (session.runtime / 'status.json').write_text(json.dumps({
+                'installedIdentity':'apps-after', 'state':'done', 'transaction':'a'*32, 'scope':'apps',
+                'changeKind':'update', 'restartRecommended':{'bootId':'this-boot'},
+                'automatic':{'prepare':False,'confirm':True},
+                'channel':{'selected':'stable','declared':'stable','override':False}}))
+            session.call('update-test', 'statusOnly')
+            session.wait(lambda:session.state().get('page')=='current' and session.state().get('loaded')
+                and not session.state().get('hasUpdates') and not session.state().get('indicator'),
+                'in-place app update re-checks and shows up to date')
+            session.fixture(sources=sources)
             session.status(state='unavailable', available=False)
             session.wait(lambda:session.state().get('page')=='unavailable','updates after installation')
             assert session.pose()==('asleep',False), session.state()

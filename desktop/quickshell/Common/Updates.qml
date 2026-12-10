@@ -26,6 +26,8 @@ Singleton {
     property bool sourcesLoaded: false
     property bool statusLoaded: false
     property string checkError: ""
+    property bool checkQueued: false
+    property bool checkQueuedExplicit: false
     property string requestError: ""
     property string statusError: ""
     property var checkedAt: null
@@ -173,11 +175,25 @@ Singleton {
     // A check someone asked for asks GitHub again; the desktop's own checks
     // reuse its answers from the last few hours, because every computer on
     // the same internet connection shares GitHub's 60 requests an hour.
-    function check(explicit) {
+    function check(explicit, queueIfBusy) {
         if (explicit === true) preparationAllowed = true;
-        if (checker.busy) return;
+        if (checker.busy) {
+            if (explicit === true || queueIfBusy === true) {
+                checkQueued = true;
+                if (explicit === true) checkQueuedExplicit = true;
+            }
+            return;
+        }
         checkError = "";
         checker.run(["cybex", "update", "check", "--json"].concat(explicit === true ? [] : ["--cached"]));
+    }
+    function drainQueuedCheck() {
+        if (!checkQueued) return false;
+        const explicit = checkQueuedExplicit;
+        checkQueued = false;
+        checkQueuedExplicit = false;
+        Qt.callLater(() => root.check(explicit));
+        return true;
     }
     function refreshStatus() {
         if (poll.busy) return;
@@ -256,7 +272,7 @@ Singleton {
     function finished(previous, value) {
         if (previous === "firmware" && ["done", "failed"].includes(value.state)) {
             sourcesLoaded = false;
-            check();
+            check(false, true);
         }
         if (!["awaiting-login", "activating"].includes(previous) || value.state !== "done") return;
         // A new Cybex OS release is announced with its What's New instead.
@@ -307,7 +323,13 @@ Singleton {
             if (root.installedIdentity && value.installedIdentity
                     && value.installedIdentity !== root.installedIdentity) {
                 root.sourcesLoaded = false;
+                root.checkQueued = false;
+                root.checkQueuedExplicit = false;
                 Qt.callLater(() => root.check());
+                return;
+            }
+            if (root.drainQueuedCheck()) {
+                root.sourcesLoaded = false;
                 return;
             }
             if (!Helpers.validSources(value)) {
@@ -323,6 +345,7 @@ Singleton {
             root.maybePrepare();
         }
         onFailed: message => {
+            if (root.drainQueuedCheck()) return;
             root.checkError = message;
             root.sourcesLoaded = false;
             root.sources = {upstream: {state: "unknown"}, cybexos: {state: "unknown"}};
@@ -353,18 +376,26 @@ Singleton {
             // A poll started before authorization may finish after acceptance.
             // Do not clear the new queued request using that older snapshot.
             if (root.pollEpoch !== root.requestEpoch) return;
-            root.finished(root.lastState, value);
+            const previousState = root.lastState;
+            const previousIdentity = root.installedIdentity;
+            root.finished(previousState, value);
             root.lastState = value.state;
             root.deployment = value;
             root.statusLoaded = true;
             root.statusError = "";
+            const identityChanged = Boolean(value.installedIdentity && value.installedIdentity !== previousIdentity);
+            if (identityChanged)
+                root.installedIdentity = value.installedIdentity;
+            const activationFinished = previousState === "activating" && value.state === "done";
+            const stageFinishedCurrent = ["discovering", "building", "validating"].includes(previousState) && value.state === "idle";
+            const staleInitialSources = identityChanged && previousIdentity === ""
+                && (!root.sourcesLoaded || (root.sources.installedIdentity && root.sources.installedIdentity !== value.installedIdentity));
+            if ((identityChanged && previousIdentity !== "") || staleInitialSources || activationFinished || stageFinishedCurrent) {
+                root.sourcesLoaded = false;
+                root.check(false, activationFinished || stageFinishedCurrent);
+            }
             root.maybePrepare();
             root.maybeAnnounce();
-            if (value.installedIdentity && value.installedIdentity !== root.installedIdentity) {
-                root.installedIdentity = value.installedIdentity;
-                root.sourcesLoaded = false;
-                root.check();
-            }
         }
         onFailed: message => { root.statusError = message; }
     }
