@@ -10,8 +10,9 @@ import shutil
 import subprocess
 import tempfile
 
-SOURCES = ('CMakeLists.txt', 'LICENSE', 'build.py', 'imagefingerprints.cpp',
-           'imagefingerprints.h', 'plugin.cpp', 'plugins.qmltypes', 'qmldir', 'tests.cpp')
+SOURCES = ('CMakeLists.txt', 'LICENSE', 'build.py', 'iconindex.cpp', 'iconindex.h',
+           'imagefingerprints.cpp', 'imagefingerprints.h', 'plugin.cpp',
+           'plugins.qmltypes', 'qmldir', 'tests.cpp')
 MODULE = 'usr/lib64/qt6/qml/CybexOS/Images'
 ARTIFACTS = tuple(f'{MODULE}/{name}' for name in
                   ('libcybexosnotificationimagesplugin.so', 'qmldir', 'plugins.qmltypes')) + (

@@ -203,8 +203,13 @@ FocusScope {
         if (appClass === "")
             return "";
         const entry = DesktopEntries.heuristicLookup(appClass);
-        return Quickshell.iconPath(entry && entry.icon ? entry.icon : appClass,
-            "application-x-executable");
+        const name = entry && entry.icon ? entry.icon : appClass;
+        const resolved = Icons.path(name);
+        if (resolved !== "")
+            return resolved;
+        if (Icons.indexed)
+            return Icons.path("application-x-executable");
+        return Quickshell.iconPath(name, "application-x-executable");
     }
 
     function windowFor(address) {
