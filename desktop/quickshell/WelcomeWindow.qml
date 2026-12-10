@@ -246,11 +246,9 @@ Scope {
             }
             Loader {
                 id: viewLoader
-                active: root.shown || Welcome.handOff !== ""
+                active: Welcome.open || root.shown || Welcome.handOff !== ""
                 asynchronous: false
                 source: active ? Qt.resolvedUrl("Welcome/WelcomeView.qml") : ""
-                width: root.view ? root.view.width : 0
-                height: root.view ? root.view.height : 0
                 x: Math.round((parent.width - width) / 2)
                 y: Math.max(0, Math.round((parent.height - height) / 2))
                 onLoaded: if (guide.visible && root.view) Qt.callLater(() => root.view.focusInitial())
