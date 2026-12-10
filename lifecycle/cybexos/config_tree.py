@@ -128,6 +128,41 @@ def boot_path(system):
     ]
 
 
+def installed_identity(working, *, lock_body=None, pins_body=None, software=None, software_body=None):
+    """Content identity of the installed system for update discovery.
+
+    Covers flake.lock (NixOS and Cybex OS), app-pins.json (machine-managed app
+    pins) and /etc/cybexos/software.json (installed packages and versions), so
+    an in-place app or Software activation invalidates cached discovery even
+    when flake.lock stays unchanged. When only flake.lock is present, returns
+    its plain SHA-256 hex digest.
+    """
+    working = Path(working)
+    if lock_body is None:
+        lock_path = working / 'flake.lock'
+        if not lock_path.is_file():
+            return ''
+        lock_body = lock_path.read_bytes()
+    if pins_body is None:
+        pins_path = working / 'app-pins.json'
+        if pins_path.is_file():
+            pins_body = pins_path.read_bytes()
+    if software_body is None and software is not None:
+        software_path = Path(software)
+        if software_path.is_file():
+            software_body = software_path.read_bytes()
+    extras = [(label, body) for label, body in ((b'app-pins.json', pins_body), (b'software.json', software_body))
+              if body is not None]
+    if not extras:
+        return hashlib.sha256(lock_body).hexdigest()
+    h = hashlib.sha256()
+    h.update(len(lock_body).to_bytes(8, 'big') + lock_body)
+    for label, body in extras:
+        h.update(len(label).to_bytes(8, 'big') + label)
+        h.update(len(body).to_bytes(8, 'big') + body)
+    return h.hexdigest()
+
+
 def config_digest(path):
     h = hashlib.sha256()
     for p in sorted(configuration_paths(path)):

@@ -58,6 +58,28 @@ class UpdateRequests(unittest.TestCase):
         self.assertEqual(result['installedIdentity'], hashlib.sha256(body).hexdigest())
         self.assertNotEqual(result['installedIdentity'], self.status()['installedIdentity'])
 
+    def test_installed_identity_changes_when_app_pins_or_software_manifest_changes(self):
+        software = self.engine.software
+        atomic(software, {'schema': 1, 'selected': [], 'packages': [
+            {'name': 'folio', 'version': '0.8.6', 'path': '/nix/store/' + 'a' * 32 + '-folio-0.8.6'},
+        ]})
+        atomic(self.working / 'app-pins.json', {'schema': 1, 'pins': {}})
+        before_check = self.engine.check()['installedIdentity']
+        before_status = cli.update_status(self.engine.state, self.working, software=software)['installedIdentity']
+        self.assertEqual(before_check, before_status)
+        # Updating app pins without changing flake.lock moves installedIdentity.
+        atomic(self.working / 'app-pins.json', {'schema': 1, 'pins': {'folio': {'version': '0.8.7'}}})
+        after_pins_status = cli.update_status(self.engine.state, self.working, software=software)['installedIdentity']
+        self.assertNotEqual(after_pins_status, before_status)
+        self.assertEqual(self.engine.check()['installedIdentity'], after_pins_status)
+        # Switching the running system's software.json also moves installedIdentity.
+        atomic(software, {'schema': 1, 'selected': [], 'packages': [
+            {'name': 'folio', 'version': '0.8.7', 'path': '/nix/store/' + 'b' * 32 + '-folio-0.8.7'},
+        ]})
+        after_sw_status = cli.update_status(self.engine.state, self.working, software=software)['installedIdentity']
+        self.assertNotEqual(after_sw_status, after_pins_status)
+        self.assertEqual(self.engine.check()['installedIdentity'], after_sw_status)
+
     def run_stage(self, scope, prebuilt):
         """Run one queued stage request with the prebuilt guard's answers in order."""
         identifier = self.enqueue('stage', [scope])['requestId']

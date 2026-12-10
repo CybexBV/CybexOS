@@ -356,6 +356,9 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
     previous_tx = current.get('transaction')
     accepted = run_privileged('stage', chosen_scope)
     prepared = wait_for_update(accepted.get('requestId'), previous_tx=previous_tx)
+    if prepared.get('state') == 'idle':
+        print(style.ok('✓ ' + (prepared.get('phase') or 'Already up to date.')))
+        return
     if prepared.get('state') != 'ready':
         raise Failure(prepared.get('error') or prepared.get('phase') or 'Update preparation did not finish.')
     print()
