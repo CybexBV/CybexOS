@@ -1,6 +1,5 @@
 import QtQuick
 import "Common"
-import "SoftwareUpdate" as SoftwareUpdateUi
 
 // Software Update: opened from the menubar indicator, Control Center and the
 // launcher. Closing it never interrupts an update; the worker owns that.
@@ -18,16 +17,28 @@ AppWindow {
     minimumSize: Qt.size(600, 460)
     onClosed: Updates.close()
 
+    property bool viewLoaded: false
+    onOpenChanged: if (open) viewLoaded = true
+    Component.onCompleted: if (open) viewLoaded = true
+
     Connections {
         target: Updates
         function onPresent() { window.present(); }
     }
 
     // Escape steps back from What's New first, then closes.
-    SoftwareUpdateUi.UpdateView {
-        objectName: "updateView"
+    Loader {
         anchors.fill: parent
         focus: true
+        active: window.open || window.viewLoaded
+        asynchronous: false
+        source: active ? Qt.resolvedUrl("SoftwareUpdate/UpdateView.qml") : ""
+        onLoaded: {
+            const loaded = item as Item;
+            if (!loaded) return;
+            loaded.objectName = "updateView";
+            loaded.focus = true;
+        }
         Keys.onEscapePressed: {
             if (Updates.whatsNew !== null) Updates.closeWhatsNew();
             else Updates.close();

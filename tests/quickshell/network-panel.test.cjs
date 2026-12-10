@@ -159,7 +159,7 @@ test("one disposable network overlay is registered at shell scope", () => {
     const shell = read("shell.qml");
     const overlay = read("NetworkOverlayWindow.qml");
     const state = read("Common/NetworkOverlayState.qml");
-    assert.equal((shell.match(/NetworkOverlayWindow\s*\{/g) || []).length, 1);
+    assert.equal((shell.match(/NetworkOverlayWindow(?:\.qml"|\s*\{)/g) || []).length, 1);
     assert.match(state, /function openQr\(screen, interfaceName\)/);
     assert.match(state, /function openSpeedTest\(screen, interfaceName\)/);
     assert.match(state, /property var speedDevices:\s*\[\]/);

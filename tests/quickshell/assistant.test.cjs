@@ -375,7 +375,7 @@ test("the overlay takes input only on the character and the box, and the keyboar
     assert.match(window, /HyprlandFocusGrab \{\s*id: grab/);
     assert.match(window, /Assistant\.openComposer\(false\)/, "hovering opens the box without the keyboard");
     assert.match(window, /opacity: Assistant\.capturing \? 0 : 1/);
-    assert.match(read("shell.qml"), /LazyLoader \{\s*active: Assistant\.shown \|\| Assistant\.leaving\s*AssistantWindow \{\}/);
+    assert.match(read("shell.qml"), /LazyLoader \{\s*id: assistantLoader[\s\S]{0,160}?wanted: Assistant\.shown \|\| Assistant\.leaving[\s\S]{0,160}?"AssistantWindow\.qml"/);
     const look = repo("desktop/hypr/looknfeel.lua");
     const blur = look.match(/name = "quickshell-blur",[\s\S]*?namespace = \[\[([^\]]+)\]\]/);
     assert.doesNotMatch(blur[1], /assistant/, "a full-output surface must not be blurred");

@@ -652,37 +652,89 @@ ShellRoot {
     LauncherWindow {}
     OverviewWindow {}
     WindowSwitcherWindow {}
-    NetworkOverlayWindow {}
+    LazyLoader {
+        id: networkOverlayLoader
+        readonly property bool wanted: NetworkOverlayState.open
+        readonly property string target: "NetworkOverlayWindow.qml"
+        active: false
+        function ensure() {
+            if (wanted && !active) { source = target; active = true; }
+        }
+        onWantedChanged: ensure()
+        Component.onCompleted: ensure()
+    }
     NotificationToasts {}
-    OsdWindow {}
+    LazyLoader {
+        id: osdLoader
+        readonly property bool wanted: Osd.active
+        readonly property string target: "OsdWindow.qml"
+        active: false
+        function ensure() {
+            if (wanted && !active) { source = target; active = true; }
+        }
+        onWantedChanged: ensure()
+        Component.onCompleted: ensure()
+    }
     DictationPill {}
     DictationOffer {}
     DictationHistory {}
-    ShortcutsOverlay {}
+    LazyLoader {
+        id: shortcutsOverlayLoader
+        readonly property bool wanted: Session.keysOpen
+        readonly property string target: "ShortcutsOverlay.qml"
+        active: false
+        function ensure() {
+            if (wanted && !active) { source = target; active = true; }
+        }
+        onWantedChanged: ensure()
+        Component.onCompleted: ensure()
+    }
     PolkitWindow {}
 
     // The webcam bubble exists only for a --webcam recording: the window,
     // the camera and its device list are created when one starts and
-    // destroyed, releasing the camera, when it stops.
+    // destroyed, releasing the camera, when it stops. Loading by URL on demand
+    // avoids pulling QtMultimedia in during login startup.
     LazyLoader {
-        active: Recorder.webcamWanted
-
-        WebcamOverlay {}
+        id: webcamLoader
+        readonly property bool wanted: Recorder.webcamWanted
+        readonly property string target: "WebcamOverlay.qml"
+        active: false
+        function sync() {
+            if (wanted && source === "") source = target;
+            active = wanted;
+        }
+        onWantedChanged: sync()
+        Component.onCompleted: sync()
     }
 
     LazyLoader {
-        active: CaptureStudio.open
-
-        CaptureStudioWindow {}
+        id: captureStudioLoader
+        readonly property bool wanted: CaptureStudio.open
+        readonly property string target: "CaptureStudioWindow.qml"
+        active: false
+        function sync() {
+            if (wanted && source === "") source = target;
+            active = wanted;
+        }
+        onWantedChanged: sync()
+        Component.onCompleted: sync()
     }
 
     // The assistant's character and box exist while it is out, and for the
     // moment more his vanishing poof plays; its client singleton keeps the
     // service connection either way.
     LazyLoader {
-        active: Assistant.shown || Assistant.leaving
-
-        AssistantWindow {}
+        id: assistantLoader
+        readonly property bool wanted: Assistant.shown || Assistant.leaving
+        readonly property string target: "AssistantWindow.qml"
+        active: false
+        function sync() {
+            if (wanted && source === "") source = target;
+            active = wanted;
+        }
+        onWantedChanged: sync()
+        Component.onCompleted: sync()
     }
 
     // Reading a singleton's property is what constructs it. Notifications
