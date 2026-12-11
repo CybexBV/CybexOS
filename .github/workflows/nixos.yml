@@ -78,7 +78,7 @@ jobs:
           # Folio's suite times folder reads against each other, so it does too.
           alone=(omasnap folio)
           desktop=(hyprland-pointer screenshots session-restarts passwordless-sudo dictation pointer
-                   lock-terminal wayland-scale browser-1password settings-audit)
+                   lock-terminal wayland-scale browser-1password settings-audit shell-startup)
           nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > "$RUNNER_TEMP/checks.json"
           python3 -I -B - "$RUNNER_TEMP/checks.json" "${#alone[@]}" "${alone[@]}" "${desktop[@]}" >> "$GITHUB_ENV" <<'PYTHON'
           import json, sys
