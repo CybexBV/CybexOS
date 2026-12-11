@@ -367,8 +367,12 @@ substitutes it instead of building it again. That covers Cybex OS's own
 packages, kernel modules, the previous release's ISO (the previous release's
 image job built it; this one builds it again for the upgrade) and checks that
 passed: a check whose inputs did not change since a passing run is not run
-again. The installations and the upgrade always run. When the volume is 70%
-full the cache starts again empty, and a cache never fails the job.
+again. The installations and the upgrade always run. When a slot volume reaches
+70% full, `ci-nix-cache` prunes the oldest unreferenced cache entries down to
+45% while keeping every kept path's transitive closure intact (falling back to
+a full clear only if pruning cannot free enough space), and refreshes timestamps
+on entries used by each run so recent builds stay warm; a cache never fails the
+job.
 
 A cache per slot misses often: a job lands on any of three slots, and in
 release 1.0.37's run the image and upgrade jobs both started empty (the

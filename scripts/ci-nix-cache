@@ -11,12 +11,14 @@ it again: Cybex OS's own packages, kernel modules, the previous release's ISO
 (built by the previous release's image job, needed again by this one's
 upgrade), and checks that passed with the same inputs.
 
-  ci-nix-cache prepare   before Nix is installed: create the cache, or start
-                         it again empty when its volume is nearly full, and
-                         tell later steps where it is (CI_NIX_CACHE and
+  ci-nix-cache prepare   before Nix is installed: create the cache, prune the
+                         oldest unused entries on a slot cache (or clear a
+                         shared cache) when its volume is nearly full, and tell
+                         later steps where it is (CI_NIX_CACHE and
                          CI_NIX_SUBSTITUTER in $GITHUB_ENV)
   ci-nix-cache save      after the builds: copy every path this runner built
-                         (and what it references) into the cache
+                         (and what it references) into the cache and refresh
+                         timestamps on every cached entry this run used
 
 Several jobs use the shared cache at once. A file:// cache writes each file
 under a temporary name and renames it into place, so they can add to it side
@@ -37,9 +39,12 @@ import sys
 
 SHARED = Path('/shared-cache')  # the lane's volume, on every slot
 SLOT = Path('/cache')           # this slot's own volume
-# Above this share of the volume in use, the cache starts again empty. A
-# file:// cache has no garbage collector; a cold run refills it.
+# Above FULL_PERCENT in use, a slot cache prunes oldest entries down to
+# TARGET_PERCENT (keeping every kept path's transitive references intact); a
+# shared cache still renames away atomically because other jobs read it live.
 FULL_PERCENT = 70
+TARGET_PERCENT = 45
+BATCH_SIZE = 200
 
 
 def persistent(volume):
@@ -54,6 +59,123 @@ def sudo(*command, check=True):
 def percent_used(volume):
     usage = shutil.disk_usage(volume)
     return usage.used * 100 // max(usage.total, 1)
+
+
+def volume_bytes(volume):
+    return shutil.disk_usage(volume).total
+
+
+def batched(items, size=BATCH_SIZE):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
+def parse_narinfo(path):
+    """Parse one .narinfo file into (store_hash, url, file_size, ref_hashes, mtime)."""
+    try:
+        mtime = path.stat().st_mtime
+        text = path.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    url = ''
+    file_size = 0
+    refs = []
+    for line in text.splitlines():
+        if line.startswith('URL:'):
+            url = line.split(':', 1)[1].strip()
+        elif line.startswith('FileSize:'):
+            try:
+                file_size = int(line.split(':', 1)[1].strip())
+            except ValueError:
+                file_size = 0
+        elif line.startswith('References:'):
+            for entry in line.split(':', 1)[1].split():
+                ref_hash = entry.split('-', 1)[0]
+                if len(ref_hash) == 32:
+                    refs.append(ref_hash)
+    if not url:
+        return None
+    return {'hash': path.stem, 'url': url, 'size': file_size, 'refs': refs, 'mtime': mtime}
+
+
+def prune_slot_cache(volume, cache, full_percent=FULL_PERCENT, target_percent=TARGET_PERCENT):
+    """Evict the least-recently-used narinfo entries and unreferenced nars on
+    a slot-local cache down to target_percent, keeping closures intact. Falls
+    back to a full clear if pruning cannot bring usage below full_percent."""
+    percent = percent_used(volume)
+    if percent < full_percent or not cache.is_dir():
+        print(f'{volume} is {percent}% full.')
+        return
+
+    target_bytes = volume_bytes(volume) * target_percent // 100
+    narinfos = list(cache.glob('*.narinfo'))
+    entries = {}
+    malformed = []
+    for path in narinfos:
+        parsed = parse_narinfo(path)
+        if parsed is None:
+            malformed.append(path)
+            continue
+        nar_path = cache / parsed['url']
+        if not nar_path.is_file():
+            malformed.append(path)
+            continue
+        if parsed['size'] <= 0:
+            try:
+                parsed['size'] = nar_path.stat().st_size
+            except OSError:
+                parsed['size'] = 0
+        entries[parsed['hash']] = parsed
+
+    ordered = sorted(entries.values(), key=lambda item: item['mtime'], reverse=True)
+    kept = set()
+    kept_urls = set()
+    kept_bytes = 0
+
+    for item in ordered:
+        root_hash = item['hash']
+        if root_hash in kept:
+            continue
+        # Gather the transitive closure of cached references for this entry.
+        pending = set()
+        stack = [root_hash]
+        while stack:
+            current = stack.pop()
+            if current in kept or current in pending or current not in entries:
+                continue
+            pending.add(current)
+            for ref in entries[current]['refs']:
+                if ref in entries and ref not in kept and ref not in pending:
+                    stack.append(ref)
+        added_urls = {entries[h]['url'] for h in pending if entries[h]['url'] not in kept_urls}
+        added_bytes = sum(
+            next(entries[h]['size'] for h in pending if entries[h]['url'] == url)
+            for url in added_urls
+        )
+        if not kept or kept_bytes + added_bytes <= target_bytes:
+            kept.update(pending)
+            kept_urls.update(added_urls)
+            kept_bytes += added_bytes
+
+    stale_narinfos = malformed + [cache / f'{h}.narinfo' for h in entries if h not in kept]
+    nar_dir = cache / 'nar'
+    stale_nars = []
+    if nar_dir.is_dir():
+        for nar_path in nar_dir.iterdir():
+            if nar_path.is_file() and f'nar/{nar_path.name}' not in kept_urls:
+                stale_nars.append(nar_path)
+
+    # Remove narinfos before nars so no entry ever points to a deleted archive.
+    for batch in batched([str(p) for p in stale_narinfos]):
+        sudo('rm', '-f', *batch, check=False)
+    for batch in batched([str(p) for p in stale_nars]):
+        sudo('rm', '-f', *batch, check=False)
+
+    after = percent_used(volume)
+    print(f'{volume} was {percent}% full: pruned {len(stale_narinfos)} old cache entries '
+          f'({len(stale_nars)} archives); now {after}% full.')
+    if after >= full_percent:
+        start_again_if_full(volume, cache, full_percent)
 
 
 def location(shared=SHARED, slot=SLOT):
@@ -118,7 +240,8 @@ def prepare(shared=SHARED, slot=SLOT, full_percent=FULL_PERCENT, env_file=None):
             return 0
     cache = slot / 'nix'
     if persistent(slot):
-        start_again_if_full(slot, cache, full_percent)
+        remove_retired(slot, cache)
+        prune_slot_cache(slot, cache, full_percent)
         remove_retired(slot, cache)
     else:
         print(f'{slot} is not a persistent volume: nothing is kept after this job.')
@@ -127,14 +250,38 @@ def prepare(shared=SHARED, slot=SLOT, full_percent=FULL_PERCENT, env_file=None):
     return 0
 
 
+def store_entries(listing):
+    data = json.loads(listing)
+    return data.items() if isinstance(data, dict) else ((item.get('path'), item) for item in data)
+
+
 def built_paths(listing):
     """Store paths this machine built itself ("ultimate"), from
     `nix path-info --all --json` in either of its formats, without
     derivations (evaluation writes those again)."""
-    data = json.loads(listing)
-    entries = data.items() if isinstance(data, dict) else ((item.get('path'), item) for item in data)
-    return sorted(path for path, info in entries
+    return sorted(path for path, info in store_entries(listing)
                   if path and isinstance(info, dict) and info.get('ultimate') and not path.endswith('.drv'))
+
+
+def used_hashes(listing):
+    """32-character store hashes of every non-derivation path present in this
+    job's Nix store (both built and substituted), for LRU touch on save."""
+    hashes = set()
+    for path, info in store_entries(listing):
+        if path and isinstance(info, dict) and not path.endswith('.drv'):
+            name = os.path.basename(path)
+            store_hash = name.split('-', 1)[0]
+            if len(store_hash) == 32:
+                hashes.add(store_hash)
+    return sorted(hashes)
+
+
+def touch_used(cache, hashes):
+    """Refresh mtimes on cached .narinfo files used during this job so slot
+    LRU pruning keeps hot dependencies and recent checks."""
+    existing = [str(cache / f'{h}.narinfo') for h in hashes if (cache / f'{h}.narinfo').is_file()]
+    for batch in batched(existing):
+        sudo('touch', '-c', *batch, check=False)
 
 
 def save(cache=None, shared=SHARED, slot=SLOT):
@@ -148,17 +295,18 @@ def save(cache=None, shared=SHARED, slot=SLOT):
     listing = subprocess.run([nix, 'path-info', '--all', '--json'], check=True, capture_output=True,
                              text=True).stdout
     paths = built_paths(listing)
-    if not paths:
+    if paths:
+        print(f'Keeping {len(paths)} built paths and what they reference in {cache}.')
+        # As root: the cache is root's, like the daemon that reads it. Paths
+        # already in the cache are skipped.
+        prefix = [] if os.geteuid() == 0 else ['sudo', '-n']
+        result = subprocess.run([*prefix, nix, 'copy', '--to', copy_url(cache), '--stdin'],
+                                input='\n'.join(paths) + '\n', text=True)
+        if result.returncode:
+            print('Could not keep everything; the next run builds the rest again.', file=sys.stderr)
+    else:
         print('Nothing was built on this runner.')
-        return 0
-    print(f'Keeping {len(paths)} built paths and what they reference in {cache}.')
-    # As root: the cache is root's, like the daemon that reads it. Paths
-    # already in the cache are skipped.
-    prefix = [] if os.geteuid() == 0 else ['sudo', '-n']
-    result = subprocess.run([*prefix, nix, 'copy', '--to', copy_url(cache), '--stdin'],
-                            input='\n'.join(paths) + '\n', text=True)
-    if result.returncode:
-        print('Could not keep everything; the next run builds the rest again.', file=sys.stderr)
+    touch_used(cache, used_hashes(listing))
     print(f'{volume}: {percent_used(volume)}% in use.')
     return 0
 

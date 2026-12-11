@@ -76,8 +76,8 @@ jobs:
           # Omasnap's smoke suite waits at most 5 s for each step; under the
           # first build's load it once missed one, so it builds on its own.
           # Folio's suite times folder reads against each other, and
-          # shell-startup asserts Quickshell loads within 3.0 s on software
-          # rendering, so they build on a quiet runner too.
+          # shell-startup measures Quickshell's startup time on software
+          # rendering, so they build one at a time on a quiet runner too.
           alone=(omasnap folio shell-startup)
           desktop=(hyprland-pointer screenshots session-restarts passwordless-sudo dictation pointer
                    lock-terminal wayland-scale browser-1password settings-audit)
@@ -97,7 +97,7 @@ jobs:
       - name: Build the checks that need a quiet runner
         run: |
           read -ra checks <<< "$CHECKS_ALONE"
-          scripts/build-checks "${checks[@]}"
+          scripts/build-checks --max-jobs 1 "${checks[@]}"
       # The systems, the matched XPS and NVIDIA stacks and the other VM tests
       # (at most 8 + 4 + 4 + 4 GiB of the runner's 32 at once: splash-handoff and
       # three of the 4 GiB tests).
