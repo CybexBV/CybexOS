@@ -3,6 +3,7 @@ import QtQuick
 import "../Common"
 import "../Assistant" as Character
 import "../Common/AssistantHelpers.js" as AssistantHelpers
+import "../Common/WandArcHelpers.js" as WandArcHelpers
 
 // Connect: up to three optional sign-ins as installer cards. 1Password comes
 // first, when it is installed, so it can fill in the passwords that follow in
@@ -43,8 +44,54 @@ Item {
         : Assistant.agentReady ? "happy"
         : root.signingIn || (Assistant.authChecking && root.authUnknown) ? "listening"
         : root.authUnknown ? "sorry" : "asleep"
+    property bool sawUnready: false
+    function checkWakeCast() {
+        if (!visible) {
+            wakeCastTimer.stop();
+            connectArc.stopCast();
+            return;
+        }
+        if (wizPose !== "happy") {
+            sawUnready = true;
+            wakeCastTimer.stop();
+            connectArc.stopCast();
+        } else if (sawUnready) {
+            sawUnready = false;
+            wakeCastTimer.restart();
+        }
+    }
+    onWizPoseChanged: checkWakeCast()
+    onVisibleChanged: checkWakeCast()
+    Timer {
+        id: wakeCastTimer
+        interval: 120
+        onTriggered: {
+            const wizItem = assistantCard.wizItem;
+            const markItem = assistantCard.statusMark;
+            if (!root.visible || root.wizPose !== "happy" || !wizItem || !markItem
+                    || !assistantCard.visible || assistantCard.width <= 0)
+                return;
+            const wPos = wizItem.mapToItem(root, 0, 0);
+            const mPos = markItem.mapToItem(root, 0, 0);
+            const cPos = assistantCard.mapToItem(root, 0, 0);
+            const spec = WandArcHelpers.directArc({
+                charRect: { x: wPos.x, y: wPos.y, width: wizItem.width, height: wizItem.height },
+                targetPoint: { x: mPos.x + markItem.width * 0.5, y: mPos.y + markItem.height * 0.5 },
+                cardRect: { x: cPos.x, y: cPos.y, width: assistantCard.width, height: assistantCard.height },
+                origin: "star",
+                facing: 1,
+                lift: Kiosk.px(18),
+                sweepDir: 2,
+                rig: WizArt.wiz
+            });
+            if (connectArc.cast(spec, { color: Kiosk.accent, radius: assistantCard.radius, dark: true, duration: 880 })) {
+                wizItem.flickWandCast(0);
+                wizItem.arrive();
+            }
+        }
+    }
     Claim { active: root.visible; onClaimed: EthernetState.acquire(); onReleased: EthernetState.release() }
-    Component.onCompleted: { Assistant.refreshAuth(); Welcome.refreshPassword(); Welcome.refreshGoogle(); }
+    Component.onCompleted: { Assistant.refreshAuth(); Welcome.refreshPassword(); Welcome.refreshGoogle(); checkWakeCast(); }
     // A sign-in finished in 1Password or Chrome while the guide is showing
     // shows up too: Chrome saves its Local State some seconds later.
     Timer {
@@ -77,6 +124,8 @@ Item {
         property string statusGlyph: ""
         property bool recommended: false
         default property alias actions: actionRow.data
+        readonly property var wizItem: wizLoader.item
+        readonly property Item statusMark: statusIcon
         readonly property real contentHeight: texts.implicitHeight + actionRow.height + Kiosk.px(28 * 2 + 24)
         Column {
             id: texts
@@ -178,6 +227,7 @@ Item {
         // rise beside his hat (Whiz.snoring, asked for only here; everywhere
         // else they stand still). With reduced motion they stand still too.
         Loader {
+            id: wizLoader
             active: card.character !== ""
             x: Kiosk.px(8)
             y: Kiosk.px(6)
@@ -426,5 +476,11 @@ Item {
             tone: Welcome.error !== "" ? "red" : "faint"
             elide: Text.ElideRight
         }
+    }
+
+    Character.AssistantMagicArc {
+        id: connectArc
+        objectName: "connectMagicArc"
+        z: 10
     }
 }

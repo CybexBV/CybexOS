@@ -4,7 +4,9 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import "Common"
+import "Common/WandArcHelpers.js" as WandArcHelpers
 import "Common/WindowCommands.js" as WindowCommands
+import "Assistant" as AssistantUi
 import "Welcome" as Guide
 
 // The welcome guide fills the focused screen like the installer did: an
@@ -141,6 +143,19 @@ Scope {
         root.flightPose = perch.pose;
         Welcome.handOff = "flying";
         root.flightPose = "happy";
+        const trailSpec = WandArcHelpers.hopTrailArc({
+            from: from,
+            to: Qt.point(to.x, to.y),
+            apex: apex,
+            fromSize: perch.width,
+            toSize: Assistant.characterSize
+        });
+        hopTrail.cast(trailSpec, {
+            mode: 3,
+            color: Guide.Kiosk.accent,
+            dark: true,
+            duration: 1040
+        });
         flight.restart();
     }
     // Both land at once, and the guide's Whiz goes a moment later, so the
@@ -153,6 +168,7 @@ Scope {
     function cancelHandOff() {
         flight.stop();
         settle.stop();
+        hopTrail.stopCast();
         root.arriving = false;
         Welcome.handOff = "";
         fader.opacity = 1;
@@ -254,10 +270,17 @@ Scope {
                 onLoaded: if (guide.visible && root.view) Qt.callLater(() => root.view.focusInitial())
             }
         }
+        // Stardust comet trail locked behind Whiz's parabolic hop.
+        AssistantUi.AssistantMagicArc {
+            id: hopTrail
+            objectName: "welcomeHopTrail"
+            z: 1
+        }
         // Ready's Whiz on his way to the assistant's corner, drawn at his
         // perch's size and shrunk on the way: only moved, never redrawn.
         Loader {
             id: flyer
+            z: 2
             active: Welcome.handOff !== ""
             asynchronous: false
             source: active ? Qt.resolvedUrl("Assistant/Wiz.qml") : ""
