@@ -230,8 +230,27 @@ ShellRoot {
         }
         if (wx)
             wx.destroy();
-        Common.Calendar.events = [];
-        Common.Calendar.calendars = [];
+
+        // The first open after the host loads the panel: it is visible from
+        // the start, so no visibility change runs the open-on-today reset.
+        // The agenda must still be scrolled to today, not the month's start.
+        const fresh = calendarPopoverComponent.createObject(harness, {
+            availableWidth: 700, availableHeight: 520
+        });
+        root.check(fresh !== null, "visible DaySheetPopover did not construct");
+        Qt.callLater(() => {
+            if (fresh) {
+                const list = descendant(fresh, "calendarAgendaList");
+                const todayIndex = fresh.agendaRows.findIndex(row => row.kind === "day"
+                    && row.dayStartMs === fresh.todayDayMs);
+                root.check(list !== null && todayIndex >= 0
+                    && list.indexAt(10, list.contentY + 1) === todayIndex,
+                    "calendar's first open did not scroll the agenda to today");
+                fresh.destroy();
+            }
+            Common.Calendar.events = [];
+            Common.Calendar.calendars = [];
+        });
     }
 
     Component {
