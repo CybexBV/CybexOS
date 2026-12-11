@@ -243,10 +243,11 @@ test("Software Update, Welcome, Launcher, Notes and Desktop polish wire Wave 2 a
     assert.doesNotMatch(read("SoftwareUpdate/WhatsNewPage.qml"), /AssistantMagicArc/, "non-busy Software Update pages stay calm");
 
     const welcomeWin = read("WelcomeWindow.qml");
-    assert.match(welcomeWin, /objectName: "welcomeHopTrail"/);
+    assert.match(welcomeWin, /objectName = "welcomeHopTrail"/);
     assert.match(welcomeWin, /WandArcHelpers\.hopTrailArc/);
     assert.match(welcomeWin, /mode: 3/);
-    assert.match(welcomeWin, /hopTrail\.stopCast\(\)/);
+    assert.match(welcomeWin, /hopTrailItem\.stopCast\(\)/);
+    assert.doesNotMatch(welcomeWin, /import "Assistant"/, "WelcomeWindow lazy-loads Assistant types only during hand-off");
 
     const hello = read("Welcome/HelloStep.qml");
     assert.match(hello, /objectName: "helloMagicArc"/);

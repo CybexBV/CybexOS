@@ -6,7 +6,6 @@ import Quickshell.Wayland
 import "Common"
 import "Common/WandArcHelpers.js" as WandArcHelpers
 import "Common/WindowCommands.js" as WindowCommands
-import "Assistant" as AssistantUi
 import "Welcome" as Guide
 
 // The welcome guide fills the focused screen like the installer did: an
@@ -35,6 +34,7 @@ Scope {
     readonly property bool shown: Welcome.open && !Welcome.aside || closingWindows
     readonly property var view: viewLoader.item
     readonly property var flyerItem: flyer.item
+    readonly property var hopTrailItem: hopTrailLoader.item
     readonly property Item resumeItem: resumeLoader.item as Item
     // A peek shows the desktop as it is, the assistant's Whiz included.
     readonly property bool covering: root.shown && !(view && view.peeking) || Welcome.handOff === "flying"
@@ -112,6 +112,7 @@ Scope {
     property int flightUp: 0
     property int flightDown: 0
     property string flightPose: "idle"
+    property var pendingHopTrail: null
     function handOver() {
         root.arriving = true;
         const perch = root.view ? root.view.perch : null;
@@ -141,21 +142,25 @@ Scope {
         closingDeadline.stop();
         // He takes off as he sat on Ready, and is happy on the way.
         root.flightPose = perch.pose;
-        Welcome.handOff = "flying";
-        root.flightPose = "happy";
-        const trailSpec = WandArcHelpers.hopTrailArc({
+        root.pendingHopTrail = WandArcHelpers.hopTrailArc({
             from: from,
             to: Qt.point(to.x, to.y),
             apex: apex,
             fromSize: perch.width,
             toSize: Assistant.characterSize
         });
-        hopTrail.cast(trailSpec, {
-            mode: 3,
-            color: Guide.Kiosk.accent,
-            dark: true,
-            duration: 1040
-        });
+        Welcome.handOff = "flying";
+        root.flightPose = "happy";
+        if (root.hopTrailItem && root.pendingHopTrail) {
+            const spec = root.pendingHopTrail;
+            root.pendingHopTrail = null;
+            root.hopTrailItem.cast(spec, {
+                mode: 3,
+                color: Guide.Kiosk.accent,
+                dark: true,
+                duration: 1040
+            });
+        }
         flight.restart();
     }
     // Both land at once, and the guide's Whiz goes a moment later, so the
@@ -168,7 +173,8 @@ Scope {
     function cancelHandOff() {
         flight.stop();
         settle.stop();
-        hopTrail.stopCast();
+        root.pendingHopTrail = null;
+        if (root.hopTrailItem) root.hopTrailItem.stopCast();
         root.arriving = false;
         Welcome.handOff = "";
         fader.opacity = 1;
@@ -270,11 +276,29 @@ Scope {
                 onLoaded: if (guide.visible && root.view) Qt.callLater(() => root.view.focusInitial())
             }
         }
-        // Stardust comet trail locked behind Whiz's parabolic hop.
-        AssistantUi.AssistantMagicArc {
-            id: hopTrail
-            objectName: "welcomeHopTrail"
+        // Stardust comet trail locked behind Whiz's parabolic hop; loaded only
+        // during the hand-off so WelcomeWindow pulls in no Assistant types at boot.
+        Loader {
+            id: hopTrailLoader
             z: 1
+            active: Welcome.handOff !== ""
+            asynchronous: false
+            source: active ? Qt.resolvedUrl("Assistant/AssistantMagicArc.qml") : ""
+            onLoaded: {
+                const trail = root.hopTrailItem;
+                if (!trail) return;
+                trail.objectName = "welcomeHopTrail";
+                if (root.pendingHopTrail) {
+                    const spec = root.pendingHopTrail;
+                    root.pendingHopTrail = null;
+                    trail.cast(spec, {
+                        mode: 3,
+                        color: Guide.Kiosk.accent,
+                        dark: true,
+                        duration: 1040
+                    });
+                }
+            }
         }
         // Ready's Whiz on his way to the assistant's corner, drawn at his
         // perch's size and shrunk on the way: only moved, never redrawn.
