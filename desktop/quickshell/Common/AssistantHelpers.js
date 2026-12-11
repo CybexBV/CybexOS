@@ -628,6 +628,46 @@ function opensLastConversation(state) {
     return !!(state.busy || (state.unread && state.hasReply));
 }
 
+// ---- his workspace ---------------------------------------------------------------
+// He stays on the Hyprland workspace he was called to (Settings:
+// assistantWorkspace), or is on every one (assistantAllWorkspaces). An id
+// of 0 (or Hyprland's -1) is unknown: he is not placed yet, or no Hyprland
+// says which workspace a display shows (a test's Sway). He is then on
+// whichever workspace his display shows.
+function knownWorkspace(id) {
+    return typeof id === "number" && isFinite(id) && id !== 0 && id !== -1;
+}
+
+function onWorkspace(all, placed, active) {
+    return !!all || !knownWorkspace(placed) || !knownWorkspace(active) || placed === active;
+}
+
+// A Hyprland client that covers its display, from its IPC object: fullscreen
+// 2 or 3. 1 is maximized, which keeps the bar and its tiled place.
+function coversDisplay(ipc) {
+    return !!ipc && (ipc.fullscreen === true || Number(ipc.fullscreen) >= 2);
+}
+
+// Whether a window covers that workspace, among Hyprland's toplevels
+// ({ workspace: { id }, lastIpcObject }).
+function fullscreenOn(toplevels, id) {
+    if (!knownWorkspace(id))
+        return false;
+    return Array.prototype.some.call(toplevels || [], function(top) {
+        return !!top && !!top.workspace && top.workspace.id === id && coversDisplay(top.lastIpcObject);
+    });
+}
+
+// The workspaces his menu offers to move him to: his display's, as the bar's
+// strip shows them (WorkspaceHelpers.barEntries), his own marked.
+function workspaceChoices(entries, placed) {
+    return Array.prototype.filter.call(entries || [], function(entry) {
+        return !!entry && knownWorkspace(entry.id);
+    }).map(function(entry) {
+        return { id: entry.id, label: String(entry.label || entry.localNumber || entry.id), here: entry.id === placed };
+    });
+}
+
 // ---- replies ------------------------------------------------------------------
 // A reply as blocks Whiz draws one by one (AssistantMarkdown.qml), so each has
 // its own spacing and look rather than Qt's Markdown defaults (paragraphs
@@ -1431,6 +1471,11 @@ var exported = {
     groupConversations: groupConversations,
     liveStatus: liveStatus,
     opensLastConversation: opensLastConversation,
+    knownWorkspace: knownWorkspace,
+    onWorkspace: onWorkspace,
+    coversDisplay: coversDisplay,
+    fullscreenOn: fullscreenOn,
+    workspaceChoices: workspaceChoices,
     conversationText: conversationText,
     markdownBlocks: markdownBlocks,
     inlineHtml: inlineHtml,

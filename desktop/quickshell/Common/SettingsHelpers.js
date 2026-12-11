@@ -530,6 +530,12 @@ function defaults() {
         assistantScreen: "",
         assistantX: -1,
         assistantY: -1,
+        // The Hyprland workspace he stays on, by id; 0 until he is first
+        // placed on one. Runtime state, as where he stands.
+        assistantWorkspace: 0,
+        // On every workspace of his display instead of the one he was
+        // called to.
+        assistantAllWorkspaces: false,
         // The pointer: a theme's directory name ("" for the installation's
         // own), its size and hand, and when Hyprland hides it.
         pointerTheme: "",
@@ -1200,6 +1206,8 @@ function merge(raw) {
         assistantScreen: textIn(parsed.assistantScreen, 64, d.assistantScreen),
         assistantX: intIn(parsed.assistantX, -1, 32768, 1, d.assistantX),
         assistantY: intIn(parsed.assistantY, -1, 32768, 1, d.assistantY),
+        assistantWorkspace: intIn(parsed.assistantWorkspace, -2147483648, 2147483647, 1, d.assistantWorkspace),
+        assistantAllWorkspaces: boolIn(parsed.assistantAllWorkspaces, d.assistantAllWorkspaces),
         pointerTheme: pointerThemeIn(parsed.pointerTheme),
         pointerSize: enumIn(parsed.pointerSize, POINTER_SIZE_IDS, d.pointerSize),
         pointerLeftHanded: boolIn(parsed.pointerLeftHanded, d.pointerLeftHanded),

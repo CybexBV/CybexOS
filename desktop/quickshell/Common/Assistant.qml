@@ -140,8 +140,128 @@ Singleton {
         onTriggered: root.leaving = false
     }
 
-    readonly property ShellScreen screen: Screens.byName(Settings.assistantScreen) ?? Screens.focused
+    // His display: the one his workspace is on now (it may have been moved
+    // there), else where he was left, else the focused one.
+    readonly property ShellScreen screen: Screens.byName(workspaceOutput)
+        ?? Screens.byName(Settings.assistantScreen) ?? Screens.focused
     readonly property string screenName: screen ? screen.name : ""
+
+    // ---- his workspace (docs/assistant.md) ---------------------------------
+    // He stays on the Hyprland workspace he was called to
+    // (Settings.assistantWorkspace), unless assistantAllWorkspaces. Called
+    // from another workspace (show), he comes over; carried to one in a drag,
+    // he stays there. A window full screen on his workspace hides him too,
+    // until he is called over it or it ends. `shown` says he is out at all,
+    // `here` that his display shows his workspace, `present` both: he is on
+    // screen. Away, his window stays loaded but draws nothing
+    // (AssistantWindow.qml).
+    readonly property string workspaceOutput: Settings.assistantAllWorkspaces ? ""
+        : DesktopWorkspaces.outputOf(Settings.assistantWorkspace)
+    // The workspace his display shows; 0 without Hyprland.
+    readonly property int screenWorkspace: screen ? DesktopWorkspaces.activeWorkspaceId(screen.name) : 0
+    readonly property bool onWorkspace: dragging || AssistantHelpers.onWorkspace(
+        Settings.assistantAllWorkspaces, Settings.assistantWorkspace, screenWorkspace)
+    readonly property bool fullscreenHere: AssistantHelpers.fullscreenOn(Hyprland.toplevels.values, screenWorkspace)
+    // Called over a full-screen window, he stays until it is no longer full
+    // screen.
+    property bool overFullscreen: false
+    readonly property bool here: onWorkspace && (!fullscreenHere || overFullscreen || dragging)
+    readonly property bool present: shown && here
+    // show() is bringing him over from elsewhere: he arrives in his puff of
+    // smoke rather than fading back in.
+    property bool arriving: false
+
+    onFullscreenHereChanged: {
+        if (!fullscreenHere)
+            overFullscreen = false;
+    }
+    onScreenWorkspaceChanged: settleWorkspace()
+    onPresentChanged: {
+        if (present) {
+            openUnseenReply();
+        } else {
+            // The keyboard goes back to the windows on screen.
+            focusRequested = false;
+            statusShown = false;
+        }
+    }
+
+    Connections {
+        target: Settings
+
+        function onLoadedChanged() {
+            root.settleWorkspace();
+        }
+
+        // Turned off, on every workspace becomes this one: the one he is
+        // seen on now.
+        function onAssistantAllWorkspacesChanged() {
+            if (!Settings.assistantAllWorkspaces)
+                root.claimWorkspace(root.screenName);
+        }
+    }
+
+    // Hyprland gives a window's full-screen state only in its toplevel's IPC
+    // object, read afresh on request: after anything that can change it.
+    // Also while he is hidden, so that show() knows whether he is called over
+    // a full-screen window; a stale "no" would let him go again moments
+    // after he came.
+    readonly property var fullscreenEvents: ["fullscreen", "openwindow", "closewindow", "movewindowv2", "workspacev2"]
+    Connections {
+        target: Hyprland
+
+        function onRawEvent(event) {
+            if (root.available && root.fullscreenEvents.indexOf(event.name) !== -1)
+                fullscreenRefresh.restart();
+        }
+    }
+
+    Timer {
+        id: fullscreenRefresh
+        interval: 80
+        onTriggered: Hyprland.refreshToplevels()
+    }
+
+    // Out, but not on a workspace yet (a new account, or one from before he
+    // kept to one): the one his display shows now.
+    function settleWorkspace() {
+        if (Settings.loaded && Settings.assistantShown && !Settings.assistantAllWorkspaces
+                && !AssistantHelpers.knownWorkspace(Settings.assistantWorkspace))
+            claimWorkspace(screenName);
+    }
+
+    // He stays on the workspace that display shows now.
+    function claimWorkspace(outputName) {
+        const id = DesktopWorkspaces.activeWorkspaceId(outputName);
+        if (AssistantHelpers.knownWorkspace(id) && id !== Settings.assistantWorkspace)
+            Settings.set("assistantWorkspace", id);
+    }
+
+    // His menu's Move to workspace: he goes there, on its display, and the
+    // person stays where they are.
+    function moveToWorkspace(id) {
+        if (!AssistantHelpers.knownWorkspace(id))
+            return;
+        const output = DesktopWorkspaces.outputOf(id);
+        if (output !== "" && output !== Settings.assistantScreen && Screens.byName(output))
+            Settings.set("assistantScreen", output);
+        Settings.set("assistantWorkspace", id);
+        if (Settings.assistantAllWorkspaces)
+            Settings.set("assistantAllWorkspaces", false);
+    }
+
+    function setAllWorkspaces(on) {
+        Settings.set("assistantAllWorkspaces", !!on);
+    }
+
+    // Back in view (out again, on his workspace again, the full-screen window
+    // gone): the answer that finished meanwhile opens, as it would have.
+    function openUnseenReply() {
+        if (unread && hasReply && !busy && Settings.assistantTuck === "") {
+            unread = false;
+            replyOpen = true;
+        }
+    }
     // Where he takes the pointer at rest on that output, in its coordinates
     // (AssistantWindow's hitArea): the notification toasts keep clear of it
     // (NotifPolicy.assistantClearance).
@@ -172,8 +292,13 @@ Singleton {
     // Whether that field takes a question now: not while he waits on a
     // decision, nor while one runs alongside with another up next.
     readonly property bool canAskAside: !waiting && !(queue !== null && sideBusy)
-    // Clicking the character while it works tucks the box away.
-    property bool tucked: false
+    // While he works the box stays closed, so it never covers the person's
+    // work: he shows he is busy, and the clock in the bar says what he does.
+    // A click on him or Super+I opens it (progress, Stop, a question
+    // meanwhile) and closes it again. It opens by itself while he waits for
+    // an answer (AssistantWindow.showWorking) and when an answer alongside is
+    // ready; the reply opens when he is done.
+    property bool workingOpen: false
     property bool replyOpen: false
     property bool unread: false
     property bool celebrating: false
@@ -331,14 +456,23 @@ Singleton {
     signal focusComposer()
 
     // ---- presence ------------------------------------------------------------
-    function show(outputName) {
+    // Out on the workspace that output shows (his own display's without one).
+    // Called by the person he also comes over a full-screen window there; not
+    // when `automatic` (a question waiting while he was hidden).
+    function show(outputName, automatic) {
         if (!available)
             return;
+        arriving = !present;
         if (outputName && outputName !== Settings.assistantScreen && Screens.byName(outputName))
             moveTo(outputName, Settings.assistantX, Settings.assistantY);
         else if (Settings.assistantScreen === "" && screen)
             Settings.set("assistantScreen", screen.name);
+        if (!Settings.assistantAllWorkspaces)
+            claimWorkspace(outputName && Screens.byName(outputName) ? outputName : screenName);
+        if (!automatic && fullscreenHere)
+            overFullscreen = true;
         Settings.set("assistantShown", true);
+        Qt.callLater(() => { root.arriving = false; });
         // Brought back for a reply that finished while it was away.
         if (unread && hasReply && !busy) {
             unread = false;
@@ -350,14 +484,36 @@ Singleton {
         if (listening)
             cancelListening();
         closeBox();
+        overFullscreen = false;
         Settings.set("assistantShown", false);
     }
 
+    // The bar's button: hidden while he is on screen, else out here, also
+    // when he was out on another workspace.
     function toggleShown(outputName) {
-        if (Settings.assistantShown)
+        if (present)
             hide();
         else
             show(outputName);
+    }
+
+    // The clock's live activity (Bar/LiveActivity.qml): what he is doing, in
+    // his working box, brought here if he is not on screen; again, it closes.
+    function toggleWork(outputName) {
+        untuck();
+        if (!present) {
+            show(outputName);
+            workingOpen = true;
+        } else {
+            workingOpen = !workingOpen;
+        }
+    }
+
+    // Called up (Super+I, the launcher, History): out here, unless he is
+    // already on screen on some display.
+    function bringOut() {
+        if (!Settings.assistantShown || !here)
+            show(Screens.focused ? Screens.focused.name : "");
     }
 
     // Where the character rests on an output this size: AssistantWindow puts
@@ -381,13 +537,13 @@ Singleton {
     function openComposer(withFocus) {
         if (!available)
             return;
-        if (!Settings.assistantShown)
-            show(Screens.focused ? Screens.focused.name : "");
-        tucked = false;
+        bringOut();
         // While a question runs, the box is its pill; another conversation
         // can still be read (and answered once Whiz is free).
-        if (busy && (continuing === "" || continuing === busyConversation))
+        if (busy && (continuing === "" || continuing === busyConversation)) {
+            workingOpen = true;
             return;
+        }
         composing = true;
         if (withFocus) {
             focusRequested = true;
@@ -401,8 +557,7 @@ Singleton {
     function openFresh(withFocus) {
         if (!available)
             return;
-        if (!Settings.assistantShown)
-            show(Screens.focused ? Screens.focused.name : "");
+        bringOut();
         untuck();
         // A routine's finding comes first: its conversation opens.
         if (attentionConversation !== "" && !busy) {
@@ -415,7 +570,7 @@ Singleton {
         }
         if (AssistantHelpers.opensLastConversation({ busy: busy, unread: unread, hasReply: hasReply })) {
             if (busy) {
-                tucked = false;
+                workingOpen = true;
                 if (withFocus) {
                     focusRequested = true;
                     focusComposer();
@@ -452,15 +607,15 @@ Singleton {
     function toggleComposer() {
         if ((composing || historyOpen) && focusRequested && !listening)
             closeBox();
-        else if (busy && Settings.assistantShown && !composing && !historyOpen) {
+        else if (busy && present && !composing && !historyOpen) {
             // While he works, Super+I opens the working box to ask something
-            // else meanwhile, and tucks it away again.
-            if (!tucked && focusRequested) {
-                tucked = true;
+            // else meanwhile, and closes it again.
+            if (workingOpen && focusRequested) {
+                workingOpen = false;
                 focusRequested = false;
             } else {
                 untuck();
-                tucked = false;
+                workingOpen = true;
                 focusRequested = true;
                 focusComposer();
             }
@@ -559,8 +714,8 @@ Singleton {
             return;
         }
         if (busy && !composing) {
-            tucked = !tucked;
-            if (!tucked)
+            workingOpen = !workingOpen;
+            if (workingOpen)
                 clickOpenedAt = now;
             return;
         }
@@ -773,11 +928,9 @@ Singleton {
     function openHistory() {
         if (!available)
             return;
-        if (!Settings.assistantShown)
-            show(Screens.focused ? Screens.focused.name : "");
+        bringOut();
         historyOpen = true;
         confirmingClear = false;
-        tucked = false;
         focusRequested = true;
         refreshConversations();
         focusComposer();
@@ -815,7 +968,7 @@ Singleton {
             // Its question is still running: the pill shows it.
             continuing = id;
             composing = false;
-            tucked = false;
+            workingOpen = true;
             return;
         }
         if (turn && turn.conversation === id)
@@ -1064,7 +1217,7 @@ Singleton {
         composing = false;
         focusRequested = false;
         replyOpen = false;
-        tucked = false;
+        workingOpen = false;
         unread = false;
         closeHistory();
         const wasBusy = busy;
@@ -1179,8 +1332,7 @@ Singleton {
     function checkSystem() {
         if (!available || busy)
             return;
-        if (!Settings.assistantShown)
-            show(Screens.focused ? Screens.focused.name : "");
+        bringOut();
         startNew();
         startTurn(systemCheckQuestion, { standalone: true });
     }
@@ -1999,10 +2151,10 @@ Singleton {
     function askWith(question, item) {
         if (!available)
             return;
-        if (!Settings.assistantShown)
-            show(Screens.focused ? Screens.focused.name : "");
+        bringOut();
         untuck();
-        tucked = false;
+        // While he works the question lands in the working box: it opens.
+        workingOpen = true;
         if (busy && canAskAside) {
             closeComposer();
             closeHistory();
@@ -2256,9 +2408,11 @@ Singleton {
         }
     }
 
-    // Whether the box would be in view on the screen the person is using.
+    // Whether the box would be in view on the screen the person is using:
+    // he is on screen (out, on the workspace shown, no full-screen window or
+    // game over him) and not tucked behind an edge.
     function boxInView() {
-        return Settings.assistantShown && !tucked && Settings.assistantTuck === "" && !GameMode.active
+        return present && Settings.assistantTuck === ""
             && (!Screens.focused || !screen || Screens.focused.name === screen.name);
     }
 
@@ -2331,11 +2485,12 @@ Singleton {
         if (next.status === "waiting" && !(previous && previous.id === next.id && previous.status === "waiting")) {
             if (AssistantHelpers.notifies(Settings.assistantNotify, "waiting", boxInView(), 0))
                 notifyTurn(next, "waiting");
-            // A question nobody can see waits forever; bring the character out.
-            tucked = false;
+            // A question nobody can see waits forever; bring the character
+            // out. On another workspace he stays there: the notification and
+            // the bar's clock say he waits.
             untuck();
             if (!Settings.assistantShown)
-                show(Screens.focused ? Screens.focused.name : "");
+                show(Screens.focused ? Screens.focused.name : "", true);
         }
         if (!wasActive || !AssistantHelpers.finished(next))
             return;
@@ -2362,11 +2517,12 @@ Singleton {
             replyOpen = false;
             return;
         }
-        // A box tucked away, or a character hidden, gets the dot instead: the
-        // reply opens when the character is next clicked.
-        unread = tucked || !Settings.assistantShown || Settings.assistantTuck !== "";
+        // Not on screen (hidden, on another workspace, under a full-screen
+        // window) or tucked behind an edge, he gets the dot instead: the reply
+        // opens when he is back in view (openUnseenReply) or clicked.
+        unread = !present || Settings.assistantTuck !== "";
         replyOpen = !unread;
-        tucked = false;
+        workingOpen = false;
         if (next.status === "completed") {
             celebrating = true;
             celebrateTimer.restart();
@@ -2385,7 +2541,13 @@ Singleton {
     function adoptSide(next) {
         if (next)
             dropDeltas(next.id);
+        const previous = side;
         side = next || null;
+        // An answer alongside is ready while he still works: the working box
+        // opens to show it.
+        if (next && busy && previous && previous.id === next.id && AssistantHelpers.active(previous)
+                && AssistantHelpers.finished(next))
+            workingOpen = true;
     }
 
     function dismissSide() {
@@ -2442,7 +2604,7 @@ Singleton {
                 show(Screens.focused ? Screens.focused.name : "");
                 untuck();
                 if (busy)
-                    tucked = false;
+                    workingOpen = true;
                 else {
                     unread = false;
                     replyOpen = true;

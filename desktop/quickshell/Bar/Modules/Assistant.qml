@@ -2,9 +2,10 @@ import QtQuick
 import ".."
 import "../../Common"
 
-// Shows and hides the Cybex OS Assistant on this bar's display. Lit while the
-// character is out; a dot while it works or holds an unread reply, which is
-// how a turn left running with the character hidden is still visible.
+// Shows and hides the Cybex OS Assistant. Lit while he is on screen; shown
+// on another workspace (or hidden), a click brings him to the one this bar's
+// display shows. Only the icon: what he is doing shows in the clock's live
+// activity (Bar/LiveActivity.qml), and the tooltip says it too.
 BarModule {
     id: root
 
@@ -17,14 +18,13 @@ BarModule {
         anchorItem: root.groupAnchor ?? icon
         glyph: "assistant"
         glyphWidth: Theme.barIconSize
-        idleColor: Settings.assistantShown ? Theme.barAccent : Theme.barIcon
-        label: Assistant.waiting ? "!" : Assistant.busy ? "…" : Assistant.unread ? "•" : ""
-        labelColor: Assistant.waiting ? Theme.barAmber : Theme.barAccent
+        idleColor: Assistant.present ? Theme.barAccent : Theme.barIcon
         compact: root.compact
         tooltip: Assistant.waiting ? I18n.tr("The assistant needs your answer")
             : Assistant.busy ? I18n.tr("The assistant is working")
             : Assistant.unread ? I18n.tr("The assistant has replied")
-            : Settings.assistantShown ? I18n.tr("Hide the assistant")
+            : Assistant.present ? I18n.tr("Hide the assistant")
+            : Settings.assistantShown && !Assistant.here ? I18n.tr("Bring Whiz here")
             : I18n.tr("Show the assistant")
         tooltipAlign: 1
         Accessible.role: Accessible.Button

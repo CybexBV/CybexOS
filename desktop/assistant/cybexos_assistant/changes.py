@@ -40,11 +40,11 @@ MAX_ENTRIES = 1000
 MAX_BLOB = policy.MAX_SNAPSHOT
 SETTINGS_FILE = ".config/cybexos/shell.json"
 PLUGINS = ".local/share/cybexos/plugins"
-# Where the character stands, how his box is shown, whether his tuck hint was
-# seen, and the file's schema number: runtime state, not something a person
-# would undo.
-RUNTIME_KEYS = frozenset({"v", "assistantShown", "assistantScreen", "assistantX", "assistantY", "assistantTuck",
-                          "assistantTuckHintSeen"})
+# Where the character stands (his display, place and workspace), how his box
+# is shown, whether his tuck hint was seen, and the file's schema number:
+# runtime state, not something a person would undo.
+RUNTIME_KEYS = frozenset({"v", "assistantShown", "assistantScreen", "assistantX", "assistantY", "assistantWorkspace",
+                          "assistantTuck", "assistantTuckHintSeen"})
 ENTRY = re.compile(r"^ch-[0-9a-f]{16}$")
 KINDS = ("setting", "file", "plugin", "app", "routine", "system")
 MISSING = object()

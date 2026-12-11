@@ -370,11 +370,15 @@ test("the overlay takes input only on the character and the box, and the keyboar
     // A right click opens his menu and never held the whole output.
     assert.match(window, /onReleased: mouse => \{\s*if \(mouse\.button === Qt\.RightButton\) \{\s*root\.openMenu\(\);\s*return;\s*\}\s*root\.pressing = false;/);
     assert.match(window, /readonly property bool dockShown: boxOpen && !dragging/);
-    assert.match(window, /keyboardFocus: menu\.opened \? WlrKeyboardFocus\.OnDemand\s*: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
+    // His menu, or the workspaces it offers, and the moment between them.
+    assert.match(window, /readonly property bool menuOpen: menu\.opened \|\| workspacePicker\.opened \|\| menuClosing/);
+    assert.match(window, /onAboutToHide: \{\s*root\.menuClosing = true;\s*Qt\.callLater\(\(\) => \{ root\.menuClosing = false; \}\);\s*\}/);
+    assert.match(window, /Region \{\s*item: menuMask\s*\}\s*Region \{\s*item: pickerMask\s*\}/);
+    assert.match(window, /keyboardFocus: root\.menuOpen \? WlrKeyboardFocus\.OnDemand\s*: !root\.boxOpen \? WlrKeyboardFocus\.None\s*: root\.keyboardWanted && !grab\.active \? WlrKeyboardFocus\.Exclusive\s*: WlrKeyboardFocus\.OnDemand/);
     assert.match(window, /readonly property bool keyboardWanted: Assistant\.focusRequested/);
     assert.match(window, /HyprlandFocusGrab \{\s*id: grab/);
     assert.match(window, /Assistant\.openComposer\(false\)/, "hovering opens the box without the keyboard");
-    assert.match(window, /opacity: Assistant\.capturing \? 0 : 1/);
+    assert.match(window, /opacity: Assistant\.capturing \? 0 : root\.presence/);
     assert.match(read("shell.qml"), /LazyLoader \{\s*id: assistantLoader[\s\S]{0,160}?wanted: Assistant\.shown \|\| Assistant\.leaving[\s\S]{0,160}?"AssistantWindow\.qml"/);
     const look = repo("desktop/hypr/looknfeel.lua");
     const blur = look.match(/name = "quickshell-blur",[\s\S]*?namespace = \[\[([^\]]+)\]\]/);
@@ -396,7 +400,8 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     // settled, so a surface sized again or a place read back late is a jump
     // behind the smoke, never a glide. Under the welcome guide its own Whiz
     // makes the hop, so no poof.
-    assert.match(window, /entered = true;\s*if \(!covered\)\s*character\.poofIn\(\);\s*settle\.restart\(\);/);
+    // Back on his workspace he fades in instead (below).
+    assert.match(window, /entered = true;\s*if \(backFromAway\) \{\s*backFromAway = false;\s*fadeTo\(1\);\s*\} else \{\s*presenceFade\.stop\(\);\s*presence = 1;\s*if \(!covered\)\s*character\.poofIn\(\);\s*\}\s*settle\.restart\(\);/);
     assert.match(window, /id: settle\s*interval: (\d+)\s*onTriggered: root\.settled = true/);
     assert.match(window, /settle\.stop\(\);\s*settled = false;\s*entered = false;/);
     assert.doesNotMatch(window, /^\s*settled = true;/m);
@@ -411,7 +416,7 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);\s*if \(!boxOpen\)\s*root\.contentItem\.forceActiveFocus\(\);\s*\}/);
     // The surface and the window outlive the poof, and only them: the box
     // closes and his region empties the moment he is hidden.
-    assert.match(window, /visible: \(Assistant\.shown \|\| Assistant\.leaving\) && Assistant\.screen !== null/);
+    assert.match(window, /visible: \(Assistant\.shown \|\| Assistant\.leaving\) && Assistant\.screen !== null\s*&& \(Assistant\.here \|\| awayFading\)/);
     assert.match(window, /readonly property bool boxOpen: Assistant\.shown && \(showComposer \|\| showWorking \|\| showReply \|\| showHistory\)/);
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /onShownChanged: \{\s*if \(shown\) \{\s*leave\.stop\(\);\s*leaving = false;\s*\} else if \(!Theme\.reducedMotion && !Activity\.idle\) \{\s*leaving = true;\s*leave\.restart\(\);\s*\}\s*\}/);
@@ -427,10 +432,20 @@ test("shown and hidden, the character appears and vanishes in a puff of smoke", 
     }
 });
 
-test("the menubar button toggles the character on its own display and shows activity", () => {
+test("the menubar button is only the icon: lit while he is on screen, a click brings him here", () => {
     const module = read("Bar/Modules/Assistant.qml");
     assert.match(module, /moduleId: "assistant"/);
     assert.match(module, /onClicked: Assistant\.toggleShown\(root\.host \? root\.host\.outputName : ""\)/);
+    // No "…", "!" or dot beside it: the clock's live activity says what he
+    // does, and the tooltip does too.
+    assert.doesNotMatch(module, /label:/);
+    assert.match(module, /idleColor: Assistant\.present \? Theme\.barAccent : Theme\.barIcon/);
+    assert.match(module, /Settings\.assistantShown && !Assistant\.here \? I18n\.tr\("Bring Whiz here"\)/);
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /function toggleShown\(outputName\) \{\s*if \(present\)\s*hide\(\);\s*else\s*show\(outputName\);\s*\}/);
+    // The clock's activity opens what he is doing, bringing him here first.
+    assert.match(read("Bar/LiveActivity.qml"), /current\.kind === "assistant-busy"\) \{\s*Assistant\.toggleWork\(host\.outputName\);/);
+    assert.match(assistant, /function toggleWork\(outputName\) \{\s*untuck\(\);\s*if \(!present\) \{\s*show\(outputName\);\s*workingOpen = true;\s*\} else \{\s*workingOpen = !workingOpen;\s*\}\s*\}/);
     assert.match(read("Bar/Bar.qml"), /case "assistant": return Settings\.assistantConfigured;/);
     assert.match(read("Bar/Bar.qml"), /assistant: "Modules\/Assistant\.qml"/);
     assert.ok(load("PanelRegistryData.js").PANEL_LESS_MODULES.includes("assistant"));
@@ -569,4 +584,99 @@ test("the box keeps its mockup's family of corners and keyboard-only focus rings
     assert.match(read("AssistantWindow.qml"), /FocusModalityObserver \{\}/);
     assert.match(read("Assistant/AssistantConversationRow.qml"),
         /color: root\.hovered \|\| root\.activeFocus && FocusModality\.keyboard \? Theme\.chipHover : "transparent"/);
+});
+
+test("while he works the box stays closed until he is clicked, and opens for a decision or an answer", () => {
+    const window = read("AssistantWindow.qml");
+    const assistant = read("Common/Assistant.qml");
+    assert.match(window, /readonly property bool showWorking: Assistant\.busy && \(Assistant\.workingOpen \|\| Assistant\.waiting\)\s*&& !showHistory && !readingOther/);
+    assert.match(assistant, /property bool workingOpen: false/);
+    assert.doesNotMatch(assistant, /property bool tucked\b/);
+    // A new question starts with the box closed; a click on him, Super+I or
+    // Escape in its field open and close it.
+    assert.match(assistant, /replyOpen = false;\s*workingOpen = false;\s*unread = false;\s*closeHistory\(\);/);
+    assert.match(assistant, /if \(busy && !composing\) \{\s*workingOpen = !workingOpen;\s*if \(workingOpen\)\s*clickOpenedAt = now;\s*return;\s*\}/);
+    assert.match(assistant, /if \(workingOpen && focusRequested\) \{\s*workingOpen = false;\s*focusRequested = false;\s*\} else \{\s*untuck\(\);\s*workingOpen = true;/);
+    assert.match(read("Assistant/AssistantWorking.qml"), /Qt\.Key_Escape\) \{\s*Assistant\.focusRequested = false;\s*Assistant\.workingOpen = false;/);
+    // A question asked meanwhile lands in the box, which opens, and its
+    // answer opens it again once ready.
+    assert.match(assistant, /\/\/ While he works the question lands in the working box: it opens\.\s*workingOpen = true;/);
+    assert.match(assistant, /if \(next && busy && previous && previous\.id === next\.id && AssistantHelpers\.active\(previous\)\s*&& AssistantHelpers\.finished\(next\)\)\s*workingOpen = true;/);
+    // Done: the reply opens where he is seen; elsewhere it waits for him.
+    assert.match(assistant, /unread = !present \|\| Settings\.assistantTuck !== "";\s*replyOpen = !unread;\s*workingOpen = false;/);
+    assert.match(assistant, /function boxInView\(\) \{\s*return present && Settings\.assistantTuck === ""/);
+    assert.match(read("AssistantWindow.qml"), /I18n\.tr\("Working\. Click to show or hide what he is doing\."\)/);
+});
+
+test("he keeps to one workspace: which, and what covers it", () => {
+    for (const id of [0, -1, NaN, undefined, null, "2"])
+        assert.equal(A.knownWorkspace(id), false, String(id));
+    for (const id of [1, 7, -1337])
+        assert.equal(A.knownWorkspace(id), true, String(id));
+    assert.equal(A.onWorkspace(false, 2, 2), true);
+    assert.equal(A.onWorkspace(false, 2, 3), false);
+    assert.equal(A.onWorkspace(true, 2, 3), true, "on every workspace");
+    assert.equal(A.onWorkspace(false, 0, 3), true, "not placed yet");
+    assert.equal(A.onWorkspace(false, 2, 0), true, "no Hyprland to say");
+    // Maximized (1) keeps the bar; full screen (2, 3) covers the display.
+    for (const [ipc, covers] of [[null, false], [{}, false], [{ fullscreen: 0 }, false], [{ fullscreen: 1 }, false],
+        [{ fullscreen: 2 }, true], [{ fullscreen: 3 }, true], [{ fullscreen: true }, true]])
+        assert.equal(A.coversDisplay(ipc), covers, JSON.stringify(ipc));
+    const tops = [{ workspace: { id: 1 }, lastIpcObject: { fullscreen: 1 } },
+        { workspace: { id: 2 }, lastIpcObject: { fullscreen: 2 } }, { workspace: null, lastIpcObject: { fullscreen: 2 } }];
+    assert.equal(A.fullscreenOn(tops, 1), false);
+    assert.equal(A.fullscreenOn(tops, 2), true);
+    assert.equal(A.fullscreenOn(tops, 0), false);
+    assert.equal(A.fullscreenOn(null, 2), false);
+    assert.deepEqual(A.workspaceChoices([{ id: 1, label: "1" }, { id: 2, localNumber: 1 }, null, { id: 0 }], 2),
+        [{ id: 1, label: "1", here: false }, { id: 2, label: "1", here: true }]);
+});
+
+test("he keeps to one workspace: called over, carried over, or on all of them", () => {
+    const assistant = read("Common/Assistant.qml");
+    const window = read("AssistantWindow.qml");
+    const H = load("SettingsHelpers.js");
+    assert.equal(H.defaults().assistantWorkspace, 0);
+    assert.equal(H.defaults().assistantAllWorkspaces, false);
+    assert.equal(H.merge({ assistantWorkspace: 4.2 }).assistantWorkspace, 4);
+    assert.equal(H.merge({ assistantWorkspace: -1337 }).assistantWorkspace, -1337);
+    assert.equal(H.merge({ assistantWorkspace: "4" }).assistantWorkspace, 0);
+    assert.equal(H.merge({ assistantAllWorkspaces: true }).assistantAllWorkspaces, true);
+    assert.match(read("Common/Settings.qml"), /"assistantWorkspace", "assistantAllWorkspaces", "assistantTuckHintSeen"\]/);
+    // Where he is a runtime fact, never a change Whiz made.
+    assert.match(repo("desktop/assistant/cybexos_assistant/changes.py"), /RUNTIME_KEYS = frozenset\(\{[^}]*"assistantWorkspace"/);
+    assert.match(read("Settings/AssistantPage.qml"), /settingKey: "assistantAllWorkspaces"/);
+    assert.ok(load("SettingsSearchData.js").ROWS.some(row => row.key === "assistantAllWorkspaces"));
+    // On screen is out and on the workspace his display shows, unless a
+    // window covers it; his display follows his workspace.
+    assert.match(assistant, /readonly property ShellScreen screen: Screens\.byName\(workspaceOutput\)\s*\?\? Screens\.byName\(Settings\.assistantScreen\) \?\? Screens\.focused/);
+    assert.match(assistant, /readonly property bool here: onWorkspace && \(!fullscreenHere \|\| overFullscreen \|\| dragging\)/);
+    assert.match(assistant, /readonly property bool present: shown && here/);
+    // Called by the person he comes to the workspace shown, over a full-screen
+    // window too; a question waiting brings a hidden one out, not over it.
+    assert.match(assistant, /if \(!Settings\.assistantAllWorkspaces\)\s*claimWorkspace\(outputName && Screens\.byName\(outputName\) \? outputName : screenName\);\s*if \(!automatic && fullscreenHere\)\s*overFullscreen = true;/);
+    assert.match(assistant, /if \(!Settings\.assistantShown\)\s*show\(Screens\.focused \? Screens\.focused\.name : "", true\);/);
+    assert.match(assistant, /function bringOut\(\) \{\s*if \(!Settings\.assistantShown \|\| !here\)\s*show\(/);
+    for (const caller of ["openComposer", "openFresh", "openHistory", "askWith"])
+        assert.match(assistant, new RegExp("function " + caller + "\\([^)]*\\) \\{\\s*if \\(!available\\)\\s*return;\\s*bringOut\\(\\);"));
+    assert.doesNotMatch(assistant, /if \(!Settings\.assistantShown\)\s*show\(Screens\.focused \? Screens\.focused\.name : ""\);/);
+    // Turned off, all workspaces becomes the one he is seen on; back in view,
+    // an answer that finished meanwhile opens.
+    assert.match(assistant, /function onAssistantAllWorkspacesChanged\(\) \{\s*if \(!Settings\.assistantAllWorkspaces\)\s*root\.claimWorkspace\(root\.screenName\);/);
+    assert.match(assistant, /onPresentChanged: \{\s*if \(present\) \{\s*openUnseenReply\(\);/);
+    assert.match(assistant, /readonly property var fullscreenEvents: \["fullscreen", "openwindow", "closewindow", "movewindowv2", "workspacev2"\]/);
+    // A drag carries him to the workspace on screen where it ends.
+    assert.match(window, /Assistant\.claimWorkspace\(target\.name\);\s*root\.dragging = false;/);
+    // Away he fades out and the surface unmaps; the window stays loaded (the
+    // loader follows `shown`, not `present`), and he fades back in.
+    assert.match(read("shell.qml"), /wanted: Assistant\.shown \|\| Assistant\.leaving/);
+    assert.match(window, /if \(!Assistant\.here\) \{\s*root\.statusShown = false;\s*if \(root\.visible && root\.entered && !Theme\.reducedMotion\) \{\s*root\.awayFading = true;\s*root\.fadeTo\(0\);/);
+    assert.match(window, /\} else if \(Assistant\.shown && !Assistant\.arriving\) \{\s*root\.backFromAway = true;/);
+    assert.match(window, /visible: !root\.covered && root\.presence > 0/);
+    // His menu moves him, or puts him on every workspace and back.
+    assert.match(window, /\{ id: "move", glyph: "arrows-move", label: I18n\.tr\("Move to workspace"\) \}/);
+    assert.match(window, /\{ id: "oneWorkspace", glyph: "stack-2", label: I18n\.tr\("Show on this workspace only"\) \}/);
+    assert.match(window, /\{ id: "allWorkspaces", glyph: "stack-2", label: I18n\.tr\("Show on all workspaces"\) \}/);
+    assert.match(window, /onChosen: id => Assistant\.moveToWorkspace\(id\)/);
+    assert.match(read("Common/DesktopWorkspaces.qml"), /function activeWorkspaceId\(name\)/);
 });

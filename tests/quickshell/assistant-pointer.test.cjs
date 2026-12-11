@@ -339,7 +339,7 @@ test("the window uses those rules: one hit area, the pass decided on leaving, fa
     // read live first, a pixel towards his middle, and never once anything
     // else has happened.
     assert.match(window, /if \(reason === "rest"\) \{\s*rest\.restart\(\);\s*returning = !characterHover\.hovered;\s*startRefocus\(cursorProbe\.lastGlobal\);/);
-    assert.match(window, /readonly property bool refocusBlocked: faded \|\| characterHover\.hovered \|\| boxOpen \|\| pressing \|\| dragging\s*\|\| menu\.opened \|\| !visible \|\| !Assistant\.shown/);
+    assert.match(window, /readonly property bool refocusBlocked: faded \|\| characterHover\.hovered \|\| boxOpen \|\| pressing \|\| dragging\s*\|\| root\.menuOpen \|\| !visible \|\| !Assistant\.shown/);
     assert.match(window, /onRefocusBlockedChanged: \{\s*if \(refocusBlocked\)\s*stopRefocus\(\);/);
     assert.match(window, /function fade\(lastPoint\) \{\s*faded = true;\s*stopRefocus\(\);/);
     assert.match(window, /onBoxOpenChanged: \{\s*stopRefocus\(\);/);

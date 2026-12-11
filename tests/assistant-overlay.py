@@ -1172,20 +1172,25 @@ def main():
             # Never while a question runs, however short the delay.
             session.ipc("ask", "Show me your poses again")
             session.wait(lambda: session.shell_state().get("pose") == "reading", "Whiz at work")
+            # The working box stays closed while he works: his click opens
+            # it and a second closes it. The clicks come from here, so that
+            # no pointer leaves him.
+            assert not session.shell_state()["workingOpen"], session.shell_state()
+            session.ipc("click")
+            session.wait(lambda: session.shell_state().get("workingOpen"), "the working box to open")
+            session.ipc("click")
+            session.wait(lambda: not session.shell_state().get("workingOpen"), "the working box to close")
             # Motion goes off while he works, as reduced motion, the power
             # saver or an unattended session take it away: he holds still at
-            # once, the star's turn and its swing included. A click on him
-            # tucks the box away first; it comes from here, so that no
-            # pointer leaves him.
-            session.ipc("click")
+            # once, the star's turn and its swing included.
             session.ipc("setting", "reducedMotion", "true")
             # A fade already on its way (the box closing) still runs out,
             # within half a second.
             time.sleep(0.6)
             drawn = session.frames(1)
             session.ipc("setting", "reducedMotion", "false")
-            # The window still draws once a second while a question runs: the
-            # tucked box's elapsed time, which is not his. Moving, he draws 60.
+            # The window may still draw once a second while a question runs:
+            # an elapsed time, which is not his. Moving, he draws 60.
             assert drawn <= 2, f"without motion, Whiz at work drew {drawn} frames in 1 s"
             assert session.frames(1) > 30, "with motion back, he works on"
             time.sleep(3.5)

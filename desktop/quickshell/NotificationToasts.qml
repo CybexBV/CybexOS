@@ -55,7 +55,7 @@ Scope {
     // covers him nor takes his clicks. Hidden, or stood in for by the guide's
     // own character, he needs no room.
     readonly property var assistant: ({
-        shown: Assistant.shown && !Welcome.coversAssistant,
+        shown: Assistant.present && !Welcome.coversAssistant,
         screen: Assistant.screenName,
         area: Assistant.restingArea
     })

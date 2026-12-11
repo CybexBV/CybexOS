@@ -148,6 +148,8 @@ Singleton {
     property string assistantScreen: defaults.assistantScreen
     property int assistantX: defaults.assistantX
     property int assistantY: defaults.assistantY
+    property int assistantWorkspace: defaults.assistantWorkspace
+    property bool assistantAllWorkspaces: defaults.assistantAllWorkspaces
     property string pointerTheme: defaults.pointerTheme
     property string pointerSize: defaults.pointerSize
     property bool pointerLeftHanded: defaults.pointerLeftHanded
@@ -403,7 +405,7 @@ Singleton {
             "assistantSpeak", "assistantScreenContext", "assistantHistory", "assistantNotify", "assistantHover",
             "assistantFade", "assistantWindowContext",
             "assistantTuck", "assistantSize", "assistantShown", "assistantScreen", "assistantX", "assistantY",
-            "assistantTuckHintSeen"],
+            "assistantWorkspace", "assistantAllWorkspaces", "assistantTuckHintSeen"],
         backup: [],
         keyboard: [],
         home: []

@@ -172,13 +172,15 @@ SettingsPage {
                 label: I18n.tr("Status")
                 value: !Settings.assistantConfigured ? I18n.tr("Not part of this installation")
                     : Assistant.connected && Assistant.setupRequired ? I18n.tr("Sign in to set up the assistant")
-                    : Assistant.connected ? (Settings.assistantShown ? I18n.tr("Ready, on screen") : I18n.tr("Ready, hidden"))
+                    : Assistant.connected ? (Assistant.present || (Settings.assistantShown && Assistant.onWorkspace)
+                        ? I18n.tr("Ready, on screen") : Settings.assistantShown ? I18n.tr("Ready, on another workspace")
+                        : I18n.tr("Ready, hidden"))
                     : I18n.tr("The assistant service is not running")
                 dotColor: Assistant.connected ? Theme.ok : Theme.textFaint
 
                 SettingsAction {
                     visible: Settings.assistantConfigured && Assistant.connected
-                    text: Settings.assistantShown ? I18n.tr("Hide") : I18n.tr("Show")
+                    text: Assistant.present ? I18n.tr("Hide") : I18n.tr("Show")
                     onTriggered: Assistant.toggleShown(Settings.panelScreenName)
                 }
                 SettingsAction {
@@ -361,6 +363,12 @@ SettingsPage {
                     { value: "medium", label: I18n.tr("Medium") },
                     { value: "large", label: I18n.tr("Large") }
                 ]
+            }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Show on all workspaces")
+                settingKey: "assistantAllWorkspaces"
+                description: I18n.tr("When off, Whiz stays on the workspace where you called him. Super+I or the bar’s button brings him to the one you are on.")
             }
             PickerRow {
                 width: parent.width

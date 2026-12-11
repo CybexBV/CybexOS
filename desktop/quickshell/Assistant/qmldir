@@ -19,4 +19,5 @@ AssistantSteps AssistantSteps.qml
 AssistantSurface AssistantSurface.qml
 AssistantVisualizer AssistantVisualizer.qml
 AssistantWorking AssistantWorking.qml
+AssistantWorkspaces AssistantWorkspaces.qml
 Wiz Wiz.qml

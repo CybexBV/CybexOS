@@ -258,7 +258,10 @@ ShellRoot {
                 turnConversation: Assistant.turn ? Assistant.turn.conversation || "" : "",
                 side: Assistant.side ? Assistant.side.status : "", queued: Assistant.queue !== null,
                 attachments: Assistant.attachments.map(item => item.kind), tuck: Settings.assistantTuck,
-                attention: Assistant.attentionConversation,
+                attention: Assistant.attentionConversation, workingOpen: Assistant.workingOpen,
+                here: Assistant.here, present: Assistant.present, workspace: Settings.assistantWorkspace,
+                allWorkspaces: Settings.assistantAllWorkspaces, screenWorkspace: Assistant.screenWorkspace,
+                fullscreen: Assistant.fullscreenHere,
                 statusShown: Assistant.statusShown, faded: Assistant.faded,
                 routines: Assistant.routines.length});
         }

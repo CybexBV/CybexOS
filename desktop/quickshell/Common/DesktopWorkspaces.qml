@@ -28,6 +28,28 @@ Singleton {
 
     function monitor(name) { return WorkspaceHelpers.monitor(snapshot, name); }
     function workspace(id) { return WorkspaceHelpers.workspace(snapshot, id); }
+    // The workspace a display shows, as the bar's strip marks it: the
+    // snapshot first, which corrects stale monitor IPC events, then Hyprland
+    // itself (also for a named workspace, which the snapshot leaves out); 0
+    // when no Hyprland reports one (a test's Sway).
+    function activeWorkspaceId(name) {
+        const state = monitor(name);
+        if (state && WorkspaceHelpers.regularId(state.activeWorkspace))
+            return state.activeWorkspace;
+        const live = Hyprland.monitors.values.find(row => row.name === name);
+        return live && live.activeWorkspace ? Number(live.activeWorkspace.id) || 0 : 0;
+    }
+    // The display a workspace is on now, "" when it is on none (an empty
+    // workspace Hyprland let go of) or unknown.
+    function outputOf(id) {
+        if (!id)
+            return "";
+        const live = Hyprland.workspaces.values.find(row => row.id === id);
+        if (live)
+            return live.monitor ? live.monitor.name : "";
+        const row = workspace(id);
+        return row && row.monitor ? String(row.monitor) : "";
+    }
     function minimizedWindow(address) { return WorkspaceHelpers.minimizedWindow(snapshot, address); }
     function isMinimized(address) { return minimizedWindow(address) !== null; }
     function isLive(address) {

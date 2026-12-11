@@ -32,13 +32,25 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   Settings → Assistant also shows sign-in status. Automatic selection prefers
   an installed, signed-in agent.
 - **Show or hide** the character from its menubar button (the sparkles beside
-  the notifications) or with `cybex assistant toggle`. The button shows `…`
-  while a question is being worked on, `!` while one needs your answer and a
-  dot for a reply you have not seen. Shown, he appears at his place in a puff
+  the notifications) or with `cybex assistant toggle`. The button is only the
+  icon, lit while he is on screen; what he is doing shows in the clock's live
+  activity and the button's tooltip. Shown, he appears at his place in a puff
   of smoke, and hiding him makes him vanish the same way — poof. With reduced
   motion he appears and goes at once. Drag the character anywhere, including to
   another display. It stays where it was left, across sessions, and keeps out
-  of the way while game mode is on. The welcome guide's own Whiz stands in for
+  of the way while game mode is on.
+- **One workspace.** He stays on the workspace where you called him
+  (`assistantWorkspace`); switch to another and he fades out, switch back and
+  he fades in. The menubar button, `Super+I` or a question asked from
+  anywhere brings him to the workspace you are on, and dragging him to another
+  display takes him to the workspace it shows. His menu's **Move to
+  workspace** sends him to another of his display's workspaces while you stay
+  where you are. **Show on all workspaces** (his menu, or Settings →
+  Assistant, `assistantAllWorkspaces`) keeps him on every one, as before;
+  turned off, he stays on the one you are on. A full-screen window (not a
+  maximized one) covers him too, until you call him over it. A reply that
+  finishes while he is away waits for him, with a notification, and opens
+  when you come back. The welcome guide's own Whiz stands in for
   him while the guide covers the screen, and finishing the guide brings him
   out to his corner (docs/welcome.md).
 - **First questions.** A new box suggests what Whiz does on this desktop:
@@ -70,8 +82,11 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   and so is a short press that ends near where it began, so a shaky hand
   does not drag him. A second click right after the one that opened his box
   (a double click) leaves the box open. A right click opens his menu: New
-  question, History, Tuck away (or Bring out), Assistant settings and Hide
-  Whiz. Screen readers press him as a click does.
+  question, History, Tuck away (or Bring out), Move to workspace, Show on all
+  workspaces (or Show on this workspace only), Assistant settings and Hide
+  Whiz. Move to workspace lists his display's workspaces as the bar's strip
+  numbers them; it is left out while he is on all of them or his display has
+  only one. Screen readers press him as a click does.
 - **Context besides the screenshot.** What goes with a question shows as
   removable chips above the field, and goes with that one question only:
   - the focused window's app and title, added when a new box opens
@@ -199,8 +214,10 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   send. The words are transcribed locally by Voxtype, with dictation's
   speech model and languages ([dictation.md](dictation.md)); no audio leaves
   the computer. `Esc` or the cancel button discards a recording.
-- **While it works** the character shows what kind of work the current
-  step is, and the box a short line about it: he thinks, reads a book,
+- **While it works** the box stays closed, so it does not cover what you
+  are doing: the character shows what kind of work the current step is, and
+  the clock's live activity says it too. Clicking him, `Super+I` or the
+  live activity opens the working box with a short line about it: he thinks, reads a book,
   searches an orb, writes on a scroll, casts a spell for a command or a
   change, brews an install, or hands work to a helper (see
   [The character](#the-character)). The star on his hat twinkles while he
@@ -208,9 +225,9 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   plain text without Markdown's marks (`AssistantTurnViews.streamTail`),
   the newest line at the foot and older ones fading out at the top. It
   grows a line at a time to two to five lines, as the box's room allows, so
-  the box never jumps far. Clicking the character while it works tucks the box away; his star
-  stays lit when the reply is ready. `Super+I` brings the box back with its
-  **Ask something else…** field.
+  the box never jumps far. A second click, `Esc` in its **Ask something
+  else…** field or the live activity closes it again. The box opens by itself
+  when he needs your answer and when the answer is ready.
 - **How it ended.** A finished question gets a nod and a sparkle, a
   thumbs-up when it ran for a minute or more, and a shrug when the ownership
   rules refused something it asked for (see the table below). A failed one
@@ -523,7 +540,9 @@ never missed:
 | `assistantTuck` | the screen edge he is tucked behind: `""`, `left`, `right` | `""` |
 | `assistantSize` | Whiz's size: `small`, `medium`, `large` | `medium` |
 | `assistantTuckHintSeen` | the first tuck's hint was shown | `false` |
+| `assistantAllWorkspaces` | show him on every workspace instead of the one he was called to | `false` |
 | `assistantShown` | the character is on screen | `false` |
+| `assistantWorkspace` | the Hyprland workspace he is on (`0` until he is first placed) | `0` |
 | `assistantScreen`, `assistantX`, `assistantY` | where it was left | primary display, top right |
 
 ### The character

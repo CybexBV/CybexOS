@@ -5,8 +5,8 @@ The same private headless Sway, shell and assistant service as
 tests/assistant-overlay.py (its Session, fake `claude` and virtual pointer),
 for what the box shows around one answer:
 
-- while he works, the answer streams in under his step, its latest lines
-  only, inside the box's room;
+- while he works the box stays closed until he is clicked; then the answer
+  streams in under his step, its latest lines only, inside the box's room;
 - the reply's "N steps" toggle opens the list of what he did;
 - a reply typed and left (the box closed) is still there when its
   conversation is opened again, and a new conversation has its own;
@@ -214,7 +214,13 @@ def main():
             session.wait(lambda: (lambda t: t if t and t["status"] == "running"
                                   and t["text"].strip().endswith("helps.") else None)(session.turn()),
                          "the streamed answer")
-            session.wait(lambda: session.shell_state().get("turn") == "running", "the working box")
+            session.wait(lambda: session.shell_state().get("turn") == "running", "the question at work")
+            # The box stays closed while he works; a click on him opens it.
+            if check:
+                assert not session.shell_state().get("workingOpen"), session.shell_state()
+                assert not session.item("assistantWorking").get("visible"), session.item("assistantWorking")
+            session.ipc("click")
+            session.wait(lambda: session.item("assistantWorking").get("visible"), "the working box")
             if check:
                 preview = session.wait(lambda: (lambda i: i if i.get("visible") else None)(
                     session.item("assistantStream")), "the streamed lines under the step")

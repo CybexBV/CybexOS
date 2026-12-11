@@ -9,6 +9,7 @@ import "Common"
 import "Assistant"
 import "Popovers/Drawer"
 import "Common/AssistantHelpers.js" as AssistantHelpers
+import "Common/WorkspaceHelpers.js" as WorkspaceHelpers
 
 // The Cybex OS Assistant on screen (docs/assistant.md): the character, and the
 // box under it — the composer, the working box or the reply.
@@ -30,6 +31,11 @@ import "Common/AssistantHelpers.js" as AssistantHelpers
 // underneath (assistantFade): until the pointer comes to rest on him, or a
 // few seconds after it has gone elsewhere. A pointer that comes to rest on
 // him never fades him. A right click offers a short menu beside him.
+//
+// While he works, his box stays closed until he is clicked (Assistant's
+// workingOpen), unless he waits for an answer. He keeps to one workspace
+// (Assistant.here): on another one, or under a full-screen window, he fades
+// out and the surface unmaps, while the window and its state stay loaded.
 PanelWindow {
     id: root
 
@@ -70,7 +76,8 @@ PanelWindow {
     readonly property bool showHistory: Assistant.historyOpen
     readonly property bool readingOther: Assistant.busy && Assistant.composing
         && Assistant.continuing !== "" && Assistant.continuing !== Assistant.busyConversation
-    readonly property bool showWorking: Assistant.busy && !Assistant.tucked && !showHistory && !readingOther
+    readonly property bool showWorking: Assistant.busy && (Assistant.workingOpen || Assistant.waiting)
+        && !showHistory && !readingOther
     readonly property bool showReply: Assistant.replyOpen && !Assistant.composing && !Assistant.busy
         && !showHistory
     readonly property bool showComposer: Assistant.composing && !showHistory
@@ -127,8 +134,10 @@ PanelWindow {
     screen: Assistant.screen
     // Not root.screen: the window writes that back as it maps, which would
     // loop through this binding. Assistant.leaving keeps the surface up
-    // while his vanishing poof plays.
+    // while his vanishing poof plays, awayFade while he fades from a
+    // workspace that is not his.
     visible: (Assistant.shown || Assistant.leaving) && Assistant.screen !== null
+        && (Assistant.here || awayFading)
     anchors {
         top: true
         bottom: true
@@ -142,7 +151,7 @@ PanelWindow {
     WlrLayershell.namespace: "qs-assistant"
     // Follows the open box, not its drawing: a drag that hides the box
     // must not change the surface's keyboard mode under the held button.
-    WlrLayershell.keyboardFocus: menu.opened ? WlrKeyboardFocus.OnDemand
+    WlrLayershell.keyboardFocus: root.menuOpen ? WlrKeyboardFocus.OnDemand
         : !root.boxOpen ? WlrKeyboardFocus.None
         : root.keyboardWanted && !grab.active ? WlrKeyboardFocus.Exclusive
         : WlrKeyboardFocus.OnDemand
@@ -166,6 +175,10 @@ PanelWindow {
             item: menuMask
         }
 
+        Region {
+            item: pickerMask
+        }
+
         // Nothing at all while covered: an empty region intersected last.
         Region {
             intersection: root.covered ? Intersection.Intersect : Intersection.Combine
@@ -175,10 +188,11 @@ PanelWindow {
     // Also while his menu is open: a click anywhere else closes it.
     HyprlandFocusGrab {
         id: grab
-        active: ((root.keyboardWanted && root.grabReady) || menu.opened) && root.visible
+        active: ((root.keyboardWanted && root.grabReady) || root.menuOpen) && root.visible
         windows: [root]
         onCleared: {
             menu.close();
+            workspacePicker.close();
             root.grabReady = false;
             Assistant.focusRequested = false;
             Assistant.focusLost();
@@ -219,10 +233,73 @@ PanelWindow {
             return;
         // Into his place unanimated, then the poof there. Under the welcome
         // guide its own Whiz makes the hop, so this one only takes the place.
+        // Back on his workspace he fades in instead.
         entered = true;
-        if (!covered)
-            character.poofIn();
+        if (backFromAway) {
+            backFromAway = false;
+            fadeTo(1);
+        } else {
+            presenceFade.stop();
+            presence = 1;
+            if (!covered)
+                character.poofIn();
+        }
         settle.restart();
+    }
+
+    // ---- his workspace (Assistant.here) ---------------------------------------
+    // Away from it (a switch to another workspace, a window going full screen
+    // on it) he fades out, and then the surface unmaps: nothing of him draws
+    // or takes input. Back there, he fades in where he was. Brought over by
+    // show() he poofs in, as when he is shown.
+    property real presence: 1
+    // The fade out is playing: the surface stays up for it.
+    property bool awayFading: false
+    // Mapped again for his workspace: enter() fades him in, no poof.
+    property bool backFromAway: false
+
+    function fadeTo(value) {
+        presenceFade.stop();
+        if (Theme.reducedMotion) {
+            presence = value;
+            awayFading = false;
+            return;
+        }
+        presenceFade.to = value;
+        presenceFade.start();
+    }
+
+    NumberAnimation {
+        id: presenceFade
+        target: root
+        property: "presence"
+        duration: 160
+        easing.type: Easing.OutCubic
+        onFinished: {
+            if (root.presence === 0)
+                root.awayFading = false;
+        }
+    }
+
+    Connections {
+        target: Assistant
+        function onHereChanged() {
+            menu.close();
+            workspacePicker.close();
+            if (!Assistant.here) {
+                root.statusShown = false;
+                if (root.visible && root.entered && !Theme.reducedMotion) {
+                    root.awayFading = true;
+                    root.fadeTo(0);
+                }
+            } else if (root.awayFading) {
+                // Back before the fade had played out.
+                root.awayFading = false;
+                root.fadeTo(1);
+            } else if (Assistant.shown && !Assistant.arriving) {
+                root.backFromAway = true;
+            }
+        }
     }
 
     Connections {
@@ -284,7 +361,7 @@ PanelWindow {
     // Nothing fades him while any of these holds, and one that starts
     // brings him back at once.
     readonly property bool fadeBlocked: !Settings.assistantFade || boxOpen || dragging || pressing || tuck !== ""
-        || Assistant.waiting || menu.opened || !Assistant.shown
+        || Assistant.waiting || root.menuOpen || !Assistant.shown
     onFadeBlockedChanged: {
         if (fadeBlocked)
             cursorProbe.pending = false;
@@ -393,7 +470,7 @@ PanelWindow {
     property var refocusAt: null
     property int refocusTries: 0
     readonly property bool refocusBlocked: faded || characterHover.hovered || boxOpen || pressing || dragging
-        || menu.opened || !visible || !Assistant.shown
+        || root.menuOpen || !visible || !Assistant.shown
 
     function startRefocus(at) {
         refocusAt = at;
@@ -615,9 +692,10 @@ PanelWindow {
     Item {
         id: stage
         anchors.fill: parent
-        // Hidden for the screenshot it is about to take.
-        opacity: Assistant.capturing ? 0 : 1
-        visible: !root.covered
+        // Hidden for the screenshot it is about to take; faded while he
+        // leaves for, or comes back from, another workspace.
+        opacity: Assistant.capturing ? 0 : root.presence
+        visible: !root.covered && root.presence > 0
 
         // Where a drop would land, shown only while dragging.
         Repeater {
@@ -684,7 +762,7 @@ PanelWindow {
             grab: Qt.point(root.pressWindow.x - root.pressBubble.x, root.pressWindow.y - root.pressBubble.y)
             Accessible.role: Accessible.Button
             Accessible.name: I18n.tr("Cybex OS Assistant")
-            Accessible.description: Assistant.busy ? I18n.tr("Working. Click to tuck the box away.")
+            Accessible.description: Assistant.busy ? I18n.tr("Working. Click to show or hide what he is doing.")
                 : I18n.tr("Click to ask a question. Drag to move.")
             // Pressed by assistive technology: what a click does.
             Accessible.onPressAction: Assistant.characterClicked()
@@ -1042,6 +1120,14 @@ PanelWindow {
             height: menu.opened ? menu.height : 0
         }
 
+        Item {
+            id: pickerMask
+            x: workspacePicker.x
+            y: workspacePicker.y
+            width: workspacePicker.opened ? workspacePicker.width : 0
+            height: workspacePicker.opened ? workspacePicker.height : 0
+        }
+
         // While the button is held the whole output takes the pointer, so
         // every motion of a drag arrives here even before the character's
         // own region has caught up with the pointer.
@@ -1071,13 +1157,38 @@ PanelWindow {
                 { id: "history", glyph: "history", label: I18n.tr("History") },
                 root.tuck !== ""
                     ? { id: "untuck", glyph: root.outArrow, label: I18n.tr("Bring out") }
-                    : { id: "tuck", glyph: root.asideArrow, label: I18n.tr("Tuck away") },
+                    : { id: "tuck", glyph: root.asideArrow, label: I18n.tr("Tuck away") }
+            ].concat(Settings.assistantAllWorkspaces || root.workspaceChoices.length < 2 ? []
+                : [{ id: "move", glyph: "arrows-move", label: I18n.tr("Move to workspace") }], [
+                Settings.assistantAllWorkspaces
+                    ? { id: "oneWorkspace", glyph: "stack-2", label: I18n.tr("Show on this workspace only") }
+                    : { id: "allWorkspaces", glyph: "stack-2", label: I18n.tr("Show on all workspaces") },
                 { id: "settings", glyph: "settings", label: I18n.tr("Assistant settings") },
                 { id: "hide", glyph: "visibility_off", label: I18n.tr("Hide Whiz") }
-            ]
+            ])
             onChosen: id => root.menuChosen(id)
+            // A choice closes the menu before it is handled: the surface keeps
+            // the keyboard across that, for the workspaces it may open.
+            onAboutToHide: {
+                root.menuClosing = true;
+                Qt.callLater(() => { root.menuClosing = false; });
+            }
             // Found by tests/assistant-overlay.py.
             Component.onCompleted: contentItem.objectName = "assistantMenu"
+        }
+
+        // Move to workspace: beside him, where his menu was.
+        AssistantWorkspaces {
+            id: workspacePicker
+            parent: menuAnchor
+            readonly property var place: AssistantHelpers.menuPlacement(root.hitArea, { width: width, height: height },
+                { width: root.width, height: root.height }, root.tuck, Math.round(root.size * AssistantHelpers.TUCK_VISIBLE),
+                Theme.scaled(8), root.topReserve)
+            x: place.x
+            y: place.y
+            choices: root.workspaceChoices
+            onChosen: id => Assistant.moveToWorkspace(id)
+            Component.onCompleted: contentItem.objectName = "assistantWorkspaces"
         }
 
         // ---- the first tuck: where he went -------------------------------------
@@ -1137,9 +1248,18 @@ PanelWindow {
 
     // The side he would tuck behind from the menu: the nearer one.
     readonly property string nearSide: character.x + root.size / 2 < root.width / 2 ? "left" : "right"
+    // His menu, or the workspaces its Move to workspace offers.
+    property bool menuClosing: false
+    readonly property bool menuOpen: menu.opened || workspacePicker.opened || menuClosing
     // His menu's arrows: out from behind his edge, or towards the nearer one.
     readonly property string outArrow: tuck === "left" ? "chevron_right" : "chevron_left"
     readonly property string asideArrow: nearSide === "left" ? "chevron_left" : "chevron_right"
+    // Where Move to workspace can take him: his display's workspaces, as the
+    // bar's strip shows them.
+    readonly property var workspaceChoices: AssistantHelpers.workspaceChoices(
+        WorkspaceHelpers.barEntries(DesktopWorkspaces.snapshot, Assistant.screenName, Hyprland.workspaces.values,
+            Settings.modOpts.ws.minSlots, Settings.modOpts.ws.hideEmpty, Assistant.screenWorkspace),
+        AssistantHelpers.knownWorkspace(Settings.assistantWorkspace) ? Settings.assistantWorkspace : Assistant.screenWorkspace)
     function openMenu() {
         rest.stop();
         statusGrace.stop();
@@ -1163,6 +1283,15 @@ PanelWindow {
         case "tuck":
             Assistant.moveTo(root.screen.name, root.nearSide === "left" ? 0 : root.width - root.size, root.bubbleY);
             Assistant.tuckTo(root.nearSide);
+            break;
+        case "move":
+            workspacePicker.open();
+            break;
+        case "allWorkspaces":
+            Assistant.setAllWorkspaces(true);
+            break;
+        case "oneWorkspace":
+            Assistant.setAllWorkspaces(false);
             break;
         case "settings":
             Settings.showPanel("assistant", Assistant.screenName);
@@ -1207,6 +1336,8 @@ PanelWindow {
             Assistant.moveTo(root.screen.name, zone ? zone.x : AssistantHelpers.clamp(root.dragX, 0,
                 root.width - root.size), zone ? zone.y : root.dragY);
         }
+        // Carried across a workspace switch, he stays where he was let go.
+        Assistant.claimWorkspace(target.name);
         root.dragging = false;
         Assistant.dragging = false;
     }
