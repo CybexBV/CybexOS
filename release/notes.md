@@ -1,9 +1,9 @@
-# Cybex OS 1.0.66
+# Cybex OS 1.0.67
 
-Whiz now casts glowing magic wand arcs when a reply opens, an approval card needs your answer, you send a question, or he points out a setting in Settings. While his working box is open during an active turn, a soft stream flows from his wand or hat star and swells as words arrive. All wand animations pause under reduced motion and draw nothing at rest.
+Whiz brings his magic wand animations to more of the desktop. In Software Update, he flicks his wand once when checking, preparing or installing begins, sending a glowing arc around the heading to light up the progress bar briefly before settling still.
 
-Whiz also keeps out of the way while he works: his box stays closed until you click him, press Super+I or open the clock's live activity, and his menubar button shows just the icon. He stays on the workspace where you called him (with Move to workspace and Show on all workspaces in his menu and Settings) and fades out behind full-screen windows.
+Across the Welcome guide, Whiz sparks his greeting bubble on Hello, celebrates when your AI assistant sign-in completes on Connect, casts an amber arc onto Ask Whiz when the system check finds something to look at, and leaves a stardust trail with a landing ripple as he hops to his corner of the desktop.
 
-The menubar appears faster at sign-in without waiting on system network or Bluetooth services, and power profiles become ready earlier. The Calendar popover now opens on today the first time you load it.
+In the Launcher, an unmatched search sends a quick spark across the Ask Whiz row and into Whiz when you press Enter. Opening an empty Notes popover adds a gentle wand glint onto Write a note, dropping files onto Whiz pulls an inward catch spark, and moving him with Bring Whiz here lands him with a soft ripple. All animations pause under reduced motion and draw nothing at rest.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.

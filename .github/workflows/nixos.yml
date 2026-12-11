@@ -75,10 +75,12 @@ jobs:
           set -euo pipefail
           # Omasnap's smoke suite waits at most 5 s for each step; under the
           # first build's load it once missed one, so it builds on its own.
-          # Folio's suite times folder reads against each other, so it does too.
-          alone=(omasnap folio)
+          # Folio's suite times folder reads against each other, and
+          # shell-startup asserts Quickshell loads within 3.0 s on software
+          # rendering, so they build on a quiet runner too.
+          alone=(omasnap folio shell-startup)
           desktop=(hyprland-pointer screenshots session-restarts passwordless-sudo dictation pointer
-                   lock-terminal wayland-scale browser-1password settings-audit shell-startup)
+                   lock-terminal wayland-scale browser-1password settings-audit)
           nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > "$RUNNER_TEMP/checks.json"
           python3 -I -B - "$RUNNER_TEMP/checks.json" "${#alone[@]}" "${alone[@]}" "${desktop[@]}" >> "$GITHUB_ENV" <<'PYTHON'
           import json, sys
