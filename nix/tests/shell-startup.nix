@@ -138,8 +138,9 @@ in pkgs.testers.runNixOSTest {
     load_seconds = (loaded_us - launching_us) / 1e6
     print(f"Quickshell Launching config -> Configuration Loaded: {load_seconds:.3f} s")
     # Software rendering in a KVM VM adds ~0.4 s of Mesa EGL probe overhead on top
-    # of QML compilation (~1.5 s total vs >15 s when blocked on network-online).
-    assert load_seconds <= 3.0, f"Quickshell took {load_seconds:.3f} s from Launching config to Configuration Loaded"
+    # of QML compilation (~1.7 s on bare KVM, ~3-4 s in nested-KVM CI when the
+    # image job runs alongside, vs >15 s when blocked on network-online).
+    assert load_seconds <= 6.0, f"Quickshell took {load_seconds:.3f} s from Launching config to Configuration Loaded"
 
     # ---- unit ordering and early power-profiles-daemon -------------------
     ppd_after = show("power-profiles-daemon.service", "After").split()
