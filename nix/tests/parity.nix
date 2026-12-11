@@ -421,6 +421,23 @@ assert lib.any (package: lib.hasInfix "X-RestartIfChanged=false" (package.overri
     inherit system;
     modules = [ module ./machine.nix { systemd.services.systemd-user-sessions.environment.CYBEXOS_PERSONAL = "kept"; } ];
   }).config.systemd.packages;
+# power-profiles-daemon ships without upstream's After=multi-user.target
+# display-manager.target and starts in graphical.target, while still keeping
+# personal unit overrides and letting personal modules disable PPD cleanly.
+assert generic.services.power-profiles-daemon.package.name == "cybexos-power-profiles-daemon";
+assert builtins.elem "graphical.target" generic.systemd.services.power-profiles-daemon.wantedBy;
+assert builtins.elem (builtins.unsafeDiscardStringContext generic.services.power-profiles-daemon.package.drvPath)
+  generic.system.build.cybexosExpectedBuilds;
+assert !(builtins.elem (builtins.unsafeDiscardStringContext generic.services.power-profiles-daemon.package.drvPath)
+  generic.system.build.cybexosDeclaredBuilds);
+assert !(nixpkgs.lib.nixosSystem {
+  inherit system;
+  modules = [ module ./machine.nix { services.power-profiles-daemon.enable = lib.mkForce false; } ];
+}).config.systemd.units ? "power-profiles-daemon.service";
+assert lib.hasInfix "CYBEXOS_PERSONAL=kept" (nixpkgs.lib.nixosSystem {
+  inherit system;
+  modules = [ module ./machine.nix { systemd.services.power-profiles-daemon.environment.CYBEXOS_PERSONAL = "kept"; } ];
+}).config.systemd.units."power-profiles-daemon.service".text;
 # The system's icon folders have no cache, which the shell would read once
 # and never again, and the desktop's own never stands in for the hicolor one.
 assert !generic.gtk.iconCache.enable;

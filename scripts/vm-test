@@ -56,6 +56,19 @@ COVERS = {
     'splash-handoff': ('nix/modules/desktop.nix', 'desktop/bin/cybexos-session-start',
                        'desktop/sddm/**', 'nix/packages/sddm-theme.nix',
                        'desktop/quickshell/Common/EarlyWallpaper.qml'),
+    # Shell startup before network-online.target, early power-profiles-daemon,
+    # and lazy system D-Bus bridges (PowerProfiles, UPower, NetworkManager, BlueZ).
+    'shell-startup': ('nix/modules/desktop.nix',
+                      'desktop/quickshell/Common/FirstFrame.qml',
+                      'desktop/quickshell/Common/Activity.qml',
+                      'desktop/quickshell/Common/PowerProfileState.qml',
+                      'desktop/quickshell/Common/PowerProfilesBridge.qml',
+                      'desktop/quickshell/Common/Battery.qml',
+                      'desktop/quickshell/Common/UPowerBridge.qml',
+                      'desktop/quickshell/Common/WifiState.qml',
+                      'desktop/quickshell/Common/NetworkingBridge.qml',
+                      'desktop/quickshell/Common/BluetoothState.qml',
+                      'desktop/quickshell/Common/BluetoothBridge.qml'),
     # The boot splash's own drawing: the passphrase, the bar, its last frame.
     'plymouth-unlock': ('desktop/plymouth/**',),
     # The installed-desktop audits it runs: every Settings page and preference

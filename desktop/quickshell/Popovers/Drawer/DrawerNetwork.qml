@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell.Networking as QsNetworking
 import "../../Common"
 import "../../Common/NetworkHelpers.js" as NetworkHelpers
 import "DrawerFormat.js" as DrawerFormat
@@ -20,11 +19,10 @@ import ".."
 Column {
     id: root
 
-    // NetworkManager answered at startup (Quickshell's backend is fixed then).
-    readonly property bool serviceDown:
-        QsNetworking.Networking.backend === QsNetworking.NetworkBackendType.None
+    // NetworkManager answered once WifiState probed the system bus.
+    readonly property bool serviceDown: WifiState.serviceDown
     readonly property bool wifiPresent: WifiState.device !== null
-    readonly property bool wifiBlocked: wifiPresent && !QsNetworking.Networking.wifiHardwareEnabled
+    readonly property bool wifiBlocked: wifiPresent && !WifiState.hardwareEnabled
     readonly property bool wired: EthernetState.connected
     readonly property bool online: wired || WifiState.connected
     // "" while there is something to show; otherwise why there is not.
@@ -61,6 +59,7 @@ Column {
     Claim {
         active: root.visible
         onClaimed: {
+            WifiState.ensure();
             NetworkDetails.acquire();
             EthernetState.acquire();
             Tailscale.acquireLive();

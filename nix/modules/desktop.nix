@@ -104,6 +104,36 @@ let cfg = config.cybexos;
       cp "$overridesPath" $unit.d/overrides.conf
       grep -qx 'X-RestartIfChanged=false' $unit.d/overrides.conf
     '';
+    # Upstream's power-profiles-daemon.service orders itself after
+    # multi-user.target and display-manager.target. multi-user.target waits for
+    # tailscaled -> network-online.target -> NetworkManager-wait-online, so
+    # D-Bus-activating PPD from a graphical session stalled until the network
+    # came up. A drop-in can't clear After=, so ship the packaged unit without
+    # that line while keeping Nixpkgs' prebuilt daemon and D-Bus/polkit files.
+    powerProfilesDaemon = pkgs.runCommandLocal "cybexos-power-profiles-daemon" { } ''
+      mkdir -p $out/lib/systemd/system
+      for entry in ${pkgs.power-profiles-daemon}/*; do
+        name=$(basename "$entry")
+        if [ "$name" != lib ]; then
+          ln -s "$entry" "$out/$name"
+        fi
+      done
+      for entry in ${pkgs.power-profiles-daemon}/lib/*; do
+        name=$(basename "$entry")
+        if [ "$name" != systemd ]; then
+          ln -s "$entry" "$out/lib/$name"
+        fi
+      done
+      upstream=${pkgs.power-profiles-daemon}/lib/systemd/system/power-profiles-daemon.service
+      grep -qx 'After=multi-user.target display-manager.target' "$upstream"
+      unit=$out/lib/systemd/system/power-profiles-daemon.service
+      sed -e '/^After=multi-user\.target display-manager\.target$/d' "$upstream" > "$unit"
+      if grep -qE 'multi-user\.target|display-manager\.target|network-online\.target' "$unit"; then
+        echo "$unit still waits for multi-user, display-manager or network-online"
+        exit 1
+      fi
+      grep -qx 'BusName=org.freedesktop.UPower.PowerProfiles' "$unit"
+    '';
 in {
   config = lib.mkIf cfg.enable {
     # Cybex OS starts Hyprland itself (cybexos-session), never through UWSM.
@@ -193,6 +223,14 @@ in {
     systemd.packages = [ userSessions ];
     # Upstream's unit came with its place in multi-user.target.
     systemd.targets.multi-user.wants = [ "systemd-user-sessions.service" ];
+    # Start power-profiles-daemon early in graphical.target without waiting on
+    # multi-user.target or network-online.target, so graphical logins never
+    # stall behind NetworkManager-wait-online when querying or changing profiles.
+    services.power-profiles-daemon.package = lib.mkIf config.services.power-profiles-daemon.enable
+      (lib.mkDefault powerProfilesDaemon);
+    systemd.services.power-profiles-daemon = lib.mkIf config.services.power-profiles-daemon.enable {
+      wantedBy = [ "graphical.target" ];
+    };
     # The splash stays on screen until the desktop draws over it, as GDM does
     # it. Just before SDDM starts, plymouth-quit fills the splash's bar and
     # stops it drawing (`plymouth deactivate`), which leaves its last frame
