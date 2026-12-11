@@ -16,7 +16,10 @@
 # moment he reports back. An approach that overshoots him and comes straight
 # back must not fade him; a pointer that rests on him and moves on is never
 # pulled back; and at a fractional scale the pointer Hyprland reports and the
-# shell's output agree.
+# shell's output agree. He keeps to the workspace he was called to: on
+# another one his surface is unmapped until he is called there, and a
+# full-screen window (not a maximized one) covers him until he is called
+# over it.
 #
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
@@ -46,14 +49,15 @@
 let
   python = pkgs.python3.interpreter;
   # Moves the character while the shell is stopped: it reads shell.json as it
-  # starts. A third argument, a JSON object, sets more preferences; every
+  # starts. He claims the workspace shown as the shell starts, wherever he was
+  # before. A third argument, a JSON object, sets more preferences; every
   # other preference is left alone.
   place = pkgs.writeText "cybexos-assistant-place.py" ''
     import json, os, sys
     path = os.path.expanduser("~/.config/cybexos/shell.json")
     with open(path) as source:
         data = json.load(source)
-    data.update(assistantShown=True, assistantX=int(sys.argv[1]), assistantY=int(sys.argv[2]))
+    data.update(assistantShown=True, assistantX=int(sys.argv[1]), assistantY=int(sys.argv[2]), assistantWorkspace=0)
     data.update(json.loads(sys.argv[3]) if len(sys.argv) > 3 else {})
     with open(path + ".pointer-test", "w") as target:
         json.dump(data, target, indent=2)
@@ -125,6 +129,10 @@ let
   '';
   workspace = number: pkgs.writeShellScript "cybexos-pointer-workspace-${number}" ''
     exec hyprctl -i 0 dispatch 'hl.dsp.focus({ workspace = "${number}" })'
+  '';
+  # Toggles the probe window maximized (the bar stays) or full screen.
+  probeFullscreen = mode: pkgs.writeShellScript "cybexos-pointer-probe-${mode}" ''
+    exec hyprctl -i 0 dispatch 'hl.dsp.window.fullscreen({ mode = "${mode}", action = "toggle", window = "class:cxo-probe" })'
   '';
 in pkgs.testers.runNixOSTest {
   name = "cybexos-hyprland-pointer";
@@ -514,13 +522,35 @@ in pkgs.testers.runNixOSTest {
     drag("b-window-hover", (840, 280), (620, 480), dwell=True, window=True)
     drag("c-window-press", (620, 480), (900, 280), dwell=False, window=True)
 
-    # A quick drag on an empty workspace: every step leaves the character's
-    # disc before it can follow, and no surface has the keyboard.
+    # He keeps to the workspace he was called to: on another one he is away,
+    # his surface unmapped, until he is called there.
+    home = assistant()
+    assert home["present"] and home["workspace"] == hypr("activeworkspace")["id"], home
     user("${workspace "2"}")
     assert wait(lambda: not hypr("activewindow").get("class")), hypr("activewindow")
+    second = hypr("activeworkspace")["id"]
+    away = wait(lambda: (lambda s: s if s["screenWorkspace"] == second and not s["here"] else None)(assistant()), 5) \
+        or assistant()
+    assert away["shown"] and not away["here"] and not away["present"] and away["workspace"] == home["workspace"], away
+    assert wait(lambda: not assistant_layers(), 3), assistant_layers()
+    machine.screenshot("e-away")
+    user("cybexos-runtime ipc assistant show")
+    brought = wait(lambda: (lambda s: s if s["present"] and s["workspace"] == second else None)(assistant()), 5) \
+        or assistant()
+    assert brought["present"] and brought["workspace"] == second, brought
+    assert wait(lambda: assistant_layers(), 5), "Whiz's surface on the second workspace"
+    time.sleep(1)
+    # A quick drag on an empty workspace: every step leaves the character's
+    # disc before it can follow, and no surface has the keyboard.
     drag("e-empty-flick", (900, 280), (700, 480), dwell=False, window=False, steps=4)
     user("${workspace "1"}")
     assert wait(lambda: hypr("activewindow").get("class") == "cxo-probe"), hypr("activewindow")
+    # He stayed on the second workspace; called here, he comes along.
+    assert wait(lambda: not assistant()["here"], 5) and wait(lambda: not assistant_layers(), 3), assistant()
+    user("cybexos-runtime ipc assistant show")
+    assert wait(lambda: (lambda s: s["present"] and s["workspace"] == home["workspace"])(assistant()), 5), assistant()
+    assert wait(lambda: assistant_layers(), 5), "Whiz's surface back on the first workspace"
+    time.sleep(1)
 
     # ---- after the drags ------------------------------------------------------
     journal_start = journal_cursor()
@@ -561,6 +591,43 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot("d-window-clicked")
     machine.log("d-clicks: " + ("passed" if clicks["passed"] else "FAILED") + " " + json.dumps(
         {key: clicks[key] for key in ("clickOpensBox", "boxClosedByDesktopClick", "windowReceivesClick", "windowFocused")}))
+
+    # ---- a full-screen window covers him ---------------------------------------
+    # A maximized window keeps him; one in full screen covers his workspace,
+    # and he goes until he is called over it. Out of full screen he is back,
+    # and full screen again covers him again.
+    def probe_state():
+        return next((c.get("fullscreen") for c in hypr("clients") if c["class"] == "cxo-probe"), None)
+
+    cover = {"before": assistant()}
+    user("${probeFullscreen "maximized"}")
+    cover["maximized"] = wait(lambda: probe_state() == 1, 5) and probe_state()
+    time.sleep(1)
+    cover["maximizedKeeps"] = (lambda s: s["present"] and not s["fullscreen"])(assistant()) and bool(assistant_layers())
+    user("${probeFullscreen "maximized"}")
+    wait(lambda: probe_state() == 0, 5)
+    user("${probeFullscreen "fullscreen"}")
+    cover["fullscreen"] = wait(lambda: probe_state() == 2, 5) and probe_state()
+    cover["fullscreenCovers"] = bool(wait(lambda: (lambda s: s["fullscreen"] and s["shown"] and not s["present"])(
+        assistant()), 5)) and bool(wait(lambda: not assistant_layers(), 3))
+    machine.screenshot("g-fullscreen-covers")
+    user("cybexos-runtime ipc assistant show")
+    cover["calledOver"] = bool(wait(lambda: assistant()["present"], 5)) and bool(wait(lambda: assistant_layers(), 3))
+    machine.screenshot("g-fullscreen-called")
+    user("${probeFullscreen "fullscreen"}")
+    cover["backAfter"] = bool(wait(lambda: (lambda s: not s["fullscreen"] and s["present"])(assistant()), 5))
+    user("${probeFullscreen "fullscreen"}")
+    cover["coversAgain"] = bool(wait(lambda: (lambda s: s["fullscreen"] and not s["present"])(assistant()), 5))
+    user("${probeFullscreen "fullscreen"}")
+    cover["after"] = wait(lambda: (lambda s: s if not s["fullscreen"] and s["present"] else None)(assistant()), 5) \
+        or assistant()
+    cover["passed"] = bool(cover["maximized"] == 1 and cover["maximizedKeeps"] and cover["fullscreen"] == 2
+                           and cover["fullscreenCovers"] and cover["calledOver"] and cover["backAfter"]
+                           and cover["coversAgain"] and cover["after"]["present"])
+    machine.log("g-fullscreen: " + ("passed" if cover["passed"] else "FAILED") + " " + json.dumps(
+        {key: value for key, value in cover.items() if key not in ("before", "after")}))
+    assert wait(lambda: assistant_layers(), 3), "Whiz's surface after the full-screen window"
+    time.sleep(1)
 
     # ---- quick approaches and passes over a window -------------------------
     # He stands over the probe window, so a click that falls through him is
@@ -843,9 +910,11 @@ in pkgs.testers.runNixOSTest {
     errors = [line for line in warnings if QML_ERRORS.search(line) and "Assistant" in line]
     (out / "quickshell.log").write_text(log)
     (out / "pointer-results.json").write_text(json.dumps({"output": monitor, "drags": results, "clicks": clicks,
+                                                          "fullscreen": cover,
                                                           "approaches": approaches, "warnings": warnings,
                                                           "assistantQmlErrors": errors}, indent=2) + "\n")
     failed = [r["scenario"] for r in results if not r["passed"]] + ([] if clicks["passed"] else ["d-clicks"]) \
+        + ([] if cover["passed"] else ["g-fullscreen"]) \
         + [name for name, r in approaches.items() if not r["passed"]]
     assert not failed, "Pointer scenarios failed: " + ", ".join(failed) + "\n" + json.dumps(
         [{key: r[key] for key in ("scenario", "target", "moved", "after")} for r in results], indent=1)

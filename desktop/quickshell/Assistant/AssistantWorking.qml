@@ -423,7 +423,7 @@ AssistantSurface {
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Escape) {
                     Assistant.focusRequested = false;
-                    Assistant.tucked = true;
+                    Assistant.workingOpen = false;
                     event.accepted = true;
                 }
             }

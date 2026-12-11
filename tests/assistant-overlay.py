@@ -216,8 +216,11 @@ FRAME_COUNTER = '''
         if (!found)
             return "{}";
         const at = found.mapToItem(null, 0, 0);
+        // A menu's rows, by their entries' ids, top to bottom.
+        const rows = (found.children || []).filter(kid => kid.modelData && kid.modelData.id !== undefined)
+            .map(kid => kid.modelData.id);
         return JSON.stringify({ x: at.x, y: at.y, width: found.width, height: found.height,
-            visible: found.visible, focus: found.activeFocus });
+            visible: found.visible, focus: found.activeFocus, rows: rows });
     }
 '''
 
@@ -578,10 +581,12 @@ class Session:
         for step in range(steps + 1):
             self.pointer.move(x0 + (x1 - x0) * step / steps, y, every)
 
-    def menu_entry(self, index, count):
-        """The middle of the character's menu's `index`th of `count` entries."""
+    def menu_entry(self, entry):
+        """The middle of the character's menu's row for `entry` (its id)."""
         menu = self.wait(lambda: (lambda i: i if i.get("visible") and i.get("height") else None)(
             self.item("assistantMenu")), "the character's menu")
+        assert entry in menu["rows"], menu
+        index, count = menu["rows"].index(entry), len(menu["rows"])
         row = (menu["height"] - 2 * (count - 1)) / count
         return menu["x"] + menu["width"] / 2, menu["y"] + index * (row + 2) + row / 2
 
@@ -820,10 +825,14 @@ def main():
             time.sleep(0.2)
             session.pointer.button(True, 0x111)
             session.pointer.button(False, 0x111)
-            entry = session.menu_entry(2, 5)
+            entry = session.menu_entry("tuck")
             session.screenshot('assistant-menu.png')
             # Beside him, level with his top, never over his face.
             menu = session.item('assistantMenu')
+            # His workspace entries sit under Tuck away; Move to workspace
+            # only when his display has more than one.
+            assert [row for row in menu['rows'] if row != 'move'] == [
+                'new', 'history', 'tuck', 'allWorkspaces', 'settings', 'hide'], menu
             here = session.shell_state()
             assert menu['x'] + menu['width'] <= here['x'] or menu['x'] >= here['x'] + here['size'], (menu, here)
             assert abs(menu['y'] - here['y']) <= 8, (menu, here)
@@ -1172,20 +1181,27 @@ def main():
             # Never while a question runs, however short the delay.
             session.ipc("ask", "Show me your poses again")
             session.wait(lambda: session.shell_state().get("pose") == "reading", "Whiz at work")
+            # The working box stays closed while he works: his click opens
+            # it and a second closes it. The clicks come from here, so that
+            # no pointer leaves him.
+            assert not session.shell_state()["workingOpen"], session.shell_state()
+            session.ipc("click")
+            session.wait(lambda: session.shell_state().get("workingOpen"), "the working box to open")
+            # Past a double click's interval: a second click that quick keeps it open.
+            time.sleep(0.6)
+            session.ipc("click")
+            session.wait(lambda: not session.shell_state().get("workingOpen"), "the working box to close")
             # Motion goes off while he works, as reduced motion, the power
             # saver or an unattended session take it away: he holds still at
-            # once, the star's turn and its swing included. A click on him
-            # tucks the box away first; it comes from here, so that no
-            # pointer leaves him.
-            session.ipc("click")
+            # once, the star's turn and its swing included.
             session.ipc("setting", "reducedMotion", "true")
             # A fade already on its way (the box closing) still runs out,
             # within half a second.
             time.sleep(0.6)
             drawn = session.frames(1)
             session.ipc("setting", "reducedMotion", "false")
-            # The window still draws once a second while a question runs: the
-            # tucked box's elapsed time, which is not his. Moving, he draws 60.
+            # The window may still draw once a second while a question runs:
+            # an elapsed time, which is not his. Moving, he draws 60.
             assert drawn <= 2, f"without motion, Whiz at work drew {drawn} frames in 1 s"
             assert session.frames(1) > 30, "with motion back, he works on"
             time.sleep(3.5)

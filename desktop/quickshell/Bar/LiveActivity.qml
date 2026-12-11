@@ -144,7 +144,7 @@ QtObject {
         } else if (current.kind === "dictation") {
             Dictation.toggle();
         } else if (current.kind === "assistant-wait" || current.kind === "assistant-busy") {
-            Assistant.toggleShown(host.outputName);
+            Assistant.toggleWork(host.outputName);
         } else if (current.kind === "update-run" || current.kind === "update-ready") {
             Updates.show();
         } else if (current.kind === "reminder") {

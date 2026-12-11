@@ -45,6 +45,7 @@ var ROWS = [
     { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Changes and routines", label: "Routines", key: "", anchor: "assistant-routines", terms: "ai assistant wiz whiz schedule recurring weekly daily check automatic routine" },
     { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Behaviour", label: "Notify when Whiz finishes", key: "assistantNotify", terms: "ai assistant wiz whiz notification done finished reply ready alert" },
     { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Behaviour", label: "Whiz’s size", key: "assistantSize", terms: "ai assistant wiz whiz character size small medium large bigger smaller" },
+    { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Behaviour", label: "Show on all workspaces", key: "assistantAllWorkspaces", terms: "ai assistant wiz whiz workspace workspaces desktop every sticky pin follow" },
     { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Behaviour", label: "When the pointer rests on Whiz", key: "assistantHover", terms: "ai assistant wiz whiz hover mouse pointer status open box" },
     { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Behaviour", label: "Fade while working under Whiz", key: "assistantFade", terms: "ai assistant wiz whiz fade transparent click through out of the way" },
     { page: "assistant", tab: "wiz", pageLabel: "Assistant", group: "Behaviour", label: "Include the focused window", key: "assistantWindowContext", terms: "ai assistant wiz whiz context window title app privacy" },

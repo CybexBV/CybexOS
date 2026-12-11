@@ -431,7 +431,8 @@ test("toasts keep off the assistant's character on his output", () => {
 
 test("the toast surface takes its band from the assistant rule", () => {
     const toasts = read("NotificationToasts.qml");
-    assert.match(toasts, /shown: Assistant\.shown && !Welcome\.coversAssistant,\s*screen: Assistant\.screenName,\s*area: Assistant\.restingArea/);
+    // Only while he is on screen: out, and on the workspace his display shows.
+    assert.match(toasts, /shown: Assistant\.present && !Welcome\.coversAssistant,\s*screen: Assistant\.screenName,\s*area: Assistant\.restingArea/);
     assert.match(toasts, /NotifPolicy\.assistantClearance\(toasts\.assistant, \{[\s\S]*?\}, root\.listPad \+ root\.shadowRoom, Theme\.scaled\(NotifPolicy\.ASSISTANT_MIN_ROOM\)\)/);
     assert.match(toasts, /left: root\.onLeft \? 0 : root\.outputWidth - root\.implicitWidth,\s*right: root\.onLeft \? root\.implicitWidth : root\.outputWidth,/);
     assert.match(toasts, /band\.end - band\.start \+ listPad \* 2 \+ shadowRoom\)/, "the surface ends where the band does");
