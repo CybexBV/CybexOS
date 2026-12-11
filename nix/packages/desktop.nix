@@ -221,7 +221,7 @@ EOF
     for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml; do
       test -r "$out/share/cybexos/runtime/quickshell/Common/$module"
     done
-    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo; do
+    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo magic_arc; do
       test -r "$out/share/cybexos/runtime/quickshell/Shaders/$shader.frag.qsb"
     done
     # Precompiled QML/JS bytecode sits beside each file for instant file:// loading.

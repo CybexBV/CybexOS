@@ -471,10 +471,11 @@ its controls (nor its changed mark and reset chip), and lies in the page's
 visible area and margin, wins: before the label in the page's margin,
 pointing right; between the label and its control, pointing at the
 control; after the row, pointing left; over the row pointing down; under it
-pointing up. He arrives with a short drop and a landing, glides when a
-second call moves him, and holds still once settled (about three seconds):
-no animation and no frame drawn for him while he points. With reduced
-motion he is simply there. He waits unseen while the row is scrolled out of
+pointing up. He arrives with a short drop and a landing, flicks his wand to cast a
+brief glowing arc and border sweep across the row, glides when a second
+call moves him (casting again once settled), and holds still once settled
+(about three seconds): no animation and no frame drawn for him while he
+points. With reduced motion he is simply there. He waits unseen while the row is scrolled out of
 view. The guide ends, and he leaves, when the person changes that setting,
 leaves the page or tab, closes Settings, another jump lands (search, a Home
 link), the row goes away (a dialog closed, a group folded) or after 30
@@ -616,10 +617,35 @@ up, he faces right again); what is written ("?!", the z's) still reads the
 right way round.
 
 His magic takes the theme's accent: the runes, the spell, the lit star and
-its ring, the orb, the cauldron's brew, the wisp, the lines he writes and the
-light they cast on him. His eyes stay ice-white, and amber and red stay amber
-and red. Still pictures of him (the terminal, notifications, the installer)
-are in Cybex blue.
+its ring, the orb, the cauldron's brew, the wisp, the lines he writes, his
+wand arcs and the light they cast on him. His eyes stay ice-white, and
+amber and red stay amber and red. Still pictures of him (the terminal,
+notifications, the installer) are in Cybex blue.
+
+Between Whiz and his box, a GPU-accelerated luminous arc
+(`Assistant/AssistantMagicArc.qml`, `Shaders/magic_arc.frag`,
+`Common/WandArcHelpers.js`) connects his wand or hat star to the card on
+five moments:
+
+- **Reply ready:** Whiz flicks his wand as the reply blooms open, sending a
+  comet and tiny star glints into the box's tail with a ripple ring, border
+  glow and soft light sweep across the card (completed replies only, never
+  failed or stopped ones).
+- **Working box open:** while the working box is open during an active turn,
+  a quiet stream flows from his wand (while casting or working) or his
+  twinkling hat star (in other work poses) into the box's tail, swelling
+  gently as streamed words arrive. Closing the box unloads it at once.
+- **Approval needed:** when a turn waits for your decision, he flicks an
+  amber cast into the card's tail with an amber ripple and border sweep.
+- **Sending a question:** a brief reverse spark shoots from the box's tail
+  up to his hat star and sets it swinging.
+- **Settings guide:** when "Show me where" lands beside a row, he flicks a
+  short arc into the highlighted row edge with a border glow and sweep.
+
+The wand arcs are on by default whenever motion is allowed
+(`!Theme.reducedMotion && !Activity.idle`), skip the shader on software
+rendering, and unload their `Loader` completely at rest (0 fps, no input
+region).
 
 His hands do something in most poses. While he works they keep moving: he
 taps his chin, circles the orb, writes, waves the wand, stirs. A pose that

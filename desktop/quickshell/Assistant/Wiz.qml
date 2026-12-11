@@ -136,7 +136,7 @@ Item {
     property real pointA: stance.pointA
     property real palms: stance.palms
     // What he works with.
-    property real wand: stance.wand
+    property real wand: Math.max(stance.wand, flicking ? 1 : 0)
     property real wandA: aim ? aim.wandA : stance.wandA
     property real spell: stance.spell
     property real runes: stance.runes
@@ -177,7 +177,10 @@ Item {
     Behavior on point { enabled: root.animated; Blend {} }
     Behavior on pointA { enabled: root.animated; Blend {} }
     Behavior on palms { enabled: root.animated; Blend {} }
-    Behavior on wand { enabled: root.animated; Blend {} }
+    Behavior on wand {
+        enabled: root.animated
+        NumberAnimation { duration: root.flicking ? 80 : 320; easing.type: Easing.OutCubic }
+    }
     Behavior on wandA { enabled: root.animated; Blend {} }
     Behavior on spell { enabled: root.animated; Blend {} }
     Behavior on runes { enabled: root.animated; Blend {} }
@@ -204,8 +207,9 @@ Item {
     // Each hand, from its shoulder. Carried, they are left a little behind.
     readonly property point leftReach: Qt.point((lx - layout.shoulders[0][0]) * arms + reaction.handX,
         (ly - layout.shoulders[0][1]) * arms + reaction.handY)
-    readonly property point rightReach: Qt.point((rx - layout.shoulders[1][0]) * arms + reaction.handX,
-        (ry - layout.shoulders[1][1]) * arms + reaction.handY)
+    readonly property point rightReach: Qt.point(
+        (rx + (flickHandX - rx) * flickBlend - layout.shoulders[1][0]) * arms + reaction.handX,
+        (ry + (flickHandY - ry) * flickBlend - layout.shoulders[1][1]) * arms + reaction.handY)
 
     // The open eye gives way to the happy arc over the upper half of `happy`.
     readonly property real smile: happy < 0.4 ? 0 : Math.min(1, (happy - 0.4) / 0.4)
@@ -1828,7 +1832,7 @@ Item {
                                     visible: root.arms > 0.05
 
                                     Item {
-                                        rotation: root.wandA
+                                        rotation: root.wandA + (root.flickAngle - root.wandA) * root.flickBlend
                                         opacity: root.wand
 
                                         Item {
@@ -2461,6 +2465,59 @@ Item {
         land(false);
     }
 
+    // ---- wand cast flick and star nudge ----------------------------------------
+    // A brief wand raise and flick when Whiz casts a reply, approval or guide
+    // highlight (AssistantWindow, SettingsGuide), ending cleanly back in the
+    // underlying pose. Uses NumberAnimation alone so it completes cleanly when
+    // motion turns off (onLiveChanged).
+    property bool flicking: false
+    property real flickBlend: 0
+    property real flickAngle: 0
+    property real flickTarget: 42
+    property real flickHandX: 87
+    property real flickHandY: 94
+
+    // aim: 1 below, -1 above, 0 aside.
+    function flickWandCast(aim) {
+        if (!live)
+            return;
+        wandCast.stop();
+        if (aim < 0) {
+            flickHandX = 92;
+            flickHandY = 81;
+            flickAngle = 22;
+            flickTarget = -56;
+        } else if (aim === 0) {
+            flickHandX = 90;
+            flickHandY = 90;
+            flickAngle = -26;
+            flickTarget = 12;
+        } else {
+            flickHandX = 87;
+            flickHandY = 94;
+            flickAngle = -46;
+            flickTarget = 42;
+        }
+        flickBlend = 0;
+        flicking = true;
+        wandCast.start();
+    }
+
+    function nudgeStar() {
+        if (!live)
+            return;
+        swinging.restart();
+    }
+
+    SequentialAnimation {
+        id: wandCast
+        NumberAnimation { target: root; property: "flickBlend"; to: 1; duration: 120; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "flickAngle"; to: root.flickTarget; duration: 130; easing.type: Easing.OutBack }
+        PauseAnimation { duration: 300 }
+        NumberAnimation { target: root; property: "flickBlend"; to: 0; duration: 280; easing.type: Easing.InOutCubic }
+        onFinished: root.flicking = false
+    }
+
     SequentialAnimation {
         id: startling
         ParallelAnimation {
@@ -2570,6 +2627,9 @@ Item {
             crooking.complete();
             popIn.complete();
             popOut.complete();
+            wandCast.complete();
+            flicking = false;
+            flickBlend = 0;
             poofing = false;
             tidy.stop();
             fuss = false;

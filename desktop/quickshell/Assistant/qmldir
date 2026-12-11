@@ -10,6 +10,7 @@ AssistantComposer AssistantComposer.qml
 AssistantConversationRow AssistantConversationRow.qml
 AssistantFailure AssistantFailure.qml
 AssistantHistory AssistantHistory.qml
+AssistantMagicArc AssistantMagicArc.qml
 AssistantMarkdown AssistantMarkdown.qml
 AssistantModelPicker AssistantModelPicker.qml
 AssistantReply AssistantReply.qml

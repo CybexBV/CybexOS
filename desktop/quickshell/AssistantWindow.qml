@@ -9,6 +9,7 @@ import "Common"
 import "Assistant"
 import "Popovers/Drawer"
 import "Common/AssistantHelpers.js" as AssistantHelpers
+import "Common/WandArcHelpers.js" as WandArcHelpers
 import "Common/WorkspaceHelpers.js" as WorkspaceHelpers
 
 // The Cybex OS Assistant on screen (docs/assistant.md): the character, and the
@@ -220,6 +221,7 @@ PanelWindow {
             cursorProbe.pending = false;
             stopRefocus();
             Assistant.fileOver = false;
+            stopMagic();
         }
         Qt.callLater(root.enter);
     }
@@ -331,6 +333,166 @@ PanelWindow {
                 character.poofIn();
             else if (root.visible)
                 character.poofOut();
+        }
+    }
+
+    // ---- wand magic arcs and anticipation bloom -----------------------------
+    property string castKind: "reply"
+    property var lastDockRect: null
+    property real dockBloomScale: 1
+    property real dockBloomShift: 0
+    property real dockBloomOpacity: 1
+    readonly property bool magicLive: !Theme.reducedMotion && !Activity.idle
+        && root.visible && !root.covered && !Assistant.capturing && root.tuck === ""
+    readonly property bool streamWanted: root.showWorking && root.dockShown
+        && Assistant.busy && !Assistant.waiting && root.magicLive
+    readonly property var arcDockRect: {
+        if (dock.width > 0 && dock.height > 0)
+            return { x: dock.x, y: dock.y, width: dock.width, height: dock.height };
+        const h = root.lastDockRect ? root.lastDockRect.height : Theme.scaled(160);
+        return {
+            x: root.dockPlace.x,
+            y: root.dockPlace.above ? root.dockPlace.anchorY - h : root.dockPlace.anchorY,
+            width: root.dockPlace.width,
+            height: h
+        };
+    }
+    readonly property var liveArcSpec: (root.streamWanted || (magicArc.casting && magicArc.castTracksLive))
+        ? WandArcHelpers.assistantArc({
+            kind: magicArc.casting ? root.castKind : "stream",
+            charRect: { x: character.x, y: character.y, width: character.width, height: character.height },
+            dockRect: root.arcDockRect,
+            above: root.dockPlace.above,
+            facing: Assistant.facing,
+            pose: Assistant.pose,
+            radius: Theme.panelRadius,
+            tailWidth: Theme.scaled(18),
+            rig: WizArt.wiz
+        }) : null
+
+    function resetDockBloom() {
+        dockBloom.stop();
+        dockBloomScale = 1;
+        dockBloomShift = 0;
+        dockBloomOpacity = 1;
+    }
+
+    function stopMagic() {
+        sendNudge.stop();
+        streamPulse.stop();
+        magicArc.stopCast();
+        resetDockBloom();
+    }
+
+    function playDockBloom() {
+        if (!magicLive) {
+            resetDockBloom();
+            return;
+        }
+        dockBloom.stop();
+        dockBloomOpacity = 0.02;
+        dockBloomScale = 0.972;
+        dockBloomShift = root.dockPlace.above ? -Theme.scaled(6) : Theme.scaled(6);
+        dockBloom.start();
+    }
+
+    function triggerMagic(kind) {
+        if (!magicLive || !root.entered || root.dragging || root.tuck !== "")
+            return;
+        if (kind === "send") {
+            const rect = (dock.width > 0 && dock.height > 0)
+                ? { x: dock.x, y: dock.y, width: dock.width, height: dock.height }
+                : root.lastDockRect;
+            if (!rect)
+                return;
+            const spec = WandArcHelpers.assistantArc({
+                kind: "send",
+                charRect: { x: character.x, y: character.y, width: character.width, height: character.height },
+                dockRect: rect,
+                above: root.dockPlace.above,
+                facing: Assistant.facing,
+                pose: Assistant.pose,
+                radius: Theme.panelRadius,
+                tailWidth: Theme.scaled(18),
+                rig: WizArt.wiz
+            });
+            castKind = "send";
+            magicArc.cast(spec, { color: Theme.accent, radius: Theme.panelRadius, duration: 680, trackLive: false });
+            sendNudge.restart();
+            return;
+        }
+        if (kind === "reply" || kind === "approval") {
+            const isApproval = kind === "approval";
+            castKind = kind;
+            character.flickWandCast(root.dockPlace.above ? -1 : 1);
+            playDockBloom();
+            const fallbackSpec = WandArcHelpers.assistantArc({
+                kind: kind,
+                charRect: { x: character.x, y: character.y, width: character.width, height: character.height },
+                dockRect: root.arcDockRect,
+                above: root.dockPlace.above,
+                facing: Assistant.facing,
+                pose: Assistant.pose,
+                radius: Theme.panelRadius,
+                tailWidth: Theme.scaled(18),
+                rig: WizArt.wiz
+            });
+            magicArc.cast(fallbackSpec, {
+                color: isApproval ? Theme.amber : Theme.accent,
+                radius: Theme.panelRadius,
+                duration: isApproval ? 1100 : 1150,
+                trackLive: true
+            });
+        }
+    }
+
+    onMagicLiveChanged: {
+        if (!magicLive)
+            stopMagic();
+    }
+    onDraggingChanged: {
+        if (dragging)
+            stopMagic();
+    }
+    onDockShownChanged: {
+        if (dockShown && dock.width > 0 && dock.height > 0)
+            lastDockRect = { x: dock.x, y: dock.y, width: dock.width, height: dock.height };
+        else if (!dockShown)
+            resetDockBloom();
+    }
+
+    SequentialAnimation {
+        id: dockBloom
+        PauseAnimation { duration: 130 }
+        ParallelAnimation {
+            NumberAnimation { target: root; property: "dockBloomOpacity"; to: 1; duration: 210; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "dockBloomScale"; to: 1; duration: 230; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "dockBloomShift"; to: 0; duration: 230; easing.type: Easing.OutCubic }
+        }
+    }
+
+    Timer {
+        id: sendNudge
+        interval: 340
+        onTriggered: {
+            if (root.magicLive)
+                character.nudgeStar();
+        }
+    }
+
+    Timer {
+        id: streamPulse
+        interval: 700
+    }
+
+    Connections {
+        target: Assistant
+        function onMagicEvent(kind) {
+            root.triggerMagic(kind);
+        }
+        function onStreamSerialChanged() {
+            if (root.streamWanted)
+                streamPulse.restart();
         }
     }
 
@@ -1010,10 +1172,29 @@ PanelWindow {
             width: root.dockPlace.width
             height: current ? current.height : 0
             y: root.dockPlace.above ? root.dockPlace.anchorY - height : root.dockPlace.anchorY
-            opacity: root.dockShown ? 1 : 0
+            opacity: root.dockShown ? root.dockBloomOpacity : 0
             visible: opacity > 0.01
+            transform: [
+                Scale {
+                    origin.x: dock.tailX
+                    origin.y: root.dockPlace.above ? dock.height : 0
+                    xScale: root.dockBloomScale
+                    yScale: root.dockBloomScale
+                },
+                Translate { y: root.dockBloomShift }
+            ]
+
+            onHeightChanged: {
+                if (root.dockShown && width > 0 && height > 0)
+                    root.lastDockRect = { x: x, y: y, width: width, height: height };
+            }
+            onYChanged: {
+                if (root.dockShown && width > 0 && height > 0)
+                    root.lastDockRect = { x: x, y: y, width: width, height: height };
+            }
 
             Behavior on opacity {
+                enabled: !dockBloom.running
                 NumberAnimation { duration: Theme.popoutFadeInDuration }
             }
 
@@ -1080,6 +1261,17 @@ PanelWindow {
                     room: dock.room
                 }
             }
+        }
+
+        // Luminous wand arcs between Whiz and his box (non-interactive, 0 fps at rest).
+        AssistantMagicArc {
+            id: magicArc
+            z: 20
+            streamSpec: root.liveArcSpec
+            streaming: root.streamWanted
+            streamColor: Theme.accent
+            streamRadius: Theme.panelRadius
+            streamIntensity: streamPulse.running ? 1.45 : 1.0
         }
 
         // What the input mask admits of the box: nothing while it is hidden.
