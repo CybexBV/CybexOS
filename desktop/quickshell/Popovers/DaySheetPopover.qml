@@ -130,20 +130,33 @@ Surface {
         return agendaEventCardHeight + agendaRowGap;
     }
 
+    // Every open starts on today: this month, today selected and the agenda
+    // scrolled to today. A warm reopen arrives through onVisibleChanged; the
+    // first open after the host loads the panel does not, because the panel
+    // is already visible when it finishes loading.
+    function openOnToday() {
+        monthOffset = 0;
+        const now = new Date();
+        selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        emptyAnchorDayMs = -1;
+        viewMode = "agenda";
+        activeEvent = null;
+        deleteConfirming = false;
+        activePicker = "";
+        formError = "";
+        Calendar.clearMutationError();
+        pendingScrollToSelected = true;
+        Qt.callLater(() => root.scrollToDay(root.todayDayMs, false));
+    }
+
+    Component.onCompleted: {
+        if (visible)
+            openOnToday();
+    }
+
     onVisibleChanged: {
         if (visible) {
-            monthOffset = 0;
-            const now = new Date();
-            selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            emptyAnchorDayMs = -1;
-            viewMode = "agenda";
-            activeEvent = null;
-            deleteConfirming = false;
-            activePicker = "";
-            formError = "";
-            Calendar.clearMutationError();
-            pendingScrollToSelected = true;
-            Qt.callLater(() => root.scrollToDay(root.todayDayMs, false));
+            openOnToday();
         } else {
             agendaScrollAnim.stop();
             viewMode = "agenda";
