@@ -20,6 +20,7 @@ function read(relative) {
 const EXPECTED_SHADERS = [
     "biometric_halo",
     "dock_caustic",
+    "magic_arc",
     "media_aura",
     "specular_rim",
     "voice_silk",
