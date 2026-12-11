@@ -1,11 +1,9 @@
-# Cybex OS 1.0.65
+# Cybex OS 1.0.66
 
-Common desktop shortcuts—including Settings, Notifications, Control Center, Keyboard Shortcuts and Clipboard History—now open directly without extra helper startups. Long notification and notes lists only build the items on screen, and quick Alt+Tab taps reliably switch back to your previous window.
+Whiz now casts glowing magic wand arcs when a reply opens, an approval card needs your answer, you send a question, or he points out a setting in Settings. While his working box is open during an active turn, a soft stream flows from his wand or hat star and swells as words arrive. All wand animations pause under reduced motion and draw nothing at rest.
 
-Settings opens faster after sign-in while keeping page switches smooth. The Network, Region, Input and Shortcuts pages read your computer's state directly, and previews for wallpapers, clipboard images and files load much faster.
+Whiz also keeps out of the way while he works: his box stays closed until you click him, press Super+I or open the clock's live activity, and his menubar button shows just the icon. He stays on the workspace where you called him (with Move to workspace and Show on all workspaces in his menu and Settings) and fades out behind full-screen windows.
 
-Whiz stays smooth during long streamed replies instead of stalling the screen, and long conversation and dictation histories open quickly. Capture Studio shows recent screenshots and recordings without waiting for the video encoder check, and Launcher file and calculator searches wait for the new result when you press Enter while typing.
-
-Software shows a quick preview while checking your installed apps, scrolls smoothly when expanding hundreds of packages, and searches the package catalogue through a local index. Flathub app pages and update checks fetch their sources in parallel, automatic background update checks reuse cached firmware metadata until you ask for a fresh check, and default-app lookups use a fast local cache.
+The menubar appears faster at sign-in without waiting on system network or Bluetooth services, and power profiles become ready earlier. The Calendar popover now opens on today the first time you load it.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
