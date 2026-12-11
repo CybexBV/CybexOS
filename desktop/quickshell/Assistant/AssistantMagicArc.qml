@@ -25,6 +25,8 @@ Item {
 
     property bool casting: false
     property int castSerial: 0
+    property int castMode: 0
+    property var castDark: null
     property color castColor: Theme.accent
     property real castRadius: Theme.panelRadius
     property int castDuration: 1150
@@ -58,6 +60,8 @@ Item {
         }
         castTracksLive = opts.trackLive === true;
         castSpec = spec || null;
+        castMode = opts.mode !== undefined ? opts.mode : 0;
+        castDark = opts.dark !== undefined ? opts.dark : null;
         castColor = opts.color !== undefined ? opts.color : Theme.accent;
         castRadius = opts.radius !== undefined ? opts.radius : Theme.panelRadius;
         castDuration = opts.duration !== undefined ? opts.duration : 1150;
@@ -71,6 +75,8 @@ Item {
             return;
         casting = false;
         castSpec = null;
+        castMode = 0;
+        castDark = null;
         castTracksLive = false;
     }
 
@@ -79,6 +85,8 @@ Item {
             return;
         casting = false;
         castSpec = null;
+        castMode = 0;
+        castDark = null;
         castTracksLive = false;
         castFinished();
     }
@@ -113,10 +121,11 @@ Item {
             readonly property vector2d u_p3: spec ? Qt.vector2d(spec.p3.x, spec.p3.y) : Qt.vector2d(0, 0)
             readonly property real u_radius: root.casting ? root.castRadius : root.streamRadius
             property real u_progress: 0.0
-            readonly property real u_mode: root.casting ? 0.0 : 1.0
+            readonly property real u_mode: root.casting ? root.castMode : 1.0
             readonly property real u_intensity: root.casting ? 1.0 : root.smoothIntensity
             readonly property real u_sweepDir: spec ? spec.sweepDir : 0.0
-            readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+            readonly property real u_dark: (root.casting && root.castDark !== null)
+                ? (root.castDark ? 1.0 : 0.0) : (Theme.dark ? 1.0 : 0.0)
 
             fragmentShader: Qt.resolvedUrl("../Shaders/magic_arc.frag.qsb")
 

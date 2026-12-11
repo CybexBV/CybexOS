@@ -254,6 +254,96 @@ function settingsArc(opts) {
     return cropSpec(p0, p1, p2, p3, ring, sweepDir, opts.margin);
 }
 
+// Arc geometry for centred vertical layouts (Software Update progress bar,
+// empty Notes popover): sweeps out around the right flank of the headline and
+// body copy so the curve never slices across text.
+function flankedArc(opts) {
+    if (!opts || !opts.charRect || !opts.targetRect)
+        return null;
+    var facing = opts.facing < 0 ? -1 : 1;
+    var p0 = opts.origin === "star"
+        ? starOrigin(opts.charRect, facing, opts.rig)
+        : wandTip(opts.charRect, facing, opts.aim || "below", opts.rig);
+    var target = opts.targetRect;
+    var entryFrac = opts.entryFrac != null ? clamp(opts.entryFrac, 0.08, 0.92) : 0.5;
+    var p3 = opts.entryEdge === "right"
+        ? { x: target.x + target.width, y: target.y + target.height * 0.5 }
+        : { x: target.x + target.width * entryFrac, y: target.y + target.height * 0.5 };
+    var offset = opts.flankOffset != null ? opts.flankOffset : 76;
+    var flankX = target.x + target.width + offset;
+    if (opts.stageWidth > 0)
+        flankX = Math.min(opts.stageWidth - 20, flankX);
+    flankX = Math.max(flankX, Math.max(p0.x, p3.x) + 28);
+    var p1 = { x: flankX, y: p0.y - 4 };
+    var p2 = { x: flankX - 4, y: p3.y + 4 };
+    return cropSpec(p0, p1, p2, p3, target, opts.sweepDir == null ? 3 : opts.sweepDir, opts.margin);
+}
+
+// Arc geometry for horizontal / card-to-target casts (Welcome Hello bubble,
+// Welcome Connect sign-in, Welcome System Check amber Ask Whiz, Launcher Ask
+// Whiz row): vaults smoothly above intervening text to land on targetPoint.
+function directArc(opts) {
+    if (!opts || !opts.charRect || !opts.targetPoint)
+        return null;
+    var facing = opts.facing < 0 ? -1 : 1;
+    var p0 = opts.origin === "wand"
+        ? wandTip(opts.charRect, facing, opts.aim || "aside", opts.rig)
+        : starOrigin(opts.charRect, facing, opts.rig);
+    var p3 = opts.targetPoint;
+    var lift = opts.lift != null ? opts.lift : 28;
+    var midX = (p0.x + p3.x) * 0.5;
+    var arcTop = Math.min(p0.y, p3.y) - lift;
+    var p1 = { x: p0.x + (midX - p0.x) * 0.65, y: arcTop };
+    var p2 = { x: p3.x - (p3.x - midX) * 0.65, y: arcTop };
+    var sweepDir = opts.sweepDir != null ? opts.sweepDir : (p3.x >= p0.x ? 2 : 3);
+    return cropSpec(p0, p1, p2, p3, opts.cardRect || null, sweepDir, opts.margin);
+}
+
+// Short inward spark pulling into Whiz's hat star (file drop catch, Launcher
+// Ask Whiz hand-off receive).
+function inwardArc(opts) {
+    if (!opts || !opts.charRect || !opts.fromPoint)
+        return null;
+    var facing = opts.facing < 0 ? -1 : 1;
+    var p0 = opts.fromPoint;
+    var p3 = starOrigin(opts.charRect, facing, opts.rig);
+    var lift = opts.lift != null ? opts.lift : 22;
+    var midX = (p0.x + p3.x) * 0.5;
+    var arcTop = Math.min(p0.y, p3.y) - lift;
+    var p1 = { x: p0.x + (midX - p0.x) * 0.65, y: arcTop };
+    var p2 = { x: p3.x - (p3.x - midX) * 0.65, y: arcTop };
+    return cropSpec(p0, p1, p2, p3, null, 0, opts.margin);
+}
+
+// Point-centred landing ripple box (Bring Whiz here / screen move).
+function rippleSpec(opts) {
+    if (!opts || !opts.point)
+        return null;
+    var pt = opts.point;
+    return cropSpec(pt, pt, pt, pt, null, 0, opts.margin == null ? 52 : opts.margin);
+}
+
+// Exact cubic Bezier matching WelcomeWindow's piecewise OutQuad/InQuad hop
+// parabola so the stardust trail stays locked behind Whiz through touchdown.
+function hopTrailArc(opts) {
+    if (!opts || !opts.from || !opts.to)
+        return null;
+    var fromSize = opts.fromSize || 0;
+    var toSize = opts.toSize || fromSize;
+    var p0 = { x: opts.from.x + fromSize * 0.5, y: opts.from.y + fromSize * 0.5 };
+    var p3 = { x: opts.to.x + toSize * 0.5, y: opts.to.y + toSize * 0.5 };
+    var midSize = (fromSize + toSize) * 0.5;
+    var rawApex = opts.apex != null ? opts.apex + midSize * 0.5 : Math.min(p0.y, p3.y) - 60;
+    var apexY = Math.min(p0.y, p3.y, rawApex);
+    var rise = Math.max(1, p0.y - apexY);
+    var fall = Math.max(1, p3.y - apexY);
+    var qx = (p0.x + p3.x) * 0.5;
+    var qy = apexY - Math.sqrt(rise * fall);
+    var p1 = { x: p0.x + (2 / 3) * (qx - p0.x), y: p0.y + (2 / 3) * (qy - p0.y) };
+    var p2 = { x: p3.x + (2 / 3) * (qx - p3.x), y: p3.y + (2 / 3) * (qy - p3.y) };
+    return cropSpec(p0, p1, p2, p3, null, 0, opts.margin == null ? 52 : opts.margin);
+}
+
 var exported = {
     MARGIN: MARGIN,
     FLICK_POSE: FLICK_POSE,
@@ -263,7 +353,12 @@ var exported = {
     cropSpec: cropSpec,
     streamsFromWand: streamsFromWand,
     assistantArc: assistantArc,
-    settingsArc: settingsArc
+    settingsArc: settingsArc,
+    flankedArc: flankedArc,
+    directArc: directArc,
+    inwardArc: inwardArc,
+    rippleSpec: rippleSpec,
+    hopTrailArc: hopTrailArc
 };
 
 if (typeof module !== "undefined" && module.exports)

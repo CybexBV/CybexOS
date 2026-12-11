@@ -15,7 +15,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 u_p3;         // cubic Bezier end (local pixels)
     float u_radius;    // card corner radius in pixels
     float u_progress;  // 0..1 one-shot progress (mode 0) or 0..1 looping phase (mode 1)
-    float u_mode;      // 0 = one-shot cast, 1 = live stream
+    float u_mode;      // 0 = one-shot cast, 1 = live stream, 2 = landing ripple, 3 = hop trail + landing ripple
     float u_intensity; // 1.0 steady, >1.0 when streaming words flush
     float u_sweepDir;  // 0 = top->bottom, 1 = bottom->top, 2 = left->right, 3 = right->left
     float u_dark;      // 1.0 dark theme, 0.0 light theme
@@ -254,28 +254,41 @@ void main() {
             addGlow(rgb, alpha, baseCol, outerStroke);
             addGlow(rgb, alpha, hiCol, innerStroke);
 
-            // Clipped directional translucent light sweep across the card surface.
+            // Clipped directional translucent light sweep across the card surface
+            // (and a brighter bi-directional illumination wave on slim progress bars).
             float insideCard = 1.0 - smoothstep(-0.75, 0.5, dCard);
-            if (insideCard > 0.001 && p > 0.47 && p < 0.92) {
-                float uSweep = clamp((p - 0.47) / 0.44, 0.0, 1.0);
-                float coord;
-                if (ubuf.u_sweepDir < 0.5)
-                    coord = (px.y - ubuf.u_card.y) / max(ubuf.u_card.w, 1.0);
-                else if (ubuf.u_sweepDir < 1.5)
-                    coord = 1.0 - (px.y - ubuf.u_card.y) / max(ubuf.u_card.w, 1.0);
-                else if (ubuf.u_sweepDir < 2.5)
-                    coord = (px.x - ubuf.u_card.x) / max(ubuf.u_card.z, 1.0);
-                else
-                    coord = 1.0 - (px.x - ubuf.u_card.x) / max(ubuf.u_card.z, 1.0);
-
-                float sweepPos = mix(-0.22, 1.24, easeOutCubic(uSweep));
-                float band = exp(-pow((coord - sweepPos) / 0.17, 2.0));
+            float slimBar = smoothstep(22.0, 10.0, min(ubuf.u_card.z, ubuf.u_card.w));
+            if (insideCard > 0.001 && slimBar > 0.01) {
+                addGlow(rgb, alpha, hiCol, insideCard * borderEnv * slimBar * mix(0.24, 0.34, dark));
+            }
+            if (insideCard > 0.001 && p > 0.47 && p < 0.94) {
+                float uSweep = clamp((p - 0.47) / 0.45, 0.0, 1.0);
                 float sweepEnv = sin(uSweep * PI);
-                float sweepAlpha = band * sweepEnv * insideCard * mix(0.11, 0.16, dark);
-                addGlow(rgb, alpha, hiCol, sweepAlpha);
+                if (slimBar > 0.5) {
+                    // Expanding bi-directional luminous pulse racing out from u_p3 along the bar.
+                    float spread = easeOutCubic(uSweep) * max(ubuf.u_card.z, 1.0) * 0.92;
+                    float distWave = abs(abs(px.x - ubuf.u_p3.x) - spread);
+                    float band = exp(-pow(distWave / 34.0, 2.0));
+                    addGlow(rgb, alpha, hotCol, band * sweepEnv * insideCard * mix(0.45, 0.68, dark));
+                } else {
+                    float coord;
+                    if (ubuf.u_sweepDir < 0.5)
+                        coord = (px.y - ubuf.u_card.y) / max(ubuf.u_card.w, 1.0);
+                    else if (ubuf.u_sweepDir < 1.5)
+                        coord = 1.0 - (px.y - ubuf.u_card.y) / max(ubuf.u_card.w, 1.0);
+                    else if (ubuf.u_sweepDir < 2.5)
+                        coord = (px.x - ubuf.u_card.x) / max(ubuf.u_card.z, 1.0);
+                    else
+                        coord = 1.0 - (px.x - ubuf.u_card.x) / max(ubuf.u_card.z, 1.0);
+
+                    float sweepPos = mix(-0.22, 1.24, easeOutCubic(uSweep));
+                    float band = exp(-pow((coord - sweepPos) / 0.17, 2.0));
+                    float sweepAlpha = band * sweepEnv * insideCard * mix(0.11, 0.16, dark);
+                    addGlow(rgb, alpha, hiCol, sweepAlpha);
+                }
             }
         }
-    } else {
+    } else if (ubuf.u_mode < 1.5) {
         // ---- Continuous live stream (working pill open) ---------------------
         float phase = fract(ubuf.u_progress);
         float boost = clamp(ubuf.u_intensity, 0.6, 1.8);
@@ -344,6 +357,82 @@ void main() {
             float localMask = exp(-d3 * d3 / (64.0 * 64.0));
             float rimGlow = exp(-pow(dCard / 2.2, 2.0)) * 0.36 * localMask * arrivalPulse * boost * contrast;
             addGlow(rgb, alpha, hiCol, rimGlow);
+        }
+    } else if (ubuf.u_mode < 2.5) {
+        // ---- Landing ripple & star sparkle burst at u_p3 (Bring Whiz here) ---
+        float p = clamp(ubuf.u_progress, 0.0, 1.0);
+        vec2 d3 = px - ubuf.u_p3;
+        float r3 = length(d3);
+
+        float rad1 = 4.0 + 36.0 * easeOutCubic(p);
+        float ring1 = exp(-pow((r3 - rad1) / 2.1, 2.0)) * pow(1.0 - p, 1.45) * 0.78 * contrast;
+        addGlow(rgb, alpha, hiCol, ring1);
+
+        if (p > 0.12) {
+            float p2 = clamp((p - 0.12) / 0.88, 0.0, 1.0);
+            float rad2 = 2.0 + 25.0 * easeOutCubic(p2);
+            float ring2 = exp(-pow((r3 - rad2) / 1.5, 2.0)) * pow(1.0 - p2, 1.45) * 0.52 * contrast;
+            addGlow(rgb, alpha, baseCol, ring2);
+        }
+
+        float flashEnv = smoothstep(0.0, 0.10, p) * pow(1.0 - smoothstep(0.10, 0.65, p), 1.5);
+        addGlow(rgb, alpha, baseCol, exp(-r3 * r3 / (18.0 * 18.0)) * 0.45 * flashEnv * glowBoost);
+        addGlow(rgb, alpha, hotCol, starGlint(d3, 9.0 * flashEnv, 0.25 + p * 0.9) * 0.85 * flashEnv);
+
+        for (int j = 0; j < 4; ++j) {
+            float ang = float(j) * (PI * 0.5) + 0.42 + p * 0.45;
+            float dist = 9.0 + 28.0 * easeOutCubic(p);
+            vec2 sp = ubuf.u_p3 + vec2(cos(ang), sin(ang)) * dist;
+            float spEnv = smoothstep(0.0, 0.12, p) * pow(1.0 - p, 1.35);
+            addGlow(rgb, alpha, hotCol, starGlint(px - sp, 4.4 * (0.4 + 0.6 * (1.0 - p)), ang) * 0.84 * spEnv);
+        }
+    } else {
+        // ---- Parabolic hop comet trail (WelcomeWindow corner hand-off) -------
+        // Linear flight occupies p in [0.0, 0.846] (880 ms of 1040 ms total),
+        // then absorbs cleanly into u_p3 while AssistantWindow plays the
+        // unclipped touchdown ripple (mode 2) on the desktop character.
+        float p = clamp(ubuf.u_progress, 0.0, 1.0);
+        float flightFrac = 0.846;
+        float headT = p / flightFrac;
+        float tailLen = 0.42;
+
+        if (headT > 0.0 && headT < 1.0 + tailLen) {
+            float behind = headT - bestT;
+            if (behind >= 0.0 && behind <= tailLen) {
+                float uTail = clamp(1.0 - behind / tailLen, 0.0, 1.0);
+                float frontCap = smoothstep(0.0, 0.045, behind);
+                float edgeMask = smoothstep(0.0, 0.03, bestT);
+                float absorb = 1.0 - smoothstep(1.0, 1.0 + tailLen * 0.45, headT);
+                float widthPx = mix(1.0, 4.2, uTail * uTail);
+                float body = exp(-pow(distCurve / widthPx, 2.0)) * pow(uTail, 1.4) * frontCap * edgeMask * absorb;
+                float aura = exp(-pow(distCurve / (widthPx * 3.0), 2.0)) * pow(uTail, 1.7) * 0.42 * glowBoost * frontCap * edgeMask * absorb;
+                vec3 trailCol = mix(baseCol, hotCol, smoothstep(0.28, 0.94, uTail));
+                addGlow(rgb, alpha, baseCol, aura);
+                addGlow(rgb, alpha, trailCol, body * 0.88);
+            }
+
+            // Drifting four-point Whiz stars shed along the flight path.
+            for (int i = 0; i < 8; ++i) {
+                float fi = float(i);
+                float tSpawn = 0.08 + fi * 0.115;
+                float age = (headT - tSpawn) / 0.36;
+                if (age > 0.0 && age < 1.0) {
+                    vec2 basePt = cubicBezier(ubuf.u_p0, ubuf.u_p1, ubuf.u_p2, ubuf.u_p3, tSpawn);
+                    vec2 tang = cubicTangent(ubuf.u_p0, ubuf.u_p1, ubuf.u_p2, ubuf.u_p3, tSpawn);
+                    vec2 nrm = normalize(vec2(-tang.y, tang.x) + vec2(1e-4, 0.0));
+                    float side = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+                    float drift = (6.0 + mod(fi * 3.1, 8.0)) * easeOutCubic(age) * side;
+                    vec2 spPos = basePt + nrm * drift + vec2(0.0, 4.0 * age);
+                    float spEnv = sin(age * PI);
+                    vec2 dSp = px - spPos;
+                    if (mod(fi, 2.0) < 0.5) {
+                        addGlow(rgb, alpha, hotCol, starGlint(dSp, 5.4 * (0.4 + 0.6 * spEnv), age * 1.1 + fi) * 0.88 * spEnv);
+                    } else {
+                        float rSp = length(dSp);
+                        addGlow(rgb, alpha, hiCol, exp(-rSp * rSp / (2.4 * 2.4)) * 0.78 * spEnv);
+                    }
+                }
+            }
         }
     }
 
