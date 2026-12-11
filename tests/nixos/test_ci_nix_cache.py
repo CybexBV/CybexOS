@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -43,6 +44,7 @@ class PrepareTest(unittest.TestCase):
         self.env = Path(directory.name, 'github-env')
         self.mounted = {self.shared, self.slot}
         self.used = {self.shared: 10, self.slot: 10}
+        self.total = {self.shared: 1000, self.slot: 1000}
         self.calls = []
         self.broken = set()  # commands that fail, by their first word
 
@@ -53,7 +55,16 @@ class PrepareTest(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, command)
                 return mock.Mock(returncode=1)
             if command[0] == 'rm':
-                shutil.rmtree(command[-1], ignore_errors=True)
+                if command[1] == '-f':
+                    for target in command[2:]:
+                        Path(target).unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(command[-1], ignore_errors=True)
+            elif command[0] == 'touch':
+                for target in command[2:]:
+                    p = Path(target)
+                    if p.exists():
+                        os.utime(p, None)
             elif command[0] == 'mv':
                 Path(command[-2]).rename(command[-1])
             elif command[0] == 'install':
@@ -61,7 +72,8 @@ class PrepareTest(unittest.TestCase):
                     Path(path).mkdir(parents=True, exist_ok=True)
             return mock.Mock(returncode=0)
         for name, replacement in (('sudo', run), ('persistent', lambda volume: Path(volume) in self.mounted),
-                                  ('percent_used', lambda volume: self.used[Path(volume)])):
+                                  ('percent_used', lambda volume: self.used[Path(volume)]),
+                                  ('volume_bytes', lambda volume: self.total[Path(volume)])):
             patcher = mock.patch.object(cache, name, side_effect=replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -124,6 +136,51 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(env['CI_NIX_CACHE'], str(self.slot / 'nix'))
         self.assertTrue((self.slot / 'nix' / 'nar' / 'kept.nar.zst').exists())
 
+    def test_a_nearly_full_slot_cache_prunes_oldest_entries_preserving_closures(self):
+        self.mounted.discard(self.shared)
+        nar_dir = self.slot / 'nix' / 'nar'
+        nar_dir.mkdir(parents=True)
+        h_old = '1' * 32
+        h_dep = '2' * 32
+        h_new = '3' * 32
+
+        def write_entry(h, nar_name, size, refs, mtime):
+            (nar_dir / nar_name).write_bytes(b'x' * min(size, 16))
+            ref_line = f'References: {" ".join(refs)}\n' if refs else ''
+            info = self.slot / 'nix' / f'{h}.narinfo'
+            info.write_text(f'StorePath: /nix/store/{h}-pkg\nURL: nar/{nar_name}\nFileSize: {size}\n{ref_line}')
+            os.utime(info, (mtime, mtime))
+
+        # Total volume is 1000 bytes -> TARGET_PERCENT (45%) budget is 450 bytes.
+        # h_new (200) depends on older h_dep (180) -> closure 380 <= 450 (both kept).
+        # h_old (300) is unreferenced and oldest -> evicted.
+        write_entry(h_old, 'old.nar.zst', 300, [], 100)
+        write_entry(h_dep, 'dep.nar.zst', 180, [], 200)
+        write_entry(h_new, 'new.nar.zst', 200, [f'{h_dep}-dep'], 300)
+        # Simulate disk usage dropping once pruning runs.
+        readings = iter([cache.FULL_PERCENT, 38])
+        with mock.patch.object(cache, 'percent_used', side_effect=lambda _: next(readings)):
+            env = self.prepare()
+        self.assertEqual(env['CI_NIX_CACHE'], str(self.slot / 'nix'))
+        self.assertTrue((self.slot / 'nix' / f'{h_new}.narinfo').exists())
+        self.assertTrue((self.slot / 'nix' / f'{h_dep}.narinfo').exists())
+        self.assertTrue((nar_dir / 'new.nar.zst').exists())
+        self.assertTrue((nar_dir / 'dep.nar.zst').exists())
+        self.assertFalse((self.slot / 'nix' / f'{h_old}.narinfo').exists())
+        self.assertFalse((nar_dir / 'old.nar.zst').exists())
+        self.assertIn('pruned 1 old cache entries (1 archives)', self.output)
+        self.assertNotIn('clearing the Nix cache', self.output)
+
+    def test_slot_cache_falls_back_to_full_clear_if_pruning_stays_full(self):
+        self.mounted.discard(self.shared)
+        (self.slot / 'nix' / 'nar').mkdir(parents=True)
+        (self.slot / 'nix' / 'nar' / 'orphan.nar.zst').write_bytes(b'nar')
+        self.used[self.slot] = cache.FULL_PERCENT
+        env = self.prepare()
+        self.assertEqual(env['CI_NIX_CACHE'], str(self.slot / 'nix'))
+        self.assertFalse((self.slot / 'nix' / 'nar' / 'orphan.nar.zst').exists())
+        self.assertIn('clearing the Nix cache', self.output)
+
     def test_without_a_volume_nothing_is_cleared_or_kept(self):
         self.mounted.clear()
         env = self.prepare()
@@ -154,6 +211,21 @@ class SaveTest(unittest.TestCase):
                                              'file:///shared-cache/nix?compression=zstd&parallel-compression=true',
                                              '--stdin'])
         self.assertEqual(copy.kwargs['input'], BUILT + '\n')
+
+    def test_save_refreshes_mtimes_for_used_cached_entries(self):
+        with tempfile.TemporaryDirectory(prefix='ci-nix-save-') as tmp:
+            cache_dir = Path(tmp, 'nix')
+            cache_dir.mkdir()
+            built_info = cache_dir / f'{"a" * 32}.narinfo'
+            fetched_info = cache_dir / f'{"b" * 32}.narinfo'
+            built_info.write_text('StorePath: ' + BUILT + '\nURL: nar/a.nar.zst\n')
+            fetched_info.write_text('StorePath: ' + FETCHED + '\nURL: nar/b.nar.zst\n')
+            touched = []
+            with mock.patch.object(cache, 'sudo', side_effect=lambda *cmd, **_: touched.append(cmd)):
+                self.save([mock.Mock(returncode=0)], str(cache_dir))
+            self.assertEqual(len(touched), 1)
+            self.assertEqual(touched[0][:2], ('touch', '-c'))
+            self.assertEqual(set(touched[0][2:]), {str(built_info), str(fetched_info)})
 
     def test_a_failed_copy_never_fails_the_job(self):
         self.save([mock.Mock(returncode=1)], '/cache/nix')
