@@ -456,7 +456,8 @@ Singleton {
         I18n.tr("Check this computer for missing drivers and other problems.")
 
     signal focusComposer()
-    // Visual cues for AssistantWindow's wand arc: "reply", "approval", "send".
+    // Visual cues for AssistantWindow's wand arc:
+    // "reply", "approval", "send", "receive", "drop", "summon".
     signal magicEvent(string kind)
 
     // ---- presence ------------------------------------------------------------
@@ -466,8 +467,10 @@ Singleton {
     function show(outputName, automatic) {
         if (!available)
             return;
+        const movedScreen = !!(outputName && outputName !== Settings.assistantScreen && Screens.byName(outputName));
+        const movedHere = !present && Settings.assistantShown && !here;
         arriving = !present;
-        if (outputName && outputName !== Settings.assistantScreen && Screens.byName(outputName))
+        if (movedScreen)
             moveTo(outputName, Settings.assistantX, Settings.assistantY);
         else if (Settings.assistantScreen === "" && screen)
             Settings.set("assistantScreen", screen.name);
@@ -483,6 +486,8 @@ Singleton {
             replyOpen = true;
             if (turn && turn.status === "completed")
                 magicEvent("reply");
+        } else if (!automatic && (movedScreen || movedHere) && Settings.assistantTuck === "") {
+            magicEvent("summon");
         }
     }
 
@@ -1232,6 +1237,8 @@ Singleton {
         closeHistory();
         if (!aside && !standalone && present && Settings.assistantTuck === "")
             magicEvent("send");
+        else if (standalone && Settings.assistantTuck === "")
+            magicEvent("receive");
         const wasBusy = busy;
         request("turn.start", params, (result, error) => {
             if (error) {
@@ -2011,6 +2018,8 @@ Singleton {
             notice = I18n.tr("Attached to your next question in this conversation.");
         if (chips.length === 0)
             return;
+        if (Settings.assistantTuck === "")
+            magicEvent("drop");
         fileSizes.owner = owner;
         fileSizes.chips = chips;
         fileSizes.running = false;

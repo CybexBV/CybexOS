@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Assistant" as Character
+import "../Common/WandArcHelpers.js" as WandArcHelpers
 
 // Ready, as the installer's done screen: the headline, three cards that
 // recap the choices, what the system check found, and the optional extras
@@ -18,6 +19,43 @@ import "../Assistant" as Character
 Item {
     id: root
     readonly property Character.Wiz perch: wiz
+    // Warm amber cast toward Ask Whiz only when the system check finishes with
+    // findings; checking and clean results stay completely calm.
+    readonly property bool askReady: visible && !check.waiting && !check.failed
+        && check.count > 0 && askButton.visible && Welcome.handOff === ""
+    property bool askCastDone: false
+    onAskReadyChanged: {
+        if (!askReady) {
+            askCastDone = false;
+            askCastTimer.stop();
+            finishArc.stopCast();
+        }
+    }
+    Timer {
+        id: askCastTimer
+        interval: 160
+        running: root.askReady && !root.askCastDone
+        onTriggered: {
+            root.askCastDone = true;
+            if (!root.askReady || wiz.width <= 0 || askButton.width <= 0)
+                return;
+            const wPos = wiz.mapToItem(root, 0, 0);
+            const bPos = askButton.mapToItem(root, 0, 0);
+            const btnRect = { x: bPos.x, y: bPos.y, width: askButton.width, height: askButton.height };
+            const spec = WandArcHelpers.directArc({
+                charRect: { x: wPos.x, y: wPos.y, width: wiz.width, height: wiz.height },
+                targetPoint: { x: btnRect.x + btnRect.width * 0.5, y: btnRect.y },
+                cardRect: btnRect,
+                origin: "star",
+                facing: 1,
+                lift: Kiosk.px(34),
+                sweepDir: 2,
+                rig: WizArt.wiz
+            });
+            if (finishArc.cast(spec, { color: Kiosk.amber, radius: askButton.radius, dark: true, duration: 920 }))
+                wiz.flickWandCast(0);
+        }
+    }
     readonly property var labels: ({webapps: I18n.tr("Web apps"),
         fingerprint: I18n.tr("Fingerprint"), security: I18n.tr("Security keys"), backup: I18n.tr("Backups"),
         accounts: I18n.tr("Online accounts")})
@@ -256,6 +294,7 @@ Item {
                         width: childrenRect.width
                         height: childrenRect.height
                         KioskButton {
+                            id: askButton
                             objectName: "readyAskAssistant"
                             visible: Assistant.agentReady && check.count > 0
                             small: true
@@ -403,5 +442,11 @@ Item {
             tone: "red"
             wrapMode: Text.WordWrap
         }
+    }
+
+    Character.AssistantMagicArc {
+        id: finishArc
+        objectName: "finishMagicArc"
+        z: 10
     }
 }

@@ -641,6 +641,20 @@ five moments:
   up to his hat star and sets it swinging.
 - **Settings guide:** when "Show me where" lands beside a row, he flicks a
   short arc into the highlighted row edge with a border glow and sweep.
+- **Software Update:** when a busy stage starts (checking, preparing,
+  installing, finishing), he flicks his wand once, curving an arc around the
+  heading to light up the progress bar briefly; other update pages stay calm.
+- **Welcome guide:** a greeting spark into his speech bubble on Hello, a
+  wake-up arc onto the checkmark when Connect sign-in succeeds, an amber arc
+  onto **Ask Whiz** on Ready only when the system check has findings (no blue
+  animation while checking or when clean), and a stardust comet trail along
+  his corner hop with a touchdown ripple when he lands on the desktop.
+- **Launcher, Notes and desktop:** a single spark across the Launcher's
+  **Ask Whiz** row when a search misses (plus an inward receive spark when
+  Enter hands the question to him), a downward wand glint onto **Write a
+  note** when the empty Notes popover opens, an inward catch spark on file
+  drops, and a landing ripple when **Bring Whiz here** moves him across
+  screens or workspaces.
 
 The wand arcs are on by default whenever motion is allowed
 (`!Theme.reducedMotion && !Activity.idle`), skip the shader on software

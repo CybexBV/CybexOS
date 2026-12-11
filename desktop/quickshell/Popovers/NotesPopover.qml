@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/NotesHelpers.js" as NotesHelpers
+import "../Common/WandArcHelpers.js" as WandArcHelpers
 import "../Assistant"
 import "../Common/PanelRegistryData.js" as PanelRegistry
 
@@ -458,9 +459,49 @@ Surface {
                         - (overviewStatus.visible
                             ? overviewStatus.height + overviewColumn.spacing : 0))) : 0
                 clip: true
+                readonly property bool emptyShown: root.visible && !root.editing && root.empty
+                property bool emptyCastDone: false
                 Accessible.role: Accessible.StaticText
                 Accessible.name: I18n.tr("No notes yet")
                 Accessible.description: I18n.tr("Jot down a thought, a list or a link.")
+
+                onEmptyShownChanged: {
+                    if (!emptyShown) {
+                        emptyCastDone = false;
+                        emptyCastTimer.stop();
+                        emptyArc.stopCast();
+                    }
+                }
+
+                // Subtle downward wand glint onto "Write a note" once when the
+                // empty popover opens; settles cleanly to 0 fps.
+                Timer {
+                    id: emptyCastTimer
+                    interval: 110
+                    running: emptyState.emptyShown && !emptyState.emptyCastDone
+                    onTriggered: {
+                        emptyState.emptyCastDone = true;
+                        if (!emptyState.emptyShown || emptyWiz.width <= 0 || writeButton.width <= 0)
+                            return;
+                        const wPos = emptyWiz.mapToItem(emptyState, 0, 0);
+                        const bPos = writeButton.mapToItem(emptyState, 0, 0);
+                        const spec = WandArcHelpers.flankedArc({
+                            charRect: { x: wPos.x, y: wPos.y, width: emptyWiz.width, height: emptyWiz.height },
+                            targetRect: { x: bPos.x, y: bPos.y, width: writeButton.width, height: writeButton.height },
+                            origin: "wand",
+                            aim: "aside",
+                            facing: 1,
+                            stageWidth: emptyState.width,
+                            flankOffset: Theme.scaled(34),
+                            entryEdge: "right",
+                            sweepDir: 3,
+                            margin: Theme.scaled(20),
+                            rig: WizArt.wiz
+                        });
+                        if (emptyArc.cast(spec, { color: Theme.accent, radius: writeButton.radius, duration: 780 }))
+                            emptyWiz.flickWandCast(0);
+                    }
+                }
 
                 Column {
                     id: emptyColumn
@@ -470,6 +511,8 @@ Surface {
 
                     // Pointing down at Write a note: look here.
                     Wiz {
+                        id: emptyWiz
+                        objectName: "notesEmptyWiz"
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Theme.scaled(64)
                         height: Theme.scaled(64)
@@ -504,6 +547,12 @@ Surface {
                         Accessible.name: I18n.tr("Write a note")
                         onTriggered: root.beginNew()
                     }
+                }
+
+                AssistantMagicArc {
+                    id: emptyArc
+                    objectName: "notesEmptyArc"
+                    z: 5
                 }
             }
 

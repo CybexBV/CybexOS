@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import "../Common"
 import "../Common/Format.js" as Format
+import "../Common/WandArcHelpers.js" as WandArcHelpers
 import "../Assistant" as AssistantUi
 
 // A centred status: Whiz showing how things stand, what is happening, and
@@ -20,6 +21,65 @@ Flickable {
     property real progress: -1
     property string progressLabel: ""
     default property alias content: extra.data
+
+    // Single wand gesture when a busy phase starts: curves around the heading
+    // to light up the progress bar briefly, then settles to 0 fps.
+    readonly property string busyCastKey: visible && busy ? title : ""
+    property string lastCastKey: ""
+
+    function scheduleProgressCast() {
+        if (busyCastKey === "") {
+            lastCastKey = "";
+            castDelay.stop();
+            progressArc.stopCast();
+            return;
+        }
+        if (busyCastKey !== lastCastKey) {
+            lastCastKey = busyCastKey;
+            castDelay.restart();
+        }
+    }
+
+    onBusyCastKeyChanged: scheduleProgressCast()
+    Component.onCompleted: scheduleProgressCast()
+
+    Timer {
+        id: castDelay
+        interval: 90
+        onTriggered: {
+            if (!root.visible || !root.busy || track.width <= 0 || updateWiz.width <= 0)
+                return;
+            const charRect = {
+                x: column.x + updateWiz.x,
+                y: column.y + updateWiz.y,
+                width: updateWiz.width,
+                height: updateWiz.height
+            };
+            const targetRect = {
+                x: column.x + track.x,
+                y: column.y + track.y,
+                width: track.width,
+                height: track.height
+            };
+            const entryFrac = root.progress >= 0
+                ? Math.max(0.18, Math.min(0.86, root.progress))
+                : 0.58;
+            const spec = WandArcHelpers.flankedArc({
+                charRect: charRect,
+                targetRect: targetRect,
+                origin: "wand",
+                aim: "below",
+                facing: 1,
+                stageWidth: root.width,
+                flankOffset: Theme.scaled(86),
+                entryFrac: entryFrac,
+                sweepDir: 3,
+                rig: WizArt.wiz
+            });
+            if (progressArc.cast(spec, { color: Theme.accent, radius: track.radius, duration: 1220 }))
+                updateWiz.flickWandCast(1);
+        }
+    }
 
     contentWidth: width
     contentHeight: Math.max(height, column.implicitHeight + Theme.scaled(64))
@@ -41,6 +101,7 @@ Flickable {
 
         // Decorative, as the icon he replaces was: the heading says it.
         AssistantUi.Wiz {
+            id: updateWiz
             objectName: "updateWiz"
             anchors.horizontalCenter: parent.horizontalCenter
             width: Theme.scaled(128)
@@ -128,5 +189,11 @@ Flickable {
             topPadding: Theme.scaled(12)
             spacing: Theme.scaled(14)
         }
+    }
+
+    AssistantUi.AssistantMagicArc {
+        id: progressArc
+        objectName: "updateProgressArc"
+        z: 5
     }
 }

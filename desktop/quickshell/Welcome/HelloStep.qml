@@ -5,6 +5,7 @@ import Quickshell.Io
 import "../Common"
 import "../Assistant" as Character
 import "../Common/KeybindEditor.js" as Editor
+import "../Common/WandArcHelpers.js" as WandArcHelpers
 
 // Hello, in the installer's welcome-screen composition: the kicker, the
 // headline and the lead on the left with what comes next, and a card on the
@@ -66,7 +67,36 @@ Item {
     // The step exists while the guide is closed too, so the greeting counts
     // from when it is on screen.
     property bool greeting: true
+    property bool helloCastDone: false
     Timer { interval: 2500; running: root.visible && root.greeting; onTriggered: root.greeting = false }
+    onVisibleChanged: {
+        if (!visible) {
+            helloCastDone = false;
+            helloArc.stopCast();
+        }
+    }
+    Timer {
+        id: helloCastTimer
+        interval: 160
+        running: root.visible && root.greeting && !root.helloCastDone
+        onTriggered: {
+            root.helloCastDone = true;
+            if (!root.visible || bubble.width <= 0 || helloWiz.width <= 0)
+                return;
+            const spec = WandArcHelpers.directArc({
+                charRect: { x: helloWiz.x, y: helloWiz.y, width: helloWiz.width, height: helloWiz.height },
+                targetPoint: { x: bubble.x + bubble.width, y: bubble.y + bubble.height * 0.45 },
+                cardRect: { x: bubble.x, y: bubble.y, width: bubble.width, height: bubble.height },
+                origin: "star",
+                facing: 1,
+                lift: Kiosk.px(20),
+                sweepDir: 3,
+                rig: WizArt.wiz
+            });
+            if (helloArc.cast(spec, { color: Kiosk.accent, radius: bubble.radius, dark: true, duration: 820 }))
+                helloWiz.nudgeStar();
+        }
+    }
     // One read for the keycap, once on screen; the default key until it arrives.
     Claim { active: root.visible && Assistant.available && !Keybindings.loaded; onClaimed: Keybindings.refresh() }
     readonly property var assistantKeys: Keybindings.loaded ? Keybindings.keysFor("shell.assistant") : ["SUPER + I"]
@@ -381,5 +411,11 @@ Item {
         x: Kiosk.px(1140) - width / 2
         y: installed.y - height * helloWiz.layout.ground[1] / 120
         pose: root.greeting ? "greeting" : "idle"
+    }
+
+    Character.AssistantMagicArc {
+        id: helloArc
+        objectName: "helloMagicArc"
+        z: 10
     }
 }

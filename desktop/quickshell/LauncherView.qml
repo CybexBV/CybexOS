@@ -3,6 +3,7 @@ import QtQuick
 import "Common"
 import "Common/LauncherNavigation.js" as Navigation
 import "Common/Monogram.js" as Monogram
+import "Common/WandArcHelpers.js" as WandArcHelpers
 import "Assistant"
 import "Popovers"
 
@@ -806,6 +807,33 @@ Surface {
     // then he holds still but for a blink; nothing loops while the launcher
     // is open.
     component AskWiz: Item {
+        id: askRow
+
+        // One quick horizontal spark across the row the first time a search
+        // misses; never loops while the user keeps typing.
+        Timer {
+            id: askCastTimer
+            interval: 45
+            running: true
+            onTriggered: {
+                if (!askRow.visible || askRow.width <= 0 || askWiz.width <= 0 || enterKey.width <= 0)
+                    return;
+                const spec = WandArcHelpers.directArc({
+                    charRect: { x: askWiz.x, y: askWiz.y, width: askWiz.width, height: askWiz.height },
+                    targetPoint: { x: enterKey.x + enterKey.width * 0.5, y: enterKey.y + enterKey.height * 0.5 },
+                    cardRect: { x: 0, y: 0, width: askRow.width, height: askRow.height },
+                    origin: "star",
+                    facing: 1,
+                    lift: Theme.scaled(7),
+                    sweepDir: 2,
+                    margin: Theme.scaled(12),
+                    rig: WizArt.wiz
+                });
+                if (askArc.cast(spec, { color: Theme.accent, radius: Theme.rowRadius, duration: 720 }))
+                    askWiz.nudgeStar();
+            }
+        }
+
         // A touch below the middle: his hat's tip reaches higher above the
         // middle than his feet reach below it.
         Wiz {
@@ -878,6 +906,12 @@ Surface {
                 font.weight: Theme.weightMedium
                 color: Theme.textDim
             }
+        }
+
+        AssistantMagicArc {
+            id: askArc
+            objectName: "launcherAskArc"
+            z: 5
         }
     }
 }

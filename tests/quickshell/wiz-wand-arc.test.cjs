@@ -136,8 +136,153 @@ test("AssistantMagicArc is default-on, GPU-guarded, and unloads cleanly at rest"
     const frag = fs.readFileSync(path.join(shellDir, "Shaders/magic_arc.frag"), "utf8");
     assert.match(frag, /starGlint/);
     assert.match(frag, /ubuf\.u_mode < 0\.5/);
+    assert.match(frag, /ubuf\.u_mode < 1\.5/);
+    assert.match(frag, /ubuf\.u_mode < 2\.5/);
+    assert.match(frag, /slimBar/);
     assert.match(frag, /ubuf\.u_sweepDir/);
     assert.match(frag, /ubuf\.u_dark/);
+});
+
+test("flankedArc, directArc, inwardArc, rippleSpec and hopTrailArc produce exact local geometry", () => {
+    // Software Update: single flanked arc clears centred headline/body and lands on progress bar.
+    const suChar = { x: 256, y: 80, width: 128, height: 128 };
+    const suBar = { x: 130, y: 290, width: 380, height: 6 };
+    const suSpec = Arc.flankedArc({
+        charRect: suChar, targetRect: suBar, origin: "wand", aim: "below",
+        facing: 1, stageWidth: 720, flankOffset: 86, entryFrac: 0.44, sweepDir: 3, rig: W
+    });
+    assert.ok(suSpec);
+    assert.equal(suSpec.x + suSpec.card.x, suBar.x);
+    assert.equal(suSpec.y + suSpec.card.y, suBar.y);
+    assert.equal(suSpec.card.width, suBar.width);
+    assert.equal(suSpec.card.height, suBar.height);
+    assert.ok(suSpec.x + suSpec.p1.x > suBar.x + suBar.width, "control point clears right of heading and bar");
+    assert.ok(suSpec.x + suSpec.p1.x <= 700, "flank stays clamped inside stage width");
+    assert.ok(Math.abs((suSpec.x + suSpec.p3.x) - (suBar.x + suBar.width * 0.44)) < 1e-6);
+
+    // Empty Notes: entryEdge "right" lands on Write a note's right edge.
+    const npChar = { x: 116, y: 12, width: 64, height: 64 };
+    const npBtn = { x: 80, y: 132, width: 136, height: 32 };
+    const npSpec = Arc.flankedArc({
+        charRect: npChar, targetRect: npBtn, origin: "wand", aim: "aside",
+        facing: 1, stageWidth: 296, flankOffset: 34, entryEdge: "right", sweepDir: 3, rig: W
+    });
+    assert.ok(Math.abs((npSpec.x + npSpec.p3.x) - (npBtn.x + npBtn.width)) < 1e-6);
+
+    // Direct horizontal/card arc (Welcome System Check amber Ask Whiz, Hello bubble, Launcher row).
+    const scChar = { x: 40, y: 240, width: 96, height: 96 };
+    const askBtn = { x: 820, y: 266, width: 112, height: 38 };
+    const scSpec = Arc.directArc({
+        charRect: scChar,
+        targetPoint: { x: askBtn.x + askBtn.width * 0.5, y: askBtn.y },
+        cardRect: askBtn,
+        origin: "star",
+        facing: 1,
+        lift: 34,
+        sweepDir: 2,
+        rig: W
+    });
+    const scStar = Arc.starOrigin(scChar, 1, W);
+    assert.ok(Math.abs((scSpec.x + scSpec.p0.x) - scStar.x) < 1e-6);
+    assert.ok(scSpec.y + scSpec.p1.y < Math.min(scStar.y, askBtn.y), "arc vaults above text");
+    assert.equal(scSpec.sweepDir, 2);
+    assert.equal(scSpec.card.width, askBtn.width);
+
+    // Inward catch / receive arc lands cleanly on Whiz's hat star with no card glow.
+    const deskChar = { x: 1700, y: 60, width: 88, height: 88 };
+    const dropSpec = Arc.inwardArc({ charRect: deskChar, fromPoint: { x: 1580, y: 30 }, facing: 1, rig: W });
+    const deskStar = Arc.starOrigin(deskChar, 1, W);
+    assert.equal(dropSpec.card.width, 0);
+    assert.ok(Math.abs((dropSpec.x + dropSpec.p3.x) - deskStar.x) < 1e-6);
+    assert.ok(Math.abs((dropSpec.y + dropSpec.p3.y) - deskStar.y) < 1e-6);
+
+    // Landing ripple spec centres symmetrically around the target point.
+    const rip = Arc.rippleSpec({ point: { x: 1744, y: 128 }, margin: 52 });
+    assert.equal(rip.width, 104);
+    assert.equal(rip.height, 104);
+    assert.equal(rip.p0.x, 52);
+    assert.equal(rip.p3.y, 52);
+
+    // Hop trail cubic Bezier reproduces WelcomeWindow's exact OutQuad/InQuad parabola apex.
+    const from = { x: 150, y: 420 };
+    const to = { x: 1760, y: 740 };
+    const apex = 350;
+    const fromSize = 96;
+    const toSize = 88;
+    const hop = Arc.hopTrailArc({ from, to, apex, fromSize, toSize });
+    const p0y = from.y + fromSize * 0.5;
+    const p3y = to.y + toSize * 0.5;
+    const apexCenterY = apex + ((fromSize + toSize) * 0.5) * 0.5;
+    const rise = p0y - apexCenterY;
+    const fall = p3y - apexCenterY;
+    const tPeak = Math.sqrt(rise) / (Math.sqrt(rise) + Math.sqrt(fall));
+    const u = 1 - tPeak;
+    const evalY = hop.y + (
+        u * u * u * hop.p0.y
+        + 3 * u * u * tPeak * hop.p1.y
+        + 3 * u * tPeak * tPeak * hop.p2.y
+        + tPeak * tPeak * tPeak * hop.p3.y
+    );
+    const evalX = hop.x + (
+        u * u * u * hop.p0.x
+        + 3 * u * u * tPeak * hop.p1.x
+        + 3 * u * tPeak * tPeak * hop.p2.x
+        + tPeak * tPeak * tPeak * hop.p3.x
+    );
+    const expectedX = (from.x + fromSize * 0.5) + ((to.x + toSize * 0.5) - (from.x + fromSize * 0.5)) * tPeak;
+    assert.ok(Math.abs(evalY - apexCenterY) < 1e-5, `parabola apex matches (${evalY} vs ${apexCenterY})`);
+    assert.ok(Math.abs(evalX - expectedX) < 1e-5, `linear x matches (${evalX} vs ${expectedX})`);
+});
+
+test("Software Update, Welcome, Launcher, Notes and Desktop polish wire Wave 2 animations cleanly", () => {
+    const suStatus = read("SoftwareUpdate/StatusPage.qml");
+    assert.match(suStatus, /objectName: "updateProgressArc"/);
+    assert.match(suStatus, /WandArcHelpers\.flankedArc/);
+    assert.match(suStatus, /updateWiz\.flickWandCast\(1\)/);
+    assert.match(suStatus, /readonly property string busyCastKey: visible && busy \? title : ""/);
+    assert.doesNotMatch(read("SoftwareUpdate/WhatsNewPage.qml"), /AssistantMagicArc/, "non-busy Software Update pages stay calm");
+
+    const welcomeWin = read("WelcomeWindow.qml");
+    assert.match(welcomeWin, /objectName: "welcomeHopTrail"/);
+    assert.match(welcomeWin, /WandArcHelpers\.hopTrailArc/);
+    assert.match(welcomeWin, /mode: 3/);
+    assert.match(welcomeWin, /hopTrail\.stopCast\(\)/);
+
+    const hello = read("Welcome/HelloStep.qml");
+    assert.match(hello, /objectName: "helloMagicArc"/);
+    assert.match(hello, /WandArcHelpers\.directArc/);
+    assert.match(hello, /helloWiz\.nudgeStar\(\)/);
+
+    const connect = read("Welcome/ConnectStep.qml");
+    assert.match(connect, /objectName: "connectMagicArc"/);
+    assert.match(connect, /property bool sawUnready: false/);
+    assert.match(connect, /wizItem\.flickWandCast\(0\)/);
+
+    const finish = read("Welcome/FinishStep.qml");
+    assert.match(finish, /objectName: "finishMagicArc"/);
+    assert.match(finish, /color: Kiosk\.amber/, "System Check uses warm amber cast toward Ask Whiz only");
+    assert.doesNotMatch(finish, /color: Kiosk\.accent/, "System Check has no blue animation");
+    assert.match(finish, /check\.count > 0 && askButton\.visible/);
+
+    const launcher = read("LauncherView.qml");
+    assert.match(launcher, /objectName: "launcherAskArc"/);
+    assert.match(launcher, /askWiz\.nudgeStar\(\)/);
+
+    const notes = read("Popovers/NotesPopover.qml");
+    assert.match(notes, /objectName: "notesEmptyArc"/);
+    assert.match(notes, /WandArcHelpers\.flankedArc/);
+    assert.match(notes, /emptyWiz\.flickWandCast\(0\)/);
+
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /magicEvent\("summon"\)/);
+    assert.match(assistant, /magicEvent\("receive"\)/);
+    assert.match(assistant, /magicEvent\("drop"\)/);
+
+    const window = read("AssistantWindow.qml");
+    assert.match(window, /root\.triggerMagic\("ripple"\)/);
+    assert.match(window, /WandArcHelpers\.rippleSpec/);
+    assert.match(window, /WandArcHelpers\.inwardArc/);
+    assert.match(window, /property string pendingMagic: ""/);
 });
 
 test("Assistant, AssistantWindow, Wiz and SettingsGuide wire all five wand moments safely", () => {

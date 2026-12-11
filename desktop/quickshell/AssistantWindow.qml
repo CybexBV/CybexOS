@@ -205,7 +205,10 @@ PanelWindow {
     Connections {
         target: Welcome
         function onAssistantArrived() {
-            Qt.callLater(character.arrive);
+            Qt.callLater(() => {
+                character.arrive();
+                root.triggerMagic("ripple");
+            });
         }
     }
 
@@ -247,6 +250,14 @@ PanelWindow {
                 character.poofIn();
         }
         settle.restart();
+        if (pendingMagic !== "" && !covered) {
+            Qt.callLater(() => {
+                const pending = root.pendingMagic;
+                root.pendingMagic = "";
+                if (pending !== "")
+                    root.triggerMagic(pending);
+            });
+        }
     }
 
     // ---- his workspace (Assistant.here) ---------------------------------------
@@ -338,6 +349,8 @@ PanelWindow {
 
     // ---- wand magic arcs and anticipation bloom -----------------------------
     property string castKind: "reply"
+    property string pendingMagic: ""
+    property point lastDropPoint: Qt.point(-1, -1)
     property var lastDockRect: null
     property real dockBloomScale: 1
     property real dockBloomShift: 0
@@ -382,6 +395,8 @@ PanelWindow {
         streamPulse.stop();
         magicArc.stopCast();
         resetDockBloom();
+        if (!Assistant.shown || Theme.reducedMotion)
+            pendingMagic = "";
     }
 
     function playDockBloom() {
@@ -397,6 +412,67 @@ PanelWindow {
     }
 
     function triggerMagic(kind) {
+        if (kind === "summon" || kind === "ripple" || kind === "drop" || kind === "receive") {
+            if (!root.entered) {
+                if (!Theme.reducedMotion && !Activity.idle && !root.covered && !Assistant.capturing && root.tuck === "")
+                    pendingMagic = kind;
+                return;
+            }
+            if (!magicLive || root.dragging || root.tuck !== "")
+                return;
+            if (kind === "summon") {
+                Qt.callLater(() => {
+                    if (!root.magicLive || !root.entered || root.dragging || root.tuck !== "")
+                        return;
+                    character.arrive();
+                    root.castKind = "summon";
+                    magicArc.cast(WandArcHelpers.rippleSpec({
+                        point: {
+                            x: character.x + character.width * 0.5,
+                            y: character.y + character.height * 0.78
+                        }
+                    }), { mode: 2, color: Theme.accent, duration: 580, trackLive: false });
+                });
+                return;
+            }
+            if (kind === "ripple") {
+                castKind = kind;
+                magicArc.cast(WandArcHelpers.rippleSpec({
+                    point: {
+                        x: character.x + character.width * 0.5,
+                        y: character.y + character.height * 0.78
+                    }
+                }), { mode: 2, color: Theme.accent, duration: 580, trackLive: false });
+                return;
+            }
+            const charRect = { x: character.x, y: character.y, width: character.width, height: character.height };
+            const towardCenter = character.x + character.width * 0.5 > root.width * 0.5 ? -1 : 1;
+            let fromPt;
+            if (kind === "drop" && lastDropPoint.x >= 0) {
+                fromPt = {
+                    x: AssistantHelpers.clamp(lastDropPoint.x + towardCenter * Theme.scaled(72), 20, Math.max(20, root.width - 20)),
+                    y: AssistantHelpers.clamp(lastDropPoint.y - Theme.scaled(42), 20, Math.max(20, root.height - 20))
+                };
+                lastDropPoint = Qt.point(-1, -1);
+            } else {
+                fromPt = {
+                    x: AssistantHelpers.clamp(character.x + character.width * 0.5 + towardCenter * Theme.scaled(kind === "drop" ? 86 : 118),
+                        20, Math.max(20, root.width - 20)),
+                    y: AssistantHelpers.clamp(character.y - Theme.scaled(kind === "drop" ? 32 : 44),
+                        20, Math.max(20, root.height - 20))
+                };
+            }
+            const inSpec = WandArcHelpers.inwardArc({
+                charRect: charRect,
+                fromPoint: fromPt,
+                facing: Assistant.facing,
+                rig: WizArt.wiz
+            });
+            castKind = kind;
+            if (magicArc.cast(inSpec, { color: Theme.accent, duration: 640, trackLive: false }))
+                sendNudge.restart();
+            return;
+        }
         if (!magicLive || !root.entered || root.dragging || root.tuck !== "")
             return;
         if (kind === "send") {
@@ -475,8 +551,11 @@ PanelWindow {
         id: sendNudge
         interval: 340
         onTriggered: {
-            if (root.magicLive)
-                character.nudgeStar();
+            if (!root.magicLive)
+                return;
+            character.nudgeStar();
+            if (root.castKind === "drop" || root.castKind === "receive")
+                character.arrive();
         }
     }
 
@@ -965,6 +1044,7 @@ PanelWindow {
                 }
                 onDropped: drop => {
                     if (drop.hasUrls) {
+                        root.lastDropPoint = Qt.point(character.x + drop.x, character.y + drop.y);
                         Assistant.attachUrls(drop.urls);
                         drop.accept();
                     }
