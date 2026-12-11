@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import "../Common"
 import "../Common/SettingsGuide.js" as Guide
+import "../Common/WandArcHelpers.js" as WandArcHelpers
 import "../Assistant" as AssistantUi
 
 // "Show me where" (docs/assistant.md): while Settings.guideKey names a row,
@@ -200,6 +201,7 @@ Item {
 
     function hide() {
         finder.stop();
+        guideArc.stopCast();
         if (!shown)
             return;
         leaving = true;
@@ -210,11 +212,39 @@ Item {
     }
 
     function gone() {
+        guideArc.stopCast();
         shown = false;
         leaving = false;
         row = null;
         page = null;
         spot = null;
+    }
+
+    function guideArcSpec() {
+        if (!spot || !ring || !area)
+            return null;
+        const spec = WandArcHelpers.settingsArc({
+            spot: spot,
+            ringRect: ring,
+            rig: WizArt.wiz
+        });
+        if (!spec)
+            return null;
+        spec.x -= area.x;
+        spec.y -= area.y;
+        return spec;
+    }
+
+    function castAtRow() {
+        if (!motion || !shown || leaving || !inView)
+            return;
+        const spec = guideArcSpec();
+        if (!spec)
+            return;
+        const figure = wizLoader.item as Figure;
+        if (figure)
+            figure.flick();
+        guideArc.cast(spec, { color: Theme.accent, radius: Theme.rowRadius, duration: 1080, trackLive: true });
     }
 
     Connections {
@@ -306,6 +336,24 @@ Item {
         onLoaded: (item as Figure).enter()
     }
 
+    // Wand cast from Whiz into the highlighted row, clipped to the page area so
+    // it never crosses the Settings header or sidebar rail.
+    Item {
+        id: arcClip
+        visible: root.shown && !root.leaving && root.inView && root.area !== null
+        x: root.area ? root.area.x : 0
+        y: root.area ? root.area.y : 0
+        width: root.area ? root.area.width : 0
+        height: root.area ? root.area.height : 0
+        clip: true
+
+        AssistantUi.AssistantMagicArc {
+            id: guideArc
+            visible: arcClip.visible
+            streamSpec: guideArc.casting ? root.guideArcSpec() : null
+        }
+    }
+
     component Figure: Item {
         id: figure
         objectName: "settingsGuideWiz"
@@ -350,6 +398,10 @@ Item {
             departing.restart();
         }
 
+        function flick() {
+            wiz.flickWandCast(spot ? (spot.aside ? 0 : spot.boxAbove ? -1 : 1) : 0);
+        }
+
         SequentialAnimation {
             id: arriving
             ScriptAction { script: { figure.drop = -Theme.scaled(14); figure.opacity = 0; } }
@@ -357,7 +409,12 @@ Item {
                 NumberAnimation { target: figure; property: "drop"; to: 0; duration: 220; easing.type: Easing.InQuad }
                 NumberAnimation { target: figure; property: "opacity"; to: 1; duration: 160 }
             }
-            ScriptAction { script: wiz.arrive() }
+            ScriptAction {
+                script: {
+                    wiz.arrive();
+                    root.castAtRow();
+                }
+            }
         }
 
         SequentialAnimation {
@@ -375,6 +432,7 @@ Item {
             onTriggered: {
                 figure.gliding = false;
                 wiz.arrive();
+                root.castAtRow();
             }
         }
 

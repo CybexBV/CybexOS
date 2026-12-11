@@ -260,6 +260,8 @@ Singleton {
         if (unread && hasReply && !busy && Settings.assistantTuck === "") {
             unread = false;
             replyOpen = true;
+            if (turn && turn.status === "completed")
+                magicEvent("reply");
         }
     }
     // Where he takes the pointer at rest on that output, in its coordinates
@@ -454,6 +456,8 @@ Singleton {
         I18n.tr("Check this computer for missing drivers and other problems.")
 
     signal focusComposer()
+    // Visual cues for AssistantWindow's wand arc: "reply", "approval", "send".
+    signal magicEvent(string kind)
 
     // ---- presence ------------------------------------------------------------
     // Out on the workspace that output shows (his own display's without one).
@@ -477,6 +481,8 @@ Singleton {
         if (unread && hasReply && !busy) {
             unread = false;
             replyOpen = true;
+            if (turn && turn.status === "completed")
+                magicEvent("reply");
         }
     }
 
@@ -579,6 +585,8 @@ Singleton {
                 unread = false;
                 closeComposer();
                 replyOpen = true;
+                if (turn && turn.status === "completed")
+                    magicEvent("reply");
             }
             return;
         }
@@ -705,6 +713,8 @@ Singleton {
             closeComposer();
             closeHistory();
             replyOpen = true;
+            if (turn && turn.status === "completed")
+                magicEvent("reply");
             clickOpenedAt = now;
             return;
         }
@@ -1220,6 +1230,8 @@ Singleton {
         workingOpen = false;
         unread = false;
         closeHistory();
+        if (!aside && !standalone && present && Settings.assistantTuck === "")
+            magicEvent("send");
         const wasBusy = busy;
         request("turn.start", params, (result, error) => {
             if (error) {
@@ -2426,6 +2438,8 @@ Singleton {
     // answer lands at once, whole.
     property var deltaQueue: []
     readonly property int deltaFlushMs: 32
+    // Bumped whenever streamed words reach the active turn (working-pill stream swell).
+    property int streamSerial: 0
 
     function queueDelta(id, text) {
         if (text === "")
@@ -2458,8 +2472,10 @@ Singleton {
             else if (nextSide && entry.id === nextSide.id)
                 nextSide = Object.assign({}, nextSide, { text: (nextSide.text || "") + entry.text });
         }
-        if (nextTurn !== turn)
+        if (nextTurn !== turn) {
             turn = nextTurn;
+            streamSerial++;
+        }
         if (nextSide !== side)
             side = nextSide;
     }
@@ -2491,6 +2507,8 @@ Singleton {
             untuck();
             if (!Settings.assistantShown)
                 show(Screens.focused ? Screens.focused.name : "", true);
+            if (present && Settings.assistantTuck === "")
+                magicEvent("approval");
         }
         if (!wasActive || !AssistantHelpers.finished(next))
             return;
@@ -2526,6 +2544,8 @@ Singleton {
         if (next.status === "completed") {
             celebrating = true;
             celebrateTimer.restart();
+            if (!unread)
+                magicEvent("reply");
             if (Settings.assistantSpeak && !unread)
                 speak();
         }
@@ -2608,6 +2628,8 @@ Singleton {
                 else {
                     unread = false;
                     replyOpen = true;
+                    if (turn && turn.status === "completed")
+                        magicEvent("reply");
                 }
             } else if (conversation !== "") {
                 if (attentionConversation === conversation)
