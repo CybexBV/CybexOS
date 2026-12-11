@@ -12,6 +12,16 @@ Singleton {
 
     readonly property bool drawn: Welcome.wallpaperDrawn
     property bool passed: false
+    // Set once any menubar has swapped its first frame. System D-Bus bridges
+    // (PowerProfiles, UPower, NetworkManager, BlueZ) wait for `barReady` so no
+    // system bus call can ever block startup before the bar appears.
+    property bool barShown: false
+    readonly property bool barReady: barShown || passed
+
+    function barDrawn(): void {
+        if (!barShown)
+            barShown = true;
+    }
 
     onDrawnChanged: if (drawn && !passed) settle.start()
     Component.onCompleted: if (drawn) settle.start()

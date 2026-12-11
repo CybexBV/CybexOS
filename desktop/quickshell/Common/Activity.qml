@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Services.UPower
 import Quickshell.Wayland
 
 // Whether anyone is at the machine, and whether it should spend energy on
@@ -17,9 +16,9 @@ Singleton {
 
     readonly property bool idle: monitor.isIdle
     // The user's explicit request to trade polish for battery. Motion and
-    // compositor effects follow it; pollers follow `idle` instead.
-    readonly property bool powerSaver:
-        PowerProfiles.profile === PowerProfile.PowerSaver
+    // compositor effects follow it; pollers follow `idle` instead. Read via
+    // PowerProfileState so shell startup never blocks on power-profiles-daemon.
+    readonly property bool powerSaver: PowerProfileState.powerSaver
 
     signal resumed()
 

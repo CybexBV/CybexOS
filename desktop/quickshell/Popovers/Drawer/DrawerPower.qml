@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Io
-import Quickshell.Services.UPower
 import "../../Common"
 import "../../Common/BatteryHistoryModel.js" as HistoryModel
 import "../../Common/BatteryViewHelpers.js" as BatteryView
@@ -51,6 +50,8 @@ Column {
     Claim {
         active: root.visible
         onClaimed: {
+            Battery.ensure();
+            PowerProfileState.ensure();
             BatteryHealth.acquire();
             cycleCountProcess.running = true;
         }
@@ -364,23 +365,23 @@ Column {
     Rectangle {
         id: profileGroup
 
-        readonly property var profiles: PowerProfiles.hasPerformanceProfile
+        readonly property var profiles: PowerProfileState.hasPerformanceProfile
             ? [
-                { profile: PowerProfile.PowerSaver, glyph: "eco", label: I18n.tr("Saver") },
-                { profile: PowerProfile.Balanced, glyph: "balance", label: I18n.tr("Balanced") },
-                { profile: PowerProfile.Performance, glyph: "speed", label: I18n.tr("Performance") }
+                { profile: PowerProfileState.powerSaverValue, glyph: "eco", label: I18n.tr("Saver") },
+                { profile: PowerProfileState.balancedValue, glyph: "balance", label: I18n.tr("Balanced") },
+                { profile: PowerProfileState.performanceValue, glyph: "speed", label: I18n.tr("Performance") }
             ]
             : [
-                { profile: PowerProfile.PowerSaver, glyph: "eco", label: I18n.tr("Saver") },
-                { profile: PowerProfile.Balanced, glyph: "balance", label: I18n.tr("Balanced") }
+                { profile: PowerProfileState.powerSaverValue, glyph: "eco", label: I18n.tr("Saver") },
+                { profile: PowerProfileState.balancedValue, glyph: "balance", label: I18n.tr("Balanced") }
             ]
         readonly property bool anyChosen: profiles.some(
-            entry => entry.profile === PowerProfiles.profile)
+            entry => entry.profile === PowerProfileState.profile)
 
         function choose(index) {
             const entry = profiles[index];
             if (entry !== undefined)
-                PowerProfiles.profile = entry.profile;
+                PowerProfileState.setProfile(entry.profile);
         }
 
         width: parent.width
@@ -408,7 +409,7 @@ Column {
                     required property var modelData
                     required property int index
                     readonly property bool on:
-                        PowerProfiles.profile === modelData.profile
+                        PowerProfileState.profile === modelData.profile
 
                     width: (parent.width - 3 * (profileGroup.profiles.length - 1))
                         / profileGroup.profiles.length
@@ -475,7 +476,7 @@ Column {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             profileChoice.forceActiveFocus();
-                            PowerProfiles.profile = profileChoice.modelData.profile;
+                            PowerProfileState.setProfile(profileChoice.modelData.profile);
                         }
                     }
 
