@@ -1,9 +1,11 @@
-# Cybex OS 1.0.64
+# Cybex OS 1.0.65
 
-The desktop and menubar appear sooner after you sign in. The shell now loads ready-compiled code, opens windows such as Settings and Software only when you first use them, and leaves background tasks until the desktop is up.
+Common desktop shortcuts—including Settings, Notifications, Control Center, Keyboard Shortcuts and Clipboard History—now open directly without extra helper startups. Long notification and notes lists only build the items on screen, and quick Alt+Tab taps reliably switch back to your previous window.
 
-The menubar clock shows the right time and date as soon as your computer wakes from sleep, instead of keeping the old time for up to a minute.
+Settings opens faster after sign-in while keeping page switches smooth. The Network, Region, Input and Shortcuts pages read your computer's state directly, and previews for wallpapers, clipboard images and files load much faster.
 
-Software Update prepares updates faster. After app updates install, it checks again on its own, so it no longer offers an update you already have. Technical details now name app updates and device firmware correctly, and the "Restart required" label only shows when a restart is really needed.
+Whiz stays smooth during long streamed replies instead of stalling the screen, and long conversation and dictation histories open quickly. Capture Studio shows recent screenshots and recordings without waiting for the video encoder check, and Launcher file and calculator searches wait for the new result when you press Enter while typing.
+
+Software shows a quick preview while checking your installed apps, scrolls smoothly when expanding hundreds of packages, and searches the package catalogue through a local index. Flathub app pages and update checks fetch their sources in parallel, automatic background update checks reuse cached firmware metadata until you ask for a fresh check, and default-app lookups use a fast local cache.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
