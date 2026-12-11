@@ -16,6 +16,8 @@ test("battery health is a capability-driven accessible UPower control", () => {
     assert.match(power, /BatteryHealth\.enabled\s*\? BatteryHealth\.limitText : "Charge to 100%"/);
     assert.match(power,
         /id:\s*healthToggle[\s\S]{0,260}?checked:\s*BatteryHealth\.enabled[\s\S]{0,200}?accessibleName:\s*"Preserve battery health"[\s\S]{0,120}?BatteryHealth\.setEnabled\(value\)/);
+    assert.match(power, /Battery\.ensure\(\)/);
+    assert.match(power, /PowerProfileState\.ensure\(\)/);
     assert.match(power, /BatteryHealth\.acquire\(\)/);
     assert.match(power, /BatteryHealth\.release\(\)/);
 });
@@ -23,7 +25,7 @@ test("battery health is a capability-driven accessible UPower control", () => {
 test("power profiles are one accessible segmented radio", () => {
     for (const glyph of ["eco", "balance", "speed"])
         assert.match(power, new RegExp(`glyph: "${glyph}"`));
-    assert.match(power, /profiles:\s*PowerProfiles\.hasPerformanceProfile/);
+    assert.match(power, /profiles:\s*PowerProfileState\.hasPerformanceProfile/);
     assert.match(power, /model:\s*profileGroup\.profiles/);
     assert.match(power, /Accessible\.role:\s*Accessible\.Grouping\s*Accessible\.name:\s*"Power mode"/);
     assert.match(power, /Accessible\.role:\s*Accessible\.RadioButton/);
@@ -31,7 +33,7 @@ test("power profiles are one accessible segmented radio", () => {
     assert.match(power, /Accessible\.name:\s*I18n\.format\("%1 power profile", \[profileChoice\.modelData\.label\]\)/);
     assert.match(power, /Accessible\.onPressAction:\s*profileGroup\.choose\(profileChoice\.index\)/);
     assert.match(power,
-        /onClicked:\s*\{\s*profileChoice\.forceActiveFocus\(\);\s*PowerProfiles\.profile = profileChoice\.modelData\.profile;/);
+        /onClicked:\s*\{\s*profileChoice\.forceActiveFocus\(\);\s*PowerProfileState\.setProfile\(profileChoice\.modelData\.profile\);/);
     assert.match(power, /border\.width:\s*Theme\.cardEdgeWidth\s*border\.color:\s*Theme\.cardEdge/);
     assert.match(power, /radius:\s*Theme\.concentricRadius\(profileGroup\.radius, 3\)/);
     assert.match(power, /color:\s*on \? Theme\.segmentSelected : "transparent"/);
@@ -44,7 +46,7 @@ test("power profiles answer the keyboard like the shell's other segmented choice
     assert.ok(choice.length > 0, "the profile delegate is missing");
     // One Tab stop: the chosen profile, or the first while none is.
     assert.match(choice, /activeFocusOnTab:\s*on \|\| \(!profileGroup\.anyChosen && index === 0\)/);
-    assert.match(power, /readonly property bool anyChosen:\s*profiles\.some\(\s*entry => entry\.profile === PowerProfiles\.profile\)/);
+    assert.match(power, /readonly property bool anyChosen:\s*profiles\.some\(\s*entry => entry\.profile === PowerProfileState\.profile\)/);
     // The shared focus ring, shown for keyboard modality only, and the
     // shared hover and press layer.
     assert.match(choice, /border\.width:\s*Theme\.focusWidth\(activeFocus\)\s*border\.color:\s*Theme\.focusRing/);

@@ -785,7 +785,21 @@ ShellRoot {
     // and caches heavy QML component prototypes asynchronously after the bar
     // has painted, without instantiating hidden capture or assistant windows.
     property bool prewarmed: false
+    property bool systemServicesStarted: false
     property var _warmComponents: []
+
+    // Attach system D-Bus singletons (PowerProfiles, UPower, NetworkManager,
+    // BlueZ) only once the bar has drawn its first frame, orchestrated here
+    // rather than inside each singleton to avoid singleton init cycles with
+    // FirstFrame -> Welcome -> Settings -> Activity.
+    function startSystemServices() {
+        if (systemServicesStarted) return;
+        systemServicesStarted = true;
+        PowerProfileState.ensure();
+        Battery.ensure();
+        WifiState.ensure();
+        BluetoothState.ensure();
+    }
 
     function runPrewarm() {
         if (prewarmed) return;
@@ -802,6 +816,10 @@ ShellRoot {
 
     Connections {
         target: FirstFrame
+        function onBarReadyChanged() {
+            if (FirstFrame.barReady)
+                Qt.callLater(shell.startSystemServices);
+        }
         function onPassedChanged() {
             if (FirstFrame.passed)
                 Qt.callLater(shell.runPrewarm);
@@ -828,6 +846,8 @@ ShellRoot {
         void BatteryHistory.tracking;
         // A recovery boot must announce itself without waiting for Settings.
         void Recovery.recoveryBoot;
+        if (FirstFrame.barReady)
+            Qt.callLater(shell.startSystemServices);
         if (FirstFrame.passed)
             Qt.callLater(shell.runPrewarm);
     }

@@ -54,8 +54,11 @@ Column {
         : !powered && !powerBusy ? "off" : ""
 
     function probeController() {
-        if (visible && adapter === null && !controllerProbe.running)
-            controllerProbe.running = true;
+        if (visible && adapter === null) {
+            BluetoothState.ensure();
+            if (!controllerProbe.running)
+                controllerProbe.running = true;
+        }
     }
 
     onVisibleChanged: probeController()

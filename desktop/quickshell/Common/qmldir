@@ -10,6 +10,11 @@ singleton Theme Theme.qml
 singleton FocusModality FocusModality.qml
 singleton I18n I18n.qml
 singleton Activity Activity.qml
+singleton PowerProfileState PowerProfileState.qml
+PowerProfilesBridge PowerProfilesBridge.qml
+UPowerBridge UPowerBridge.qml
+NetworkingBridge NetworkingBridge.qml
+BluetoothBridge BluetoothBridge.qml
 singleton WallClock WallClock.qml
 singleton Palette Palette.qml
 singleton SystemTheme SystemTheme.qml

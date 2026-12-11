@@ -100,6 +100,8 @@ test("power saver takes the reduced-motion path without changing the setting", (
     // The Appearance switch keeps showing what the user chose.
     for (const file of ["Common/Theme.qml", "Common/Activity.qml"])
         assert.doesNotMatch(read(file), /Settings\.(?:set\("reducedMotion"|reducedMotion\s*=[^=])/, file);
+    assert.match(read("Common/Activity.qml"), /readonly property bool powerSaver:\s*PowerProfileState\.powerSaver/);
+    assert.doesNotMatch(read("Common/Activity.qml"), /import Quickshell\.Services\.UPower/);
     // Everything that moves reads Theme's answer, plugins included; the raw
     // setting misses power saver and the environment override.
     const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

@@ -164,9 +164,71 @@ test("FirstFrame passes shortly after the wallpaper's first frame", () => {
     assert.match(gate, /Component\.onCompleted:\s*if \(drawn\) settle\.start\(\)/);
     // A shell whose wallpaper never draws still passes it.
     assert.match(gate, /running:\s*!root\.passed\s+interval:\s*5000\s+onTriggered:\s*root\.passed = true/);
+    assert.match(gate, /property bool barShown:\s*false/);
+    assert.match(gate, /readonly property bool barReady:\s*barShown \|\| passed/);
+    assert.match(read("Bar/Bar.qml"), /function onFrameSwapped\(\)\s*\{\s*barWindow\.drawnOnce = true;\s*FirstFrame\.barDrawn\(\);/);
     // The closed launcher keeps its rows from the start: making them after
     // the first frame kept a VM's shell from answering for seconds (one
     // missing app icon is a 2 s search there), just as tests and people
     // began to use it.
     assert.match(read("LauncherView.qml"), /model:\s*root\.rows\n/);
+});
+
+test("startup never instantiates system D-Bus singletons before the bar draws", () => {
+    // Only the dedicated lazy bridges may touch Quickshell's system D-Bus
+    // singletons (PowerProfiles, UPower, Networking, Bluetooth). Startup
+    // singletons and drawers read through their non-blocking wrappers.
+    const bridges = new Set([
+        path.join("Common", "PowerProfilesBridge.qml"),
+        path.join("Common", "UPowerBridge.qml"),
+        path.join("Common", "NetworkingBridge.qml"),
+        path.join("Common", "BluetoothBridge.qml"),
+    ]);
+    for (const file of qmlFiles(shellDir)) {
+        const rel = path.relative(shellDir, file);
+        if (bridges.has(rel) || isVendored(rel))
+            continue;
+        const stripped = fs.readFileSync(file, "utf8")
+            .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""')
+            .replace(/\/\/[^\n]*/g, "");
+        assert.doesNotMatch(stripped, /(?:^|[^.\w])(?:PowerProfiles|UPower|Networking|Bluetooth)\./,
+            `${rel} touches a system D-Bus singleton directly instead of going through a lazy bridge`);
+    }
+
+    for (const rel of bridges) {
+        const source = read(rel);
+        assert.doesNotMatch(source, /pragma Singleton/, `${rel} must be a lazy QtObject, not a singleton`);
+    }
+
+    const shell = read("shell.qml");
+    assert.match(shell, /function onBarReadyChanged\(\)[\s\S]{0,120}?Qt\.callLater\(shell\.startSystemServices\)/);
+    for (const call of ["PowerProfileState.ensure()", "Battery.ensure()", "WifiState.ensure()", "BluetoothState.ensure()"])
+        assert.ok(shell.includes(call), `shell.qml must start ${call} after FirstFrame.barReady`);
+
+    const wrappers = [
+        ["Common/PowerProfileState.qml", "PowerProfilesBridge.qml", "StartServiceByName", "org.freedesktop.UPower.PowerProfiles"],
+        ["Common/Battery.qml", "UPowerBridge.qml", "StartServiceByName", "org.freedesktop.UPower"],
+        ["Common/WifiState.qml", "NetworkingBridge.qml", "GetNameOwner", "org.freedesktop.NetworkManager"],
+        ["Common/BluetoothState.qml", "BluetoothBridge.qml", "GetNameOwner", "org.bluez"],
+    ];
+    for (const [rel, bridge, method, busName] of wrappers) {
+        const source = read(rel);
+        // Must stay free of FirstFrame (which reads Welcome -> Settings -> Activity)
+        // so singleton creation can never recurse.
+        assert.doesNotMatch(source, /\bFirstFrame\b/,
+            `${rel} must not depend on FirstFrame (orchestrate from shell.qml instead)`);
+        assert.match(source, /function ensure\(\): void/, `${rel} must expose ensure()`);
+        assert.match(source, new RegExp(`\\b${method}\\b`), `${rel} must probe via ${method} off-thread`);
+        assert.match(source, new RegExp(busName.replace(/\./g, "\\.")), `${rel} must probe ${busName}`);
+        assert.match(source, new RegExp(`active:\\s*root\\.daemonReady[\\s\\S]{0,120}?source:\\s*active \\? "${bridge}" : ""`),
+            `${rel} must load ${bridge} only once daemonReady is true`);
+    }
+
+    // PowerProfileState starts in Balanced (not power saver) and queues a
+    // user selection made before the daemon finishes starting.
+    const powerState = read("Common/PowerProfileState.qml");
+    assert.match(powerState, /readonly property int profile:\s*bridge \? bridge\.profile : balancedValue/);
+    assert.match(powerState, /readonly property bool powerSaver:\s*profile === powerSaverValue/);
+    assert.match(powerState, /pendingProfile = value;\s*ensure\(\);/);
+    assert.match(powerState, /onBridgeChanged:[\s\S]{0,160}?bridge\.setProfile\(target\)/);
 });

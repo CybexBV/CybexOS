@@ -141,7 +141,10 @@ PanelWindow {
     Connections {
         target: barSlab.Window.window
         enabled: !barWindow.drawnOnce
-        function onFrameSwapped() { barWindow.drawnOnce = true; }
+        function onFrameSwapped() {
+            barWindow.drawnOnce = true;
+            FirstFrame.barDrawn();
+        }
     }
 
     NumberAnimation {
