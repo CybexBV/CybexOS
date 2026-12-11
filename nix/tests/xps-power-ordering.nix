@@ -20,6 +20,10 @@ in pkgs.runCommand "cybexos-xps-power-ordering" {
   cp ${config.services.upower.package}/etc/systemd/system/upower.service units/
   mkdir units/intel_lpmd.service.d
   cp ${config.systemd.units."intel_lpmd.service".unit}/intel_lpmd.service units/intel_lpmd.service.d/overrides.conf
+  if grep -qE '^After=.*(multi-user|display-manager|network-online)\.target' units/power-profiles-daemon.service; then
+    echo "power-profiles-daemon.service still waits on multi-user, display-manager or network-online"
+    exit 1
+  fi
 
   for target in basic sysinit shutdown; do
     printf '[Unit]\nDefaultDependencies=no\n' > "units/$target.target"
@@ -48,9 +52,12 @@ in pkgs.runCommand "cybexos-xps-power-ordering" {
   ListenStream=/run/dbus/system_bus_socket
   EOF
 
-  # Materialize the NixOS activation links, including those of upstream PPD.
-  mkdir units/graphical.target.wants
-  ln -s ../power-profiles-daemon.service units/graphical.target.wants/
+  # Materialize the NixOS activation links for PPD and LPMd.
+  for target in ${nixpkgs.lib.escapeShellArgs config.systemd.services.power-profiles-daemon.wantedBy}; do
+    mkdir -p "units/$target.wants"
+    ln -s ../power-profiles-daemon.service "units/$target.wants/"
+  done
+  test -L units/graphical.target.wants/power-profiles-daemon.service
   for target in ${nixpkgs.lib.escapeShellArgs service.wantedBy}; do
     mkdir -p "units/$target.wants"
     ln -s ../intel_lpmd.service "units/$target.wants/"
@@ -70,8 +77,15 @@ in pkgs.runCommand "cybexos-xps-power-ordering" {
     exit 1
   fi
 
-  # Negative control: the old multi-user dependency must reproduce the cycle,
-  # so this check cannot silently pass with an incomplete target graph.
+  # Keeping LPMd in graphical.target also stays cycle-free against stock
+  # upstream PPD (which keeps After=multi-user.target); moving LPMd back to
+  # multi-user.target reproduces the old cycle (negative control).
+  install -m 0644 ${pkgs.power-profiles-daemon}/lib/systemd/system/power-profiles-daemon.service units/power-profiles-daemon.service
+  verify > upstream.log 2>&1 || { cat upstream.log; exit 1; }
+  if grep -qi 'ordering cycle' upstream.log; then
+    cat upstream.log
+    exit 1
+  fi
   rm units/*.target.wants/intel_lpmd.service
   mkdir -p units/multi-user.target.wants
   ln -s ../intel_lpmd.service units/multi-user.target.wants/

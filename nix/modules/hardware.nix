@@ -258,8 +258,9 @@ in {
     # exit status and restart limits. The alias serves its D-Bus activation.
     systemd.packages = [ lpmd ];
     systemd.services.intel_lpmd = {
-      # PPD starts after multi-user.target. Pulling LPMd into that target
-      # while ordering it after PPD creates a cycle (also on shutdown).
+      # Upstream PPD starts after multi-user.target (Cybex OS drops that
+      # ordering, but a personal package override can restore it). Keeping
+      # LPMd in graphical.target avoids any cycle with PPD on boot or shutdown.
       wantedBy = [ "graphical.target" ];
       aliases = [ "org.freedesktop.intel_lpmd.service" ];
       after = [ "power-profiles-daemon.service" "upower.service" ];
