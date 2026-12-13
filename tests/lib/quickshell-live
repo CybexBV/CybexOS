@@ -221,6 +221,10 @@ qs_live_current_journal() {
 qs_live_check_journal() {
   local log
   log=$(qs_live_current_journal "${1:-}") || return 1
+  # Chromium removes temporary notification icons while the notification
+  # stays in history. NotifIcon handles Image.Error with a monogram. Only
+  # that optional image may be missing, never a desktop asset or QML file.
+  log=$(sed -E '\|WARN scene: QML QQuickImage at file:///[^ ]*/quickshell/Common/NotifIcon\.qml\[[0-9]+:[0-9]+\]: Cannot open: file:///tmp/[^ ]+/icon\.png$|d' <<<"$log") || return 1
   if grep -Eqi "$QS_LIVE_ERROR_PATTERN" <<<"$log"; then
     qs_live_error "service invocation ${1:-(current)} contains QML/runtime errors:"
     grep -Ei "$QS_LIVE_ERROR_PATTERN" <<<"$log" | tail -n 30 >&2

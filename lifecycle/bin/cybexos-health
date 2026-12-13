@@ -39,5 +39,9 @@ try:
     else:
         raise ValueError('Unknown health mode: ' + mode)
 except Exception as error:
+    # check_output captures the guard's explanation. Keep it in the private
+    # deployment log, where the failing command alone cannot explain a rollback.
+    if isinstance(error, subprocess.CalledProcessError) and error.output:
+        print(error.output.rstrip(), file=sys.stderr)
     print(str(error), file=sys.stderr)
     sys.exit(1)

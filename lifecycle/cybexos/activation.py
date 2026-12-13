@@ -83,7 +83,13 @@ class ActivationMixin:
         # changed. Units recorded as inactive before it neither block the
         # candidate nor the restoration of the generation that already lacked them.
         preexisting = record.get('preexistingHealth', {}).get('units' if mode == 'system' else 'userUnits', [])
-        self.run(command, mode, *('--preexisting=' + unit for unit in preexisting), timeout=120)
+        try:
+            self.run(command, mode, *('--preexisting=' + unit for unit in preexisting), timeout=120)
+        except CommandFailure as error:
+            # Only the check and deployment are public. The guard's output
+            # can include paths, notification content or personal plugins.
+            check = 'system services' if mode == 'system' else 'desktop'
+            raise Failure(f"The {check} check failed. See cybex update log {record['id']} for details.") from error
 
     def profile(self, system):
         self.run('nix-env', '--profile', '/nix/var/nix/profiles/system', '--set', system)

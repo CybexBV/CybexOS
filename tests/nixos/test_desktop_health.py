@@ -303,6 +303,24 @@ class ShellInvocationGuardTests(unittest.TestCase):
                 self.assertIn(INVOCATION, manager.lines('journals'))
                 self.assertRegex(result.stderr, 'restarted during the test' if name != 'stopped' else 'read-only health does not start it')
 
+    def test_expired_notification_icon_does_not_reject_an_unchanged_shell(self):
+        warning = ('Dec 12 15:46:09 laptop cybexos-runtime[101]:   WARN scene: QML QQuickImage at '
+                   'file:///nix/store/' + 'a' * 32 + '-cybexos-desktop-1.0.67/share/cybexos/runtime/'
+                   'quickshell/Common/NotifIcon.qml[57:9]: Cannot open: '
+                   'file:///tmp/com.google.Chrome.scoped_dir.2AGH6X/icon.png')
+        self.manager.journal(INVOCATION, warning + '\n' + warning)
+        result = self.bracket()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for fatal in (warning.replace('NotifIcon.qml', 'BrandIcon.qml'),
+                      warning.replace('/tmp/', '/nix/store/'),
+                      warning.replace('Cannot open', 'Failed to load'),
+                      'qml: ReferenceError: panel is not defined'):
+            with self.subTest(fatal):
+                self.manager.journal(INVOCATION, warning + '\n' + fatal)
+                result = self.bracket()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(fatal, result.stderr)
+
     def test_errors_in_the_original_invocation_fail_after_a_clean_replacement(self):
         self.manager.journal(INVOCATION, 'qml: ReferenceError: panel is not defined\n')
         result = self.bracket(f'echo 202 >{self.manager.state}/pid; echo {RESTARTED} >{self.manager.state}/invocation')
