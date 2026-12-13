@@ -1797,7 +1797,7 @@ def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=
         # boot timer. Keep the run deterministic; the lifecycle scenario
         # exercises it explicitly.
         policy = json.loads(vm.command('cybex update status --json').strip())['automatic']
-        if policy != {'prepare': True, 'confirm': True}:
+        if policy != {'prepare': True, 'tools': False, 'confirm': True}:
             raise RuntimeError('Fresh installation has an unexpected automatic update policy: ' + json.dumps(policy))
         vm.command('cybex update automatic prepare off --json')
         milestones['automaticUpdatePolicy'] = {'result': 'passed', 'default': policy, 'preparationDuringRun': False}

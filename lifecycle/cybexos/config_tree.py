@@ -163,12 +163,14 @@ def installed_identity(working, *, lock_body=None, pins_body=None, software=None
     return h.hexdigest()
 
 
-def config_digest(path):
+def config_digest(path, *, omit_app_pins=False):
     h = hashlib.sha256()
     for p in sorted(configuration_paths(path)):
         if p.is_symlink() or (not p.is_file() and not p.is_dir()):
             raise Failure('Configuration contains a link or special file. Use runtime secret paths and plain local modules.')
         relative = str(p.relative_to(path)).encode()
+        if omit_app_pins and relative == b'app-pins.json':
+            continue
         h.update(len(relative).to_bytes(8, 'big') + relative)
         if p.is_file():
             h.update(b'x' if p.stat().st_mode & 0o111 else b'f')

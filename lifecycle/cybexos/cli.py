@@ -227,12 +227,20 @@ def stage_update(engine, scope, identifier):
     the newer packages follow on their own (automatic.prepare).
     """
     try:
-        engine.stage(scope, request_id=identifier)
-        return
+        staged = engine.stage(scope, request_id=identifier)
     except Failure:
         if not release_alone(engine, scope):
             raise
-    engine.stage('cybexos', request_id=identifier, channel_max_age=RETRY_MAX_AGE)
+        engine.stage('cybexos', request_id=identifier, channel_max_age=RETRY_MAX_AGE)
+        return
+    # A routine manual stage never authorizes installation. Only the root
+    # background service records request IDs. Check consent again after the
+    # build, then apply that very transaction through the ordinary health gates.
+    if scope == 'apps' and staged and staged.get('toolsOnly') and engine.background(identifier):
+        from . import automatic
+        policy = automatic.policy(engine.state)
+        if policy['prepare'] and policy['tools']:
+            engine.apply(staged['id'], staged['reviewToken'])
 
 
 # Seconds the fallback to the release alone reuses the release lookup the
@@ -360,8 +368,8 @@ def _build_parser():
     discard = sub.add_parser('discard', parents=[json_parent], help='Discard a prepared update or dismiss a failure')
     discard.add_argument('transaction', nargs='?')
     choice = sub.add_parser('automatic', parents=[json_parent],
-                            help='Show or configure automatic preparation and restart confirmation')
-    choice.add_argument('name', nargs='?', choices=('prepare', 'confirm'))
+                            help='Configure background preparation, coding tool installs and restart confirmation')
+    choice.add_argument('name', nargs='?', choices=('prepare', 'tools', 'confirm'))
     choice.add_argument('enabled', nargs='?', choices=('on', 'off'))
     release_choice = sub.add_parser('channel', parents=[json_parent],
                                     help='Show or choose the release channel (stable or beta)')
@@ -589,7 +597,7 @@ def _handle_update(args, *, json_mode):
         print(json.dumps(data) if json_mode else cli_format.format_automatic(data))
         return
     if action == 'automatic' and (not args.name or not args.enabled):
-        raise Failure('Specify both prepare|confirm and on|off (for example: cybex update automatic prepare on).')
+        raise Failure('Specify both prepare|tools|confirm and on|off (for example: cybex update automatic prepare on).')
     if action == 'request':
         print(json.dumps(request_status(args.identifier)))
         return

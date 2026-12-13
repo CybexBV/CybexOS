@@ -366,6 +366,7 @@ def format_update_status(data, *, style=None):
         policy_bits.append(f'channel: {channel}')
     if auto:
         policy_bits.append(f'auto-prepare: {"on" if auto.get("prepare") else "off"}')
+        policy_bits.append(f'auto-tools: {"on" if auto.get("tools") else "off"}')
         policy_bits.append(f'auto-confirm: {"on" if auto.get("confirm") else "off"}')
     if policy_bits:
         lines.append(f'  Policy     {style.dim(" · ".join(policy_bits))}')
@@ -436,10 +437,12 @@ def format_channel(data, *, style=None):
 def format_automatic(data, *, style=None):
     style = style or Style()
     prep = style.ok('on') if data.get('prepare') else style.dim('off')
+    tools = style.ok('on') if data.get('tools') else style.dim('off')
     conf = style.ok('on') if data.get('confirm') else style.dim('off')
     return '\n'.join([
         style.bold('Automatic updates'),
         f'  Background preparation   {prep}',
+        f'  Claude Code and Codex    {tools}',
         f'  Restart confirmation     {conf}',
     ])
 

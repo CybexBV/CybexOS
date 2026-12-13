@@ -99,18 +99,18 @@ class Automation(unittest.TestCase):
                                  discover=lambda: discovery or self.discovery(),
                                  is_metered=lambda: metered, now=lambda: now)
 
-    def test_policy_defaults_on_and_an_unreadable_choice_disables(self):
+    def test_tool_installs_require_opt_in_and_an_unreadable_choice_disables(self):
         state = self.engine.state
-        self.assertEqual(automatic.policy(state), {'prepare': True, 'confirm': True})
-        self.assertEqual(self.status()['automatic'], {'prepare': True, 'confirm': True})
-        self.assertEqual(automatic.choose(state, 'prepare', False), {'prepare': False, 'confirm': True})
+        self.assertEqual(automatic.policy(state), {'prepare': True, 'tools': False, 'confirm': True})
+        self.assertEqual(self.status()['automatic'], {'prepare': True, 'tools': False, 'confirm': True})
+        self.assertEqual(automatic.choose(state, 'prepare', False), {'prepare': False, 'tools': False, 'confirm': True})
         self.assertEqual((state / automatic.POLICY).stat().st_mode & 0o777, 0o644)
         with self.assertRaises(Failure):
             automatic.choose(state, 'apply', True)
         (state / automatic.POLICY).write_text('{"prepare": "yes"}')
-        self.assertEqual(automatic.policy(state), {'prepare': False, 'confirm': False})
+        self.assertEqual(automatic.policy(state), {'prepare': False, 'tools': False, 'confirm': False})
         (state / automatic.POLICY).write_text('not json')
-        self.assertEqual(automatic.policy(state), {'prepare': False, 'confirm': False})
+        self.assertEqual(automatic.policy(state), {'prepare': False, 'tools': False, 'confirm': False})
 
     def test_preparation_submits_one_ordinary_stage_per_target(self):
         accepted = self.prepare(self.discovery(cybexos='available'))

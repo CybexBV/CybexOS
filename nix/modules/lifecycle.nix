@@ -83,8 +83,8 @@ in {
       "cybexos-software@" = worker "software %i";
       "cybexos-maintenance-policy@" = worker "maintenance-policy %i";
       "cybexos-maintenance@" = worker "maintenance %i";
-      # Background preparation only downloads, builds and checks a candidate;
-      # installing it stays an authorized, reviewed action.
+      # Only background requests can also install verified coding tool
+      # updates, with the administrator's prior opt-in. No caller input.
       cybexos-update-auto = lib.recursiveUpdate (worker "update-auto") {
         description = "Cybex OS background update preparation";
         unitConfig.ConditionACPower = true;
@@ -129,10 +129,8 @@ in {
         // Reading update history and build logs changes nothing. Whiz runs
         // each command on its own, so a prompt per read meant typing the
         // password again and again.
-        // Preparing an update, keeping a trial boot that passed its checks
-        // and discarding a preview install nothing: the two units above do
-        // the same unasked. Software Update then asks once per update, to
-        // install it; restoring and policy changes ask as well.
+        // Manual preparation, confirmation and discard never install an
+        // update. Applying, restoring and policy changes ask for approval.
         if ((action.id == "org.cybexos.update-records" || action.id == "org.cybexos.update-routine")
             && subject.local && subject.active && subject.isInGroup("wheel")) {
           return polkit.Result.YES;

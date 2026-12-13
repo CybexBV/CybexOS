@@ -110,7 +110,9 @@ class StagingMixin:
                         replaces=previous.get('transaction') if replacing else None)
             self.run.log = tx / 'build.log'
             try:
-                device_firmware = firmware.discover(self.run) if kind == 'update' else None
+                # An apps-only change never flashes hardware. Firmware keeps
+                # its own review, without another fwupd scan on this path.
+                device_firmware = firmware.discover(self.run) if kind == 'update' and scope != 'apps' else None
                 if scope == 'firmware':
                     return self._stage_firmware(identifier, tx, kind, device_firmware)
                 # Release selection and compatibility precede lock mutation,
@@ -282,7 +284,8 @@ class StagingMixin:
             installed_release = (read(self.release, {}) or {}).get('version') or ''
         except Failure:
             installed_release = ''
-        include_failed = scope == 'apps' and not self.background(request_id)
+        background = self.background(request_id)
+        include_failed = scope == 'apps' and not background
         resolved, failed = app_pins.resolve_updates(
             self.state / 'cache',
             self.software,
@@ -290,6 +293,7 @@ class StagingMixin:
             state=self.state,
             release_version=installed_release,
             include_failed=include_failed,
+            max_age=120 if background else 0,
         )
         skipped = []
         for name, (ver, err) in sorted(failed.items()):
@@ -422,6 +426,26 @@ class StagingMixin:
             raise Failure('Invalid system build output')
         return system
 
+    @staticmethod
+    def _tools_only(record, tx, candidates):
+        """Require both the verified pins and the built diff to be tool upgrades."""
+        if (not candidates or not candidates.keys() <= {'codex', 'claude-code'}
+                or record['restartRequired'] or record['sessionRestarts']
+                or record['highlights']['components'] or record['highlights']['background'] or record['firmware']
+                or len(record['packageChanges']) != len(candidates)):
+            return False
+        changes = record['packageChanges']
+        if ({item['name'] for item in changes} != candidates.keys()
+                or any(item['kind'] != 'updated' or item['after'] != candidates[item['name']]['version']
+                       or not app_pins.newer(item['after'], item['before']) for item in changes)):
+            return False
+        # The working tree must already be deployed. Even the first addition
+        # of the app-pins module, or pruning a different pin, needs review.
+        before, after = tx / 'previous-config', tx / 'config'
+        return (config_digest(before) == record['baseline']
+                and config_digest(before, omit_app_pins=True) == config_digest(after, omit_app_pins=True)
+                and app_pins.read_pins(after) == app_pins.read_pins(before) | candidates)
+
     def _validate_and_publish_stage(self, identifier, tx, scope, kind, request_id, baseline, config, new,
                                     candidate, selections, device_firmware, system, replacing, previous, app_state=None):
         retry_authorizations = []
@@ -465,6 +489,8 @@ class StagingMixin:
                                                 + review.identity(session)).encode()).hexdigest()
         restart_required = not (self.packages_only(record, tx) or self.boot_unchanged(record))
         record['restartRequired'] = restart_required
+        record['toolsOnly'] = (scope == 'apps' and not replacing and not retry_authorizations
+                               and self._tools_only(record, tx, app_state['candidates']))
         atomic(tx / 'deployment.json', record)
         self.status(state='ready', phase='Built and checked; review changes before applying',
                     changes=changes, packageChanges=package_changes, highlights=highlights, firmware=device_firmware,
