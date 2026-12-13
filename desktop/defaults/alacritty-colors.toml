@@ -14,7 +14,7 @@ background = "#3d5c82"
 
 [colors.cursor]
 text = "#1a1917"
-cursor = "#60a5fa"
+cursor = "#d4d7e1"
 
 [colors.hints.start]
 foreground = "#1a1917"

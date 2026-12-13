@@ -343,98 +343,90 @@ SettingsGroup {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: I18n.tr("Terminal prompt preview")
 
-                Column {
+                Row {
                     id: promptLines
                     x: Theme.scaled(14)
                     anchors.verticalCenter: parent.verticalCenter
                     readonly property int line: Theme.scaled(24)
                     readonly property int textSize: Theme.scaled(14)
 
-                    Row {
+                    height: line
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: promptIcon.width + Theme.scaled(18)
+                        topLeftRadius: height / 2
+                        bottomLeftRadius: height / 2
                         height: promptLines.line
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "╭─"
-                            font.family: Theme.fontNerdIcons
-                            font.pixelSize: promptLines.textSize
-                            color: "#f8f8f2"
-                        }
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: promptIcon.width + Theme.scaled(22)
-                            height: promptLines.line
-                            color: "#282a36"
-                            Item {
-                                id: promptIcon
-                                anchors.centerIn: parent
-                                readonly property string text: ControlIconHelpers.promptText(
-                                    Settings.controlIcon, Settings.controlIconPrompt)
-                                readonly property bool cybex: text.codePointAt(0) === ControlIconHelpers.CYBEX_CODEPOINT
-                                width: Theme.scaled(16)
-                                height: width
-                                // Without the symbols font (a development
-                                // host), the mark's own white artwork: drawn
-                                // as an image, with no tint effect that a
-                                // software-rendered window leaves blank
-                                // (2026-11-24 review: an empty segment).
-                                BrandIcon {
-                                    anchors.fill: parent
-                                    visible: promptIcon.cybex && !root.symbolsFont
-                                    name: "cybexos"
-                                    highlighted: true
-                                }
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: !promptIcon.cybex || root.symbolsFont
-                                    text: promptIcon.text === ControlIconHelpers.PROMPT_OS
-                                        ? ControlIconHelpers.glyph(ControlIconHelpers.NIXOS_CODE) : promptIcon.text
-                                    font.family: promptIcon.cybex ? "Cybex OS Symbols" : Theme.fontNerdIcons
-                                    font.pixelSize: promptLines.textSize
-                                    color: "#f8f8f2"
-                                }
-                            }
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: ""
-                            font.family: Theme.fontNerdIcons
-                            font.pixelSize: promptLines.line
-                            color: "#282a36"
-                            Rectangle {
+                        color: "#282a36"
+                        Item {
+                            id: promptIcon
+                            anchors.centerIn: parent
+                            readonly property string text: ControlIconHelpers.promptText(
+                                Settings.controlIcon, Settings.controlIconPrompt)
+                            readonly property bool cybex: text.codePointAt(0) === ControlIconHelpers.CYBEX_CODEPOINT
+                            width: Theme.scaled(16)
+                            height: width
+                            // Without the symbols font (a development
+                            // host), the mark's own white artwork: drawn
+                            // as an image, with no tint effect that a
+                            // software-rendered window leaves blank
+                            // (2026-11-24 review: an empty segment).
+                            BrandIcon {
                                 anchors.fill: parent
-                                z: -1
-                                color: "#cccccc"
+                                visible: promptIcon.cybex && !root.symbolsFont
+                                name: "cybexos"
+                                highlighted: true
                             }
-                        }
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: folder.implicitWidth + Theme.scaled(14)
-                            height: promptLines.line
-                            color: "#cccccc"
                             Text {
-                                id: folder
                                 anchors.centerIn: parent
-                                text: "\u{F0256} ~"
-                                font.family: Theme.fontNerdIcons
+                                visible: !promptIcon.cybex || root.symbolsFont
+                                text: promptIcon.text === ControlIconHelpers.PROMPT_OS
+                                    ? ControlIconHelpers.glyph(ControlIconHelpers.NIXOS_CODE) : promptIcon.text
+                                font.family: promptIcon.cybex ? "Cybex OS Symbols" : Theme.fontNerdIcons
                                 font.pixelSize: promptLines.textSize
-                                color: "#282a36"
+                                color: "#f8f8f2"
                             }
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: ""
-                            font.family: Theme.fontNerdIcons
-                            font.pixelSize: promptLines.line
-                            color: "#cccccc"
                         }
                     }
                     Text {
-                        height: promptLines.line
-                        verticalAlignment: Text.AlignVCenter
-                        text: "╰─ >"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: ""
                         font.family: Theme.fontNerdIcons
-                        font.pixelSize: promptLines.textSize
-                        color: "#f8f8f2"
+                        font.pixelSize: promptLines.line
+                        color: "#282a36"
+                        Rectangle {
+                            anchors.fill: parent
+                            z: -1
+                            color: "#d4d7e1"
+                        }
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: folder.implicitWidth + Theme.scaled(14)
+                        height: promptLines.line
+                        color: "#d4d7e1"
+                        Text {
+                            id: folder
+                            anchors.centerIn: parent
+                            text: "  ~"
+                            font.family: Theme.fontNerdIcons
+                            font.pixelSize: promptLines.textSize
+                            color: "#282a36"
+                        }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: ""
+                        font.family: Theme.fontNerdIcons
+                        font.pixelSize: promptLines.line
+                        color: "#d4d7e1"
+                    }
+                    Item { width: Theme.scaled(9); height: 1 }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: Theme.scaled(9)
+                        height: Theme.scaled(2)
+                        color: "#d4d7e1"
                     }
                 }
             }
