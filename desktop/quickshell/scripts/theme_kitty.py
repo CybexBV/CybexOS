@@ -41,7 +41,7 @@ def settings(tokens):
     colors = tokens['colors']
     accent = colors['accent']
     terminal = theme_terminal.colors(tokens)
-    background, accent_text = terminal['background'], terminal['cursor']
+    background, accent_text = terminal['background'], terminal['url']
     pairs = [
         ('foreground', terminal['foreground']),
         ('background', background),

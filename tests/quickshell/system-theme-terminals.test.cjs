@@ -89,3 +89,18 @@ test("Ghostty reloads with SIGUSR2 when its file changes; the others need no sig
     assert.equal(ghostty().length, 1, "unchanged file: no reload");
     assert.equal(stubs.calls().filter(call => /alacritty|foot/.test(call)).length, 0);
 });
+
+test("the single-line Fish prompt and dark terminal cursor share the folder colour", () => {
+    const theme = JSON.parse(fs.readFileSync(path.join(repoRoot, "assets/EDM115-newline2.omp.json"), "utf8"));
+    const [left, right] = theme.blocks;
+    assert.equal(theme.blocks.length, 2);
+    assert.equal(left.type, "prompt");
+    assert.equal(right.type, "rprompt");
+    const folder = left.segments.find(segment => segment.type === "path");
+    const git = right.segments.find(segment => segment.type === "git");
+    assert.equal(git.background, folder.background);
+    assert.equal(git.foreground, folder.foreground);
+    assert.equal(left.segments.map(segment => segment.template).join("").split("\n").length, 2);
+    assert.equal(left.segments[0].template, "\n");
+    assert.ok(settingLines(render("kitty", darkTokens())).includes("cursor " + folder.background));
+});

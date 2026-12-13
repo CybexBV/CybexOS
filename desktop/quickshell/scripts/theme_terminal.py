@@ -1,7 +1,7 @@
 """The terminal palette every terminal target renders.
 
 kitty, Ghostty, Alacritty and foot show the same colours: the shell's base and
-text, its selected fill with the ink drawn on it, an accent cursor and links
+text, its selected fill with the ink drawn on it, a silver prompt cursor and links
 that stay readable on the base, and the sixteen ANSI colours. Each target only
 writes them in its own file format.
 """
@@ -29,7 +29,7 @@ def colors(tokens):
         'background': background,
         'selection_foreground': theme_tokens.foreground_for(selection),
         'selection_background': selection,
-        'cursor': accent_text,
+        'cursor': theme_tokens.ensure_contrast('#d4d7e1', background, 4.5),
         'cursor_text': background,
         'url': accent_text,
         'ansi': theme_tokens.ansi_palette(tokens),
