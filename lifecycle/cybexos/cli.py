@@ -205,6 +205,7 @@ def run_check(cached=False):
     engine.state = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'cybexos'
     engine.state.mkdir(parents=True, exist_ok=True)
     engine.working = Path('/etc/nixos')
+    engine.current_system = Path('/run/current-system')
     engine.release = Path('/etc/cybexos/release.json')
     engine.software = Path('/etc/cybexos/software.json')
     engine.app_defaults = Path('/etc/cybexos/app-pins.json')
@@ -910,6 +911,9 @@ def request():
                 if read(failed.parent / 'deployment.json', {}).get('system') == system:
                     atomic(failed.parent / 'retry-authorized.json', {'authorizedAt': time.time()})
                     authorized.append(failed.parent.name)
+            from .app_pins import ROLLED_BACK
+            if read(state / ROLLED_BACK, {}).get('id') in authorized:
+                (state / ROLLED_BACK).unlink()
         print(json.dumps({'retryAuthorized': values[0], 'sameSystemDeployments': authorized})); return
     print(json.dumps(enqueue_update(state, action, values)))
 

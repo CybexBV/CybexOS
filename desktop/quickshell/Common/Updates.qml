@@ -386,13 +386,16 @@ Singleton {
             const identityChanged = Boolean(value.installedIdentity && value.installedIdentity !== previousIdentity);
             if (identityChanged)
                 root.installedIdentity = value.installedIdentity;
+            // A rollback restores the original identity. Refresh even if the
+            // polls missed both the switch to the candidate and its restoration.
+            const rolledBack = value.state === "rolled-back" && previousState !== value.state;
             const activationFinished = previousState === "activating" && value.state === "done";
             const stageFinishedCurrent = ["discovering", "building", "validating"].includes(previousState) && value.state === "idle";
             const staleInitialSources = identityChanged && previousIdentity === ""
                 && (!root.sourcesLoaded || (root.sources.installedIdentity && root.sources.installedIdentity !== value.installedIdentity));
-            if ((identityChanged && previousIdentity !== "") || staleInitialSources || activationFinished || stageFinishedCurrent) {
+            if ((identityChanged && previousIdentity !== "") || staleInitialSources || rolledBack || activationFinished || stageFinishedCurrent) {
                 root.sourcesLoaded = false;
-                root.check(false, activationFinished || stageFinishedCurrent);
+                root.check(false, rolledBack || activationFinished || stageFinishedCurrent);
             }
             root.maybePrepare();
             root.maybeAnnounce();

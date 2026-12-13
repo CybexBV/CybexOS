@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import time
 
-from . import firmware
+from . import app_pins, firmware
 from .common import CommandFailure, Failure, atomic, link, locked, parse, read
 from .config_tree import boot_path, config_digest, configuration_paths, copy_config
 
@@ -225,6 +225,7 @@ class ActivationMixin:
             if not preserve_working:
                 self.select_config(tx / 'previous-config', record['id'] + '-rollback', fresh=True)
             atomic(tx / 'failed.json', {'reason': reason, 'at': int(time.time())})
+            app_pins.remember_rollback(self.state, record)
             link(tx / 'previous-config', self.state / 'deployed')
             self.status(state='rolled-back', phase=reason + '; previous generation restored', error=activation_error,
                         recovery='Configuration and generation restored; persistent application data was not rolled back.')

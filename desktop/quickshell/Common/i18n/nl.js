@@ -1040,6 +1040,8 @@ var MESSAGES = {
     "Download and build": "Downloaden en bouwen",
     "Download and use": "Downloaden en gebruiken",
     "Download progress": "Downloadvoortgang",
+    "App update paused": "App-update gepauzeerd",
+    "The previous versions were restored. Cybex OS will check for newer versions automatically.": "De vorige versies zijn hersteld. Cybex OS zoekt automatisch naar nieuwere versies.",
     "Download updates automatically": "Updates automatisch downloaden",
     "Download ≈ %1 · checking…": "Download ≈ %1 · controleren…",
     "Download ≈ %1 · couldn't check the download yet": "Download ≈ %1 · de download kon nog niet worden gecontroleerd",

@@ -26,6 +26,7 @@ Item {
     // Notes only for a Cybex OS version this computer can install; the check
     // also returns the installed release's notes when it is current.
     readonly property var notes: Helpers.noteItems(vendor.state === "available" ? vendor.notes || "" : "", 5)
+    readonly property bool appsRolledBack: service.sourcesLoaded && (service.sources.apps || {}).state === "rolled-back"
     readonly property bool bothAvailable: service.sourcesLoaded && service.sources.upstream.state === "available"
         && vendor.state === "available"
     // Up to date on a release the person kept, with its What's New.
@@ -126,8 +127,10 @@ Item {
             return { tone: "neutral", busy: true, title: I18n.tr("Checking for updates…"), body: "" };
         case "current":
             return { tone: "ok", busy: false,
-                title: kept ? I18n.format("You're on Cybex OS %1", [kept.version]) : I18n.tr("Your system is up to date"),
-                body: (deployment.state === "done" && deployment.changeKind === "update"
+                title: appsRolledBack ? I18n.tr("App update paused")
+                    : kept ? I18n.format("You're on Cybex OS %1", [kept.version]) : I18n.tr("Your system is up to date"),
+                body: (appsRolledBack ? I18n.tr("The previous versions were restored. Cybex OS will check for newer versions automatically.") + "\n"
+                    : deployment.state === "done" && deployment.changeKind === "update"
                     ? I18n.tr("The last update was installed and passed its checks.") + "\n" : "")
                     + (service.restartSuggested ? I18n.tr("Restart when convenient so open apps use the new version.") + "\n" : "")
                     + (aheadNote() !== "" ? aheadNote() + "\n" : "")

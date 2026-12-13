@@ -288,6 +288,8 @@ def format_update_check(data, *, style=None):
         names = ', '.join(f'{u.get("title", u.get("name", ""))} {u.get("installed", "")} → {u.get("available", "")}'.strip()
                           for u in a_updates[:4])
         lines.append(f'  Apps       {style.ok(names or "Available")}')
+    elif a_state == 'rolled-back':
+        lines.append('  Apps       ' + style.warn(f"Previous update rolled back. See cybex update log {apps['transaction']}"))
     elif a_state == 'current' and (apps.get('skipped') or []):
         skipped_names = ', '.join(f'{s.get("title", s.get("name", ""))} {s.get("version", "")}'.strip()
                                   for s in apps['skipped'][:3])
@@ -314,6 +316,8 @@ def format_update_check(data, *, style=None):
     lines.append('')
     if any_available:
         lines.append(style.dim("Run 'cybex update' to prepare, review and apply."))
+    elif a_state == 'rolled-back':
+        lines.append(style.dim('Waiting for a different app or system update.'))
     else:
         lines.append(style.ok('Your system is up to date.'))
     return '\n'.join(lines)

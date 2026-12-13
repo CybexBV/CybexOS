@@ -312,13 +312,14 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             installed_release = (read(self.release, {}) or {}).get('version')
         except Failure:
             installed_release = None
-        return app_pins.discover(
+        result = app_pins.discover(
             self.state / 'cache',
             self.software,
             max_age=max_age,
             state=self.channel_state,
             release_version=installed_release,
         )
+        return app_pins.after_rollback(result, self.channel_state, self.working, self.current_system)
 
     def check(self, max_age=0):
         # Snapshot app pins and installed packages before discovery so an

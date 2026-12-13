@@ -45,6 +45,7 @@ SEMVER = re.compile(r'^\d+\.\d+\.\d+$')
 # for a week unless upstream ships a newer version or Cybex OS itself updates.
 FAILED_PINS_TTL = 7 * 24 * 3600
 FAILED_PINS_FILE = 'failed-app-pins.json'
+ROLLED_BACK = 'rolled-back-apps.json'
 APP_PINS_NIX = (
     '{ ... }:\n'
     'let data = builtins.fromJSON (builtins.readFile ./app-pins.json);\n'
@@ -388,6 +389,33 @@ def release_defaults(path=Path('/etc/cybexos/app-pins.json')):
     if not isinstance(data, dict) or data.get('schema') != 1 or not isinstance(data.get('defaults'), dict):
         return {}
     return {k: v for k, v in data['defaults'].items() if k in APPS and isinstance(v, str) and v}
+
+
+def remember_rollback(state, record):
+    """Keep the exact rejected combination visible to unprivileged discovery.
+
+    A desktop failure does not establish that either individual package is
+    broken. A different set of updates or a different system can still work.
+    """
+    if record.get('scope') == 'apps' and record.get('appUpdates'):
+        atomic(state / ROLLED_BACK, {key: record[key] for key in
+                                    ('id', 'appUpdates', 'previousSystem', 'baseline')}, 0o644)
+
+
+def after_rollback(result, state, working, system):
+    if result.get('state') != 'available':
+        return result
+    from .config_tree import config_digest
+    try:
+        held = read(state / ROLLED_BACK, {})
+        if (isinstance(held, dict) and held.get('appUpdates') == result['available']
+                and held.get('previousSystem') == str(system.resolve())
+                and held.get('baseline') == config_digest(working)):
+            return result | {'state': 'rolled-back', 'available': '', 'transaction': held['id']}
+    except (Failure, OSError, KeyError):
+        # Discovery is advisory. Staging still enforces the failed-system guard.
+        pass
+    return result
 
 
 def failed_pins(state, release_version=None, now=None):

@@ -242,6 +242,39 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         with patch.object(app_pins, 'resolve_updates', return_value=(dict(resolved), {})):
             return self.engine.stage(scope)
 
+    def test_desktop_rollback_pauses_only_the_rejected_combination_after_dismissal(self):
+        pin = {'version': '0.177.3', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex.tar.gz',
+               'hash': sri(CODEX_DIGEST)}
+        record = self._stage_with_pins({'codex': pin})
+        original = self.runner
+
+        def run(*args, **kwargs):
+            if args == (lifecycle.NEW_SYSTEM + '/sw/bin/cybexos-health', 'desktop'):
+                raise CommandFailure(args[0], 1, 'private journal output')
+            return original(*args, **kwargs)
+
+        self.engine.run = run
+        with self.assertRaisesRegex(Failure, 'desktop check failed'):
+            self.engine.apply(record['id'], record['reviewToken'])
+        status = lifecycle.read(self.engine.status_path)
+        self.assertEqual(status['state'], 'rolled-back')
+        self.assertIn(record['id'], status['error'])
+        self.assertNotIn('private journal', status['error'])
+        self.engine.discard(record['id'])
+        atomic(self.engine.software, software_manifest({'codex': '0.177.1'}))
+        fetcher = FakeFetcher()
+        fetcher.tags['openai/codex'] = 'rust-v0.177.3'
+        with patch.object(app_pins, 'PinFetcher', return_value=fetcher):
+            check = self.engine.check_apps()
+            self.assertEqual(check['state'], 'rolled-back')
+            self.assertIn(record['id'], cli_format.format_update_check({'apps': check}))
+            self.assertEqual(automatic.target('cfg', {'upstream': {}, 'cybexos': {}, 'apps': check})[0], '')
+            fetcher.tags['openai/codex'] = 'rust-v0.177.4'
+            self.assertEqual(self.engine.check_apps()['state'], 'available')
+            fetcher.tags['openai/codex'] = 'rust-v0.177.3'
+            (self.working / 'local/personal.nix').write_text('# changed\n{}')
+            self.assertEqual(self.engine.check_apps()['state'], 'available')
+
     def test_apps_scope_stages_without_mutating_flake_lock(self):
         before_lock = (self.working / 'flake.lock').read_text()
         pins = {

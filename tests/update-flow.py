@@ -780,7 +780,18 @@ def main():
             session.wait(lambda:session.state().get('state')=='recovery-failed','recovery action')
             assert session.state()['primary']['label']=='Try restoring again', session.state()
             assert session.pose()==('sorry',False) and session.state()['primary']['amber'], session.state()
-            session.status(state='rolled-back',transaction='a'*32,error='Trial boot failed system health')
+            # The restored machine has its original identity. Even when the
+            # switch was missed between polls, discard the previous offer.
+            session.fixture(sources={'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
+                                     'apps':{'state':'available','available':'codex=0.177.3'}})
+            session.call('update-test', 'refresh')
+            session.wait(lambda:session.state().get('hasUpdates'), 'app update before rollback')
+            session.fixture(sources={'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
+                                     'apps':{'state':'rolled-back','available':''}})
+            (session.runtime / 'status.json').write_text(json.dumps({
+                'state':'rolled-back','transaction':'a'*32,'installedIdentity':'installed-lock',
+                'error':'Desktop check failed','automatic':{'prepare':False,'confirm':True}}))
+            session.call('update-test', 'statusOnly')
             session.wait(lambda:session.state().get('state')=='rolled-back','rolled back')
             assert session.state()['primary']['label']=='OK', session.state()
             assert session.pose()==('sorry',False) and session.state()['primary']['amber'], session.state()
@@ -788,6 +799,8 @@ def main():
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('state')=='idle','dismissed')
             assert session.calls()[-1]==['discard','a'*32], session.calls()
+            session.wait(lambda:(session.state().get('title') or {}).get('text')=='App update paused'
+                         and not session.state().get('indicator'), 'rolled-back apps stay paused')
             # An interrupted or outdated preparation waits for the person.
             for name in ('stale', 'interrupted'):
                 session.status(state=name, transaction='a'*32)
