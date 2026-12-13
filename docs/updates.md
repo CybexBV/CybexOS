@@ -98,8 +98,9 @@ release:
   tarball prefetched into the Nix store.
 - Background preparation (`cybexos-update-auto.service`) prepares app updates
   automatically (combined with any Cybex OS or NixOS update, or on their own as
-  scope `apps`). Installing stays one click in Software Update and needs no
-  restart.
+  scope `apps`). An apps-only preparation leaves device firmware for a
+  separate review. It can reuse the last two minutes of version lookups
+  from background discovery. Checksums and signatures are verified afresh.
 - Staging builds candidate pins with per-app fallback: if an upstream release
   breaks a patch or build, only that app stays at its previous working version
   and is skipped until a newer upstream version or Cybex OS release arrives. A
@@ -232,18 +233,36 @@ shell restart nor a new login repeats it.
 
 ## Automatic preparation and confirmation
 
-Two machine policies live in `/var/lib/cybexos/update-automatic.json`. Both
-default to on. An unreadable file turns both off.
+The machine stores three choices in `/var/lib/cybexos/update-automatic.json`.
+Preparation and restart confirmation default to on. Installing coding tools
+automatically requires a separate opt-in. An unreadable file turns all three off.
 
 ```sh
 cybex update automatic prepare on|off   # download and prepare in the background
+cybex update automatic tools on|off     # install verified Claude Code and Codex updates
 cybex update automatic confirm on|off   # keep a trial boot that passes its checks
 cybex update channel stable|beta        # which Cybex OS releases to follow
 ```
 
-Changing either asks for administrator authorization. Software Update's up to
-date page and **Settings → Bar & Control Center → Updates** offer the same switches;
-`cybex update status` reports both as `automatic`.
+Each change asks for administrator authorization. Software Update's up-to-date
+page offers preparation and tool installs. **Settings → Bar & Control Center →
+Updates** offers all three. `cybex update status` reports them as `automatic`.
+
+**Update Claude Code and Codex automatically** works while background
+preparation is on. The supervised worker checks the built package changes
+against the verified pins. Only upgrades of one or both tools qualify.
+Other packages, pending personal edits, changes outside the pins, session
+restarts, boot changes, replacements of existing previews and authorized
+retries all wait for review. A manual preparation always waits too.
+The worker uses the same activation, health checks and recovery as a manual
+install. Open sessions keep running. Start the tool again to use the update.
+
+After a rollback, discovery pauses the same set of app versions on the same
+system and configuration, even after the message is dismissed. A changed
+target is checked normally. The existing failed-system check still applies.
+Use `cybex update log ID` to investigate. The private log includes desktop
+check diagnostics. A missing temporary notification icon handled by the
+shell's monogram fallback no longer counts as a broken desktop asset.
 
 **Background preparation** is `cybexos-update-auto.service`, started by its
 timer (15 minutes after boot, then every 6 hours, randomized) and by the
@@ -257,8 +276,8 @@ discarded or installed targets are not prepared again, and a failure of its own
 is retried for a new target or after a day. A prepared update that a newer
 set would supersede is prepared again ([combined updates](#combined-updates)).
 Other ready, stale, restarting, recovering and failed changes belong to the
-person, so it leaves them alone. Installing a prepared update still requires
-authorization.
+person, so it leaves them alone. The tool policy above is the only permission
+to install in the background.
 
 ### Combined updates
 
@@ -308,12 +327,12 @@ announced with its What's New instead.
 
 Both units take no input. They read the policy and the updater's own state as
 root. A polkit rule lets an active local session of a `wheel` member start
-exactly these two units without a password; every other unit start, and every
-install, rollback or policy change, still requires authorization.
+exactly these two units without a password. Manual installation, rollback
+and policy changes require authorization.
 
 The same steps asked by hand ask no password either, so Software Update asks
 once per update: to install it. **Prepare update** (`cybex update stage
-upstream|cybexos|both|firmware`), **Keep this version** (`cybex update
+upstream|cybexos|both|apps|firmware`), **Keep this version** (`cybex update
 confirm`) and discarding a preview or dismissing a finished failure (`cybex
 update discard ID`) run a helper of their own, `cybexos-update-routine`. It
 accepts only those requests and queues them as `cybexos-request` would; none
@@ -563,7 +582,8 @@ it finished on; `cybex update status` drops it once the computer has started
 again. Software Update says so on its up-to-date page with a **Restart now**
 button, the completion toast and What's New toast say so, and Settings' Home
 shows **Restart recommended**. Unlike a required restart it blocks no other
-change. A Software change that only alters packages recommends nothing.
+change. A Software change that only alters packages and a verified coding
+tool update on its own do not recommend a restart.
 
 ### Desktop services during activation
 

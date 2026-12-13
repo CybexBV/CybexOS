@@ -1105,12 +1105,25 @@ SettingsPage {
             SwitchRow {
                 width: parent.width
                 label: I18n.tr("Download updates automatically")
-                description: I18n.tr("Prepared in the background while plugged in and on an unmetered network. Installing still waits for you.")
+                description: I18n.tr("Downloads and checks updates while plugged in and on an unmetered network.")
                 checked: Updates.automatic.prepare === true
                 disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingAutomatic ? I18n.tr("Waiting for authorisation…") : ""
                 dirty: false
                 resetKeys: []
                 onToggled: value => Updates.setAutomatic("prepare", value)
+            }
+
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Update Claude Code and Codex automatically")
+                description: I18n.tr("Installs verified updates in the background when only these tools change.")
+                checked: Updates.automatic.tools === true
+                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable")
+                    : Updates.choosingAutomatic ? I18n.tr("Waiting for authorisation…")
+                    : !Updates.automatic.prepare ? I18n.tr("Turn on automatic downloads first.") : ""
+                dirty: false
+                resetKeys: []
+                onToggled: value => Updates.setAutomatic("tools", value)
             }
 
             SwitchRow {

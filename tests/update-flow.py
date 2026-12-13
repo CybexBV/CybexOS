@@ -716,7 +716,7 @@ def main():
             assert session.state()['primary'] is None, 'NixOS packages alone have no What\'s New'
             assert session.pose()==('happy',False) and session.state()['stance']=='happy', session.state()
             assert not session.state()['restartSuggested'], session.state()
-            shot('software-update-current.png')
+
             # An update that needed no restart suggests one, without blocking
             # anything and without taking the primary.
             session.status(**done, restartRecommended={'bootId':'this-boot'})
@@ -730,6 +730,10 @@ def main():
             session.call('update-test','toggle','updateAutomatic','true')
             session.wait(lambda:session.state().get('automatic',{}).get('prepare') is True,'automatic downloads chosen')
             assert session.calls()[-1]==['automatic','prepare','on'], session.calls()
+            session.call('update-test','toggle','updateAutomaticTools','true')
+            session.wait(lambda:session.state().get('automatic',{}).get('tools') is True,'automatic tool installs chosen')
+            assert session.calls()[-1]==['automatic','tools','on'], session.calls()
+            shot('software-update-current.png')
             # The release channel is chosen in Settings only; this page offers no
             # switch and names no channel, except to explain a wait after leaving beta.
             assert session.state()['channel']=='stable' and not session.state()['betaSwitch'], session.state()

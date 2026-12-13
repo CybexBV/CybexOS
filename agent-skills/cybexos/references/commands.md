@@ -60,9 +60,10 @@ people or agents.
   authenticated desktop login, check boot/services/Hyprland/Quickshell and
   retain the known-good system. The signed-in desktop normally requests this
   itself.
-- `cybex update automatic [prepare|confirm on|off] [--json]`: show or configure
-  background preparation and automatic trial-boot confirmation (machine policy;
-  both default on; changing it asks for authorization).
+- `cybex update automatic [prepare|tools|confirm on|off] [--json]`: configure
+  background preparation and trial-boot confirmation (both on by default).
+  The optional tools policy installs verified Claude Code and Codex updates
+  when only those tools change and preparation is on. Changes require authorization.
 - `cybex update channel [stable|beta] [--json]`: show or choose the Cybex OS release
   channel (machine policy; changing it asks for authorization). Beta gets new
   Cybex OS releases first, and NixOS packages come with the release. A
