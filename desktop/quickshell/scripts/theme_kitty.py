@@ -47,7 +47,7 @@ def settings(tokens):
         ('background', background),
         ('selection_foreground', terminal['selection_foreground']),
         ('selection_background', terminal['selection_background']),
-        ('cursor', accent_text),
+        ('cursor', terminal['cursor']),
         ('cursor_text_color', terminal['cursor_text']),
         ('url_color', terminal['url']),
         # Filled like the shell's selected chips: accent with its own ink.
