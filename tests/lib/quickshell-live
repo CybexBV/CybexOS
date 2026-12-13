@@ -155,7 +155,7 @@ qs_live_begin() {
     qs_live_error "$QS_LIVE_SERVICE is not active; refusing a live test"
     return 1
   }
-  qs_live_wait_service || return 1
+  qs_live_wait_service "$QS_LIVE_TIMEOUT" || return 1
   local pid invocation
   pid=$(qs_live_main_pid || true)
   invocation=$(qs_live_invocation || true)
@@ -251,7 +251,7 @@ qs_live_end() {
     systemctl --user start "$QS_LIVE_SERVICE" || return 1
     status=1
   fi
-  qs_live_wait_service || return 1
+  qs_live_wait_service "$QS_LIVE_TIMEOUT" || return 1
   qs_live_reconcile_processes || status=1
   pid=$(qs_live_main_pid || true)
   invocation=$(qs_live_invocation || true)

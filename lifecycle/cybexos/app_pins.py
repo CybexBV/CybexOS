@@ -398,8 +398,13 @@ def remember_rollback(state, record):
     broken. A different set of updates or a different system can still work.
     """
     if record.get('scope') == 'apps' and record.get('appUpdates'):
-        atomic(state / ROLLED_BACK, {key: record[key] for key in
-                                    ('id', 'appUpdates', 'previousSystem', 'baseline')}, 0o644)
+        try:
+            atomic(state / ROLLED_BACK, {key: record[key] for key in
+                                        ('id', 'appUpdates', 'previousSystem', 'baseline')}, 0o644)
+        except OSError:
+            # This discovery hint must never prevent recovery. The private
+            # failed.json record still blocks staging the rejected system.
+            pass
 
 
 def after_rollback(result, state, working, system):
