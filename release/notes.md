@@ -1,9 +1,9 @@
-# Cybex OS 1.0.67
+# Cybex OS 1.0.68
 
-Whiz brings his magic wand animations to more of the desktop. In Software Update, he flicks his wand once when checking, preparing or installing begins, sending a glowing arc around the heading to light up the progress bar briefly before settling still.
+You can now let Claude Code and Codex update in the background. In Software Update, turn on automatic preparation and “Update Claude Code and Codex automatically”. Only verified upgrades to these tools can install on their own. If anything else changes or a restart is needed, you still get to review the update.
 
-Across the Welcome guide, Whiz sparks his greeting bubble on Hello, celebrates when your AI assistant sign-in completes on Connect, casts an amber arc onto Ask Whiz when the system check finds something to look at, and leaves a stardust trail with a landing ripple as he hops to his corner of the desktop.
+App updates skip a second firmware scan. Background preparation reuses recent version checks, and Claude Code’s two signed manifests are checked in parallel.
 
-In the Launcher, an unmatched search sends a quick spark across the Ask Whiz row and into Whiz when you press Enter. Opening an empty Notes popover adds a gentle wand glint onto Write a note, dropping files onto Whiz pulls an inward catch spark, and moving him with Bring Whiz here lands him with a soft ripple. All animations pause under reduced motion and draw nothing at rest.
+An expired Chrome notification icon no longer causes Software Update to roll back a working desktop. If an app update does roll back, Software Update pauses that same combination of versions until something changes. The build log now includes details from the failed desktop check.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
