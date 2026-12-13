@@ -92,7 +92,7 @@ Singleton {
         ? I18n.tr("Confirm this boot after signing in. No further restart is needed.")
         : rebootRecommended ? I18n.tr("Restart when ready to finish this update.") : ""
     readonly property string runPhaseLabel: deployment.phase || ""
-    readonly property var automatic: deployment.automatic || ({prepare: false, confirm: false})
+    readonly property var automatic: deployment.automatic || ({prepare: false, tools: false, confirm: false})
     readonly property bool choosingAutomatic: chooser.busy
     // The Cybex OS release channel this machine follows ("stable" or
     // "beta"; "" when it declares none), another machine policy.
@@ -242,7 +242,7 @@ Singleton {
     }
     // A machine policy, so changing it asks for administrator authorization.
     function setAutomatic(name, enabled) {
-        if (chooser.busy || !["prepare", "confirm"].includes(name)) return;
+        if (chooser.busy || !["prepare", "tools", "confirm"].includes(name)) return;
         requestError = "";
         chooser.run(["cybex", "update", "automatic", name, enabled ? "on" : "off", "--json"]);
     }
@@ -386,13 +386,16 @@ Singleton {
             const identityChanged = Boolean(value.installedIdentity && value.installedIdentity !== previousIdentity);
             if (identityChanged)
                 root.installedIdentity = value.installedIdentity;
+            // A rollback restores the original identity. Refresh even if the
+            // polls missed both the switch to the candidate and its restoration.
+            const rolledBack = value.state === "rolled-back" && previousState !== value.state;
             const activationFinished = previousState === "activating" && value.state === "done";
             const stageFinishedCurrent = ["discovering", "building", "validating"].includes(previousState) && value.state === "idle";
             const staleInitialSources = identityChanged && previousIdentity === ""
                 && (!root.sourcesLoaded || (root.sources.installedIdentity && root.sources.installedIdentity !== value.installedIdentity));
-            if ((identityChanged && previousIdentity !== "") || staleInitialSources || activationFinished || stageFinishedCurrent) {
+            if ((identityChanged && previousIdentity !== "") || staleInitialSources || rolledBack || activationFinished || stageFinishedCurrent) {
                 root.sourcesLoaded = false;
-                root.check(false, activationFinished || stageFinishedCurrent);
+                root.check(false, rolledBack || activationFinished || stageFinishedCurrent);
             }
             root.maybePrepare();
             root.maybeAnnounce();

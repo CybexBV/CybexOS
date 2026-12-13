@@ -716,7 +716,7 @@ def main():
             assert session.state()['primary'] is None, 'NixOS packages alone have no What\'s New'
             assert session.pose()==('happy',False) and session.state()['stance']=='happy', session.state()
             assert not session.state()['restartSuggested'], session.state()
-            shot('software-update-current.png')
+
             # An update that needed no restart suggests one, without blocking
             # anything and without taking the primary.
             session.status(**done, restartRecommended={'bootId':'this-boot'})
@@ -730,6 +730,10 @@ def main():
             session.call('update-test','toggle','updateAutomatic','true')
             session.wait(lambda:session.state().get('automatic',{}).get('prepare') is True,'automatic downloads chosen')
             assert session.calls()[-1]==['automatic','prepare','on'], session.calls()
+            session.call('update-test','toggle','updateAutomaticTools','true')
+            session.wait(lambda:session.state().get('automatic',{}).get('tools') is True,'automatic tool installs chosen')
+            assert session.calls()[-1]==['automatic','tools','on'], session.calls()
+            shot('software-update-current.png')
             # The release channel is chosen in Settings only; this page offers no
             # switch and names no channel, except to explain a wait after leaving beta.
             assert session.state()['channel']=='stable' and not session.state()['betaSwitch'], session.state()
@@ -780,7 +784,18 @@ def main():
             session.wait(lambda:session.state().get('state')=='recovery-failed','recovery action')
             assert session.state()['primary']['label']=='Try restoring again', session.state()
             assert session.pose()==('sorry',False) and session.state()['primary']['amber'], session.state()
-            session.status(state='rolled-back',transaction='a'*32,error='Trial boot failed system health')
+            # The restored machine has its original identity. Even when the
+            # switch was missed between polls, discard the previous offer.
+            session.fixture(sources={'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
+                                     'apps':{'state':'available','available':'codex=0.177.3'}})
+            session.call('update-test', 'refresh')
+            session.wait(lambda:session.state().get('hasUpdates'), 'app update before rollback')
+            session.fixture(sources={'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
+                                     'apps':{'state':'rolled-back','available':''}})
+            (session.runtime / 'status.json').write_text(json.dumps({
+                'state':'rolled-back','transaction':'a'*32,'installedIdentity':'installed-lock',
+                'error':'Desktop check failed','automatic':{'prepare':False,'confirm':True}}))
+            session.call('update-test', 'statusOnly')
             session.wait(lambda:session.state().get('state')=='rolled-back','rolled back')
             assert session.state()['primary']['label']=='OK', session.state()
             assert session.pose()==('sorry',False) and session.state()['primary']['amber'], session.state()
@@ -788,6 +803,8 @@ def main():
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('state')=='idle','dismissed')
             assert session.calls()[-1]==['discard','a'*32], session.calls()
+            session.wait(lambda:(session.state().get('title') or {}).get('text')=='App update paused'
+                         and not session.state().get('indicator'), 'rolled-back apps stay paused')
             # An interrupted or outdated preparation waits for the person.
             for name in ('stale', 'interrupted'):
                 session.status(state=name, transaction='a'*32)

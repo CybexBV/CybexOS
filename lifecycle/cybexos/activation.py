@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import time
 
-from . import firmware
+from . import app_pins, firmware
 from .common import CommandFailure, Failure, atomic, link, locked, parse, read
 from .config_tree import boot_path, config_digest, configuration_paths, copy_config
 
@@ -83,7 +83,13 @@ class ActivationMixin:
         # changed. Units recorded as inactive before it neither block the
         # candidate nor the restoration of the generation that already lacked them.
         preexisting = record.get('preexistingHealth', {}).get('units' if mode == 'system' else 'userUnits', [])
-        self.run(command, mode, *('--preexisting=' + unit for unit in preexisting), timeout=120)
+        try:
+            self.run(command, mode, *('--preexisting=' + unit for unit in preexisting), timeout=120)
+        except CommandFailure as error:
+            # Only the check and deployment are public. The guard's output
+            # can include paths, notification content or personal plugins.
+            check = 'system services' if mode == 'system' else 'desktop'
+            raise Failure(f"The {check} check failed. See cybex update log {record['id']} for details.") from error
 
     def profile(self, system):
         self.run('nix-env', '--profile', '/nix/var/nix/profiles/system', '--set', system)
@@ -159,7 +165,9 @@ class ActivationMixin:
                     atomic(self.pending_path, record | {'phase': 'boot', 'bootId': self.boot_id()})
                     self.run('cybexos-boot-trial', '--commit', record['system'])
                     atomic(tx / 'good.json', {'at': int(time.time())})
-                    if software:
+                    if record.get('toolsOnly'):
+                        self.finish_confirmation(record, 'Installed. New terminal sessions use the updated tools.')
+                    elif software:
                         self.finish_confirmation(record, 'Installed. System services and the desktop passed health checks.')
                     else:
                         # Nothing needs a restart, but apps that stay open
@@ -219,6 +227,7 @@ class ActivationMixin:
             if not preserve_working:
                 self.select_config(tx / 'previous-config', record['id'] + '-rollback', fresh=True)
             atomic(tx / 'failed.json', {'reason': reason, 'at': int(time.time())})
+            app_pins.remember_rollback(self.state, record)
             link(tx / 'previous-config', self.state / 'deployed')
             self.status(state='rolled-back', phase=reason + '; previous generation restored', error=activation_error,
                         recovery='Configuration and generation restored; persistent application data was not rolled back.')

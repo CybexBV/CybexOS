@@ -45,6 +45,7 @@ SEMVER = re.compile(r'^\d+\.\d+\.\d+$')
 # for a week unless upstream ships a newer version or Cybex OS itself updates.
 FAILED_PINS_TTL = 7 * 24 * 3600
 FAILED_PINS_FILE = 'failed-app-pins.json'
+ROLLED_BACK = 'rolled-back-apps.json'
 APP_PINS_NIX = (
     '{ ... }:\n'
     'let data = builtins.fromJSON (builtins.readFile ./app-pins.json);\n'
@@ -308,8 +309,13 @@ class ClaudeCode:
         del run
         ver = info['version']
         key = fetcher.get(self.key, max_age=CHECK_MAX_AGE)
-        binary = self._manifest(ver, 'manifest.json', key, fetcher)
-        packed = self._manifest(ver, 'manifest.zst.json', key, fetcher)
+        # The signed manifests are independent. Verify both before using
+        # either digest, without waiting for one network round trip to start the other.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            unpacked = pool.submit(self._manifest, ver, 'manifest.json', key, fetcher)
+            packed = self._manifest(ver, 'manifest.zst.json', key, fetcher)
+            binary = unpacked.result()
         if binary.get('binary') != 'claude' or packed.get('binary') != 'claude.zst':
             raise Failure(f'Unexpected Claude Code {ver} manifest entries')
         url = f'{self.base}/{ver}/{self.platform}/claude.zst'
@@ -388,6 +394,38 @@ def release_defaults(path=Path('/etc/cybexos/app-pins.json')):
     if not isinstance(data, dict) or data.get('schema') != 1 or not isinstance(data.get('defaults'), dict):
         return {}
     return {k: v for k, v in data['defaults'].items() if k in APPS and isinstance(v, str) and v}
+
+
+def remember_rollback(state, record):
+    """Keep the exact rejected combination visible to unprivileged discovery.
+
+    A desktop failure does not establish that either individual package is
+    broken. A different set of updates or a different system can still work.
+    """
+    if record.get('scope') == 'apps' and record.get('appUpdates'):
+        try:
+            atomic(state / ROLLED_BACK, {key: record[key] for key in
+                                        ('id', 'appUpdates', 'previousSystem', 'baseline')}, 0o644)
+        except OSError:
+            # This discovery hint must never prevent recovery. The private
+            # failed.json record still blocks staging the rejected system.
+            pass
+
+
+def after_rollback(result, state, working, system):
+    if result.get('state') != 'available':
+        return result
+    from .config_tree import config_digest
+    try:
+        held = read(state / ROLLED_BACK, {})
+        if (isinstance(held, dict) and held.get('appUpdates') == result['available']
+                and held.get('previousSystem') == str(system.resolve())
+                and held.get('baseline') == config_digest(working)):
+            return result | {'state': 'rolled-back', 'available': '', 'transaction': held['id']}
+    except (Failure, OSError, KeyError):
+        # Discovery is advisory. Staging still enforces the failed-system guard.
+        pass
+    return result
 
 
 def failed_pins(state, release_version=None, now=None):
@@ -579,7 +617,7 @@ def discover(cache, software_path=Path('/etc/cybexos/software.json'), *, max_age
 
 
 def resolve_updates(cache, software_path, run, *, state=None, release_version=None,
-                    fetcher=None, include_failed=False):
+                    fetcher=None, include_failed=False, max_age=0):
     """Resolve and verify all available app updates into pin records.
 
     Returns (pins_dict, failed_dict) where failed_dict maps app name -> (version, error)
@@ -588,7 +626,9 @@ def resolve_updates(cache, software_path, run, *, state=None, release_version=No
     installed = installed_apps(software_path)
     if not installed:
         return {}, {}
-    client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=0)
+    # A background stage can reuse the latest tags it just discovered.
+    # Per-version checksums and signed manifests are still verified afresh.
+    client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=max_age)
     failed_before = {} if include_failed else failed_pins(state, release_version=release_version)
     resolved, failed = {}, {}
     for name, info, error in _check_latest(installed, client):

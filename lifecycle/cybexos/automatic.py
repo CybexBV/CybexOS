@@ -3,7 +3,8 @@
 Both run as root from fixed system units the signed-in desktop may start.
 They take no input: each reads the machine policy and the updater's own state,
 then submits an ordinary supervised request or does nothing. Preparation
-downloads and builds; installing a prepared update still needs authorization.
+downloads and builds. Only verified coding tool updates may also install,
+with prior administrator consent.
 """
 import hashlib
 import json
@@ -18,7 +19,7 @@ from .trust import version
 
 POLICY = 'update-automatic.json'
 LAST_RUN = 'update-automatic-run.json'
-DEFAULTS = {'prepare': True, 'confirm': True}
+DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
 # A failed automatic preparation of the same target is retried at most daily.
 RETRY_SECONDS = 24 * 3600
 # A prepared update is prepared again for newer NixOS packages alone (the
@@ -36,7 +37,7 @@ def policy(state=Path('/var/lib/cybexos')):
     """Defaults apply when no choice was made; an unreadable choice disables."""
     try:
         value = read(Path(state) / POLICY, {})
-    except Failure:
+    except (Failure, OSError):
         value = None
     if not isinstance(value, dict) or any(not isinstance(value.get(key, True), bool) for key in DEFAULTS):
         return {key: False for key in DEFAULTS}

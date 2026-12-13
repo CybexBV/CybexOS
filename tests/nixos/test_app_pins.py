@@ -209,6 +209,98 @@ class AppPinVerificationTests(unittest.TestCase):
         self.assertEqual(newer['available'], 'folio=0.8.1')
 
 
+class AutomaticToolTests(unittest.TestCase):
+    def setUp(self):
+        lifecycle.EngineTests.setUp(self)
+        self.diff = 'claude-code: 2.1.345 → 2.1.346, 1.5 MiB\ncodex: 0.177.1 → 0.177.3, 83.2 KiB\n'
+        self.old = {'claude-code': '2.1.345', 'codex': '0.177.1'}
+        self.new = {'claude-code': '2.1.346', 'codex': '0.177.3'}
+        self.pins = {
+            'codex': {'version': '0.177.3', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex.tar.gz',
+                      'hash': sri(CODEX_DIGEST)},
+            'claude-code': {'version': '2.1.346', 'url': f'{CLAUDE_BASE}/2.1.346/linux-x64/claude.zst',
+                            'hash': sri(CLAUDE_PACKED), 'binarySha256': CLAUDE_BINARY},
+        }
+        for directory in (self.working, self.engine.state / 'deployed'):
+            (directory / 'flake.nix').write_text('modules = [ ./settings.nix ./app-pins.nix ];')
+            app_pins.write_pins(directory, {})
+        self.engine.run = lambda *args, **kwargs: self.run_command(*args, **kwargs)
+        self.enterContext(patch('cybexos.activation.boot_path', return_value=['same boot']))
+        self.resolve = self.enterContext(patch.object(app_pins, 'resolve_updates', return_value=(self.pins, {})))
+        self.firmware = self.enterContext(patch('cybexos.engine.firmware.discover'))
+
+    def run_command(self, *args, **kwargs):
+        if args[:3] == ('nix', 'store', 'diff-closures'):
+            return self.diff
+        if args[0] == 'cat' and args[1].endswith('/software.json'):
+            return json.dumps(software_manifest(self.new if args[1].startswith(lifecycle.NEW_SYSTEM) else self.old))
+        if args[0] == 'cat' and args[1].endswith('/components.json'):
+            return json.dumps({'schema': 1, 'components': {'kernel': '6.12.58'}})
+        return self.runner(*args, **kwargs)
+
+    def update(self, *, background=True, consent=True):
+        state = self.engine.state
+        if consent:
+            automatic.choose(state, 'tools', True)
+        with patch('cybexos.cli.subprocess.run'):
+            if background:
+                discovery = {'upstream': {}, 'cybexos': {},
+                             'apps': {'state': 'available', 'available': 'claude-code=2.1.346,codex=0.177.3'}}
+                request = automatic.prepare(self.engine, cli.enqueue_update, lambda: cli.update_status(state, self.working),
+                                            lifecycle.config_digest, discover=lambda: discovery, is_metered=lambda: False)
+            else:
+                request = cli.enqueue_update(state, 'stage', ['apps'])
+        cli.run_update(self.engine, request['requestId'])
+        self.firmware.assert_not_called()
+        return cli.update_status(state, self.working)
+
+    def test_background_request_installs_verified_tools_through_activation_and_health(self):
+        status = self.update()
+        self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['request']['state'], 'done')
+        self.assertIsNone(status['restartRecommended'])
+        self.assertEqual(app_pins.read_pins(self.working), self.pins)
+        self.assertGreater(self.resolve.call_args.kwargs['max_age'], 0)
+        for mode in ('system', 'desktop'):
+            self.assertIn((lifecycle.NEW_SYSTEM + '/sw/bin/cybexos-health', mode), self.runner.calls)
+        self.assertFalse(self.engine.pending_path.exists())
+
+    def test_existing_preparation_policy_does_not_authorize_installs(self):
+        atomic(self.engine.state / automatic.POLICY, {'prepare': True, 'confirm': True})
+        self.assertEqual(self.update(consent=False)['state'], 'ready')
+
+    def test_manual_stage_stays_ready_even_with_consent(self):
+        self.assertEqual(self.update(background=False)['state'], 'ready')
+        self.assertEqual(self.resolve.call_args.kwargs['max_age'], 0)
+
+    def test_unapplied_personal_edits_require_review(self):
+        (self.working / 'local/personal.nix').write_text('# unreviewed\n{}')
+        self.assertEqual(self.update()['state'], 'ready')
+
+    def test_an_extra_package_in_the_built_system_requires_review(self):
+        self.new['folio'] = '0.8.7'
+        self.assertEqual(self.update()['state'], 'ready')
+
+    def test_background_component_changes_require_review(self):
+        self.diff += 'openssl: 3.5.2 → 3.5.4\n'
+        self.assertEqual(self.update()['state'], 'ready')
+
+    def test_consent_revoked_during_preparation_keeps_the_review(self):
+        def revoke(*args, **kwargs):
+            automatic.choose(self.engine.state, 'tools', False)
+            return self.pins, {}
+        self.resolve.side_effect = revoke
+        self.assertEqual(self.update()['state'], 'ready')
+
+    def test_boot_changes_require_review(self):
+        with patch.object(self.engine, 'boot_unchanged', return_value=False):
+            self.assertEqual(self.update()['state'], 'ready')
+
+    def test_desktop_restart_requires_review(self):
+        with patch.object(self.engine, 'session_restarts', return_value=[{'id': 'desktop', 'when': 'apply'}]):
+            self.assertEqual(self.update()['state'], 'ready')
+
+
 class AppPinStagingAndFallbackTests(unittest.TestCase):
     setUp = lifecycle.EngineTests.setUp
 
@@ -241,6 +333,39 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         self.engine.run = wrapped_run
         with patch.object(app_pins, 'resolve_updates', return_value=(dict(resolved), {})):
             return self.engine.stage(scope)
+
+    def test_desktop_rollback_pauses_only_the_rejected_combination_after_dismissal(self):
+        pin = {'version': '0.177.3', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex.tar.gz',
+               'hash': sri(CODEX_DIGEST)}
+        record = self._stage_with_pins({'codex': pin})
+        original = self.runner
+
+        def run(*args, **kwargs):
+            if args == (lifecycle.NEW_SYSTEM + '/sw/bin/cybexos-health', 'desktop'):
+                raise CommandFailure(args[0], 1, 'private journal output')
+            return original(*args, **kwargs)
+
+        self.engine.run = run
+        with self.assertRaisesRegex(Failure, 'desktop check failed'):
+            self.engine.apply(record['id'], record['reviewToken'])
+        status = lifecycle.read(self.engine.status_path)
+        self.assertEqual(status['state'], 'rolled-back')
+        self.assertIn(record['id'], status['error'])
+        self.assertNotIn('private journal', status['error'])
+        self.engine.discard(record['id'])
+        atomic(self.engine.software, software_manifest({'codex': '0.177.1'}))
+        fetcher = FakeFetcher()
+        fetcher.tags['openai/codex'] = 'rust-v0.177.3'
+        with patch.object(app_pins, 'PinFetcher', return_value=fetcher):
+            check = self.engine.check_apps()
+            self.assertEqual(check['state'], 'rolled-back')
+            self.assertIn(record['id'], cli_format.format_update_check({'apps': check}))
+            self.assertEqual(automatic.target('cfg', {'upstream': {}, 'cybexos': {}, 'apps': check})[0], '')
+            fetcher.tags['openai/codex'] = 'rust-v0.177.4'
+            self.assertEqual(self.engine.check_apps()['state'], 'available')
+            fetcher.tags['openai/codex'] = 'rust-v0.177.3'
+            (self.working / 'local/personal.nix').write_text('# changed\n{}')
+            self.assertEqual(self.engine.check_apps()['state'], 'available')
 
     def test_apps_scope_stages_without_mutating_flake_lock(self):
         before_lock = (self.working / 'flake.lock').read_text()

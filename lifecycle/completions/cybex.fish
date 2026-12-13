@@ -124,7 +124,7 @@ complete -c cybex -n '__cybex_using_subcommand update check' -l cached -d 'Reuse
 complete -c cybex -n '__cybex_using_subcommand update stage' -l no-wait -d 'Start preparing in the background'
 complete -c cybex -n '__cybex_using_subcommand update stage' -a 'both cybexos upstream apps local firmware'
 complete -c cybex -n '__cybex_using_subcommand update channel' -a 'stable beta'
-complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 2' -a 'prepare confirm'
+complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 2' -a 'prepare tools confirm'
 complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 3' -a 'on off'
 
 # cybex apps

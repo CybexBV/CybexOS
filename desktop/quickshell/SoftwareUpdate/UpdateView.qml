@@ -26,6 +26,7 @@ Item {
     // Notes only for a Cybex OS version this computer can install; the check
     // also returns the installed release's notes when it is current.
     readonly property var notes: Helpers.noteItems(vendor.state === "available" ? vendor.notes || "" : "", 5)
+    readonly property bool appsRolledBack: service.sourcesLoaded && (service.sources.apps || {}).state === "rolled-back"
     readonly property bool bothAvailable: service.sourcesLoaded && service.sources.upstream.state === "available"
         && vendor.state === "available"
     // Up to date on a release the person kept, with its What's New.
@@ -117,6 +118,8 @@ Item {
                 ? I18n.format("Updates are available for %1.", [appNames.join(", ")])
                 : I18n.tr("Updates for your apps are available."))
             : I18n.tr("Device firmware updates are available.");
+        if (service.automatic.prepare && service.automatic.tools && service.selectedScope === "apps")
+            return lead + " " + I18n.tr("Claude Code and Codex can update automatically when only these tools change.");
         return lead + " " + I18n.tr("Prepare the update to see exactly what changes. Nothing is installed until you choose to.");
     }
 
@@ -126,8 +129,10 @@ Item {
             return { tone: "neutral", busy: true, title: I18n.tr("Checking for updates…"), body: "" };
         case "current":
             return { tone: "ok", busy: false,
-                title: kept ? I18n.format("You're on Cybex OS %1", [kept.version]) : I18n.tr("Your system is up to date"),
-                body: (deployment.state === "done" && deployment.changeKind === "update"
+                title: appsRolledBack ? I18n.tr("App update paused")
+                    : kept ? I18n.format("You're on Cybex OS %1", [kept.version]) : I18n.tr("Your system is up to date"),
+                body: (appsRolledBack ? I18n.tr("The previous versions were restored. Cybex OS will check for newer versions automatically.") + "\n"
+                    : deployment.state === "done" && deployment.changeKind === "update"
                     ? I18n.tr("The last update was installed and passed its checks.") + "\n" : "")
                     + (service.restartSuggested ? I18n.tr("Restart when convenient so open apps use the new version.") + "\n" : "")
                     + (aheadNote() !== "" ? aheadNote() + "\n" : "")
@@ -156,7 +161,9 @@ Item {
                         : I18n.tr("Check again later. You don't need to restart or change your update sources.")) };
         case "preparing":
             return { tone: "accent", busy: true, title: I18n.tr("Getting the update ready"),
-                body: I18n.tr("Downloading packages, building components when needed, and checking compatibility. Nothing changes until you choose to install it.") };
+                body: service.automatic.prepare && service.automatic.tools && deployment.scope === "apps"
+                    ? I18n.tr("Checking the update. Claude Code and Codex can install automatically if nothing else changes.")
+                    : I18n.tr("Downloading packages, building components when needed, and checking compatibility. Nothing changes until you choose to install it.") };
         case "installing":
             return { tone: "accent", busy: true, title: I18n.tr("Installing the update"),
                 body: deployment.state === "firmware"
@@ -890,8 +897,13 @@ Item {
             }
         }
 
-        // Machine policy; changing it asks for administrator authorization.
-        Rectangle {
+        // Machine policies. Each change asks for administrator authorization.
+        component AutomaticRow: Rectangle {
+            id: row
+            required property string policy
+            required property string label
+            required property string description
+            required property string toggleName
             visible: root.page === "current"
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width, Theme.scaled(480))
@@ -908,7 +920,7 @@ Item {
                 spacing: Theme.scaled(2)
                 Text {
                     width: parent.width
-                    text: I18n.tr("Prepare updates automatically")
+                    text: row.label
                     color: Theme.textHi
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.primary
@@ -917,7 +929,7 @@ Item {
                 }
                 Text {
                     width: parent.width
-                    text: I18n.tr("Prepared in the background while plugged in. You still choose when to install.")
+                    text: row.description
                     color: Theme.textDim
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
@@ -926,15 +938,32 @@ Item {
             }
             Toggle {
                 id: automaticToggle
-                objectName: "updateAutomatic"
+                objectName: row.toggleName
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.scaled(14)
                 anchors.verticalCenter: parent.verticalCenter
-                checked: root.service.automatic.prepare === true
+                checked: root.service.automatic[row.policy] === true
                 enabled: !root.service.choosingAutomatic && root.service.statusLoaded
-                accessibleName: I18n.tr("Prepare updates automatically")
-                onToggled: value => root.service.setAutomatic("prepare", value)
+                    && (row.policy !== "tools" || root.service.automatic.prepare === true)
+                accessibleName: row.label
+                onToggled: value => root.service.setAutomatic(row.policy, value)
             }
+        }
+
+        AutomaticRow {
+            policy: "prepare"
+            toggleName: "updateAutomatic"
+            label: I18n.tr("Prepare updates automatically")
+            description: I18n.tr("Downloads and checks updates while plugged in and on an unmetered network.")
+        }
+
+        AutomaticRow {
+            policy: "tools"
+            toggleName: "updateAutomaticTools"
+            label: I18n.tr("Update Claude Code and Codex automatically")
+            description: root.service.automatic.prepare
+                ? I18n.tr("Installs verified updates in the background when only these tools change.")
+                : I18n.tr("Turn on automatic downloads first.")
         }
 
         Row {

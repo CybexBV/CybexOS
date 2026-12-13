@@ -148,15 +148,18 @@ in pkgs.testers.runNixOSTest {
     # Background preparation and restart confirmation: default policy, fixed
     # units and a timer. Only an active local administrator session may start
     # the units without authentication; this inactive runuser session may not.
-    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["automatic"] == {"prepare": True, "confirm": True}
+    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["automatic"] == {"prepare": True, "tools": False, "confirm": True}
     machine.succeed("systemctl is-active cybexos-update-auto.timer")
     machine.succeed("grep -l 'cybexos-update-confirm.service' /etc/polkit-1/rules.d/*.rules")
     machine.fail("runuser -u tester -- systemctl --no-ask-password start cybexos-update-auto.service")
     machine.succeed("cybex update automatic prepare off --json")
-    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["automatic"] == {"prepare": False, "confirm": True}
+    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["automatic"] == {"prepare": False, "tools": False, "confirm": True}
     machine.succeed("test \"$(stat -c %a /var/lib/cybexos/update-automatic.json)\" = 644")
     machine.succeed("systemctl start cybexos-update-auto.service")
     machine.succeed("journalctl -u cybexos-update-auto.service --no-pager | grep -F '\"skipped\": \"disabled\"'")
+    machine.succeed("cybex update automatic tools on --json")
+    assert json.loads(machine.succeed("runuser -u tester -- cybex update automatic --json")) == {"prepare": False, "tools": True, "confirm": True}
+    machine.succeed("cybex update automatic tools off --json")
     machine.succeed("cybex update automatic prepare on --json")
     # The release channel: declared by the machine, chosen at runtime by an
     # administrator (no rebuild), readable by the signed-in person.
