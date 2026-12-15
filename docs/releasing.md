@@ -296,6 +296,7 @@ packages: first the systems, the matched XPS and NVIDIA stacks, the source
 checks and the smaller VM tests; then the desktop VM tests of up to 8 GiB,
 three at a time (their names are in the workflow; put a new one of that size
 there). Each build uses `--keep-going` and runs after a failed one before it,
+and so do the test steps after one that failed (once the flake evaluates),
 so one run reports every failing check. A failing check runs once more before
 it counts, as with `fast-test` (`scripts/build-checks`): the checks that passed
 are in the store by then, so only the failed ones run again, and a warning on
@@ -306,7 +307,9 @@ retry. Follow a run with `scripts/watch-full-check <run id>`: it stops when a
 step runs half as long again as in the last passing run plus 10 minutes, so
 a stuck step is looked at while the run goes on. The job also checks what machines would
 compile. The image job (`scripts/full-check-image`) builds this commit's ISO and the
-previous release's together, checks this one against the source and installs
+previous release's together, checks this one against the source (`fast-test`
+compares the packages alone when how they are built changes:
+`scripts/check-image-parity --packages`) and installs
 it twice, plain and encrypted, in two VMs at once; a failed installation runs
 once more in fresh VMs before it counts. Then, whatever their result, it
 takes the path people take ([below](#the-upgrade)). Until 2026-11-27 the
