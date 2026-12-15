@@ -257,6 +257,22 @@ except (ValueError, TypeError):
 if status.get('transaction') and (status.get('error') or status.get('state') in ('failed', 'interrupted', 'recovery-failed', 'rolled-back')):
     output['updaterLogFindings'] = health_findings(run('updaterLog', ['cybex', 'update', 'log', status['transaction']]),
                                                    shell_errors)
+# A combined update that fails falls back to the release alone by itself, so
+# the status shows only the fallback: why the combined attempt stopped (a
+# package NixOS hasn't built, a failed build) is left in that attempt's own
+# build log. The newest two that ended failed.
+def ended_failed(tx):
+    try:
+        return json.loads((tx / 'outcome.json').read_text()).get('outcome') == 'failed'
+    except (OSError, ValueError, AttributeError):
+        return False
+try:
+    failed = sorted(filter(ended_failed, Path('/var/lib/cybexos/transactions').iterdir()),
+                    key=lambda tx: tx.stat().st_mtime)[-2:]
+except OSError as error:
+    failed, output['failedTransactions'] = [], {'error': str(error)}
+for tx in failed:
+    run('failedTransaction:' + tx.name, ['cybex', 'update', 'log', tx.name])
 prefix = ['runuser', '-u', pwd.getpwuid(1000).pw_name, '--', 'env', 'XDG_RUNTIME_DIR=/run/user/1000', 'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus']
 run('welcomeIpc', prefix + ['HOME=/home/cybexqa', 'cybexos-runtime', 'ipc', 'welcome', 'status'])
 run('polkitIpc', prefix + ['HOME=/home/cybexqa', 'cybexos-runtime', 'ipc', 'polkit', 'status'])

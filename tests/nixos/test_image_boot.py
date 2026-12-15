@@ -397,6 +397,8 @@ class FailureDiagnosticsTests(unittest.TestCase):
         self.assertIn('def health_findings', source)
         # A rolled-back activation's log is read as well.
         self.assertIn("'rolled-back'", source)
+        # So is the build log of a combined update that fell back by itself.
+        self.assertIn("'failedTransaction:'", source)
         self.assertNotIn('\nQA_DIAGNOSTIC\n', source)
 
 
