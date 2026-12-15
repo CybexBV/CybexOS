@@ -54,16 +54,26 @@ jobs:
             fallback = true
       - run: python3 -B scripts/check-ci-capacity --vm
       # The quick checks first, so a broken source fails within minutes.
-      - run: nix flake check --no-build
+      - id: flake
+        run: nix flake check --no-build
       # Source tests, the linters (Ruff, ShellCheck, actionlint, deadnix) and the
       # retired-name check (scripts/check_leftovers.py). These test
       # steps run once more when they fail (scripts/once-more), as fast-test does.
-      - run: scripts/once-more nix develop -c tests/run
+      # Each runs, and so do the builds below, whatever the others' result once
+      # the flake evaluates: one run reports every failure. On 2026-12-14 a
+      # Nixpkgs update's QML lint failure left its VM tests and prebuilt
+      # checks unrun.
+      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+        run: scripts/once-more nix develop -c tests/run
       # QML lint and the shell's runtime tests in private headless Sways.
-      - run: scripts/once-more nix develop -c tests/shell-checks
-      - run: scripts/once-more nix develop -c python3 -B tests/assistant-overlay.py
-      - run: scripts/once-more nix develop -c python3 -B tests/assistant-reply-views.py
-      - run: scripts/once-more nix develop -c python3 -B tests/nixos-native
+      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+        run: scripts/once-more nix develop -c tests/shell-checks
+      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+        run: scripts/once-more nix develop -c python3 -B tests/assistant-overlay.py
+      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+        run: scripts/once-more nix develop -c python3 -B tests/assistant-reply-views.py
+      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+        run: scripts/once-more nix develop -c python3 -B tests/nixos-native
       # Every flake check is built, in two builds. The desktop VM tests (up to
       # 8 GiB each) go second, three at a time; everything else goes first, so
       # a new check is never left out. One nix build shares the packages its
@@ -71,6 +81,7 @@ jobs:
       # scripts/build-checks runs a failed check once more before it counts.
       - name: Choose the checks
         id: choose
+        if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
         run: |
           set -euo pipefail
           # Omasnap's smoke suite waits at most 5 s for each step; under the
@@ -95,6 +106,7 @@ jobs:
               print(f'CHECKS_{key}=' + ' '.join(f'.#checks.x86_64-linux.{name}' for name in chosen))
           PYTHON
       - name: Build the checks that need a quiet runner
+        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |
           read -ra checks <<< "$CHECKS_ALONE"
           scripts/build-checks --max-jobs 1 "${checks[@]}"
