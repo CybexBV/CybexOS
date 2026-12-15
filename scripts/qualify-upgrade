@@ -718,6 +718,49 @@ def summary(value):
             if key in value}
 
 
+# The newest transaction that ended failed: with an older updater, the
+# combined attempt a fallback replaced.
+COMBINED_PLAN = r'''tx=$(ls -dt /var/lib/cybexos/transactions/*/ | while read -r dir; do
+  grep -q '"failed"' "$dir/outcome.json" 2>/dev/null && { echo "$dir"; break; }; done)
+test -n "$tx"
+updater=$(dirname "$(dirname "$(readlink -f "$(command -v cybex)")")")
+echo "transaction: $tx"
+echo "updater: $updater"
+cat /var/lib/cybexos/failed-builds.json 2>/dev/null || true
+python3 - "$updater/lib" "${tx}config" <<'COMBINED_PLAN'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from cybexos import prebuilt
+from cybexos.common import Runner, parse
+run, build = Runner(), f'path:{sys.argv[2]}#nixosConfigurations.cybexos.config.system.build'
+lists = parse(run('nix', 'eval', '--json', '--no-update-lock-file', build, '--apply',
+                  'build: { root = build.toplevel.drvPath; expected = build.cybexosExpectedBuilds;'
+                  ' vendor = build.cybexosVendorBuilds; declared = build.cybexosDeclaredBuilds; }', timeout=900))
+plan = prebuilt.dry_run(run, lists['root'] + '^out', options=('--no-update-lock-file',))
+found = prebuilt.compiles(run, plan['build'], root=lists['root'], expected=lists['expected'],
+                          vendor=lists['vendor'], declared=lists['declared']) if plan['build'] else []
+graph = prebuilt.show(run, sorted(plan['build'])) if found else {}
+needed = {path: sorted(prebuilt.name(parent) for parent, info in graph.items() if path in info['inputDrvs'])[:8]
+          for path in graph if prebuilt.name(path) in found}
+print(json.dumps({'builds': len(plan['build']), 'expected': len(lists['expected']), 'compiles': found,
+                  'neededBy': needed}, indent=1))
+COMBINED_PLAN'''
+
+
+def combined_plan(vm):
+    """What the failed combined attempt would have compiled here.
+
+    The updater records only the fallback; why the combined attempt stopped
+    (a package NixOS hasn't built, a kernel) is gone with its status. The
+    installed updater's own prebuilt check, run again on that attempt's
+    configuration, names the packages it refused and what needs them.
+    """
+    try:
+        return vm.command(COMBINED_PLAN, timeout=900).strip()[-6000:]
+    except Exception as error:
+        return 'not collected: ' + str(error)[-2000:]
+
+
 def apply_update(harness, vm, prepared):
     """Install the prepared update and finish it the way the updater chose.
 
@@ -834,6 +877,7 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
                                + json.dumps(attempts)[:4000])
         if not combined_held(source['version'], asked, prepared.get('scope') or scope):
             steps['prepare']['result'] = 'failed'
+            steps['prepare']['combinedPlan'] = combined_plan(vm)
             raise RuntimeError('The combined update fell back to the release alone, so this release\'s '
                                'Nixpkgs (and any NixOS branch move) never reached the machine: '
                                + json.dumps(attempts)[:4000])

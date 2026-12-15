@@ -257,8 +257,10 @@ EOF
   '';
   passthru = {
     inherit images omasnap python runtimeTools;
-    # Built separately; an expected local build like this package (nix/modules/prebuilt.nix).
-    cybexosLocalBuilds = [ images ];
+    # Built separately; expected local builds like this package (nix/modules/prebuilt.nix).
+    # The machine's own Omasnap follows its app pin, so once a newer one is
+    # pinned this one is no longer the system's and nothing else names it.
+    cybexosLocalBuilds = [ images omasnap ];
   };
   meta.license = lib.licenses.mit;
 }

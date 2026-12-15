@@ -139,6 +139,27 @@ class UpdaterPathTests(unittest.TestCase):
         self.assertTrue(upgrade.combined_held('1.0.31', 'both', 'cybexos'))
         self.assertTrue(upgrade.combined_held('1.0.25', 'cybexos', 'cybexos'))
 
+    def test_a_fallback_reports_what_the_combined_attempt_would_build(self):
+        class Guest:
+            def __init__(self, answer):
+                self.answer, self.scripts = answer, []
+
+            def command(self, script, timeout):
+                self.scripts.append((script, timeout))
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer
+
+        guest = Guest('transaction: /var/lib/cybexos/transactions/x/\nthis derivation will be built:\n')
+        self.assertIn('will be built', upgrade.combined_plan(guest))
+        script, timeout = guest.scripts[0]
+        # The installed updater's own check, on the attempt's configuration.
+        self.assertIn('prebuilt.compiles', script)
+        self.assertIn('nixosConfigurations.cybexos.config.system.build', script)
+        self.assertGreaterEqual(timeout, 300)
+        # Collecting it never hides the failure being reported.
+        self.assertTrue(upgrade.combined_plan(Guest(RuntimeError('no guest'))).startswith('not collected'))
+
     def test_the_plan_matches_the_source_release_installer(self):
         loader = importlib.machinery.SourceFileLoader('qualify_installations', str(ROOT / 'scripts/qualify-installations'))
         harness = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
