@@ -12,6 +12,14 @@
 # automatic login requires verified LUKS) and the display is fixed at
 # 1280×800. This is VM qualification, not of physical displays.
 { pkgs, module }:
+let
+  # The prompt's colours, from the theme the desktop installs: the mark's
+  # dark segment and its ink, and the light path segment after it.
+  segments = builtins.concatMap (block: block.segments)
+    (builtins.fromJSON (builtins.readFile ../../assets/EDM115-newline2.omp.json)).blocks;
+  mark = builtins.head (builtins.filter (s: s.type == "text" && pkgs.lib.hasInfix "POSH_OS_ICON" s.template) segments);
+  path = builtins.head (builtins.filter (s: s.type == "path") segments);
+in
 pkgs.testers.runNixOSTest {
   name = "cybexos-lock-terminal";
   # A hang fails here, not after the driver's hour (and its retry): about
@@ -177,8 +185,9 @@ pkgs.testers.runNixOSTest {
     # kitty draws the mark at its own size from the left of its cell, so Cybex
     # OS Symbols places it for the prompt: in the middle of its dark segment,
     # across and down. Measured in a large kitty, where a few font units are
-    # whole pixels. Across, the segment's body runs from the tip of the notch
-    # on its left to the base of the arrow on its right.
+    # whole pixels. Across, the segment's body runs from the end of the round
+    # cap on its left to the base of the arrow on its right: the icon's cell
+    # and the space after it (scripts/build-symbols-font.py).
     machine.succeed(f"cat /tmp/prompt-icon > {icon_file}")
     machine.send_chars("exit\n")
     machine.wait_until_fails(f"runuser -u tester -- env {session} hyprctl -i 0 -j clients | grep -q '\"class\": \"kitty\"'", timeout=30)
@@ -192,7 +201,8 @@ pkgs.testers.runNixOSTest {
     width, height = image.size
     data = image.tobytes()
     rgb = lambda x, y: tuple(data[(y * width + x) * 3:(y * width + x) * 3 + 3])
-    SEGMENT, PATH, TEXT = (0x28, 0x2A, 0x36), (0xCC, 0xCC, 0xCC), (0xF8, 0xF8, 0xF2)
+    colour = lambda value: tuple(bytes.fromhex(value.lstrip("#")))
+    SEGMENT, PATH, TEXT = colour("${mark.background}"), colour("${path.background}"), colour("${mark.foreground}")
     near = lambda p, c: all(abs(p[i] - c[i]) <= 3 for i in range(3))
     bright = lambda p: sum(p) > (sum(SEGMENT) + sum(TEXT)) / 2
     # Each row's dark span, up to the path segment (a run of its grey: the

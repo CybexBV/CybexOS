@@ -82,6 +82,13 @@ COVERS = {
     'lid-guard': ('nix/modules/power.nix', 'nix/packages/lid-guard.nix'),
     # The sudo rule directory, its Polkit action and real sudo.
     'passwordless-sudo': ('nix/modules/sudo.nix',),
+    # The lock screen's look and scaling, and kitty's fish prompt: its theme,
+    # the Cybex OS mark's font and where the mark sits in its segment.
+    'lock-terminal': ('assets/EDM115-newline2.omp.json', 'desktop/defaults/fish-config.fish',
+                      'desktop/defaults/kitty.conf', 'desktop/defaults/fastfetch.jsonc',
+                      'desktop/quickshell/scripts/theme_kitty.py', 'desktop/quickshell/scripts/theme_hyprlock.py',
+                      'desktop/quickshell/scripts/hyprlock-scale.py', 'scripts/build-symbols-font.py',
+                      'nix/packages/symbols-font.nix'),
     # Apps in scopes of their own in app.slice; the shell and Hyprland's
     # session out of swap, as a desktop login sets it.
     'session-restarts': ('assets/scripts/cybexos-launch', 'desktop/quickshell/Common/AppEnvironment.qml',
