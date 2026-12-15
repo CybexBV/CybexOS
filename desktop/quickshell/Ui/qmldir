@@ -1,35 +1,38 @@
-BackgroundMedia BackgroundMedia.qml
-BackgroundVideo BackgroundVideo.qml
-BarIconButton BarIconButton.qml
-BarIndicator BarIndicator.qml
-BarWidget BarWidget.qml
-BorderOverlay BorderOverlay.qml
-BorderSurface BorderSurface.qml
-Button Button.qml
-ButtonGroup ButtonGroup.qml
-ConfirmDialog ConfirmDialog.qml
-CursorSurface CursorSurface.qml
-Dropdown Dropdown.qml
-KeyboardPanel KeyboardPanel.qml
-MultiSelect MultiSelect.qml
-NumberField NumberField.qml
-OpticalGlyph OpticalGlyph.qml
-Panel Panel.qml
-PanelActionButton PanelActionButton.qml
-PanelController PanelController.qml
-PanelHero PanelHero.qml
-PanelKeyCatcher PanelKeyCatcher.qml
-PanelSectionHeader PanelSectionHeader.qml
-PanelSeparator PanelSeparator.qml
-PanelSlider PanelSlider.qml
-PanelToolTip PanelToolTip.qml
-PluginBarApi PluginBarApi.qml
-PointerMoveGate PointerMoveGate.qml
-PopupCard PopupCard.qml
-ScreenMoveRemap ScreenMoveRemap.qml
-SearchableDropdown SearchableDropdown.qml
-SpeedTestOverlay SpeedTestOverlay.qml
-TextField TextField.qml
-Toggle Toggle.qml
-ToggleSwitch ToggleSwitch.qml
-WidgetButton WidgetButton.qml
+# Shells import this module by its URI (import qs.Ui). Qt 6.12.1's qmllint
+# imports a module by URI only when its qmldir has a versioned entry, so every
+# entry carries one; an import without a version sees them all.
+BackgroundMedia 1.0 BackgroundMedia.qml
+BackgroundVideo 1.0 BackgroundVideo.qml
+BarIconButton 1.0 BarIconButton.qml
+BarIndicator 1.0 BarIndicator.qml
+BarWidget 1.0 BarWidget.qml
+BorderOverlay 1.0 BorderOverlay.qml
+BorderSurface 1.0 BorderSurface.qml
+Button 1.0 Button.qml
+ButtonGroup 1.0 ButtonGroup.qml
+ConfirmDialog 1.0 ConfirmDialog.qml
+CursorSurface 1.0 CursorSurface.qml
+Dropdown 1.0 Dropdown.qml
+KeyboardPanel 1.0 KeyboardPanel.qml
+MultiSelect 1.0 MultiSelect.qml
+NumberField 1.0 NumberField.qml
+OpticalGlyph 1.0 OpticalGlyph.qml
+Panel 1.0 Panel.qml
+PanelActionButton 1.0 PanelActionButton.qml
+PanelController 1.0 PanelController.qml
+PanelHero 1.0 PanelHero.qml
+PanelKeyCatcher 1.0 PanelKeyCatcher.qml
+PanelSectionHeader 1.0 PanelSectionHeader.qml
+PanelSeparator 1.0 PanelSeparator.qml
+PanelSlider 1.0 PanelSlider.qml
+PanelToolTip 1.0 PanelToolTip.qml
+PluginBarApi 1.0 PluginBarApi.qml
+PointerMoveGate 1.0 PointerMoveGate.qml
+PopupCard 1.0 PopupCard.qml
+ScreenMoveRemap 1.0 ScreenMoveRemap.qml
+SearchableDropdown 1.0 SearchableDropdown.qml
+SpeedTestOverlay 1.0 SpeedTestOverlay.qml
+TextField 1.0 TextField.qml
+Toggle 1.0 Toggle.qml
+ToggleSwitch 1.0 ToggleSwitch.qml
+WidgetButton 1.0 WidgetButton.qml

@@ -226,6 +226,16 @@ Surface {
         }
     }
 
+    // The rows differ in height, so the list only estimates where rows it
+    // hasn't made yet sit: the first call makes the rows around the target,
+    // the second puts the target exactly at the top. The first alone left
+    // today a little low, the day before it still showing (seen from the
+    // middle of a month, with few rows after today).
+    function placeAtTop(index) {
+        agendaList.positionViewAtIndex(index, ListView.Beginning);
+        agendaList.positionViewAtIndex(index, ListView.Beginning);
+    }
+
     function scrollToDay(targetDayMs, animate) {
         if (viewMode !== "agenda" || !agendaList.visible)
             return;
@@ -234,12 +244,12 @@ Surface {
             return;
         agendaScrollAnim.stop();
         if (!animate || Theme.reducedMotion) {
-            agendaList.positionViewAtIndex(targetIndex, ListView.Beginning);
+            placeAtTop(targetIndex);
             return;
         }
         const fromY = agendaList.contentY;
         const originBefore = agendaList.originY;
-        agendaList.positionViewAtIndex(targetIndex, ListView.Beginning);
+        placeAtTop(targetIndex);
         const toY = agendaList.contentY;
         if (agendaList.originY !== originBefore || Math.abs(toY - fromY) <= 1
                 || Math.abs(toY - fromY) > agendaList.height * 4)

@@ -1,4 +1,7 @@
-singleton Border Border.qml
-singleton Color Color.qml
-singleton Style Style.qml
-singleton Util Util.qml
+# Shells import this module by its URI (import qs.Commons). Qt 6.12.1's
+# qmllint imports a module by URI only when its qmldir has a versioned entry,
+# so every entry carries one; an import without a version sees them all.
+singleton Border 1.0 Border.qml
+singleton Color 1.0 Color.qml
+singleton Style 1.0 Style.qml
+singleton Util 1.0 Util.qml

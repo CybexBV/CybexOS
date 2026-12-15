@@ -6,6 +6,10 @@ must already exist from that source's build; this command never builds them.
 It extracts only the compressed store plus selected store entries, without
 mounts, and never runs an executable taken from the image. This is image/source
 parity evidence, not installation or runtime qualification.
+
+With --packages and no ISO it builds the installer's desktop, updater and
+installer UI packages and compares only them with the source: fast-test's
+check of a change to how they are built (.fast-test.json).
 """
 import _imp
 import argparse
@@ -167,6 +171,44 @@ def compare_quickshell(source, installed, label='quickshell'):
             'sha256': hashlib.sha256(json.dumps(a, sort_keys=True).encode()).hexdigest()}
 
 
+def compare_packages(source, desktop, updater, installer_ui):
+    """The packages' copies of source files against the source, allowing only what their builds generate."""
+    checks = {}
+    runtime = desktop / 'share/cybexos/runtime'
+    checks['quickshell'] = compare_quickshell(source / 'desktop/quickshell', runtime / 'quickshell')
+    checks['updaterCode'] = compare_python_tree(source / 'lifecycle/cybexos', updater / 'lib/cybexos', 'updaterCode')
+    for label, relative, installed in (
+        ('hyprlandConfiguration', 'desktop/hypr', runtime / 'hypr'),
+        ('machineTemplate', 'templates/machine', updater / 'share/cybexos/machine'),
+        ('installerService', 'installer/cybexos-installerd', installer_ui / 'libexec/cybexos-installerd'),
+        ('installerNetworkHelper', 'desktop/quickshell/scripts/network-tool.py', installer_ui / 'libexec/network-tool.py')):
+        checks[label] = compare(source / relative, installed, label, normalize=True)
+    checks['updaterSkill'] = compare_skill(source, updater / 'share/cybexos/skill')
+    for name, original in [(p.name, p) for p in (source / 'lifecycle/bin').iterdir() if p.is_file()] + [('cybexos-install', source / 'installer/cybexos-install')]:
+        wrapped = updater / 'bin' / ('.' + name + '-wrapped')
+        checks['updaterExecutable:' + name] = compare(original, wrapped, name, normalize=True)
+    return checks
+
+
+def check_packages(flake):
+    """compare_packages without an ISO: build the installer's desktop, updater and installer UI packages from
+    the exact source and compare them with it, as the image check does. A change to how they are built is
+    checked in minutes, not after a release's ISO build."""
+    metadata = json.loads(run('nix', 'flake', 'metadata', '--json', '--no-update-lock-file', flake))
+    fetched = json.loads(run('nix', 'flake', 'prefetch', '--json', flake))
+    if fetched.get('storePath') != metadata['path']:
+        raise ParityFailure('The fetched source differs from the evaluated source')
+    config = metadata['url'] + '#nixosConfigurations.installer.config.'
+    built = json.loads(run('nix', 'build', '--no-link', '--json', '--no-update-lock-file',
+                           config + 'cybexos.desktopPackage', config + 'cybexos.updaterPackage',
+                           config + 'environment.etc."cybexos/installer-ui".source'))
+    desktop, updater, installer_ui = (Path(item['outputs']['out']) for item in built)
+    return {'kind': 'package-source-parity-evidence', 'result': 'passed',
+            'sourceNarHash': metadata['locked']['narHash'],
+            'checks': compare_packages(Path(metadata['path']), desktop, updater, installer_ui),
+            'scope': 'the desktop, updater and installer UI packages against the source; no ISO'}
+
+
 def compare_skill(source, installed):
     """The agent skill is its source plus the VERSION stamp of the release."""
     a = manifest(source / 'agent-skills/cybexos', True)
@@ -310,19 +352,7 @@ def check(iso, flake, staging=None):
         hardware = json.loads(selected['hardwareCatalogue'].read_bytes())
         if hardware.get('schema') != 1 or not all(hardware.get('nvidia', {}).get(branch, {}).get('devices') for branch in ('open', 'closed')):
             raise ParityFailure('ISO hardware catalogue has no supported driver identities')
-        runtime = selected['desktop'] / 'share/cybexos/runtime'
-        checks['quickshell'] = compare_quickshell(source / 'desktop/quickshell', runtime / 'quickshell')
-        checks['updaterCode'] = compare_python_tree(source / 'lifecycle/cybexos', selected['updater'] / 'lib/cybexos', 'updaterCode')
-        for label, relative, installed in (
-            ('hyprlandConfiguration', 'desktop/hypr', runtime / 'hypr'),
-            ('machineTemplate', 'templates/machine', selected['updater'] / 'share/cybexos/machine'),
-            ('installerService', 'installer/cybexos-installerd', selected['installerUi'] / 'libexec/cybexos-installerd'),
-            ('installerNetworkHelper', 'desktop/quickshell/scripts/network-tool.py', selected['installerUi'] / 'libexec/network-tool.py')):
-            checks[label] = compare(source / relative, installed, label, normalize=True)
-        checks['updaterSkill'] = compare_skill(source, selected['updater'] / 'share/cybexos/skill')
-        for name, original in [(p.name, p) for p in (source / 'lifecycle/bin').iterdir() if p.is_file()] + [('cybexos-install', source / 'installer/cybexos-install')]:
-            wrapped = selected['updater'] / 'bin' / ('.' + name + '-wrapped')
-            checks['updaterExecutable:' + name] = compare(original, wrapped, name, normalize=True)
+        checks.update(compare_packages(source, selected['desktop'], selected['updater'], selected['installerUi']))
         for boot_path in ('/EFI/BOOT/grub.cfg', '/isolinux/isolinux.cfg'):
             output = task / Path(boot_path).name
             run('xorriso', '-osirrox', 'on', '-indev', iso, '-extract', boot_path, output)
@@ -353,15 +383,20 @@ def check(iso, flake, staging=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('iso', type=Path)
+    parser.add_argument('iso', type=Path, nargs='?', help='the ISO; left out with --packages')
     parser.add_argument('flake', help='exact source flake, for example path:/absolute/snapshot')
+    parser.add_argument('--packages', action='store_true',
+                        help='build and compare only the packages, without an ISO (check_packages)')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--staging-dir', type=Path)
     args = parser.parse_args()
+    if (args.iso is None) != args.packages:
+        parser.error('give an ISO, or --packages without one')
+    kind = 'package-source-parity-evidence' if args.packages else 'image-source-parity-evidence'
     try:
-        result = check(args.iso.resolve(), args.flake, args.staging_dir)
+        result = check_packages(args.flake) if args.packages else check(args.iso.resolve(), args.flake, args.staging_dir)
     except (ParityFailure, OSError, ValueError, KeyError) as error:
-        result = {'kind': 'image-source-parity-evidence', 'result': 'failed', 'error': str(error)}
+        result = {'kind': kind, 'result': 'failed', 'error': str(error)}
     payload = json.dumps(result, indent=2) + '\n'
     if args.output:
         args.output.write_text(payload)

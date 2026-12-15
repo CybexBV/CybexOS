@@ -233,24 +233,58 @@ ShellRoot {
 
         // The first open after the host loads the panel: it is visible from
         // the start, so no visibility change runs the open-on-today reset.
-        // The agenda must still be scrolled to today, not the month's start.
+        // The agenda must still be scrolled to today, not the month's start:
+        // today's row at the top or, when the rest of the month has too few
+        // rows to scroll that far (from about the 15th: the sample events
+        // fill the month's first days), the list at its end with today in
+        // view.
         const fresh = calendarPopoverComponent.createObject(harness, {
             availableWidth: 700, availableHeight: 520
         });
         root.check(fresh !== null, "visible DaySheetPopover did not construct");
         Qt.callLater(() => {
             if (fresh) {
-                const list = descendant(fresh, "calendarAgendaList");
-                const todayIndex = fresh.agendaRows.findIndex(row => row.kind === "day"
-                    && row.dayStartMs === fresh.todayDayMs);
-                root.check(list !== null && todayIndex >= 0
-                    && list.indexAt(10, list.contentY + 1) === todayIndex,
-                    "calendar's first open did not scroll the agenda to today");
+                const where = agendaOnToday(fresh);
+                root.check(where.top || where.end, "calendar's first open did not scroll the agenda to today");
                 fresh.destroy();
             }
-            Common.Calendar.events = [];
-            Common.Calendar.calendars = [];
+            // Nothing after today, as on a month's last day, whatever today
+            // is: the list can't put today at the top and stops at its end.
+            const tomorrowMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+            Common.Calendar.events = sampleEvents.filter(event => event.startMs < tomorrowMs);
+            const lastDay = calendarPopoverComponent.createObject(harness, {
+                availableWidth: 700, availableHeight: 520
+            });
+            Qt.callLater(() => {
+                root.check(lastDay !== null && agendaOnToday(lastDay).end,
+                    "with nothing after today, the agenda's first open did not end with today in view");
+                if (lastDay)
+                    lastDay.destroy();
+                Common.Calendar.events = [];
+                Common.Calendar.calendars = [];
+            });
         });
+    }
+
+    // Where a popover's agenda stands: today's row at the top (top), or the
+    // list at its end with today's row in view (end).
+    function agendaOnToday(popover) {
+        const list = descendant(popover, "calendarAgendaList");
+        const todayIndex = popover.agendaRows.findIndex(row => row.kind === "day"
+            && row.dayStartMs === popover.todayDayMs);
+        if (list === null || todayIndex < 0)
+            return { top: false, end: false };
+        const todayRow = list.itemAtIndex(todayIndex);
+        // Rows of different heights: the list only estimates its extent
+        // (atYEnd), so its end is where its last row's bottom is in view.
+        const lastRow = list.itemAtIndex(list.count - 1);
+        const bottom = list.contentY + list.height;
+        return {
+            top: list.indexAt(10, list.contentY + 1) === todayIndex,
+            end: todayRow !== null && lastRow !== null
+                && lastRow.y + lastRow.height <= bottom + list.bottomMargin + 1
+                && todayRow.y >= list.contentY && todayRow.y + todayRow.height <= bottom
+        };
     }
 
     Component {
