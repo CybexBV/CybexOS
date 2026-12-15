@@ -132,6 +132,14 @@ let
     inherit system;
     modules = [ module ./machine.nix ({ lib, ... }: { cybexos.features.proprietary = lib.mkForce true; }) ];
   };
+  # A machine whose Omasnap an app update pinned past the release's own.
+  omasnapPinned = (nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [ module ./machine.nix ({ lib, ... }: {
+      cybexos.apps.pins.omasnap = { version = "999.0.0"; url = "https://example.com/omasnap-999.0.0.tar.gz";
+                                    hash = lib.fakeHash; };
+    }) ];
+  }).config;
   # The same machine at a later release that changes the desktop and the
   # updater but not how the computer starts or logs in.
   nextRelease = (nixpkgs.lib.nixosSystem {
@@ -468,6 +476,16 @@ assert let drv = package: builtins.unsafeDiscardStringContext package.drvPath;
   && !(builtins.elem (drv proprietary.config.cybexos.desktopPackage) builds.cybexosDeclaredBuilds)
   && builtins.all (path: builtins.elem path builds.cybexosExpectedBuilds)
     (builds.cybexosVendorBuilds ++ builds.cybexosDeclaredBuilds);
+# The desktop builds its own Omasnap at the release's pin. On a machine whose
+# app pin moved past it, the system's Omasnap is another build, so the
+# desktop's must be expected by name: otherwise every Nixpkgs update waits
+# for NixOS to build a package NixOS doesn't have (2026-12-14).
+assert let drv = package: builtins.unsafeDiscardStringContext package.drvPath;
+    expected = omasnapPinned.system.build.cybexosExpectedBuilds; in
+  drv omasnapPinned.cybexos.desktopPackage.omasnap != drv (lib.findFirst
+    (package: (package.pname or "") == "omasnap") null omasnapPinned.environment.systemPackages)
+  && builtins.elem (drv omasnapPinned.cybexos.desktopPackage.omasnap) expected
+  && builtins.any (lib.hasSuffix "-omasnap-999.0.0.drv") expected;
 # A release that changes the desktop and the updater, but not the boot splash,
 # the encryption check or the session script, starts and logs in exactly as
 # before, so the updater installs it without a test boot.
