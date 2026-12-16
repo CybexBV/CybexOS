@@ -1,11 +1,11 @@
-# Cybex OS 1.0.68
+# Cybex OS 1.0.69
 
-You can now let Claude Code and Codex update in the background. In Software Update, turn on automatic preparation and “Update Claude Code and Codex automatically”. Only verified upgrades to these tools can install on their own. If anything else changes or a restart is needed, you still get to review the update.
+App updates no longer roll back because of pre-existing desktop log warnings. The post-update desktop check now looks only at entries logged during the check itself (or the full journal after a fresh shell restart), and media playback streams no longer trigger repeated binding-loop warnings as players start, stop or switch.
 
-App updates skip a second firmware scan. Background preparation reuses recent version checks, and Claude Code’s two signed manifests are checked in parallel.
+System updates that bring newer packages alongside a separately updated Omasnap no longer fall back to the release alone.
 
-An expired Chrome notification icon no longer causes Software Update to roll back a working desktop. If an app update does roll back, Software Update pauses that same combination of versions until something changes. The build log now includes details from the failed desktop check.
+The Calendar agenda now opens with today cleanly at the top instead of leaving the previous day partly in view, or at the end of the list with today visible when no later events remain.
 
-App updates no longer roll back because of pre-existing desktop log warnings. The post-update desktop check now inspects only warnings logged during the check itself (or from a freshly restarted shell), and media playback streams no longer trigger repeated binding-loop warnings when players start, stop or switch.
+The Fish terminal prompt is now a single line with right-aligned Git details and a shared silver cursor across terminals, while Kitty keeps its accent borders.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
