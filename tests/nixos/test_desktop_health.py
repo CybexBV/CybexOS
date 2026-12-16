@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -42,14 +43,40 @@ systemctl() {
     esac
 }
 journalctl() {
-    local argument
+    local argument invocation='' show_cursor=0 after='' file count=0
     for argument; do
-        if [[ $argument == _SYSTEMD_INVOCATION_ID=* ]]; then
-            printf '%s\n' "${argument#*=}" >>"$STATE/journals"
-            cat "$STATE/journal-${argument#*=}" 2>/dev/null
-        fi
+        case $argument in
+            _SYSTEMD_INVOCATION_ID=*) invocation=${argument#*=} ;;
+            --show-cursor) show_cursor=1 ;;
+            --after-cursor=*) after=${argument#--after-cursor=} ;;
+        esac
     done
-    return 0
+    [[ -n $invocation ]] || return 0
+    file="$STATE/journal-$invocation"
+    if ((show_cursor)); then
+        if [[ -f $STATE/journal-cursor-fail ]]; then
+            echo 'Failed to open journal' >&2
+            return 1
+        fi
+        if [[ -s $file ]]; then
+            count=$(awk 'END { print NR }' "$file")
+            printf -- '-- cursor: s=%s;i=%d\n' "$invocation" "$count"
+        fi
+        return 0
+    fi
+    printf '%s\n' "$invocation" >>"$STATE/journals"
+    printf '%s %s\n' "$invocation" "$after" >>"$STATE/journal-queries"
+    [[ -f $file ]] || return 0
+    if [[ -z $after ]]; then
+        cat "$file"
+        return 0
+    fi
+    if [[ $after == "s=${invocation};i="* ]]; then
+        tail -n "+$(( ${after#*;i=} + 1 ))" "$file"
+        return 0
+    fi
+    echo 'Failed to seek to cursor: Invalid argument' >&2
+    return 1
 }
 id() { echo 1000; }
 pgrep() { [[ $1 == -u && $2 == 1000 ]] || return 90; cat "$STATE/pid"; }
@@ -257,8 +284,9 @@ class FakeUserManager:
 
     def reset(self):
         self.run(active='active', pid='101', invocation=INVOCATION)
-        for name in ('calls', 'mutations', 'journals', 'ipc'):
+        for name in ('calls', 'mutations', 'journals', 'journal-queries', 'ipc'):
             (self.state / name).write_text('')
+        (self.state / 'journal-cursor-fail').unlink(missing_ok=True)
 
     def run(self, **values):
         for name, value in values.items():
@@ -268,7 +296,19 @@ class FakeUserManager:
         self.run(pid=pid, invocation=invocation)
 
     def journal(self, invocation, text):
+        if text and not text.endswith('\n'):
+            text += '\n'
         (self.state / f'journal-{invocation}').write_text(text)
+
+    def append_journal(self, invocation, text):
+        if text and not text.endswith('\n'):
+            text += '\n'
+        with (self.state / f'journal-{invocation}').open('a') as handle:
+            handle.write(text)
+
+    def clear_journals(self):
+        for path in self.state.glob('journal-*'):
+            path.unlink()
 
     def lines(self, name):
         return (self.state / name).read_text().splitlines()
@@ -308,27 +348,105 @@ class ShellInvocationGuardTests(unittest.TestCase):
                    'file:///nix/store/' + 'a' * 32 + '-cybexos-desktop-1.0.67/share/cybexos/runtime/'
                    'quickshell/Common/NotifIcon.qml[57:9]: Cannot open: '
                    'file:///tmp/com.google.Chrome.scoped_dir.2AGH6X/icon.png')
-        self.manager.journal(INVOCATION, warning + '\n' + warning)
-        result = self.bracket()
+        log = shlex.quote(str(self.manager.state / f'journal-{INVOCATION}'))
+        result = self.bracket(f'printf "%s\\n%s\\n" {shlex.quote(warning)} {shlex.quote(warning)} >>{log}')
         self.assertEqual(result.returncode, 0, result.stderr)
         for fatal in (warning.replace('NotifIcon.qml', 'BrandIcon.qml'),
                       warning.replace('/tmp/', '/nix/store/'),
                       warning.replace('Cannot open', 'Failed to load'),
                       'qml: ReferenceError: panel is not defined'):
             with self.subTest(fatal):
-                self.manager.journal(INVOCATION, warning + '\n' + fatal)
-                result = self.bracket()
+                self.manager.clear_journals()
+                self.manager.reset()
+                result = self.bracket(f'printf "%s\\n%s\\n" {shlex.quote(warning)} {shlex.quote(fatal)} >>{log}')
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(fatal, result.stderr)
 
-    def test_errors_in_the_original_invocation_fail_after_a_clean_replacement(self):
-        self.manager.journal(INVOCATION, 'qml: ReferenceError: panel is not defined\n')
+    def test_preexisting_warnings_do_not_fail_while_new_errors_do(self):
+        stale = ('Dec 10 09:12:00 laptop cybexos-runtime[101]:   WARN scene: QML Media at '
+                 'file:///nix/store/' + 'a' * 32 + '-cybexos-desktop-1.0.68/share/cybexos/runtime/'
+                 'quickshell/Common/Media.qml[17:1]: Binding loop detected for property "playerStreams"')
+        fresh = 'Dec 13 10:00:01 laptop cybexos-runtime[101]: qml: ReferenceError: panel is not defined'
+        log = shlex.quote(str(self.manager.state / f'journal-{INVOCATION}'))
+
+        # (a) Pre-existing warnings before qs_live_begin do not fail qs_live_end, including under set -euo pipefail.
+        for read_only in (True, False):
+            with self.subTest(preexisting=read_only):
+                self.manager.clear_journals()
+                self.manager.reset()
+                self.manager.journal(INVOCATION, stale + '\n' + stale)
+                result = self.manager.script('set -euo pipefail\nqs_live_begin\nqs_live_end', read_only)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.manager.lines('journal-queries'), [f'{INVOCATION} s={INVOCATION};i=2'])
+
+        # (b) An error logged between begin and end still fails, reporting only the new entry.
+        self.manager.clear_journals()
+        self.manager.reset()
+        self.manager.journal(INVOCATION, stale)
+        result = self.bracket(f'printf "%s\\n" {shlex.quote(fresh)} >>{log}')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(fresh, result.stderr)
+        self.assertNotIn(stale, result.stderr)
+
+        # (c) An invocation with no entries at begin has an empty cursor and catches any new error.
+        self.manager.clear_journals()
+        self.manager.reset()
+        result = self.bracket(f'printf "%s\\n" {shlex.quote(fresh)} >>{log}')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(fresh, result.stderr)
+        self.assertEqual(self.manager.lines('journal-queries'), [f'{INVOCATION} '])
+
+        # (d) A replacement invocation after an unexpected restart is scanned in full (no cursor).
+        self.manager.clear_journals()
+        self.manager.reset()
+        self.manager.journal(INVOCATION, stale)
+        self.manager.journal(RESTARTED, fresh)
         result = self.bracket(f'echo 202 >{self.manager.state}/pid; echo {RESTARTED} >{self.manager.state}/invocation')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f'service invocation {RESTARTED} contains QML/runtime errors', result.stderr)
+        self.assertNotIn(stale, result.stderr)
+        self.assertEqual(self.manager.lines('journal-queries'),
+                         [f'{INVOCATION} s={INVOCATION};i=1', f'{RESTARTED} '])
+
+        # (e) Rebaselining after an intentional restart drops the old invocation's cursor.
+        self.manager.clear_journals()
+        self.manager.reset()
+        self.manager.journal(INVOCATION, stale)
+        restarted_log = shlex.quote(str(self.manager.state / f'journal-{RESTARTED}'))
+        result = self.bracket(f'echo {RESTARTED} >{self.manager.state}/invocation; '
+                              f'qs_live_begin || exit 12; printf "%s\\n" {shlex.quote(fresh)} >>{restarted_log}')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(fresh, result.stderr)
+        self.assertEqual(self.manager.lines('journal-queries'), [f'{RESTARTED} '])
+
+        # (f) Direct qs_live_check_journal still scans the whole invocation journal.
+        self.manager.clear_journals()
+        self.manager.reset()
+        self.manager.journal(INVOCATION, stale)
+        result = self.manager.script('qs_live_check_journal')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(stale, result.stderr)
+
+        # (g) Cursor read failure in qs_live_begin and invalid cursor in qs_live_end both fail closed.
+        self.manager.reset()
+        (self.manager.state / 'journal-cursor-fail').write_text('1')
+        result = self.manager.script('qs_live_begin')
+        self.assertEqual(result.returncode, 1)
+        self.manager.reset()
+        result = self.manager.script(
+            f'QS_LIVE_BEGIN_PID=101 QS_LIVE_BEGIN_INVOCATION={INVOCATION} QS_LIVE_BEGIN_CURSOR=bad qs_live_end')
+        self.assertEqual(result.returncode, 1)
+
+    def test_errors_in_the_original_invocation_fail_after_a_clean_replacement(self):
+        log = shlex.quote(str(self.manager.state / f'journal-{INVOCATION}'))
+        result = self.bracket(f'echo "qml: ReferenceError: panel is not defined" >>{log}; '
+                              f'echo 202 >{self.manager.state}/pid; echo {RESTARTED} >{self.manager.state}/invocation')
         self.assertEqual(result.returncode, 1)
         self.assertIn(f'service invocation {INVOCATION} contains QML/runtime errors', result.stderr)
         self.assertEqual(self.manager.lines('journals'), [INVOCATION, RESTARTED])
+        self.manager.clear_journals()
         self.manager.reset()
-        result = self.bracket()
+        result = self.bracket(f'echo "qml: ReferenceError: panel is not defined" >>{log}')
         self.assertEqual(result.returncode, 1, 'an unchanged invocation with QML errors passed')
 
     def test_developer_recovery_restores_the_service_but_still_fails(self):
@@ -369,9 +487,9 @@ class HealthTests(unittest.TestCase):
     def command(self, *args):
         self.calls.append(args)
         if LIVE_BEGIN in args:
-            return f'quickshell live check: waiting for IPC client PID 7 to finish\nqs-live-identity 123 {INVOCATION}'
+            return f'quickshell live check: waiting for IPC client PID 7 to finish\nqs-live-identity 123 {INVOCATION} s=abc;i=2'
         if LIVE_END in args:
-            self.assertEqual(args[-2:], ('123', INVOCATION))
+            self.assertEqual(args[-3:], ('123', INVOCATION, 's=abc;i=2'))
             return ''
         if 'show-environment' in args:
             return 'HYPRLAND_INSTANCE_SIGNATURE=test-instance\n'
@@ -454,8 +572,38 @@ class HealthTests(unittest.TestCase):
                 self.assertEqual(manager.lines('mutations'), [])
                 self.assertEqual(manager.lines('journals')[:1], [INVOCATION])
 
+    def test_desktop_health_hands_cursor_across_read_only_processes(self):
+        stale = 'WARN scene: QML Media: Binding loop detected for property "playerStreams"'
+        fresh = 'qml: TypeError: Cannot read property of null'
+        for name, initial, during, should_pass in (
+            ('stale only', stale, None, True),
+            ('stale then fresh', stale, fresh, False),
+            ('empty then fresh', None, fresh, False),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                manager = FakeUserManager(self)
+                if initial is not None:
+                    manager.journal(INVOCATION, initial)
+                def run(*args):
+                    if args[0] == 'bash':
+                        return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT, timeout=60).strip()
+                    if 'listPlugins' in args and during is not None:
+                        manager.append_journal(INVOCATION, during)
+                    return self.command(*args)
+                if should_pass:
+                    desktop([], run, manager.guard)
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError) as raised:
+                        desktop([], run, manager.guard)
+                    self.assertIn(during, raised.exception.output)
+                    if initial is not None:
+                        self.assertNotIn(initial, raised.exception.output)
+                self.assertEqual(manager.lines('mutations'), [])
+
     def test_unparseable_guard_identity_blocks_probes(self):
         for output in ('', 'qs-live-identity 0 ' + INVOCATION, 'qs-live-identity 12 short',
+                       f'qs-live-identity 1 {INVOCATION} s=1 extra',
                        f'qs-live-identity 1 {INVOCATION}\nqs-live-identity 2 {INVOCATION}'):
             self.calls.clear()
             with self.subTest(output=output), self.assertRaisesRegex(Failure, 'service identity is unavailable'):

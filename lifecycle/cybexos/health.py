@@ -18,21 +18,23 @@ assert(state.capabilities.scrolling == true, "scrolling layout is unavailable")
 assert(state.capabilities.titlebars == true, "native titlebar plugin is unavailable")
 '''
 
-# Read-only guard brackets: begin records the managed shell invocation that the
-# probes inspect; end requires that same MainPID/InvocationID and validates its
-# journal. Neither starts, restarts or stops a unit or terminates a process.
+# Read-only guard brackets: begin records the managed shell invocation and its
+# journal cursor; end requires that same MainPID/InvocationID and validates
+# entries logged after the cursor. Neither starts, restarts or stops a unit or
+# terminates a process.
 LIVE_BEGIN = '''
 export QS_LIVE_READ_ONLY=1
 source "$1" || exit 1
 qs_live_begin || exit 1
 qs_live_wait_ipc 15 shell ping >/dev/null || exit 1
-printf 'qs-live-identity %s %s\\n' "$QS_LIVE_BEGIN_PID" "$QS_LIVE_BEGIN_INVOCATION"
+printf 'qs-live-identity %s %s%s\\n' "$QS_LIVE_BEGIN_PID" "$QS_LIVE_BEGIN_INVOCATION" "${QS_LIVE_BEGIN_CURSOR:+ $QS_LIVE_BEGIN_CURSOR}"
 '''
 LIVE_END = '''
 export QS_LIVE_READ_ONLY=1
 source "$1" || exit 1
 QS_LIVE_BEGIN_PID=$2
 QS_LIVE_BEGIN_INVOCATION=$3
+QS_LIVE_BEGIN_CURSOR=${4:-}
 qs_live_end
 '''
 
@@ -165,13 +167,13 @@ def desktop(prefix, run, guard, expected=None):
     # Every probe runs inside the guard bracket. A failed begin stops here; a
     # crash or restart at any point before end fails instead of inspecting, or
     # accepting, a replacement shell.
-    begun = re.findall(r'^qs-live-identity ([1-9][0-9]*) ([0-9a-fA-F]{32})$',
+    begun = re.findall(r'^qs-live-identity ([1-9][0-9]*) ([0-9a-fA-F]{32})(?: (\S+))?$',
                        run(*prefix, 'bash', '-c', LIVE_BEGIN, 'cybexos-health', str(guard)), re.M)
     if len(begun) != 1:
         raise Failure('Managed desktop service identity is unavailable; sign out and retry the selected generation')
-    pid, invocation = begun[0]
+    pid, invocation, cursor = begun[0]
     probes(prefix, run, pid, expected)
-    run(*prefix, 'bash', '-c', LIVE_END, 'cybexos-health', str(guard), pid, invocation)
+    run(*prefix, 'bash', '-c', LIVE_END, 'cybexos-health', str(guard), pid, invocation, cursor)
 
 
 def probes(prefix, run, pid, expected):

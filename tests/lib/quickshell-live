@@ -2,9 +2,11 @@
 # Shared safety/readiness helpers for tests that inspect the managed live shell.
 # Source this file; do not execute it directly.  The caller remains responsible
 # for restoring any temporary configuration before qs_live_end is called.
-# qs_live_begin records the service MainPID and InvocationID; qs_live_end fails
-# if either changed, so a crash or restart during the test cannot pass.  After
-# an intentional restart, call qs_live_begin again before qs_live_end.
+# qs_live_begin records the service MainPID, InvocationID and journal cursor;
+# qs_live_end fails if either identity changed, so a crash or restart during the
+# test cannot pass, and scans only entries logged after that cursor for the
+# original invocation (scanning any replacement invocation in full).  After an
+# intentional restart, call qs_live_begin again before qs_live_end.
 # QS_LIVE_READ_ONLY=1 inspects only: it never starts services or kills processes.
 
 QS_LIVE_SERVICE=${QS_LIVE_SERVICE:-quickshell.service}
@@ -150,13 +152,13 @@ qs_live_begin() {
     qs_live_error 'qs is unavailable'
     return 1
   }
-  unset QS_LIVE_BEGIN_PID QS_LIVE_BEGIN_INVOCATION
+  unset QS_LIVE_BEGIN_PID QS_LIVE_BEGIN_INVOCATION QS_LIVE_BEGIN_CURSOR
   systemctl --user is-active --quiet "$QS_LIVE_SERVICE" || {
     qs_live_error "$QS_LIVE_SERVICE is not active; refusing a live test"
     return 1
   }
   qs_live_wait_service "$QS_LIVE_TIMEOUT" || return 1
-  local pid invocation
+  local pid invocation cursor=''
   pid=$(qs_live_main_pid || true)
   invocation=$(qs_live_invocation || true)
   [[ $invocation =~ ^[0-9a-fA-F]{32}$ ]] || {
@@ -170,8 +172,10 @@ qs_live_begin() {
     qs_live_error "$QS_LIVE_SERVICE restarted while the live test was starting"
     return 1
   fi
+  cursor=$(qs_live_journal_cursor "$invocation") || return 1
   QS_LIVE_BEGIN_PID=$pid
   QS_LIVE_BEGIN_INVOCATION=$invocation
+  QS_LIVE_BEGIN_CURSOR=$cursor
 }
 
 # Select the service PID: the runtime may live outside the default ~/.config
@@ -208,25 +212,48 @@ qs_live_wait_value() {
   return 1
 }
 
-# Read one service invocation's journal; default to the current invocation.
-qs_live_current_journal() {
-  local invocation=${1:-$(qs_live_invocation)}
+# Print the latest journal cursor for one service invocation, or an empty line
+# when that invocation has not logged any entries yet.
+qs_live_journal_cursor() {
+  local invocation=${1:-$(qs_live_invocation)} output line cursor=''
   [[ $invocation =~ ^[0-9a-fA-F]{32}$ ]] || {
     qs_live_error "$QS_LIVE_SERVICE has no valid InvocationID"
     return 1
   }
-  journalctl --user "_SYSTEMD_INVOCATION_ID=$invocation" --no-pager
+  output=$(journalctl --user "_SYSTEMD_INVOCATION_ID=$invocation" -n 0 --show-cursor -q) || return 1
+  while IFS= read -r line; do
+    if [[ $line == '-- cursor: '* ]]; then
+      cursor=${line#'-- cursor: '}
+    fi
+  done <<<"$output"
+  printf '%s\n' "$cursor"
+}
+
+# Read one service invocation's journal; default to the current invocation.
+# When a second argument (a journalctl cursor) is given, read only entries
+# logged after it.
+qs_live_current_journal() {
+  local invocation=${1:-$(qs_live_invocation)} cursor=${2:-}
+  [[ $invocation =~ ^[0-9a-fA-F]{32}$ ]] || {
+    qs_live_error "$QS_LIVE_SERVICE has no valid InvocationID"
+    return 1
+  }
+  local args=(--user "_SYSTEMD_INVOCATION_ID=$invocation" --no-pager)
+  if [[ -n $cursor ]]; then
+    args+=(--after-cursor="$cursor")
+  fi
+  journalctl "${args[@]}"
 }
 
 qs_live_check_journal() {
-  local log
-  log=$(qs_live_current_journal "${1:-}") || return 1
+  local invocation=${1:-} cursor=${2:-} log
+  log=$(qs_live_current_journal "$invocation" "$cursor") || return 1
   # Chromium removes temporary notification icons while the notification
   # stays in history. NotifIcon handles Image.Error with a monogram. Only
   # that optional image may be missing, never a desktop asset or QML file.
   log=$(sed -E '\|WARN scene: QML QQuickImage at file:///[^ ]*/quickshell/Common/NotifIcon\.qml\[[0-9]+:[0-9]+\]: Cannot open: file:///tmp/[^ ]+/icon\.png$|d' <<<"$log") || return 1
   if grep -Eqi "$QS_LIVE_ERROR_PATTERN" <<<"$log"; then
-    qs_live_error "service invocation ${1:-(current)} contains QML/runtime errors:"
+    qs_live_error "service invocation ${invocation:-(current)} contains QML/runtime errors:"
     grep -Ei "$QS_LIVE_ERROR_PATTERN" <<<"$log" | tail -n 30 >&2
     return 1
   fi
@@ -243,7 +270,7 @@ qs_live_end() {
       # Read-only health never starts, restarts or stops a unit. Report the
       # inspected invocation's journal, which normally explains the exit.
       qs_live_error "$QS_LIVE_SERVICE stopped during the check; read-only health does not start it"
-      ((status == 0)) && qs_live_check_journal "$QS_LIVE_BEGIN_INVOCATION"
+      ((status == 0)) && { qs_live_check_journal "$QS_LIVE_BEGIN_INVOCATION" "${QS_LIVE_BEGIN_CURSOR:-}" || true; }
       return 1
     fi
     # Restore the managed shell for the user, but never let recovery pass.
@@ -260,9 +287,10 @@ qs_live_end() {
     qs_live_error "$QS_LIVE_SERVICE restarted during the test (MainPID ${QS_LIVE_BEGIN_PID:-none} -> ${pid:-none}; InvocationID $QS_LIVE_BEGIN_INVOCATION -> ${invocation:-none})"
     status=1
   fi
-  # Validate the invocation that was actually tested, then any replacement.
+  # Validate only entries logged during the test window for the original
+  # invocation, and scan any replacement invocation from its start.
   if [[ ${QS_LIVE_BEGIN_INVOCATION:-} =~ ^[0-9a-fA-F]{32}$ ]]; then
-    qs_live_check_journal "$QS_LIVE_BEGIN_INVOCATION" || status=1
+    qs_live_check_journal "$QS_LIVE_BEGIN_INVOCATION" "${QS_LIVE_BEGIN_CURSOR:-}" || status=1
   fi
   if [[ $invocation != "${QS_LIVE_BEGIN_INVOCATION:-}" ]]; then
     qs_live_check_journal "$invocation" || status=1
