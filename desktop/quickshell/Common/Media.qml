@@ -33,7 +33,10 @@ Singleton {
     // re-enter `player`'s own binding.
     property string currentKey: ""
     readonly property var player: StatusHelpers.selectedPlayer(players, pinnedKey, currentKey)
-    onPlayerChanged: Qt.callLater(root.rememberPlayer)
+    onPlayerChanged: {
+        Qt.callLater(root.rememberPlayer);
+        Qt.callLater(root.syncTrackedStreams);
+    }
 
     function rememberPlayer() {
         currentKey = StatusHelpers.playerKey(player);
@@ -88,13 +91,33 @@ Singleton {
     // The player's own PipeWire streams, matched the way the audio panel names
     // them. MPRIS volume is the fallback: browsers do not publish it, but their
     // streams are always there.
-    readonly property var playbackStreams: AudioHelpers.playbackStreams(
-        Pipewire.nodes ? Pipewire.nodes.values : [])
+    // Bind playback streams after QML bindings settle, filtered only by
+    // registry-level classification (`isPlaybackStream`). Binding
+    // PwObjectTracker straight to `playerStreams` re-enters `playerStreams`
+    // (binding loop) when binding or unbinding emits `ready`/`properties`
+    // synchronously, and filtering by bound-only properties before tracking
+    // can miss unbound streams or bounce them in and out of the tracker.
+    readonly property var playbackStreamNodes: AudioHelpers.values(
+        Pipewire.nodes ? Pipewire.nodes.values : []).filter(
+            node => AudioHelpers.isPlaybackStream(node))
+    readonly property var playbackStreams: AudioHelpers.playbackStreams(playbackStreamNodes)
     readonly property var playerStreams: AudioHelpers.streamsForPlayer(
         player, playbackStreams, players)
+    property var trackedStreams: []
+
+    function syncTrackedStreams() {
+        const next = player !== null ? playbackStreamNodes.slice() : [];
+        if (trackedStreams.length === next.length
+                && trackedStreams.every((node, index) => node === next[index]))
+            return;
+        trackedStreams = next;
+    }
+
+    onPlaybackStreamNodesChanged: Qt.callLater(root.syncTrackedStreams)
+    Component.onCompleted: Qt.callLater(root.syncTrackedStreams)
 
     PwObjectTracker {
-        objects: root.playerStreams
+        objects: root.trackedStreams
     }
 
     readonly property var streamAudio: {

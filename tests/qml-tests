@@ -15,4 +15,22 @@ status=0
 for file in tests/qml/tst_*.qml; do
   "$runner" -input "$file" || status=1
 done
+
+# Run the real Common/Media.qml singleton with stubbed Quickshell PipeWire and
+# MPRIS services in an isolated stage so unrelated Common singletons (Hyprland,
+# Quickshell.Io) are not loaded by qmltestrunner.
+media_stage=$(mktemp -d "${TMPDIR:-/tmp}/cybexos-media-qml.XXXXXX") || exit 1
+trap 'rm -rf -- "$media_stage"' EXIT
+mkdir -p -- "$media_stage/Common"
+cp -- desktop/quickshell/Common/Media.qml \
+  desktop/quickshell/Common/AudioHelpers.js \
+  desktop/quickshell/Common/StatusHelpers.js \
+  desktop/quickshell/Common/Format.js "$media_stage/Common/"
+printf 'singleton Media 1.0 Media.qml\nsingleton Dock 1.0 Dock.qml\nsingleton DesktopWorkspaces 1.0 DesktopWorkspaces.qml\nsingleton Icons 1.0 Icons.qml\n' \
+  >"$media_stage/Common/qmldir"
+for stub in Dock DesktopWorkspaces Icons; do
+  printf 'pragma Singleton\nimport QtQuick\nQtObject {}\n' >"$media_stage/Common/$stub.qml"
+done
+cp -- tests/qml/media/tst_media_streams.qml "$media_stage/"
+"$runner" -import "$PWD/tests/qml/media/stubs" -input "$media_stage/tst_media_streams.qml" || status=1
 exit "$status"
