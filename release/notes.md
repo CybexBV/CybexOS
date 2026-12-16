@@ -6,4 +6,6 @@ App updates skip a second firmware scan. Background preparation reuses recent ve
 
 An expired Chrome notification icon no longer causes Software Update to roll back a working desktop. If an app update does roll back, Software Update pauses that same combination of versions until something changes. The build log now includes details from the failed desktop check.
 
+App updates no longer roll back because of pre-existing desktop log warnings. The post-update desktop check now inspects only warnings logged during the check itself (or from a freshly restarted shell), and media playback streams no longer trigger repeated binding-loop warnings when players start, stop or switch.
+
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
