@@ -6,14 +6,20 @@ contract can run unchanged. This includes the tested upstream Pomodoro widget,
 Media service/widget, and Bar replacement. It is not a guarantee that every
 Omarchy plugin or built-in desktop integration works.
 
-The implementation targets Omarchy commit
+The host contract (manifests, lifecycle, IPC, bars) targets Omarchy commit
 [`60663faf8764253646f1d6166e864b608d4a0fa1`](https://github.com/omacom/omarchy/tree/60663faf8764253646f1d6166e864b608d4a0fa1),
-inspected on 2026-09-19. Its `schemaVersion: 1` describes manifest structure;
-it does not freeze the host API across future upstream releases.
+inspected on 2026-09-19. The shared kit that plugins import (`qs.Commons`,
+`qs.Ui`) also carries the later symbols listed under
+[Later upstream API](#later-upstream-api), compared on 2026-12-17 with the
+`quattro` branch at
+[`29239a5bd91041f408aa17ce07e92cb4f918c2bb`](https://github.com/omacom/omarchy/tree/29239a5bd91041f408aa17ce07e92cb4f918c2bb)
+(2026-12-16, about 2,850 commits later). Upstream's `schemaVersion: 1`
+describes manifest structure; it does not freeze the host API across future
+upstream releases.
 
 ## Compatibility assessment
 
-The implemented contract targets the exact revision above. Future Omarchy
+The implemented contract targets the exact revisions above. Future Omarchy
 changes require an explicit API comparison and runtime qualification; a moving
 default branch is not the compatibility boundary.
 
@@ -26,6 +32,7 @@ default branch is not the compatibility boundary.
 | Code reload | Two-second discovery refresh detects package edits and loads versioned snapshots, including relative QML/JS imports. `keepLoaded` services survive code reload; disable/re-enable or `plugin restart` recreates them |
 | Shell IPC | Added configuration/theme refresh, placement and settings mutations, panel toggling, transparency and geometry methods. Mutations are queued, and Cybex OS schemas/validation differ; this is not exact signature/result parity |
 | First-party integrations | Full bars receive narrow idle, nightlight, notification and media adapters backed by Cybex OS. Authentication, Omarchy commands and external backends are not supplied |
+| Newer plugins | A package that uses a later upstream symbol Cybex OS lacks gets one diagnostic naming it, in `cybex plugin list`, at `add`/`update`, and in Settings → Plugins ([details](#later-upstream-api)) |
 | Manifest acceptance | Stricter here, not identical. For example, Cybex OS requires an ID beginning with a letter, while upstream's package CLI also accepts a leading digit; Cybex OS also requires entrypoint keys to exactly match declared kinds |
 
 The lack of a marketplace is a local limitation, but is **not established as
@@ -115,6 +122,18 @@ cybex plugin remove personal.pomodoro
 # Import a built-in from a trusted checkout of the pinned upstream revision:
 cybex plugin clone omarchy.spacer personal.spacer --from ~/Code/omarchy
 ```
+
+`cybex plugin list` also lists removed packages whose settings it keeps, as
+**removed (settings retained)**; reinstalling one restores them.
+
+Disabling or removing a plugin ends its QML, its timers and any `Process` it
+runs through the shell, but not programs it started that keep running on their
+own (a browser engine, a daemon). `cybex plugin remove <id>` looks for this
+user's processes whose command line names the plugin's package, data or
+snapshot directory and reports them; in a terminal it asks whether to stop
+them, and `--stop-processes` stops them without asking (SIGTERM, then SIGKILL
+after three seconds). Settings → Plugins shows the same report after Remove.
+Disable does not look; stop such programs yourself or remove the plugin.
 
 Cloning copies settings, enables the new ID and disables an installed original.
 Removing the clone restores the original's previous enablement and selected-bar
@@ -213,8 +232,8 @@ From the command line, run `cybex plugin merge <id> '<json>'` yourself. A
 | Settings | Defaults plus persisted values; locked atomic merge writes; native-bar instances write their own overrides; unrelated fields preserved |
 | Replacement bar | Component catalogue, metadata, layout, orientation, scoped UI controls and bar-config mutation; repeated widgets supported; omitted layout widgets hidden without stopping their services |
 | Menus | Application listing, basic name/subtext search, icons and launch through Quickshell desktop entries; `appsChanged` notification |
-| UI | All 35 QML components from the pinned upstream `Ui` directory, including forms, popups, sliders, media backgrounds and speed-test overlay |
-| Theme | `qs.Commons` Style, Color, Util and Border APIs, with Cybex OS palette/font/rounding and upstream role names/helpers |
+| UI | All 35 QML components from the pinned upstream `Ui` directory, including forms, popups, sliders, media backgrounds and speed-test overlay, plus eight later ones (see [Later upstream API](#later-upstream-api)) |
+| Theme | `qs.Commons` Style, Color, Util and Border APIs, with Cybex OS palette/font/rounding and upstream role names/helpers; later I18n, Translations, WatchedFile, IpcRegistry and ShellIpc |
 | IPC | `shell` target: `ping`, `summon`, `hide`, `toggle`, `call`, `listPlugins`, `rescanPlugins`, `setPluginEnabled`, `enablePlugin`, `putBarWidget`, `moveBarWidget`, `setBarWidget`, `togglePanelAt`, `reloadConfig`, `applyTheme`, `toggleBarTransparency`, `listShellConfig`, `debugBarGeometry`; plugin-defined targets remain available |
 | Helpers | Bundled `omarchy-shell` forwards IPC to the already-running matching runtime; `omarchy-notification-send` uses desktop notification D-Bus |
 
@@ -296,6 +315,65 @@ hardcoded styles (such as Model Usage's inner usage-card borders) remain under
 that plugin's control. Native critical-notification and keyboard-focus borders
 retain their status indications.
 
+## Later upstream API
+
+Plugins in the community directory follow upstream's current shell, not the
+pinned commit. Comparing upstream `shell/Commons` and `shell/Ui` at `quattro`
+`29239a5b` with the vendored copies gives the following. Cybex OS ports what
+only draws or computes; it does not port what needs Omarchy's own backends.
+
+| Module | Ported | Not ported |
+| --- | --- | --- |
+| `Style` | `duration(ms)`, `easeOut`, `reduceMotion`, `touchpadScrollFactor`, `heroIconSlot`, `heroTitleInset(w)`, `bar.notchHeight`, `bar.iconSize`, the `bar.icon-*`/`status-slot` tokens | Hyprland polling (`refresh`, `applyBatchOptionsJson` and helpers), as before |
+| `Util` | `itemContainsPoint`, `clampContentY`, `wheelScroll`, `mix`, `luminance`, `readingKey`, `notify` | `childEnvPrefix` and its use in `execDetached`/`execArgv` (Omarchy session variables); `barSections` and the six-section `normalizeLayout` (the native bar has three sections) |
+| `Color` | `warning` (Cybex OS amber), `splashForeground`, `splashBackground`, `splashAccent` (the palette's own colors) | Upstream's `colors.toml` parsing changes; Cybex OS keeps its palette bridge |
+| `I18n` | `t`, `tn`, `formatNumber`, `language`, `rightToLeft`, with upstream's English shell catalog and language registry | Other languages' shell catalogs: `~/.config/omarchy/language` is honoured, but strings fall back to English |
+| `Translations`, `WatchedFile` | Whole components: a plugin's own catalogs work in every language upstream supports | |
+| `IpcRegistry`, `ShellIpc` | Whole components: a `ShellIpc` target answers `qs ipc` and the bundled `omarchy-shell`, first live copy only | Upstream's in-process socket answering; calls go through `qs ipc` |
+| `AudioNodes`, `PulseAudio`, `UntypedInput` | | PipeWire node hints, `pactl subscribe` and `wpctl` input control |
+| `InputDevices`, `InputMethodState` | | `inotifywait` device watching and the Fcitx profile reader |
+| `Ui` (new) | `BarIconContent`, `EdgeMist`, `FilterInput`, `HeroButton`, `IconContentBounds`, `PopupMenuRow`, `SizedImage`, `WheelScroll` | `OverlayWindow` (places itself on Hyprland monitors) |
+| `Ui` (changed) | `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld` and the `modifiers` argument of `activateRequested`/`textKey`; the plugin bar's `barSizeFor`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch` |
+
+`barThickness` is the distance from the screen edge to the bar's inner edge:
+on the native bar its visible edge, floating margin included (the same edge
+the native panels keep their gap from), and on a replacement bar its window's
+depth. Plugins such as Solfa test `"barThickness" in panel` before drawing a
+bridge between their bar pill and their card.
+
+`Style.reduceMotion` follows **Settings → Appearance → Reduce motion**
+(also on in power saver mode, or with `QS_REDUCED_MOTION=1`), not Hyprland's
+`animations:enabled` as upstream's does; Cybex OS has no `omarchy toggle
+animations`. `Style.duration(ms)` is then 0.
+
+`Util.notify` goes to a plugin's own `ShellIpc` target `notifications` when
+one exists, and otherwise to the bundled `omarchy-notification-send`.
+
+Upstream removed `BackgroundVideo` and `ScreenMoveRemap`; Cybex OS keeps both
+for packages written against the pinned commit.
+
+### Diagnostics for newer plugins
+
+`desktop/quickshell/scripts/omarchy_api.py` keeps two lists: later upstream
+symbols that are provided, and those that are not, with the upstream commit
+they were checked against. When the shell scans plugins, and on
+`cybex plugin add`/`update`, the loader reads each Omarchy package's QML for
+the missing ones (only in files that import `qs.Commons` or `qs.Ui`, ignoring
+comments, strings and the package's own same-named files). A package that
+uses one gets a single diagnostic, for example "Targets a newer Omarchy shell
+API than Cybex OS implements: AudioNodes". `cybex plugin list` marks it
+**needs newer API** and prints the line; Settings → Plugins shows it under the
+plugin; `--json` output carries `apiGaps` and `compatibility`. The QML errors
+still reach the journal; the diagnostic says why. The result is cached per
+package tree for the session, so the two-second rescans do not reread QML.
+
+The scan sees only symbols it knows. A member a plugin sets on a changed
+component (for example `iconSize` on `BarIconButton`) cannot be told apart
+from the plugin's own property, so it is listed above, not detected. When
+porting more from upstream, move the symbol from the missing to the provided
+list; `tests/plugin-packages.py` fails while either list disagrees with the
+vendored QML.
+
 ## Remaining limits
 
 - Qt 6.12, which nixos-unstable ships, adds a QtQuick `Color` type that takes
@@ -310,6 +388,15 @@ retain their status indications.
   passes arrays through a QML signal's `var` argument as sequences, for which
   `Array.isArray()` is false; accept them with
   `Array.isArray(x) || x instanceof Array`.
+- Plugins written for upstream after `29239a5b`, or using the symbols that
+  [Later upstream API](#later-upstream-api) lists as not ported, can fail in
+  part. The diagnostic names known missing symbols; unknown later ones still
+  show only as QML errors. Solfa 1.2.0 (`io.github.sirallap.solfa`) uses
+  `Style.duration`, `Style.reduceMotion` and `barThickness`, all now provided;
+  its YouTube Music engine (a Chromium-family browser it starts itself) has
+  not been run here.
+- Disabling a plugin does not stop programs it started; `remove` reports
+  them and stops them only when asked.
 - No automatic emulation of Arch packages, Omarchy's general command suite,
   Hyprland scripts, system paths, or external backends. Plugins depending on
   those still need their dependencies installed or a NixOS-specific adapter.
@@ -369,7 +456,13 @@ engine under a private headless Sway compositor with **two outputs**. It checks:
   rejection, defaults and concurrent preference writes;
 - the replacement bar's widget catalogue, vertical placement, restoration of
   native bars after replacement failure, and cleanup on disable;
-- the bundled IPC helper against the running test shell, plus QML error checks.
+- the bundled IPC helper against the running test shell, plus QML error checks;
+- later upstream API in the running engine: `Style.duration`, `easeOut` and
+  `reduceMotion` (started with `QS_REDUCED_MOTION=1`, so a 120 ms duration must
+  read 0), `KeyboardPanel.barThickness` equal to the native bar's visible
+  edge, the bar host defaults, `I18n.t` from the bundled English catalog and
+  its fallback, a package's own `Translations` catalog, and the live
+  "needs newer API" diagnostic of an installed, disabled package.
 
 Sway is a test dependency, not a desktop runtime dependency. Tests defer
 engine checks if another `qs` is active. Task-owned engines, compositors,
@@ -384,5 +477,12 @@ Headless validation does not establish universal or future version compatibility
 
 `tests/plugin-packages.py` separately checks Git installation, valid/invalid
 updates, dirty-checkout protection, clone restoration, built-in imports,
-removal retention and snapshot identity. Current source and installation evidence
+removal retention and snapshot identity. It also checks the API diagnostics
+(at `add`, in JSON and human listings, ignoring comments, strings and a
+package's own same-named type, and the per-tree cache noticing an edit), that
+every symbol in `omarchy_api.py` is provided or absent as listed, that
+`cybex plugin list` shows removed packages as "removed (settings retained)",
+and that `remove` reports a leftover program, leaves it running, and stops it
+(and not a similarly named plugin's) with `--stop-processes`. Solfa itself is
+not a fixture: its APIs are covered by the contract fixture above. Current source and installation evidence
 is tracked in [validation](validation.md).
