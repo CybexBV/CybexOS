@@ -105,7 +105,7 @@ Surface {
     readonly property real rightWidth: Math.max(Theme.scaled(220),
         innerWidth - leftWidth - 1 - Theme.scaled(16) * 2)
     readonly property real paneHeight: {
-        const natural = Math.max(Theme.scaled(356), leftColumn.implicitHeight);
+        const natural = Math.max(Theme.daySheetPaneHeight, leftColumn.implicitHeight);
         if (availableHeight <= 0)
             return natural;
         const reserve = padding * 2 + (partialWarningText.visible
@@ -568,6 +568,20 @@ Surface {
             + " – " + I18n.formatDate(new Date(event.endMs), "ddd d MMM") + " " + endStr;
     }
 
+    // The unavailable schedule's first line, by cause. Calendar.fetchError
+    // is the helper's technical reason (calendar-events.py, Calendar.qml);
+    // it is shown after this, never instead of it.
+    function unavailableMessage(error: string): string {
+        const reason = String(error || "");
+        if (/not installed/i.test(reason))
+            return I18n.tr("Calendar events can't be shown. Calendar support isn't installed.");
+        if (/could not be opened|could not be started/i.test(reason))
+            return I18n.tr("Calendar events can't be shown. The calendar service didn't start.");
+        if (/timed out/i.test(reason))
+            return I18n.tr("Calendar events can't be shown. The calendar service didn't answer in time.");
+        return I18n.tr("Calendar events can't be shown right now.");
+    }
+
     function handleEscape(): bool {
         if (deleteConfirming) {
             deleteConfirming = false;
@@ -750,9 +764,6 @@ Surface {
                 anchors.rightMargin: Theme.scaled(6)
                 anchors.verticalCenter: parent.verticalCenter
                 label: I18n.tr("Add")
-                hPadding: 14
-                tint: Theme.accentText
-                fill: Theme.accentBgSoft
                 onTriggered: root.beginCreate(emptyRow.rowData.dayStartMs)
             }
         }
@@ -935,28 +946,28 @@ Surface {
             width: root.leftWidth
             spacing: Theme.scaled(8)
 
-            Item {
-                width: parent.width
-                height: Theme.inlineActionHeight
+            // The popover's header: the month, with the arrows as its
+            // actions. A long month ("September 2026") falls back to its
+            // short name while Today is showing, rather than elide.
+            PopoverHeader {
+                id: monthHeader
+                glyph: "calendar"
+                title: monthTitleMetrics.advanceWidth <= monthHeader.titleRoom
+                    ? monthTitleMetrics.text
+                    : I18n.formatDate(root.shownMonth, "MMM yyyy")
+                readonly property real titleRoom: width - titleItem.x
+                    - monthActions.width - Theme.controlSpacing
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 4
-                    anchors.right: monthActions.left
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
+                TextMetrics {
+                    id: monthTitleMetrics
                     text: I18n.formatDate(root.shownMonth, "MMMM yyyy")
-                    elide: Text.ElideRight
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: Theme.weightSemibold
-                    color: Theme.textHi
+                    font.pixelSize: Theme.typography.heading
+                    font.weight: Theme.weightBold
                 }
 
                 Row {
                     id: monthActions
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
 
                     IconButton {
@@ -1001,7 +1012,7 @@ Surface {
 
             Item {
                 width: parent.width
-                height: Theme.scaled(28)
+                height: Theme.inlineActionHeight
 
                 Row {
                     anchors.left: parent.left
@@ -1041,65 +1052,16 @@ Surface {
                     }
                 }
 
-                Rectangle {
+                ActionButton {
                     id: openCalendarLink
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    width: openCalRow.implicitWidth + Theme.scaled(12)
-                    height: Theme.scaled(28)
-                    radius: Theme.chipRadius
-                    color: openCalMouse.containsMouse || activeFocus
-                        ? Theme.hoverFillStrong : "transparent"
-                    border.width: Theme.focusWidth(activeFocus)
-                    border.color: Theme.focusRing
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
+                    label: I18n.tr("Calendar")
+                    glyph: "open_in_new"
                     Accessible.name: I18n.tr("Open Calendar app")
-                    Accessible.onPressAction: {
+                    onTriggered: {
                         Popouts.close();
                         Calendar.openCalendar(root.selectedDate);
-                    }
-
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                                || event.key === Qt.Key_Space) {
-                            Popouts.close();
-                            Calendar.openCalendar(root.selectedDate);
-                            event.accepted = true;
-                        }
-                    }
-
-                    Row {
-                        id: openCalRow
-                        anchors.centerIn: parent
-                        spacing: Theme.scaled(4)
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Calendar")
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            font.weight: Theme.weightMedium
-                            color: Theme.textLow
-                        }
-
-                        Sym {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "open_in_new"
-                            size: Theme.iconTiny
-                            color: Theme.textLow
-                        }
-                    }
-
-                    MouseArea {
-                        id: openCalMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            Popouts.close();
-                            Calendar.openCalendar(root.selectedDate);
-                        }
                     }
                 }
             }
@@ -1151,9 +1113,8 @@ Surface {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         label: I18n.tr("New event")
-                        hPadding: 16
-                        tint: Theme.accentText
-                        fill: Theme.accentBgSoft
+                        primary: true
+                        glyph: "add"
                         enabled: !Calendar.mutating
                         onTriggered: root.beginCreate(root.selectedDate)
                     }
@@ -1186,9 +1147,7 @@ Surface {
 
                         ActionButton {
                             label: I18n.tr("Clock settings")
-                            hPadding: 18
-                            tint: Theme.accentText
-                            fill: Theme.accentBgSoft
+                            primary: true
                             onTriggered: {
                                 Settings.openWidgetSettings("clock");
                                 Settings.showPanel("bar", Popouts.hostScreenName);
@@ -1213,22 +1172,34 @@ Surface {
                         anchors.margins: Theme.scaled(12)
                         spacing: Theme.scaled(8)
 
+                        // What happened in plain words, then the service's own
+                        // reason, smaller and quieter, for whoever reports it.
                         Text {
+                            id: unavailableSummary
                             width: parent.width
-                            text: Calendar.fetchError !== ""
-                                ? Calendar.fetchError
-                                : I18n.tr("Calendar support is unavailable.")
+                            text: root.unavailableMessage(Calendar.fetchError)
                             wrapMode: Text.Wrap
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.secondary
                             color: Theme.textMid
+                            Accessible.role: Accessible.AlertMessage
+                            Accessible.name: text
+                        }
+
+                        Text {
+                            id: unavailableReason
+                            visible: text !== ""
+                            width: parent.width
+                            text: Calendar.fetchError
+                            wrapMode: Text.Wrap
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            color: Theme.textFaint
                         }
 
                         ActionButton {
                             label: I18n.tr("Online accounts")
-                            hPadding: 18
-                            tint: Theme.accentText
-                            fill: Theme.accentBgSoft
+                            primary: true
                             onTriggered: Calendar.manageAccounts()
                         }
                     }

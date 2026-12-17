@@ -1091,3 +1091,51 @@ test("calendar-mutate.py modifies preserving unknown fields, handles recurring s
         op: "remove", cal: "work", uid: "rec1", rid: "20261214T093000", mod: "THIS"
     });
 });
+
+test("the Day sheet follows the popover rules: one header, two button styles, plain errors", () => {
+    const sheet = read("Popovers/DaySheetPopover.qml");
+    const detail = read("Popovers/CalendarEventDetail.qml");
+    const editor = read("Popovers/CalendarEventEditor.qml");
+
+    // The month is the popover's header, with the arrows as its actions;
+    // "Schedule" stays the right pane's own heading.
+    assert.match(sheet, /PopoverHeader \{\s*id: monthHeader\s*glyph: "calendar"[\s\S]{0,900}?id: monthActions[\s\S]{0,900}?accessibleName: I18n\.tr\("Previous month"\)[\s\S]{0,300}?accessibleName: I18n\.tr\("Next month"\)/);
+    assert.match(sheet, /id: monthTitleMetrics\s*text: I18n\.formatDate\(root\.shownMonth, "MMMM yyyy"\)/);
+    assert.match(sheet, /text: I18n\.tr\("Schedule"\)/);
+    // "Calendar ↗" is a secondary button, not a text link.
+    assert.match(sheet, /ActionButton \{\s*id: openCalendarLink[\s\S]{0,200}?glyph: "open_in_new"/);
+    assert.doesNotMatch(sheet.slice(sheet.indexOf("id: openCalendarLink"),
+        sheet.indexOf("id: openCalendarLink") + 400), /primary: true|fill:/);
+    assert.match(sheet, /label: I18n\.tr\("New event"\)\s*primary: true\s*glyph: "add"/);
+
+    // Unavailable: plain words first, the helper's reason second and quieter,
+    // and the one way out is the primary button.
+    assert.match(sheet, /text: root\.unavailableMessage\(Calendar\.fetchError\)[\s\S]{0,700}?id: unavailableReason[\s\S]{0,300}?text: Calendar\.fetchError[\s\S]{0,160}?font\.pixelSize: Theme\.typography\.metadata\s*color: Theme\.textFaint[\s\S]{0,200}?label: I18n\.tr\("Online accounts"\)\s*primary: true/);
+    const body = sheet.match(/function unavailableMessage\(error: string\): string \{([\s\S]*?)\n    \}/)[1];
+    const message = new Function("I18n", "error", body).bind(null, { tr: text => text });
+    assert.equal(message("GNOME calendar support is not installed (Namespace EDataServer not available)"),
+        "Calendar events can't be shown. Calendar support isn't installed.");
+    assert.equal(message("Evolution Data Server could not be opened (no registry)"),
+        "Calendar events can't be shown. The calendar service didn't start.");
+    assert.equal(message("calendar-events.py could not be started"),
+        "Calendar events can't be shown. The calendar service didn't start.");
+    assert.equal(message("Calendar request timed out"),
+        "Calendar events can't be shown. The calendar service didn't answer in time.");
+    assert.equal(message(""), "Calendar events can't be shown right now.");
+
+    // Detail and editor: Save is the one primary; the rest are secondary,
+    // and only the destructive ones keep a red tint.
+    assert.match(editor, /label: Calendar\.mutating \? I18n\.tr\("Saving…"\) : I18n\.tr\("Save"\)\s*primary: true/);
+    for (const [label, src] of [["CalendarEventDetail", detail], ["CalendarEventEditor", editor]]) {
+        assert.doesNotMatch(src, /fill: "transparent"|fill: Theme\.accent|accentBgSoft/,
+            `${label} draws only the two button styles`);
+    }
+    assert.match(detail, /label: I18n\.tr\("Delete"\)\s*tint: Theme\.redText\s*fill: Theme\.redBgSoft/);
+
+    // Durations are one segmented control in the sans font, units spelled out.
+    assert.match(editor, /id: durationTrack[\s\S]{0,300}?height: Theme\.inlineActionHeight[\s\S]{0,300}?color: Theme\.tile/);
+    assert.match(editor, /color: chosen \? Theme\.segmentSelected : "transparent"/);
+    assert.match(editor, /I18n\.tr\("1 hour"\)[\s\S]{0,80}?I18n\.format\("%1 hours", \[2\]\)/);
+    const durations = editor.slice(editor.indexOf("id: durationTrack"), editor.indexOf("Recurring scope"));
+    assert.doesNotMatch(durations, /fontNumeric|selectedFill/);
+});

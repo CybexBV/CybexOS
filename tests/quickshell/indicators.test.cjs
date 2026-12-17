@@ -283,10 +283,59 @@ test("reminder manager and shell-wide refresh IPC are wired to the action", () =
     assert.match(registry,
         /name:\s*"reminders"[^\n]+moduleId:\s*"indicators"[^\n]+ReminderPopover\.qml/);
     assert.match(shell, /target:\s*"reminders"[\s\S]{0,120}?Reminders\.refresh\(\)/);
-    for (const minutes of [5, 15, 30, 60])
-        assert.match(manager, new RegExp(`\\b${minutes}\\b`));
+    // The presets are the lengths Settings offers as the indicator's default,
+    // so the default always lands on one of them.
+    const countdown = load("CountdownHelpers.js");
+    assert.deepEqual([...countdown.PRESET_MINUTES], [5, 15, 30, 60]);
+    assert.match(read("Common/SettingsHelpers.js"),
+        /reminderMinutes: function\(v, d\) \{ return enumIn\(v, \[5, 15, 30, 60\], d\); \}/);
+    assert.match(manager, /model:\s*Countdown\.PRESET_MINUTES/);
+    assert.match(manager,
+        /Countdown\.initialReminderChoice\(Settings\.modOpts\.indicators\.reminderMinutes\)/);
+    assert.match(manager, /Countdown\.reminderChoice\(lastPreset, otherInput\.text\)/);
     assert.match(manager, /validator:\s*IntValidator \{ bottom: 1 \}/);
-    assert.match(manager, /Optional message/);
+    assert.match(manager, /What for\? \(optional\)/);
     assert.match(manager, /root\.clearArmed \? "Confirm clear all" : "Clear all"/);
     assert.match(manager, /Reminders\.cancel\(reminderRow\.modelData\.id\)/);
+    assert.match(manager, /"Cancel %1", \[reminderRow\.message\]/);
+});
+
+test("the reminders popover follows the shared popover rules", () => {
+    const manager = read("Popovers/ReminderPopover.qml");
+    // One header, Clear all on its right.
+    assert.match(manager,
+        /PopoverHeader \{\s*glyph: "notifications_active"\s*glyphColor: Reminders\.count > 0 \? Theme\.accentText : Theme\.textMid\s*title: "Reminders"\s*ActionButton \{\s*id: clearAction\s*visible: Reminders\.count > 0/);
+    // The chosen time is a raised segment, never an accent fill, and the
+    // group is a radio group the arrow keys move through.
+    const preset = manager.match(/delegate: Rectangle \{\s*id: preset[\s\S]*?\n {20}\}\n/)[0];
+    assert.match(preset, /color: on \? Theme\.segmentSelected : "transparent"/);
+    assert.doesNotMatch(preset, /Theme\.accent\b/);
+    assert.match(preset, /Accessible\.role: Accessible\.RadioButton/);
+    assert.match(preset, /Accessible\.checked: on/);
+    assert.match(preset, /DrawerFormat\.segmentTarget\(event\.key, index,/);
+    assert.match(preset, /font\.family: Theme\.fontMenu/);
+    assert.match(manager, /radius: Theme\.concentricRadius\(presetTrack\.radius, presetTrack\.inset\)/);
+    // The one primary action, sized from its label like every other.
+    assert.match(manager,
+        /ActionButton \{\s*id: addButton\s*anchors\.right: parent\.right\s*primary: true\s*glyph: "add"\s*label: "Add"\s*enabled: root\.selectedMinutes > 0/);
+    assert.doesNotMatch(manager, /width:\s*56\b/, "no fixed-width Add pill");
+    // Side-by-side controls share the row's height and corner.
+    assert.match(manager,
+        /component Field: Rectangle \{[\s\S]*?height: Theme\.inlineActionHeight\s*radius: Theme\.chipRadius/);
+    assert.match(manager, /border\.color: invalid \? Theme\.red : focused \? Theme\.focusRing : Theme\.cardEdge/);
+    // Enter in either field adds.
+    for (const field of ["otherInput", "messageInput"]) {
+        const body = manager.match(new RegExp(`id: ${field}[\\s\\S]*?Keys\\.onEnterPressed: root\\.addReminder\\(\\)`));
+        assert.ok(body, `${field} adds on Enter`);
+        assert.match(body[0], /Keys\.onReturnPressed: root\.addReminder\(\)/);
+    }
+    // The next reminder's pill is the accent; the × is quiet until hovered.
+    assert.match(manager, /color: reminderRow\.soonest \? Theme\.accent : Theme\.tile/);
+    assert.match(manager, /color: reminderRow\.soonest \? Theme\.textOnAccent : Theme\.textMid/);
+    assert.match(manager, /color: hot \? Theme\.redBg : "transparent"/);
+    assert.match(manager, /color: cancelButton\.hot \? Theme\.redText : Theme\.textLow/);
+    // Nothing pending reads as a quiet dashed box.
+    assert.match(manager, /visible: Reminders\.count === 0[\s\S]*?strokeStyle: ShapePath\.DashLine/);
+    assert.match(manager, /"Nothing scheduled"/);
+    assert.match(manager, /"Pick a time and press Add\."/);
 });

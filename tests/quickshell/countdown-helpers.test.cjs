@@ -54,3 +54,51 @@ test("the soonest change covers every reminder and ignores finished ones", () =>
     assert.equal(C.soonestChangeMs([due(-3000), due(45500)], now), 500);
     assert.equal(C.soonestChangeMs(["" + due(90000)], now), 30000);
 });
+
+test("the reminder pills' parts change exactly where the labels do", () => {
+    // remainingParts drives the popover's "14 min" pills; the wake that
+    // nextChangeMs gives must land on its changes as well.
+    const word = parts => `${parts.hours}h${parts.minutes}m${parts.seconds}s`;
+    for (let left = 1; left <= 3 * 3600000; left += left < 125000 ? 1 : 997) {
+        const wait = C.nextChangeMs(left);
+        assert.notEqual(word(C.remainingParts(left - wait)), word(C.remainingParts(left)),
+            `${left}: the parts must change at the wake`);
+        assert.equal(word(C.remainingParts(left - wait + 1)), word(C.remainingParts(left)),
+            `${left}: the parts must hold until the wake`);
+    }
+    assert.deepEqual({ ...C.remainingParts(9500) }, { hours: 0, minutes: 0, seconds: 10 });
+    assert.deepEqual({ ...C.remainingParts(14 * 60000) }, { hours: 0, minutes: 14, seconds: 0 });
+    assert.deepEqual({ ...C.remainingParts(60 * 60000) }, { hours: 1, minutes: 0, seconds: 0 });
+    assert.deepEqual({ ...C.remainingParts(125 * 60000) }, { hours: 2, minutes: 5, seconds: 0 });
+    for (const done of [0, -5000, NaN, undefined])
+        assert.deepEqual({ ...C.remainingParts(done) }, { hours: 0, minutes: 0, seconds: 0 });
+});
+
+test("the reminder time row: presets, the Other field and the setting's default", () => {
+    assert.deepEqual([...C.PRESET_MINUTES], [5, 15, 30, 60]);
+
+    // Only a positive whole number is a time the helper takes.
+    assert.equal(C.typedMinutes("45"), 45);
+    assert.equal(C.typedMinutes(" 007 "), 7);
+    for (const bad of ["", "0", "00", "-5", "1.5", "1e3", "abc", null, undefined])
+        assert.equal(C.typedMinutes(bad), 0, String(bad));
+
+    // An empty Other field is the last preset; a number takes over and no
+    // preset shows chosen; a field that holds no time leaves nothing to add.
+    const plain = choice => ({ ...choice });
+    assert.deepEqual(plain(C.reminderChoice(15, "")), { preset: 15, minutes: 15 });
+    assert.deepEqual(plain(C.reminderChoice(15, "  ")), { preset: 15, minutes: 15 });
+    assert.deepEqual(plain(C.reminderChoice(15, "45")), { preset: 0, minutes: 45 });
+    assert.deepEqual(plain(C.reminderChoice(60, "0")), { preset: 0, minutes: 0 });
+    assert.deepEqual(plain(C.reminderChoice(7, "")), { preset: 0, minutes: 0 },
+        "a length that is no preset never shows a preset chosen");
+
+    // The indicator's default: its preset, or the Other field over the next
+    // preset up, which an emptied field returns to.
+    for (const minutes of C.PRESET_MINUTES)
+        assert.deepEqual(plain(C.initialReminderChoice(minutes)), { preset: minutes, other: "" });
+    assert.deepEqual(plain(C.initialReminderChoice("30")), { preset: 30, other: "" });
+    assert.deepEqual(plain(C.initialReminderChoice(10)), { preset: 15, other: "10" });
+    assert.deepEqual(plain(C.initialReminderChoice(90)), { preset: 60, other: "90" });
+    assert.deepEqual(plain(C.initialReminderChoice(undefined)), { preset: 5, other: "" });
+});

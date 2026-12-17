@@ -357,9 +357,9 @@ Column {
                             color: Theme.textFaint
                         }
                     }
-                    // What a press does, drawn as a secondary button (chip
-                    // fill and hairline, docs/shell-states.md) so it reads as
-                    // one; the whole row stays the target. While the action
+                    // What a press does, drawn as a secondary button (the
+                    // quiet chip fill, no outline, docs/shell-states.md) so it
+                    // reads as one; the whole row stays the target. While the action
                     // runs it says so in place.
                     Rectangle {
                         id: deviceAction
@@ -370,9 +370,7 @@ Column {
                         height: Theme.chipHeight
                         radius: Theme.chipRadius
                         color: deviceRow.busy ? "transparent"
-                            : mouse.containsMouse ? Theme.chipHover : Theme.chip
-                        border.width: deviceRow.busy ? 0 : 1
-                        border.color: Theme.hairline
+                            : mouse.containsMouse ? Theme.chipHover : Theme.hoverFill
                         Text {
                             id: deviceActionLabel
                             anchors.centerIn: parent

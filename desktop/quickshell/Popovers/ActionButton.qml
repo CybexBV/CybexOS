@@ -12,17 +12,27 @@ import "../Common"
 //
 // Each page keeps a local `component Action: ActionButton { … }` carrying its
 // own defaults, so none of the 21 call sites had to change.
+//
+// The popovers draw two button styles (docs/shell-states.md, "Popovers"):
+// `primary` for the one action a panel exists for — solid accent, the
+// accent's own ink, 14 px either side — and the quiet chip fill for the rest.
+// A primary button sets neither `fill` nor `tint`.
 Rectangle {
     id: root
 
     property string label: ""
-    property color tint: Theme.textLow
-    property color fill: Theme.hoverFill
-    property color focusColor: Theme.accentText
+    property bool primary: false
+    // An optional glyph before the label, such as "add".
+    property string glyph: ""
+    property color tint: primary ? Theme.textOnAccent : Theme.textLow
+    property color fill: primary ? Theme.accent : Theme.hoverFill
+    // On the accent fill the ring is the accent's own ink: an accent-coloured
+    // ring would vanish into a pale accent such as the Prompt theme's grey.
+    property color focusColor: primary ? Theme.textOnAccent : Theme.accentText
     property string fontFamily: Theme.fontMenu
     property int buttonRadius: Theme.chipRadius
-    // Side padding either side of the label.
-    property real hPadding: 18
+    // The side padding, both sides together.
+    property real hPadding: primary ? 28 : 18
     // False while the row this sits in is collapsed: a hidden action must not
     // be reachable by Tab. Was the one real behavioural difference between the
     // three copies, and the strictest reading is the correct one.
@@ -30,7 +40,7 @@ Rectangle {
 
     signal triggered()
 
-    width: labelText.implicitWidth + hPadding
+    width: content.implicitWidth + hPadding
     height: Theme.inlineActionHeight
     radius: buttonRadius
     color: fill
@@ -69,14 +79,31 @@ Rectangle {
         pressPoint: Qt.point(actionMouse.mouseX, actionMouse.mouseY)
     }
 
-    Text {
-        id: labelText
+    Row {
+        id: content
         anchors.centerIn: parent
-        text: root.label
-        font.family: root.fontFamily
-        font.pixelSize: Theme.typography.control
-        font.weight: Theme.weightSemibold
-        color: root.tint
+        // A glyph's ink sits inside its square slot; a step left keeps the
+        // pair optically centred.
+        anchors.horizontalCenterOffset: root.glyph !== "" ? -1 : 0
+        spacing: Theme.iconTextSpacing
+
+        Sym {
+            visible: root.glyph !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.glyph
+            size: Theme.iconMedium
+            color: root.tint
+        }
+
+        Text {
+            id: labelText
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.label
+            font.family: root.fontFamily
+            font.pixelSize: Theme.typography.control
+            font.weight: Theme.weightSemibold
+            color: root.tint
+        }
     }
 
     MouseArea {

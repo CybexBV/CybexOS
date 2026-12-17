@@ -50,7 +50,65 @@ function soonestChangeMs(dueSecs, nowMs) {
     return wait;
 }
 
+// The time left in the whole units remainingLabel steps by, for a view that
+// words them itself ("14 min", "1 h 5 min", "45 sec" in the Reminders
+// popover). It changes exactly where remainingLabel does, so nextChangeMs
+// wakes such a view on time too. `seconds` is set only inside the final
+// minute; `hours` and `minutes` only outside it.
+function remainingParts(leftMs) {
+    var left = Number(leftMs);
+    var seconds = left > 0 ? Math.ceil(left / 1000) : 0;
+    if (seconds < 60)
+        return { hours: 0, minutes: 0, seconds: seconds };
+    var minutes = Math.ceil(seconds / 60);
+    return { hours: Math.floor(minutes / 60), minutes: minutes % 60, seconds: 0 };
+}
+
+// The Reminders popover's quick times, in minutes: the choices Settings
+// offers for the indicator's default reminder (SettingsHelpers.js).
+var PRESET_MINUTES = [5, 15, 30, 60];
+
+// Minutes typed in the popover's Other field, or 0 while it holds no time
+// the reminder helper takes (a positive whole number).
+function typedMinutes(text) {
+    var value = String(text === undefined || text === null ? "" : text).trim();
+    return /^[0-9]+$/.test(value) && Number(value) >= 1 ? Number(value) : 0;
+}
+
+// What the popover's time row shows chosen and Add uses. A number in the
+// Other field takes over from the presets, so none of them shows chosen
+// (and one that is not a time leaves nothing to add); an empty field returns
+// to the last preset chosen.
+function reminderChoice(lastPreset, otherText) {
+    var typed = String(otherText === undefined || otherText === null ? "" : otherText).trim();
+    if (typed === "") {
+        var preset = PRESET_MINUTES.indexOf(Number(lastPreset)) >= 0 ? Number(lastPreset) : 0;
+        return { preset: preset, minutes: preset };
+    }
+    return { preset: 0, minutes: typedMinutes(typed) };
+}
+
+// The first choice, from the indicator's default reminder length: that
+// preset when it is one; otherwise the Other field holds it, over the first
+// preset at least as long, which an emptied field returns to.
+function initialReminderChoice(minutes) {
+    var value = typedMinutes(minutes);
+    if (PRESET_MINUTES.indexOf(value) >= 0)
+        return { preset: value, other: "" };
+    var fallback = PRESET_MINUTES[PRESET_MINUTES.length - 1];
+    for (var i = 0; i < PRESET_MINUTES.length; i++) {
+        if (PRESET_MINUTES[i] >= value) {
+            fallback = PRESET_MINUTES[i];
+            break;
+        }
+    }
+    return { preset: fallback, other: value > 0 ? String(value) : "" };
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = { remainingLabel: remainingLabel, REMAINING_FORMATS: REMAINING_FORMATS,
-        nextChangeMs: nextChangeMs, soonestChangeMs: soonestChangeMs };
+        nextChangeMs: nextChangeMs, soonestChangeMs: soonestChangeMs,
+        remainingParts: remainingParts, PRESET_MINUTES: PRESET_MINUTES,
+        typedMinutes: typedMinutes, reminderChoice: reminderChoice,
+        initialReminderChoice: initialReminderChoice };
 }

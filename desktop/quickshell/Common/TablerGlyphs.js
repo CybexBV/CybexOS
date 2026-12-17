@@ -80,6 +80,7 @@ var ALIASES = {
     "download": "download",
     "downloading": "download",
     "drag_indicator": "grip-vertical",
+    "droplet": "droplet",
     "eco": "leaf",
     "edit": "edit",
     "edit_note": "pencil",
@@ -226,9 +227,12 @@ var ALIASES = {
     "stream": "waves-electricity",
     "style": "palette",
     "sunny": "sun",
+    "sunrise": "sunrise",
+    "sunset": "sunset",
     "sync": "refresh",
     "sync_disabled": "refresh-off",
     "tag": "tag",
+    "temperature": "temperature",
     "terminal": "terminal-2",
     "thunderstorm": "cloud-storm",
     "title": "heading",
@@ -237,6 +241,7 @@ var ALIASES = {
     "tooltip": "message",
     "tune": "adjustments-horizontal",
     "tv": "device-tv",
+    "umbrella": "umbrella",
     "undo": "arrow-back-up",
     "update": "history",
     "upload": "upload",
@@ -258,6 +263,7 @@ var ALIASES = {
     "wifi": "wifi",
     "wifi_find": "wifi",
     "wifi_off": "wifi-off",
+    "wind": "wind",
     "window": "app-window"
 };
 
@@ -513,6 +519,9 @@ var GLYPHS = {
     },
     "download": {
         "outline": "\uea96"
+    },
+    "droplet": {
+        "outline": "\uea97"
     },
     "droplet-half-2": {
         "outline": "\uee81"
@@ -829,11 +838,20 @@ var GLYPHS = {
     "sun": {
         "outline": "\ueb30"
     },
+    "sunrise": {
+        "outline": "\uef1c"
+    },
+    "sunset": {
+        "outline": "\uec31"
+    },
     "sunset-2": {
         "outline": "\uf23a"
     },
     "tag": {
         "outline": "\ud800\udc96"
+    },
+    "temperature": {
+        "outline": "\ueb38"
     },
     "terminal-2": {
         "outline": "\uebef"
@@ -843,6 +861,9 @@ var GLYPHS = {
     },
     "trash": {
         "outline": "\ueb41"
+    },
+    "umbrella": {
+        "outline": "\uebf1"
     },
     "upload": {
         "outline": "\ueb47"
@@ -891,6 +912,9 @@ var GLYPHS = {
     },
     "wifi-off": {
         "outline": "\uecfa"
+    },
+    "wind": {
+        "outline": "\uec34"
     },
     "world": {
         "outline": "\ueb54"

@@ -26,7 +26,10 @@ function packTokens(pack) {
         colors: {
             background: s.background, surface: s.surface, surfaceRaised: s.surfaceRaised,
             bar: s.background, text: text.textHi, textMuted: text.textMid, textDim: text.textDim,
-            accent, onAccent: S.foregroundFor(accent) === "#ffffff" ? "#ffffff" : "#1c1c12",
+            // Theme.accentFg: white, else the theme's own background where it
+            // reads on the accent, else a near-black.
+            accent, onAccent: S.foregroundFor(accent) === "#ffffff" ? "#ffffff"
+                : S.contrastRatio(s.background, accent) >= 4.5 ? s.background : "#1c1c12",
             accentText: floor(accent),
             accentContainer: S.mixHex(s.surface, accent, dark ? 0.46 : 0.30),
             stroke: dark ? S.mixHex(s.background, "#ffffff", 0.13) : S.mixHex(s.background, s.ink, 0.13),
@@ -61,6 +64,11 @@ test("every bundled theme pack gives apps readable colours", () => {
     assert.ok(packs.length >= 5, "the bundled packs are found");
     assert.ok(packs.some(pack => pack.mode === "light") && packs.some(pack => pack.mode === "dark"));
     const tokens = Object.fromEntries(packs.map(pack => [pack.id, packTokens(pack)]));
+    // The Prompt theme's ink on its pale grey is its own charcoal, as in the prompt.
+    assert.equal(tokens.prompt.colors.onAccent, "#282a36");
+    for (const pack of packs)
+        assert.ok(S.contrastRatio(tokens[pack.id].colors.onAccent, tokens[pack.id].colors.accent) >= 4.5,
+            `${pack.id} ink on the accent`);
     const rendered = renderAll(tokens);
     for (const pack of packs) {
         const gtk = Object.fromEntries(rendered[pack.id].gtk);

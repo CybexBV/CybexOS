@@ -160,9 +160,6 @@ FocusScope {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 label: I18n.tr("Cancel")
-                hPadding: 14
-                fill: "transparent"
-                tint: Theme.textMid
                 enabled: !Calendar.mutating
                 onTriggered: root.sheet.cancelForm()
             }
@@ -181,9 +178,7 @@ FocusScope {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 label: Calendar.mutating ? I18n.tr("Saving…") : I18n.tr("Save")
-                hPadding: 16
-                tint: Theme.accentFg
-                fill: Theme.accent
+                primary: true
                 enabled: !Calendar.mutating && Calendar.writableCalendars.length > 0
                 onTriggered: root.sheet.saveForm()
             }
@@ -529,72 +524,101 @@ FocusScope {
                         }
                     }
 
-                    // Quick duration presets (timed events)
-                    Flow {
+                    // Quick duration presets (timed events): one segmented
+                    // control. The matching length is a raised segment, not
+                    // an accent fill, so only Save reads as a button.
+                    Rectangle {
+                        id: durationTrack
                         visible: !root.sheet.draftAllDay
                         width: parent.width
-                        spacing: Theme.scaled(5)
+                        height: Theme.inlineActionHeight
+                        // The track's corner sits 2 px out from a chip's, so
+                        // its 3 px-inset segments keep a concentric 6 px.
+                        radius: Theme.chipRadius + 2
+                        color: Theme.tile
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: I18n.tr("Duration")
 
-                        Repeater {
-                            model: [
-                                { minutes: 15, label: I18n.format("%1 min", [15]) },
-                                { minutes: 30, label: I18n.format("%1 min", [30]) },
-                                { minutes: 45, label: I18n.format("%1 min", [45]) },
-                                { minutes: 60, label: I18n.format("%1 h", [1]) },
-                                { minutes: 120, label: I18n.format("%1 h", [2]) }
-                            ]
+                        readonly property var presets: [
+                            { minutes: 15, label: I18n.format("%1 min", [15]) },
+                            { minutes: 30, label: I18n.format("%1 min", [30]) },
+                            { minutes: 45, label: I18n.format("%1 min", [45]) },
+                            { minutes: 60, label: I18n.tr("1 hour") },
+                            { minutes: 120, label: I18n.format("%1 hours", [2]) }
+                        ]
 
-                            delegate: Rectangle {
-                                id: durChip
-                                required property var modelData
-                                readonly property bool chosen:
-                                    root.sheet.draftDurationMinutes === modelData.minutes
+                        Row {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            spacing: 3
 
-                                height: Theme.scaled(26)
-                                width: durText.implicitWidth + Theme.scaled(16)
-                                radius: Theme.chipRadius
-                                color: chosen ? Theme.selectedFill
-                                    : durMouse.containsMouse ? Theme.chipHover : Theme.tile
-                                border.width: Theme.focusWidth(activeFocus) > 0
-                                    ? Theme.focusWidth(activeFocus)
-                                    : chosen ? Theme.selectedBorderWidth : Theme.cardEdgeWidth
-                                border.color: Theme.focusWidth(activeFocus) > 0
-                                    ? Theme.focusRing
-                                    : chosen ? Theme.selectedMark : Theme.cardEdge
-                                activeFocusOnTab: true
-                                Accessible.role: Accessible.Button
-                                Accessible.name: modelData.label
-                                Accessible.onPressAction:
-                                    root.sheet.chooseDuration(durChip.modelData.minutes)
+                            Repeater {
+                                model: durationTrack.presets
 
-                                Keys.onPressed: event => {
-                                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                                            || event.key === Qt.Key_Space) {
-                                        root.sheet.chooseDuration(durChip.modelData.minutes);
-                                        event.accepted = true;
+                                delegate: Rectangle {
+                                    id: durChip
+                                    required property var modelData
+                                    readonly property bool chosen:
+                                        root.sheet.draftDurationMinutes === modelData.minutes
+
+                                    width: (parent.width - 3 * (durationTrack.presets.length - 1))
+                                        / durationTrack.presets.length
+                                    height: parent.height
+                                    radius: Theme.concentricRadius(durationTrack.radius, 3)
+                                    color: chosen ? Theme.segmentSelected : "transparent"
+                                    border.width: Theme.focusWidth(activeFocus)
+                                    border.color: Theme.focusRing
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.checkable: true
+                                    Accessible.checked: chosen
+                                    Accessible.name: modelData.label
+                                    Accessible.onPressAction:
+                                        root.sheet.chooseDuration(durChip.modelData.minutes)
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: Theme.chipFadeDuration }
                                     }
-                                }
 
-                                Text {
-                                    id: durText
-                                    anchors.centerIn: parent
-                                    text: durChip.modelData.label
-                                    font.family: Theme.fontNumeric
-                                    font.pixelSize: Theme.typography.metadata
-                                    font.weight: durChip.chosen
-                                        ? Theme.weightSemibold : Theme.weightMedium
-                                    font.features: Theme.tabularNumberFeatures
-                                    color: durChip.chosen ? Theme.textHi : Theme.textFaint
-                                }
+                                    Keys.onPressed: event => {
+                                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                                || event.key === Qt.Key_Space) {
+                                            root.sheet.chooseDuration(durChip.modelData.minutes);
+                                            event.accepted = true;
+                                        }
+                                    }
 
-                                MouseArea {
-                                    id: durMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        durChip.forceActiveFocus();
-                                        root.sheet.chooseDuration(durChip.modelData.minutes);
+                                    StateLayer {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        hovered: durMouse.containsMouse
+                                        pressed: durMouse.pressed
+                                        tint: Theme.textHi
+                                        pressPoint: Qt.point(durMouse.mouseX, durMouse.mouseY)
+                                    }
+
+                                    Text {
+                                        id: durText
+                                        anchors.centerIn: parent
+                                        width: Math.min(implicitWidth, parent.width - 4)
+                                        text: durChip.modelData.label
+                                        elide: Text.ElideRight
+                                        font.family: Theme.fontMenu
+                                        font.pixelSize: Theme.typography.secondary
+                                        font.weight: durChip.chosen
+                                            ? Theme.weightSemibold : Theme.weightMedium
+                                        color: durChip.chosen ? Theme.textHi : Theme.textLow
+                                    }
+
+                                    MouseArea {
+                                        id: durMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            durChip.forceActiveFocus();
+                                            root.sheet.chooseDuration(durChip.modelData.minutes);
+                                        }
                                     }
                                 }
                             }

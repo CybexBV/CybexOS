@@ -85,6 +85,35 @@ layer only for keyboard modality.
 
 A status pill (dot and label) sits beside its action.
 
+## Popovers
+
+The bar's popovers follow one set of rules (2026-12 review, drawn first in the
+Prompt theme, whose pale accent made every accent fill look like a button):
+
+- **One header:** `Popovers/PopoverHeader.qml`, a glyph and an 18 px title,
+  with an optional quiet detail ("Updated 10:42") and the panel's actions on
+  the right.
+- **Two widths:** `Theme.popWidth` for one column, `Theme.daySheetWidth` for
+  two panes. The weather opens at the calendar's size, so moving between the
+  two centre popovers doesn't change the panel's size.
+- **Two button styles:** `ActionButton { primary: true }` for the one action
+  a panel exists for (accent fill, `textOnAccent`, 14 px either side, an
+  optional glyph before the label), and the chip fill alone for everything
+  else. Popovers draw no outline or pill-shaped buttons. A destructive action
+  keeps its red tint.
+- **Chosen is not pressable:** one option among several is a raised segment
+  (`segmentSelected` on a `tile` track), never an accent fill. An on toggle,
+  today in the calendar and the media play button keep their fills: they are
+  states or the panel's main control.
+- **One height per row:** controls side by side share
+  `Theme.inlineActionHeight` and `Theme.chipRadius`.
+- **Mono for numbers:** times, temperatures and counts use `fontNumeric`;
+  choices and labels use the sans with units spelled out ("5 min").
+- **Errors:** plain words first; a technical reason follows, quieter.
+
+Text on the accent is the theme's own background where that reads at 4.5:1
+(`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.
+
 ## Formats
 
 - **Storage:** decimal units everywhere: `SysInfoHelpers.formatStorageBytes`
