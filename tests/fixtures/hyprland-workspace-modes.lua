@@ -90,7 +90,11 @@ local world = { monitors = {}, workspaces = {}, windows = {}, rules = {}, listen
   native_scrolling = true, general_layout = "master", layout_writes = 0, plugin_loaded = false, plugin_declarations = 0, plugin_buttons = 0,
   hyprland_version = os.getenv("CYBEXOS_FIXTURE_HYPRLAND_VERSION") or "0.56.2", config_errors = {} }
 local function monitor_named(name) for _, mon in ipairs(world.monitors) do if mon.name == name then return mon end end end
-local function workspace(id) for _, ws in ipairs(world.workspaces) do if ws.id == tonumber(id) then return ws end end end
+local function workspace(id)
+  local target = tonumber(id)
+  if not target then return nil end
+  for _, ws in ipairs(world.workspaces) do if ws.id == target then return ws end end
+end
 local function create(id, mon)
   local found = workspace(id)
   if found then return found end
@@ -452,12 +456,59 @@ for number = named_id, 18 do create(number, external) end
 local named = workspace(18)
 named.name = "research"
 local special = { id = -77, name = "special:notes", special = true, monitor = external, windows = 1 }
+local special_no_id = { name = "special:ytm", special = true, monitor = internal, windows = 1 }
+local special_unflagged = { name = "special:test", monitor = external, windows = 1 }
+table.insert(world.workspaces, 1, special_no_id)
 world.workspaces[#world.workspaces + 1] = special
+world.workspaces[#world.workspaces + 1] = special_unflagged
+local function check_regular_snapshot(snapshot, context)
+  check(snapshot.error == "", context .. " recorded a snapshot error: " .. snapshot.error)
+  check(snapshot.workspaces.n == #snapshot.workspaces, context .. " produced sparse snapshot rows")
+  for index = 1, snapshot.workspaces.n do
+    local row = snapshot.workspaces[index]
+    check(row ~= nil and type(row.id) == "number" and row.id >= 1 and row.id == math.floor(row.id)
+      and row.label ~= "special:ytm" and row.label ~= "special:test" and row.label ~= "special:notes",
+      context .. " leaked a non-regular workspace into snapshot rows")
+  end
+  for _, row in ipairs(snapshot.monitors) do
+    check(row.workspaces.n == #row.workspaces, context .. " produced sparse monitor workspace rows")
+    for index = 1, row.workspaces.n do
+      local wid = row.workspaces[index]
+      check(type(wid) == "number" and wid >= 1 and wid == math.floor(wid),
+        context .. " leaked a non-regular workspace into monitor snapshot rows")
+    end
+  end
+end
+-- Special workspaces can omit a numeric id in Hyprland's Lua API; snapshot ticks
+-- must skip them instead of crashing during table.sort while sorting regular IDs.
+local unsorted_high = { id = 25, name = "25", monitor = internal, windows = 1 }
+local unsorted_low = { id = 22, name = "22", monitor = internal, windows = 1 }
+world.workspaces[#world.workspaces + 1] = unsorted_high
+world.workspaces[#world.workspaces + 1] = unsorted_low
+local scratch_window = { address = "0x5ec0", workspace = special_no_id, monitor = internal,
+  pid = 0x5ec0, tags = {}, mapped = true, floating = false, fullscreen = 0 }
+world.windows[#world.windows + 1] = scratch_window
+local tick_ok, tick_err = pcall(emit, "window.open", scratch_window)
+check(tick_ok, "snapshot tick crashed with a nil-id special workspace: " .. tostring(tick_err))
+check_regular_snapshot(ws.snapshot, "shared snapshot tick with nil-id special workspace")
+local seen_22, seen_25
+for index = 1, ws.snapshot.workspaces.n do
+  local row = ws.snapshot.workspaces[index]
+  if row.id == 22 then seen_22 = index elseif row.id == 25 then seen_25 = index end
+end
+check(seen_22 and seen_25 and seen_22 < seen_25, "regular workspaces were not sorted ascending with nil-id special workspaces present")
 local created = ws.new_workspace(internal.name)
 check(created == 19 and workspace(created).monitor == internal, "Shared allocation reused an occupied named ID")
 check(named.name == "research" and named.monitor == external and special.monitor == external,
   "Shared allocation modified named/special workspaces")
 ws.set_mode("per-monitor")
+check_regular_snapshot(ws.snapshot, "per-monitor refresh with nil-id special workspace")
+for i = #world.windows, 1, -1 do if world.windows[i] == scratch_window then table.remove(world.windows, i) end end
+for i = #world.workspaces, 1, -1 do
+  local entry = world.workspaces[i]
+  if entry == special_unflagged or entry == unsorted_high or entry == unsorted_low then table.remove(world.workspaces, i) end
+end
+count_windows()
 _G.__cybexos_gestures.remove("workspace")
 registered_gesture = nil
 ws.set_mode("shared"); ws.set_mode("per-monitor")
