@@ -420,19 +420,25 @@ function defaults() {
         pluginThemeOverrides: {},
         textScale: "default",
         interfaceDensity: "default",
-        barColorMode: "default",
-        barCustomHue: 230,
-        barCustomSaturation: 14,
-        barCustomLightness: 9,
+        // The bar, accent and palette below are the Prompt theme's
+        // (themes/prompt/theme.json), as applying it sets them: a fresh
+        // installation looks like Prompt. theme-helpers.test.cjs keeps the
+        // two equal.
+        barColorMode: "custom",
+        barCustomHue: 231,
+        barCustomSaturation: 15,
+        barCustomLightness: 18,
         barHeight: 36,
         barRadius: 11,
         font: "grotesk",
-        accent: "#60a5fa",
-        paletteMode: "wallpaper",
+        accent: "#d4d7e1",
+        paletteMode: "fixed",
         // The named theme applied last ("" for none) and its explicit
-        // palette, copied in when it was applied (ThemeHelpers.js).
+        // palette, copied in when it was applied (ThemeHelpers.js). The
+        // default is no applied theme; Themes.current still names Prompt,
+        // because these defaults match it exactly.
         theme: "",
-        themePalette: defaultThemePalette(),
+        themePalette: defaultAppearancePalette(),
         position: "top",
         barStyle: "hug",
         gap: 8,
@@ -660,6 +666,13 @@ function semanticPalette(background, onSurface, onSurfaceVariant) {
     return ColorHelpers.semanticPalette(background, onSurface, onSurfaceVariant);
 }
 function defaultThemePalette() { return ColorHelpers.defaultThemePalette(); }
+// The default look's palette: the Prompt theme's colours. An empty palette
+// (defaultThemePalette) is what normalization falls back to.
+function defaultAppearancePalette() {
+    return { mode: "dark", background: "#282a36", surface: "#313341",
+        surfaceRaised: "#3b3e4f", text: "#f8f8f2", textMuted: "#d4d7e1",
+        textDim: "#9aa0b5", red: "#f7607a", amber: "#ffc46b", green: "#7ee2a0" };
+}
 function themePaletteIn(value) { return ColorHelpers.themePaletteIn(value); }
 function themeIdIn(value) { return ColorHelpers.themeIdIn(value); }
 function themeSurfaces(palette) { return ColorHelpers.themeSurfaces(palette); }
@@ -1124,7 +1137,10 @@ function merge(raw) {
         accent: hexIn(parsed.accent, d.accent),
         paletteMode: migratePaletteMode(parsed, d.paletteMode),
         theme: themeIdIn(parsed.theme),
-        themePalette: themePaletteIn(parsed.themePalette),
+        // Missing means the default look's palette; a stored value, even an
+        // empty one, is an explicit choice and normalized as it is.
+        themePalette: parsed.themePalette === undefined ? d.themePalette
+            : themePaletteIn(parsed.themePalette),
         position: enumIn(parsed.position, ["top", "bottom"], d.position),
         barStyle: migrateBarStyle(parsed, d.barStyle),
         gap: intIn(parsed.gap, 4, 24, 1, d.gap),
@@ -1420,6 +1436,7 @@ var exported = {
     semanticPalette: semanticPalette,
     THEME_PALETTE_KEYS: THEME_PALETTE_KEYS,
     defaultThemePalette: defaultThemePalette,
+    defaultAppearancePalette: defaultAppearancePalette,
     themePaletteIn: themePaletteIn,
     themeIdIn: themeIdIn,
     themeSurfaces: themeSurfaces,

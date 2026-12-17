@@ -91,7 +91,7 @@ class Schema(Scratch):
         listing = packs.catalogue()
         self.assertEqual(listing['invalid'], [])
         ids = [theme['id'] for theme in listing['themes']]
-        self.assertEqual(ids[0], 'cybexos')
+        self.assertEqual(ids[0], packs.DEFAULT_THEME, 'the default look is listed first')
         self.assertGreaterEqual(len(ids), 8)
         for theme_id in ('nord', 'gruvbox', 'tokyo-night', 'catppuccin-mocha', 'catppuccin-latte',
                          'rose-pine', 'everforest', 'kanagawa'):
@@ -106,15 +106,19 @@ class Schema(Scratch):
             # Stored canonically, so a re-save never churns the vendor files.
             self.assertEqual((directory / 'theme.json').read_text(), packs.canonical(theme))
 
-    def test_the_cybexos_preset_keeps_default_colours_as_an_explicit_fixed_choice(self):
-        cybexos = packs.find('cybexos')
-        patch = packs.settings_patch(cybexos)
+    def test_the_prompt_preset_is_the_default_look(self):
+        self.assertEqual(packs.DEFAULT_THEME, 'prompt')
+        patch = packs.settings_patch(packs.find(packs.DEFAULT_THEME))
         defaults = packs.APPEARANCE_DEFAULTS
-        for key in ('themeMode', 'accent', 'barColorMode', 'themePalette'):
+        for key in ('themeMode', 'paletteMode', 'accent', 'barColorMode', 'barCustomHue',
+                    'barCustomSaturation', 'barCustomLightness', 'themePalette'):
             self.assertEqual(patch[key], defaults[key], key)
-        self.assertEqual(defaults['paletteMode'], 'wallpaper')
-        self.assertEqual(patch['paletteMode'], 'fixed')
+        # A fresh installation shows the theme without having applied it.
+        self.assertEqual(defaults['theme'], '')
         self.assertNotIn('font', patch, 'the default theme leaves the font alone')
+        # The original look stays available as an explicit choice.
+        cybexos = packs.settings_patch(packs.find('cybexos'))
+        self.assertEqual((cybexos['accent'], cybexos['paletteMode']), ('#60a5fa', 'fixed'))
 
     def test_settings_patch(self):
         nord = packs.settings_patch(packs.find('nord'))
