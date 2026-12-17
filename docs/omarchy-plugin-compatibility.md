@@ -130,7 +130,8 @@ Disabling or removing a plugin ends its QML, its timers and any `Process` it
 runs through the shell, but not programs it started that keep running on their
 own (a browser engine, a daemon). `cybex plugin remove <id>` looks for this
 user's processes whose command line names the plugin's package, data or
-snapshot directory and reports them, with their command lines; in a terminal it asks whether to
+snapshot directory (also as a `file://` URL, and an earlier session's snapshot
+folder that is gone already) and reports them, with their command lines; in a terminal it asks whether to
 stop them, and `--stop-processes` stops them without asking (SIGTERM, then
 SIGKILL after three seconds). It signals a PID only while its start time still
 matches, so a process that ended in the meantime is never confused with a new
@@ -336,7 +337,7 @@ only draws or computes; it does not port what needs Omarchy's own backends.
 | `AudioNodes`, `PulseAudio`, `UntypedInput` | | PipeWire node hints, `pactl subscribe` and `wpctl` input control |
 | `InputDevices`, `InputMethodState` | | `inotifywait` device watching and the Fcitx profile reader |
 | `Ui` (new) | `BarIconContent`, `EdgeMist`, `FilterInput`, `HeroButton`, `IconContentBounds`, `PopupMenuRow`, `SizedImage`, `WheelScroll` | `OverlayWindow` (places itself on Hyprland monitors) |
-| `Ui` (changed) | `KeyboardPanel`'s lazy `content`, `contentRequested`, `loadedContent`, `loadedContentHeight` and `ensureContent()`, which every upstream panel plugin now uses; `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld`, the `modifiers` argument of `activateRequested`/`textKey`, mirrored sideways keys and Delete; `barSizeFor` on the plugin bar and on `api.bar`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch` |
+| `Ui` (changed) | `KeyboardPanel`'s lazy `content`, `contentRequested`, `loadedContent`, `loadedContentHeight` and `ensureContent()`, which every upstream panel plugin now uses; `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld`, the `modifiers` argument of `activateRequested`/`textKey`, mirrored sideways keys and Delete; `barSizeFor` on the plugin bar and on `api.bar`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch`; `KeyboardPanel`'s card morphing between panels (`morph`, `morphFrom`, `morphed()`, `morphFromLastCard()`), `cardTarget`/`publishCard()`, `sectionAlign`, `growOrigin`, `takingOver` and its card mirroring for right-to-left languages; `drawnHeight`, `heightLive` and `yielding` are accepted so a panel setting them loads, but the card keeps `contentHeight` and does not step aside |
 
 `barThickness` is the distance from the screen edge to the bar's inner edge:
 on the native bar its visible edge, floating margin included (the same edge
@@ -360,7 +361,10 @@ package's own file of the same name, so the new names would hide an older
 package's own `I18n.qml` or `HeroButton.qml`. In the private runtime copy, a
 QML file whose directory holds such a name gets an `import "."` after those
 imports, which gives its own file back the precedence it had; the installed
-package is unchanged.
+package is unchanged. Two narrow cases stay as upstream has them: a later name
+in a folder the file imports (`import "components"`) still loses to the
+host's, and the added `import "."` also puts the file's own folder ahead of
+imports before it, so a package `Button.qml` there now wins over `qs.Ui`'s.
 
 ### Diagnostics for newer plugins
 
@@ -490,13 +494,16 @@ Headless validation does not establish universal or future version compatibility
 `tests/plugin-packages.py` separately checks Git installation, valid/invalid
 updates, dirty-checkout protection, clone restoration, built-in imports,
 removal retention and snapshot identity. It also checks the API diagnostics
-(at `add`, in JSON and human listings, ignoring comments, strings and a
-package's own same-named type or `import … as` name, versioned imports, and
-the per-tree cache noticing an edit), the runtime copy's `import "."` for a
+(at `add`, in JSON and human listings, ignoring comments, commented-out
+imports, strings, a `tests` folder and a package's own same-named type in
+that folder or one it imports, or an `import … as` name, members included;
+versioned imports and Windows line endings; and the per-tree cache noticing
+an edit), the runtime copy's `import "."` for a
 package's own file named like a later host type, that
 every symbol in `omarchy_api.py` is provided or absent as listed, that
 `cybex plugin list` shows removed packages as "removed (settings retained)",
-and that `remove` reports a leftover program, leaves it running, and stops it
-(and not a similarly named plugin's) with `--stop-processes`. Solfa itself is
+and that `remove` reports leftover programs (one naming a `file://` URL, one
+from a removed snapshot folder), leaves them running, and stops them (and not
+a similarly named plugin's, or a longer path's) with `--stop-processes`. Solfa itself is
 not a fixture: its APIs are covered by the contract fixture above. Current source and installation evidence
 is tracked in [validation](validation.md).

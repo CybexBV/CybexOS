@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Git transactions and cache identity, using only disposable local repositories."""
+import importlib.util
 import json
 from urllib.parse import unquote
 import os
@@ -27,11 +28,11 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
         return subprocess.run(["git", "-C", str(source), *args], check=True,
                               text=True, capture_output=True).stdout.strip()
 
-    def cli(*args, ok=True, env_extra=None):
+    def cli(*args, ok=True, env_extra=None, stderr=False):
         result = subprocess.run(["python3", str(HELPER), *map(str, args)], env={**env, **(env_extra or {})},
                                 text=True, capture_output=True, stdin=subprocess.DEVNULL)
         assert (result.returncode == 0) == ok, result.stderr
-        return result.stdout
+        return result.stdout + result.stderr if stderr else result.stdout
 
     def git_in(directory, *args):
         return subprocess.run(["git", "-C", str(directory), "-c", "user.email=test@example.invalid",
@@ -208,7 +209,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     (newer / "tests/Probe.qml").write_text("import QtQuick\nimport qs.Commons\nItem { property var a: InputMethodState.active }\n")
     git_in(newer, "add", ".")
     git_in(newer, "commit", "-m", "newer")
-    added = cli("add", newer)
+    added = cli("add", newer, stderr=True)
     expected = ["AudioNodes", "OverlayWindow", "PulseAudio", "UntypedInput", "Util.childEnvPrefix"]
     assert "Warning: Targets a newer Omarchy shell API" in added and ", ".join(expected) in added, added
     listed = next(item for item in json.loads(cli("list"))["plugins"] if item["id"] == "example.newer")
@@ -220,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     runtime = base / "gap-runtime"
     time.sleep(2.2)  # past the settle window, so the result is cached
     cli("list", "--runtime-root", runtime)
-    assert json.loads((runtime / ".api-gaps.json").read_text())["example.newer"]["gaps"] == expected
+    assert json.loads((runtime / ".api-gaps.json").read_text())["plugins"]["example.newer"]["gaps"] == expected
     (packages / "example.newer/Widget.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
     listed = next(item for item in json.loads(cli("list", "--runtime-root", runtime))["plugins"]
                   if item["id"] == "example.newer")
@@ -243,20 +244,28 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
         return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--profile", str(path)],
                                 start_new_session=True)
     data = base / "data/cybexos/plugin-data/example.newer"
-    engine = leftover(data)
+    # A local page opened by URL, and a program started from an earlier
+    # session's snapshot folder that is gone already.
+    engine = leftover(f"file://{data}/index.html")
+    session = leftover(base / "session-runtime/cybex-plugin-code/4242-17/example.newer/abc123/run.sh")
     bystander = leftover(base / "data/cybexos/plugin-data/example.newer-other")
+    elsewhere = leftover(f"/elsewhere{data}")
+    extra = {"XDG_RUNTIME_DIR": str(base / "session-runtime")}
     try:
         cli("enable", "example.newer")
-        removed = cli("remove", "example.newer")
-        assert f"  {engine.pid}  " in removed and "does not stop them" in removed and str(bystander.pid) not in removed, removed
+        removed = cli("remove", "example.newer", env_extra=extra)
+        assert f"  {engine.pid}  " in removed and f"  {session.pid}  " in removed, removed
+        assert "does not stop them" in removed and str(bystander.pid) not in removed, removed
+        assert str(elsewhere.pid) not in removed, removed
         assert engine.poll() is None, "remove must not stop programs unless asked"
         cli("add", newer)
-        stopped = cli("remove", "example.newer", "--stop-processes")
-        assert "Stopped 1 program" in stopped, stopped
+        stopped = cli("remove", "example.newer", "--stop-processes", env_extra=extra)
+        assert "Stopped 2 program" in stopped, stopped
         engine.wait(timeout=5)
-        assert bystander.poll() is None, "a similarly named plugin's program was stopped"
+        session.wait(timeout=5)
+        assert bystander.poll() is None and elsewhere.poll() is None, "another program was stopped"
     finally:
-        for process in (engine, bystander):
+        for process in (engine, session, bystander, elsewhere):
             if process.poll() is None:
                 process.kill()
                 process.wait()
@@ -287,4 +296,27 @@ for module, symbols in omarchy_api.PROVIDED.items():
 for module, symbols in omarchy_api.MISSING.items():
     for symbol in symbols:
         assert not defined(module, symbol), f"{module} {symbol} is implemented; move it to PROVIDED"
+
+# A name the file binds itself is its own, members included, and Windows line
+# endings do not hide imports.
+with tempfile.TemporaryDirectory(prefix="cybex-api-gaps-") as temporary:
+    folder = Path(temporary)
+    (folder / "Bound.qml").write_text('import QtQuick\nimport qs.Commons\nimport "util.js" as Util\n'
+                                      "Item { property var p: Util.childEnvPrefix() }\n")
+    assert omarchy_api.api_gaps(folder) == [], omarchy_api.api_gaps(folder)
+    (folder / "Crlf.qml").write_bytes(b"import QtQuick\r\nimport qs.Commons\r\nItem { property var a: AudioNodes.x }\r\n")
+    assert omarchy_api.api_gaps(folder) == ["AudioNodes"], omarchy_api.api_gaps(folder)
+
+# The snapshot's `import "."` goes after the last real module import, never
+# into a comment or string that looks like one.
+spec = importlib.util.spec_from_file_location("user_plugins", HELPER)
+user_plugins = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(user_plugins)
+with tempfile.TemporaryDirectory(prefix="cybex-local-types-") as temporary:
+    folder = Path(temporary)
+    (folder / "HeroButton.qml").write_text("import QtQuick\nItem {}\n")
+    text = ('import QtQuick\nimport qs.Ui\n/*\nimport qs.Commons\n*/\n'
+            'Item { property string s: `\nimport qs.Ui\n` }\n')
+    kept = user_plugins.keep_local_types(folder / "Main.qml", text)
+    assert kept == text.replace("import qs.Ui\n/*", 'import qs.Ui\nimport "."\n/*', 1), kept
 print("Plugin Git transactions, clone restoration, code snapshot identity and API diagnostics passed")

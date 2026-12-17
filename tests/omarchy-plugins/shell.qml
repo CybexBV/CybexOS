@@ -93,6 +93,9 @@ ShellRoot {
                 if (!root.check(widgets.every(h => h.widget.panelBarThickness === Theme.barTopMargin + Theme.barHeight),
                         "KeyboardPanel.barThickness: " + widgets.map(h => h.widget.panelBarThickness)
                         + " expected " + (Theme.barTopMargin + Theme.barHeight))) return;
+                // api.bar answers the same inner edge for panels and services.
+                if (!root.check(OmarchyPlugins.barSizeFor("any") === Theme.barTopMargin + Theme.barHeight,
+                        "api.bar.barSizeFor: " + OmarchyPlugins.barSizeFor("any"))) return;
                 if (!root.check(widgets.every(h => h.widget.hostSlots), "later upstream bar host defaults")) return;
                 if (!root.check(widgets.every(h => h.widget.lazyContent()), "KeyboardPanel lazy content")) return;
                 if (!root.check(widgets.every(h => h.widget.catalogText === "Add an agent"

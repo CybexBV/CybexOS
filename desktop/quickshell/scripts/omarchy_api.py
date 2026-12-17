@@ -41,6 +41,7 @@ PROVIDED = {
         "PopupMenuRow", "SizedImage", "WheelScroll",
         "BarWidget.fixedEdge", "BarWidget.inTraySection", "BarWidget.underFullscreen",
         "BarIndicator.revealWhenInactive", "TextField.revealed", "PanelActionButton.iconSource",
+        "KeyboardPanel.drawnHeight", "KeyboardPanel.heightLive", "KeyboardPanel.yielding",
         "PanelActionButton.outlined", "PanelKeyCatcher.reorderable", "PanelKeyCatcher.reorderableSideways",
         "PanelKeyCatcher.shiftHeld", "TextField.trailingPadding",
         "KeyboardPanel.barThickness", "PopupCard.barThickness",
@@ -92,13 +93,14 @@ MAX_FILES = 400
 MAX_BYTES = 1024 * 1024
 
 
-def _patterns(module: str, prefix: str, local: set[str]) -> list[tuple[str, re.Pattern]]:
+def _patterns(module: str, prefix: str, local: set[str], bound: set[str]) -> list[tuple[str, re.Pattern]]:
     found = []
     for symbol in MISSING.get(module, []):
         head, _, member = symbol.partition(".")
-        # A package's own file or import of a name the host lacks is the
-        # package's. A name the host has (Util) still resolves to the host's.
-        if not prefix and not member and head in local:
+        # A package's own file of a name the host lacks is the package's; one
+        # of a name the host has (Util) still loses to the host's. A name the
+        # file binds with `import … as` is always its own.
+        if not prefix and (head in bound or (not member and head in local)):
             continue
         name = re.escape(prefix + head)
         if member:
@@ -132,7 +134,7 @@ def api_gaps(directory: Path) -> list[str]:
         try:
             if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
                 continue
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
         except (OSError, UnicodeDecodeError):
             continue
         files += 1
@@ -145,10 +147,10 @@ def api_gaps(directory: Path) -> list[str]:
         local = set(stems.get(path.parent, ()))
         for folder in FOLDER.findall(bare):
             local |= stems.get(Path(os.path.normpath(path.parent / folder)), set())
-        own = local | set(BOUND.findall(bare)) - {alias for _, alias in imports}
+        bound = set(BOUND.findall(bare)) - {alias for _, alias in imports}
         code = NOISE.sub(lambda match: '""' if match.group(0)[0] in "\"'`" else " ", bare)
         for module, alias in imports:
-            for symbol, pattern in _patterns(module, alias + "." if alias else "", own):
+            for symbol, pattern in _patterns(module, alias + "." if alias else "", local, bound):
                 if symbol not in gaps and pattern.search(code):
                     gaps.add(symbol)
     return sorted(gaps)

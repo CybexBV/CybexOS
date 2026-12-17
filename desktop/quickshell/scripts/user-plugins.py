@@ -242,8 +242,10 @@ def attach_api_gaps(result: dict, packages: Path, runtime: Path | None = None) -
             cache = json.loads(cache_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             cache = {}
-        if not isinstance(cache, dict) or cache.get("table") != omarchy_api.TABLE:
-            cache = {"table": omarchy_api.TABLE}
+        if (not isinstance(cache, dict) or cache.get("table") != omarchy_api.TABLE
+                or not isinstance(cache.get("plugins"), dict)):
+            cache = {"table": omarchy_api.TABLE, "plugins": {}}
+    entries = cache.setdefault("plugins", {})
     before = json.dumps(cache, sort_keys=True)
     seen = set()
     now = time.time_ns()
@@ -259,16 +261,16 @@ def attach_api_gaps(result: dict, packages: Path, runtime: Path | None = None) -
             signature, newest = plugin_packages.stat_signature(source)
         except OSError:
             continue
-        remembered = cache.get(plugin_id)
+        remembered = entries.get(plugin_id)
         if (isinstance(remembered, dict) and remembered.get("stat") == signature
                 and isinstance(remembered.get("gaps"), list)):
             gaps = remembered["gaps"]
         else:
             gaps = omarchy_api.api_gaps(source)
             if newest < now - SETTLE_NS:
-                cache[plugin_id] = {"stat": signature, "gaps": gaps}
+                entries[plugin_id] = {"stat": signature, "gaps": gaps}
             else:
-                cache.pop(plugin_id, None)
+                entries.pop(plugin_id, None)
         item["apiGaps"] = gaps
         item["compatibility"] = omarchy_api.describe(gaps)
     for widget in result["widgets"]:
@@ -277,7 +279,7 @@ def attach_api_gaps(result: dict, packages: Path, runtime: Path | None = None) -
             widget["apiGaps"] = owner.get("apiGaps", [])
             widget["compatibility"] = owner.get("compatibility", "")
     if cache_path:
-        for key in [key for key in cache if key != "table" and key not in seen]:
+        for key in [key for key in entries if key not in seen]:
             del cache[key]
         if json.dumps(cache, sort_keys=True) != before:
             try:
@@ -546,8 +548,11 @@ LOCAL_IMPORT = re.compile(r"""^[ \t]*import[ \t]+(?:"\."|"\./")[ \t]*;?[ \t]*(?:
 
 
 def keep_local_types(path: Path, text: str) -> str:
-    imports = list(SHELL_IMPORT.finditer(text))
-    if not imports or LOCAL_IMPORT.search(text):
+    # Imports are read with comments and strings blanked to the same length,
+    # so one inside a comment or string is not taken for a real one.
+    masked = omarchy_api.NOISE.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
+    imports = list(SHELL_IMPORT.finditer(masked))
+    if not imports or LOCAL_IMPORT.search(masked):
         return text
     local = {sibling.stem for sibling in path.parent.glob("*.qml")} - {path.stem}
     if not local & set(omarchy_api.later_names()):
@@ -705,7 +710,7 @@ def process_start(pid: int) -> str:
     return "" if fields[0] == "Z" else fields[19]
 
 
-def plugin_processes(paths: list[Path]) -> list[tuple[int, str, str]]:
+def plugin_processes(paths: list[Path], snapshot_pattern: str = "") -> list[tuple[int, str, str]]:
     """This user's processes whose command line names a path in `paths`.
 
     Disabling or removing a plugin ends the QML it runs, not programs it
@@ -714,21 +719,29 @@ def plugin_processes(paths: list[Path]) -> list[tuple[int, str, str]]:
     Returns (pid, start time, command line) so a later signal can make sure
     the PID still belongs to the same process.
     """
-    patterns = [re.compile(r"(?<![A-Za-z0-9_./-])" + re.escape(str(path)) + r"(?![A-Za-z0-9_.-])") for path in paths]
+    # A path is matched whole: not part of a longer name on either side. A
+    # slash may precede it (file:///…).
+    patterns = [re.compile(r"(?<![A-Za-z0-9_.-])" + re.escape(str(path)) + r"(?![A-Za-z0-9_.-])") for path in paths]
+    if snapshot_pattern:
+        patterns.append(re.compile(r"(?<![A-Za-z0-9_.-])" + snapshot_pattern + r"(?![A-Za-z0-9_.-])"))
     found = []
     me = os.getuid()
     skip = {os.getpid(), os.getppid()}
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit() or int(proc.name) in skip:
             continue
+        # The start time is read before and after the command line, so a PID
+        # reused in between is never paired with another process's command.
+        started = process_start(int(proc.name))
         try:
-            if proc.stat().st_uid != me:
+            if not started or proc.stat().st_uid != me:
                 continue
             argv = [part.decode("utf-8", "replace") for part in proc.joinpath("cmdline").read_bytes().split(b"\0") if part]
         except OSError:
             continue
-        started = process_start(int(proc.name))
-        if started and argv and any(pattern.search(text) for pattern in patterns for text in argv):
+        if process_start(int(proc.name)) != started:
+            continue
+        if argv and any(pattern.search(text) for pattern in patterns for text in argv):
             found.append((int(proc.name), started, " ".join(argv)[:120]))
     return sorted(found)
 
@@ -761,8 +774,12 @@ def stop_processes(processes: list[tuple[int, str, str]], timeout: float = 3.0) 
                 os.kill(pid, signal.SIGKILL)
             except OSError:  # gone, or no longer ours to signal
                 pass
-    time.sleep(0.1)
-    return [pid for pid, started in alive if same(pid, started)]
+    # A large program can take a moment to go even after SIGKILL.
+    deadline = time.monotonic() + 2.0
+    while alive and time.monotonic() < deadline:
+        time.sleep(0.05)
+        alive = [(pid, started) for pid, started in alive if same(pid, started)]
+    return [pid for pid, started in alive]
 
 
 def gap_notice(packages: Path, plugin_id: str) -> str:
@@ -903,7 +920,7 @@ def main() -> int:
             print(installed)
             notice = gap_notice(packages, installed)
             if notice:
-                print(f"Warning: {notice}")
+                print(f"Warning: {notice}", file=sys.stderr)
             return 0
         if args.command in ("update", "remove", "clone"):
             if not valid_id(args.id):
@@ -915,7 +932,7 @@ def main() -> int:
                     touch_registry(config)
                     notice = gap_notice(packages, args.id)
                     if notice:
-                        print(f"Warning: {notice}")
+                        print(f"Warning: {notice}", file=sys.stderr)
                 return 0
             with locked(config):
                 if args.command == "clone":
@@ -961,10 +978,13 @@ def main() -> int:
             if args.command == "remove":
                 # The shell runs plugin code from per-session snapshots, so
                 # programs it started name those rather than the package.
-                snapshots = []
+                # Earlier sessions' snapshot folders may be gone already while
+                # their programs run on, so they are matched by pattern.
+                snapshots = ""
                 if os.environ.get("XDG_RUNTIME_DIR"):
-                    snapshots = list((Path(os.environ["XDG_RUNTIME_DIR"]) / "cybex-plugin-code").glob("*/" + args.id))
-                leftover = plugin_processes([packages / args.id, state / args.id, *snapshots])
+                    snapshots = (re.escape(str(Path(os.environ["XDG_RUNTIME_DIR"]) / "cybex-plugin-code"))
+                                 + r"/[^/\s]+/" + re.escape(args.id))
+                leftover = plugin_processes([packages / args.id, state / args.id], snapshots)
                 if leftover:
                     print(f"{args.id} started programs that are still running:")
                     for pid, _, command in leftover:

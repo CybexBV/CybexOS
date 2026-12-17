@@ -47,6 +47,13 @@ PanelWindow {
   property bool popoutSwitching: false
   property bool popoutSwitchClosing: false
   property bool focusPrimed: false
+  // Later upstream panels set these: drawnHeight and heightLive animate the
+  // card toward late content, yielding steps the panel aside for a window of
+  // its own. Cybex OS accepts them so such a panel loads, but the card keeps
+  // contentHeight and stays in front.
+  property real drawnHeight: contentHeight
+  property bool heightLive: false
+  property bool yielding: false
 
   // Item that should take keyboard focus once the panel maps. Typically a
   // PanelKeyCatcher inside the panel content. Layer-shell grants focus to the
@@ -438,7 +445,8 @@ PanelWindow {
       Loader {
         id: contentLoader
         anchors.fill: parent
-        focus: true
+        // Only lazy panels hand it focus; older panels keep theirs.
+        focus: !!root.content
         active: !!root.content && (root.open || root.contentRequested)
         sourceComponent: root.content
         onItemChanged: root.loadedContent = item
