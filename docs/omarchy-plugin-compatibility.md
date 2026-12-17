@@ -130,9 +130,12 @@ Disabling or removing a plugin ends its QML, its timers and any `Process` it
 runs through the shell, but not programs it started that keep running on their
 own (a browser engine, a daemon). `cybex plugin remove <id>` looks for this
 user's processes whose command line names the plugin's package, data or
-snapshot directory and reports them; in a terminal it asks whether to stop
-them, and `--stop-processes` stops them without asking (SIGTERM, then SIGKILL
-after three seconds). Settings → Plugins shows the same report after Remove.
+snapshot directory and reports them, with their command lines; in a terminal it asks whether to
+stop them, and `--stop-processes` stops them without asking (SIGTERM, then
+SIGKILL after three seconds). It signals a PID only while its start time still
+matches, so a process that ended in the meantime is never confused with a new
+one. Anything naming those folders counts, an editor with a file from the
+plugin's data folder open included, so read the list first. Settings → Plugins shows the same report after Remove.
 Disable does not look; stop such programs yourself or remove the plugin.
 
 Cloning copies settings, enables the new ID and disables an installed original.
@@ -327,13 +330,13 @@ only draws or computes; it does not port what needs Omarchy's own backends.
 | `Style` | `duration(ms)`, `easeOut`, `reduceMotion`, `touchpadScrollFactor`, `heroIconSlot`, `heroTitleInset(w)`, `bar.notchHeight`, `bar.iconSize`, the `bar.icon-*`/`status-slot` tokens | Hyprland polling (`refresh`, `applyBatchOptionsJson` and helpers), as before |
 | `Util` | `itemContainsPoint`, `clampContentY`, `wheelScroll`, `mix`, `luminance`, `readingKey`, `notify` | `childEnvPrefix` and its use in `execDetached`/`execArgv` (Omarchy session variables); `barSections` and the six-section `normalizeLayout` (the native bar has three sections) |
 | `Color` | `warning` (Cybex OS amber), `splashForeground`, `splashBackground`, `splashAccent` (the palette's own colors) | Upstream's `colors.toml` parsing changes; Cybex OS keeps its palette bridge |
-| `I18n` | `t`, `tn`, `formatNumber`, `language`, `rightToLeft`, with upstream's English shell catalog and language registry | Other languages' shell catalogs: `~/.config/omarchy/language` is honoured, but strings fall back to English |
-| `Translations`, `WatchedFile` | Whole components: a plugin's own catalogs work in every language upstream supports | |
+| `I18n` | `t`, `tn`, `formatNumber`, `language`, `rightToLeft`, with upstream's English shell catalog and language registry. The language is `~/.config/omarchy/language` when present, otherwise the session's (Cybex OS's own shell language) | Other languages' shell catalogs: upstream's shell strings fall back to English |
+| `Translations`, `WatchedFile` | Whole components: a plugin's own catalogs follow that language, for example its `nl.json` on a Dutch session | |
 | `IpcRegistry`, `ShellIpc` | Whole components: a `ShellIpc` target answers `qs ipc` and the bundled `omarchy-shell`, first live copy only | Upstream's in-process socket answering; calls go through `qs ipc` |
 | `AudioNodes`, `PulseAudio`, `UntypedInput` | | PipeWire node hints, `pactl subscribe` and `wpctl` input control |
 | `InputDevices`, `InputMethodState` | | `inotifywait` device watching and the Fcitx profile reader |
 | `Ui` (new) | `BarIconContent`, `EdgeMist`, `FilterInput`, `HeroButton`, `IconContentBounds`, `PopupMenuRow`, `SizedImage`, `WheelScroll` | `OverlayWindow` (places itself on Hyprland monitors) |
-| `Ui` (changed) | `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld` and the `modifiers` argument of `activateRequested`/`textKey`; the plugin bar's `barSizeFor`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch` |
+| `Ui` (changed) | `KeyboardPanel`'s lazy `content`, `contentRequested`, `loadedContent`, `loadedContentHeight` and `ensureContent()`, which every upstream panel plugin now uses; `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld` and the `modifiers` argument of `activateRequested`/`textKey`; the plugin bar's `barSizeFor`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch` |
 
 `barThickness` is the distance from the screen edge to the bar's inner edge:
 on the native bar its visible edge, floating margin included (the same edge
@@ -352,6 +355,13 @@ one exists, and otherwise to the bundled `omarchy-notification-send`.
 Upstream removed `BackgroundVideo` and `ScreenMoveRemap`; Cybex OS keeps both
 for packages written against the pinned commit.
 
+A plain `import qs.Commons` or `import qs.Ui` takes precedence over a
+package's own file of the same name, so the new names would hide an older
+package's own `I18n.qml` or `HeroButton.qml`. In the private runtime copy, a
+QML file whose directory holds such a name gets an `import "."` after those
+imports, which gives its own file back the precedence it had; the installed
+package is unchanged.
+
 ### Diagnostics for newer plugins
 
 `desktop/quickshell/scripts/omarchy_api.py` keeps two lists: later upstream
@@ -359,7 +369,8 @@ symbols that are provided, and those that are not, with the upstream commit
 they were checked against. When the shell scans plugins, and on
 `cybex plugin add`/`update`, the loader reads each Omarchy package's QML for
 the missing ones (only in files that import `qs.Commons` or `qs.Ui`, ignoring
-comments, strings and the package's own same-named files). A package that
+comments, strings, the package's own same-named files and names it binds with
+`import … as`). A package that
 uses one gets a single diagnostic, for example "Targets a newer Omarchy shell
 API than Cybex OS implements: AudioNodes". `cybex plugin list` marks it
 **needs newer API** and prints the line; Settings → Plugins shows it under the
@@ -368,8 +379,8 @@ still reach the journal; the diagnostic says why. The result is cached per
 package tree for the session, so the two-second rescans do not reread QML.
 
 The scan sees only symbols it knows. A member a plugin sets on a changed
-component (for example `iconSize` on `BarIconButton`) cannot be told apart
-from the plugin's own property, so it is listed above, not detected. When
+component (for example `iconSize` on `BarIconButton`) would need each
+component block parsed, so it is listed above, not detected. When
 porting more from upstream, move the symbol from the missing to the provided
 list; `tests/plugin-packages.py` fails while either list disagrees with the
 vendored QML.
@@ -460,7 +471,7 @@ engine under a private headless Sway compositor with **two outputs**. It checks:
 - later upstream API in the running engine: `Style.duration`, `easeOut` and
   `reduceMotion` (started with `QS_REDUCED_MOTION=1`, so a 120 ms duration must
   read 0), `KeyboardPanel.barThickness` equal to the native bar's visible
-  edge, the bar host defaults, `I18n.t` from the bundled English catalog and
+  edge, lazy `KeyboardPanel.content` built by `ensureContent()`, the bar host defaults, `I18n.t` from the bundled English catalog and
   its fallback, a package's own `Translations` catalog, and the live
   "needs newer API" diagnostic of an installed, disabled package.
 
@@ -479,7 +490,9 @@ Headless validation does not establish universal or future version compatibility
 updates, dirty-checkout protection, clone restoration, built-in imports,
 removal retention and snapshot identity. It also checks the API diagnostics
 (at `add`, in JSON and human listings, ignoring comments, strings and a
-package's own same-named type, and the per-tree cache noticing an edit), that
+package's own same-named type or `import … as` name, versioned imports, and
+the per-tree cache noticing an edit), the runtime copy's `import "."` for a
+package's own file named like a later host type, that
 every symbol in `omarchy_api.py` is provided or absent as listed, that
 `cybex plugin list` shows removed packages as "removed (settings retained)",
 and that `remove` reports a leftover program, leaves it running, and stops it

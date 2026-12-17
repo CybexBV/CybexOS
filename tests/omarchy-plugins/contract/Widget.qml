@@ -22,4 +22,16 @@ BarWidget {
         && (!bar || (typeof bar.barSizeFor === "function" && bar.popoutAlignOf(widget) === ""))
     Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
     KeyboardPanel { id: probePanel; anchorItem: widget; bar: widget.bar }
+    // Upstream panels build their content lazily, on first open.
+    KeyboardPanel {
+        id: lazyPanel
+        anchorItem: widget
+        bar: widget.bar
+        content: Component { Item { objectName: "lazy-content" } }
+    }
+    function lazyContent() {
+        const before = lazyPanel.loadedContent;
+        const built = lazyPanel.ensureContent();
+        return before === null && built !== null && lazyPanel.loadedContent.objectName === "lazy-content";
+    }
 }

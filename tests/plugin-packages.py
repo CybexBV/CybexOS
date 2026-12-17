@@ -173,23 +173,32 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     (newer / "manifest.json").write_text(json.dumps({**manifest, "id": "example.newer",
                                                      "entryPoints": {"barWidget": "Widget.qml"}}))
     (newer / "Widget.qml").write_text(
-        "import QtQuick\nimport qs.Commons\nimport qs.Ui as U\n"
+        "import QtQuick\nimport qs.Commons\nimport qs.Ui as U\nimport \"devices.js\" as InputDevices\n"
         "// AudioNodes.platformHides in a comment, OverlayWindow { } too\n"
         "U.BarWidget {\n"
         "  property string text: \"Util.childEnvPrefix() in a string\"\n"
         "  property int ported: Style.duration(120) + Style.easeOut.length\n"
         "  property var hidden: AudioNodes.platformHides(\"x\", [])\n"
         "  property var prefix: Util.childEnvPrefix()\n"
+        "  property int devices: InputDevices.count\n"
         "  U.OverlayWindow { }\n"
         "  Mine { }\n"
         "}\n")
     # A package's own type of the same name is not the host's.
     (newer / "PulseAudio.qml").write_text("import QtQuick\nQtObject { property int level: 0 }\n")
-    (newer / "Mine.qml").write_text("import QtQuick\nimport qs.Commons\nItem { property int l: PulseAudio.level }\n")
+    (newer / "Mine.qml").write_text("import QtQuick\nimport qs.Commons 1.0 // versioned\n"
+                                    "Item { property int l: PulseAudio.level; property real v: UntypedInput.volume }\n")
+    (newer / "devices.js").write_text("var count = 0;\n")
+    # Its own Util.qml does not hide the host's Util, which lacks childEnvPrefix.
+    (newer / "Util.qml").write_text("import QtQuick\nQtObject {}\n")
+    # Its own HeroButton.qml predates the host's: snapshots keep it first.
+    (newer / "HeroButton.qml").write_text("import QtQuick\nItem {}\n")
+    (newer / "sub").mkdir()
+    (newer / "sub/Other.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
     git_in(newer, "add", ".")
     git_in(newer, "commit", "-m", "newer")
     added = cli("add", newer)
-    expected = ["AudioNodes", "OverlayWindow", "Util.childEnvPrefix"]
+    expected = ["AudioNodes", "OverlayWindow", "UntypedInput", "Util.childEnvPrefix"]
     assert "Warning: Targets a newer Omarchy shell API" in added and ", ".join(expected) in added, added
     listed = next(item for item in json.loads(cli("list"))["plugins"] if item["id"] == "example.newer")
     assert listed["apiGaps"] == expected, listed
@@ -204,7 +213,18 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     (packages / "example.newer/Widget.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
     listed = next(item for item in json.loads(cli("list", "--runtime-root", runtime))["plugins"]
                   if item["id"] == "example.newer")
-    assert listed["apiGaps"] == [] and listed["compatibility"] == "", listed
+    assert listed["apiGaps"] == ["UntypedInput"], listed
+    # The shell's private copy gives the package's own HeroButton.qml back its
+    # precedence over the later qs.Ui HeroButton; other directories are left alone.
+    cli("enable", "example.newer")
+    entry = next(item for item in json.loads(cli("list", "--runtime-root", base / "snap-runtime"))["plugins"]
+                 if item["id"] == "example.newer")
+    staged = Path(unquote(entry["sources"]["barWidget"].removeprefix("file://"))).parent
+    assert 'import qs.Commons 1.0 // versioned\nimport "."\n' in (staged / "Mine.qml").read_text()
+    assert 'import "."' in (staged / "Widget.qml").read_text()
+    assert 'import "."' not in (staged / "sub/Other.qml").read_text()
+    assert 'import "."' not in (packages / "example.newer/Mine.qml").read_text()
+    cli("disable", "example.newer")
 
     # Removing a plugin warns about programs it started that still run, and
     # stops them only when asked.
@@ -217,7 +237,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     try:
         cli("enable", "example.newer")
         removed = cli("remove", "example.newer")
-        assert f"PID {engine.pid}" in removed and str(bystander.pid) not in removed, removed
+        assert f"  {engine.pid}  " in removed and "does not stop them" in removed and str(bystander.pid) not in removed, removed
         assert engine.poll() is None, "remove must not stop programs unless asked"
         cli("add", newer)
         stopped = cli("remove", "example.newer", "--stop-processes")

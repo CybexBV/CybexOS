@@ -524,12 +524,36 @@ def qualify_palette(root: Path) -> None:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        original = text
         anchor = COMMONS_IMPORT.search(text)
-        if not anchor or not PALETTE_USE.search(text):
-            continue
-        text = (text[:anchor.end()] + f"\nimport qs.Commons as {PALETTE_ALIAS}"
-                + PALETTE_USE.sub(PALETTE_ALIAS + ".Color.", text[anchor.end():]))
-        path.write_text(text, encoding="utf-8")
+        if anchor and PALETTE_USE.search(text):
+            text = (text[:anchor.end()] + f"\nimport qs.Commons as {PALETTE_ALIAS}"
+                    + PALETTE_USE.sub(PALETTE_ALIAS + ".Color.", text[anchor.end():]))
+        text = keep_local_types(path, text)
+        if text != original:
+            path.write_text(text, encoding="utf-8")
+
+
+# Names qs.Commons and qs.Ui gained after the pinned commit. A plain
+# `import qs.Commons` takes precedence over a package's own file of the same
+# name in its directory, so a package written before the port that ships its
+# own I18n.qml or HeroButton.qml would now get the host's. An explicit
+# `import "."` after the module imports gives the directory back its
+# precedence, as before the port; only files whose directory has such a name
+# get it.
+SHELL_IMPORT = re.compile(r"^[ \t]*import[ \t]+qs\.(?:Commons|Ui)(?:[ \t]+\d+(?:\.\d+)?)?[ \t]*;?[ \t]*(?://[^\n]*)?$", re.M)
+LOCAL_IMPORT = re.compile(r"""^[ \t]*import[ \t]+(?:"\."|"\./")[ \t]*;?[ \t]*(?://[^\n]*)?$""", re.M)
+
+
+def keep_local_types(path: Path, text: str) -> str:
+    imports = list(SHELL_IMPORT.finditer(text))
+    if not imports or LOCAL_IMPORT.search(text):
+        return text
+    local = {sibling.stem for sibling in path.parent.glob("*.qml")} - {path.stem}
+    if not local & set(omarchy_api.later_names()):
+        return text
+    last = imports[-1]
+    return text[:last.end()] + '\nimport "."' + text[last.end():]
 
 
 def snapshot(source: Path, plugin_root: Path, remembered: object, now: int) -> tuple[str, dict | None, bool]:
@@ -672,12 +696,23 @@ def format_human_list(result: dict) -> str:
     return "\n".join(lines)
 
 
-def plugin_processes(paths: list[Path]) -> list[tuple[int, str]]:
+def process_start(pid: int) -> str:
+    """A process's start time in clock ticks, or "" once it is gone or a zombie."""
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return ""
+    return "" if fields[0] == "Z" else fields[19]
+
+
+def plugin_processes(paths: list[Path]) -> list[tuple[int, str, str]]:
     """This user's processes whose command line names a path in `paths`.
 
     Disabling or removing a plugin ends the QML it runs, not programs it
     started (a browser engine, a daemon). Those usually name the plugin's
-    package or data directory, which is what this looks for.
+    package, data or snapshot directory, which is what this looks for.
+    Returns (pid, start time, command line) so a later signal can make sure
+    the PID still belongs to the same process.
     """
     patterns = [re.compile(re.escape(str(path)) + r"(?![A-Za-z0-9_.-])") for path in paths]
     found = []
@@ -692,38 +727,42 @@ def plugin_processes(paths: list[Path]) -> list[tuple[int, str]]:
             argv = [part.decode("utf-8", "replace") for part in proc.joinpath("cmdline").read_bytes().split(b"\0") if part]
         except OSError:
             continue
-        if argv and any(pattern.search(text) for pattern in patterns for text in argv):
-            found.append((int(proc.name), " ".join(argv)[:120]))
+        started = process_start(int(proc.name))
+        if started and argv and any(pattern.search(text) for pattern in patterns for text in argv):
+            found.append((int(proc.name), started, " ".join(argv)[:120]))
     return sorted(found)
 
 
-def stop_processes(processes: list[tuple[int, str]], timeout: float = 3.0) -> list[int]:
-    """SIGTERM each, then SIGKILL what is left after `timeout`; return survivors."""
+def stop_processes(processes: list[tuple[int, str, str]], timeout: float = 3.0) -> list[int]:
+    """SIGTERM each, then SIGKILL what is left after `timeout`; return survivors.
+
+    A PID is signalled only while its start time still matches, so a process
+    that ended and whose PID was reused is never touched.
+    """
     import signal
-    for pid, _ in processes:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
 
-    def running(pid: int) -> bool:
-        try:
-            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-        except (OSError, IndexError):
-            return False
+    def same(pid: int, started: str) -> bool:
+        return process_start(pid) == started
 
+    for pid, started, _ in processes:
+        if same(pid, started):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
     deadline = time.monotonic() + timeout
-    alive = [pid for pid, _ in processes]
+    alive = [(pid, started) for pid, started, _ in processes]
     while alive and time.monotonic() < deadline:
         time.sleep(0.05)
-        alive = [pid for pid in alive if running(pid)]
-    for pid in alive:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        alive = [(pid, started) for pid, started in alive if same(pid, started)]
+    for pid, started in alive:
+        if same(pid, started):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     time.sleep(0.1)
-    return [pid for pid in alive if running(pid)]
+    return [pid for pid, started in alive if same(pid, started)]
 
 
 def gap_notice(packages: Path, plugin_id: str) -> str:
@@ -926,25 +965,23 @@ def main() -> int:
                 if os.environ.get("XDG_RUNTIME_DIR"):
                     snapshots = list((Path(os.environ["XDG_RUNTIME_DIR"]) / "cybex-plugin-code").glob("*/" + args.id))
                 leftover = plugin_processes([packages / args.id, state / args.id, *snapshots])
-                if leftover and not args.stop_processes and sys.stdin.isatty() and sys.stderr.isatty():
-                    print(f"{args.id} started programs that are still running:", file=sys.stderr)
-                    for pid, command in leftover:
-                        print(f"  {pid}  {command}", file=sys.stderr)
+                if leftover:
+                    print(f"{args.id} started programs that are still running:")
+                    for pid, _, command in leftover:
+                        print(f"  {pid}  {command}")
+                if leftover and not args.stop_processes and sys.stdin.isatty() and sys.stdout.isatty():
                     try:
                         args.stop_processes = input("Stop them? [y/N] ").strip().lower() in ("y", "yes")
                     except EOFError:
                         pass
-                    if not args.stop_processes:
-                        return 0
                 if leftover and args.stop_processes:
                     survivors = stop_processes(leftover)
                     print(f"Stopped {len(leftover) - len(survivors)} program(s) {args.id} had started.")
                     if survivors:
                         print("Could not stop: " + " ".join(map(str, survivors)), file=sys.stderr)
                 elif leftover:
-                    print(f"Warning: {args.id} started programs that are still running "
-                          f"(PID {', '.join(str(pid) for pid, _ in leftover)}). Removing a plugin does not "
-                          f"stop them; run 'kill {' '.join(str(pid) for pid, _ in leftover)}' to stop them.")
+                    print("Removing a plugin does not stop them. Run 'kill "
+                          + " ".join(str(pid) for pid, _, _ in leftover) + "' to stop them.")
             if args.command == "clone" and args.edit:
                 import shlex
                 subprocess.run([*shlex.split(os.environ.get("EDITOR", "vi")),

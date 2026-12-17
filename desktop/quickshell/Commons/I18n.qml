@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import "Plural.js" as Plural
 import "Numbers.js" as Numbers
+import "../Common" as Host
 
 // Display-language strings for the shell. The selected code lives in
 // ~/.config/omarchy/language (omarchy-language owns it); a missing file
@@ -23,7 +24,9 @@ QtObject {
   readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || (Quickshell.shellDir + "/compat/omarchy")
   readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")
 
-  readonly property string language: languageCode(languageFile.text)
+  // Cybex OS has no ~/.config/omarchy/language of its own; without one, the
+  // session's language (the shell's own I18n, from the locale) applies.
+  readonly property string language: languageCode(String(languageFile.text || "").trim() || Host.I18n.language)
   readonly property var localeSettings: parseCatalog(registryFile.text)[root.language] || ({})
   readonly property string formatLocale: localeSettings.formatLocale || "en-US"
   // From the registry: how numbers are written and which way text runs.

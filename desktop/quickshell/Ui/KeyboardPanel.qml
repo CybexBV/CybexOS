@@ -61,6 +61,26 @@ PanelWindow {
   default property alias contentItem: contentHolder.children
   // qmllint enable property-override
 
+  // Lazy content, from upstream's later KeyboardPanel. A panel that sets
+  // `content` to a Component gets it built the first time the panel opens
+  // instead of at shell startup, on every monitor. It stays loaded after that
+  // first open, so state it holds survives a close. Root-level panel code
+  // reaches into it through `loadedContent`, null until then. Panels that
+  // declare children directly keep the eager behaviour.
+  property Component content: null
+  property bool contentRequested: false
+  // Set by the content Loader below. (A typed binding on that nested Loader's
+  // id here makes Qt 6.12's qmllint exit without a report.)
+  property Item loadedContent: null
+  readonly property real loadedContentHeight: loadedContent ? loadedContent.implicitHeight : 0
+
+  // Build the content without opening the panel, for callers that need to
+  // reach it first.
+  function ensureContent() {
+    if (content) contentRequested = true
+    return loadedContent
+  }
+
   readonly property var coordinatorKey: owner || root
   readonly property var anchorWindow: anchorItem ? anchorItem.QsWindow.window : null
   readonly property string barPos: bar ? bar.position : "top"
@@ -186,7 +206,7 @@ PanelWindow {
   // Upstream's name for the same edge: the distance from the screen edge to
   // the bar strip's inner edge. Plugins probe `"barThickness" in panel`
   // before drawing bridges between their bar pill and the card.
-  readonly property real barThickness: barDepth
+  readonly property real barThickness: !bar ? 0 : barDepth
   readonly property point cardOrigin: {
     if (!anchorItem || !bar) return Qt.point(margin, margin)
     var x = 0, y = 0
@@ -221,6 +241,7 @@ PanelWindow {
   // animation, which made ownership transfer to a sibling popup race.
   onOpenChanged: {
     if (open) {
+      if (content) contentRequested = true
       focusPrimed = false
       beginFocusPrime()
       if (focusTarget) Qt.callLater(function() {
@@ -412,6 +433,15 @@ PanelWindow {
       Behavior on opacity {
         enabled: root.popoutSwitching
         NumberAnimation { duration: Host.Theme.popoutContentFadeDuration; easing.type: Easing.OutCubic }
+      }
+
+      Loader {
+        id: contentLoader
+        anchors.fill: parent
+        focus: true
+        active: !!root.content && (root.open || root.contentRequested)
+        sourceComponent: root.content
+        onItemChanged: root.loadedContent = item
       }
     }
   }

@@ -154,13 +154,6 @@ QtObject {
     }
   }
 
-  // Standard Qt text-editing keys shared by every searchable panel's filter:
-  //   Backspace       delete previous character
-  //   Ctrl+Backspace  delete previous word (Qt DeleteStartOfWord)
-  //   Ctrl+U          clear the whole field
-  // True only when the event would actually change the text, so an empty
-  // filter never swallows the key — panels keep their own empty-filter
-  // fallbacks (e.g. menu back-navigation) in later branches.
   // The arrow a horizontal key press means along the reading direction: in a
   // right-to-left layout, mirrored, Left moves forward and Right back. With
   // vim set, h and l count as Left and Right too.
@@ -175,6 +168,13 @@ QtObject {
     return key
   }
 
+  // Standard Qt text-editing keys shared by every searchable panel's filter:
+  //   Backspace       delete previous character
+  //   Ctrl+Backspace  delete previous word (Qt DeleteStartOfWord)
+  //   Ctrl+U          clear the whole field
+  // True only when the event would actually change the text, so an empty
+  // filter never swallows the key — panels keep their own empty-filter
+  // fallbacks (e.g. menu back-navigation) in later branches.
   function editsFilter(event, text) {
     if (!text) return false
     // Alt/Meta-modified sequences belong to other shortcuts — never edit here.

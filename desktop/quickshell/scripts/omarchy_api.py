@@ -41,6 +41,8 @@ PROVIDED = {
         "BarIndicator.revealWhenInactive", "TextField.revealed", "PanelActionButton.iconSource",
         "PanelActionButton.outlined", "PanelKeyCatcher.reorderable", "PanelKeyCatcher.shiftHeld",
         "KeyboardPanel.barThickness", "PopupCard.barThickness",
+        "KeyboardPanel.content", "KeyboardPanel.contentRequested", "KeyboardPanel.loadedContent",
+        "KeyboardPanel.loadedContentHeight", "KeyboardPanel.ensureContent",
         "PluginBarApi.barSizeFor", "PluginBarApi.popoutAlignOf", "PluginBarApi.notePopoutCard",
         "PluginBarApi.popoutCardFor", "PluginBarApi.barHidden", "PluginBarApi.sessionLocked",
         "PluginBarApi.traySectionDragActive", "PluginBarApi.traySectionPopoutOpen",
@@ -58,12 +60,20 @@ MISSING = {
     # OverlayWindow places itself on Hyprland monitors; the changed members of
     # BarIconButton, WidgetButton, OpticalGlyph, BackgroundMedia, MultiSelect,
     # PanelSlider and ToggleSwitch are listed in the compatibility document:
-    # a property set on a component cannot be told apart from the plugin's own.
+    # finding them needs each component block parsed, which this scan does not.
     "qs.Ui": ["OverlayWindow"],
 }
 
-IMPORT = re.compile(r"^[ \t]*import[ \t]+(qs\.(?:Commons|Ui))(?:[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*))?[ \t]*;?[ \t]*$",
-                    re.M)
+def later_names() -> list[str]:
+    """Whole types and singletons qs.Commons and qs.Ui gained after the pin."""
+    return [symbol for module in ("qs.Commons", "qs.Ui") for symbol in PROVIDED[module] if "." not in symbol]
+
+
+IMPORT = re.compile(r"^[ \t]*import[ \t]+(qs\.(?:Commons|Ui))(?:[ \t]+\d+(?:\.\d+)?)?"
+                    r"(?:[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*))?[ \t]*;?[ \t]*(?://[^\n]*)?$", re.M)
+# Any other import bound to a name: `import "pulse.js" as PulseAudio` makes
+# PulseAudio the package's own, not a missing host singleton.
+BOUND = re.compile(r"^[ \t]*import[ \t]+\S+(?:[ \t]+\d+(?:\.\d+)?)?[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 # One pass, so a quote inside a comment or // inside a string cannot confuse
 # the other: strings become "" and comments a space. Template literals count
 # as strings.
@@ -76,8 +86,9 @@ def _patterns(module: str, prefix: str, local: set[str]) -> list[tuple[str, re.P
     found = []
     for symbol in MISSING.get(module, []):
         head, _, member = symbol.partition(".")
-        # A package file with that name is the package's own type, not ours.
-        if not prefix and head in local:
+        # A package's own file or import of a name the host lacks is the
+        # package's. A name the host has (Util) still resolves to the host's.
+        if not prefix and not member and head in local:
             continue
         name = re.escape(prefix + head)
         if member:
@@ -113,10 +124,11 @@ def api_gaps(directory: Path) -> list[str]:
         imports = IMPORT.findall(text)
         if not imports:
             continue
+        own = local | set(BOUND.findall(text)) - {alias for _, alias in imports}
         # Strings and comments do not reference types; blank them first.
         code = NOISE.sub(lambda match: '""' if match.group(0)[0] in "\"'`" else " ", text)
         for module, alias in imports:
-            for symbol, pattern in _patterns(module, alias + "." if alias else "", local):
+            for symbol, pattern in _patterns(module, alias + "." if alias else "", own):
                 if symbol not in gaps and pattern.search(code):
                     gaps.add(symbol)
     return sorted(gaps)

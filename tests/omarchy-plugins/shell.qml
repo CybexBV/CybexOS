@@ -94,6 +94,7 @@ ShellRoot {
                         "KeyboardPanel.barThickness: " + widgets.map(h => h.widget.panelBarThickness)
                         + " expected " + (Theme.barTopMargin + Theme.barHeight))) return;
                 if (!root.check(widgets.every(h => h.widget.hostSlots), "later upstream bar host defaults")) return;
+                if (!root.check(widgets.every(h => h.widget.lazyContent()), "KeyboardPanel lazy content")) return;
                 if (!root.check(widgets.every(h => h.widget.catalogText === "Add an agent"
                         && h.widget.fallbackText === "Fallback" && h.widget.pluginText === "Probe"),
                         "I18n/Translations: " + widgets.map(h => [h.widget.catalogText, h.widget.fallbackText,
