@@ -1,6 +1,7 @@
 # Real logind, DRM udev events and a virtual input lid in a disposable VM.
 # Only DRM status files and the final sleep operation are fixtures: no physical
 # display, firmware sleep or desktop lock qualification is claimed here.
+# The Apple display USB rule runs against gadgets on a dummy USB host.
 { pkgs }:
 let
   python = pkgs.python3.withPackages (p: [ p.evdev ]);
@@ -47,6 +48,11 @@ in pkgs.testers.runNixOSTest {
         serviceConfig.ExecStart = "${python}/bin/python3 ${lid}";
       };
       systemd.services.systemd-suspend.serviceConfig.ExecStart = lib.mkForce [ "" "${sleep}" ];
+      # Stands in for the kernel's hub default and for power tools: every USB
+      # device is first allowed to autosuspend, before Cybex OS's own rule.
+      services.udev.packages = [ (pkgs.writeTextDir "lib/udev/rules.d/70-test-usb-autosuspend.rules" ''
+        ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", TEST=="power/control", ATTR{power/control}="auto"
+      '') ];
       # An update changes the guard's unit (new store path). The switch must
       # carry the stored inhibitor across it, lid closed and display off.
       specialisation.updated.configuration = {
@@ -148,5 +154,33 @@ in pkgs.testers.runNixOSTest {
     machine.succeed("systemctl start cybexos-lid-guard.service")
     assert inhibited()
     machine.fail("journalctl -b -u cybexos-lid-guard --no-pager | grep -E 'Traceback|Failed to store|Failed to remove'")
+
+    # The Studio Display XDR's USB hubs stay awake. A dummy USB host plugs in
+    # two gadgets through real udev: one with the display's USB 3.1 hub ID
+    # and one with another Apple ID, which must keep the earlier policy.
+    machine.succeed("modprobe dummy_hcd num=2 && modprobe libcomposite")
+    machine.succeed("mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config")
+
+    def plug(name, product, udc):
+        g = "/sys/kernel/config/usb_gadget/" + name
+        machine.succeed(
+            f"mkdir -p {g}/configs/c.1 {g}/functions/acm.usb0"
+            f" && echo 0x05ac > {g}/idVendor && echo 0x{product} > {g}/idProduct"
+            f" && ln -s {g}/functions/acm.usb0 {g}/configs/c.1/"
+            f" && echo {udc} > {g}/UDC")
+
+    def usb_power(product):
+        return machine.succeed(
+            "for d in /sys/bus/usb/devices/*; do"
+            " if [ \"$(cat $d/idVendor 2>/dev/null)\" = 05ac ] && [ \"$(cat $d/idProduct)\" = " + product + " ];"
+            " then cat $d/power/control; fi; done").strip()
+
+    plug("display-hub", "8012", "dummy_udc.0")
+    plug("other", "12a8", "dummy_udc.1")
+    machine.wait_until_succeeds("test -n \"$(for d in /sys/bus/usb/devices/*; do grep -lx 12a8 $d/idProduct; done 2>/dev/null)\"")
+    machine.wait_until_succeeds("test -n \"$(for d in /sys/bus/usb/devices/*; do grep -lx 8012 $d/idProduct; done 2>/dev/null)\"")
+    machine.succeed("udevadm settle")
+    assert usb_power("8012") == "on", 'the Studio Display hub may still autosuspend: ' + usb_power("8012")
+    assert usb_power("12a8") == "auto", 'the rule reached another Apple device: ' + usb_power("12a8")
   '';
 }

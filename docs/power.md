@@ -60,6 +60,31 @@ service/health checks and interrupted-worker recovery. This exercised staging,
 not applying an update or an ISO installation. No workstation configuration
 was changed and no physical laptop suspend/resume was performed.
 
+## Apple Studio Display XDR
+
+The Studio Display XDR drops its picture about 22 seconds after Linux lets
+its USB hubs autosuspend. The display-side DisplayPort adapter reports an
+unplug and the output disconnects, while the display's camera, speakers and
+Thunderbolt link stay up. Two Dell XPS 14 (DA14260) owners reproduced it over
+Thunderbolt at 5K 120 Hz and 60 Hz; keeping the hubs awake kept the picture
+for their test runs, and one ran two weeks with USB autosuspend off
+([Omarchy #7388](https://github.com/omacom/omarchy/issues/7388)). The reports
+show the hubs asleep and the picture lost, not that one causes the other.
+
+`nix/modules/power.nix` therefore sets `power/control=on` for the display's
+USB 3.1 hub (`05ac:8012`), its USB 2.0 hub (`05ac:8011`) and the display
+itself (`05ac:1116`), on `add` and on `bind`, after the hub driver has turned
+autosuspend on. It is narrower than `usbcore.autosuspend=-1`, which would keep
+every USB device awake on battery. Other Apple displays that use the same hub
+IDs are kept awake as well; the cost is small, and such a display usually
+charges the laptop.
+
+`checks.x86_64-linux.lid-guard` plugs gadgets with the hub's ID and another
+Apple ID into a dummy USB host and checks that only the hub stays `on`. No
+Studio Display XDR was connected for this change: the picture drop, the
+ZBook Ultra G1a and the lock screen's display-off (which, per the same issue,
+can still need a replug) are not tested here.
+
 ## Stay awake and idle timers
 
 The menubar's Stay awake control holds a systemd idle inhibitor through
