@@ -24,7 +24,7 @@ Singleton {
         const bar = replacing && record ? record.host.instance : null;
         if (bar && typeof bar.barSizeFor === "function") {
             const size = Number(bar.barSizeFor(screenName));
-            return size > 0 ? size : barState.barSize;
+            return Number.isFinite(size) && size > 0 ? size : barState.barSize;
         }
         return bar ? barState.barSize : Theme.barTopMargin + Theme.barHeight;
     }

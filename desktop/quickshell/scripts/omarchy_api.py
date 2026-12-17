@@ -108,7 +108,8 @@ def _patterns(module: str, prefix: str, local: set[str], bound: set[str]) -> lis
         elif module == "qs.Ui":
             pattern = rf"(?<![\w.$]){name}\s*\{{"
         else:
-            pattern = rf"(?<![\w.$]){name}\s*\."
+            # A member read, or a Connections target.
+            pattern = rf"(?<![\w.$]){name}\s*\.|(?<![\w.$])target\s*:\s*{name}\b"
         found.append((symbol, re.compile(pattern)))
     return found
 

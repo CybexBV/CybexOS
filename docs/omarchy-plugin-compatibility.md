@@ -343,10 +343,12 @@ only draws or computes; it does not port what needs Omarchy's own backends.
 on the native bar its visible edge, floating margin included (the same edge
 the native panels keep their gap from), and on a replacement bar its window's
 depth. Plugins such as Solfa test `"barThickness" in panel` before drawing a
-bridge between their bar pill and their card. `barSizeFor(screenName)` on the
-plugin bar and on `api.bar` answers the same edge; `barSize` stays the bar's
-own height, so on a floating bar the two differ by its margin (upstream's
-differ only by a notch).
+bridge between their bar pill and their card. On the native bar,
+`barSizeFor(screenName)` on the plugin bar and on `api.bar` answers the same
+edge; `barSize` stays the bar's own height, so on a floating bar the two differ
+by its margin (upstream's differ only by a notch). On a replacement bar,
+`barSizeFor` is that bar's own answer (or its `barSize`), which can differ from
+the window depth panels place their card by.
 
 `Style.reduceMotion` follows **Settings → Appearance → Reduce motion**
 (also on in power saver mode, or with `QS_REDUCED_MOTION=1`), not Hyprland's
@@ -362,8 +364,8 @@ for packages written against the pinned commit.
 A plain `import qs.Commons` or `import qs.Ui` takes precedence over a
 package's own file of the same name, so the new names would hide an older
 package's own `I18n.qml` or `HeroButton.qml`. In the private runtime copy, a
-QML file whose directory holds such a name gets an `import "."` after those
-imports, which gives its own file back the precedence it had; the installed
+QML file that uses such a name, in a directory that holds a file of it, gets
+an `import "."` after those imports, which gives its own file back the precedence it had; the installed
 package is unchanged. Two narrow cases stay as upstream has them: a later name
 in a folder the file imports (`import "components"`) still loses to the
 host's, and the added `import "."` also puts the file's own folder ahead of

@@ -543,8 +543,8 @@ def qualify_palette(root: Path) -> None:
 # `import "."` after the module imports gives the directory back its
 # precedence, as before the port; only files whose directory has such a name
 # get it.
-SHELL_IMPORT = re.compile(r"^[ \t]*import[ \t]+qs\.(?:Commons|Ui)(?:[ \t]+\d+(?:\.\d+)?)?[ \t]*;?[ \t]*(?://[^\n]*)?$", re.M)
-LOCAL_IMPORT = re.compile(r"""^[ \t]*import[ \t]+(?:"\."|"\./")[ \t]*;?[ \t]*(?://[^\n]*)?$""", re.M)
+SHELL_IMPORT = re.compile(r"^[ \t]*import[ \t]+qs\.(?:Commons|Ui)(?:[ \t]+\d+(?:\.\d+)?)?[ \t]*;?[ \t]*(?://[^\n]*)?\r?$", re.M)
+LOCAL_IMPORT = re.compile(r"""^[ \t]*import[ \t]+(?:"\."|"\./")[ \t]*;?[ \t]*(?://[^\n]*)?\r?$""", re.M)
 
 
 def keep_local_types(path: Path, text: str) -> str:
@@ -558,7 +558,10 @@ def keep_local_types(path: Path, text: str) -> str:
     if not imports or LOCAL_IMPORT.search(masked, imports[-1].end()):
         return text
     local = {sibling.stem for sibling in path.parent.glob("*.qml")} - {path.stem}
-    if not local & set(omarchy_api.later_names()):
+    clashing = local & set(omarchy_api.later_names())
+    # Only a file that uses one of those names gets it, so the folder's other
+    # files (a local Button.qml wrapping qs.Ui's Button) resolve as before.
+    if not any(re.search(rf"(?<![\w.$]){re.escape(name)}\b", masked) for name in clashing):
         return text
     last = imports[-1]
     return text[:last.end()] + '\nimport "."' + text[last.end():]
@@ -987,7 +990,9 @@ def main() -> int:
                 if os.environ.get("XDG_RUNTIME_DIR"):
                     snapshots = (re.escape(str(Path(os.environ["XDG_RUNTIME_DIR"]) / "cybex-plugin-code"))
                                  + r"/[^/\s]+/" + re.escape(args.id))
-                leftover = plugin_processes([packages / args.id, state / args.id], snapshots)
+                folders = {packages / args.id, state / args.id}
+                folders |= {folder.resolve() for folder in folders}
+                leftover = plugin_processes(sorted(folders), snapshots)
                 if leftover:
                     print(f"{args.id} started programs that are still running:")
                     for pid, _, command in leftover:

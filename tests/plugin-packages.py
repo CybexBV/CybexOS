@@ -188,7 +188,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     # A package's own type of the same name is not the host's.
     (newer / "PulseAudio.qml").write_text("import QtQuick\nQtObject { property int level: 0 }\n")
     (newer / "Mine.qml").write_text("import QtQuick\nimport qs.Commons 1.0 // versioned\n"
-                                    "Item { property int l: PulseAudio.level; property real v: UntypedInput.volume }\n")
+                                    "Item { property int l: PulseAudio.level; property real v: UntypedInput.volume; HeroButton { } }\n")
     (newer / "devices.js").write_text("var count = 0;\n")
     # Its own Util.qml does not hide the host's Util, which lacks childEnvPrefix.
     (newer / "Util.qml").write_text("import QtQuick\nQtObject {}\n")
@@ -233,7 +233,8 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
                  if item["id"] == "example.newer")
     staged = Path(unquote(entry["sources"]["barWidget"].removeprefix("file://"))).parent
     assert 'import qs.Commons 1.0 // versioned\nimport "."\n' in (staged / "Mine.qml").read_text()
-    assert 'import "."' in (staged / "Widget.qml").read_text()
+    # Widget.qml does not use HeroButton, so it resolves as before.
+    assert 'import "."' not in (staged / "Widget.qml").read_text()
     assert 'import "."' not in (staged / "sub/Other.qml").read_text()
     assert 'import "."' not in (packages / "example.newer/Mine.qml").read_text()
     cli("disable", "example.newer")
@@ -313,6 +314,8 @@ with tempfile.TemporaryDirectory(prefix="cybex-api-gaps-") as temporary:
     assert omarchy_api.api_gaps(folder) == [], omarchy_api.api_gaps(folder)
     (folder / "Crlf.qml").write_bytes(b"import QtQuick\r\nimport qs.Commons\r\nItem { property var a: AudioNodes.x }\r\n")
     assert omarchy_api.api_gaps(folder) == ["AudioNodes"], omarchy_api.api_gaps(folder)
+    (folder / "Listen.qml").write_text("import QtQuick\nimport qs.Commons\nItem { Connections { target: InputDevices } }\n")
+    assert omarchy_api.api_gaps(folder) == ["AudioNodes", "InputDevices"], omarchy_api.api_gaps(folder)
 
 # The snapshot's `import "."` goes after the last real module import, never
 # into a comment or string that looks like one.
@@ -323,11 +326,13 @@ with tempfile.TemporaryDirectory(prefix="cybex-local-types-") as temporary:
     folder = Path(temporary)
     (folder / "HeroButton.qml").write_text("import QtQuick\nItem {}\n")
     text = ('import QtQuick\nimport qs.Ui\n/*\nimport qs.Commons\n*/\n'
-            'Item { property string s: `\nimport qs.Ui\n` }\n')
+            'Item { HeroButton { } property string s: `\nimport qs.Ui\n` }\n')
     kept = user_plugins.keep_local_types(folder / "Main.qml", text)
     assert kept == text.replace("import qs.Ui\n/*", 'import qs.Ui\nimport "."\n/*', 1), kept
     assert user_plugins.keep_local_types(folder / "Main.qml", kept) == kept, "import \".\" added twice"
-    early = 'import "."\nimport qs.Ui\nItem {}\n'
+    early = 'import "."\nimport qs.Ui\nHeroButton {}\n'
     assert user_plugins.keep_local_types(folder / "Main.qml", early) == early.replace(
         "import qs.Ui\n", 'import qs.Ui\nimport "."\n'), "an earlier import \".\" loses to qs.Ui"
+    crlf = "import QtQuick\r\nimport qs.Ui\r\nHeroButton {}\r\n"
+    assert 'import qs.Ui\r\nimport "."' in user_plugins.keep_local_types(folder / "Main.qml", crlf)
 print("Plugin Git transactions, clone restoration, code snapshot identity and API diagnostics passed")
