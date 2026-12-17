@@ -83,7 +83,13 @@ in pkgs.testers.runNixOSTest {
     systemd.tmpfiles.rules = [
       "d /home/tester/.config 0700 tester users -"
       "d /home/tester/.config/cybexos 0700 tester users -"
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31,"assistantShown":false}''
+      # An explicitly empty theme palette keeps the backdrop at the shell's
+      # near-black reference (#1a1917) instead of the default look's charcoal
+      # (#282a36): the light-share thresholds below are calibrated against it
+      # (over charcoal, Hackneyed's outline and shadow register as pointer
+      # pixels and sink its share). The pointer plumbing under test does not
+      # depend on the look.
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31,"assistantShown":false,"themePalette":{}}''
       # The VM's display has a hardware cursor plane, which screen copies
       # leave out; drawn in software, the pointer is in them.
       "d /home/tester/.config/cybexos/hypr 0700 tester users -"
