@@ -609,7 +609,7 @@ Singleton {
     // The two-pane popovers' shortest pane: the Day sheet and the weather
     // (an hour strip and seven days) open at one size, so moving between
     // the clock's two popovers doesn't change the panel.
-    readonly property int daySheetPaneHeight: scaled(404)
+    readonly property int daySheetPaneHeight: scaled(408)
     readonly property int surfacePadding: scaled(16)
     readonly property int controlHeight: scaled(46)
     // Inline action pills sit beside copy inside compact cards. They need a
