@@ -39,5 +39,13 @@ in {
       };
     };
     cybexos.updates.additionalHealthServices = [ "cybexos-lid-guard.service" ];
+    # Apple's Studio Display XDR drops its picture about 22 s after its USB
+    # hubs autosuspend over Thunderbolt, while its camera and speakers keep
+    # working (Omarchy #7388, Dell XPS 14). Keep its two hubs and the display
+    # itself awake. "bind" comes after the hub driver has turned autosuspend
+    # on; "add" also covers a display connected at boot.
+    services.udev.extraRules = ''
+      ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05ac", ATTR{idProduct}=="8011|8012|1116", TEST=="power/control", ATTR{power/control}="on"
+    '';
   };
 }
