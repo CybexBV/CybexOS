@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import "TablerGlyphs.js" as Tabler
+import "NerdGlyphs.js" as NerdFontGlyphs
 
 // One Tabler icon in a stable square slot. Keep the semantic name API so
 // built-ins and user plugins migrate together. Unknown names draw help-circle;
@@ -22,9 +23,48 @@ Item {
     property real grade: 0
 
     readonly property var glyph: Tabler.resolve(name)
+    // Icon style "terminal": the same mark as a JetBrainsMono Nerd Font
+    // glyph (NerdGlyphs.js), drawn at the optical size of the Tabler mark
+    // it replaces: both inks are measured and the Nerd Font glyph's pixel
+    // size chosen to match the Tabler ink's area. Unmapped names keep
+    // Tabler, so the two sets sit level side by side.
+    readonly property string nerdGlyph: Settings.iconStyle === "terminal" && name !== ""
+        ? NerdFontGlyphs.resolve(Tabler.canonical(name)) : ""
+    readonly property bool nerdDrawn: nerdGlyph !== ""
     readonly property bool isSpinner: glyph.outline === Tabler.GLYPHS["loader-2"].outline
     implicitWidth: size
     implicitHeight: size
+
+    // Measured a hundred times larger: tight bounds come back in whole
+    // pixels, which at icon sizes rounds away up to a tenth of the mark.
+    readonly property real inkMetricsSize: size * 100
+    TextMetrics {
+        id: tablerRef
+        font.family: TablerIcons.outline.name
+        font.pixelSize: root.inkMetricsSize
+        font.weight: Font.Normal
+        text: root.nerdDrawn ? root.glyph.outline : ""
+    }
+    TextMetrics {
+        id: nerdRef
+        font.family: Theme.fontNerdIcons
+        font.pixelSize: root.inkMetricsSize
+        font.weight: Font.Normal
+        text: root.nerdGlyph
+    }
+    readonly property real drawSize: {
+        if (!nerdDrawn)
+            return size;
+        const tw = tablerRef.tightBoundingRect.width;
+        const th = tablerRef.tightBoundingRect.height;
+        const nw = nerdRef.tightBoundingRect.width;
+        const nh = nerdRef.tightBoundingRect.height;
+        if (tw <= 0 || th <= 0 || nw <= 0 || nh <= 0)
+            return size;
+        // Match the inks' area, not the longer side: a wide stand-in for a
+        // square mark would otherwise come out visibly small.
+        return Math.min(size * Math.sqrt((tw * th) / (nw * nh)), size * 1.6);
+    }
 
     Behavior on color {
         enabled: root.animateColor
@@ -38,20 +78,20 @@ Item {
     readonly property bool centreInk: root.horizontalAlignment === Text.AlignHCenter
     TextMetrics {
         id: ink
-        font.family: TablerIcons.outline.name
-        font.pixelSize: root.size
+        font.family: root.nerdDrawn ? Theme.fontNerdIcons : TablerIcons.outline.name
+        font.pixelSize: root.drawSize
         font.weight: Font.Normal
-        text: root.glyph.outline
+        text: root.nerdDrawn ? root.nerdGlyph : root.glyph.outline
     }
 
     Text {
         x: root.centreInk ? (root.width - ink.tightBoundingRect.width) / 2 - ink.tightBoundingRect.x : 0
         width: root.centreInk ? Math.max(implicitWidth, root.width) : root.width
         height: root.height
-        visible: TablerIcons.ready && !root.isSpinner
-        text: root.glyph.outline
-        font.family: TablerIcons.outline.name
-        font.pixelSize: root.size
+        visible: (root.nerdDrawn || TablerIcons.ready) && !root.isSpinner
+        text: root.nerdDrawn ? root.nerdGlyph : root.glyph.outline
+        font.family: root.nerdDrawn ? Theme.fontNerdIcons : TablerIcons.outline.name
+        font.pixelSize: root.drawSize
         font.weight: Font.Normal
         color: root.color
         horizontalAlignment: root.centreInk ? Text.AlignLeft : root.horizontalAlignment

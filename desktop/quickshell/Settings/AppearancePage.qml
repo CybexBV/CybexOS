@@ -277,6 +277,15 @@ SettingsPage {
             }
             PickerRow {
                 width: parent.width
+                label: I18n.tr("Icon style")
+                settingKey: "iconStyle"
+                model: [
+                    { value: "system", label: I18n.tr("System") },
+                    { value: "terminal", label: I18n.tr("Terminal") }
+                ]
+            }
+            PickerRow {
+                width: parent.width
                 label: I18n.tr("Text size")
                 settingKey: "textScale"
                 model: [

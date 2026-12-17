@@ -1404,6 +1404,7 @@ var MESSAGES = {
     "Iceland": "IJsland",
     "Icelandic": "IJslands",
     "Icon": "Pictogram",
+    "Icon style": "Pictogramstijl",
     "Icons from Nerd Fonts. The bar and the terminal draw the same one.": "Pictogrammen uit Nerd Fonts. De balk en de terminal tonen hetzelfde pictogram.",
     "Idle": "Inactief",
     "Idle inhibitor could not be started": "Wakker blijven kon niet worden gestart",

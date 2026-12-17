@@ -72,6 +72,7 @@ Singleton {
     property int barHeight: defaults.barHeight
     property int barRadius: defaults.barRadius
     property string font: defaults.font
+    property string iconStyle: defaults.iconStyle
     property string accent: defaults.accent
     property string paletteMode: defaults.paletteMode
     property string theme: defaults.theme
@@ -371,7 +372,7 @@ Singleton {
         wallpaper: ["wall", "wallDir", "shuffle"],
         appearance: ["themeMode", "glassEnabled", "opticalEffects", "highContrast", "reducedMotion",
             "textScale", "interfaceDensity", "shellFontSize", "shellScale", "surfaceBorderMode", "surfaceBorderColor", "surfaceBorderWidth", "surfaceBorderOpacity", "surfaceCornerRadius",
-            "font", "accent", "paletteMode", "theme", "themePalette",
+            "font", "iconStyle", "accent", "paletteMode", "theme", "themePalette",
             "pluginScale", "pluginBorderMode", "pluginBorderColor", "pluginBorderWidth", "pluginBorderOpacity", "pluginRadius", "pluginThemeOverrides",
             "pointerTheme", "pointerSize", "pointerLeftHanded", "pointerHideTyping", "pointerHideIdle"],
         // The widget layout and every widget's options belong to the Bar
