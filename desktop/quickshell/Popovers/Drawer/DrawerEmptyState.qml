@@ -77,10 +77,7 @@ Column {
             anchors.bottom: parent.bottom
             label: root.actionText
             tint: Theme.textHi
-            fill: Theme.chip
             hPadding: Theme.scaled(24)
-            border.width: Theme.focusWidth(activeFocus) || 1
-            border.color: Theme.focusWidth(activeFocus) > 0 ? Theme.focusRing : Theme.hairline
             onTriggered: root.action()
         }
     }

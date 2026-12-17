@@ -125,8 +125,9 @@ Item {
         }
     }
 
-    // A secondary-tier button (docs/shell-states.md: chip and hairline,
-    // 32 px high): a glyph, its label, and a chevron when it opens a menu.
+    // A secondary button (docs/shell-states.md, "Popovers": the quiet chip
+    // fill, no outline, 32 px high): a glyph, its label, and a chevron when
+    // it opens a menu.
     component SessionButton: Rectangle {
         id: button
 
@@ -141,9 +142,9 @@ Item {
         width: buttonRow.implicitWidth + Theme.scaled(10) * 2
         height: Math.max(Theme.inlineActionHeight, buttonLabel.implicitHeight + Theme.scaled(10))
         radius: Theme.chipRadius
-        color: menuOpen ? Theme.chipHover : Theme.chip
-        border.width: Theme.focusWidth(activeFocus) || 1
-        border.color: Theme.focusWidth(activeFocus) > 0 ? Theme.focusRing : Theme.hairline
+        color: menuOpen ? Theme.chipHover : Theme.hoverFill
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: Theme.focusRing
         activeFocusOnTab: visible && enabled
         Accessible.role: menu !== null ? Accessible.ButtonMenu : Accessible.Button
         Accessible.name: accessibleName
@@ -345,7 +346,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.controlSpacing
 
-                // Secondary: chip and hairline. Return here answers with the
+                // Secondary: the quiet chip fill. Return here answers with the
                 // default, as a dialog's default button does; Space presses
                 // Cancel itself (ActionButton).
                 ActionButton {
@@ -353,11 +354,7 @@ Item {
                     objectName: "drawerSessionCancel"
                     label: I18n.tr("Cancel")
                     tint: Theme.textHi
-                    fill: Theme.chip
                     hPadding: Theme.scaled(24)
-                    border.width: Theme.focusWidth(activeFocus) || 1
-                    border.color: Theme.focusWidth(activeFocus) > 0
-                        ? Theme.focusRing : Theme.hairline
                     Accessible.description: I18n.format("Return: %1. Escape: cancel.", [root.answer])
                     Keys.onReturnPressed: root.confirm()
                     Keys.onEnterPressed: root.confirm()

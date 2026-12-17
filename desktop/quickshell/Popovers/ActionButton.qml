@@ -26,7 +26,9 @@ Rectangle {
     property string glyph: ""
     property color tint: primary ? Theme.textOnAccent : Theme.textLow
     property color fill: primary ? Theme.accent : Theme.hoverFill
-    property color focusColor: Theme.accentText
+    // On the accent fill the ring is the accent's own ink: an accent-coloured
+    // ring would vanish into a pale accent such as the Prompt theme's grey.
+    property color focusColor: primary ? Theme.textOnAccent : Theme.accentText
     property string fontFamily: Theme.fontMenu
     property int buttonRadius: Theme.chipRadius
     // The side padding, both sides together.

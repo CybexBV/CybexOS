@@ -332,7 +332,8 @@ Surface {
 
         visible: root.statusText !== "" || Notes.undoAvailable
         width: parent ? parent.width : 0
-        height: visible ? Theme.scaled(28) : 0
+        // Its Retry and Undo are full-height actions (32 px).
+        height: visible ? Math.max(Theme.scaled(28), Theme.inlineActionHeight) : 0
 
         Text {
             anchors.left: parent.left
@@ -359,9 +360,6 @@ Surface {
                 visible: Notes.error !== ""
                 activeFocusOnTab: true
                 label: I18n.tr("Retry")
-                hPadding: 14
-                tint: Theme.redText
-                fill: Theme.redBgSoft
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.tr("Retry saving notes")
                 onTriggered: {
@@ -375,9 +373,6 @@ Surface {
                 visible: Notes.undoAvailable
                 activeFocusOnTab: true
                 label: I18n.tr("Undo")
-                hPadding: 14
-                tint: Theme.accent
-                fill: Theme.accentBgSoft
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.tr("Undo note deletion")
                 onTriggered: {
@@ -401,42 +396,18 @@ Surface {
             width: parent.width
             spacing: Theme.scaled(10)
 
-            Item {
+            PopoverHeader {
                 id: overviewHeader
-                width: parent.width
-                height: Theme.scaled(34)
-
-                Row {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    Sym {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "sticky_note_2"
-                        size: Theme.iconMedium
-                        color: Theme.accentText
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Notes")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.heading
-                        font.weight: Theme.weightBold
-                        color: Theme.textHi
-                    }
-                }
+                glyph: "sticky_note_2"
+                glyphColor: Theme.accentText
+                title: I18n.tr("Notes")
 
                 ActionButton {
                     id: addButton
                     visible: !root.empty
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    primary: true
+                    glyph: "add"
                     label: I18n.tr("Add")
-                    hPadding: 18
-                    tint: Theme.accent
-                    fill: Theme.accentBgSoft
                     enabled: Notes.ready
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
@@ -538,9 +509,7 @@ Surface {
                         id: writeButton
                         anchors.horizontalCenter: parent.horizontalCenter
                         label: I18n.tr("Write a note")
-                        hPadding: 24
-                        tint: Theme.accent
-                        fill: Theme.accentBgSoft
+                        primary: true
                         enabled: Notes.ready
                         activeFocusOnTab: enabled && visible
                         Accessible.role: Accessible.Button
@@ -767,16 +736,14 @@ Surface {
             Item {
                 id: editorHeader
                 width: parent.width
-                height: Theme.scaled(34)
+                height: Math.max(Theme.scaled(34), Theme.inlineActionHeight)
 
                 ActionButton {
                     id: backButton
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     label: I18n.tr("Back")
-                    hPadding: 16
-                    fill: "transparent"
-                    tint: Theme.textMid
+                    glyph: "arrow_back"
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: I18n.tr("Back to notes")
@@ -812,9 +779,7 @@ Surface {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     label: I18n.tr("Done")
-                    hPadding: 16
-                    tint: Theme.accent
-                    fill: Theme.accentBgSoft
+                    primary: true
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: I18n.tr("Done editing note")

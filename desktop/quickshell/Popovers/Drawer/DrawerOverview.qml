@@ -464,10 +464,9 @@ Column {
                 visible: root.restartPending
                 anchors.right: parent.right
                 label: root.shutdownRequired ? I18n.tr("Shut down…") : I18n.tr("Restart…")
-                fill: Theme.accent
-                tint: Theme.accentFg
-                focusColor: Theme.accentFg
-                hPadding: Theme.scaled(24)
+                primary: true
+                // The ring must show on the accent itself.
+                focusColor: Theme.textOnAccent
                 enabled: !root.updateService.runActive && !root.updateService.requestPending
                 onTriggered: root.sessionConfirmRequested(
                     root.shutdownRequired ? "update-shutdown" : "update-reboot",
@@ -481,13 +480,8 @@ Column {
                 anchors.right: parent.right
                 label: root.updateService.hasUpdates || root.updateService.ready
                     ? I18n.tr("Review") : I18n.tr("Details")
-                fill: root.updateService.hasUpdates || root.updateService.ready
-                    ? Theme.accent : Theme.chipHover
-                tint: root.updateService.hasUpdates || root.updateService.ready
-                    ? Theme.accentFg : Theme.textHi
-                focusColor: root.updateService.hasUpdates || root.updateService.ready
-                    ? Theme.accentFg : Theme.focusRing
-                hPadding: Theme.scaled(24)
+                primary: root.updateService.hasUpdates || root.updateService.ready
+                focusColor: primary ? Theme.textOnAccent : Theme.focusRing
                 onTriggered: {
                     Popouts.close();
                     root.updateService.show();

@@ -19,9 +19,7 @@ Column {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             label: I18n.tr("Back")
-            hPadding: 14
-            fill: "transparent"
-            tint: Theme.textMid
+            glyph: "arrow_back"
             onTriggered: root.sheet.returnToAgenda()
         }
 
@@ -52,9 +50,6 @@ Column {
             ActionButton {
                 visible: root.sheet.activeEvent !== null && !root.sheet.activeEvent.readonly
                 label: I18n.tr("Edit")
-                hPadding: 16
-                tint: Theme.accentText
-                fill: Theme.accentBgSoft
                 enabled: !Calendar.mutating
                 onTriggered: root.sheet.beginEdit(root.sheet.activeEvent)
             }
@@ -62,7 +57,6 @@ Column {
             ActionButton {
                 visible: root.sheet.activeEvent !== null && !root.sheet.activeEvent.readonly
                 label: I18n.tr("Delete")
-                hPadding: 14
                 tint: Theme.redText
                 fill: Theme.redBgSoft
                 enabled: !Calendar.mutating
@@ -195,7 +189,6 @@ Column {
                                     && root.sheet.activeEvent.recurring
                                 label: Calendar.mutating
                                     ? I18n.tr("Deleting…") : I18n.tr("This event")
-                                hPadding: 14
                                 tint: Theme.redText
                                 fill: Theme.redBg
                                 enabled: !Calendar.mutating
@@ -206,7 +199,6 @@ Column {
                                 visible: root.sheet.activeEvent !== null
                                     && root.sheet.activeEvent.recurring
                                 label: I18n.tr("All events")
-                                hPadding: 14
                                 tint: Theme.redText
                                 fill: Theme.redBg
                                 enabled: !Calendar.mutating
@@ -218,7 +210,6 @@ Column {
                                     && !root.sheet.activeEvent.recurring
                                 label: Calendar.mutating
                                     ? I18n.tr("Deleting…") : I18n.tr("Confirm delete")
-                                hPadding: 16
                                 tint: Theme.redText
                                 fill: Theme.redBg
                                 enabled: !Calendar.mutating
@@ -227,9 +218,6 @@ Column {
 
                             ActionButton {
                                 label: I18n.tr("Cancel")
-                                hPadding: 14
-                                tint: Theme.textMid
-                                fill: Theme.chip
                                 enabled: !Calendar.mutating
                                 onTriggered: root.sheet.deleteConfirming = false
                             }
@@ -325,9 +313,7 @@ Column {
 
                     ActionButton {
                         label: I18n.tr("Open link")
-                        hPadding: 14
-                        tint: Theme.accentText
-                        fill: Theme.accentBgSoft
+                        glyph: "open_in_new"
                         onTriggered: {
                             Popouts.close();
                             AppEnvironment.run(["xdg-open", root.sheet.activeMeetingUrl]);
@@ -395,7 +381,7 @@ Column {
     Item {
         id: detailFooter
         width: parent.width
-        height: Theme.scaled(30)
+        height: Theme.inlineActionHeight + Theme.scaled(8)
 
         HDivider {
             anchors.top: parent.top
@@ -406,9 +392,7 @@ Column {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             label: I18n.tr("Open in Calendar")
-            hPadding: 14
-            fill: "transparent"
-            tint: Theme.textLow
+            glyph: "open_in_new"
             onTriggered: {
                 Popouts.close();
                 if (root.sheet.activeEvent)

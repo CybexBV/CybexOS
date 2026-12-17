@@ -244,6 +244,10 @@ test("the session row labels Lock, groups the rest, and confirms what ends the s
     // Buttons: secondary tier, 32 px, named; menus: keyboard, Escape, focus.
     const button = footer.slice(footer.indexOf("component SessionButton"));
     assert.match(button, /height: Math\.max\(Theme\.inlineActionHeight/);
+    // Secondary means the quiet chip fill alone: no hairline outline, only
+    // the focus ring (the popover rules, docs/shell-states.md).
+    assert.match(button, /color: menuOpen \? Theme\.chipHover : Theme\.hoverFill\s*border\.width: Theme\.focusWidth\(activeFocus\)\s*border\.color: Theme\.focusRing/);
+    assert.doesNotMatch(footer, /Theme\.hairline\b/, "no outline buttons in the session row");
     assert.match(button, /Accessible\.role: menu !== null \? Accessible\.ButtonMenu : Accessible\.Button/);
     assert.match(menu, /closePolicy: Controls\.Popup\.CloseOnEscape \| Controls\.Popup\.CloseOnPressOutsideParent/);
     assert.match(menu, /Qt\.Key_Down\) root\.focusEntry\(index \+ 1\)/);

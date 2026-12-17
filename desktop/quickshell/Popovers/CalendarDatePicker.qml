@@ -125,18 +125,12 @@ Rectangle {
 
             ActionButton {
                 label: I18n.tr("Today")
-                hPadding: 14
-                tint: Theme.textMid
-                fill: Theme.chip
                 onTriggered: root.picked(new Date(root.today.getFullYear(),
                     root.today.getMonth(), root.today.getDate()))
             }
 
             ActionButton {
                 label: I18n.tr("Tomorrow")
-                hPadding: 14
-                tint: Theme.textMid
-                fill: Theme.chip
                 onTriggered: root.picked(new Date(root.today.getFullYear(),
                     root.today.getMonth(), root.today.getDate() + 1))
             }

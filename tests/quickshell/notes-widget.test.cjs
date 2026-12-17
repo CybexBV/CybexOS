@@ -274,3 +274,17 @@ test("Notes widget settings expose provider-specific model and effort selectors"
         /sent when you click Generate or leave a note untitled, up to 12,000 characters/);
     assert.match(search, /AI note titles[\s\S]*?codex claude model provider effort/);
 });
+
+test("Notes follows the popover rules: the shared header and two button styles", () => {
+    const panel = read("Popovers/NotesPopover.qml");
+    // The shared header, with Add as its primary action.
+    assert.match(panel, /PopoverHeader \{\s*id: overviewHeader\s*glyph: "sticky_note_2"[\s\S]{0,120}?title: "Notes"[\s\S]{0,120}?ActionButton \{\s*id: addButton\s*visible: !root\.empty\s*primary: true\s*glyph: "add"\s*label: "Add"/);
+    // The one confirming action in each state is primary; the rest are the
+    // quiet secondary chip, with no ad-hoc accent or transparent fills.
+    assert.match(panel, /label: "Write a note"\s*primary: true/);
+    assert.match(panel, /id: doneButton[\s\S]{0,200}?label: "Done"\s*primary: true/);
+    assert.match(panel, /id: backButton[\s\S]{0,200}?label: "Back"\s*glyph: "arrow_back"\s*activeFocusOnTab/);
+    assert.doesNotMatch(panel, /fill: Theme\.accentBgSoft|fill: "transparent"|fill: Theme\.redBgSoft/);
+    // Retry and Undo sit in a strip as tall as they are.
+    assert.match(panel, /height: visible \? Math\.max\(Theme\.scaled\(28\), Theme\.inlineActionHeight\) : 0/);
+});
