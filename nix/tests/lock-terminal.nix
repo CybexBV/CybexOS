@@ -187,11 +187,14 @@ pkgs.testers.runNixOSTest {
     # across and down. Measured in a large kitty, where a few font units are
     # whole pixels. Across, the segment's body runs from the end of the round
     # cap on its left to the base of the arrow on its right: the icon's cell
-    # and the space after it (scripts/build-symbols-font.py).
+    # and the space after it (scripts/build-symbols-font.py). The segment is
+    # found by its colour, which the default look also gives the terminal's
+    # background and the desktop behind it, so this kitty is fullscreen on a
+    # black background: only the prompt's own pixels match.
     machine.succeed(f"cat /tmp/prompt-icon > {icon_file}")
     machine.send_chars("exit\n")
     machine.wait_until_fails(f"runuser -u tester -- env {session} hyprctl -i 0 -j clients | grep -q '\"class\": \"kitty\"'", timeout=30)
-    user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"kitty -o font_size=28 -o background_opacity=1\")'")
+    user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"kitty --start-as=fullscreen -o font_size=28 -o background_opacity=1 -o background=#000000\")'")
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 -j clients | grep -q '\"class\": \"kitty\"'", timeout=60)
     time.sleep(5)
     machine.send_chars("clear\n")
