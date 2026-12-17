@@ -24,7 +24,11 @@ TextField {
   property color accent: Commons.Color.accent
   property color selectionTint: Style.selectionFillFor(foreground, accent)
   property bool password: false
+  // Shows a password field's text in the clear (a "show password" toggle).
+  property bool revealed: false
   property real horizontalPadding: Style.spacing.controlPaddingX
+  // Room kept at the end of the text, such as for a reveal button over it.
+  property real trailingPadding: 0
   property real verticalPadding: Style.spacing.inputPaddingY
 
   // Panel-cursor flag. When true (and the field isn't already focused),
@@ -38,7 +42,10 @@ TextField {
   readonly property bool _hot: hovered || hasCursor
   readonly property var _borderSpec: Border.controlSpec(_focused ? "focus" : (_hot ? "hover-cursor" : "normal"), root.foreground, root.accent)
 
-  echoMode: password ? TextInput.Password : TextInput.Normal
+  readonly property bool _masked: password && !revealed
+  readonly property real _trailingPadding: Math.max(horizontalPadding, trailingPadding)
+
+  echoMode: _masked ? TextInput.Password : TextInput.Normal
   font.family: Style.font.family
   font.pixelSize: Style.font.control
   color: foreground
@@ -46,8 +53,8 @@ TextField {
   selectedTextColor: foreground
   placeholderTextColor: Qt.darker(foreground, 1.6)
 
-  leftPadding: horizontalPadding + Border.left(_borderSpec)
-  rightPadding: horizontalPadding + Border.right(_borderSpec)
+  leftPadding: (LayoutMirroring.enabled ? _trailingPadding : horizontalPadding) + Border.left(_borderSpec)
+  rightPadding: (LayoutMirroring.enabled ? horizontalPadding : _trailingPadding) + Border.right(_borderSpec)
   topPadding: verticalPadding + Border.top(_borderSpec)
   bottomPadding: verticalPadding + Border.bottom(_borderSpec)
 

@@ -13,7 +13,9 @@ import re
 import tempfile
 import shutil
 import subprocess
+import sys
 import time
+import omarchy_api
 import plugin_packages
 from urllib.parse import unquote
 
@@ -168,6 +170,7 @@ def scan(config: Path, packages: Path, state: Path) -> dict:
         pass
     result = []
     widgets = []
+    retained = []
     for plugin_id in sorted(found):
         descriptor = {"id": plugin_id, "name": plugin_id, "enabled": False,
                       "order": 0, "width": 120, "settings": {}, "error": ""}
@@ -178,6 +181,7 @@ def scan(config: Path, packages: Path, state: Path) -> dict:
             # An enabled package that disappears still needs a visible error.
             directory = packages / plugin_id
             if not descriptor['enabled'] and not directory.exists() and not directory.is_symlink():
+                retained.append(plugin_id)
                 continue
             descriptor.update(package(packages, plugin_id))
             descriptor["settings"] = {**descriptor["defaults"], **descriptor["settings"]}
@@ -219,7 +223,77 @@ def scan(config: Path, packages: Path, state: Path) -> dict:
         result.append(descriptor)
     return {"apiVersion": API_VERSION, "error": "", "bar": bar,
             "widgets": sorted(widgets, key=lambda item: (item["order"], item["key"])),
-            "plugins": sorted(result, key=lambda item: (item["order"], item["id"]))}
+            "plugins": sorted(result, key=lambda item: (item["order"], item["id"])),
+            # Removed packages whose preferences stay for a reinstall.
+            "retained": retained}
+
+
+def attach_api_gaps(result: dict, packages: Path, runtime: Path | None = None) -> None:
+    """Attach Omarchy API gaps to each installed Omarchy package.
+
+    The QML scan is cached per package tree signature in `runtime`, so the
+    shell's frequent discovery scans read a package again only after it
+    changed.
+    """
+    cache_path = runtime / ".api-gaps.json" if runtime else None
+    cache = {}
+    if cache_path:
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cache = {}
+        if (not isinstance(cache, dict) or cache.get("table") != omarchy_api.TABLE
+                or not isinstance(cache.get("plugins"), dict)):
+            cache = {"table": omarchy_api.TABLE, "plugins": {}}
+    entries = cache.setdefault("plugins", {})
+    before = json.dumps(cache, sort_keys=True)
+    seen = set()
+    now = time.time_ns()
+    for item in result["plugins"]:
+        item["apiGaps"] = []
+        item["compatibility"] = ""
+        if item.get("format") != "omarchy" or not item.get("packagePath"):
+            continue
+        plugin_id = item["id"]
+        seen.add(plugin_id)
+        source = packages / plugin_id
+        try:
+            signature, newest = plugin_packages.stat_signature(source)
+        except OSError:
+            continue
+        remembered = entries.get(plugin_id)
+        if (isinstance(remembered, dict) and remembered.get("stat") == signature
+                and isinstance(remembered.get("gaps"), list)):
+            gaps = remembered["gaps"]
+        else:
+            gaps = omarchy_api.api_gaps(source)
+            if newest < now - SETTLE_NS:
+                entries[plugin_id] = {"stat": signature, "gaps": gaps}
+            else:
+                entries.pop(plugin_id, None)
+        item["apiGaps"] = gaps
+        item["compatibility"] = omarchy_api.describe(gaps)
+    for widget in result["widgets"]:
+        owner = next((item for item in result["plugins"] if item["id"] == widget["id"]), None)
+        if owner:
+            widget["apiGaps"] = owner.get("apiGaps", [])
+            widget["compatibility"] = owner.get("compatibility", "")
+    if cache_path:
+        for key in [key for key in entries if key not in seen]:
+            del entries[key]
+        if json.dumps(cache, sort_keys=True) != before:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                descriptor, temporary = tempfile.mkstemp(prefix=".api-gaps-", dir=cache_path.parent)
+                try:
+                    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                        json.dump(cache, stream)
+                    os.replace(temporary, cache_path)
+                finally:
+                    if os.path.exists(temporary):
+                        os.unlink(temporary)
+            except OSError:
+                pass  # Only an optimization: the next scan reads the QML again.
 
 
 @contextmanager
@@ -452,12 +526,45 @@ def qualify_palette(root: Path) -> None:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        original = text
         anchor = COMMONS_IMPORT.search(text)
-        if not anchor or not PALETTE_USE.search(text):
-            continue
-        text = (text[:anchor.end()] + f"\nimport qs.Commons as {PALETTE_ALIAS}"
-                + PALETTE_USE.sub(PALETTE_ALIAS + ".Color.", text[anchor.end():]))
-        path.write_text(text, encoding="utf-8")
+        if anchor and PALETTE_USE.search(text):
+            text = (text[:anchor.end()] + f"\nimport qs.Commons as {PALETTE_ALIAS}"
+                    + PALETTE_USE.sub(PALETTE_ALIAS + ".Color.", text[anchor.end():]))
+        text = keep_local_types(path, text)
+        if text != original:
+            path.write_text(text, encoding="utf-8")
+
+
+# Names qs.Commons and qs.Ui gained after the pinned commit. A plain
+# `import qs.Commons` takes precedence over a package's own file of the same
+# name in its directory, so a package written before the port that ships its
+# own I18n.qml or HeroButton.qml would now get the host's. An explicit
+# `import "."` after the module imports gives the directory back its
+# precedence, as before the port; only files whose directory has such a name
+# get it.
+SHELL_IMPORT = re.compile(r"^[ \t]*import[ \t]+qs\.(?:Commons|Ui)(?:[ \t]+\d+(?:\.\d+)?)?[ \t]*;?[ \t]*(?://[^\n]*)?\r?$", re.M)
+LOCAL_IMPORT = re.compile(r"""^[ \t]*import[ \t]+(?:"\."|"\./")[ \t]*;?[ \t]*(?://[^\n]*)?\r?$""", re.M)
+
+
+def keep_local_types(path: Path, text: str) -> str:
+    # Imports are read with comments and strings blanked to the same length,
+    # so one inside a comment or string is not taken for a real one.
+    # The "." of an existing `import "."` is kept, and counts only after the
+    # last module import, where it takes precedence.
+    masked = omarchy_api.NOISE.sub(lambda match: match.group(0) if match.group(0) in ('"."', '"./"')
+                                   else re.sub(r"[^\n]", " ", match.group(0)), text)
+    imports = list(SHELL_IMPORT.finditer(masked))
+    if not imports or LOCAL_IMPORT.search(masked, imports[-1].end()):
+        return text
+    local = {sibling.stem for sibling in path.parent.glob("*.qml")} - {path.stem}
+    clashing = local & set(omarchy_api.later_names())
+    # Only a file that uses one of those names gets it, so the folder's other
+    # files (a local Button.qml wrapping qs.Ui's Button) resolve as before.
+    if not any(re.search(rf"(?<![\w.$]){re.escape(name)}\b", masked) for name in clashing):
+        return text
+    last = imports[-1]
+    return text[:last.end()] + '\nimport "."' + text[last.end():]
 
 
 def snapshot(source: Path, plugin_root: Path, remembered: object, now: int) -> tuple[str, dict | None, bool]:
@@ -569,23 +676,125 @@ def format_human_list(result: dict) -> str:
     if result.get("error"):
         return f"Plugin registry error: {result['error']}"
     plugins = result.get("plugins") or []
-    if not plugins:
+    retained = result.get("retained") or []
+    if not plugins and not retained:
         return "No plugins installed. Add one with 'cybex plugin add <URL>'."
     rows = []
     for item in plugins:
         status = "error" if item.get("error") else ("enabled" if item.get("enabled") else "disabled")
+        if item.get("apiGaps") and not item.get("error"):
+            status += " (needs newer API)"
         rows.append([item.get("id", ""), item.get("name", ""), status,
                      item.get("section", "") or "-", item.get("format", "")])
+    for plugin_id in retained:
+        rows.append([plugin_id, "-", "removed (settings retained)", "-", "-"])
     headers = ["ID", "NAME", "STATUS", "SECTION", "FORMAT"]
     widths = [max(len(headers[i]), *(len(row[i]) for row in rows)) for i in range(len(headers))]
-    lines = [f"Installed plugins ({len(plugins)})", "",
+    title = f"Installed plugins ({len(plugins)})" if plugins else "No plugins installed"
+    if retained:
+        title += f"; {len(retained)} removed with settings kept"
+    lines = [title, "",
              "  " + "  ".join(headers[i].ljust(widths[i]) if i < len(headers) - 1 else headers[i] for i in range(len(headers)))]
     for row in rows:
         lines.append("  " + "  ".join(row[i].ljust(widths[i]) if i < len(row) - 1 else row[i] for i in range(len(row))))
     for item in plugins:
         if item.get("error"):
             lines.append(f"  ! {item.get('id')}: {item['error']}")
+        if item.get("compatibility"):
+            lines.append(f"  ! {item.get('id')}: {item['compatibility']}")
+    if retained:
+        lines += ["", "Removed plugins keep their settings and data; 'cybex plugin add <URL>' reinstalls one."]
     return "\n".join(lines)
+
+
+def process_start(pid: int) -> str:
+    """A process's start time in clock ticks, or "" once it is gone or a zombie."""
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return ""
+    return "" if fields[0] == "Z" else fields[19]
+
+
+def plugin_processes(paths: list[Path], snapshot_pattern: str = "") -> list[tuple[int, str, str]]:
+    """This user's processes whose command line names a path in `paths`.
+
+    Disabling or removing a plugin ends the QML it runs, not programs it
+    started (a browser engine, a daemon). Those usually name the plugin's
+    package, data or snapshot directory, which is what this looks for.
+    Returns (pid, start time, command line) so a later signal can make sure
+    the PID still belongs to the same process.
+    """
+    # A path is matched whole: not part of a longer name on either side. A
+    # slash may precede it (file:///…).
+    patterns = [re.compile(r"(?<![A-Za-z0-9_.-])" + re.escape(str(path)) + r"(?![A-Za-z0-9_.-])") for path in paths]
+    if snapshot_pattern:
+        patterns.append(re.compile(r"(?<![A-Za-z0-9_.-])" + snapshot_pattern + r"(?![A-Za-z0-9_.-])"))
+    found = []
+    me = os.getuid()
+    skip = {os.getpid(), os.getppid()}
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) in skip:
+            continue
+        # The start time is read before and after the command line, so a PID
+        # reused in between is never paired with another process's command.
+        started = process_start(int(proc.name))
+        try:
+            if not started or proc.stat().st_uid != me:
+                continue
+            argv = [part.decode("utf-8", "replace") for part in proc.joinpath("cmdline").read_bytes().split(b"\0") if part]
+        except OSError:
+            continue
+        if process_start(int(proc.name)) != started:
+            continue
+        if argv and any(pattern.search(text) for pattern in patterns for text in argv):
+            found.append((int(proc.name), started, " ".join(argv)[:120]))
+    return sorted(found)
+
+
+def stop_processes(processes: list[tuple[int, str, str]], timeout: float = 3.0) -> list[int]:
+    """SIGTERM each, then SIGKILL what is left after `timeout`; return survivors.
+
+    A PID is signalled only while its start time still matches, so a process
+    that ended and whose PID was reused is never touched.
+    """
+    import signal
+
+    def same(pid: int, started: str) -> bool:
+        return process_start(pid) == started
+
+    for pid, started, _ in processes:
+        if same(pid, started):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:  # gone, or no longer ours to signal
+                pass
+    deadline = time.monotonic() + timeout
+    alive = [(pid, started) for pid, started, _ in processes]
+    while alive and time.monotonic() < deadline:
+        time.sleep(0.05)
+        alive = [(pid, started) for pid, started in alive if same(pid, started)]
+    for pid, started in alive:
+        if same(pid, started):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:  # gone, or no longer ours to signal
+                pass
+    # A large program can take a moment to go even after SIGKILL.
+    deadline = time.monotonic() + 2.0
+    while alive and time.monotonic() < deadline:
+        time.sleep(0.05)
+        alive = [(pid, started) for pid, started in alive if same(pid, started)]
+    return [pid for pid, started in alive]
+
+
+def gap_notice(packages: Path, plugin_id: str) -> str:
+    try:
+        if package(packages, plugin_id)["format"] != "omarchy":
+            return ""
+    except (OSError, ValueError):
+        return ""
+    return omarchy_api.describe(omarchy_api.api_gaps(packages / plugin_id))
 
 
 def main() -> int:
@@ -623,6 +832,8 @@ def main() -> int:
     update.add_argument("--preview", action="store_true")
     remove = commands.add_parser("remove", help="Remove package files, preserving settings and data")
     remove.add_argument("id")
+    remove.add_argument("--stop-processes", action="store_true",
+                        help="Also stop programs the plugin started that still run from its folders")
     clone = commands.add_parser("clone", help="Customize an installed package under a new ID")
     clone.add_argument("id")
     clone.add_argument("new_id")
@@ -681,6 +892,8 @@ def main() -> int:
                         args.runtime_root = cache / f"{owner}-{stamp}"
                 if args.runtime_root:
                     runtime_sources(result, packages, args.runtime_root)
+                if not result.get("error"):
+                    attach_api_gaps(result, packages, args.runtime_root)
             if os.environ.get("CYBEX_CLI_HUMAN") == "1" and not args.json and not args.live and not args.runtime_root:
                 print(format_human_list(result))
             else:
@@ -708,8 +921,12 @@ def main() -> int:
                 entry["enabled"] = False
                 write_preferences(config, value)
 
-            print(plugin_packages.install(packages, args.source, package, read_object,
-                                          lock=lambda: locked(config), commit=register))
+            installed = plugin_packages.install(packages, args.source, package, read_object,
+                                                lock=lambda: locked(config), commit=register)
+            print(installed)
+            notice = gap_notice(packages, installed)
+            if notice:
+                print(f"Warning: {notice}", file=sys.stderr)
             return 0
         if args.command in ("update", "remove", "clone"):
             if not valid_id(args.id):
@@ -719,6 +936,9 @@ def main() -> int:
                                              lock=lambda: locked(config)))
                 if not args.preview:
                     touch_registry(config)
+                    notice = gap_notice(packages, args.id)
+                    if notice:
+                        print(f"Warning: {notice}", file=sys.stderr)
                 return 0
             with locked(config):
                 if args.command == "clone":
@@ -761,6 +981,35 @@ def main() -> int:
                         value["bar"]["id"] = restore.get("id", "") if restore.get("bar") else ""
                     write_preferences(config, value)
                     shutil.rmtree(directory)
+            if args.command == "remove":
+                # The shell runs plugin code from per-session snapshots, so
+                # programs it started name those rather than the package.
+                # Earlier sessions' snapshot folders may be gone already while
+                # their programs run on, so they are matched by pattern.
+                snapshots = ""
+                if os.environ.get("XDG_RUNTIME_DIR"):
+                    snapshots = (re.escape(str(Path(os.environ["XDG_RUNTIME_DIR"]) / "cybex-plugin-code"))
+                                 + r"/[^/\s]+/" + re.escape(args.id))
+                folders = {packages / args.id, state / args.id}
+                folders |= {folder.resolve() for folder in folders}
+                leftover = plugin_processes(sorted(folders), snapshots)
+                if leftover:
+                    print(f"{args.id} started programs that are still running:")
+                    for pid, _, command in leftover:
+                        print(f"  {pid}  {command}")
+                if leftover and not args.stop_processes and sys.stdin.isatty() and sys.stdout.isatty():
+                    try:
+                        args.stop_processes = input("Stop them? [y/N] ").strip().lower() in ("y", "yes")
+                    except (EOFError, KeyboardInterrupt):
+                        print()
+                if leftover and args.stop_processes:
+                    survivors = stop_processes(leftover)
+                    print(f"Stopped {len(leftover) - len(survivors)} program(s) {args.id} had started.")
+                    if survivors:
+                        print("Could not stop: " + " ".join(map(str, survivors)), file=sys.stderr)
+                elif leftover:
+                    print("Removing a plugin does not stop them. Run 'kill "
+                          + " ".join(str(pid) for pid, _, _ in leftover) + "' to stop them.")
             if args.command == "clone" and args.edit:
                 import shlex
                 subprocess.run([*shlex.split(os.environ.get("EDITOR", "vi")),

@@ -33,6 +33,12 @@ QtObject {
   property var clickTargets: []
   property var layoutConfig: ({})
   readonly property var foreignPopoutMarker: ({ foreign: true })
+  // Later upstream bar state. The native bar has no tray drawer and is not
+  // drawn over the lock screen, so these keep upstream's idle values.
+  property bool barHidden: false
+  property bool sessionLocked: false
+  property bool traySectionDragActive: false
+  property bool traySectionPopoutOpen: false
 
   property var _showTooltip: null
   property var _hideTooltip: null
@@ -45,6 +51,28 @@ QtObject {
   property var _moduleWidgets: null
   property var _run: null
   property var _setCenterHoverRevealSuppressed: null
+
+  // Upstream panels ask which end of a bar section a popout aligns to; ""
+  // centres it on its widget, which is what the native bar does.
+  function popoutAlignOf(owner) {
+    return ""
+  }
+
+  // Upstream keeps each open popout's card for click forwarding. Native
+  // popouts coordinate through requestPopout/releasePopout instead.
+  function notePopoutCard(card) {
+  }
+
+  function popoutCardFor(owner) {
+    return null
+  }
+
+  // Upstream bars answer the painted strip's thickness per screen (notch
+  // floor included). The native bar is the same on every screen: its visible
+  // inner edge, which includes the floating bar's margin.
+  function barSizeFor(screenName) {
+    return popoutEdge >= 0 ? popoutEdge : barSize
+  }
 
   function setCenterHoverRevealSuppressed(value) {
     if (_setCenterHoverRevealSuppressed) _setCenterHoverRevealSuppressed(!!value)

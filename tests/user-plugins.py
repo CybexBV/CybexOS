@@ -388,6 +388,19 @@ Label {
                 (directory / "Entry.qml").write_text("Broken {{{")
             cli("enable", plugin_id, "--section", "left")
         cli("enable", "omarchy.media", "--section", "left")
+        # Written for a newer Omarchy shell: installed but never enabled here,
+        # it must still carry one clear diagnostic rather than QML errors.
+        newer = packages / "example.newer"
+        newer.mkdir()
+        (newer / "manifest.json").write_text(json.dumps({
+            "schemaVersion": 1, "id": "example.newer", "name": "Newer", "version": "1",
+            "kinds": ["bar-widget"], "entryPoints": {"barWidget": "Widget.qml"}}))
+        (newer / "Widget.qml").write_text("import QtQuick\nimport qs.Commons\nimport qs.Ui\n"
+                                          "BarWidget { property int d: Style.duration(90)\n"
+                                          "  property bool h: AudioNodes.platformHides(moduleName, []) }\n")
+        listed = next(item for item in json.loads(cli("list").stdout)["plugins"] if item["id"] == "example.newer")
+        assert listed["apiGaps"] == ["AudioNodes"], listed
+        assert "newer Omarchy shell API" in listed["compatibility"] and "AudioNodes" in listed["compatibility"]
         cli("instance", "example.bundle", "one", "--section", "left", "--width", "60")
         cli("instance", "example.bundle", "two", "--section", "left", "--width", "60")
         cli("set", "example.bundle", "label", '"first"', "--instance", "one")
@@ -406,7 +419,8 @@ Label {
         assert bundle["manifest"]["__hostCapabilities"] == []
         shutil.copy2(ROOT / "tests/omarchy-plugins/shell.qml", runtime / "shell.qml")
         process = subprocess.Popen([*DBUS, "qs", "--no-color", "-p", str(runtime)],
-                                   env=dict(env, OMARCHY_PATH=str(runtime / "compat/omarchy")),
+                                   env=dict(env, OMARCHY_PATH=str(runtime / "compat/omarchy"),
+                                            QS_REDUCED_MOTION="1"),
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
             output, _ = process.communicate(timeout=35)

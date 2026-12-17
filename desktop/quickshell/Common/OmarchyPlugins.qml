@@ -17,6 +17,17 @@ Singleton {
     property bool syncing: false
     readonly property bool ready: true
     readonly property bool replacementActive: replacing
+    // The bar's thickness on a screen, to clear it by: a replacement bar's own
+    // answer, or the native bar's inner edge (its floating margin included).
+    function barSizeFor(screenName) {
+        const record = records[(UserPlugins.barConfig.id || "") + ":bar"];
+        const bar = replacing && record ? record.host.instance : null;
+        if (bar && typeof bar.barSizeFor === "function") {
+            const size = Number(bar.barSizeFor(screenName));
+            return Number.isFinite(size) && size > 0 ? size : barState.barSize;
+        }
+        return bar ? barState.barSize : Theme.barTopMargin + Theme.barHeight;
+    }
     readonly property var barState: {
         const record = records[(UserPlugins.barConfig.id || "") + ":bar"];
         const bar = replacing && record ? record.host.instance : null;

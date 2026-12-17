@@ -33,6 +33,10 @@ PopupWindow {
   readonly property real screenH: popupScreen ? popupScreen.height : 0
   readonly property real barW: anchorWindow ? anchorWindow.width : 0
   readonly property real barH: anchorWindow ? anchorWindow.height : 0
+  // Upstream's bar-strip thickness: the native bar's visible inner edge, or the
+  // replacement bar window's depth.
+  readonly property real barThickness: !bar ? 0 : (attachedToBar ? bar.popoutEdge
+    : ((bar.position === "left" || bar.position === "right") ? barW : barH))
   readonly property real availableCardWidth: screenW > 0
     ? Math.max(120, screenW - ((bar && (bar.position === "left" || bar.position === "right")) ? barW : 0) - root.margin * 2)
     : 0

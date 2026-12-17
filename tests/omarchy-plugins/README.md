@@ -10,8 +10,10 @@ Unmodified upstream files:
   `bar/{manifest.json,Bar.qml,BarModel.js}`: the same Omarchy commit and license,
   from `shell/plugins/services/media` and `shell/plugins/bar`.
 
-These files remain byte-for-byte upstream fixtures. `contract/*.qml` and
-`shell.qml` are local test harnesses. Tests install disposable packages and
+These files remain byte-for-byte upstream fixtures. `contract/*.qml`,
+`contract/i18n/en.json` and `shell.qml` are local test harnesses; the contract
+widget also probes later upstream API (Style motion, `barThickness`, I18n and
+Translations) that current plugins such as Solfa use. Tests install disposable packages and
 run the actual Quickshell engine on two headless Sway outputs to exercise
 lifecycle, settings, shared services and replacement bars. Native widgets,
 Pomodoro and Spacer also run through runtime replacement and rollback.

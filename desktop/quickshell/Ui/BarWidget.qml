@@ -16,6 +16,14 @@ Item {
   property var bar: null
   property string moduleName: ""
   property var settings: ({})
+  // Later upstream slot properties. The native bar has no tray drawer and keeps
+  // widgets at fixed widths, so these stay at upstream's defaults here.
+  //   fixedEdge       - the edge that stays put when the widget grows
+  //   inTraySection   - whether it sits in the tray's drawer
+  //   underFullscreen - whether a fullscreen window covers the bar
+  property string fixedEdge: "center"
+  property bool inTraySection: false
+  property bool underFullscreen: false
 
   // Bar geometry, lifted off the host. Widgets read these constantly to pick
   // between horizontal/vertical layouts; defining them on the base keeps the

@@ -140,6 +140,17 @@ RowCluster {
         maximumLines: 4
     }
 
+    // Written for a newer Omarchy shell than Cybex OS implements: name the
+    // missing pieces once, instead of leaving only per-binding QML errors.
+    SettingsHint {
+        width: parent.width
+        visible: (root.plugin.compatibility || "") !== ""
+        text: I18n.format("Made for a newer Omarchy shell. Cybex OS does not have %1 yet, so the parts that use it may not work.",
+            [(root.plugin.apiGaps || []).join(", ")])
+        tone: "warning"
+        maximumLines: 3
+    }
+
     FieldRow {
         id: cloneRow
         width: parent.width

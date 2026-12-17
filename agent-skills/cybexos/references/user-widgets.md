@@ -31,7 +31,10 @@ read it before implementing behavior. In a checkout, read the same contract at
 6. Verify the widget in the bar and run `cybex plugin list` again.
    API/manifest problems appear there; QML load errors appear on the widget's
    error tooltip. Use `cybex plugin disable <id>` to recover without
-   deleting code, preferences, or data.
+   deleting code, preferences, or data. An Omarchy package marked "needs
+   newer API" uses upstream shell symbols Cybex OS lacks; its list line names
+   them. Disable and remove do not stop programs a plugin started;
+   `cybex plugin remove <id> --stop-processes` does.
 
 API 1 supports left, center and right plugin sections. Native widgets default
 to the right section; move them with `cybex plugin move-widget <id> left|center|right <index>`

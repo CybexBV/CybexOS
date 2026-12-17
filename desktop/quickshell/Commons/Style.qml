@@ -75,6 +75,10 @@ QtObject {
     return v.length > 0 ? v : fallback
   }
 
+  // Touchpad deltas reach shell layers already scaled by Hyprland's touchpad
+  // scroll_factor, without the per-window boost terminals get; 3.0 feels like foot at 1.5.
+  readonly property real touchpadScrollFactor: 3.0
+
   readonly property string normalColorToken: styleString("normal-color", "foreground")
   readonly property string hoverColorToken: styleString("hover-cursor-color", "foreground")
   readonly property string selectedColorToken: styleString("selected-color", "foreground")
@@ -268,6 +272,14 @@ QtObject {
     readonly property int popupPadding: root.spacingToken("popup-padding", 14)
   }
 
+  // Room a panel hero's icon takes before its title. Glyphs differ in width
+  // (Bluetooth's is half of Audio's), so the title is set past this slot and
+  // not past the glyph, and lands at the same spot in every panel.
+  readonly property int heroIconSlot: Math.round(font.display * 7 / 6)
+  function heroTitleInset(iconWidth) {
+    return space(14) + Math.max(0, heroIconSlot - iconWidth)
+  }
+
   // ---------------------------------------------------------- typography
   //
   // `fontFamily` defaults to "monospace" so the bar and every qs.Ui
@@ -362,11 +374,34 @@ QtObject {
   readonly property var bar: QtObject {
     readonly property int sizeHorizontal: root.barToken("size-horizontal", 26)
     readonly property int sizeVertical:   root.barToken("size-vertical",   28)
+    // Calibrated notch cutout height in logical px; 0 means derive it. The
+    // native bar has no notch handling, so only an explicit token sets it.
+    readonly property int notchHeight: {
+      var v = Number(root.barOverrides["notch-height"])
+      return (isFinite(v) && v > 0) ? Math.round(v) : 0
+    }
     readonly property int iconSlot:       root.barToken("icon-slot",       27)
     readonly property int iconCanvas:     root.barToken("icon-canvas",     16)
     readonly property int iconFont:       root.barToken("icon-font",       13)
+    readonly property int iconSize:       Math.min(iconCanvas, root.barToken("icon-size", 12))
     readonly property int statusSlot:     root.barToken("status-slot",     21)
   }
+
+  // Motion, from upstream's later Style. Upstream follows Hyprland's
+  // `animations:enabled` (`omarchy toggle animations`); Cybex OS follows its
+  // own Reduce motion setting instead, which also covers power saver and
+  // QS_REDUCED_MOTION. Every animation that runs for duration(ms) then
+  // takes 0 ms, so nothing is drawn in between.
+  property bool reduceMotion: Host.Theme.reducedMotion
+
+  function duration(ms) {
+    return reduceMotion ? 0 : ms
+  }
+
+  // A strong ease-out, for anything appearing or moving in answer to the
+  // pointer: it starts at once and settles without a bounce. Use it as
+  // `easing.type: Easing.BezierSpline; easing.bezierCurve: Style.easeOut`.
+  readonly property var easeOut: [0.23, 1.0, 0.32, 1.0, 1.0, 1.0]
 
 
   function applyShellValues(values) {
@@ -393,7 +428,9 @@ QtObject {
       } else if (section === "bar") {
         if (key === "scale-with-font") {
           nextBarScaleWithFont = boolToken(raw, nextBarScaleWithFont)
-        } else if (key === "size-horizontal" || key === "size-vertical") {
+        } else if (key === "size-horizontal" || key === "size-vertical" || key === "notch-height"
+          || key === "icon-slot" || key === "icon-canvas" || key === "icon-font"
+          || key === "icon-size" || key === "status-slot") {
           var b = parseInt(raw, 10)
           if (isFinite(b)) barOut[key] = b
         }
