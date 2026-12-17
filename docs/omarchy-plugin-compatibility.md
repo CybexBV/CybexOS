@@ -336,7 +336,7 @@ only draws or computes; it does not port what needs Omarchy's own backends.
 | `AudioNodes`, `PulseAudio`, `UntypedInput` | | PipeWire node hints, `pactl subscribe` and `wpctl` input control |
 | `InputDevices`, `InputMethodState` | | `inotifywait` device watching and the Fcitx profile reader |
 | `Ui` (new) | `BarIconContent`, `EdgeMist`, `FilterInput`, `HeroButton`, `IconContentBounds`, `PopupMenuRow`, `SizedImage`, `WheelScroll` | `OverlayWindow` (places itself on Hyprland monitors) |
-| `Ui` (changed) | `KeyboardPanel`'s lazy `content`, `contentRequested`, `loadedContent`, `loadedContentHeight` and `ensureContent()`, which every upstream panel plugin now uses; `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld` and the `modifiers` argument of `activateRequested`/`textKey`; the plugin bar's `barSizeFor`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch` |
+| `Ui` (changed) | `KeyboardPanel`'s lazy `content`, `contentRequested`, `loadedContent`, `loadedContentHeight` and `ensureContent()`, which every upstream panel plugin now uses; `KeyboardPanel`/`PopupCard.barThickness`; `BarWidget.fixedEdge`/`inTraySection`/`underFullscreen` (upstream defaults); `BarIndicator.revealWhenInactive`; `TextField.revealed`/`trailingPadding`; `PanelActionButton.iconSource`/`outlined`; `PanelKeyCatcher.reorderable`, `reorderableSideways`, `reorderRequested`, `reorderSidewaysRequested`, `shiftHeld`, the `modifiers` argument of `activateRequested`/`textKey`, mirrored sideways keys and Delete; `barSizeFor` on the plugin bar and on `api.bar`, `popoutAlignOf`, `notePopoutCard`, `popoutCardFor`, `barHidden`, `sessionLocked`, `traySectionDragActive`, `traySectionPopoutOpen` (idle values) | Rewrites of `BarIconButton`, `WidgetButton` and `OpticalGlyph` (optical icon metrics: `iconSize`, `labelText`, `paintedWidth` and others); `BackgroundMedia`'s decode options (Cybex OS keeps video); `MultiSelect`'s process refactor; `mirrored` on `PanelSlider` and `ToggleSwitch` |
 
 `barThickness` is the distance from the screen edge to the bar's inner edge:
 on the native bar its visible edge, floating margin included (the same edge
@@ -369,7 +369,8 @@ symbols that are provided, and those that are not, with the upstream commit
 they were checked against. When the shell scans plugins, and on
 `cybex plugin add`/`update`, the loader reads each Omarchy package's QML for
 the missing ones (only in files that import `qs.Commons` or `qs.Ui`, ignoring
-comments, strings, the package's own same-named files and names it binds with
+comments, strings, a `test`/`tests` folder, the package's own same-named
+files in that folder or a folder it imports, and names it binds with
 `import … as`). A package that
 uses one gets a single diagnostic, for example "Targets a newer Omarchy shell
 API than Cybex OS implements: AudioNodes". `cybex plugin list` marks it

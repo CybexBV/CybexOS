@@ -19,6 +19,11 @@ QtObject {
         readonly property int barSize: OmarchyPlugins.barState.barSize
         readonly property string fontFamily: OmarchyPlugins.barState.fontFamily
         readonly property string position: OmarchyPlugins.barState.position
+        // Upstream answers each screen's thickness (notch floor included).
+        // The native bar has one thickness on every screen.
+        function barSizeFor(screenName) {
+            return barSize;
+        }
     }
 
     function owns(id) {

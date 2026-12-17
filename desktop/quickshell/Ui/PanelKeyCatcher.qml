@@ -98,10 +98,13 @@ Item {
     if (event.key === Qt.Key_Up || event.text === "k") {
       moveRequested(0, -1); event.accepted = true; return
     }
-    if (event.key === Qt.Key_Right || event.text === "l") {
+    // Right-to-left layouts swap the sideways keys, as upstream does.
+    const right = event.key === Qt.Key_Right || event.text === "l"
+    const left = event.key === Qt.Key_Left || event.text === "h"
+    if (LayoutMirroring.enabled ? left : right) {
       moveRequested(1, 0); event.accepted = true; return
     }
-    if (event.key === Qt.Key_Left || event.text === "h") {
+    if (LayoutMirroring.enabled ? right : left) {
       moveRequested(-1, 0); event.accepted = true; return
     }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -111,7 +114,7 @@ Item {
     if (event.key === Qt.Key_Space) {
       activateRequested(event.modifiers); event.accepted = true; return
     }
-    if (event.text === "x" || event.text === "X") {
+    if (event.key === Qt.Key_Delete || event.text === "x" || event.text === "X") {
       deleteRequested(); event.accepted = true; return
     }
     if (event.text && event.text.length === 1) {

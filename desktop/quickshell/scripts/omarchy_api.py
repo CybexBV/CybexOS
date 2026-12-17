@@ -20,6 +20,8 @@ Keep both tables current when porting from upstream:
 from __future__ import annotations
 
 from pathlib import Path
+import json
+import os
 import re
 
 CHECKED_AGAINST = "29239a5bd91041f408aa17ce07e92cb4f918c2bb"  # omacom/omarchy quattro, 2026-12-16
@@ -39,7 +41,8 @@ PROVIDED = {
         "PopupMenuRow", "SizedImage", "WheelScroll",
         "BarWidget.fixedEdge", "BarWidget.inTraySection", "BarWidget.underFullscreen",
         "BarIndicator.revealWhenInactive", "TextField.revealed", "PanelActionButton.iconSource",
-        "PanelActionButton.outlined", "PanelKeyCatcher.reorderable", "PanelKeyCatcher.shiftHeld",
+        "PanelActionButton.outlined", "PanelKeyCatcher.reorderable", "PanelKeyCatcher.reorderableSideways",
+        "PanelKeyCatcher.shiftHeld", "TextField.trailingPadding",
         "KeyboardPanel.barThickness", "PopupCard.barThickness",
         "KeyboardPanel.content", "KeyboardPanel.contentRequested", "KeyboardPanel.loadedContent",
         "KeyboardPanel.loadedContentHeight", "KeyboardPanel.ensureContent",
@@ -64,6 +67,10 @@ MISSING = {
     "qs.Ui": ["OverlayWindow"],
 }
 
+# Names the scan results cache: a new pin or an edited MISSING table rescans.
+TABLE = CHECKED_AGAINST + ":" + json.dumps(MISSING, sort_keys=True)
+
+
 def later_names() -> list[str]:
     """Whole types and singletons qs.Commons and qs.Ui gained after the pin."""
     return [symbol for module in ("qs.Commons", "qs.Ui") for symbol in PROVIDED[module] if "." not in symbol]
@@ -74,10 +81,13 @@ IMPORT = re.compile(r"^[ \t]*import[ \t]+(qs\.(?:Commons|Ui))(?:[ \t]+\d+(?:\.\d
 # Any other import bound to a name: `import "pulse.js" as PulseAudio` makes
 # PulseAudio the package's own, not a missing host singleton.
 BOUND = re.compile(r"^[ \t]*import[ \t]+\S+(?:[ \t]+\d+(?:\.\d+)?)?[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*)", re.M)
-# One pass, so a quote inside a comment or // inside a string cannot confuse
-# the other: strings become "" and comments a space. Template literals count
-# as strings.
+# Strings and comments, matched in one pass so a quote inside a comment or //
+# inside a string cannot confuse the other. Template literals count as strings.
 NOISE = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|/\*.*?\*/|//[^\n]*", re.S)
+# `import "components"`: that folder's types join the file's own.
+FOLDER = re.compile(r"^[ \t]*import[ \t]+\"([^\"\n]+)\"(?:[ \t]+\d+(?:\.\d+)?)?[ \t]*;?[ \t]*$", re.M)
+# A package's own tests do not run in the shell.
+SKIPPED = {"test", "tests"}
 MAX_FILES = 400
 MAX_BYTES = 1024 * 1024
 
@@ -103,14 +113,19 @@ def _patterns(module: str, prefix: str, local: set[str]) -> list[tuple[str, re.P
 
 def api_gaps(directory: Path) -> list[str]:
     """Known missing upstream symbols the package's QML references, sorted."""
-    directory = Path(directory)
+    directory = Path(os.path.normpath(directory))
     gaps: set[str] = set()
     files = 0
     try:
-        candidates = sorted(directory.rglob("*.qml"))
+        candidates = sorted(path for path in directory.rglob("*.qml")
+                            if not SKIPPED.intersection(path.relative_to(directory).parts[:-1]))
     except OSError:
         return []
-    local = {path.stem for path in candidates}
+    # QML finds a bare type name in the file's own directory and in the
+    # directories it imports unqualified.
+    stems: dict[Path, set[str]] = {}
+    for path in candidates:
+        stems.setdefault(path.parent, set()).add(path.stem)
     for path in candidates:
         if files >= MAX_FILES:
             break
@@ -121,12 +136,17 @@ def api_gaps(directory: Path) -> list[str]:
         except (OSError, UnicodeDecodeError):
             continue
         files += 1
-        imports = IMPORT.findall(text)
+        # Comments go first so a commented-out import or type counts for
+        # nothing; strings stay for the import lines, then go too.
+        bare = NOISE.sub(lambda match: match.group(0) if match.group(0)[0] in "\"'`" else " ", text)
+        imports = IMPORT.findall(bare)
         if not imports:
             continue
-        own = local | set(BOUND.findall(text)) - {alias for _, alias in imports}
-        # Strings and comments do not reference types; blank them first.
-        code = NOISE.sub(lambda match: '""' if match.group(0)[0] in "\"'`" else " ", text)
+        local = set(stems.get(path.parent, ()))
+        for folder in FOLDER.findall(bare):
+            local |= stems.get(Path(os.path.normpath(path.parent / folder)), set())
+        own = local | set(BOUND.findall(bare)) - {alias for _, alias in imports}
+        code = NOISE.sub(lambda match: '""' if match.group(0)[0] in "\"'`" else " ", bare)
         for module, alias in imports:
             for symbol, pattern in _patterns(module, alias + "." if alias else "", own):
                 if symbol not in gaps and pattern.search(code):

@@ -242,8 +242,8 @@ def attach_api_gaps(result: dict, packages: Path, runtime: Path | None = None) -
             cache = json.loads(cache_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             cache = {}
-        if not isinstance(cache, dict) or cache.get("table") != omarchy_api.CHECKED_AGAINST:
-            cache = {"table": omarchy_api.CHECKED_AGAINST}
+        if not isinstance(cache, dict) or cache.get("table") != omarchy_api.TABLE:
+            cache = {"table": omarchy_api.TABLE}
     before = json.dumps(cache, sort_keys=True)
     seen = set()
     now = time.time_ns()
@@ -714,7 +714,7 @@ def plugin_processes(paths: list[Path]) -> list[tuple[int, str, str]]:
     Returns (pid, start time, command line) so a later signal can make sure
     the PID still belongs to the same process.
     """
-    patterns = [re.compile(re.escape(str(path)) + r"(?![A-Za-z0-9_.-])") for path in paths]
+    patterns = [re.compile(r"(?<![A-Za-z0-9_./-])" + re.escape(str(path)) + r"(?![A-Za-z0-9_.-])") for path in paths]
     found = []
     me = os.getuid()
     skip = {os.getpid(), os.getppid()}
@@ -748,7 +748,7 @@ def stop_processes(processes: list[tuple[int, str, str]], timeout: float = 3.0) 
         if same(pid, started):
             try:
                 os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
+            except OSError:  # gone, or no longer ours to signal
                 pass
     deadline = time.monotonic() + timeout
     alive = [(pid, started) for pid, started, _ in processes]
@@ -759,7 +759,7 @@ def stop_processes(processes: list[tuple[int, str, str]], timeout: float = 3.0) 
         if same(pid, started):
             try:
                 os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except OSError:  # gone, or no longer ours to signal
                 pass
     time.sleep(0.1)
     return [pid for pid, started in alive if same(pid, started)]
@@ -972,8 +972,8 @@ def main() -> int:
                 if leftover and not args.stop_processes and sys.stdin.isatty() and sys.stdout.isatty():
                     try:
                         args.stop_processes = input("Stop them? [y/N] ").strip().lower() in ("y", "yes")
-                    except EOFError:
-                        pass
+                    except (EOFError, KeyboardInterrupt):
+                        print()
                 if leftover and args.stop_processes:
                     survivors = stop_processes(leftover)
                     print(f"Stopped {len(leftover) - len(survivors)} program(s) {args.id} had started.")

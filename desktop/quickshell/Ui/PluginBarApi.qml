@@ -60,7 +60,7 @@ QtObject {
 
   // Upstream keeps each open popout's card for click forwarding. Native
   // popouts coordinate through requestPopout/releasePopout instead.
-  function notePopoutCard(owner, card) {
+  function notePopoutCard(card) {
   }
 
   function popoutCardFor(owner) {

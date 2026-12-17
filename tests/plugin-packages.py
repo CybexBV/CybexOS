@@ -195,10 +195,21 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     (newer / "HeroButton.qml").write_text("import QtQuick\nItem {}\n")
     (newer / "sub").mkdir()
     (newer / "sub/Other.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
+    # Types are found per folder: an imported folder's PulseAudio is its own,
+    # another folder's bare PulseAudio is the host's missing one.
+    (newer / "parts").mkdir()
+    (newer / "parts/Near.qml").write_text("import QtQuick\nimport qs.Commons\nimport \"..\"\n"
+                                          "Item { property int l: PulseAudio.level }\n")
+    (newer / "deep").mkdir()
+    (newer / "deep/Far.qml").write_text("import QtQuick\nimport qs.Commons\nItem { property int l: PulseAudio.level }\n")
+    # A commented-out import and the package's own tests count for nothing.
+    (newer / "Old.qml").write_text("import QtQuick\n// import qs.Commons\nItem { property var a: InputMethodState.active }\n")
+    (newer / "tests").mkdir()
+    (newer / "tests/Probe.qml").write_text("import QtQuick\nimport qs.Commons\nItem { property var a: InputMethodState.active }\n")
     git_in(newer, "add", ".")
     git_in(newer, "commit", "-m", "newer")
     added = cli("add", newer)
-    expected = ["AudioNodes", "OverlayWindow", "UntypedInput", "Util.childEnvPrefix"]
+    expected = ["AudioNodes", "OverlayWindow", "PulseAudio", "UntypedInput", "Util.childEnvPrefix"]
     assert "Warning: Targets a newer Omarchy shell API" in added and ", ".join(expected) in added, added
     listed = next(item for item in json.loads(cli("list"))["plugins"] if item["id"] == "example.newer")
     assert listed["apiGaps"] == expected, listed
@@ -213,7 +224,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     (packages / "example.newer/Widget.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
     listed = next(item for item in json.loads(cli("list", "--runtime-root", runtime))["plugins"]
                   if item["id"] == "example.newer")
-    assert listed["apiGaps"] == ["UntypedInput"], listed
+    assert listed["apiGaps"] == ["PulseAudio", "UntypedInput"], listed
     # The shell's private copy gives the package's own HeroButton.qml back its
     # precedence over the later qs.Ui HeroButton; other directories are left alone.
     cli("enable", "example.newer")
