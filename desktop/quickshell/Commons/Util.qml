@@ -1,11 +1,24 @@
+// Adapted from Omarchy; see ../compat/omarchy/README.md.
 pragma Singleton
 import Quickshell
 import QtQuick
+import "." as Commons
 
 // Shared utility helpers used across plugins. Pure functions only — no
 // state. Anything stateful belongs on Color, Style, or a service.
 QtObject {
   id: root
+
+  // Manual click forwarding must honor the same clipping as Qt's hit test.
+  // Collapsed drawers keep their children laid out beyond the visible edge.
+  function itemContainsPoint(target, source, x, y) {
+    if (!target || !target.contains(target.mapFromItem(source, x, y))) return false
+    for (var item = target; item; item = item.parent) {
+      if (!item.visible || item.opacity === 0 || !item.enabled) return false
+      if (item.clip && !item.contains(item.mapFromItem(source, x, y))) return false
+    }
+    return true
+  }
 
   function clamp(value, min, max) {
     var n = Number(value)
@@ -28,6 +41,22 @@ QtObject {
     return { steps: steps, remainder: total - steps * 120 }
   }
 
+  function clampContentY(flick, y) {
+    var bottom = flick.originY + Math.max(0, flick.contentHeight - flick.height)
+    flick.contentY = Math.max(flick.originY, Math.min(bottom, y))
+  }
+
+  function wheelScroll(flick, event, step) {
+    var delta = event.pixelDelta.y * Commons.Style.touchpadScrollFactor || event.angleDelta.y / 120 * step
+    clampContentY(flick, flick.contentY - delta)
+    event.accepted = true
+  }
+
+  // The color a share t of the way from a to b, alpha included.
+  function mix(a, b, t) {
+    return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+  }
+
   // Compose a base color with an opacity. Accepts a color object or a hex
   // string; null/undefined yields transparent black at the requested alpha.
   function alpha(c, opacity) {
@@ -35,6 +64,17 @@ QtObject {
     if (!c) return Qt.rgba(0, 0, 0, a)
     if (typeof c === "string") c = Qt.color(c)
     return Qt.rgba(c.r, c.g, c.b, a)
+  }
+
+  // Relative luminance (WCAG) of a Qt color, in 0..1.
+  function luminance(color) {
+    if (!color) return 0
+    function channel(value) {
+      var c = Number(value)
+      if (!isFinite(c)) return 0
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
   }
 
   // file:// URL with each path segment percent-encoded so spaces and
@@ -65,6 +105,19 @@ QtObject {
   // xdg-open) need. Prefer this over execDetached for anything built from input.
   function execArgv(argv) {
     Quickshell.execDetached(["bash", "-lc", 'exec "$@"', "bash"].concat(argv))
+  }
+
+  // A notification from plugin code: "low" (the default), "normal" or
+  // "critical". Upstream hands it to its in-process notification service; here
+  // a ShellIpc "notifications" target answers when a plugin provides one, and
+  // otherwise the bundled helper sends it to the desktop's notification
+  // service over D-Bus.
+  function notify(summary, body, urgency) {
+    var level = urgency || "low"
+    if (Commons.IpcRegistry.call("notifications", "notify", [summary, body || "", level]).ran) return
+    var omarchy = Quickshell.env("OMARCHY_PATH") || (Quickshell.shellDir + "/compat/omarchy")
+    Quickshell.execDetached([omarchy + "/bin/omarchy-notification-send", "-u", level, String(summary || "")]
+      .concat(body ? [String(body)] : []))
   }
 
   function isPlainObject(value) {
@@ -108,6 +161,20 @@ QtObject {
   // True only when the event would actually change the text, so an empty
   // filter never swallows the key — panels keep their own empty-filter
   // fallbacks (e.g. menu back-navigation) in later branches.
+  // The arrow a horizontal key press means along the reading direction: in a
+  // right-to-left layout, mirrored, Left moves forward and Right back. With
+  // vim set, h and l count as Left and Right too.
+  function readingKey(event, vim) {
+    var key = event.key
+    if (vim && (key === Qt.Key_H || event.text === "h")) key = Qt.Key_Left
+    else if (vim && (key === Qt.Key_L || event.text === "l")) key = Qt.Key_Right
+    if (Commons.I18n.rightToLeft) {
+      if (key === Qt.Key_Left) return Qt.Key_Right
+      if (key === Qt.Key_Right) return Qt.Key_Left
+    }
+    return key
+  }
+
   function editsFilter(event, text) {
     if (!text) return false
     // Alt/Meta-modified sequences belong to other shortcuts — never edit here.

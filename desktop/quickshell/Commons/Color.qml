@@ -21,6 +21,12 @@ QtObject {
   property color accent: sessionPalette.accent || Host.Theme.barAccent
   property color urgent: sessionPalette.urgent || Host.Theme.red
   property color muted: sessionPalette.muted || Host.Theme.barTextMid
+  // Later upstream roles: a caution color and the boot splash's palette,
+  // which Cybex OS draws in its own colors.
+  property color warning: sessionPalette.warning || Host.Theme.amber
+  property color splashForeground: sessionPalette.splashForeground || root.foreground
+  property color splashBackground: sessionPalette.splashBackground || root.background
+  property color splashAccent: sessionPalette.splashAccent || root.accent
 
   property var sessionPalette: ({})
   property var sessionShellValues: ({})
