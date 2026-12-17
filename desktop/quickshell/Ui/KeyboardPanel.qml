@@ -183,6 +183,10 @@ PanelWindow {
   readonly property real barH: anchorWindow ? anchorWindow.height : 0
   readonly property real barDepth: attachedToBar ? bar.popoutEdge
     : ((barPos === "top" || barPos === "bottom") ? barH : barW)
+  // Upstream's name for the same edge: the distance from the screen edge to
+  // the bar strip's inner edge. Plugins probe `"barThickness" in panel`
+  // before drawing bridges between their bar pill and the card.
+  readonly property real barThickness: barDepth
   readonly property point cardOrigin: {
     if (!anchorItem || !bar) return Qt.point(margin, margin)
     var x = 0, y = 0
