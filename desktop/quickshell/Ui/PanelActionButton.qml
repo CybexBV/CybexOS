@@ -31,6 +31,8 @@ BorderSurface {
   id: root
 
   property string iconText: ""
+  // An app's own icon in place of the glyph, when it has one.
+  property string iconSource: ""
   property string tooltipText: ""
   property color foreground: Commons.Color.foreground
   property color hoverColor: foreground
@@ -41,6 +43,9 @@ BorderSurface {
   property bool focusable: false
   property bool hasCursor: false
   property bool bordered: false
+  // Lit by an accent outline and glyph instead of a fill, as the agents
+  // panel's buttons are.
+  property bool outlined: false
 
   signal clicked()
   signal hovered(bool isHovered)
@@ -61,25 +66,40 @@ BorderSurface {
   readonly property bool _hot: (mouse.containsMouse || root.hasCursor) && root.enabled
   readonly property var _borderSpec: _showFocusRing
     ? Border.controlSpec("focus", hoverColor, hoverColor)
-    : (_hot && bordered
+    : (_hot && outlined
+      ? Border.controlSpec("hover-cursor", Commons.Color.accent, Commons.Color.accent)
+    : _hot && bordered
       ? Border.controlSpec("hover-cursor", hoverColor, hoverColor)
       : (bordered ? Border.controlSpec("normal", foreground, Commons.Color.accent) : Border.none()))
 
   color: _showFocusRing
     ? Style.focusFillFor(hoverColor, hoverColor)
-    : (_hot
+    : (_hot && !outlined
       ? Style.hoverFillFor(hoverColor, hoverColor)
       : "transparent")
   borderSpec: _borderSpec
 
   Behavior on color { ColorAnimation { duration: Host.Theme.chipFadeDuration / 2 } }
 
+  Image {
+    visible: root.iconSource !== ""
+    anchors.centerIn: parent
+    width: Math.round(root.fontSize * 1.15)
+    height: width
+    sourceSize: Qt.size(width * 2, height * 2)
+    source: root.iconSource
+    fillMode: Image.PreserveAspectFit
+    smooth: true
+    opacity: root.enabled ? 1 : 0.5
+  }
+
   Text {
+    visible: root.iconSource === ""
     textFormat: Text.PlainText
     anchors.centerIn: parent
     text: root.iconText
     color: root.enabled
-      ? (root._hot ? root.hoverColor : root.foreground)
+      ? (root._hot ? (root.outlined ? Commons.Color.accent : root.hoverColor) : root.foreground)
       : Qt.darker(root.foreground, 2.0)
     font.family: root.fontFamily
     font.pixelSize: root.fontSize
