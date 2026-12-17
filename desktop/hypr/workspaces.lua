@@ -306,7 +306,11 @@ end
 local function write_snapshot()
   local all_monitors, monitor_rows, workspace_rows, minimized_rows = monitors(), data.array(), data.array(), data.array()
   local by_name, included = {}, {}
-  local live = hl.get_workspaces()
+  -- Special workspaces may omit a numeric id; filter to regular ones before sorting.
+  local live = {}
+  for _, workspace in ipairs(hl.get_workspaces()) do
+    if model.regular(workspace) then live[#live + 1] = workspace end
+  end
   local function add(row, workspace_id, number, guest, owner)
     if included[workspace_id] then return end
     included[workspace_id] = true
@@ -330,7 +334,7 @@ local function write_snapshot()
   end
   table.sort(live, function(a, b) return a.id < b.id end)
   for _, workspace in ipairs(live) do
-    if model.regular(workspace) and not included[workspace.id] then
+    if not included[workspace.id] then
       local row = by_name[monitor_name(workspace.monitor)] or monitor_rows[1]
       if row then
         local owner = model.owner(assignments.assignments, workspace.id)
