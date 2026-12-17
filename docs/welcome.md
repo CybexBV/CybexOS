@@ -88,7 +88,8 @@ secondary **Load wallpapers** button. A fresh installation shows a plain
 background until you pick an image.
 
 **Style** chooses dark or light, where the accent comes from (your
-wallpaper, a Cybex OS theme or one colour of your own), the text size and
+wallpaper, a Cybex OS theme or one colour of your own; a fresh installation
+starts on the Prompt theme), the text size and
 glass. Each is a single choice and reads as one: a radio dot, and a tinted
 card for the chosen look. The glass switch has the installer's off edge,
 which keeps 3:1 against the page. A preview beside the choices is drawn with
@@ -216,7 +217,8 @@ with a test-only IPC target. Shortcut state is served by a fake `hyprctl`
 - real Matugen generation for the default and selected images, light/dark
   palettes, explicit fixed-colour preservation, and Style → Shortcuts navigation;
 - switching from a named theme to One accent colour with the actual keyboard
-  controls, clearing the preset palette and applying each of the six accents;
+  controls, returning to the default (Prompt) palette and applying each of the
+  six accents;
 - Space typing in Wallhaven search without a request;
 - the Space peek, by comparing a frame taken while Space is held (past the
   key-repeat delay) with a desktop-only frame;

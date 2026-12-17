@@ -46,6 +46,8 @@ import tempfile
 import zipfile
 
 SCHEMA = 1
+# The built-in theme a fresh installation shows, listed first.
+DEFAULT_THEME = 'prompt'
 THEME_FILE = 'theme.json'
 # Where an installed theme came from. Written by install(), never by authors.
 SOURCE_FILE = '.source.json'
@@ -89,17 +91,22 @@ URL_MAX = 512
 # The appearance values a theme reads from or writes to shell.json, with the
 # defaults SettingsHelpers.defaults() gives them (a node test keeps the two
 # equal). Used to describe the current appearance without a running shell.
+# A fresh installation looks like the Prompt theme (DEFAULT_THEME): these are
+# its settings_patch() values, with no theme recorded as applied.
 APPEARANCE_DEFAULTS = {
     'theme': '',
     'themeMode': 'dark',
-    'paletteMode': 'wallpaper',
-    'accent': '#60a5fa',
+    'paletteMode': 'fixed',
+    'accent': '#d4d7e1',
     'font': 'grotesk',
-    'barColorMode': 'default',
-    'barCustomHue': 230,
-    'barCustomSaturation': 14,
-    'barCustomLightness': 9,
-    'themePalette': {'mode': '', **{key: '' for key in PALETTE_KEYS}},
+    'barColorMode': 'custom',
+    'barCustomHue': 231,
+    'barCustomSaturation': 15,
+    'barCustomLightness': 18,
+    'themePalette': {'mode': 'dark', 'background': '#282a36', 'surface': '#313341',
+                     'surfaceRaised': '#3b3e4f', 'text': '#f8f8f2', 'textMuted': '#d4d7e1',
+                     'textDim': '#9aa0b5', 'red': '#f7607a', 'amber': '#ffc46b',
+                     'green': '#7ee2a0'},
     'wall': '',
     'wallDir': '~/Pictures/Wallpapers',
 }
@@ -422,7 +429,7 @@ def catalogue(builtin=None, user=None):
         except ThemeError as error:
             invalid.append({'id': entry.name, 'error': str(error)})
     builtin_ids = {theme['id'] for theme in themes}
-    themes.sort(key=lambda theme: (theme['id'] != 'cybexos', theme['name'].lower()))
+    themes.sort(key=lambda theme: (theme['id'] != DEFAULT_THEME, theme['name'].lower()))
     personal = []
     for entry in _theme_dirs(user):
         if entry.name in builtin_ids:

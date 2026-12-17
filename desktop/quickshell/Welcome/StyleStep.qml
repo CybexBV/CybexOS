@@ -11,7 +11,9 @@ import "../Common"
 // while the keyboard drives the guide (2026-11-24 review).
 Item {
     id: root
-    readonly property var accents: [Settings.defaults.accent, "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
+    // Cybex blue leads: the default accent is Prompt's own grey, and that
+    // swatch on Prompt's surfaces would be the Prompt theme itself.
+    readonly property var accents: ["#60a5fa", "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
     // Where the accent comes from: the wallpaper, an unmodified theme, or
     // a colour of the person's own.
     readonly property string source: Settings.paletteMode === "wallpaper" ? "wallpaper"
@@ -24,8 +26,8 @@ Item {
 
     function useAccent(colour) {
         // Fixed palettes are also used by named themes. Leave the preset
-        // explicitly, including its surface colours, even when this accent
-        // already matches the preset's accent.
+        // explicitly, back to the default (Prompt) surface colours, even when
+        // this accent already matches the preset's accent.
         Settings.set("theme", "");
         Settings.set("themePalette", Settings.defaults.themePalette);
         Settings.set("paletteMode", "fixed");

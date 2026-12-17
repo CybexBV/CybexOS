@@ -27,15 +27,18 @@ test("defaults carry the design values", () => {
     assert.equal(d.reducedMotion, false);
     assert.equal(d.textScale, "default");
     assert.equal(d.interfaceDensity, "default");
-    assert.equal(d.barColorMode, "default");
+    // The Prompt theme's bar, accent and palette are the default look.
+    assert.equal(d.barColorMode, "custom");
     assert.deepEqual(
         [d.barCustomHue, d.barCustomSaturation, d.barCustomLightness],
-        [230, 14, 9]);
+        [231, 15, 18]);
     assert.equal(d.barHeight, 36);
     assert.equal(d.barRadius, 11);
     assert.equal(d.font, "grotesk");
-    assert.equal(d.accent, "#60a5fa");
-    assert.equal(d.paletteMode, "wallpaper");
+    assert.equal(d.accent, "#d4d7e1");
+    assert.equal(d.paletteMode, "fixed");
+    assert.equal(d.theme, "");
+    assert.equal(d.themePalette.background, "#282a36");
     assert.equal(d.position, "top");
     assert.equal(d.barStyle, "hug");
     assert.equal(d.gap, 8);
@@ -178,8 +181,8 @@ test("custom menubar HSL is deterministic and persisted input is bounded", () =>
         glassEnabled: "no", barColorMode: "neon", barCustomHue: "blue"
     });
     assert.equal(invalid.glassEnabled, false);
-    assert.equal(invalid.barColorMode, "default");
-    assert.equal(invalid.barCustomHue, 230);
+    assert.equal(invalid.barColorMode, "custom");
+    assert.equal(invalid.barCustomHue, 231);
 });
 
 test("the automatic menubar palette keeps copy at AA contrast", () => {
@@ -379,7 +382,7 @@ test("merge over a partial object fills the rest from defaults", () => {
     assert.equal(merged.barHeight, 36);
     assert.equal(merged.unit, "f");
     assert.equal(merged.barRadius, 11);
-    assert.equal(merged.accent, "#60a5fa");
+    assert.equal(merged.accent, "#d4d7e1");
     assert.ok(!("v" in merged));
     assert.ok(!("bogus" in H.merge({ bogus: 1 })));
 });
@@ -437,7 +440,7 @@ test("merge falls back on invalid enums, colors and names", () => {
         "the previous menu face stays selectable");
     assert.equal(H.merge({ themeMode: "sepia" }).themeMode, "dark");
     assert.equal(H.merge({ v: H.VERSION, paletteMode: "auto" }).paletteMode,
-        "wallpaper");
+        "fixed");
     assert.equal(H.merge({ v: H.VERSION, barStyle: "island" }).barStyle, "hug");
     assert.equal(H.merge({ position: "left" }).position, "top");
     const invalidAccessibility = H.merge({
@@ -452,7 +455,7 @@ test("merge falls back on invalid enums, colors and names", () => {
     assert.equal(invalidAccessibility.interfaceDensity, "default");
     assert.ok(!("pollMax" in H.merge({ pollMax: 120 })),
         "the retired model-usage poll ceiling must be ignored");
-    assert.equal(H.merge({ accent: "red" }).accent, "#60a5fa");
+    assert.equal(H.merge({ accent: "red" }).accent, "#d4d7e1");
     assert.equal(H.merge({ accent: "#a992e0" }).accent, "#a992e0");
     assert.equal(H.merge({ wall: "../../etc/passwd" }).wall, H.defaults().wall);
     assert.equal(H.merge({ wall: "" }).wall, H.defaults().wall);
@@ -631,12 +634,13 @@ test("schema-4 appearance choices survive later schema upgrades", () => {
     assert.equal(previous.font, "inter");
     assert.equal(previous.osd, "top");
     assert.equal(previous.glassEnabled, false);
-    assert.equal(previous.barColorMode, "default");
+    // The bar was never chosen, so it is today's default: Prompt's.
+    assert.equal(previous.barColorMode, H.defaults().barColorMode);
     assert.equal(previous.barStyle, "floating");
     assert.equal(previous.paletteMode, "fixed");
     assert.equal(H.resolveBarColor(previous.barColorMode, previous.themeMode,
         previous.barCustomHue, previous.barCustomSaturation,
-        previous.barCustomLightness), H.BAR_COLOR_PRESETS.default.light);
+        previous.barCustomLightness), H.hslToHex(231, 15, 18));
 });
 
 test("schema-9 retains explicit former defaults across the classic redesign", () => {
