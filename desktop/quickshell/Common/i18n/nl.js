@@ -1627,6 +1627,7 @@ var MESSAGES = {
     "MORE WIDGETS": "MEER WIDGETS",
     "MUTE": "GEDEMPT",
     "Made by %1 and downloaded from them, ready to use. It isn't open source, and it updates with Software Update.": "Gemaakt door %1 en daar gedownload, klaar voor gebruik. Het is geen open source en wordt bijgewerkt met Software-update.",
+    "Made for a newer Omarchy shell. Cybex OS does not have %1 yet, so the parts that use it may not work.": "Gemaakt voor een nieuwere Omarchy-shell. Cybex OS heeft %1 nog niet, dus de onderdelen die dat gebruiken werken mogelijk niet.",
     "Mail & calendar": "E-mail & agenda",
     "Make dictation more accurate": "Dicteren nauwkeuriger maken",
     "Make it feel like home.": "Maak het jouw thuis.",

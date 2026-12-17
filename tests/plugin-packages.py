@@ -4,9 +4,12 @@ import json
 from urllib.parse import unquote
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "desktop/quickshell/scripts/user-plugins.py"
@@ -24,11 +27,15 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
         return subprocess.run(["git", "-C", str(source), *args], check=True,
                               text=True, capture_output=True).stdout.strip()
 
-    def cli(*args, ok=True):
-        result = subprocess.run(["python3", str(HELPER), *map(str, args)], env=env,
-                                text=True, capture_output=True)
+    def cli(*args, ok=True, env_extra=None):
+        result = subprocess.run(["python3", str(HELPER), *map(str, args)], env={**env, **(env_extra or {})},
+                                text=True, capture_output=True, stdin=subprocess.DEVNULL)
         assert (result.returncode == 0) == ok, result.stderr
         return result.stdout
+
+    def git_in(directory, *args):
+        return subprocess.run(["git", "-C", str(directory), "-c", "user.email=test@example.invalid",
+                               "-c", "user.name=Test", *args], check=True, text=True, capture_output=True)
 
     git("init", "-b", "main")
     git("config", "user.email", "test@example.invalid")
@@ -149,4 +156,104 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     cli("remove", builtin_id)
     assert not any(item["id"] == builtin_id for item in json.loads(cli("list"))["plugins"])
     assert not any(path.name.startswith(".") for path in packages.iterdir())
-print("Plugin Git transactions, clone restoration, and code snapshot identity passed")
+
+    # Removed packages keep their preferences; the listing says so rather
+    # than claiming nothing is installed.
+    human = cli("list", env_extra={"CYBEX_CLI_HUMAN": "1"})
+    assert "example.git" in human and "removed (settings retained)" in human, human
+    assert json.loads(cli("list"))["retained"] == sorted(
+        key for key, value in json.loads((base / "config/plugins.json").read_text())["plugins"].items()
+        if not value.get("enabled") and not (packages / key).exists())
+
+    # A package written for a newer Omarchy shell gets one diagnostic naming
+    # what the host lacks, at install time and in every listing.
+    newer = base / "newer"
+    newer.mkdir()
+    git_in(newer, "init", "-b", "main")
+    (newer / "manifest.json").write_text(json.dumps({**manifest, "id": "example.newer",
+                                                     "entryPoints": {"barWidget": "Widget.qml"}}))
+    (newer / "Widget.qml").write_text(
+        "import QtQuick\nimport qs.Commons\nimport qs.Ui as U\n"
+        "// AudioNodes.platformHides in a comment, OverlayWindow { } too\n"
+        "U.BarWidget {\n"
+        "  property string text: \"Util.childEnvPrefix() in a string\"\n"
+        "  property int ported: Style.duration(120) + Style.easeOut.length\n"
+        "  property var hidden: AudioNodes.platformHides(\"x\", [])\n"
+        "  property var prefix: Util.childEnvPrefix()\n"
+        "  U.OverlayWindow { }\n"
+        "  Mine { }\n"
+        "}\n")
+    # A package's own type of the same name is not the host's.
+    (newer / "PulseAudio.qml").write_text("import QtQuick\nQtObject { property int level: 0 }\n")
+    (newer / "Mine.qml").write_text("import QtQuick\nimport qs.Commons\nItem { property int l: PulseAudio.level }\n")
+    git_in(newer, "add", ".")
+    git_in(newer, "commit", "-m", "newer")
+    added = cli("add", newer)
+    expected = ["AudioNodes", "OverlayWindow", "Util.childEnvPrefix"]
+    assert "Warning: Targets a newer Omarchy shell API" in added and ", ".join(expected) in added, added
+    listed = next(item for item in json.loads(cli("list"))["plugins"] if item["id"] == "example.newer")
+    assert listed["apiGaps"] == expected, listed
+    assert listed["compatibility"].startswith("Targets a newer Omarchy shell API than Cybex OS implements")
+    human = cli("list", env_extra={"CYBEX_CLI_HUMAN": "1"})
+    assert "disabled (needs newer API)" in human and "! example.newer: Targets a newer" in human, human
+    # The shell's frequent scans cache the result per package tree and see edits.
+    runtime = base / "gap-runtime"
+    time.sleep(2.2)  # past the settle window, so the result is cached
+    cli("list", "--runtime-root", runtime)
+    assert json.loads((runtime / ".api-gaps.json").read_text())["example.newer"]["gaps"] == expected
+    (packages / "example.newer/Widget.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
+    listed = next(item for item in json.loads(cli("list", "--runtime-root", runtime))["plugins"]
+                  if item["id"] == "example.newer")
+    assert listed["apiGaps"] == [] and listed["compatibility"] == "", listed
+
+    # Removing a plugin warns about programs it started that still run, and
+    # stops them only when asked.
+    def leftover(path):
+        return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--profile", str(path)],
+                                start_new_session=True)
+    data = base / "data/cybexos/plugin-data/example.newer"
+    engine = leftover(data)
+    bystander = leftover(base / "data/cybexos/plugin-data/example.newer-other")
+    try:
+        cli("enable", "example.newer")
+        removed = cli("remove", "example.newer")
+        assert f"PID {engine.pid}" in removed and str(bystander.pid) not in removed, removed
+        assert engine.poll() is None, "remove must not stop programs unless asked"
+        cli("add", newer)
+        stopped = cli("remove", "example.newer", "--stop-processes")
+        assert "Stopped 1 program" in stopped, stopped
+        engine.wait(timeout=5)
+        assert bystander.poll() is None, "a similarly named plugin's program was stopped"
+    finally:
+        for process in (engine, bystander):
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+# The table of later upstream symbols must match the vendored QML: each
+# PROVIDED symbol exists, and each MISSING one really is absent.
+sys.path.insert(0, str(ROOT / "desktop/quickshell/scripts"))
+import omarchy_api  # noqa: E402
+
+SHELL = ROOT / "desktop/quickshell"
+
+
+def defined(module, symbol):
+    folder = SHELL / ("Commons" if module == "qs.Commons" else "Ui")
+    head, _, member = symbol.partition(".")
+    if not member:
+        return re.search(rf"^(?:singleton )?{head} 1\.0 ", (folder / "qmldir").read_text(), re.M) is not None
+    source = folder / f"{head}.qml"
+    if not source.exists():
+        return False
+    name = member.rsplit(".", 1)[-1]
+    return re.search(rf"(?:property\s+[\w<>]+\s+{name}\b|function\s+{name}\s*\()", source.read_text()) is not None
+
+
+for module, symbols in omarchy_api.PROVIDED.items():
+    for symbol in symbols:
+        assert defined(module, symbol), f"PROVIDED {module} {symbol} is not implemented"
+for module, symbols in omarchy_api.MISSING.items():
+    for symbol in symbols:
+        assert not defined(module, symbol), f"{module} {symbol} is implemented; move it to PROVIDED"
+print("Plugin Git transactions, clone restoration, code snapshot identity and API diagnostics passed")

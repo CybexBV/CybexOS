@@ -85,6 +85,22 @@ ShellRoot {
                 const second = widgets.filter(h => h.descriptor.instanceName === "two");
                 if (!root.check(first.every(h => h.widget.settings.label === "first")
                         && second.every(h => h.widget.settings.label === "second"), "independent instance settings")) return;
+                // tests/user-plugins.py starts this shell with QS_REDUCED_MOTION=1, so
+                // Style.reduceMotion must follow Cybex OS's own setting.
+                if (!root.check(Theme.reducedMotion && widgets.every(h => h.widget.motionApi
+                        && h.widget.motionReduced && h.widget.motionDuration === 0),
+                        "Style motion API or its reduce-motion wiring")) return;
+                if (!root.check(widgets.every(h => h.widget.panelBarThickness === Theme.barTopMargin + Theme.barHeight),
+                        "KeyboardPanel.barThickness: " + widgets.map(h => h.widget.panelBarThickness)
+                        + " expected " + (Theme.barTopMargin + Theme.barHeight))) return;
+                if (!root.check(widgets.every(h => h.widget.hostSlots), "later upstream bar host defaults")) return;
+                if (!root.check(widgets.every(h => h.widget.catalogText === "Add an agent"
+                        && h.widget.fallbackText === "Fallback" && h.widget.pluginText === "Probe"),
+                        "I18n/Translations: " + widgets.map(h => [h.widget.catalogText, h.widget.fallbackText,
+                            h.widget.pluginText].join("|")))) return;
+                const newer = UserPlugins.plugins.find(p => p.id === "example.newer");
+                if (!root.check(newer && !newer.enabled && newer.apiGaps.join() === "AudioNodes"
+                        && newer.compatibility.indexOf("AudioNodes") >= 0, "live API gap diagnostic")) return;
                 first[0].widget.saveLabel("changed");
                 ipcCheck.running = true;
                 if (!root.check(widgets.every(h => h.widget.shared === shared), "per-output widgets must share one service")) return;
