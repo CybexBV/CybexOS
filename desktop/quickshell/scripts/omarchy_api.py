@@ -139,8 +139,10 @@ def api_gaps(directory: Path) -> list[str]:
             continue
         files += 1
         # Comments go first so a commented-out import or type counts for
-        # nothing; strings stay for the import lines, then go too.
-        bare = NOISE.sub(lambda match: match.group(0) if match.group(0)[0] in "\"'`" else " ", text)
+        # nothing; quoted strings stay for the import lines, then go too.
+        # Template literals never hold an import, so they go at once.
+        bare = NOISE.sub(lambda match: match.group(0) if match.group(0)[0] in "\"'"
+                         else '""' if match.group(0)[0] == "`" else " ", text)
         imports = IMPORT.findall(bare)
         if not imports:
             continue

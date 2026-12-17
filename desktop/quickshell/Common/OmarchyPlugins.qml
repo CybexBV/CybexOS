@@ -22,8 +22,10 @@ Singleton {
     function barSizeFor(screenName) {
         const record = records[(UserPlugins.barConfig.id || "") + ":bar"];
         const bar = replacing && record ? record.host.instance : null;
-        if (bar && typeof bar.barSizeFor === "function")
-            return Number(bar.barSizeFor(screenName)) || barState.barSize;
+        if (bar && typeof bar.barSizeFor === "function") {
+            const size = Number(bar.barSizeFor(screenName));
+            return size > 0 ? size : barState.barSize;
+        }
         return bar ? barState.barSize : Theme.barTopMargin + Theme.barHeight;
     }
     readonly property var barState: {
