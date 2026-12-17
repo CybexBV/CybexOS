@@ -280,7 +280,7 @@ def attach_api_gaps(result: dict, packages: Path, runtime: Path | None = None) -
             widget["compatibility"] = owner.get("compatibility", "")
     if cache_path:
         for key in [key for key in entries if key not in seen]:
-            del cache[key]
+            del entries[key]
         if json.dumps(cache, sort_keys=True) != before:
             try:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -550,9 +550,12 @@ LOCAL_IMPORT = re.compile(r"""^[ \t]*import[ \t]+(?:"\."|"\./")[ \t]*;?[ \t]*(?:
 def keep_local_types(path: Path, text: str) -> str:
     # Imports are read with comments and strings blanked to the same length,
     # so one inside a comment or string is not taken for a real one.
-    masked = omarchy_api.NOISE.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
+    # The "." of an existing `import "."` is kept, and counts only after the
+    # last module import, where it takes precedence.
+    masked = omarchy_api.NOISE.sub(lambda match: match.group(0) if match.group(0) in ('"."', '"./"')
+                                   else re.sub(r"[^\n]", " ", match.group(0)), text)
     imports = list(SHELL_IMPORT.finditer(masked))
-    if not imports or LOCAL_IMPORT.search(masked):
+    if not imports or LOCAL_IMPORT.search(masked, imports[-1].end()):
         return text
     local = {sibling.stem for sibling in path.parent.glob("*.qml")} - {path.stem}
     if not local & set(omarchy_api.later_names()):

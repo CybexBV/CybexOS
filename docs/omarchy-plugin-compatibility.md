@@ -343,7 +343,10 @@ only draws or computes; it does not port what needs Omarchy's own backends.
 on the native bar its visible edge, floating margin included (the same edge
 the native panels keep their gap from), and on a replacement bar its window's
 depth. Plugins such as Solfa test `"barThickness" in panel` before drawing a
-bridge between their bar pill and their card.
+bridge between their bar pill and their card. `barSizeFor(screenName)` on the
+plugin bar and on `api.bar` answers the same edge; `barSize` stays the bar's
+own height, so on a floating bar the two differ by its margin (upstream's
+differ only by a notch).
 
 `Style.reduceMotion` follows **Settings → Appearance → Reduce motion**
 (also on in power saver mode, or with `QS_REDUCED_MOTION=1`), not Hyprland's

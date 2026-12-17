@@ -238,6 +238,10 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     assert 'import "."' not in (packages / "example.newer/Mine.qml").read_text()
     cli("disable", "example.newer")
 
+    time.sleep(2.2)  # the edit above has settled, so the scan is cached again
+    cli("list", "--runtime-root", runtime)
+    assert "example.newer" in json.loads((runtime / ".api-gaps.json").read_text())["plugins"]
+
     # Removing a plugin warns about programs it started that still run, and
     # stops them only when asked.
     def leftover(path):
@@ -269,6 +273,9 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
             if process.poll() is None:
                 process.kill()
                 process.wait()
+    # A removed package's cached scan result is dropped, and the scan goes on.
+    cli("list", "--runtime-root", runtime)
+    assert "example.newer" not in json.loads((runtime / ".api-gaps.json").read_text())["plugins"]
 
 # The table of later upstream symbols must match the vendored QML: each
 # PROVIDED symbol exists, and each MISSING one really is absent.
@@ -319,4 +326,8 @@ with tempfile.TemporaryDirectory(prefix="cybex-local-types-") as temporary:
             'Item { property string s: `\nimport qs.Ui\n` }\n')
     kept = user_plugins.keep_local_types(folder / "Main.qml", text)
     assert kept == text.replace("import qs.Ui\n/*", 'import qs.Ui\nimport "."\n/*', 1), kept
+    assert user_plugins.keep_local_types(folder / "Main.qml", kept) == kept, "import \".\" added twice"
+    early = 'import "."\nimport qs.Ui\nItem {}\n'
+    assert user_plugins.keep_local_types(folder / "Main.qml", early) == early.replace(
+        "import qs.Ui\n", 'import qs.Ui\nimport "."\n'), "an earlier import \".\" loses to qs.Ui"
 print("Plugin Git transactions, clone restoration, code snapshot identity and API diagnostics passed")
