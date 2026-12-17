@@ -431,6 +431,7 @@ function defaults() {
         barHeight: 36,
         barRadius: 11,
         font: "grotesk",
+        iconStyle: "terminal",
         accent: "#d4d7e1",
         paletteMode: "fixed",
         // The named theme applied last ("" for none) and its explicit
@@ -1134,6 +1135,7 @@ function merge(raw) {
         barHeight: intIn(parsed.barHeight, 28, 60, 1, d.barHeight),
         barRadius: intIn(parsed.barRadius, 0, 30, 1, d.barRadius),
         font: enumIn(parsed.font, FONT_IDS, d.font),
+        iconStyle: enumIn(parsed.iconStyle, ["system", "terminal"], d.iconStyle),
         accent: hexIn(parsed.accent, d.accent),
         paletteMode: migratePaletteMode(parsed, d.paletteMode),
         theme: themeIdIn(parsed.theme),
