@@ -18,6 +18,7 @@ NotesPopover NotesPopover.qml
 OverflowPopover OverflowPopover.qml
 ReminderPopover ReminderPopover.qml
 PopoutPanel PopoutPanel.qml
+PopoverHeader PopoverHeader.qml
 SectionLabel SectionLabel.qml
 Surface Surface.qml
 WeatherPopover WeatherPopover.qml

@@ -395,12 +395,16 @@ Singleton {
     readonly property color accentText: SettingsHelpers.ensureContrast(
         accent.toString(), copyReferenceBg.toString(), 4.5)
     // Derived rather than fixed white: the blue brand accent needs
-    // dark ink on it, and any pale fixed accent has the same problem.
+    // dark ink on it, and any pale fixed accent has the same problem. A
+    // theme's own background is that ink wherever it reads on the accent:
+    // the Prompt theme's charcoal on its pale grey, as the prompt draws it.
     readonly property color accentFg: paletteActive
         ? SettingsHelpers.ensureContrast(Common.Palette.primaryInk.toString(),
             accent.toString(), 4.5)
-        : (SettingsHelpers.foregroundFor(accent.toString()) === "#ffffff"
-            ? "#ffffff" : "#1c1c12")
+        : SettingsHelpers.foregroundFor(accent.toString()) === "#ffffff" ? "#ffffff"
+        : themePaletteActive && SettingsHelpers.contrastRatio(themeColors.background,
+            accent.toString()) >= 4.5 ? themeColors.background
+        : "#1c1c12"
     // Full accent belongs on small state marks. Large selected controls use a
     // calmer opaque container mixed into the panel reference, so a vivid fixed
     // choice or wallpaper palette cannot turn broad UI areas fluorescent.
