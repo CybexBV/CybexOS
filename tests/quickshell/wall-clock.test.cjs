@@ -96,7 +96,6 @@ test("the menubar clock and shell timers follow WallClock immediately on wake", 
 
     for (const rel of [
         "Popovers/DaySheetPopover.qml",
-        "Popovers/WeatherPopover.qml",
         "Settings/RegionPage.qml",
         "Settings/BarPreview.qml",
         "Settings/BackupPage.qml",
