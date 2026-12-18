@@ -103,7 +103,7 @@ APPEARANCE_DEFAULTS = {
     'barCustomHue': 231,
     'barCustomSaturation': 15,
     'barCustomLightness': 18,
-    'themePalette': {'mode': 'dark', 'background': '#282a36', 'surface': '#313341',
+    'themePalette': {'mode': 'dark', 'background': '#1a1917', 'surface': '#313341',
                      'surfaceRaised': '#3b3e4f', 'text': '#f8f8f2', 'textMuted': '#d4d7e1',
                      'textDim': '#9aa0b5', 'red': '#f7607a', 'amber': '#ffc46b',
                      'green': '#7ee2a0'},
