@@ -137,7 +137,12 @@ Singleton {
     // power saver, high contrast or an unattended session.
     readonly property bool opticalEffects: Settings.opticalEffects
         && !reducedMotion && !Settings.highContrast && !Activity.idle
-    readonly property color barSurface: glassActive ? glass : barBg
+    // Solid mode matches the terminal's slight translucency (kitty's
+    // background_opacity 0.95) so the bar and the terminal read as one
+    // material; high contrast keeps the fully opaque fill.
+    readonly property color barSurface: glassActive ? glass
+        : Settings.highContrast ? barBg
+        : Qt.rgba(barBg.r, barBg.g, barBg.b, 0.95)
     readonly property color popoutSurface: glassActive ? glassPopout : popoutBg
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg
     readonly property color surfaceMenu: glassActive ? glassMenu : menuBg
