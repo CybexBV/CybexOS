@@ -28,8 +28,10 @@ test("glass switches every shell surface through semantic fills", () => {
     const theme = read("Common/Theme.qml");
     assert.match(theme,
         /readonly property bool glassActive:\s*Settings\.glassEnabled && !Settings\.highContrast/);
+    // The solid bar carries the terminal's 0.95 translucency; glass and the
+    // opaque high-contrast fill stay their own.
     assert.match(theme,
-        /readonly property color barSurface:\s*glassActive \? glass : barBg/);
+        /readonly property color barSurface:\s*glassActive \? glass\s*: Settings\.highContrast \? barBg\s*: Qt\.rgba\(barBg\.r, barBg\.g, barBg\.b, 0\.95\)/);
     assert.match(theme,
         /readonly property color popoutSurface:\s*glassActive \? glassPopout : popoutBg/);
     assert.match(theme,
