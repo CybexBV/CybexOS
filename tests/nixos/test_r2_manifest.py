@@ -129,5 +129,54 @@ class R2ManifestTests(unittest.TestCase):
         self.assertIn('SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date', headers['Authorization'])
 
 
+def release(ver, prerelease=False, draft=False):
+    return {'tag_name': 'v' + ver, 'prerelease': prerelease, 'draft': draft}
+
+
+class WaitForReleasesTests(unittest.TestCase):
+    """GitHub can list releases without one created seconds earlier (1.0.70 left the beta channel that way)."""
+
+    def wait(self, listings, expected, timeout=30):
+        reads, slept, now = [], [], [0.0]
+
+        def read_listing():
+            reads.append(1)
+            return listings[min(len(reads), len(listings)) - 1]
+
+        def sleep(seconds):
+            slept.append(seconds)
+            now[0] += seconds
+
+        listing = r2_manifest.wait_for_releases(read_listing, expected, timeout=timeout, interval=10,
+                                                sleep=sleep, clock=lambda: now[0], say=lambda _: None)
+        return listing, len(reads), slept
+
+    def test_channels_list_published_releases_and_stable_only_final_ones(self):
+        channels = r2_manifest.channel_versions([
+            release('1.0.70'), release('1.0.71', prerelease=True), release('1.0.72', draft=True),
+            release('1.0.73-beta.1'), {'tag_name': 'nightly', 'draft': False, 'prerelease': True}])
+        self.assertEqual(channels, {'beta': {'1.0.70', '1.0.71', '1.0.73-beta.1'}, 'stable': {'1.0.70'}})
+
+    def test_a_listing_that_already_has_the_release_is_used_at_once(self):
+        listing = [release('1.0.71', prerelease=True)]
+        self.assertEqual(self.wait([listing], [('beta', '1.0.71')]), (listing, 1, []))
+
+    def test_a_stale_listing_is_read_again_until_it_has_the_release(self):
+        stale, fresh = [release('1.0.70', prerelease=True)], [release('1.0.71', prerelease=True)]
+        listing, reads, slept = self.wait([stale, stale, fresh], [('beta', '1.0.71')])
+        self.assertEqual((listing, reads, slept), (fresh, 3, [10, 10]))
+
+    def test_a_promotion_waits_until_the_release_is_no_longer_a_prerelease(self):
+        before, after = [release('1.0.71', prerelease=True)], [release('1.0.71')]
+        listing, reads, _ = self.wait([before, after], [('stable', '1.0.71')])
+        self.assertEqual((listing, reads), (after, 2))
+
+    def test_a_release_that_never_appears_fails_without_a_listing(self):
+        stale = [release('1.0.70', prerelease=True)]
+        with self.assertRaises(Failure) as caught:
+            self.wait([stale], [('beta', '1.0.71'), ('stable', '1.0.71')], timeout=25)
+        self.assertIn('lacks 1.0.71 on beta, 1.0.71 on stable after 25 s; nothing was uploaded', str(caught.exception))
+
+
 if __name__ == '__main__':
     unittest.main()
