@@ -38,7 +38,7 @@ test("defaults carry the design values", () => {
     assert.equal(d.accent, "#d4d7e1");
     assert.equal(d.paletteMode, "fixed");
     assert.equal(d.theme, "");
-    assert.equal(d.themePalette.background, "#282a36");
+    assert.equal(d.themePalette.background, "#1a1917");
     assert.equal(d.position, "top");
     assert.equal(d.barStyle, "hug");
     assert.equal(d.gap, 8);
