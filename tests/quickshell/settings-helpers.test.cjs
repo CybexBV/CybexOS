@@ -27,11 +27,12 @@ test("defaults carry the design values", () => {
     assert.equal(d.reducedMotion, false);
     assert.equal(d.textScale, "default");
     assert.equal(d.interfaceDensity, "default");
-    // The Prompt theme's bar, accent and palette are the default look.
-    assert.equal(d.barColorMode, "custom");
+    // The Prompt theme's accent and palette are the default look; its bar
+    // is the default preset, the shell's base, matching the terminal.
+    assert.equal(d.barColorMode, "default");
     assert.deepEqual(
         [d.barCustomHue, d.barCustomSaturation, d.barCustomLightness],
-        [231, 15, 18]);
+        [230, 14, 9]);
     assert.equal(d.barHeight, 36);
     assert.equal(d.barRadius, 11);
     assert.equal(d.font, "grotesk");
@@ -181,8 +182,8 @@ test("custom menubar HSL is deterministic and persisted input is bounded", () =>
         glassEnabled: "no", barColorMode: "neon", barCustomHue: "blue"
     });
     assert.equal(invalid.glassEnabled, false);
-    assert.equal(invalid.barColorMode, "custom");
-    assert.equal(invalid.barCustomHue, 231);
+    assert.equal(invalid.barColorMode, "default");
+    assert.equal(invalid.barCustomHue, 230);
 });
 
 test("the automatic menubar palette keeps copy at AA contrast", () => {
@@ -634,13 +635,14 @@ test("schema-4 appearance choices survive later schema upgrades", () => {
     assert.equal(previous.font, "inter");
     assert.equal(previous.osd, "top");
     assert.equal(previous.glassEnabled, false);
-    // The bar was never chosen, so it is today's default: Prompt's.
+    // The bar was never chosen, so it is today's default preset, which
+    // follows the theme mode: the soft grey in light mode.
     assert.equal(previous.barColorMode, H.defaults().barColorMode);
     assert.equal(previous.barStyle, "floating");
     assert.equal(previous.paletteMode, "fixed");
     assert.equal(H.resolveBarColor(previous.barColorMode, previous.themeMode,
         previous.barCustomHue, previous.barCustomSaturation,
-        previous.barCustomLightness), H.hslToHex(231, 15, 18));
+        previous.barCustomLightness), "#eae9ef");
 });
 
 test("schema-9 retains explicit former defaults across the classic redesign", () => {
