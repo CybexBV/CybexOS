@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -210,16 +211,8 @@ def git_commit_info(repo_root, tag_or_rev):
     return revision, last_modified, nixpkgs_pin
 
 
-def build_channel_manifests(github_releases, repo_root, *, archive_dir=None, nar_hash_fn=compute_nar_hash,
-                            generated_at=None, all_archives=False):
-    """Build beta and stable manifest payloads plus the list of source archives to upload.
-
-    `github_releases` is the GitHub API release listing (newest or arbitrary order).
-    Returns `(manifests_by_channel, archives_by_revision)` where:
-      - `manifests_by_channel` maps `'beta'` and `'stable'` -> manifest dict
-      - `archives_by_revision` maps `revision` -> `(archive_path, nar_hash)`
-    """
-    entries = []
+def published_releases(github_releases):
+    """Yield `(item, key, version, prerelease)` for each published release a channel can list."""
     for item in github_releases:
         if not isinstance(item, dict) or item.get('draft') is not False:
             continue
@@ -233,7 +226,64 @@ def build_channel_manifests(github_releases, repo_root, *, archive_dir=None, nar
         prerelease = item.get('prerelease')
         if not isinstance(prerelease, bool):
             continue
-        ver = tag[1:]
+        yield item, key, tag[1:], prerelease
+
+
+def on_stable(ver, prerelease):
+    return not prerelease and '-' not in ver
+
+
+def channel_versions(github_releases):
+    """Map each channel to the versions its manifest would list, read from a GitHub release listing."""
+    channels = {'beta': set(), 'stable': set()}
+    for _, _, ver, prerelease in published_releases(github_releases):
+        channels['beta'].add(ver)
+        if on_stable(ver, prerelease):
+            channels['stable'].add(ver)
+    return channels
+
+
+def missing_releases(channels, expected):
+    """The `(channel, version)` pairs of `expected` that `channels` does not list yet."""
+    return [(channel, ver) for channel, ver in expected if ver not in channels.get(channel, ())]
+
+
+def wait_for_releases(read_listing, expected, *, timeout, interval=10, sleep=time.sleep, clock=time.monotonic,
+                      say=print):
+    """Read GitHub's release listing until every expected `(channel, version)` is on it, and return it.
+
+    GitHub can answer a listing without a release created seconds earlier. A
+    manifest built from that listing would leave the new release off its
+    channel without any error, so a publish names what it published and this
+    waits for it instead of signing a stale manifest.
+    """
+    deadline = clock() + timeout
+    while True:
+        listing = read_listing()
+        missing = missing_releases(channel_versions(listing), expected)
+        if not missing:
+            return listing
+        remaining = deadline - clock()
+        names = ', '.join(f'{ver} on {channel}' for channel, ver in missing)
+        if remaining <= 0:
+            raise Failure(f"GitHub's release listing still lacks {names} after {timeout:g} s; nothing was uploaded. "
+                          'Check the release on GitHub, then run release/sync-r2 again')
+        say(f"GitHub's release listing lacks {names} yet; reading it again.")
+        sleep(min(interval, remaining))
+
+
+def build_channel_manifests(github_releases, repo_root, *, archive_dir=None, nar_hash_fn=compute_nar_hash,
+                            generated_at=None, all_archives=False):
+    """Build beta and stable manifest payloads plus the list of source archives to upload.
+
+    `github_releases` is the GitHub API release listing (newest or arbitrary order).
+    Returns `(manifests_by_channel, archives_by_revision)` where:
+      - `manifests_by_channel` maps `'beta'` and `'stable'` -> manifest dict
+      - `archives_by_revision` maps `revision` -> `(archive_path, nar_hash)`
+    """
+    entries = []
+    for item, key, ver, prerelease in published_releases(github_releases):
+        tag = item['tag_name']
         revision, last_modified, nixpkgs_pin = git_commit_info(repo_root, tag)
         entry = {
             '_key': key,
@@ -250,7 +300,7 @@ def build_channel_manifests(github_releases, repo_root, *, archive_dir=None, nar
 
     # Sort newest semantic version first.
     entries.sort(key=lambda item: item['_key'], reverse=True)
-    stable_entries = [item for item in entries if not item['prerelease'] and '-' not in item['version']]
+    stable_entries = [item for item in entries if on_stable(item['version'], item['prerelease'])]
 
     # Decide which revisions need full R2 source archives + narHash.
     archive_targets = set()

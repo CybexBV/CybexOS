@@ -186,13 +186,7 @@ class PublishTests(unittest.TestCase):
         self.assertIn('v1.0.1 already exists at', result.stderr)
         self.assertIn('a published version is never reused', result.stderr)
         self.assertFalse(self.log.exists())
-        # So is a release that is already published, even at this commit.
         self.git('push', '--quiet', '--force', 'origin', 'HEAD:refs/tags/v1.0.1')
-        self.environment['GH_DRAFTS'] = 'false\n'
-        result = self.publish('1.0.1')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('v1.0.1 is already published', result.stderr)
-        self.assertFalse(self.log.exists())
         self.environment['GH_DRAFTS'] = 'true\ntrue\n'
         result = self.publish('1.0.1')
         self.assertIn('2 draft releases for v1.0.1', result.stderr)
@@ -333,20 +327,46 @@ class PublishTests(unittest.TestCase):
         result = self.publish('1.0.1')
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_publish_runs_sync_r2_unless_skipped(self):
+    def fake_sync(self):
         sync_log = self.work.parent / 'sync-r2.log'
         sync = self.work / 'release/sync-r2'
-        sync.write_text(f'#!/bin/sh\necho synced >> "{sync_log}"\n')
+        sync.write_text(f'#!/bin/sh\necho "$*" >> "{sync_log}"\nexit "${{SYNC_STATUS:-0}}"\n')
         sync.chmod(0o755)
         self.git('add', 'release/sync-r2')
         self.git('commit', '--quiet', '-m', 'Add fake sync-r2')
         self.git('push', '--quiet', 'origin', 'main')
-        env = dict(self.environment)
-        env.pop('CYBEXOS_SKIP_R2', None)
-        result = subprocess.run([str(self.work / 'release/publish'), '1.0.1'], cwd=self.work,
-                                env=env, capture_output=True, text=True)
+        del self.environment['CYBEXOS_SKIP_R2']
+        return sync_log
+
+    def test_publish_runs_sync_r2_unless_skipped(self):
+        sync_log = self.fake_sync()
+        result = self.publish('1.0.1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sync_log.read_text().splitlines(), ['synced'])
+        # It names the release, so sync-r2 waits until GitHub's listing has it.
+        self.assertEqual(sync_log.read_text().splitlines(), ['--expect beta=1.0.1'])
+
+    def test_a_release_published_before_its_channels_were_synced_is_finished(self):
+        sync_log = self.fake_sync()
+        self.environment['SYNC_STATUS'] = '1'
+        result = self.publish('1.0.1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('download.cybex.net does not list it', result.stderr)
+        self.assertIn('Run this command again from the same commit', result.stderr)
+        self.log.unlink()
+        # Running it again neither refuses the published version nor creates
+        # another release: it only brings the channels up to date.
+        self.environment['SYNC_STATUS'] = '0'
+        self.environment['GH_DRAFTS'] = 'false\n'
+        # It is published, so it is no longer newer than GitHub's newest.
+        self.environment['GH_LISTING'] = json.dumps([{'tag_name': 'v1.0.1', 'draft': False, 'prerelease': True}])
+        result = self.publish('1.0.1', '--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Would finish publishing v1.0.1', result.stdout)
+        result = self.publish('1.0.1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('v1.0.1 is already published at', result.stdout)
+        self.assertFalse(self.log.exists(), 'gh changed the published release')
+        self.assertEqual(sync_log.read_text().splitlines(), ['--expect beta=1.0.1'] * 2)
 
 
 # A recording gh that serves the release listing as installed machines read it

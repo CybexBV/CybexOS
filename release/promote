@@ -285,7 +285,9 @@ def main():
     if not after or not stable(after):
         fail(f'GitHub still lists {tag} as a prerelease; check the release page')
     if os.environ.get('CYBEXOS_SKIP_R2') != '1':
-        sync = subprocess.run([str(ROOT / 'release/sync-r2')], cwd=ROOT)
+        # Wait until GitHub's listing shows the promotion, or the stable
+        # manifest is signed without it.
+        sync = subprocess.run([str(ROOT / 'release/sync-r2'), '--expect', f'stable={args.version}'], cwd=ROOT)
         if sync.returncode != 0:
             fail(f'{tag} is promoted on GitHub, but syncing download.cybex.net failed; fix and re-run release/sync-r2')
     print(f'Promoted {tag} to stable.')

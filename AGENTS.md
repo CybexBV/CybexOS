@@ -113,10 +113,11 @@ sub-agent in a worktree):
     `main` (`git merge --no-ff release-X.Y.Z`) and push `main`. Work that
     landed on `main` during the check goes in the next release; it never
     forces another check.
-    When it says the tag already exists at another commit, or the release is
-    already published, another session published first: take the next
-    version. When your own run failed after pushing the tag, run it again
-    from the same commit: it finishes that release.
+    When it says the tag already exists at another commit, or the version
+    is not newer than a published one, another session published first: take
+    the next version. When your own run failed after pushing the tag, run it
+    again from the same commit: it finishes that release, including
+    download.cybex.net's channels, which are what machines read.
 - `release/promote VERSION` moves a beta release to stable after a week on
   beta, its passing full check and stable-updater compatibility, and only
   with John's explicit OK. `--stable`, `--now` and a shorter `--soak` are

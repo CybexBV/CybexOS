@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Sync Cybex OS release archives and Ed25519-signed channel manifests to download.cybex.net (Cloudflare R2).
 
-    release/sync-r2 [--dry-run] [--all-archives] [--no-verify-public]
+    release/sync-r2 [--expect CHANNEL=VERSION]... [--wait SECONDS] [--dry-run] [--all-archives] [--no-verify-public]
 
 Reads published releases from GitHub (using authenticated `gh`), builds
 deterministic source tarballs for the newest beta and stable releases, computes
 their Nix NAR hashes, signs `cybexos/channels/beta.json` and
 `cybexos/channels/stable.json` with `cybexos-release-1`, uploads to Cloudflare R2
 (`cybexos-downloads`), and verifies public readback from `https://download.cybex.net`.
+
+`--expect beta=1.2.3` (release/publish and release/promote pass it) waits until
+GitHub's listing shows that release on that channel, and fails without
+uploading when it doesn't within `--wait` seconds: a listing read seconds
+after `gh release create` can still lack the new release.
 """
 import argparse
 import json
@@ -30,8 +35,10 @@ from r2_manifest import (  # noqa: E402
     R2Client,
     build_channel_manifests,
     load_r2_config,
+    missing_releases,
     sign_and_verify_channels,
     verify_public_channels,
+    wait_for_releases,
 )
 
 REPO = os.environ.get('CYBEXOS_RELEASE_REPO', 'CybexBV/CybexOS')
@@ -64,8 +71,19 @@ def gh_releases():
     return listing
 
 
+def expectation(text):
+    channel, _, ver = text.partition('=')
+    if channel not in ('beta', 'stable') or not ver:
+        raise argparse.ArgumentTypeError(f'{text!r} is not beta=VERSION or stable=VERSION')
+    return channel, ver
+
+
 def main():
     parser = argparse.ArgumentParser(prog='release/sync-r2', description=__doc__.splitlines()[0])
+    parser.add_argument('--expect', type=expectation, action='append', default=[], metavar='CHANNEL=VERSION',
+                        help='wait until GitHub lists VERSION on CHANNEL; fail without uploading if it never does')
+    parser.add_argument('--wait', type=float, default=180, metavar='SECONDS',
+                        help='how long --expect waits for GitHub (default 180)')
     parser.add_argument('--dry-run', action='store_true', help='build and sign locally without uploading to R2')
     parser.add_argument('--all-archives', action='store_true', help='upload source tarballs for all published releases')
     parser.add_argument('--no-verify-public', action='store_true', help='skip public download.cybex.net verification')
@@ -77,8 +95,12 @@ def main():
     if not args.key.is_file():
         fail(f'Ed25519 signing key not found at {args.key}')
 
+    try:
+        listing = wait_for_releases(gh_releases, args.expect, timeout=args.wait)
+    except Failure as error:
+        fail(str(error))
+    # After the wait: a release's tag is pushed before its release is created.
     run('git', 'fetch', '--quiet', '--tags', 'origin')
-    listing = gh_releases()
 
     with tempfile.TemporaryDirectory(prefix='cybexos-sync-r2-') as temp_dir:
         try:
@@ -88,6 +110,12 @@ def main():
             signed = sign_and_verify_channels(manifests, key_id=args.key_id, private_key_path=args.key)
         except Failure as error:
             fail(str(error))
+        lacking = missing_releases(
+            {channel: {item['version'] for item in manifest['releases']} for channel, manifest in manifests.items()},
+            args.expect)
+        if lacking:
+            fail('the built manifests lack ' + ', '.join(f'{ver} on {channel}' for channel, ver in lacking)
+                 + '; nothing was uploaded')
 
         beta_ver = manifests['beta']['releases'][0]['version'] if manifests['beta']['releases'] else None
         stable_ver = manifests['stable']['releases'][0]['version'] if manifests['stable']['releases'] else None
