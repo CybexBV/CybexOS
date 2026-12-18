@@ -644,7 +644,7 @@ def main():
             width, height = Image.open(behind).size
             strip = (8, int(height * .3), int(width * .25), int(height * .7))
             # No wallpaper yet: the plain background is the default look's, Prompt's.
-            expected = Image.new('RGB', (width, height), '#282a36')
+            expected = Image.new('RGB', (width, height), '#1a1917')
             default_diff = region_difference(behind, expected, strip)
             assert default_diff < 1
             assert region_difference(first, behind, strip) > 15, 'the guide must cover the desktop'
@@ -946,7 +946,7 @@ def main():
                 assert session.probe()['styleSource'] == 'accent', session.probe()
                 assert not session.probe()['paletteActive'], session.probe()
             session.wait(lambda: json.loads(session.settings_path.read_text()).get('accent') == '#e8837a'
-                         and json.loads(session.settings_path.read_text()).get('themePalette', {}).get('background') == '#282a36',
+                         and json.loads(session.settings_path.read_text()).get('themePalette', {}).get('background') == '#1a1917',
                          'solid accent and the default palette persisted')
             session.patch_settings(paletteMode='wallpaper')
             session.patch_settings(themeMode='light')

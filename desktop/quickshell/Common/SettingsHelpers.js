@@ -420,14 +420,15 @@ function defaults() {
         pluginThemeOverrides: {},
         textScale: "default",
         interfaceDensity: "default",
-        // The bar, accent and palette below are the Prompt theme's
+        // The accent and palette below are the Prompt theme's
         // (themes/prompt/theme.json), as applying it sets them: a fresh
-        // installation looks like Prompt. theme-helpers.test.cjs keeps the
-        // two equal.
-        barColorMode: "custom",
-        barCustomHue: 231,
-        barCustomSaturation: 15,
-        barCustomLightness: 18,
+        // installation looks like Prompt. Its bar is the default preset,
+        // the shell's own base, so the bar matches the terminal.
+        // theme-helpers.test.cjs keeps the two equal.
+        barColorMode: "default",
+        barCustomHue: 230,
+        barCustomSaturation: 14,
+        barCustomLightness: 9,
         barHeight: 36,
         barRadius: 11,
         font: "grotesk",
@@ -670,7 +671,7 @@ function defaultThemePalette() { return ColorHelpers.defaultThemePalette(); }
 // The default look's palette: the Prompt theme's colours. An empty palette
 // (defaultThemePalette) is what normalization falls back to.
 function defaultAppearancePalette() {
-    return { mode: "dark", background: "#282a36", surface: "#313341",
+    return { mode: "dark", background: "#1a1917", surface: "#313341",
         surfaceRaised: "#3b3e4f", text: "#f8f8f2", textMuted: "#d4d7e1",
         textDim: "#9aa0b5", red: "#f7607a", amber: "#ffc46b", green: "#7ee2a0" };
 }

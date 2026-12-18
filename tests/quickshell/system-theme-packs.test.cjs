@@ -64,8 +64,8 @@ test("every bundled theme pack gives apps readable colours", () => {
     assert.ok(packs.length >= 5, "the bundled packs are found");
     assert.ok(packs.some(pack => pack.mode === "light") && packs.some(pack => pack.mode === "dark"));
     const tokens = Object.fromEntries(packs.map(pack => [pack.id, packTokens(pack)]));
-    // The Prompt theme's ink on its pale grey is its own charcoal, as in the prompt.
-    assert.equal(tokens.prompt.colors.onAccent, "#282a36");
+    // The Prompt theme's ink on its pale grey is its own near-black base.
+    assert.equal(tokens.prompt.colors.onAccent, "#1a1917");
     for (const pack of packs)
         assert.ok(S.contrastRatio(tokens[pack.id].colors.onAccent, tokens[pack.id].colors.accent) >= 4.5,
             `${pack.id} ink on the accent`);

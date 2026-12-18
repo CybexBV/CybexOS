@@ -4,9 +4,8 @@
   "name": "Prompt",
   "mode": "dark",
   "accent": "#d4d7e1",
-  "bar": "#282a36",
   "palette": {
-    "background": "#282a36",
+    "background": "#1a1917",
     "surface": "#313341",
     "surfaceRaised": "#3b3e4f",
     "text": "#f8f8f2",

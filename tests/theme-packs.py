@@ -110,9 +110,11 @@ class Schema(Scratch):
         self.assertEqual(packs.DEFAULT_THEME, 'prompt')
         patch = packs.settings_patch(packs.find(packs.DEFAULT_THEME))
         defaults = packs.APPEARANCE_DEFAULTS
-        for key in ('themeMode', 'paletteMode', 'accent', 'barColorMode', 'barCustomHue',
-                    'barCustomSaturation', 'barCustomLightness', 'themePalette'):
+        for key in ('themeMode', 'paletteMode', 'accent', 'barColorMode', 'themePalette'):
             self.assertEqual(patch[key], defaults[key], key)
+        # A preset bar patches no custom hue, so the defaults' seeds stay.
+        self.assertEqual(patch['barColorMode'], 'default')
+        self.assertNotIn('barCustomHue', patch)
         # A fresh installation shows the theme without having applied it.
         self.assertEqual(defaults['theme'], '')
         self.assertNotIn('font', patch, 'the default theme leaves the font alone')
