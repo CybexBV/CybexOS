@@ -129,9 +129,18 @@ Development commits may be pushed directly to `main`. To publish a release:
    When `gh` fails after the tag is pushed (a network failure, an
    interrupted upload), run the same command again from the same commit: a
    tag that already names this commit is kept, and the release is created,
-   or the draft `gh` left behind gets its assets and is published. A tag on
-   another commit, or a release already published, means another session
-   published that version first: take the next one.
+   or the draft `gh` left behind gets its assets and is published. When the
+   release is already published at this commit but download.cybex.net's
+   channels don't list it yet, the same command brings them up to date. A
+   tag on another commit, or a version older than one already published,
+   means another session published that version first: take the next one.
+
+   `release/sync-r2` names the release it must list (`--expect
+   beta=X.Y.Z`; promote passes `stable=X.Y.Z`) and reads GitHub's release
+   listing again until it shows it, for up to three minutes. A listing read
+   seconds after `gh release create` can still lack the new release; signed
+   as it was, it left 1.0.70 off the beta channel without an error. If the
+   release never shows up, nothing is uploaded and publish fails.
 4. Once the release has proven itself on beta, run
    `release/promote VERSION`. It changes nothing about the release's source:
    it clears the prerelease flag, marks it as the latest and replaces its notes

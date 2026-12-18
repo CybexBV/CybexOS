@@ -25,8 +25,9 @@
 #
 # A publish that failed after pushing its tag is finished by running it again
 # from the same commit: the tag is kept and the release is created, or the
-# draft gh left behind is completed. A tag that names another commit, or a
-# release that is already published, is never reused.
+# draft gh left behind is completed, or, for a release already published at
+# this commit, download.cybex.net's channels are brought up to date. A tag
+# that names another commit is never reused.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 REPO=${CYBEXOS_RELEASE_REPO:-CybexBV/CybexOS}
@@ -79,6 +80,36 @@ for commit in "$tagged" "$local_tag"; do
         fail "$tag already exists at ${commit:0:12}, not at $revision; a published version is never reused"
     fi
 done
+# Machines find releases through download.cybex.net's signed channels, not
+# GitHub: a release is published only once they list it. sync-r2 waits until
+# GitHub's listing shows it, so a listing read too soon can't drop it.
+sync_channels() {
+    [[ ${CYBEXOS_SKIP_R2:-0} != 1 ]] || return 0
+    local expect=(--expect "beta=$version")
+    if ((stable)); then expect+=(--expect "stable=$version"); fi
+    release/sync-r2 "${expect[@]}" || fail "GitHub release $tag is published, but download.cybex.net does not list it; machines won't see it. Run this command again from the same commit to finish"
+}
+drafts=0
+if [[ -n $tagged ]]; then
+    # Machines never see a draft; gh leaves one when an upload is interrupted.
+    states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .draft") \
+        || fail "cannot ask GitHub whether $tag is published"
+    if grep -qx false <<<"$states"; then
+        # Published at this very commit: an earlier run stopped before
+        # download.cybex.net listed it (or another session published the
+        # same commit). Finish that; the version is never published twice.
+        if ((dry_run)); then
+            echo "Would finish publishing $tag at $revision: it is on GitHub; bring download.cybex.net's channels up to date."
+            exit 0
+        fi
+        echo "$tag is already published at $revision; making sure download.cybex.net lists it."
+        sync_channels
+        echo "Published $tag at $revision to $REPO."
+        exit 0
+    fi
+    drafts=$(grep -cx true <<<"$states" || true)
+    ((drafts <= 1)) || fail "GitHub has $drafts draft releases for $tag; delete all but one and run again"
+fi
 # GitHub's prerelease flag is what keeps a release off the stable channel.
 kind=(--prerelease --latest=false) channel=beta
 # --prerelease=false too: resuming a draft that gh left as a prerelease.
@@ -139,17 +170,6 @@ if problems:
     print(machines + " cannot install it: " + "; ".join(problems))
 ' "$revision" "$stable" "$version") || fail 'cannot check what machines can install; nothing was published'
 [[ -z $problems ]] || fail "$problems"
-drafts=0
-if [[ -n $tagged ]]; then
-    # Machines never see a draft; gh leaves one when an upload is interrupted.
-    states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .draft") \
-        || fail "cannot ask GitHub whether $tag is published"
-    if grep -qx false <<<"$states"; then
-        fail "$tag is already published; a published version is never reused"
-    fi
-    drafts=$(grep -cx true <<<"$states" || true)
-    ((drafts <= 1)) || fail "GitHub has $drafts draft releases for $tag; delete all but one and run again"
-fi
 action=publish
 [[ -z $tagged ]] || action='finish publishing'
 if ((dry_run)); then
@@ -172,9 +192,7 @@ else
     gh release create "$tag" --repo "$REPO" --verify-tag --title "Cybex OS $version" \
         --notes-file release/notes.md "${kind[@]}" "${assets[@]}"
 fi
-if [[ ${CYBEXOS_SKIP_R2:-0} != 1 ]]; then
-    release/sync-r2 || fail "GitHub release $tag is published, but syncing download.cybex.net failed; fix and re-run release/sync-r2"
-fi
+sync_channels
 echo "Published $tag at $revision to $REPO for $channel."
 if [[ $branch != main ]]; then
     echo "Now merge it into main: git switch main && git pull && git merge --no-ff $branch && git push origin main"
