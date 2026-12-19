@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -36,6 +37,9 @@ SUBKEY = 'F3E1A3C2D4B5A6978899AABBCCDDEEFF00112233'
 DB = b'cybexos repository database'
 KEYRING = b'cybexos keyring package'
 PASSWORD = 'private-arch-password'
+KERNEL = '6.18.2-arch1-1'
+HYPRLAND_BUILD_ID = '0123456789abcdef0123456789abcdef01234567'
+VERIFIED = installer.ARCH_VERIFIED_REPO.lstrip('/')
 
 
 def sha(data):
@@ -90,6 +94,31 @@ def gpg_status(primary=FINGERPRINT, kind='GOODSIG'):
             f'[GNUPG:] VALIDSIG {SUBKEY} 2026-12-01 1764547200 0 4 0 1 10 00 {primary}\n')
 
 
+def elf_with_build_id(build_id):
+    """A minimal 64-bit ELF whose PT_NOTE carries this GNU Build-ID."""
+    desc = bytes.fromhex(build_id)
+    note = struct.pack('<III', 4, len(desc), 3) + b'GNU\x00' + desc
+    header = bytearray(64)
+    header[0:7] = b'\x7fELF\x02\x01\x01'
+    struct.pack_into('<HHIQQQIHHHHHH', header, 16, 3, 62, 1, 0, 64, 0, 0, 64, 56, 1, 64, 0, 0)
+    return bytes(header) + struct.pack('<IIQQQQQQ', 4, 4, 120, 0, 0, len(note), len(note), 4) + note
+
+
+def pacman_package(root, name, version):
+    """One package in the new root's local pacman database."""
+    entry = Path(root) / 'usr/lib/sysimage/pacman/local' / f'{name}-{version}'
+    entry.mkdir(parents=True, exist_ok=True)
+    (entry / 'desc').write_text(f'%NAME%\n{name}\n\n%VERSION%\n{version}\n\n')
+
+
+def verified_repo(bootstrap, db=DB):
+    """The verified [cybexos] database arch_prepare leaves in the bootstrap."""
+    directory = Path(bootstrap) / VERIFIED
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'cybexos.db').write_bytes(db)
+    return directory
+
+
 def inner(args):
     """The command a call runs inside the bootstrap (or the new root), else the call itself."""
     if args and args[0] == 'unshare':
@@ -102,10 +131,11 @@ def inner(args):
 class Runner:
     """Records every command; fakes what the installation reads back."""
 
-    def __init__(self, workspace=None, target=None, *, status=None, db=DB, keyring=KEYRING, keep=None):
+    def __init__(self, workspace=None, target=None, *, status=None, db=DB, keyring=KEYRING, keep=None, vendor_fails=()):
         self.calls, self.workspace, self.target, self.keep = [], workspace, target, keep
         self.status = gpg_status() if status is None else status
-        self.db, self.keyring = db, keyring
+        self.db, self.keyring, self.vendor_fails = db, keyring, set(vendor_fails)
+        self.at_pacstrap = None
 
     def commands(self):
         return [inner(args) for args, _ in self.calls]
@@ -140,7 +170,13 @@ class Runner:
         elif name == 'openssl':
             return '$6$salt$hashed\n'
         elif name == 'pacstrap':
-            self.pacstrap()
+            self.at_pacstrap = {'dkms': os.readlink(self.target / 'var/lib/dkms'),
+                                'pacman': os.readlink(self.target / 'var/lib/pacman')}
+            self.pacstrap(Path(args[args.index('cybexos-arch') + 1]))
+        elif command[:2] == ['env', 'CYBEXOS_STAGING=1'] and command[3] == 'install':
+            if command[4] in self.vendor_fails:
+                raise CommandFailure(command[2], 1, 'download has SHA-256 0000, expected 1111')
+            pacman_package(self.target, {'chrome': 'google-chrome'}.get(command[4], command[4]), '1.0-1')
         elif name == 'useradd':
             with (self.target / 'etc/passwd').open('a') as passwd:
                 passwd.write(f'{command[-1]}:x:{os.getuid()}:{os.getgid()}::/home/{command[-1]}:/usr/bin/fish\n')
@@ -152,14 +188,31 @@ class Runner:
             shutil.copytree(self.target, self.keep, symlinks=True)
         return ''
 
-    def pacstrap(self):
-        files = {'usr/lib/modules/6.18.2-arch1-1/vmlinuz': b'kernel', 'boot/vmlinuz-linux': b'kernel',
-                 'boot/initramfs-linux.img': b'initramfs', 'boot/initramfs-linux-fallback.img': b'fallback',
+    def pacstrap(self, bootstrap):
+        # pacman refreshes [cybexos] from its only Server: the bootstrap's verified copy.
+        conf = (bootstrap / installer.ARCH_TARGET_CONF.lstrip('/')).read_text().split('[cybexos]', 1)[1]
+        server = next(line.split(' = ', 1)[1] for line in conf.splitlines() if line.startswith('Server = '))
+        assert server.startswith('file:///'), server
+        database = (bootstrap / server[len('file:///'):] / 'cybexos.db').read_bytes()
+        files = {f'usr/lib/modules/{KERNEL}/vmlinuz': b'kernel', f'usr/lib/modules/{KERNEL}/pkgbase': b'linux\n',
+                 f'usr/lib/modules/{KERNEL}/modules.dep': b'', f'usr/lib/modules/{KERNEL}/kernel/fs/btrfs.ko.zst': b'',
+                 'boot/vmlinuz-linux': b'kernel', 'boot/initramfs-linux.img': b'initramfs',
+                 'boot/initramfs-linux-fallback.img': b'fallback',
                  'usr/share/zoneinfo/UTC': b'TZif', 'etc/passwd': b'root:x:0:0::/root:/bin/bash\n',
-                 'usr/lib/sysimage/pacman/sync/cybexos.db': self.db}
+                 'usr/lib/sysimage/pacman/sync/cybexos.db': database,
+                 'usr/bin/Hyprland': elf_with_build_id(HYPRLAND_BUILD_ID),
+                 # The plugin records the Hyprland it was built against (cybexos-titlebars).
+                 'usr/lib/cybexos/titlebars.so': b'\x7fELF plugin CYBEXOS_HYPRLAND_BUILD_ID=' + HYPRLAND_BUILD_ID.encode() + b'\0',
+                 'usr/lib/cybexos/titlebars.build-id': f'CYBEXOS_HYPRLAND_BUILD_ID={HYPRLAND_BUILD_ID}\n'.encode(),
+                 'usr/lib/cybexos/cybexos-vendor-install': b'#!/usr/bin/python3 -I\n'}
+        for recipe in (ROOT / 'arch/vendor').glob('*.json'):
+            files['usr/share/cybexos/vendor/' + recipe.name] = recipe.read_bytes()
         for relative, data in files.items():
             (self.target / relative).parent.mkdir(parents=True, exist_ok=True)
             (self.target / relative).write_bytes(data)
+        for name, version in (('linux', '6.18.2.arch1-1'), ('linux-firmware', '20261201-1'), ('hyprland', '0.57.1-1'),
+                              ('cybexos-system', '2.0.3-1'), ('cybexos-titlebars', '0.3.0-1'), ('zed', '1.0-1')):
+            pacman_package(self.target, name, version)
 
 
 class PlanTests(unittest.TestCase):
@@ -252,6 +305,9 @@ class PrepareTests(unittest.TestCase):
         self.assertFalse((self.workspace / installer.ARCH_BOOTSTRAP).exists(), 'the tarball is freed after unpacking')
         self.assertEqual((bootstrap / 'etc/pacman.d/mirrorlist').read_text(),
                          'Server = https://mirror.example/archlinux/$repo/os/$arch\n')
+        # The checked [cybexos] database stays in the bootstrap for pacstrap, never deleted for a second download.
+        self.assertEqual((bootstrap / VERIFIED / 'cybexos.db').read_bytes(), DB)
+        self.assertEqual(installer.arch_verified_repo(bootstrap, manifest()), bootstrap / VERIFIED)
         # Keyring first: initialise, populate archlinux and cybexos, refresh archlinux-keyring.
         isolated = [inner(args) for args, _ in run.calls if args[0] == 'unshare']
         self.assertEqual(isolated, [['pacman-key', '--init'], ['pacman-key', '--populate'],
@@ -278,9 +334,22 @@ class PrepareTests(unittest.TestCase):
                 self.assertFalse(any(command[0] == 'tar' for command in run.commands()))
                 self.assertIn(['gpgconf', '--homedir', str(self.workspace / 'gnupg'), '--kill', 'all'], run.commands())
 
+    def test_a_signed_database_signature_is_kept_beside_the_database(self):
+        signed = manifest(dbSigSha256=sha(b'signature'))
+        run = Runner(self.workspace)
+        bootstrap = installer.arch_prepare(run, binding(), signed, self.workspace)
+        urls = [command[-1] for command in run.commands() if command[0] == 'curl']
+        self.assertIn('https://download.cybex.net/arch/stable/gen/7/x86_64/cybexos.db.sig', urls)
+        self.assertEqual((bootstrap / VERIFIED / 'cybexos.db.sig').read_bytes(), b'signature')
+        (bootstrap / VERIFIED / 'cybexos.db.sig').write_bytes(b'another signature')
+        with self.assertRaisesRegex(Failure, 'does not match its signed manifest'):
+            installer.arch_verified_repo(bootstrap, signed)
+
     def test_a_repository_or_keyring_the_manifest_does_not_vouch_for_is_refused(self):
+        run = Runner(self.workspace, db=b'other database')
         with self.assertRaisesRegex(Failure, 'repository does not match its signed manifest'):
-            self.prepare(Runner(self.workspace, db=b'other database'))
+            self.prepare(run)
+        self.assertFalse(any(command[0] == 'pacman-key' for command in run.commands()))
         with self.assertRaisesRegex(Failure, 'keyring does not match its signed manifest'):
             self.prepare(Runner(self.workspace, keyring=b'other keyring'))
         without = manifest()
@@ -391,6 +460,12 @@ class GeneratedFileTests(unittest.TestCase):
                          ['hardware']['profile'], 'framework-13-amd-7040')
         with self.assertRaisesRegex(Failure, 'Invalid hostname.*Nothing has been erased'):
             installer.arch_machine(plan(hostname='trailing-'), hardware(), PROFILES, channel='stable', version='2.0.3')
+        pinned = installer.arch_machine(plan(), hardware(), PROFILES, channel='stable', version='2.0.3',
+                                        repo_url='https://download.cybex.net/arch/stable/gen/7/x86_64/')
+        self.assertEqual(arch_machine.validate_machine_config(pinned, profiles_doc=PROFILES)['cybexosRepoUrl'],
+                         'https://download.cybex.net/arch/stable/gen/7/x86_64/')
+        self.assertIn('Server = https://download.cybex.net/arch/stable/gen/7/x86_64/',
+                      arch_machine.render_pacman_conf(arch_machine.validate_machine_config(pinned, profiles_doc=PROFILES)))
 
     def test_pacstrap_s_configuration_pins_the_reviewed_generation_below_arch(self):
         machine = installer.arch_machine(plan(), hardware(), PROFILES, channel='stable', version='2.0.3')
@@ -398,7 +473,13 @@ class GeneratedFileTests(unittest.TestCase):
         self.assertIn('DBPath      = /usr/lib/sysimage/pacman', conf)
         self.assertLess(conf.index('[core]'), conf.index('[extra]'))
         self.assertLess(conf.index('[extra]'), conf.index('[cybexos]'))
-        self.assertIn('Server = https://download.cybex.net/arch/stable/gen/7/x86_64/', conf)
+        cybexos = conf.split('\n[cybexos]\n', 1)[1]
+        # pacstrap refreshes [cybexos] only from the verified copy; packages come from the repository.
+        self.assertEqual([line for line in cybexos.splitlines() if 'Server' in line],
+                         ['Server = file:///var/lib/cybexos-install/repo',
+                          'CacheServer = https://download.cybex.net/arch/stable/gen/7/x86_64/'])
+        self.assertIn('SigLevel = Required DatabaseRequired', cybexos)
+        self.assertNotRegex(conf.split('[cybexos]')[-1], r'(?m)^Server = https://')
         self.assertNotIn('[multilib]', conf)
         steam = plan(features={**plan()['features'], 'steam': True})
         self.assertIn('[multilib]', installer.arch_target_conf(
@@ -425,6 +506,26 @@ class GeneratedFileTests(unittest.TestCase):
         plain = installer.arch_packages(plan(), hardware(gpuVendors=None), PROFILES, cpuinfo=cpu)
         self.assertIn('intel-media-driver', plain, 'unknown graphics get the Intel media driver, as on NixOS')
         self.assertNotIn('cybexos-feature-steam', plain)
+
+    def test_proprietary_applications_and_vendor_only_apps_come_from_vendor_recipes(self):
+        recipes = {'chrome': 'chrome', 'google-chrome': 'chrome', '1password': '1password',
+                   'claude-code': 'claude-code', 'chatgpt': 'chatgpt'}
+        self.assertEqual(installer.arch_vendor_apps(plan(), ['bruno', 'chrome'], recipes),
+                         (['chrome', '1password', 'claude-code', 'chatgpt'], ['bruno']))
+        free = plan(features={**plan()['features'], 'proprietary': False})
+        self.assertEqual(installer.arch_vendor_apps(free, ['bruno', 'google-chrome'], recipes), (['chrome'], ['bruno']))
+        self.assertEqual(installer.arch_vendor_apps(free, ['bruno'], recipes), ([], ['bruno']))
+        # A recipe the new root does not ship is left for Software, never dropped.
+        self.assertEqual(installer.arch_vendor_apps(plan(), [], {'chrome': 'chrome'}),
+                         (['chrome'], ['1password', 'claude-code', 'chatgpt']))
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-vendor-')
+        self.addCleanup(directory.cleanup)
+        target = Path(directory.name)
+        shutil.copytree(ROOT / 'arch/vendor', target / 'usr/share/cybexos/vendor')
+        found = installer.arch_vendor_recipes(target)
+        self.assertEqual(found['google-chrome'], 'chrome')
+        self.assertEqual(set(found.values()), {'chrome', '1password', 'claude-code', 'chatgpt', 'brave-origin'})
+        self.assertNotIn('spotify', found, 'Spotify has no pinned download')
 
     def test_apps_map_to_pacman_packages_or_come_later(self):
         catalogue = installer.install_features.software_catalogue(ROOT / 'desktop/software', strict=True, base='arch')
@@ -485,13 +586,15 @@ class InstallTests(unittest.TestCase):
         self.workspace = self.root / 'workspace'
         self.keep = self.root / 'kept-target'
         self.temporary = self.root / 'install'
-        self.apply = Mock(return_value={})
+        # apply_machine_config runs after the presets: remember how many commands came first.
+        self.apply = Mock(side_effect=lambda *args, **kwargs: setattr(self, 'applied_after', len(self.run.calls)) or {})
 
-    def install(self, candidate, hardware_facts=None):
+    def install(self, candidate, hardware_facts=None, *, verified_db=DB, environment=None, **runner):
         bootstrap = self.workspace / 'root.x86_64'
 
         def prepare(run, chosen, signed, workspace):
             (bootstrap / 'etc').mkdir(parents=True, exist_ok=True)
+            verified_repo(bootstrap, verified_db)
             self.prepared = (chosen, signed['serial'])
             return bootstrap
 
@@ -499,7 +602,7 @@ class InstallTests(unittest.TestCase):
             self.temporary.mkdir()
             return str(self.temporary)
 
-        self.run = Runner(target=self.temporary / 'target', keep=self.keep)
+        self.run = Runner(target=self.temporary / 'target', keep=self.keep, **runner)
         output = io.StringIO()
         with patch.object(installer, 'check_platform'), patch.object(installer, 'detect', return_value=hardware_facts or hardware()), \
                 patch.object(installer, 'support_lines', return_value=[]), patch.object(installer, 'ensure_network'), \
@@ -508,7 +611,7 @@ class InstallTests(unittest.TestCase):
                 patch.object(installer, 'layout', return_value={'espGiB': 16, 'minimumDiskGiB': 64}), \
                 patch.object(installer, 'mkdtemp', side_effect=temporary), \
                 patch.object(arch_machine, 'apply_machine_config', self.apply), \
-                patch.dict(os.environ, {'CYBEXOS_INSTALLER_SOFTWARE': str(ROOT / 'desktop/software')}), \
+                patch.dict(os.environ, {'CYBEXOS_INSTALLER_SOFTWARE': str(ROOT / 'desktop/software'), **(environment or {})}), \
                 contextlib.redirect_stdout(output):
             installer.install_arch(candidate, {'password': PASSWORD}, self.run, channel='stable', workspace=self.workspace)
         guard.assert_called_once()
@@ -549,6 +652,19 @@ class InstallTests(unittest.TestCase):
         self.assertLess(names.index('pacstrap'), names.index('mkinitcpio'))
         self.assertIn(['mkinitcpio', '-P'], commands)
         self.assertIn(['/usr/lib/cybexos/cybexos-dkms-check', '--kernel', '6.18.2-arch1-1'], commands)
+        # pacman's database and DKMS's state were links into the root before any package installed.
+        self.assertEqual(self.run.at_pacstrap, {'pacman': '../../usr/lib/sysimage/pacman', 'dkms': '../../usr/lib/sysimage/dkms'})
+        # Presets first, then machine.json's own service choices (apply_machine_config).
+        presets = [commands.index(['systemctl', 'preset-all']), commands.index(['systemctl', '--global', 'preset-all'])]
+        self.assertLess(names.index('pacstrap'), presets[0])
+        self.assertLess(max(presets), self.applied_after)
+        # Proprietary applications: each vendor download, installed into the new root by its recipe.
+        vendor = [command[4] for command in commands if command[:3] == ['env', 'CYBEXOS_STAGING=1', installer.ARCH_VENDOR_INSTALL]]
+        self.assertEqual(vendor, ['chrome', '1password', 'claude-code', 'chatgpt'])
+        self.assertIn(['env', 'CYBEXOS_STAGING=1', '/usr/lib/cybexos/cybexos-vendor-install', 'install', 'chrome',
+                       '--root', '/', '--cache', '/var/cache/cybexos/vendor'], commands)
+        self.assertGreater(min(index for index, command in enumerate(self.run.calls) if inner(command[0])[0] == 'env'),
+                           self.applied_after - 1, 'vendor apps install with the machine\'s own pacman.conf')
         # Account: wheel, networkmanager and video with fish; only the hash, over stdin.
         self.assertIn(['useradd', '-m', '-G', 'wheel,networkmanager,video', '-s', '/usr/bin/fish', 'tester'], commands)
         chpasswd = next(options for args, options in self.run.calls if inner(args) == ['chpasswd', '-e'])
@@ -566,6 +682,19 @@ class InstallTests(unittest.TestCase):
         kept = self.keep
         machine = json.loads((kept / 'etc/cybexos/machine.json').read_text())
         self.assertEqual((machine['schema'], machine['primaryUser'], machine['version']), (1, 'tester', '2.0.3'))
+        # cybexos-system-apply writes /etc/pacman.conf from this: the signed generation, never a placeholder.
+        self.assertEqual(machine['cybexosRepoUrl'], 'https://download.cybex.net/arch/stable/gen/7/x86_64/')
+        self.assertEqual(os.readlink(kept / 'var/lib/dkms'), '../../usr/lib/sysimage/dkms')
+        self.assertTrue((kept / 'usr/lib/sysimage/dkms').is_dir())
+        self.assertEqual((kept / 'usr/lib/sysimage/pacman/sync/cybexos.db').read_bytes(), DB)
+        # The same inventories the updater writes for every root.
+        components = json.loads((kept / 'etc/cybexos/components.json').read_text())
+        self.assertEqual(components['components'], {'cybexos': '2.0.3', 'kernel': '6.18.2.arch1-1', 'firmware': '20261201-1',
+                                                    'hyprland': '0.57.1-1', 'arch': 'gen-7'})
+        software = json.loads((kept / 'etc/cybexos/software.json').read_text())
+        self.assertEqual((software['schema'], software['selected'], software['desired']), (1, ['dbeaver', 'meld', 'zed'],
+                                                                                          ['dbeaver', 'meld', 'zed']))
+        self.assertIn('google-chrome', [row['name'] for row in software['packages']])
         self.assertEqual((kept / 'etc/fstab').read_text(), installer.arch_fstab('ROOT-UUID', 'ESP-UUID'))
         self.assertEqual((kept / 'etc/crypttab.initramfs').read_text(), 'cryptroot UUID=LUKS-UUID none luks,discard\n')
         self.assertEqual(os.readlink(kept / 'var/lib/pacman'), '../../usr/lib/sysimage/pacman')
@@ -596,6 +725,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((installation['base'], installation['channel']), ('arch', 'stable'))
         self.assertEqual(installation['arch']['repoUrl'], 'https://download.cybex.net/arch/stable/gen/7/x86_64/')
         self.assertEqual(installation['arch']['appsLater'], ['bruno'])
+        self.assertEqual(installation['arch']['vendorApps'], ['chrome', '1password', 'claude-code', 'chatgpt'])
         self.assertEqual(json.loads((state / 'software-selected.json').read_text()), {'schema': 1, 'packages': ['dbeaver', 'meld', 'zed']})
         self.assertEqual(json.loads((state / 'arch-manifest-state.json').read_text())['channels'], {'stable': 7})
         self.assertFalse((state / 'arch-boot-journal.json').exists())
@@ -617,16 +747,87 @@ class InstallTests(unittest.TestCase):
         # Without a reviewed binding, the installation resolves and records its own.
         self.assertEqual(self.prepared, (binding(), 7))
 
-    def test_a_repository_database_that_changed_after_the_check_fails_closed(self):
-        with patch.object(Runner, 'pacstrap', lambda runner: (
-                (runner.target / 'usr/lib/sysimage/pacman/sync').mkdir(parents=True, exist_ok=True),
-                (runner.target / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'swapped'))), \
-                self.assertRaisesRegex(Failure, 'does not match its signed manifest'):
-            self.install(plan())
+    def test_a_verified_database_that_changed_stops_before_any_package_installs(self):
+        with self.assertRaisesRegex(Failure, 'does not match its signed manifest. Installation stopped before any package'):
+            self.install(plan(), verified_db=b'swapped')
         commands = self.run.commands()
-        self.assertFalse(any(command[0] in ('useradd', 'grub-mkstandalone') for command in commands))
+        self.assertFalse(any(command[0] in ('pacstrap', 'systemctl', 'useradd', 'grub-mkstandalone') for command in commands))
         self.assertEqual(commands[-3:], [['umount', '-R', str(self.temporary / 'target')], ['umount', str(self.temporary / 'top')],
                                          ['cryptsetup', 'close', 'cybexos-install-root']])
+
+    def test_a_root_that_records_another_database_fails_closed(self):
+        original = Runner.pacstrap
+
+        def swapped(runner, bootstrap):
+            original(runner, bootstrap)
+            (runner.target / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'swapped')
+        with patch.object(Runner, 'pacstrap', swapped), self.assertRaisesRegex(Failure, 'does not match its signed manifest'):
+            self.install(plan())
+        self.assertFalse(any(command[0] in ('systemctl', 'useradd', 'grub-mkstandalone') for command in self.run.commands()))
+
+    def test_a_mirrored_repository_still_records_the_signed_one(self):
+        self.install(plan(), environment={'CYBEXOS_ARCH_REPO_URL': 'https://proxy.ci.example/cybexos/gen/7'})
+        self.assertEqual(self.prepared[0]['repoUrl'], 'https://proxy.ci.example/cybexos/gen/7/')
+        self.assertEqual(json.loads((self.keep / 'etc/cybexos/machine.json').read_text())['cybexosRepoUrl'],
+                         'https://download.cybex.net/arch/stable/gen/7/x86_64/')
+
+    def test_a_vendor_download_that_fails_is_left_for_software_and_the_installation_finishes(self):
+        free = plan(features={**plan()['features'], 'proprietary': False}, software={'apps': ['chrome', 'bruno', 'zed']})
+        output = self.install(free, vendor_fails={'chrome'})
+        vendor = [command for command in self.run.commands() if command[:1] == ['env']]
+        self.assertEqual([command[4] for command in vendor], ['chrome'])
+        installation = json.loads((self.keep / 'var/lib/cybexos/installation.json').read_text())
+        self.assertEqual((installation['arch']['vendorApps'], installation['arch']['appsLater']), ([], ['bruno', 'chrome']))
+        self.assertIn('on Arch Linux', output)
+
+    def test_without_proprietary_applications_no_vendor_download_runs(self):
+        self.install(plan(features={**plan()['features'], 'proprietary': False}))
+        self.assertFalse(any(command[:1] == ['env'] for command in self.run.commands()))
+
+    def test_a_kernel_that_is_not_arch_s_stock_linux_is_refused(self):
+        def damage(change):
+            original = Runner.pacstrap
+
+            def pacstrap(runner, bootstrap):
+                original(runner, bootstrap)
+                change(runner.target)
+            return pacstrap
+        modules = f'usr/lib/modules/{KERNEL}'
+        cases = (
+            (lambda root: pacman_package(root, 'linux-zen', '6.18.2.zen1-1'), 'another kernel \\(linux-zen\\)'),
+            (lambda root: shutil.rmtree(root / 'usr/lib/sysimage/pacman/local/linux-6.18.2.arch1-1'), 'no stock Arch linux'),
+            (lambda root: pacman_package(root, 'linux', '6.18.3.arch1-1') or
+             shutil.rmtree(root / 'usr/lib/sysimage/pacman/local/linux-6.18.2.arch1-1'), 'is not the one its linux package'),
+            (lambda root: (root / modules / 'pkgbase').write_text('linux-custom\n'), 'is not the one its linux package'),
+            (lambda root: (root / modules / 'modules.dep').unlink(), 'no module tree'),
+            (lambda root: (root / 'boot/vmlinuz-linux').write_bytes(b'patched kernel'), 'is not the stock kernel'),
+        )
+        for change, message in cases:
+            with self.subTest(message=message), patch.object(Runner, 'pacstrap', damage(change)), \
+                    self.assertRaisesRegex(Failure, message):
+                shutil.rmtree(self.temporary, ignore_errors=True)
+                shutil.rmtree(self.keep, ignore_errors=True)
+                self.install(plan())
+            self.assertFalse(any(command[0] in ('systemctl', 'useradd') for command in self.run.commands()))
+
+    def test_the_kernel_release_follows_arch_s_linux_package_version(self):
+        for version, release in (('6.18.2.arch1-1', '6.18.2-arch1-1'), ('6.19.arch1-1', '6.19.0-arch1-1'),
+                                 ('6.19.10.arch2-3', '6.19.10-arch2-3')):
+            with self.subTest(version=version):
+                self.assertEqual(installer.arch_kernel_release(version), release)
+        for version in ('6.18.2.zen1-1', '6.18.2-1', '', None, '6.18.2.arch1'):
+            with self.subTest(version=version):
+                self.assertIsNone(installer.arch_kernel_release(version))
+
+    def test_a_titlebars_plugin_built_for_another_hyprland_is_refused(self):
+        original = Runner.pacstrap
+
+        def pacstrap(runner, bootstrap):
+            original(runner, bootstrap)
+            (runner.target / 'usr/bin/Hyprland').write_bytes(elf_with_build_id('f' * 40))
+        with patch.object(Runner, 'pacstrap', pacstrap), self.assertRaisesRegex(Failure, "Arch's Hyprland is newer"):
+            self.install(plan())
+        self.assertFalse(any(command[0] == 'useradd' for command in self.run.commands()))
 
 
 class GraphicalArchTests(unittest.TestCase):

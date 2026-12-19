@@ -29,6 +29,9 @@ var ARCH_CAPABILITIES = {
 // Names people read, and where each base keeps the machine's own settings.
 var LABELS = { nixos: "NixOS", arch: "Arch Linux" };
 var MACHINE_CONFIG = { nixos: "/etc/nixos", arch: "/etc/cybexos/machine.json" };
+// Cybex OS's shared, read-only files (Software's catalogue, Whiz's sounds):
+// the selected NixOS system's profile, or what pacman installed on Arch.
+var SHARE_DIR = { nixos: "/run/current-system/sw/share/cybexos", arch: "/usr/share/cybexos" };
 
 // The release record as an object; anything else reads as none.
 function parse(text) {
@@ -77,7 +80,11 @@ function machineConfig(value) {
     return MACHINE_CONFIG[value] || MACHINE_CONFIG.nixos;
 }
 
+function shareDir(value) {
+    return SHARE_DIR[value] || SHARE_DIR.nixos;
+}
+
 if (typeof module !== "undefined")
     module.exports = { BASES: BASES, NIXOS_CAPABILITIES: NIXOS_CAPABILITIES, ARCH_CAPABILITIES: ARCH_CAPABILITIES,
-        LABELS: LABELS, MACHINE_CONFIG: MACHINE_CONFIG, parse: parse, base: base, capabilities: capabilities,
-        label: label, machineConfig: machineConfig };
+        LABELS: LABELS, MACHINE_CONFIG: MACHINE_CONFIG, SHARE_DIR: SHARE_DIR, parse: parse, base: base,
+        capabilities: capabilities, label: label, machineConfig: machineConfig, shareDir: shareDir };

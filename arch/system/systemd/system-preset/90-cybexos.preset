@@ -4,6 +4,10 @@
 # The desktop and its login.
 enable sddm.service
 enable NetworkManager.service
+# NetworkManager runs the network. systemd's own 90-systemd.preset, read
+# after this file, would otherwise enable networkd and its wait-online beside it.
+disable systemd-networkd.service
+disable systemd-networkd-wait-online.service
 enable systemd-resolved.service
 enable bluetooth.service
 enable power-profiles-daemon.service
@@ -12,12 +16,10 @@ enable udisks2.service
 enable fstrim.timer
 enable fwupd-refresh.timer
 enable cups.socket
-enable avahi-daemon.service
 enable nftables.service
 enable apparmor.service
 enable systemd-timesyncd.service
 enable bolt.service
-enable fprintd.service
 enable man-db.timer
 # Cybex OS itself.
 enable cybexos-recover.service
@@ -28,7 +30,9 @@ enable cybexos-update-auto.timer
 enable cybexos-maintenance-auto.timer
 # Off unless machine.json chooses them (cybexos-system-apply): the SSH
 # server's switch is its own marker, the splash hand-off needs automatic
-# login, and the extras enable their own services.
+# login, and the extras enable their own services. Local network discovery
+# (avahi-daemon) and fingerprint login (fprintd) are machine.json features:
+# cybexos-system-apply links them after preset-all, so no preset names them.
 enable sshd.service
 disable cybexos-splash-quit.socket
 disable cybexos-splash-quit.timer

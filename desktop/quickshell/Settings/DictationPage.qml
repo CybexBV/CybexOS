@@ -457,8 +457,9 @@ SettingsPage {
         // What is missing and the way to add it (2026-11-24 review: one
         // sentence with no next step). Features are part of the computer's
         // configuration, not a shell setting: the installer writes
-        // `features.developer` into /etc/nixos/machine.nix, and a changed
-        // configuration is prepared like an update (docs/customization.md).
+        // `features.developer` into /etc/nixos/machine.nix (Arch Linux:
+        // /etc/cybexos/machine.json), and a changed configuration is prepared
+        // like an update (docs/customization.md).
         // There is no switch for it here, so the page gives the steps.
         StatusPlaceholder {
             shown: !Dictation.available
@@ -477,7 +478,13 @@ SettingsPage {
 
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("An administrator can add them: in /etc/nixos/machine.nix, set features.developer to true, run the command below, then install the change from Software Update. Compilers and other programming tools come with them.")
+                // Arch Linux keeps the same feature in /etc/cybexos/machine.json
+                // and prepares it with the same command; only the file differs,
+                // so the translated steps name it there (NixOS's stay as they are).
+                text: {
+                    const steps = I18n.tr("An administrator can add them: in /etc/nixos/machine.nix, set features.developer to true, run the command below, then install the change from Software Update. Compilers and other programming tools come with them.");
+                    return OsBase.arch ? steps.split("/etc/nixos/machine.nix").join(OsBase.machineConfig) : steps;
+                }
             }
             ValueRow {
                 width: parent.width

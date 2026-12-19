@@ -22,8 +22,13 @@ url='https://github.com/omacom/omarchy-hyprland-titlebars'
 license=('MIT' 'BSD-3-Clause')
 depends=('hyprland')
 makedepends=('git' 'cmake' 'ninja' 'binutils' 'pkgconf' 'hyprland')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${_cybexos}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
 source=("omarchy-titlebars-${_revision:0:7}.tar.gz::https://codeload.github.com/omacom/omarchy-hyprland-titlebars/tar.gz/${_revision}"
-        "CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${_cybexos}")
+        "CybexOS::${_cybexos_source}")
 sha256sums=('b0f9d943da34cdeec56dac70661d86e94f63eaf2ef3c7f327b13b6fb1f9cc4fd'
             'SKIP')
 

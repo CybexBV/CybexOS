@@ -24,6 +24,8 @@ RELEASE = '/etc/cybexos/release.json'
 ARCH_REGION = '/usr/bin/cybexos-arch-region'
 ARCH_PKEXEC = '/usr/bin/pkexec'
 ARCH_SUPPORTED = '/usr/share/i18n/SUPPORTED'
+# Seconds for the authorization prompt and locale-gen together.
+ARCH_APPLY_TIMEOUT = 180
 DBUS_TIMEOUT = 5
 DBUS_MESSAGE_LIMIT = 1048576
 
@@ -590,8 +592,10 @@ class RegionSettings:
                                for field, value, previous in items]}
         subprocess = globals().get('subprocess') or __getattr__('subprocess')
         try:
+            # The polkit prompt waits for the person, and locale-gen then builds
+            # the new language: a few minutes, not seconds.
             result = subprocess.run([ARCH_PKEXEC, ARCH_REGION, '--payload', json.dumps(payload)],
-                                    capture_output=True, text=True, timeout=50)
+                                    capture_output=True, text=True, timeout=ARCH_APPLY_TIMEOUT)
         except subprocess.TimeoutExpired:
             raise ValueError('The region change took too long. Refresh to check the current value before retrying.') from None
         except OSError:

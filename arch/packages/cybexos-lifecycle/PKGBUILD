@@ -4,6 +4,7 @@
 # nix/modules/lifecycle.nix. The Python package lives in
 # /usr/lib/cybexos/python and each command in /usr/bin is a small wrapper
 # that names it exactly, so no inherited PYTHONPATH reaches a root process.
+# python3 -s keeps the user's own site-packages (~/.local/lib) out of them too.
 pkgname=cybexos-lifecycle
 pkgver=1.0.71
 pkgrel=1
@@ -19,7 +20,12 @@ depends=(
   'binutils' 'zstd' 'git'
 )
 makedepends=('git' 'python')
-source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
 sha256sums=('SKIP')
 
 package() {
@@ -40,7 +46,7 @@ package() {
     cat >"$pkgdir/usr/bin/$name" <<WRAPPER
 #!/bin/sh
 PYTHONPATH=/usr/lib/cybexos/python PYTHONDONTWRITEBYTECODE=1 CYBEXOS_UPDATER_SHARE=/usr/share/cybexos \\
-  exec /usr/bin/python3 /usr/lib/cybexos/bin/$name "\$@"
+  exec /usr/bin/python3 -s /usr/lib/cybexos/bin/$name "\$@"
 WRAPPER
     chmod 755 "$pkgdir/usr/bin/$name"
   done

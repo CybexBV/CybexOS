@@ -35,7 +35,8 @@ Include = /etc/pacman.d/mirrorlist
 
 # Cybex OS's own free packages, signed by cybexos-keyring, strictly below
 # Arch's repositories. Its database is also checked against the offline-signed
-# manifest before the updater uses it.
+# manifest before the updater uses it, and the installer and updater pin this
+# Server to the signed generation (arch/<channel>/gen/<serial>/x86_64/).
 [cybexos]
 SigLevel = Required DatabaseRequired
-Server = https://download.cybex.net/cybexos/arch/$arch
+Server = https://download.cybex.net/arch/stable/x86_64

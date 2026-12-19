@@ -17,7 +17,12 @@ depends=('python' 'bash' 'gawk' 'sed' 'grep' 'libpulse' 'pipewire' 'wireplumber'
 optdepends=('intel-lpmd: active-idle power saving on the XPS 14, 16 and 13 Panther Lake')
 backup=('etc/cybexos/xps-haptic.conf')
 makedepends=('git')
-source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
 sha256sums=('SKIP')
 
 package() {

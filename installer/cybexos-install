@@ -855,6 +855,18 @@ ARCH_MOUNTS = (('@var', 'var'), ('@home', 'home'), ('@var_log', 'var/log'), ('@v
 ARCH_BTRFS_OPTIONS = 'compress=zstd:3'
 ARCH_TARGET_CONF = '/etc/pacman.cybexos-target.conf'
 ARCH_DBPATH = '/usr/lib/sysimage/pacman'
+# DKMS state moves with the root it was built for, as pacman's database does.
+ARCH_DKMS_STATE = '/usr/lib/sysimage/dkms'
+# Inside the bootstrap: the [cybexos] database files the signed manifest
+# vouches for, checked before pacstrap runs. pacstrap's own refresh copies
+# them from here, so every package it installs is one that database names.
+ARCH_VERIFIED_REPO = '/var/lib/cybexos-install/repo'
+# What "Proprietary applications" brings on Arch: the vendors' own downloads,
+# pinned by recipes in cybexos-system (arch/vendor), as NixOS installs them.
+ARCH_PROPRIETARY_VENDOR_APPS = ('chrome', '1password', 'claude-code', 'chatgpt')
+ARCH_VENDOR_INSTALL = '/usr/lib/cybexos/cybexos-vendor-install'
+ARCH_VENDOR_RECIPES = '/usr/share/cybexos/vendor'
+ARCH_VENDOR_CACHE = '/var/cache/cybexos/vendor'
 # Runs one command chrooted in the verified bootstrap, inside the private
 # mount namespace unshare made. The target, when given, appears at /mnt with
 # its submounts. Only Arch's own paths stay in the environment: the live
@@ -1037,8 +1049,13 @@ def arch_packages(plan, hardware, profiles, software=(), cpuinfo=Path('/proc/cpu
     return packages
 
 
-def arch_machine(plan, hardware, profiles, *, channel, version):
-    """The machine declaration (/etc/cybexos/machine.json, schema 1) for the first root."""
+def arch_machine(plan, hardware, profiles, *, channel, version, repo_url=None):
+    """The machine declaration (/etc/cybexos/machine.json, schema 1) for the first root.
+
+    `repo_url` is the signed generation's [cybexos] repository. Every later
+    cybexos-system-apply writes /etc/pacman.conf from it, so the installed
+    machine never falls back to a placeholder address.
+    """
     from cybexos.backends.arch.machine import VALID_FEATURES, validate_machine_config
     prime = hardware.get('nvidiaPrime') or {}
     machine = {
@@ -1057,6 +1074,8 @@ def arch_machine(plan, hardware, profiles, *, channel, version):
                     'panel': str(hardware.get('panel') or '')[:32], 'camera': False},
             'zbookUltraG1a': {'enable': bool(hardware.get('zbookUltraG1a'))}},
         'version': version}
+    if repo_url is not None:
+        machine['cybexosRepoUrl'] = repo_url
     try:
         validate_machine_config(machine, profiles_doc=profiles)
     except Failure as error:
@@ -1197,15 +1216,15 @@ def arch_prepare(run, binding, manifest, workspace=ARCH_WORKSPACE):
     if not all((bootstrap / name).is_file() for name in ('usr/bin/pacman', 'usr/bin/pacstrap', 'usr/bin/arch-chroot')):
         raise Failure("Arch Linux's bootstrap is incomplete. Nothing has been erased.")
     repo = binding['repoUrl']
-    # The [cybexos] database must be the signed generation's, wherever it comes from.
-    for name, expected in (('cybexos.db', manifest['dbSha256']), ('cybexos.db.sig', manifest['dbSigSha256'])):
-        if expected is None:
-            continue
-        path = workspace / name
-        arch_fetch(run, repo + name, path, timeout=300)
-        if sha256_file(path) != expected:
-            raise Failure('The Cybex OS repository does not match its signed manifest. Nothing has been erased.')
-        path.unlink()
+    # The [cybexos] database must be the signed generation's, wherever it comes
+    # from. The checked copy stays in the bootstrap: pacstrap reads it there
+    # (arch_target_conf) instead of downloading the database again.
+    verified = bootstrap / ARCH_VERIFIED_REPO.lstrip('/')
+    verified.mkdir(mode=0o755, parents=True)
+    for name, _ in arch_repo_files(manifest):
+        arch_fetch(run, repo + name, verified / name, timeout=300)
+        (verified / name).chmod(0o644)
+    arch_verified_repo(bootstrap, manifest)
     # pacman trusts [cybexos] through its keyring package, whose hash the signed manifest holds.
     keyring = next(((name, item) for name, item in manifest['packages'].items() if item['pkgname'] == 'cybexos-keyring'), None)
     if keyring is None:
@@ -1226,11 +1245,140 @@ def arch_prepare(run, binding, manifest, workspace=ARCH_WORKSPACE):
     return bootstrap
 
 
+def arch_repo_files(manifest):
+    """The [cybexos] database files the signed manifest vouches for, with their SHA-256."""
+    files = [('cybexos.db', manifest['dbSha256'])]
+    if manifest['dbSigSha256'] is not None:
+        files.append(('cybexos.db.sig', manifest['dbSigSha256']))
+    return files
+
+
+def arch_verified_repo(bootstrap, manifest, *, outcome='Nothing has been erased.'):
+    """The bootstrap's copy of the [cybexos] database, checked against the signed manifest."""
+    directory = Path(bootstrap) / ARCH_VERIFIED_REPO.lstrip('/')
+    for name, expected in arch_repo_files(manifest):
+        path = directory / name
+        if path.is_symlink() or not path.is_file() or sha256_file(path) != expected:
+            raise Failure(f'The Cybex OS repository does not match its signed manifest. {outcome}')
+    return directory
+
+
+def arch_kernel_release(version):
+    """The kernel release of Arch's linux package version.
+
+    6.18.2.arch1-1 boots as 6.18.2-arch1-1; a new series, 6.19.arch1-1, as
+    6.19.0-arch1-1 (the kernel always names its sublevel).
+    """
+    match = re.fullmatch(r'([0-9]+\.[0-9]+)(\.[0-9]+)?\.(arch[0-9]+)-([0-9]+)', version or '')
+    return f'{match[1]}{match[2] or ".0"}-{match[3]}-{match[4]}' if match else None
+
+
 def arch_kernel(target):
-    kernels = [path.name for path in (target / 'usr/lib/modules').glob('*') if (path / 'vmlinuz').is_file()]
-    if len(kernels) != 1 or not (target / 'boot/vmlinuz-linux').is_file():
-        raise Failure('The new root has no single stock Arch kernel')
-    return kernels[0]
+    """The new root's one kernel: Arch's own linux package, its module tree and its boot image."""
+    from cybexos.backends.arch.software import read_local_db
+    from cybexos.backends.arch.staging import FORBIDDEN_CUSTOM_KERNELS, STOCK_KERNEL_PKG
+    installed = read_local_db(target)
+    others = sorted(name for name in installed if name in FORBIDDEN_CUSTOM_KERNELS)
+    if others:
+        raise Failure(f'The new root has another kernel ({", ".join(others)}); Cybex OS uses only Arch\'s stock linux')
+    package = installed.get(STOCK_KERNEL_PKG)
+    release = arch_kernel_release(package['version']) if package else None
+    if release is None:
+        raise Failure("The new root has no stock Arch linux package")
+    modules = target / 'usr/lib/modules'
+    kernels = [path.name for path in modules.glob('*') if (path / 'vmlinuz').is_file()]
+    tree = modules / release
+    pkgbase = tree / 'pkgbase'
+    if kernels != [release] or not pkgbase.is_file() or pkgbase.read_text().strip() != STOCK_KERNEL_PKG:
+        raise Failure(f'The new root\'s kernel is not the one its linux package ({package["version"]}) installs')
+    if not (tree / 'kernel').is_dir() or not (tree / 'modules.dep').is_file():
+        raise Failure(f'The new root has no module tree for kernel {release}')
+    image = target / 'boot/vmlinuz-linux'
+    if not image.is_file() or sha256_file(image) != sha256_file(tree / 'vmlinuz'):
+        raise Failure(f'/boot/vmlinuz-linux is not the stock kernel {release}')
+    return release
+
+
+def arch_verify_root(target, kernel):
+    """After mkinitcpio and DKMS: the stock kernel boots, and the titlebars plugin fits this Hyprland."""
+    from cybexos.backends.arch.staging import RebuildHold, verify_stock_kernel, verify_titlebars_build_id
+    if verify_stock_kernel(target) != kernel or arch_kernel(target) != kernel:
+        raise Failure(f'The new root no longer boots the stock kernel {kernel}')
+    try:
+        return verify_titlebars_build_id(target)
+    except RebuildHold as error:
+        raise Failure("Arch's Hyprland is newer than the Cybex OS titlebars plugin built for it. "
+                      'Try again once the repository has rebuilt the plugin, or install NixOS.') from error
+    except Failure as error:
+        raise Failure(f"The titlebars plugin cannot be checked against the new root's Hyprland: "
+                      f'{str(error).rstrip(".")}') from error
+
+
+def arch_vendor_recipes(target):
+    """The new root's pinned vendor recipes: each id, file name and alias names its recipe id."""
+    recipes = {}
+    directory = Path(target) / ARCH_VENDOR_RECIPES.lstrip('/')
+    for path in sorted(directory.glob('*.json')) if directory.is_dir() else ():
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        # Recipes without a pinned download (Spotify) name pacman or Flathub instead.
+        if not isinstance(data, dict) or not isinstance(data.get('id'), str) or not isinstance(data.get('url'), str):
+            continue
+        aliases = data.get('aliases') if isinstance(data.get('aliases'), list) else []
+        for key in (data['id'], path.stem, *aliases):
+            if isinstance(key, str):
+                recipes.setdefault(key, data['id'])
+    return recipes
+
+
+def arch_vendor_apps(plan, later, recipes):
+    """The vendor downloads this installation needs, and the chosen apps that still come later."""
+    wanted = list(ARCH_PROPRIETARY_VENDOR_APPS) if plan.get('features', {}).get('proprietary') else []
+    wanted += later
+    vendor = list(dict.fromkeys(recipes[name] for name in wanted if name in recipes))
+    missing = [name for name in wanted if name not in recipes and name not in later]
+    return vendor, [name for name in later if name not in recipes] + missing
+
+
+def arch_install_vendor_apps(run, bootstrap, target, names, *, network):
+    """Install each vendor download into the new root; return what installed and what is left for later.
+
+    A vendor's download can move or fail its pinned hash. That leaves the app
+    for Software after the first start; it never stops the installation.
+    """
+    if not names:
+        return [], []
+    if not (target / ARCH_VENDOR_INSTALL.lstrip('/')).is_file():
+        return [], list(names)
+    installed, pending = [], []
+    for name in names:
+        event('activity', message=f'Installing {name} from its vendor…')
+        try:
+            download(run, *arch_isolate_args(bootstrap, target), 'arch-chroot', '/mnt', 'env', 'CYBEXOS_STAGING=1',
+                     ARCH_VENDOR_INSTALL, 'install', name, '--root', '/', '--cache', ARCH_VENDOR_CACHE,
+                     timeout=3600, network=network)
+            installed.append(name)
+        except Failure:
+            event('activity', message=f'{name} could not be installed now; Software offers it after the first start.')
+            pending.append(name)
+    return installed, pending
+
+
+def arch_inventories(target, manifest, version, chosen):
+    """/etc/cybexos/components.json and software.json, as the updater writes them for each root."""
+    from cybexos.backends.arch import software
+    from cybexos.backends.arch.staging import _manifest_snapshot_label
+    state = target / 'var/lib/cybexos'
+    state.mkdir(parents=True, exist_ok=True)
+    atomic(state / 'software-selected.json', {'schema': 1, 'packages': chosen}, 0o644)
+    atomic(target / 'etc/cybexos/components.json',
+           software.build_components_manifest(target, snapshot_label=_manifest_snapshot_label(manifest),
+                                              cybexos_version=version), 0o644)
+    atomic(target / 'etc/cybexos/software.json',
+           software.build_software_inventory(target, selected_path=state / 'software-selected.json', desired=chosen),
+           0o644)
 
 
 def arch_version(manifest):
@@ -1325,7 +1473,10 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
         raise Failure('The Cybex OS repository for Arch Linux moved to a newer generation since your review. '
                       'Review the installation again. Nothing has been erased.')
     version = arch_version(manifest)
-    machine = arch_machine(plan, hardware, profiles, channel=channel, version=version)
+    # The signed generation's own address, even when CYBEXOS_ARCH_REPO_URL
+    # mirrored it for this installation: the machine keeps using it.
+    machine = arch_machine(plan, hardware, profiles, channel=channel, version=version,
+                           repo_url=manifest['repoUrl'].rstrip('/') + '/')
     catalogue = software_catalogue('arch')
     chosen, later = arch_software(plan.get('software', {'apps': []})['apps'], catalogue, software_directory())
     packages = arch_packages(plan, hardware, profiles, chosen)
@@ -1385,18 +1536,27 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                     run('mount', '-t', 'btrfs', '-o', f'subvol={name},{ARCH_BTRFS_OPTIONS}', root, target / path)
                 (target / 'efi').mkdir()
                 run('mount', '-t', 'vfat', '-o', 'umask=0077', esp, target / 'efi')
-                # pacman's database lives with the root it describes (docs/arch.md).
-                (target / ARCH_DBPATH.lstrip('/')).mkdir(parents=True)
+                # pacman's database and DKMS's built modules live with the root
+                # they describe, so a rollback brings them back together (docs/arch.md).
                 (target / 'var/lib').mkdir(parents=True, exist_ok=True)
-                (target / 'var/lib/pacman').symlink_to('../../usr/lib/sysimage/pacman')
+                for state_path, link in ((ARCH_DBPATH, 'pacman'), (ARCH_DKMS_STATE, 'dkms')):
+                    (target / state_path.lstrip('/')).mkdir(parents=True)
+                    (target / 'var/lib' / link).symlink_to('../..' + state_path)
                 password_hash = run('openssl', 'passwd', '-6', '-stdin', input=secrets['password'].encode(), sensitive=True).strip()
                 stage(3, 'Downloading and installing Arch Linux and Cybex OS…')
                 print('  Keep power and internet connected. Arch Linux downloads its packages while it installs.\n'
                       '  Private log: tail -f /run/cybexos-installer.log on the recovery shell (Alt+F2).', flush=True)
+
+                def network():
+                    ensure_network(run, disk_touched=True, base='arch', mirror=mirror, channel=channel)
+
+                # Checked again just before any package installs or any hook runs:
+                # pacstrap reads [cybexos]'s database from this copy only.
+                arch_verified_repo(bootstrap, manifest, outcome='Installation stopped before any package was installed.')
                 with build_progress():
                     download(run, *arch_isolate_args(bootstrap, target), 'pacstrap', '-K', '-M', '-C', ARCH_TARGET_CONF,
-                             '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800,
-                             network=lambda: ensure_network(run, disk_touched=True, base='arch', mirror=mirror, channel=channel))
+                             '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800, network=network)
+                # The database the new root records is that verified copy.
                 from cybexos.backends.arch.staging import verify_cybexos_repo_db
                 verify_cybexos_repo_db(target, manifest)
                 stage(4, 'Recording hardware and your machine configuration…')
@@ -1410,10 +1570,17 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 (target / 'etc/localtime').symlink_to('/usr/share/zoneinfo/' + plan['timezone'])
                 from cybexos.backends.arch.region import enable_locale_in_gen
                 enable_locale_in_gen(plan['locale'], locale_gen_path=target / 'etc/locale.gen')
+                # Presets first (90-cybexos.preset); machine.json's features then
+                # switch their own services on or off and have the last word.
+                arch_target(run, bootstrap, target, 'systemctl', 'preset-all', timeout=300)
+                arch_target(run, bootstrap, target, 'systemctl', '--global', 'preset-all', timeout=300)
                 from cybexos.backends.arch.machine import apply_machine_config
                 apply_machine_config(target, profiles_path=target / 'usr/share/cybexos/hardware/profiles.json'
                                      if (target / 'usr/share/cybexos/hardware/profiles.json').is_file() else None,
                                      kernel_version=kernel)
+                vendor, later = arch_vendor_apps(plan, later, arch_vendor_recipes(target))
+                vendor_installed, vendor_pending = arch_install_vendor_apps(run, bootstrap, target, vendor, network=network)
+                later = list(dict.fromkeys(later + vendor_pending))
                 root_uuid = run('blkid', '-s', 'UUID', '-o', 'value', root).strip()
                 esp_uuid = run('blkid', '-s', 'UUID', '-o', 'value', esp).strip()
                 luks_uuid = run('blkid', '-s', 'UUID', '-o', 'value', part).strip() if plan['encrypted'] else None
@@ -1424,6 +1591,8 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 (target / 'boot/initramfs-linux-fallback.img').unlink(missing_ok=True)
                 # Every out-of-tree module must be built for the kernel it boots.
                 arch_target(run, bootstrap, target, '/usr/lib/cybexos/cybexos-dkms-check', '--kernel', kernel, timeout=600)
+                arch_verify_root(target, kernel)
+                arch_inventories(target, manifest, version, chosen)
                 stage(5, 'Setting up your account and keyboard preferences…')
                 arch_target(run, bootstrap, target, 'groupadd', '-r', '-f', 'networkmanager')
                 arch_target(run, bootstrap, target, 'useradd', '-m', '-G', 'wheel,networkmanager,video', '-s', '/usr/bin/fish',
@@ -1444,7 +1613,6 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 arch_boot(run, bootstrap, target, plan, machine, profiles, kernel=kernel, version=version,
                           root_uuid=root_uuid, luks_uuid=luks_uuid, workspace=workspace)
                 state_dir = target / 'var/lib/cybexos'
-                atomic(state_dir / 'software-selected.json', {'schema': 1, 'packages': chosen}, 0o644)
                 # The updater refuses a manifest older than the one this root came from.
                 atomic(state_dir / 'arch-manifest-state.json',
                        {'schema': 1, 'channels': {channel: manifest['serial']}, 'updatedAt': int(time.time())}, 0o644)
@@ -1452,7 +1620,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                     'base': 'arch', 'channel': channel, 'hardware': hardware, 'username': plan['username'],
                     'encrypted': plan['encrypted'], 'sharedPassword': True,
                     'arch': {**binding, 'kernel': kernel, 'cybexosVersion': version, 'packages': packages,
-                             'appsLater': later}}, 0o644)
+                             'vendorApps': vendor_installed, 'appsLater': later}}, 0o644)
                 run('sync')
                 from cybexos.backends.arch.btrfs import subvol_name
                 run('btrfs', 'subvolume', 'snapshot', '-r', top / subvol_name('1'), top / subvol_name('1', base=True))
@@ -1479,10 +1647,23 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
 
 
 def arch_target_conf(machine, binding, profiles):
-    """pacstrap's configuration: the machine's pacman.conf, pinned to the reviewed generation."""
+    """pacstrap's configuration: the machine's pacman.conf, pinned to the reviewed generation.
+
+    pacstrap always refreshes the databases. [cybexos]'s only Server is the
+    bootstrap's verified copy of its database (ARCH_VERIFIED_REPO), so that
+    refresh cannot pick up anything else. Its packages come from the
+    repository as a CacheServer, which pacman never uses for databases, and
+    pacman checks each package against the verified database.
+    """
     from cybexos.backends.arch.machine import render_pacman_conf, validate_machine_config
-    return render_pacman_conf({**validate_machine_config(machine, profiles_doc=profiles),
+    conf = render_pacman_conf({**validate_machine_config(machine, profiles_doc=profiles),
                                'cybexosRepoUrl': binding['repoUrl']})
+    head, section, tail = conf.partition('\n[cybexos]\n')
+    server = f'Server = {binding["repoUrl"]}\n'
+    if not section or tail.count(server) != 1 or '\n[' in tail:
+        raise Failure('Could not pin the Cybex OS repository for installation. Nothing has been erased.')
+    return head + section + tail.replace(
+        server, f'Server = file://{ARCH_VERIFIED_REPO}\nCacheServer = {binding["repoUrl"]}\n')
 
 
 def main():

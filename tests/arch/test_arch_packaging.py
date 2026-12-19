@@ -59,11 +59,11 @@ done
 '''
 
 
-def read_pkgbuild(path):
-    """The PKGBUILD's variables, as bash sees them after sourcing it."""
+def read_pkgbuild(path, env=None):
+    """The PKGBUILD's variables, as bash sees them after sourcing it (with `env` added)."""
     out = subprocess.run(['bash', '--noprofile', '--norc', '-c', READ_PKGBUILD, 'read', str(path)],
                          check=True, capture_output=True,
-                         env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')}).stdout
+                         env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), **(env or {})}).stdout
     info = {'functions': set()}
     for record in out.decode().split('\0'):
         if not record:
@@ -167,6 +167,38 @@ class PackageRecipes(unittest.TestCase):
                     with self.subTest(name):
                         self.assertTrue(source.endswith('#tag=v${pkgver}') or source.endswith('#tag=v1.0.71')
                                         or re.search(r'#tag=v\d+\.\d+\.\d+$', source), source)
+
+    def test_ci_builds_the_checked_out_commit_instead_of_the_tag(self):
+        # arch/repo/build-repo --local-source sets CYBEXOS_LOCAL_SOURCE (arch.yml); releases leave it unset.
+        local = {'CYBEXOS_LOCAL_SOURCE': '/src'}
+        cybexos = {name for name, info in self.info.items()
+                   if any('github.com/CybexBV/CybexOS' in source for source in info.get('source', []))}
+        self.assertGreaterEqual(len(cybexos), 15)
+        self.assertIn('cybexos-titlebars', cybexos)
+        for name in sorted(cybexos):
+            release, checkout = self.info[name], read_pkgbuild(PACKAGES / name / 'PKGBUILD', local)
+            with self.subTest(name):
+                self.assertEqual(len(checkout['source']), len(release['source']))
+                changed = [(a, b) for a, b in zip(release['source'], checkout['source']) if a != b]
+                self.assertEqual(len(changed), 1, changed)
+                tag, commit = changed[0]
+                self.assertRegex(tag, r'^CybexOS::git\+https://github\.com/CybexBV/CybexOS\.git#tag=v[0-9.]+$')
+                self.assertEqual(commit, 'CybexOS::git+file:///src')
+                self.assertEqual(checkout['sha256sums'], release['sha256sums'])
+                # Nothing else about the package changes with the source.
+                for key in ('pkgname', 'pkgver', 'pkgrel', 'depends', 'makedepends'):
+                    self.assertEqual(checkout.get(key), release.get(key), key)
+        # An empty value is a release build.
+        empty = read_pkgbuild(PACKAGES / 'cybexos-system/PKGBUILD', {'CYBEXOS_LOCAL_SOURCE': ''})
+        self.assertEqual(empty['source'], self.info['cybexos-system']['source'])
+
+    def test_login_screen_and_lifecycle_wrappers(self):
+        # SDDM's Wayland greeter (DisplayServer=wayland) needs its compositor.
+        self.assertIn('weston', self.info['cybexos-sddm-theme']['depends'])
+        # Root's tools never read the caller's ~/.local site-packages.
+        text = (PACKAGES / 'cybexos-lifecycle/PKGBUILD').read_text()
+        self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/bin/$name', text)
+        self.assertNotRegex(text, r'exec /usr/bin/python3 (?!-s )')
 
     def test_sources_are_pinned(self):
         for name, info in self.info.items():
@@ -310,7 +342,9 @@ class Pacman(unittest.TestCase):
         self.assertRegex(text, r'(?m)^DBPath\s*=\s*/usr/lib/sysimage/pacman\s*$')
         cybexos = text.split('[cybexos]', 1)[1]
         self.assertRegex(cybexos, r'(?m)^SigLevel\s*=\s*Required DatabaseRequired\s*$')
-        self.assertRegex(cybexos, r'(?m)^Server\s*=\s*https://download\.cybex\.net/cybexos/arch/\$arch\s*$')
+        self.assertRegex(cybexos, r'(?m)^Server\s*=\s*https://download\.cybex\.net/arch/stable/x86_64\s*$')
+        options = re.split(r'(?m)^\[core\]$', text, maxsplit=1)[0]
+        self.assertRegex(options, r'(?m)^DownloadUser\s*=\s*alpm\s*$')
         self.assertNotRegex(text, r'(?m)^\s*(IgnorePkg|HoldPkg)\s*=.*\b(qt6-base|hyprland)\b')
 
     def test_hooks(self):
@@ -497,7 +531,8 @@ class Scripts(unittest.TestCase):
         root, kernel = self.tmp / 'root', '7.3.9-arch1-1'
         write(root / f'usr/lib/modules/{kernel}/vmlinuz', '')
         write(root / 'usr/src/nvidia-620.85.02/dkms.conf', 'PACKAGE_NAME=nvidia\n')
-        dkms = write(self.tmp / 'dkms', '#!/bin/sh\n[ -f "$STATUS" ] && cat "$STATUS"\n', 0o755)
+        # Like dkms status -m NAME -v VERSION -k KERNEL: only that module's lines.
+        dkms = write(self.tmp / 'dkms', '#!/bin/sh\n[ -f "$STATUS" ] && grep -F -- "$3/$5, $7," "$STATUS"\nexit 0\n', 0o755)
         status = self.tmp / 'status'
         env = {'CYBEXOS_DKMS_ROOT': str(root), 'CYBEXOS_DKMS': str(dkms), 'STATUS': str(status)}
         script = HARDWARE / 'bin/cybexos-dkms-check'
@@ -507,6 +542,36 @@ class Scripts(unittest.TestCase):
         status.write_text(f'nvidia/620.85.02, {kernel}, x86_64: installed\n')
         self.assertEqual(self.run_script(script, env=env).returncode, 0)
         self.assertEqual(self.run_script(script, '--kernel', '7.4.0-arch1-1', env=env).returncode, 1)
+
+    def test_dkms_check_reads_hyphenated_names_and_versions_from_dkms_conf(self):
+        root, kernel = self.tmp / 'root', '7.3.9-arch1-1'
+        write(root / f'usr/lib/modules/{kernel}/vmlinuz', '')
+        # The folder is PACKAGE_NAME-PACKAGE_VERSION; both parts contain hyphens.
+        write(root / 'usr/src/ipu7-drivers-2025.11-3/dkms.conf',
+              '# IPU7 camera\nPACKAGE_NAME="ipu7-drivers"  # the module\nPACKAGE_VERSION=\'2025.11-3\'\n'
+              'BUILT_MODULE_NAME[0]="intel-ipu7"\n')
+        # A computed version: the folder still names it.
+        write(root / 'usr/src/v4l2loopback-0.15.1-2/dkms.conf', 'PACKAGE_NAME=v4l2loopback\nPACKAGE_VERSION=$(cat VERSION)\n')
+        dkms = write(self.tmp / 'dkms', '#!/bin/sh\n[ -f "$STATUS" ] && grep -F -- "$3/$5, $7," "$STATUS"\nexit 0\n', 0o755)
+        status = self.tmp / 'status'
+        env = {'CYBEXOS_DKMS_ROOT': str(root), 'CYBEXOS_DKMS': str(dkms), 'STATUS': str(status)}
+        script = HARDWARE / 'bin/cybexos-dkms-check'
+        failed = self.run_script(script, env=env)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn('ipu7-drivers 2025.11-3 is not installed for kernel 7.3.9-arch1-1', failed.stderr)
+        self.assertIn('v4l2loopback 0.15.1-2 is not installed', failed.stderr)
+        # Splitting the folder at its last hyphen would ask for ipu7-drivers-2025.11 version 3.
+        status.write_text(f'ipu7-drivers-2025.11/3, {kernel}, x86_64: installed\n'
+                          f'v4l2loopback-0.15.1/2, {kernel}, x86_64: installed\n')
+        self.assertEqual(self.run_script(script, env=env).returncode, 1)
+        status.write_text(f'ipu7-drivers/2025.11-3, {kernel}, x86_64: installed\n'
+                          f'v4l2loopback/0.15.1-2, {kernel}, x86_64: installed\n')
+        self.assertEqual(self.run_script(script, env=env).returncode, 0, self.run_script(script, env=env).stderr)
+        # A dkms.conf that names neither part fails closed instead of guessing.
+        write(root / 'usr/src/mystery-1-2/dkms.conf', 'PACKAGE_NAME=$NAME\nPACKAGE_VERSION=$VERSION\n')
+        unknown = self.run_script(script, env=env)
+        self.assertEqual(unknown.returncode, 1)
+        self.assertIn('mystery-1-2/dkms.conf names no PACKAGE_NAME and PACKAGE_VERSION', unknown.stderr)
 
 
 class Vendor(unittest.TestCase):
@@ -711,6 +776,25 @@ class Files(unittest.TestCase):
             with self.subTest(name):
                 self.assertRegex(text, r'(?m)^-auth\s+sufficient\s+pam_u2f\.so')
                 self.assertRegex(text, r'(?m)^-auth\s+sufficient\s+pam_fprintd\.so')
+
+    def test_passwords_use_yescrypt(self):
+        # Without a hash method pam_unix falls back to DES crypt: 8 characters of a password.
+        text = (SYSTEM / 'pam/passwd').read_text()
+        self.assertRegex(text, r'(?m)^password\s+required\s+pam_unix\.so\s+try_first_pass\s+shadow\s+yescrypt\s*$')
+        self.assertLess(text.index('pam_unix.so'), text.index('pam_gnome_keyring.so'))
+
+    def test_presets_leave_feature_services_to_machine_json(self):
+        # machine.py's FEATURE_SERVICES switch these after preset-all; a preset must not fight them.
+        text = (SYSTEM / 'systemd/system-preset/90-cybexos.preset').read_text()
+        rules = re.findall(r'(?m)^(enable|disable)\s+(\S+)\s*$', text)
+        named = {unit for _, unit in rules}
+        for unit in ('avahi-daemon.service', 'fprintd.service'):
+            self.assertNotIn(unit, named)
+        for unit in ('sddm.service', 'NetworkManager.service', 'cybexos-update-auto.timer'):
+            self.assertIn(('enable', unit), rules)
+        # preset-all never starts networkd (and its wait-online) beside NetworkManager.
+        for unit in ('systemd-networkd.service', 'systemd-networkd-wait-online.service'):
+            self.assertIn(('disable', unit), rules)
 
     def test_apparmor_profile_names_the_vendor_path(self):
         self.assertIn('profile chatgpt /usr/lib/chatgpt/ChatGPT flags=(unconfined)',

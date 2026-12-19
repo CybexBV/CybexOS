@@ -602,7 +602,9 @@ def btrfs_root():
     subvolume = next((option.split('=', 1)[1] for option in options.strip().split(',')
                       if option.startswith('subvol=')), None)
     try:
-        snapshots = sum(1 for entry in (EFI / 'cybexos/snapshots').iterdir() if entry.is_dir())
+        # Each boot snapshot is one manifest file, /efi/cybexos/snapshots/<id>.json.
+        snapshots = sum(1 for entry in (EFI / 'cybexos/snapshots').iterdir()
+                        if entry.suffix == '.json' and entry.is_file() and not entry.is_symlink())
     except OSError:
         snapshots = None
     return {'rootFilesystem': fstype or None, 'rootSubvolume': subvolume, 'snapshots': snapshots}

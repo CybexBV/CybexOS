@@ -36,6 +36,9 @@ test("a missing or unknown base is NixOS with NixOS's capabilities", () => {
     assert.equal(OsBase.label("nixos"), "NixOS");
     assert.equal(OsBase.machineConfig("arch"), "/etc/cybexos/machine.json");
     assert.equal(OsBase.machineConfig("unknown"), "/etc/nixos");
+    assert.equal(OsBase.shareDir("arch"), "/usr/share/cybexos");
+    assert.equal(OsBase.shareDir("nixos"), "/run/current-system/sw/share/cybexos");
+    assert.equal(OsBase.shareDir(OsBase.base({ base: "gentoo" })), "/run/current-system/sw/share/cybexos");
 });
 
 test("declared capabilities override as the updater merges them", t => {
@@ -66,8 +69,66 @@ test("OsBase is a singleton reading the release record, overridable like the upd
     const source = read("Common/OsBase.qml");
     assert.match(source, /^pragma Singleton$/m);
     assert.match(source, /Quickshell\.env\("CYBEXOS_RELEASE_FILE"\) \|\| "\/etc\/cybexos\/release\.json"/);
-    for (const name of ["base", "arch", "capabilities", "label", "machineConfig"])
+    for (const name of ["base", "arch", "capabilities", "label", "machineConfig", "shareDir"])
         assert.match(source, new RegExp(`readonly property \\w+ ${name}:`), name);
+    assert.match(source, /readonly property string shareDir: Helpers\.shareDir\(base\)/);
+});
+
+test("Software's catalogue and Whiz's notification poses come from the base's shared files", () => {
+    const software = read("Common/Software.qml");
+    assert.match(software, /readonly property string shippedDirectory: OsBase\.shareDir \+ "\/software"/);
+    const assistant = read("Common/Assistant.qml");
+    assert.match(assistant, /readonly property string posesDir: OsBase\.shareDir \+ "\/wiz\/notify\/"/);
+    for (const [file, source] of [["Common/Software.qml", software], ["Common/Assistant.qml", assistant]])
+        assert.doesNotMatch(source, /\/run\/current-system\/sw\/share\/cybexos/, file);
+});
+
+test("Dictation and Sudo name machine.json on Arch Linux and keep NixOS's words", () => {
+    const dictation = read("Settings/DictationPage.qml");
+    const nixos = "An administrator can add them: in /etc/nixos/machine.nix, set features.developer to true, run the "
+        + "command below, then install the change from Software Update. Compilers and other programming tools come with them.";
+    assert.ok(dictation.includes(`I18n.tr("${nixos}")`), "the translated NixOS steps stay as they are");
+    assert.match(dictation, /OsBase\.arch \? steps\.split\("\/etc\/nixos\/machine\.nix"\)\.join\(OsBase\.machineConfig\) : steps/);
+    // The Arch wording the page shows, with the same command and setting.
+    const arch = nixos.split("/etc/nixos/machine.nix").join(OsBase.machineConfig("arch"));
+    assert.match(arch, /^An administrator can add them: in \/etc\/cybexos\/machine\.json, set features\.developer to true/);
+    const sudo = read("Settings/SudoGroup.qml");
+    assert.match(sudo, /root\.declared && OsBase\.arch \? I18n\.tr\("Managed in \/etc\/cybexos\/machine\.json"\)\s*: root\.declared \? I18n\.tr\("Managed in \/etc\/nixos\/local"\)/);
+});
+
+test("Security's fingerprint policy reads and names machine.json on Arch Linux", t => {
+    const directory = scratch(t);
+    const release = path.join(directory, "release.json");
+    const machine = path.join(directory, "machine.json");
+    const script = () => python(`
+import importlib.util, json
+from types import SimpleNamespace
+spec = importlib.util.spec_from_file_location("security", ${JSON.stringify(path.join(shellDir, "scripts/system_settings_security.py"))})
+security = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(security)
+service = security.SecuritySettings(fprintd=object(), account=SimpleNamespace(pw_name="tester", pw_dir="/nonexistent"),
+                                    nixos_policy=${JSON.stringify(path.join(directory, "fingerprint-enabled"))},
+                                    machine=${JSON.stringify(machine)})
+results = {"base": service.base}
+for features in ({}, {"fingerprint": False}):
+    open(${JSON.stringify(machine)}, "w").write(json.dumps({"schema": 1, "features": features}))
+    results[json.dumps(features)] = service.features()
+try:
+    service.set_fingerprint_auth({"enabled": True})
+except ValueError as error:
+    results["message"] = str(error)
+print(json.dumps(results))`, { CYBEXOS_RELEASE_FILE: release });
+    fs.writeFileSync(release, JSON.stringify({ base: "arch" }));
+    const arch = script();
+    assert.equal(arch.base, "arch");
+    assert.deepEqual(arch["{}"], ["with-fingerprint"], "machine.py turns fingerprint login on by default");
+    assert.deepEqual(arch['{"fingerprint": false}'], []);
+    assert.match(arch.message, /^Set features\.fingerprint in \/etc\/cybexos\/machine\.json, then prepare it with cybex update stage local/);
+    fs.writeFileSync(release, JSON.stringify({ base: "nixos" }));
+    const nixos = script();
+    assert.equal(nixos.base, "nixos");
+    assert.deepEqual(nixos["{}"], [], "NixOS reads its own policy marker, not machine.json");
+    assert.match(nixos.message, /^Set cybexos\.authentication\.fingerprint in \/etc\/nixos\/local/);
 });
 
 test("Arch Linux's update waits are calm pages, not problems", () => {
@@ -173,6 +234,10 @@ print(json.dumps({"base": region.base(), "supported": region.supported_locales($
         { field: "timezone", value: "Europe/Amsterdam", previous: "Etc/UTC" },
         { field: "locale", value: "nl_NL.UTF-8", previous: ["LANG=en_US.UTF-8"] }]);
     assert.match(result.error, /^Authorization was cancelled or denied/);
+    // The polkit prompt waits for the person, then locale-gen runs: minutes, not 50 seconds.
+    const region = read("scripts/system_settings_region.py");
+    assert.match(region, /^ARCH_APPLY_TIMEOUT = 180$/m);
+    assert.match(region, /\[ARCH_PKEXEC, ARCH_REGION, '--payload', json\.dumps\(payload\)\],\s*capture_output=True, text=True, timeout=ARCH_APPLY_TIMEOUT\)/);
 });
 
 test("pointer downloads on Arch Linux go through the updater's verified installer", t => {

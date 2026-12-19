@@ -8,9 +8,15 @@ pkgdesc='Cybex OS login screen (SDDM theme)'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'
 license=('MIT')
-depends=('sddm' 'qt6-svg' 'qt6-declarative')
+# SDDM's Wayland greeter (DisplayServer=wayland) runs inside Weston.
+depends=('sddm' 'weston' 'qt6-svg' 'qt6-declarative')
 makedepends=('git')
-source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
 sha256sums=('SKIP')
 
 package() {

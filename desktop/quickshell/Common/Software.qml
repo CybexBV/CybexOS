@@ -185,8 +185,9 @@ Singleton {
         onLoaded: root.preview(shipped.text())
     }
     // What `cybex software catalogue` reads (lifecycle/cybexos/software.py
-    // SHIPPED), checked the same way before any of it is shown.
-    readonly property string shippedDirectory: "/run/current-system/sw/share/cybexos/software"
+    // SHIPPED), checked the same way before any of it is shown. NixOS keeps it
+    // in the selected system's profile, Arch Linux in /usr/share (OsBase).
+    readonly property string shippedDirectory: OsBase.shareDir + "/software"
     function preview(text) {
         if (loaded || previewed)
             return;

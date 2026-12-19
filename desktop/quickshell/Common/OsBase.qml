@@ -19,6 +19,9 @@ Singleton {
     readonly property string label: Helpers.label(base)
     // Where the machine's own settings live: /etc/nixos or machine.json.
     readonly property string machineConfig: Helpers.machineConfig(base)
+    // Cybex OS's shared files: /run/current-system/sw/share/cybexos on NixOS,
+    // /usr/share/cybexos on Arch Linux.
+    readonly property string shareDir: Helpers.shareDir(base)
 
     // Read once, before the first view asks. Silent: a missing record is
     // the live ISO and source previews' normal case, and the activation
