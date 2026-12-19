@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "chatgpt",
+  "name": "ChatGPT",
+  "version": "26.1117.41037",
+  "proprietary": true,
+  "url": "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1117.41037_amd64.deb",
+  "sha256": "830e251b6ca4ad45fe6904127a790e8f00f7c26ed4c8039473f7323c7c4e2692",
+  "source": {
+    "kind": "pinned",
+    "reason": "OpenAI's APT signing key is not published; the pin is reviewed by hash, as the NixOS package is."
+  },
+  "package": {
+    "name": "chatgpt",
+    "description": "ChatGPT desktop app (vendor download, installed on this computer)",
+    "license": "custom:chatgpt",
+    "depends": [
+      "gtk3",
+      "nss",
+      "alsa-lib",
+      "libnotify",
+      "libsecret",
+      "libpulse",
+      "pipewire",
+      "vulkan-icd-loader",
+      "qt6-base",
+      "tpm2-tss",
+      "apparmor"
+    ]
+  },
+  "install": {
+    "format": "deb",
+    "keep": [
+      "usr"
+    ],
+    "require": [
+      "usr/lib/chatgpt/ChatGPT",
+      "usr/lib/chatgpt/resources/app.asar"
+    ],
+    "files": [
+      {
+        "path": "usr/share/user-tmpfiles.d/chatgpt.conf",
+        "text": "e %C/chatgpt/bundled-plugins-v2 - - - 0\n"
+      }
+    ]
+  },
+  "apparmor": "/etc/apparmor.d/cybexos.chatgpt (cybexos-system) allows user namespaces for /usr/lib/chatgpt/ChatGPT only",
+  "notes": "On Arch ChatGPT downloads and updates its own workspace runtime into ~/.cache/codex-runtimes, as upstream intends; NixOS pins it instead because unpatched binaries cannot run there."
+}

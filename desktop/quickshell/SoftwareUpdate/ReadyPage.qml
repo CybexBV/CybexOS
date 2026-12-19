@@ -16,6 +16,8 @@ Item {
     readonly property var cybexos: review.components.find(row => row.id === "cybexos") || null
     readonly property var nixos: review.components.find(row => row.id === "nixos") || null
     readonly property string nixosRelease: nixos ? Helpers.versionParts("nixos", nixos.after).text : ""
+    // Arch Linux names a mirror snapshot, not a release.
+    readonly property bool archUpdates: review.components.some(row => row.id === "arch")
     readonly property var notes: Helpers.noteItems(service.deployment.notes || "", 6)
     readonly property var firmware: service.deployment.firmware || ({})
     readonly property var devices: firmware.devices || []
@@ -46,9 +48,12 @@ Item {
         if (firmwareOnly) return I18n.tr("Device firmware updates");
         if (version !== "")
             return nixosRelease !== "" ? I18n.format("With the latest NixOS %1 updates", [nixosRelease])
+                : archUpdates ? I18n.tr("With the latest Arch Linux updates")
                 : I18n.tr("Desktop, settings and system tools");
         if (nixosRelease !== "")
             return I18n.format("The latest NixOS %1 updates", [nixosRelease]);
+        if (archUpdates)
+            return I18n.tr("The latest Arch Linux updates");
         return update ? I18n.tr("Updated apps and system components") : I18n.tr("Changes to your system configuration");
     }
 
@@ -506,6 +511,8 @@ Item {
                     objectName: "updateRequestError"
                     text: root.service.requestFailure !== "" ? root.service.requestFailure
                         : root.firmwareOnly ? I18n.tr("Keep your computer on and follow any instructions for your devices.")
+                        : root.service.restartToInstall && root.update
+                        ? I18n.tr("The update starts the next time you restart. Your current version is kept; if the update doesn't start properly, your computer returns to it.")
                         : I18n.tr("Your current version is kept. If the update doesn't start properly, your computer returns to it.")
                     color: root.service.requestFailure !== "" ? Theme.redText : Theme.textDim
                     font.family: Theme.fontMenu

@@ -1,4 +1,10 @@
-"""Read region services; stage persistent NixOS declarations for changes."""
+"""Read region services; stage persistent NixOS declarations for changes.
+
+On Arch Linux (base "arch" in /etc/cybexos/release.json, capability
+immediateRegion) nothing is staged: cybexos-arch-region applies the timezone
+at once and generates and sets a language for the next sign-in, through
+pkexec and its own polkit action.
+"""
 import json
 import os
 import socket
@@ -13,6 +19,13 @@ ZONEINFO = ('/etc/zoneinfo', '/usr/share/zoneinfo')
 _LOCALE_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.@+-')
 _ZONE_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-/.')
 LOCALE_CACHE_LIMIT = 1048576
+RELEASE = '/etc/cybexos/release.json'
+# Arch Linux's fixed system paths; the helper validates every value again as root.
+ARCH_REGION = '/usr/bin/cybexos-arch-region'
+ARCH_PKEXEC = '/usr/bin/pkexec'
+ARCH_SUPPORTED = '/usr/share/i18n/SUPPORTED'
+# Seconds for the authorization prompt and locale-gen together.
+ARCH_APPLY_TIMEOUT = 180
 DBUS_TIMEOUT = 5
 DBUS_MESSAGE_LIMIT = 1048576
 
@@ -25,6 +38,32 @@ def __getattr__(name):
         globals()['subprocess'] = subprocess
         return subprocess
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+def base():
+    """The installation's base from its release record; NixOS by default."""
+    try:
+        with open(os.environ.get('CYBEXOS_RELEASE_FILE') or RELEASE, encoding='utf-8') as stream:
+            release = json.loads(stream.read(65536))
+    except (OSError, ValueError):
+        return 'nixos'
+    return 'arch' if isinstance(release, dict) and release.get('base') == 'arch' else 'nixos'
+
+
+def supported_locales(path=ARCH_SUPPORTED):
+    """Arch Linux's generatable UTF-8 locales (/usr/share/i18n/SUPPORTED), or None."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as source:
+            lines = source.read(4194304).splitlines()
+    except OSError:
+        return None
+    found = set()
+    for line in lines:
+        words = line.split()
+        if len(words) >= 2 and not words[0].startswith('#') and words[1].upper() == 'UTF-8' \
+                and _valid_locale_name(words[0]):
+            found.add(words[0].replace('.utf8', '.UTF-8'))
+    return sorted(found) or None
 
 
 def _valid_locale_name(value):
@@ -492,7 +531,16 @@ class RegionSettings:
                 'locale': next((value[5:] for value in locale if value.startswith('LANG=')), ''),
                 'localeValues': locale,
                 'timezones': timezones(),
-                'locales': installed_locales(cached=True)}
+                'locales': self.locales(cached=True)}
+
+    def locales(self, cached=False):
+        # Arch Linux generates a chosen language on demand, so every
+        # supported UTF-8 locale is a choice; NixOS offers installed ones.
+        if base() == 'arch':
+            supported = supported_locales()
+            if supported:
+                return sorted(set(supported) | set(installed_locales(cached=cached)))
+        return installed_locales(cached=cached)
 
     def dispatch(self, request):
         action = request.get('action', 'snapshot')
@@ -516,13 +564,15 @@ class RegionSettings:
                     if previous != self.properties(TIME).get('Timezone', ''):
                         raise ValueError('The timezone changed elsewhere. Discard the pending change and refresh before applying.')
                 elif field == 'locale':
-                    if not isinstance(value, str) or value not in installed_locales():
+                    if not isinstance(value, str) or value not in self.locales():
                         raise ValueError('Choose an installed locale. Install its language pack first if it is missing.')
                     if previous != self.properties(LOCALE).get('Locale', []):
                         raise ValueError('System language settings changed elsewhere. Discard the pending change and refresh before applying.')
                 else:
                     raise ValueError('Unknown region operation')
                 staged.append((field, value, previous))
+            if base() == 'arch':
+                return self.apply_arch(staged)
             return self.stage(staged)
         raise ValueError('Unknown region operation')
 
@@ -535,3 +585,33 @@ class RegionSettings:
         if result.returncode:
             raise ValueError('Regional preview could not start. Check authorization and cybex update status.')
         return {'staged': True, 'message': 'Preparing the system change. Review it in Software Update, then restart to use it.'}
+
+    def apply_arch(self, items):
+        """Apply now on Arch Linux; a new language is used from the next sign-in."""
+        payload = {'changes': [{'field': field, 'value': value, 'previous': previous}
+                               for field, value, previous in items]}
+        subprocess = globals().get('subprocess') or __getattr__('subprocess')
+        try:
+            # The polkit prompt waits for the person, and locale-gen then builds
+            # the new language: a few minutes, not seconds.
+            result = subprocess.run([ARCH_PKEXEC, ARCH_REGION, '--payload', json.dumps(payload)],
+                                    capture_output=True, text=True, timeout=ARCH_APPLY_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise ValueError('The region change took too long. Refresh to check the current value before retrying.') from None
+        except OSError:
+            raise ValueError('The region helper is not installed. Check the Cybex OS installation.') from None
+        if result.returncode in (126, 127):
+            raise ValueError('Authorization was cancelled or denied. Retry and approve the system prompt.')
+        try:
+            value = json.loads(result.stdout) if result.returncode == 0 else None
+        except ValueError:
+            value = None
+        if not isinstance(value, dict) or value.get('applied') is not True:
+            raise ValueError('The region change could not be applied. Refresh to check the current value before retrying.')
+        fields = {field for field, _value, _previous in items}
+        relogin = value.get('reloginRequired') is True
+        message = ('Timezone changed. The new language takes effect the next time you sign in.'
+                   if relogin and 'timezone' in fields
+                   else 'The new language takes effect the next time you sign in.' if relogin
+                   else 'Timezone changed.')
+        return {'staged': False, 'applied': True, 'reloginRequired': relogin, 'message': message}

@@ -1,0 +1,45 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Bibata, Cybex OS's bundled pointer family (GPL-3.0-or-later), from the
+# upstream release's rendered themes. Arch does not package it, and its build
+# tool (clickgen) is not in Arch either. The source repository at the same
+# release is a source too, so the source package carries the SVGs and build
+# configuration the themes were rendered from.
+pkgname=bibata-cursors
+pkgver=2.0.7
+pkgrel=1
+_commit=35ccfe209a808e40d6c2ca60a46cbe4faf68b690
+pkgdesc='Material-based cursor themes: Bibata Modern and Original, left- and right-handed'
+arch=('any')
+url='https://github.com/ful1e5/Bibata_Cursor'
+license=('GPL-3.0-or-later')
+makedepends=('git')
+source=("Bibata-${pkgver}.tar.xz::https://github.com/ful1e5/Bibata_Cursor/releases/download/v${pkgver}/Bibata.tar.xz"
+        "Bibata_Cursor::git+https://github.com/ful1e5/Bibata_Cursor.git#commit=${_commit}")
+noextract=("Bibata-${pkgver}.tar.xz")
+sha256sums=('172e33c4ae415278384dcecc7d1a9b7a024266bc944bc751fd86532be1cc6251'
+            'SKIP')
+
+# The variants desktop/quickshell/assets/pointers/catalogue.json offers.
+_variants=(Modern-Classic Modern-Ice Modern-Amber Original-Classic Original-Ice Original-Amber)
+
+prepare() {
+  rm -rf "$srcdir/themes"
+  mkdir "$srcdir/themes"
+  bsdtar -xf "$srcdir/Bibata-${pkgver}.tar.xz" -C "$srcdir/themes"
+}
+
+package() {
+  local variant theme
+  install -d "$pkgdir/usr/share/icons"
+  for variant in "${_variants[@]}"; do
+    for theme in "Bibata-$variant" "Bibata-$variant-Right"; do
+      if [[ ! -f $srcdir/themes/$theme/index.theme || ! -d $srcdir/themes/$theme/cursors ]]; then
+        echo "The release has no $theme theme" >&2
+        return 1
+      fi
+      cp -r "$srcdir/themes/$theme" "$pkgdir/usr/share/icons/$theme"
+    done
+  done
+  chmod -R u+rwX,go+rX,go-w "$pkgdir/usr/share/icons"
+  install -Dm644 "$srcdir/Bibata_Cursor/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

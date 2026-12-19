@@ -50,6 +50,7 @@ singleton ShellHealth ShellHealth.qml
 singleton BrandIcons BrandIcons.qml
 singleton TablerIcons TablerIcons.qml
 singleton Media Media.qml
+singleton OsBase OsBase.qml
 singleton Tailscale Tailscale.qml
 singleton Updates Updates.qml
 singleton Recorder Recorder.qml

@@ -1,0 +1,32 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The boot splash and disk unlock theme (desktop/plymouth), as
+# nix/packages/plymouth.nix, with the installation medium's variant.
+pkgname=cybexos-plymouth
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS boot splash and encrypted-disk unlock theme'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('plymouth')
+makedepends=('git')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS/desktop/plymouth" || return 1
+  local theme="$pkgdir/usr/share/plymouth/themes/cybexos"
+  local installer="$pkgdir/usr/share/plymouth/themes/cybexos-installer"
+  install -Dm644 -t "$theme" ./*.png cybexos.script cybexos.plymouth
+  install -d "$installer"
+  { echo 'global.installation_medium = 1;'; cat cybexos.script; } >"$installer/cybexos-installer.script"
+  install -Dm644 cybexos-installer.plymouth "$installer/cybexos-installer.plymouth"
+  # The theme files already name /usr/share/plymouth/themes, Arch's path.
+  grep -q /usr/share/plymouth/themes/cybexos "$theme/cybexos.plymouth"
+  install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

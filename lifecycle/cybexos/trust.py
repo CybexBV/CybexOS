@@ -56,6 +56,13 @@ TRUSTED_KEYS = {
         '-----END PUBLIC KEY-----\n'
     ),
 }
+# Ship the public half with the updater once the canary signer is provisioned.
+# An unprovisioned build must never fall back to a release key for holds.
+ARCH_CANARY_KEY_ID = 'arch-canary-1'
+ARCH_CANARY_KEYS = {}
+_canary_pin = Path(__file__).with_name('arch-canary-1.pub')
+if _canary_pin.is_file():
+    ARCH_CANARY_KEYS[ARCH_CANARY_KEY_ID] = _canary_pin.read_text()
 # Ephemeral root-only key override on /run tmpfs (used by upgrade qualification
 # in disposable VMs; cleared automatically on every reboot).
 RUNTIME_KEYS_PATH = Path('/run/cybexos/trust-keys.json')
@@ -197,20 +204,25 @@ def verify_signature(payload_bytes, signature_b64, public_key_pem):
 
 def sign_manifest(manifest, key_id, private_key_path):
     """Encode and sign a channel manifest into its wire envelope JSON bytes."""
+    if key_id == ARCH_CANARY_KEY_ID:
+        _validate_arch_hold(manifest, manifest.get('channel') if isinstance(manifest, dict) else None)
     payload = json.dumps(manifest, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
     signature = sign_payload(payload.encode('utf-8'), private_key_path)
     envelope = {'schema': 1, 'keyId': key_id, 'signature': signature, 'payload': payload}
     return (json.dumps(envelope, indent=2, ensure_ascii=False) + '\n').encode('utf-8')
 
 
-def verify_manifest(data, expected_channel, keys=None):
-    """Verify a signed channel manifest envelope and return its parsed payload."""
+def _verified_payload(data, keys, *, canary=False):
     envelope = parse(data)
     if not isinstance(envelope, dict) or set(envelope) != {'schema', 'keyId', 'signature', 'payload'}:
         raise Failure('Invalid signed release manifest envelope')
     if type(envelope['schema']) is not int or envelope['schema'] != 1:
         raise Failure('Unsupported release manifest envelope schema')
     key_id = envelope['keyId']
+    if (key_id == ARCH_CANARY_KEY_ID) != canary:
+        raise Failure('Signing key is not authorized for this record')
+    if canary and not keys:
+        raise Failure('The Arch canary public key has not been provisioned')
     key_map = trusted_keys(keys)
     if not isinstance(key_id, str) or key_id not in key_map:
         raise Failure('Release manifest was signed with an unknown key')
@@ -218,10 +230,165 @@ def verify_manifest(data, expected_channel, keys=None):
     if not isinstance(payload_text, str) or not payload_text:
         raise Failure('Release manifest payload is empty')
     verify_signature(payload_text.encode('utf-8'), envelope['signature'], key_map[key_id])
-    manifest = parse(payload_text)
+    return parse(payload_text)
+
+
+def verify_manifest(data, expected_channel, keys=None):
+    """Verify a signed channel manifest envelope and return its parsed payload."""
+    manifest = _verified_payload(data, keys)
     if (not isinstance(manifest, dict) or type(manifest.get('schema')) is not int or manifest.get('schema') != 1
             or manifest.get('channel') != expected_channel or not isinstance(manifest.get('releases'), list)):
         raise Failure('Invalid release channel manifest')
+    return manifest
+
+
+ARCH_BASE = 'https://download.cybex.net/arch'
+ARCH_FIELDS = {
+    'schema', 'channel', 'serial', 'publishedAt', 'expiresAt', 'hold', 'holdReason',
+    'repoUrl', 'dbSha256', 'dbSigSha256', 'packages',
+}
+
+
+def _arch_timestamp(value):
+    import datetime
+    try:
+        return datetime.datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ').replace(
+            tzinfo=datetime.UTC).timestamp()
+    except (TypeError, ValueError, OverflowError) as error:
+        raise Failure('Invalid Arch manifest timestamp') from error
+
+
+def _arch_hash(value):
+    return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value)
+
+
+def verify_arch_manifest(data, *, channel, now=None, min_serial=0, keys=TRUSTED_KEYS):
+    """Authenticate the channel before trusting its hold flag, generation or hashes."""
+    if (keys is TRUSTED_KEYS or keys is None) and _root_owned_safe(RUNTIME_KEYS_PATH):
+        keys = _load_key_map(RUNTIME_KEYS_PATH)
+    manifest = _arch_publication(data, channel=channel, keys=keys)
+    _arch_freshness(manifest, 'publishedAt', now, min_serial)
+    return manifest
+
+
+def _arch_freshness(manifest, timestamp, now, min_serial):
+    if type(min_serial) is not int or min_serial < 0 or manifest['serial'] < min_serial:
+        raise Failure('Invalid Arch manifest serial or rollback')
+    when = time.time() if now is None else now
+    if hasattr(when, 'timestamp'):
+        when = when.timestamp()
+    published = _arch_timestamp(manifest[timestamp])
+    if not published <= when < _arch_timestamp(manifest['expiresAt']):
+        raise Failure('Arch manifest has expired or is not current yet')
+
+
+ARCH_HOLD_FIELDS = {
+    'schema', 'kind', 'channel', 'serial', 'issuedAt', 'expiresAt', 'hold', 'reason',
+    'testedSnapshotUrl',
+}
+
+
+def _validate_arch_hold(record, channel):
+    if (not isinstance(record, dict) or set(record) != ARCH_HOLD_FIELDS
+            or type(record['schema']) is not int or record['schema'] != 1
+            or record['kind'] != 'arch-hold' or channel not in ('stable', 'beta')
+            or record['channel'] != channel or type(record['serial']) is not int
+            or record['serial'] <= 0 or type(record['hold']) is not bool):
+        raise Failure('Invalid Arch canary hold record')
+    reason = record['reason']
+    if ((record['hold'] and (not isinstance(reason, str) or not reason.strip()))
+            or (not record['hold'] and reason is not None)):
+        raise Failure('Invalid Arch canary hold reason')
+    snapshot = record['testedSnapshotUrl']
+    if snapshot is not None:
+        match = isinstance(snapshot, str) and re.fullmatch(
+            r'https://archive\.archlinux\.org/repos/([0-9]{4}/[0-9]{2}/[0-9]{2})/\$repo/os/\$arch',
+            snapshot)
+        if not match:
+            raise Failure('Invalid Arch canary snapshot URL')
+        _arch_timestamp(match[1].replace('/', '-') + 'T00:00:00Z')
+    if _arch_timestamp(record['issuedAt']) >= _arch_timestamp(record['expiresAt']):
+        raise Failure('Invalid Arch canary freshness window')
+
+
+def _arch_hold_publication(data, *, channel, keys):
+    # The publisher must be able to advance the serial even after an outage.
+    if not isinstance(data, (bytes, str)) or len(data) > MANIFEST_LIMIT:
+        raise Failure('Invalid Arch canary record size')
+    record = _verified_payload(data, ARCH_CANARY_KEYS if keys is None else keys, canary=True)
+    _validate_arch_hold(record, channel)
+    return record
+
+
+def verify_arch_hold(data, *, channel, now=None, min_serial=0, keys=ARCH_CANARY_KEYS):
+    if (keys is ARCH_CANARY_KEYS or keys is None) and _root_owned_safe(RUNTIME_KEYS_PATH):
+        keys = _load_key_map(RUNTIME_KEYS_PATH)
+    record = _arch_hold_publication(data, channel=channel, keys=keys)
+    _arch_freshness(record, 'issuedAt', now, min_serial)
+    return record
+
+
+def merge_arch_hold(manifest, hold_record):
+    """Combine verified records without changing the generation or lifting an offline hold."""
+    _validate_arch_hold(hold_record, manifest['channel'])
+    return manifest | {
+        'hold': manifest['hold'] or hold_record['hold'],
+        'holdReason': manifest['holdReason'] or hold_record['reason'],
+        'holdSerial': hold_record['serial'],
+        'testedSnapshotUrl': hold_record['testedSnapshotUrl'],
+    }
+
+
+def _arch_publication(data, *, channel, keys):
+    """Authenticate publisher history even after an outage longer than the expiry window."""
+    if not isinstance(data, (bytes, str)) or len(data) > MANIFEST_LIMIT:
+        raise Failure('Invalid Arch manifest size')
+    manifest = _verified_payload(data, keys)
+    if (not isinstance(manifest, dict) or set(manifest) != ARCH_FIELDS
+            or type(manifest['schema']) is not int or manifest['schema'] != 1
+            or channel not in ('stable', 'beta') or manifest['channel'] != channel):
+        raise Failure('Invalid Arch channel manifest')
+    serial = manifest['serial']
+    if type(serial) is not int or serial <= 0:
+        raise Failure('Invalid Arch manifest serial')
+    if _arch_timestamp(manifest['publishedAt']) >= _arch_timestamp(manifest['expiresAt']):
+        raise Failure('Invalid Arch manifest freshness window')
+    reason = manifest['holdReason']
+    if (type(manifest['hold']) is not bool
+            or (manifest['hold'] and (not isinstance(reason, str) or not reason.strip()))
+            or (not manifest['hold'] and reason is not None)):
+        raise Failure('Invalid Arch hold information')
+    # A hold changes the serial while keeping the same immutable generation.
+    prefix = f'{ARCH_BASE}/{channel}/gen/'
+    url = manifest['repoUrl']
+    match = (re.fullmatch(re.escape(prefix) + r'([1-9][0-9]{0,19})/x86_64/?', url)
+             if isinstance(url, str) else None)
+    if not match or int(match[1]) > serial:
+        raise Failure('Invalid Arch repository generation URL')
+    if not _arch_hash(manifest['dbSha256']) or (
+            manifest['dbSigSha256'] is not None and not _arch_hash(manifest['dbSigSha256'])):
+        raise Failure('Invalid Arch database digest')
+    packages = manifest['packages']
+    if not isinstance(packages, dict) or not packages:
+        raise Failure('Invalid Arch package list')
+    seen = set()
+    for filename, item in packages.items():
+        if (not isinstance(item, dict) or set(item) - {'sha256', 'pkgname', 'pkgver',
+                                                       'hyprlandBuildId'}
+                or not _arch_hash(item.get('sha256'))):
+            raise Failure('Invalid Arch package entry')
+        name, ver = item.get('pkgname'), item.get('pkgver')
+        if (not isinstance(name, str) or not re.fullmatch(r'[a-z0-9@_+][a-z0-9@._+-]*', name)
+                or name in seen or not isinstance(ver, str)
+                or not re.fullmatch(r'[a-zA-Z0-9_+.@:~]+-[0-9.]+', ver)
+                or filename not in (f'{name}-{ver}-{arch}.pkg.tar.zst'
+                                    for arch in ('x86_64', 'any'))):
+            raise Failure('Invalid Arch package identity')
+        seen.add(name)
+        if 'hyprlandBuildId' in item or name == 'cybexos-titlebars':
+            build_id = item.get('hyprlandBuildId')
+            if not isinstance(build_id, str) or not re.fullmatch('[a-f0-9]{8,128}', build_id):
+                raise Failure('Invalid Hyprland Build ID')
     return manifest
 
 

@@ -10,11 +10,17 @@ import subprocess
 import time
 
 from . import cli_format as fmt
+from . import paths
 from .common import Failure, read
 
-REQUEST_BIN = '/run/current-system/sw/bin/cybexos-request'
-RECORDS_BIN = '/run/current-system/sw/bin/cybexos-update-records'
-ROUTINE_BIN = '/run/current-system/sw/bin/cybexos-update-routine'
+REQUEST_BIN = paths.executable('cybexos-request')
+RECORDS_BIN = paths.executable('cybexos-update-records')
+ROUTINE_BIN = paths.executable('cybexos-update-routine')
+UPDATE_RECORDS_BIN = RECORDS_BIN
+UPDATE_ROUTINE_BIN = ROUTINE_BIN
+_DEFAULT_REQUEST_BIN = REQUEST_BIN
+_DEFAULT_RECORDS_BIN = RECORDS_BIN
+_DEFAULT_ROUTINE_BIN = ROUTINE_BIN
 # Preparing from these sources is what background preparation does unasked.
 ROUTINE_SCOPES = ('upstream', 'cybexos', 'both', 'apps', 'firmware')
 POLL_INTERVAL = 0.5
@@ -22,9 +28,15 @@ BUSY_STATES = ('discovering', 'building', 'validating', 'activating', 'recoverin
 
 
 def records_bin():
-    """The update-records helper's store path: its Polkit action names exactly
-    that file (exec.path), so pkexec must be given the resolved path."""
-    return os.path.realpath(RECORDS_BIN)
+    """The update-records helper's resolved path: its Polkit action names
+    exactly that file (exec.path), so pkexec must be given the resolved path."""
+    if RECORDS_BIN != _DEFAULT_RECORDS_BIN:
+        target = RECORDS_BIN
+    elif UPDATE_RECORDS_BIN != _DEFAULT_RECORDS_BIN:
+        target = UPDATE_RECORDS_BIN
+    else:
+        target = paths.executable('cybexos-update-records')
+    return os.path.realpath(target)
 
 
 def run_records(action, *extra):
@@ -48,16 +60,26 @@ def routine_request(action, values):
 
 
 def update_program(action, *values):
-    """The helper that runs this request: the routine helper's store path (its
+    """The helper that runs this request: the routine helper's resolved path (its
     Polkit action names exactly that file), otherwise `cybexos-request`."""
-    return os.path.realpath(ROUTINE_BIN) if routine_request(action, values) else REQUEST_BIN
+    if routine_request(action, values):
+        if ROUTINE_BIN != _DEFAULT_ROUTINE_BIN:
+            target = ROUTINE_BIN
+        elif UPDATE_ROUTINE_BIN != _DEFAULT_ROUTINE_BIN:
+            target = UPDATE_ROUTINE_BIN
+        else:
+            target = paths.executable('cybexos-update-routine')
+        return os.path.realpath(target)
+    if REQUEST_BIN != _DEFAULT_REQUEST_BIN:
+        return REQUEST_BIN
+    return paths.executable('cybexos-request')
 
 
 def run_privileged(action, *extra, pkexec=None, expect_json=True, program=None):
-    """Run one validated request through NixOS's setuid pkexec: `cybexos-request`,
+    """Run one validated request through setuid pkexec: `cybexos-request`,
     or the routine helper for the update steps that ask no password."""
     from . import cli
-    wrapper = pkexec or cli.PKEXEC
+    wrapper = pkexec or cli._pkexec()
     program = program or update_program(action, *extra)
     result = subprocess.run(
         [wrapper, program, action, *extra],
@@ -171,15 +193,22 @@ def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, pr
         raise SystemExit(130) from None
 
 
+def _maintenance_status():
+    if paths.is_arch():
+        from . import backends
+        return backends.get_backend('arch').maintenance_status()
+    from .maintenance import public_status
+    return public_status()
+
+
 def wait_for_maintenance(request_id, *, target_states=('ready', 'done', 'failed', 'skipped'), progress=None):
     """Follow a supervised storage cleanup worker until it settles."""
     from . import cli
-    from .maintenance import public_status
     progress = progress or fmt.ProgressLine()
     try:
         while True:
             req = cli.request_status(request_id)
-            status = public_status()
+            status = _maintenance_status()
             state = status.get('state', 'idle')
             phase = 'Scanning old generations…' if state == 'checking' else 'Cleaning disk space…' if state == 'cleaning' else f'Working ({state})…'
             progress.update(phase)
@@ -473,7 +502,9 @@ def read_region_state():
 def collect_status():
     """Fast, read-only local overview for `cybex status`."""
     from . import cli
-    release = read('/etc/cybexos/release.json', {}) or {}
+    release = paths.load_release()
+    base = paths.os_base()
+    caps = paths.capabilities()
     components = (read('/etc/cybexos/components.json', {}) or {}).get('components') or {}
     channel = cli.release_channel().get('selected', '')
 
@@ -486,8 +517,7 @@ def collect_status():
         except Failure:
             upd = {'state': 'unknown'}
         try:
-            from .maintenance import public_status
-            maint = public_status()
+            maint = _maintenance_status()
             space = maint.get('space') or {}
             stor = {
                 'available': space.get('available'),
@@ -498,8 +528,10 @@ def collect_status():
         except (Failure, OSError):
             stor = {}
 
-    return {
+    result = {
         'version': release.get('version', ''),
+        'base': base,
+        'capabilities': caps,
         'channel': channel,
         'nixos': components.get('nixos', ''),
         'updates': {
@@ -513,6 +545,9 @@ def collect_status():
         'desktop': _read_desktop_overview(),
         'region': {k: v for k, v in read_region_state().items() if k in ('timezone', 'locale')},
     }
+    if base == 'arch':
+        result['arch'] = components.get('arch', '')
+    return result
 
 
 # ---- `cybex apps` -----------------------------------------------------------
@@ -532,9 +567,14 @@ def _resolve_catalogue_app(query):
     return None
 
 
+def _normalize_source(source):
+    return 'nix' if source == 'arch' else source
+
+
 def _resolve_install_target(name, source):
     """Classify an app target into ('flathub', id, label) or ('nix', attr, label)."""
     from . import flathub, software
+    source = _normalize_source(source)
     if source == 'flathub':
         if not flathub.valid_id(name):
             raise Failure(f"'{name}' is not a valid Flathub app ID (for example org.gimp.GIMP). Run 'cybex apps search {name}'.")
@@ -549,15 +589,41 @@ def _resolve_install_target(name, source):
     raise Failure(f"Could not find app '{name}'. Run 'cybex apps search {name}' to search.")
 
 
+def _native_inventory():
+    if paths.is_arch():
+        from . import backends
+        return backends.get_backend('arch').software_installed()
+    from . import software
+    return software.inventory()
+
+
+def _native_search(query):
+    if paths.is_arch():
+        from . import backends
+        return backends.get_backend('arch').software_search(query)
+    from . import software
+    return software.search(query)
+
+
+def _native_check(attributes):
+    if paths.is_arch():
+        from . import backends
+        return backends.get_backend('arch').software_check(attributes)
+    from . import software
+    return software.check(attributes)
+
+
 def handle_apps(args, *, json_mode=False, style=None):
     from . import cli, flathub, software
     style = style or fmt.Style()
     cli.require_installed()
     action = args.apps_action
+    source = _normalize_source(getattr(args, 'source', 'auto'))
 
     if action == 'list':
-        nix_inv = software.inventory() if args.source in ('all', 'nix') else {'selected': [], 'desired': [], 'packages': []}
-        fh_state = flathub.status() if args.source in ('all', 'flathub') else {'installed': []}
+        nix_inv = (_native_inventory() if source in ('all', 'nix')
+                   else {'selected': [], 'desired': [], 'packages': []})
+        fh_state = flathub.status() if source in ('all', 'flathub') else {'installed': []}
         if json_mode:
             print(json.dumps({'nix': nix_inv, 'flathub': fh_state}))
             return
@@ -567,23 +633,23 @@ def handle_apps(args, *, json_mode=False, style=None):
     if action == 'search':
         query = ' '.join(args.query).strip()
         nix_rows, fh_rows, fh_note = [], [], ''
-        if args.source in ('all', 'nix'):
-            found = software.search(query)
+        if source in ('all', 'nix'):
+            found = _native_search(query)
             selected = set(found.get('desired') or found.get('selected') or [])
             installed_names = {p.get('name') for p in found.get('packages') or []}
             nix_rows = [
                 row | {'installed': row['attribute'] in selected or row['name'] in installed_names}
                 for row in found.get('results') or []
             ]
-        if args.source in ('all', 'flathub') and query:
+        if source in ('all', 'flathub') and query:
             if flathub.enabled():
                 try:
                     fh_rows = (flathub.search(query).get('results') or [])
                 except Failure as error:
-                    if args.source == 'flathub':
+                    if source == 'flathub':
                         raise
                     fh_note = f'Flathub search skipped: {error}'
-            elif args.source == 'flathub':
+            elif source == 'flathub':
                 raise Failure('Flathub is turned off on this computer.')
         if json_mode:
             print(json.dumps({'query': query, 'nix': nix_rows, 'flathub': fh_rows}))
@@ -597,9 +663,9 @@ def handle_apps(args, *, json_mode=False, style=None):
             info = flathub.details(target_id) | {'source': 'flathub'}
         else:
             matched = _resolve_catalogue_app(args.name) or {}
-            checked = software.check([target_id])
+            checked = _native_check([target_id])
             pkg = (checked.get('packages') or {}).get(target_id) or {}
-            inv = software.inventory()
+            inv = _native_inventory()
             is_inst = target_id in (inv.get('desired') or []) or any(
                 target_id in (p.get('attributes') or []) or p.get('name') == target_id
                 for p in inv.get('packages') or []
@@ -656,7 +722,7 @@ def handle_apps(args, *, json_mode=False, style=None):
                 print(style.ok(f'✓ Installed {", ".join(fh_ids)} from Flathub.'))
 
         if nix_targets:
-            inv = software.inventory()
+            inv = _native_inventory()
             current_desired = list(inv.get('desired') or [])
             wanted_attrs = [tid for tid, _ in nix_targets]
             to_add = [attr for attr in wanted_attrs if attr not in current_desired]
@@ -669,7 +735,7 @@ def handle_apps(args, *, json_mode=False, style=None):
 
             if not json_mode:
                 print(style.dim(f'Checking prebuilt availability for {", ".join(to_add)}…'))
-            checked = software.check(to_add)
+            checked = _native_check(to_add)
             problems = []
             for attr in to_add:
                 pkg = (checked.get('packages') or {}).get(attr) or {}
@@ -705,7 +771,7 @@ def handle_apps(args, *, json_mode=False, style=None):
         return
 
     if action == 'remove':
-        inv = software.inventory()
+        inv = _native_inventory()
         current_desired = list(inv.get('desired') or [])
         # Only this account's Flathub apps: removal runs `flatpak uninstall
         # --user`, which treats an app it doesn't have as already gone.
@@ -716,21 +782,21 @@ def handle_apps(args, *, json_mode=False, style=None):
 
         fh_remove, nix_remove = [], []
         for raw in args.names:
-            if args.source in ('auto', 'flathub') and raw in fh_system:
+            if source in ('auto', 'flathub') and raw in fh_system:
                 raise Failure(f"'{raw}' is installed for every account on this computer, not from Software. "
                               f"Remove it with 'flatpak uninstall --system {raw}'.")
-            if args.source in ('auto', 'flathub') and raw in fh_installed:
+            if source in ('auto', 'flathub') and raw in fh_installed:
                 fh_remove.append(raw)
                 continue
-            if args.source == 'flathub' and raw.casefold() in fh_by_name:
+            if source == 'flathub' and raw.casefold() in fh_by_name:
                 fh_remove.append(fh_by_name[raw.casefold()])
                 continue
             matched = _resolve_catalogue_app(raw)
             attr = matched['attribute'] if matched else raw
-            if args.source in ('auto', 'nix') and attr in current_desired:
+            if source in ('auto', 'nix') and attr in current_desired:
                 nix_remove.append(attr)
                 continue
-            if args.source == 'auto' and raw.casefold() in fh_by_name:
+            if source == 'auto' and raw.casefold() in fh_by_name:
                 fh_remove.append(fh_by_name[raw.casefold()])
                 continue
             owned = next(
@@ -775,13 +841,12 @@ def handle_apps(args, *, json_mode=False, style=None):
 
 def handle_cleanup(args, *, json_mode=False, style=None):
     from . import cli
-    from .maintenance import public_status
     style = style or fmt.Style()
     cli.require_installed()
     action = getattr(args, 'cleanup_action', None)
 
     if action == 'status':
-        data = public_status()
+        data = _maintenance_status()
         print(json.dumps(data) if json_mode else fmt.format_cleanup_status(data, style=style))
         return
 
@@ -822,7 +887,7 @@ def handle_cleanup(args, *, json_mode=False, style=None):
         return
 
     if action == 'policy':
-        current = public_status()
+        current = _maintenance_status()
         previous = current.get('desiredPolicy') or current.get('policy')
         updated = dict(previous)
         changed = False
@@ -841,6 +906,17 @@ def handle_cleanup(args, *, json_mode=False, style=None):
         from .maintenance import policy as validate_policy
         validate_policy(updated)
         payload = json.dumps({'previous': previous, 'policy': updated})
+        if paths.is_arch() and paths.capabilities().get('immediateMaintenancePolicy'):
+            accepted = run_privileged('maintenance-policy', payload)
+            if json_mode:
+                print(json.dumps(accepted))
+                return
+            if accepted.get('requestId'):
+                wait_for_maintenance(
+                    accepted['requestId'], target_states=('idle', 'done', 'failed')
+                )
+            print(style.ok('✓ Cleanup policy updated.'))
+            return
         previous_tx = cli.update_status().get('transaction')
         accepted = run_privileged('maintenance-policy', payload)
         if json_mode:
@@ -957,12 +1033,22 @@ def handle_region(args, *, json_mode=False, style=None):
 
         payload = {'changes': items}
         configuration.changes(payload)
+        immediate = paths.is_arch() and paths.capabilities().get('immediateRegion')
         if not json_mode:
             print(style.bold('Region change'))
             for line in preview_lines:
                 print(line)
             print()
-            print(style.dim('Preparing change (administrator authorization required)…'))
+            action_text = 'Applying change' if immediate else 'Preparing change'
+            print(style.dim(f'{action_text} (administrator authorization required)…'))
+
+        if immediate:
+            accepted = run_privileged('region', json.dumps(payload))
+            if json_mode:
+                print(json.dumps(accepted))
+                return
+            print(style.ok('✓ Region settings updated.'))
+            return
 
         previous_tx = cli.update_status().get('transaction')
         accepted = run_privileged('region', json.dumps(payload))

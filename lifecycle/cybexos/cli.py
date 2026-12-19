@@ -8,6 +8,7 @@ import sys
 import time
 
 from . import channel as channels
+from . import paths
 from .common import Failure, atomic, locked, read
 
 # The updater's own modules (engine, trust with http.client, automatic,
@@ -39,11 +40,27 @@ def __getattr__(name):
     return value
 
 LIVE_MARKER = Path('/etc/cybexos/installer')
-PKEXEC = '/run/wrappers/bin/pkexec'
-REQUEST_BIN = '/run/current-system/sw/bin/cybexos-request'
+PKEXEC = paths.executable('pkexec', wrapper=True)
+REQUEST_BIN = paths.executable('cybexos-request')
+UPDATE_RECORDS_BIN = paths.executable('cybexos-update-records')
+UPDATE_ROUTINE_BIN = paths.executable('cybexos-update-routine')
+_DEFAULT_PKEXEC = PKEXEC
+_DEFAULT_REQUEST_BIN = REQUEST_BIN
 LIVE_UPDATE_REASON = 'System updates are available after installation. Run cybex install to install Cybex OS.'
 
 _ERROR_FORMAT = 'json'
+
+
+def _pkexec():
+    if PKEXEC != _DEFAULT_PKEXEC:
+        return PKEXEC
+    return paths.executable('pkexec', wrapper=True)
+
+
+def _request_bin():
+    if REQUEST_BIN != _DEFAULT_REQUEST_BIN:
+        return REQUEST_BIN
+    return paths.executable('cybexos-request')
 
 
 def require_installed():
@@ -140,6 +157,10 @@ def release_channel(state=Path('/var/lib/cybexos'), policy=channels.DECLARED):
 
 def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), policy=channels.DECLARED, software=None):
     """Read-only reconciliation; worker failure must survive polls and reloads."""
+    if (paths.is_arch() and state == Path('/var/lib/cybexos')
+            and working == Path('/etc/nixos') and software is None):
+        from . import backends
+        return backends.get_backend('arch').update_status()
     from . import automatic
     from .engine import installed_identity
     state, working = Path(state), Path(working)
@@ -199,6 +220,9 @@ def run_check(cached=False):
     `cached` is for checks the desktop makes on its own: they reuse GitHub's
     answers from the last few hours (trust.CHECK_MAX_AGE).
     """
+    if paths.is_arch():
+        from . import backends
+        return backends.get_backend('arch').check_updates(cached=cached)
     from .engine import Engine
     from .trust import CHECK_MAX_AGE
     engine = object.__new__(Engine)
@@ -302,7 +326,7 @@ PLUMBING = ('software', 'maintenance', 'config')
 
 
 def _release_version():
-    data = read('/etc/cybexos/release.json', {})
+    data = paths.load_release()
     return data.get('version', '') if isinstance(data, dict) else ''
 
 
@@ -382,20 +406,20 @@ def _build_parser():
     apps_sub = apps.add_subparsers(dest='apps_action', required=True)
     apps_list = apps_sub.add_parser('list', parents=[json_parent], help='List installed apps')
     apps_list.add_argument('--all', action='store_true', help='Include built-in Cybex OS and personal packages')
-    apps_list.add_argument('--source', choices=('all', 'nix', 'flathub'), default='all')
-    apps_search = apps_sub.add_parser('search', parents=[json_parent], help='Search NixOS and Flathub apps')
+    apps_list.add_argument('--source', choices=('all', 'nix', 'arch', 'flathub'), default='all')
+    apps_search = apps_sub.add_parser('search', parents=[json_parent], help='Search system and Flathub apps')
     apps_search.add_argument('query', nargs='*', default=[])
-    apps_search.add_argument('--source', choices=('all', 'nix', 'flathub'), default='all')
+    apps_search.add_argument('--source', choices=('all', 'nix', 'arch', 'flathub'), default='all')
     apps_info = apps_sub.add_parser('info', parents=[json_parent], help='Show details about an app')
     apps_info.add_argument('name')
-    apps_info.add_argument('--source', choices=('auto', 'nix', 'flathub'), default='auto')
+    apps_info.add_argument('--source', choices=('auto', 'nix', 'arch', 'flathub'), default='auto')
     apps_install = apps_sub.add_parser('install', parents=[json_parent], help='Install one or more apps')
     apps_install.add_argument('names', nargs='+', metavar='APP')
-    apps_install.add_argument('--source', choices=('auto', 'nix', 'flathub'), default='auto')
+    apps_install.add_argument('--source', choices=('auto', 'nix', 'arch', 'flathub'), default='auto')
     apps_install.add_argument('-y', '--yes', action='store_true', help='Install without asking')
     apps_remove = apps_sub.add_parser('remove', parents=[json_parent], help='Remove installed apps')
     apps_remove.add_argument('names', nargs='+', metavar='APP')
-    apps_remove.add_argument('--source', choices=('auto', 'nix', 'flathub'), default='auto')
+    apps_remove.add_argument('--source', choices=('auto', 'nix', 'arch', 'flathub'), default='auto')
     apps_remove.add_argument('-y', '--yes', action='store_true', help='Remove without asking')
     apps_sub.add_parser('updates', parents=[json_parent], help='Check for Flathub app updates')
     apps_update = apps_sub.add_parser('update', parents=[json_parent], help='Update installed Flathub apps')
@@ -607,13 +631,15 @@ def _handle_update(args, *, json_mode):
         return
     if action == 'history':
         if json_mode:
-            os.execv(PKEXEC, [PKEXEC, cli_flows.records_bin(), 'history'])
+            pkexec = _pkexec()
+            os.execv(pkexec, [pkexec, cli_flows.records_bin(), 'history'])
         found = cli_flows.run_records('history')
         print(cli_format.format_update_history(found if isinstance(found, list) else []))
         return
     if action == 'log':
         tx = cli_flows.resolve_transaction(args.transaction)
-        os.execv(PKEXEC, [PKEXEC, cli_flows.records_bin(), 'log', tx])
+        pkexec = _pkexec()
+        os.execv(pkexec, [pkexec, cli_flows.records_bin(), 'log', tx])
 
     # JSON / machine-caller async boundary (Updates.qml, tests, scripts)
     if json_mode or action == 'retry-failed':
@@ -626,7 +652,8 @@ def _handle_update(args, *, json_mode):
                  [args.name] if action == 'channel' else
                  [args.transaction, args.review_token] if action == 'apply' else
                  [args.transaction] if action in ('rollback', 'retry-failed', 'discard') and args.transaction else [])
-        os.execv(PKEXEC, [PKEXEC, cli_flows.update_program(action, *extra), action, *extra])
+        pkexec = _pkexec()
+        os.execv(pkexec, [pkexec, cli_flows.update_program(action, *extra), action, *extra])
 
     # Human-friendly privileged actions
     style = cli_format.Style()
@@ -707,12 +734,20 @@ def main():
         if argv == ['software', 'catalogue']:
             _ERROR_FORMAT = 'json'
             require_installed()
+            if paths.is_arch():
+                from . import backends
+                print(json.dumps(backends.get_backend('arch').software_catalogue()))
+                return
             from . import software as native
             print(json.dumps(native.catalogue()))
             return
         if len(argv) == 3 and argv[1] == 'search' and not argv[2].startswith('-'):
             _ERROR_FORMAT = 'json'
             require_installed()
+            if paths.is_arch():
+                from . import backends
+                print(json.dumps(backends.get_backend('arch').software_search(argv[2])))
+                return
             from . import software as native
             print(json.dumps(native.search(argv[2])))
             return
@@ -742,7 +777,9 @@ def main():
         from . import cli_flows
 
     if args.command == 'version':
-        ver = read('/etc/cybexos/release.json')['version']
+        release = paths.load_release()
+        ver = (release['version'] if 'version' in release
+               else read('/etc/cybexos/release.json')['version'])
         print(json.dumps({'version': ver}) if json_mode else ver)
         return
     if args.command == 'status':
@@ -791,6 +828,39 @@ def main():
     # ---- Hidden plumbing endpoints (preserve exact JSON contract) -----------
     if args.command == 'software':
         require_installed()
+        if paths.is_arch():
+            from . import backends
+            if args.software_action == 'list':
+                print(json.dumps(backends.get_backend('arch').software_installed())); return
+            if args.software_action == 'catalogue':
+                print(json.dumps(backends.get_backend('arch').software_catalogue())); return
+            if args.software_action == 'search':
+                print(json.dumps(backends.get_backend('arch').software_search(args.query))); return
+            if args.software_action == 'check':
+                print(json.dumps(backends.get_backend('arch').software_check(args.attributes)))
+                return
+            if args.software_action == 'request':
+                print(json.dumps(request_status(args.identifier))); return
+            if args.software_action == 'flathub':
+                from . import flathub
+                action = args.flathub_action
+                if action == 'status':
+                    print(json.dumps(flathub.status())); return
+                if action == 'search':
+                    print(json.dumps(flathub.search(args.query))); return
+                if action == 'app':
+                    print(json.dumps(flathub.details(args.id))); return
+                if action == 'updates':
+                    print(json.dumps(flathub.updates())); return
+                if action == 'run':
+                    print(json.dumps(flathub.work(args.task))); return
+                try:
+                    names = json.loads(args.names)
+                except ValueError:
+                    raise Failure('Invalid app names') from None
+                print(json.dumps(flathub.start(action, args.ids, names=names))); return
+            pkexec = _pkexec()
+            os.execv(pkexec, [pkexec, _request_bin(), 'software', args.request])
         from . import software as native
         if args.software_action == 'list':
             print(json.dumps(native.inventory())); return
@@ -820,20 +890,25 @@ def main():
             except ValueError:
                 raise Failure('Invalid app names') from None
             print(json.dumps(flathub.start(action, args.ids, names=names))); return
-        os.execv(PKEXEC, [PKEXEC, REQUEST_BIN, 'software', args.request])
+        pkexec = _pkexec()
+        os.execv(pkexec, [pkexec, _request_bin(), 'software', args.request])
 
     if args.command == 'maintenance':
         require_installed()
         if args.maintenance_action == 'request':
             print(json.dumps(request_status(args.identifier))); return
         if args.maintenance_action == 'status':
+            if paths.is_arch():
+                from . import backends
+                print(json.dumps(backends.get_backend('arch').maintenance_status())); return
             from .maintenance import public_status
             print(json.dumps(public_status())); return
         extra_args = ([args.review, args.token] if args.maintenance_action == 'clean' else
                       [args.deployment, args.enabled] if args.maintenance_action == 'pin' else
                       [args.request] if args.maintenance_action == 'policy' else [])
         action = 'maintenance-policy' if args.maintenance_action == 'policy' else 'maintenance-' + args.maintenance_action
-        os.execv(PKEXEC, [PKEXEC, REQUEST_BIN, action, *extra_args])
+        pkexec = _pkexec()
+        os.execv(pkexec, [pkexec, _request_bin(), action, *extra_args])
 
     if args.command == 'config':
         from .common import parse
@@ -844,7 +919,8 @@ def main():
                                for field, value, previous in triples]}
         from .configuration import changes
         changes(payload)
-        os.execv(PKEXEC, [PKEXEC, REQUEST_BIN, 'region', json.dumps(payload)])
+        pkexec = _pkexec()
+        os.execv(pkexec, [pkexec, _request_bin(), 'region', json.dumps(payload)])
 
     if args.command == 'update':
         _handle_update(args, json_mode=json_mode)
@@ -858,10 +934,16 @@ def choose_channel(state, name, policy=channels.DECLARED, engine=None):
     applies anything.
     """
     chosen = channels.choose(state, name, policy)
-    from .engine import Engine
     with locked(Path(state) / 'operation.lock', skip_busy=True) as held:
         if held:
-            (engine or Engine(state=state, policy=policy)).channel_changed()
+            if engine is not None:
+                engine.channel_changed()
+            elif paths.is_arch():
+                from . import backends
+                backends.get_backend('arch', state=state, policy=policy).channel_changed()
+            else:
+                from .engine import Engine
+                Engine(state=state, policy=policy).channel_changed()
     return chosen
 
 
@@ -899,6 +981,11 @@ def request():
             changes(payload)
         except Failure:
             raise Failure('Invalid region request') from None
+        if paths.is_arch() and paths.capabilities().get('immediateRegion'):
+            from . import backends
+            applied = backends.get_backend('arch').region_apply(payload)
+            result = applied if isinstance(applied, dict) else {}
+            print(json.dumps({'accepted': True, 'applied': True} | result)); return
         atomic(state / 'region-request.json', payload)
         subprocess.run(['systemctl', 'start', '--no-block', 'cybexos-region.service'], check=True)
         print(json.dumps({'accepted': True})); return
@@ -907,6 +994,9 @@ def request():
     if action == 'channel' and len(values) == 1:
         print(json.dumps({'channel': choose_channel(state, values[0])})); return
     if action == 'retry-failed' and len(values) == 1:
+        if paths.is_arch():
+            from . import backends
+            print(json.dumps(backends.get_backend('arch').retry_failed(values[0]))); return
         if not re.fullmatch('[0-9a-f]{32}', values[0]):
             raise Failure('Invalid deployment identifier')
         tx = state / 'transactions' / values[0]
@@ -938,6 +1028,16 @@ def records(state=Path('/var/lib/cybexos')):
         raise Failure('Administrator authentication is required')
     require_installed()
     action, *values = sys.argv[1:] or ['']
+    if paths.is_arch():
+        from . import backends
+        backend = backends.get_backend('arch')
+        if action == 'log' and len(values) == 1:
+            sys.stdout.write(backend.update_log(values[0]))
+            return
+        if action == 'history' and not values:
+            print(json.dumps(backend.update_history()))
+            return
+        raise Failure('Invalid update records request')
     if action == 'log' and len(values) == 1:
         if not re.fullmatch('[0-9a-f]{32}', values[0]):
             raise Failure('Invalid deployment identifier')
@@ -979,10 +1079,102 @@ def routine(state=Path('/var/lib/cybexos')):
     print(json.dumps(enqueue_update(state, action, values)))
 
 
+def _admin_arch(action, values):
+    from . import backends
+    state = Path('/var/lib/cybexos')
+    backend = backends.get_backend('arch')
+    if action == 'update' and len(values) == 1:
+        identifier = values[0]
+        if not re.fullmatch('[0-9a-f]{32}', identifier):
+            raise Failure('Invalid request identifier')
+        payload_path = state / 'requests' / (identifier + '.json')
+        status_path = state / 'request-status' / (identifier + '.json')
+        req_status = read(status_path)
+        if not req_status or req_status.get('state') != 'queued':
+            raise Failure('This update request has already run or is unavailable')
+        atomic(status_path, req_status | {'state': 'running', 'updatedAt': time.time()}, 0o644)
+        try:
+            payload = read(payload_path)
+            if (not isinstance(payload, dict) or set(payload) != {'action', 'arguments'}
+                    or not isinstance(payload['arguments'], list)):
+                raise Failure('Invalid supervised update payload')
+            op, op_args = payload['action'], payload['arguments']
+            update_arguments(op, op_args)
+            if op == 'stage':
+                backend.stage_update(op_args[0], request_id=identifier)
+            elif op == 'apply':
+                backend.apply_update(*op_args, request_id=identifier)
+            elif op == 'rollback':
+                backend.rollback_update(
+                    op_args[0] if op_args else None, request_id=identifier,
+                )
+            elif op == 'confirm':
+                backend.confirm_update(request_id=identifier)
+            elif op == 'discard':
+                backend.discard_update(op_args[0], request_id=identifier)
+            atomic(status_path,
+                   read(status_path) | {'state': 'done', 'finishedAt': time.time(), 'error': ''},
+                   0o644)
+        except BaseException as error:
+            message = (str(error) if isinstance(error, Failure)
+                       else 'The update request failed. Inspect its private system service log.')
+            atomic(status_path,
+                   read(status_path) | {'state': 'failed', 'finishedAt': time.time(),
+                                        'error': message},
+                   0o644)
+            raise
+        finally:
+            payload_path.unlink(missing_ok=True)
+    elif action in ('update-auto', 'update-confirm') and not values:
+        tick = 'prepare' if action == 'update-auto' else 'confirm'
+        result = backend.automatic_tick(tick, enqueue=enqueue_update, status=backend.update_status)
+        print(json.dumps(result))
+    elif action in ('software', 'maintenance-policy', 'maintenance') and len(values) == 1:
+        if not re.fullmatch('[a-f0-9]{32}', values[0]):
+            raise Failure('Invalid request identifier')
+        path = state / 'requests' / (values[0] + '.json')
+        payload = read(path)
+        req_status = state / 'request-status' / (values[0] + '.json')
+        unit = f'cybexos-{action}@{values[0]}.service'
+        atomic(req_status, read(req_status, {}) | {'state': 'running', 'unit': unit}, 0o644)
+        try:
+            if action == 'software':
+                backend.software_stage(payload, request_id=values[0])
+            elif action == 'maintenance-policy':
+                backend.maintenance_policy(payload, request_id=values[0])
+            else:
+                operation, arguments = payload['action'], payload['values']
+                backend.maintenance_cleanup(operation, *arguments, request_id=values[0])
+            atomic(req_status,
+                   read(req_status) | {'state': 'done', 'finishedAt': time.time()}, 0o644)
+        except BaseException as error:
+            message = (str(error) if isinstance(error, Failure)
+                       else 'The request failed. Inspect its private system service log.')
+            atomic(req_status,
+                   read(req_status) | {'state': 'failed', 'finishedAt': time.time(),
+                                       'error': message},
+                   0o644)
+            raise
+        finally:
+            path.unlink(missing_ok=True)
+    elif action == 'maintenance-auto' and not values:
+        backend.maintenance_cleanup('auto', automatic=True)
+    elif action == 'region' and not values:
+        backend.region_apply(read(state / 'region-request.json'))
+    elif action == 'recover' and not values:
+        backend.recover()
+    else:
+        raise Failure('Invalid worker action')
+
+
 def admin():
     if os.geteuid() != 0:
         raise Failure('Lifecycle worker requires root')
     require_installed()
+    if paths.is_arch():
+        action, *values = sys.argv[1:]
+        _admin_arch(action, values)
+        return
     from . import automatic
     from .engine import Engine, config_digest
     engine = Engine()

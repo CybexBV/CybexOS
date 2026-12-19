@@ -1,0 +1,25 @@
+# Keep the lid policy tied to connected displays, not DPMS
+# (nix/modules/power.nix). The guard inhibits only handle-lid-switch, never
+# sleep or idle suspend. Its inhibitor survives a restart through the file
+# descriptor store; an explicit stop still releases it.
+[Unit]
+Description=Keep external-display lid policy independent of DPMS
+After=systemd-logind.service
+Before=display-manager.service
+PartOf=systemd-logind.service
+
+[Service]
+Type=notify
+FileDescriptorStoreMax=1
+FileDescriptorStorePreserve=restart
+ExecStart=/usr/bin/cybexos-lid-guard
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target systemd-logind.service

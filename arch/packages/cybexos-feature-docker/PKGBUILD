@@ -1,0 +1,13 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.docker (nix/modules/applications.nix): Docker with Compose and
+# Buildx, started on demand by its socket (enableOnBoot = false). The socket
+# stays root-owned and wheel is not put in the docker group;
+# cybexos-system-apply enables docker.socket for this feature.
+pkgname=cybexos-feature-docker
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS Docker containers'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('docker' 'docker-compose' 'docker-buildx')

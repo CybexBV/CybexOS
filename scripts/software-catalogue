@@ -17,11 +17,20 @@ the same way; one Flathub lacks takes its icon from its own NixOS package.
     nix shell --impure --expr 'with (builtins.getFlake "nixpkgs").legacyPackages.x86_64-linux;
         buildEnv { name = "software-catalogue"; paths = [ (python3.withPackages (p: [ p.pillow ])) librsvg ]; }' \
         -c scripts/software-catalogue            # regenerate
-    scripts/software-catalogue --check          # offline: catalogue matches sources and icons
+    scripts/software-catalogue --check          # offline: catalogue matches sources and icons,
+                                                # and arch-packages.json resolves every app, profile and role
 
 Downloaded metadata is untrusted: fields are type-checked, HTML is reduced to
 plain paragraphs, URLs must be https on dl.flathub.org, and icons are decoded
 and re-encoded as plain PNG.
+
+On Arch Linux the same curated list resolves through
+desktop/software/arch-packages.json, written by hand from Arch's own package
+lists: an Arch package ([core], [extra] or [multilib]), a free [cybexos]
+package, a verified vendor recipe (arch/vendor) or a Flathub app, never the
+AUR. --check makes sure every app, profile and default-app role has exactly one
+valid answer there, and that the flat Nixpkgs-attribute map the Arch updater
+reads (lifecycle/cybexos/backends/arch/software.py) agrees with it.
 """
 import argparse
 import html
@@ -57,6 +66,14 @@ ROLES = ('browser', 'terminal', 'editor', 'files', 'mail', 'music', 'video', 'pd
 PERKS = {'1password', '-1password', 'webapps', '-webapps', 'theme', 'tabs', '-tabs', 'sandbox', 'projects',
          'terminal', '-kde', 'library', 'annotate', 'noinstall'}
 NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
+ARCH_PACKAGES = SOFTWARE / 'arch-packages.json'
+ARCH_VENDOR = ROOT / 'arch/vendor'
+ARCH_ALLOWLIST = ROOT / 'arch/repo/allowlist.json'
+ARCH_PACKAGE = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,127}')
+ARCH_REPOS = ('core', 'extra', 'multilib')
+# Profile features and the [cybexos] package that brings each on Arch Linux.
+ARCH_FEATURES = {'developer': 'cybexos-feature-developer', 'docker': 'cybexos-feature-docker',
+                 'podman': 'cybexos-feature-podman', 'steam': 'cybexos-feature-steam'}
 
 
 def sources():
@@ -566,6 +583,127 @@ def generate():
     print(f'{len(apps)} apps, {len(dropped)} dropped, Nixpkgs {revision[:7]}', file=sys.stderr)
 
 
+def arch_vendors():
+    """Verified vendor recipes by id and alias: an https download pinned by SHA-256."""
+    names = set()
+    for path in sorted(ARCH_VENDOR.glob('*.json')):
+        recipe = json.loads(path.read_text())
+        if (isinstance(recipe, dict) and str(recipe.get('url', '')).startswith('https://')
+                and re.fullmatch(r'[0-9a-f]{64}', str(recipe.get('sha256', '')))):
+            names.add(recipe['id'])
+            names.update(alias for alias in recipe.get('aliases', []) if isinstance(alias, str))
+    return names
+
+
+def arch_problems(data):
+    """Where desktop/software/arch-packages.json fails to resolve sources.json for Arch Linux.
+
+    A resolution is `core:`, `extra:` or `multilib:` and an Arch package name,
+    `cybexos:` and a package the [cybexos] repository may carry, `vendor:` and
+    a verified recipe in arch/vendor, or `flathub:` and the app's own Flathub
+    ID; a mail option Cybex OS handles itself is `web`. Nothing else, so an
+    AUR build can never slip in.
+    """
+    try:
+        arch = json.loads(ARCH_PACKAGES.read_text())
+    except (OSError, ValueError) as error:
+        return [f'arch-packages.json: unreadable ({error})']
+    if not isinstance(arch, dict) or arch.get('schema') != 1:
+        return ['arch-packages.json: schema must be 1']
+    allowed = set(json.loads(ARCH_ALLOWLIST.read_text()).get('allowedPackages', []))
+    vendors = arch_vendors()
+    problems = []
+
+    def resolution(name, value, flathub=(), web=False):
+        """The pacman name a resolution installs, or None; a problem is recorded."""
+        if web and value == 'web':
+            return None
+        kind, _, target = value.partition(':') if isinstance(value, str) else ('', '', '')
+        if kind in ARCH_REPOS and ARCH_PACKAGE.fullmatch(target):
+            return target
+        if kind == 'cybexos' and target in allowed:
+            return target
+        if kind == 'vendor' and target in vendors:
+            return None
+        if kind == 'flathub' and APPSTREAM.fullmatch(target) and (not flathub or target in flathub):
+            return None
+        problems.append(f'arch-packages.json: {name} has no valid Arch resolution ({value!r})')
+        return None
+
+    apps = {app[0]: app for app in data['apps']}
+    resolved_apps = arch.get('apps') if isinstance(arch.get('apps'), dict) else {}
+    if set(resolved_apps) != set(apps):
+        problems.append(f'arch-packages.json: apps differ from sources.json '
+                        f'(missing {sorted(set(apps) - set(resolved_apps))}, unknown {sorted(set(resolved_apps) - set(apps))})')
+    expected = {}
+    for app_id, (_, attribute, appstream, *_rest) in apps.items():
+        if app_id in resolved_apps:
+            expected[attribute] = resolution(f'app {app_id}', resolved_apps[app_id], {appstream})
+
+    profiles = arch.get('profiles') if isinstance(arch.get('profiles'), dict) else {}
+    if list(profiles) != [profile['id'] for profile in data['profiles']]:
+        problems.append('arch-packages.json: profiles differ from sources.json')
+    for profile in data['profiles']:
+        found = profiles.get(profile['id'])
+        name = f'profile {profile["id"]}'
+        if not isinstance(found, dict) or set(found) != {'features', 'includes'}:
+            problems.append(f'arch-packages.json: {name} needs features and includes')
+            continue
+        wanted = sorted(f'cybexos:{ARCH_FEATURES.get(feature, "?")}' for feature, on in profile['features'].items() if on)
+        if sorted(found['features']) != wanted:
+            problems.append(f'arch-packages.json: {name} features must be {wanted}')
+        for value in found['features']:
+            resolution(f'{name} feature', value)
+        includes = {item.get('id', item['name']): item for item in profile['includes']}
+        if not isinstance(found['includes'], dict) or set(found['includes']) != set(includes):
+            problems.append(f'arch-packages.json: {name} includes differ from sources.json')
+            continue
+        for key, value in found['includes'].items():
+            values = value if isinstance(value, list) and value else [value]
+            for item in values:
+                resolution(f'{name} include {key}', item, {includes[key].get('appstream')} - {None})
+
+    roles = arch.get('roles') if isinstance(arch.get('roles'), dict) else {}
+    if list(roles) != list(ROLES):
+        problems.append(f'arch-packages.json: roles must be {", ".join(ROLES)}, in that order')
+    for role in data['roles']:
+        found = roles.get(role['id']) if isinstance(roles.get(role['id']), dict) else {}
+        if list(found) != [option['id'] for option in role['options']]:
+            problems.append(f'arch-packages.json: role {role["id"]} options differ from sources.json')
+        for option in role['options']:
+            if option['id'] not in found:
+                continue
+            value = found[option['id']]
+            name = f'role {role["id"]} option {option["id"]}'
+            if option.get('web'):
+                if value != 'web':
+                    problems.append(f'arch-packages.json: {name} is a Cybex OS mail handler, so it is "web"')
+                continue
+            if value == 'web' or (option.get('included') and str(value).startswith('flathub:')):
+                problems.append(f'arch-packages.json: {name} comes with Cybex OS, so it needs a system package')
+                continue
+            ids = {option.get('flathub'), option.get('appstream'), (apps.get(option['id']) or [None] * 3)[2]} - {None}
+            # Only Flathub carries it (no package to install instead).
+            if option.get('flathub') and 'attribute' not in option and value != f'flathub:{option["flathub"]}':
+                problems.append(f'arch-packages.json: {name} must stay flathub:{option["flathub"]}')
+            package = resolution(name, value, ids)
+            if 'attribute' in option:
+                if expected.get(option['attribute'], package) != package:
+                    problems.append(f'arch-packages.json: {name} resolves {option["attribute"]} differently from its app')
+                expected[option['attribute']] = package
+
+    # The flat map lifecycle/cybexos/backends/arch/software.py reads.
+    flat = {key: value for key, value in arch.items() if key not in ('schema', 'apps', 'profiles', 'roles')}
+    for attribute, package in sorted(expected.items()):
+        if attribute not in flat:
+            problems.append(f'arch-packages.json: the updater map lacks {attribute}')
+        elif flat[attribute] != package:
+            problems.append(f'arch-packages.json: the updater map says {attribute} is {flat[attribute]!r}, not {package!r}')
+    for attribute in sorted(set(flat) - set(expected)):
+        problems.append(f'arch-packages.json: the updater map names {attribute}, which nothing in sources.json uses')
+    return problems
+
+
 def check():
     data, catalogue = sources(), json.loads(CATALOGUE.read_text())
     listed = {a[0]: a for a in data['apps']}
@@ -599,6 +737,7 @@ def check():
     if ({p['id']: p['includes'] for p in catalogue['profiles']}
             != {p['id']: [catalogued(item) for item in p['includes']] for p in data['profiles']}):
         problems.append('profiles differ from sources.json')
+    problems += arch_problems(data)
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

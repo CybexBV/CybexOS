@@ -4,31 +4,58 @@ from pathlib import Path
 import json
 import re
 
+from . import paths
 from .common import Failure, parse
 
+NIX_STORE_PATH = re.compile(r'/nix/store/[a-z0-9]{32}-[^/]+')
+ARCH_NAME = re.compile(r'[A-Za-z0-9@._+-]{1,255}')
+ARCH_VERSION = re.compile(r'[A-Za-z0-9_.+:~-]{1,128}')
 
-def inventory(body):
+
+def _parse_arch_package(package):
+    name, version = package.get('name'), package.get('version')
+    if (not isinstance(name, str) or not ARCH_NAME.fullmatch(name)
+            or not isinstance(version, str) or not ARCH_VERSION.fullmatch(version)):
+        return None
+    path = package.get('path')
+    if path is None or path == '':
+        identifier = f'arch:{name}={version}'
+    elif isinstance(path, str) and '\x00' not in path and '..' not in path.split('/'):
+        identifier = path
+    else:
+        return None
+    return {'name': name, 'version': version, 'path': identifier}
+
+
+def inventory(body, *, base=None):
     value = parse(body)
     if (not isinstance(value, dict) or value.get('schema') != 1
             or not isinstance(value.get('packages'), list)):
         raise Failure('The built system has no supported software inventory. No update was applied.')
+    resolved_base = paths.os_base() if base is None else base
     result = defaultdict(list)
     for package in value['packages']:
-        if (not isinstance(package, dict)
-                or any(not isinstance(package.get(key), str) for key in ('name', 'version', 'path'))
-                or not package['name']
-                or not re.fullmatch(r'/nix/store/[a-z0-9]{32}-[^/]+', package['path'])):
+        if not isinstance(package, dict):
             raise Failure('The built software inventory is invalid. No update was applied.')
-        entry = {key: package[key] for key in ('name', 'version', 'path')}
+        if resolved_base == 'arch':
+            entry = _parse_arch_package(package)
+            if entry is None:
+                raise Failure('The built software inventory is invalid. No update was applied.')
+        else:
+            if (any(not isinstance(package.get(key), str) for key in ('name', 'version', 'path'))
+                    or not package['name']
+                    or not NIX_STORE_PATH.fullmatch(package['path'])):
+                raise Failure('The built software inventory is invalid. No update was applied.')
+            entry = {key: package[key] for key in ('name', 'version', 'path')}
         entry['description'] = str(package.get('description', ''))[:2048]
         if entry not in result[entry['name']]:
             result[entry['name']].append(entry)
     return result
 
 
-def compare(before, after):
+def compare(before, after, *, base=None):
     """Include same-version rebuilds and multiple installed versions honestly."""
-    old, new = inventory(before), inventory(after)
+    old, new = inventory(before, base=base), inventory(after, base=base)
     changes = []
     for name in sorted(set(old) | set(new), key=str.casefold):
         previous = {item['path']: item for item in old[name]}
@@ -56,7 +83,7 @@ def identity(changes):
 # Components a person recognises, in review order. The built system declares
 # their exact versions in /etc/cybexos/components.json; nothing is inferred
 # from store path names.
-COMPONENTS = ('cybexos', 'nixos', 'kernel', 'graphics', 'nvidia', 'firmware', 'hyprland')
+COMPONENTS = ('cybexos', 'nixos', 'arch', 'kernel', 'graphics', 'nvidia', 'firmware', 'hyprland')
 # Closure-diff names the component rows already represent.
 COMPONENT_PACKAGES = {'kernel': ('linux',), 'graphics': ('mesa',), 'nvidia': ('nvidia-x11',),
                       'firmware': ('linux-firmware',), 'hyprland': ('hyprland',)}

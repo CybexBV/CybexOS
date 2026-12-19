@@ -1,0 +1,16 @@
+# The editable wired default on a fresh system (nix/modules/networking.nix).
+[Unit]
+Description=Initialize the editable wired network default on a fresh system
+Before=NetworkManager.service
+ConditionPathExists=!/var/lib/cybexos-network/defaults-initialized
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=cybexos-network
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/lib/cybexos/cybexos-network-defaults
+
+[Install]
+WantedBy=NetworkManager.service

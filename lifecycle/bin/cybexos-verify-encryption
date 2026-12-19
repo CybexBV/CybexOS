@@ -38,7 +38,7 @@ def verify():
     mounts = json.loads(output('findmnt', '--json', '--real', '--list', '--output', 'TARGET,FSTYPE,OPTIONS'))['filesystems']
     for mount in mounts:
         target = mount['target']
-        if target in ('/boot', '/boot/efi') and mount['fstype'] in ('vfat', 'fat', 'fat32'):
+        if target in ('/boot', '/boot/efi', '/efi') and mount['fstype'] in ('vfat', 'fat', 'fat32'):
             continue  # The UEFI ESP contains boot code, never personal data.
         if not encrypted(target):
             raise ValueError(f'Persistent mount {target} is not proven encrypted.')

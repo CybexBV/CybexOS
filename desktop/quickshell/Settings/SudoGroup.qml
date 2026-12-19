@@ -9,8 +9,9 @@ SettingsGroup {
     id: root
     readonly property SystemSettingsBackend service: SystemSettings.passwordlessSudo
     readonly property var sudoState: service.snapshot
-    // A personal module that turns off every administrator's password wins;
-    // the switch shows that instead of offering a choice it cannot make.
+    // A personal module that turns off every administrator's password wins
+    // (Arch Linux: the machine's own machine.json); the switch shows that
+    // instead of offering a choice it cannot make.
     readonly property bool declared: sudoState.passwordRequired === false
     title: "Sudo" // i18n: untranslated
     changeTag: "admin"
@@ -32,6 +33,7 @@ SettingsGroup {
             : I18n.tr("Run sudo in a terminal without typing your password. System prompts still ask for it.")
         hintTone: checked ? "warning" : "info"
         disabledReason: !root.service.loaded ? I18n.tr("Checking…")
+            : root.declared && OsBase.arch ? I18n.tr("Managed in /etc/cybexos/machine.json")
             : root.declared ? I18n.tr("Managed in /etc/nixos/local")
             : !root.sudoState.available ? I18n.tr("Unavailable")
             : root.service.busy ? I18n.tr("Applying…") : ""

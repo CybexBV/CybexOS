@@ -1,0 +1,13 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Lenovo ThinkPad T14 Gen 5 AMD (21MC/21MD). Its one setting, no embedded
+# controller wake (acpi.ec_no_wakeup=1), is a kernel parameter
+# cybexos-system-apply adds from arch/hardware/profiles.json; this package
+# brings the firmware the model needs.
+pkgname=cybexos-hardware-lenovo-thinkpad-t14-gen5-amd
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS support for the Lenovo ThinkPad T14 Gen 5 AMD'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('linux-firmware-amdgpu' 'linux-firmware-mediatek' 'linux-firmware-realtek' 'vulkan-radeon')

@@ -644,6 +644,52 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([r for r in self.requests() if r['action'] == 'review']), 1)
         self.assertFalse([r for r in self.requests() if r['action'] == 'install'])
 
+    async def test_the_base_system_defaults_to_nixos_and_an_arch_plan_names_app_ids(self):
+        static = await self.until(lambda m: m['type'] == 'static')
+        self.assertEqual([entry[0] for entry in static['bases']], ['nixos', 'arch'])
+        self.assertEqual(static['bases'][1][2],
+                         'Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.')
+        state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
+        self.assertEqual(state['draft']['base'], 'nixos')
+        self.service.state['network']['connected'] = True
+        service = self.service
+        for value in ('debian', 'Arch', '', None, 1, 'a' * 17):
+            with self.subTest(value=value):
+                service.change_draft({'base': value})
+                self.assertEqual(service.draft['base'], 'nixos')
+        service.change_draft({'profiles': ['development', 'graphics']})
+        nixos = service.software()
+        self.assertGreater(nixos['summary']['downloadBytes'], 0)
+        self.assertEqual(nixos['summary']['base'], 'nixos')
+
+        # Arch downloads everything while it installs: no medium estimates, ids instead of attributes.
+        service.change_draft({'base': 'arch'})
+        arch = service.software()
+        self.assertEqual(arch['summary']['downloadBytes'], 0)
+        self.assertEqual(arch['summary']['base'], 'arch')
+        self.assertEqual(arch['features'], nixos['features'], 'the same features on either base')
+        self.assertEqual(arch['apps'], ['blender', 'bruno', 'darktable', 'dbeaver', 'gimp', 'inkscape', 'krita', 'meld',
+                                        'scribus', 'zed'])
+
+        await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})
+        await self.until(lambda m: m['type'] == 'state' and m['draft']['username'] == 'ada')
+        self.assertEqual(json.loads((self.root / 'run/draft.json').read_text())['draft']['base'], 'arch',
+                         'a daemon restart keeps the chosen base')
+        await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
+        review = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
+        plan = self.requests()[-1]['plan']
+        self.assertEqual(plan['base'], 'arch')
+        self.assertEqual(plan['software'], {'apps': arch['apps']})
+        self.assertEqual((review['review']['base'], review['review']['software']), ('arch', {'apps': arch['apps']}))
+        # Switching back on the review page re-reviews a NixOS plan with attributes.
+        await self.send(action='draft', values={'base': 'nixos'})
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and m['draft']['base'] == 'nixos'
+                         and not m['reviewPending'])
+        plan = self.requests()[-1]['plan']
+        self.assertEqual(plan['base'], 'nixos')
+        self.assertIn('zed-editor', plan['software']['packages'])
+        self.assertNotIn('apps', plan['software'])
+
     async def test_invalid_software_draft_values_are_ignored(self):
         await self.setup_phase()
         service = self.service

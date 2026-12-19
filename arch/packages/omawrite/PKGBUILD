@@ -1,0 +1,28 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Omawrite, Omarchy's distraction-free writing app (GPL-3.0-only), from the
+# same pinned source as nix/packages/omawrite.nix. Arch does not package it.
+pkgname=omawrite
+pkgver=0.7.8
+pkgrel=1
+_commit=1c09d424bdcb7e08a1f19f79e44d687bf0777ddc
+pkgdesc='Distraction-free writing app'
+arch=('x86_64')
+url='https://github.com/omacom/omawrite'
+license=('GPL-3.0-only')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland')
+makedepends=('cmake' 'ninja')
+source=("omawrite-${pkgver}.tar.gz::https://codeload.github.com/omacom/omawrite/tar.gz/${_commit}")
+sha256sums=('c1e6e60b39794b02bfa074cf34c7b5cc4d19d4c5bca0687a44ccb106c3d8c017')
+
+build() {
+  cmake -B "$srcdir/build" -S "$srcdir/omawrite-$_commit" -G Ninja -DCMAKE_BUILD_TYPE=None
+  # The app alone; the suite runs in the NixOS full check.
+  cmake --build "$srcdir/build" --target omawrite
+}
+
+package() {
+  local tree="$srcdir/omawrite-$_commit"
+  install -Dm755 "$srcdir/build/omawrite" "$pkgdir/usr/bin/omawrite"
+  install -Dm644 "$tree/pkgbuild/omawrite.desktop" "$pkgdir/usr/share/applications/omawrite.desktop"
+  install -Dm644 "$tree/pkgbuild/omawrite.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omawrite.svg"
+}

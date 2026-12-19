@@ -17,7 +17,8 @@ function statusPollInterval(appOpen, runActive, state) {
 function validSources(value) {
     // "ahead": this machine runs a newer Cybex OS than its channel's newest
     // release, after moving to stable or a withdrawn release. Not an error.
-    const states = ["available", "current", "ahead", "unpublished", "unavailable", "unreachable", "unknown"];
+    // "held": Arch Linux's signed canary hold pauses today's snapshot.
+    const states = ["available", "current", "ahead", "held", "unpublished", "unavailable", "unreachable", "unknown"];
     return value && typeof value === "object" && ["upstream", "cybexos"].every(name =>
         value[name] && states.includes(value[name].state)
         && (value[name].state !== "available" || (typeof value[name].available === "string"
@@ -27,7 +28,7 @@ function validSources(value) {
 function validDeployment(value) {
     const states = ["idle", "unavailable", "discovering", "building", "validating", "ready", "stale",
         "activating", "firmware", "awaiting-boot", "awaiting-login", "done", "recovering", "failed",
-        "interrupted", "rolled-back", "recovery-failed"];
+        "interrupted", "rolled-back", "recovery-failed", "held"];
     return value && states.includes(value.state) && (value.state !== "ready"
         || (/^[a-f0-9]{32}$/.test(value.transaction || "")
             && /^[a-f0-9]{64}$/.test(value.reviewToken || "")
@@ -54,7 +55,12 @@ function scope(sources, selected) {
         : (sources.firmware || {}).state === "available" ? "firmware" : "";
 }
 
-function scopeLabel(value) {
+// Arch Linux has no separate sources: its packages and Cybex OS's come from
+// one pinned mirror snapshot in one transaction, so any system scope reads as
+// that one combined update.
+function scopeLabel(value, base) {
+    if (base === "arch" && ["both", "upstream", "cybexos"].includes(value))
+        return "Arch Linux and Cybex OS";
     return value === "both" ? "NixOS packages and Cybex OS"
         : value === "upstream" ? "NixOS packages" : value === "cybexos" ? "Cybex OS"
         : value === "apps" ? "App updates"
@@ -143,6 +149,28 @@ function holdTarget(deployment, sources) {
     return known && !unknown ? "same" : "unknown";
 }
 
+// Arch Linux's calm waits (lifecycle/cybexos/backends/arch/staging.py), where
+// the person has nothing to do: a "snapshot" hold while the daily canary
+// checks today's Arch packages (the signed manifest's hold flag), or a
+// "rebuild" hold while a Cybex OS package is rebuilt for Arch's newer
+// Hyprland. The reason is the updater's own sentence. Null otherwise.
+function repoHold(deployment, sources) {
+    const value = deployment || {};
+    const found = sources || {};
+    const text = item => typeof item === "string" ? item.trim() : "";
+    const rebuild = value.rebuildHold;
+    if (rebuild && typeof rebuild === "object" && rebuild.active === true)
+        return { kind: "rebuild", reason: text(rebuild.reason) };
+    for (const hold of [value.hold, found.hold]) {
+        if (hold && typeof hold === "object" && hold.active === true)
+            return { kind: "snapshot", reason: text(hold.reason) };
+    }
+    const upstream = found.upstream || {};
+    if (upstream.state === "held")
+        return { kind: "snapshot", reason: text(upstream.reason) };
+    return null;
+}
+
 // An update that needed no restart, finished on this boot: a restart is
 // suggested so apps that stayed open use the new version. Never required,
 // so it blocks nothing; `cybex update status` drops it after the next boot.
@@ -162,6 +190,7 @@ function firmwareRestart(deployment) {
 var COMPONENTS = {
     cybexos: { label: "Cybex OS", detail: "Desktop, settings and system tools", glyph: "layout-dashboard" },
     nixos: { label: "NixOS", detail: "The base system, its services and libraries", glyph: "package-export" },
+    arch: { label: "Arch Linux", detail: "The base system, its services and libraries", glyph: "package-export" },
     kernel: { label: "Linux kernel", detail: "Core of the system and hardware support", glyph: "cpu" },
     graphics: { label: "Graphics drivers", detail: "Mesa drivers for Intel and AMD graphics", glyph: "device-desktop" },
     nvidia: { label: "NVIDIA driver", detail: "Driver for NVIDIA graphics", glyph: "device-desktop" },
@@ -201,6 +230,9 @@ function page(m) {
         return "restart";
     if (state === "awaiting-login")
         return confirmFailed(state, request) || !(m.automatic || {}).confirm ? "confirm" : "finishing";
+    // Arch Linux's calm waits (repoHold): nothing to do but wait.
+    if (m.repoHold)
+        return "held";
     if (m.waitingForPackages) {
         if (m.quietHold)
             return m.sourcesLoaded ? "current" : "checking";
@@ -240,6 +272,7 @@ function statusPose(page, problem, confirmFailed, kept) {
     switch (page) {
     case "checking":
     case "finishing":
+    case "held":
         return still("thinking");
     case "current":
         return still(kept ? "proud" : "happy");
@@ -286,7 +319,7 @@ function keptRelease(deployment) {
 // before it, for the most recognisable component the update changed:
 // Cybex OS's release, else NixOS (its build date tells two 26.05 builds
 // apart), else the Linux kernel. null when the record names none.
-var IDENTITY_ORDER = ["cybexos", "nixos", "kernel"];
+var IDENTITY_ORDER = ["cybexos", "nixos", "arch", "kernel"];
 
 function trialVersions(deployment) {
     const value = deployment || {};
@@ -514,7 +547,7 @@ function downloadSize(bytes) {
 
 if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
-    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, COMPONENTS, component, page, confirmFailed, problem, statusPose, keptRelease,
+    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, COMPONENTS, component, page, confirmFailed, problem, statusPose, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
     summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
 };

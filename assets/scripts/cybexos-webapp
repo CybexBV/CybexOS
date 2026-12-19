@@ -117,9 +117,32 @@ def desktop_path(identifier: str) -> Path:
     return applications_dir() / f"cybexos-webapp-{identifier}.desktop"
 
 
+NIXOS_HELPER = Path("/run/current-system/sw/bin/cybexos-webapp")
+ARCH_HELPER = Path("/usr/bin/cybexos-webapp")
+RELEASE = Path("/etc/cybexos/release.json")
+
+
+def system_base() -> str:
+    """The installation's base from release.json: "arch", or "nixos" by default."""
+    try:
+        release = json.loads(RELEASE.read_text())
+    except (OSError, ValueError):
+        return "nixos"
+    return "arch" if isinstance(release, dict) and release.get("base") == "arch" else "nixos"
+
+
 def helper_path() -> Path:
-    # The shared NixOS package provides this stable selected-system entry point.
-    return Path("/run/current-system/sw/bin/cybexos-webapp")
+    """The stable system entry point desktop entries launch, valid after every update.
+
+    NixOS: the selected system's profile. Arch: pacman's /usr/bin copy, which
+    every root snapshot carries at the same path.
+    """
+    if system_base() != "arch":
+        return NIXOS_HELPER
+    if ARCH_HELPER.is_file():
+        return ARCH_HELPER
+    found = shutil.which("cybexos-webapp")
+    return Path(found) if found else ARCH_HELPER
 
 
 def directory(path: Path) -> Path:

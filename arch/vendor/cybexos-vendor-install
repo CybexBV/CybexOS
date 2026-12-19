@@ -1,0 +1,379 @@
+#!/usr/bin/python3 -I
+"""Install the proprietary and unpackaged vendor apps on an Arch Cybex OS machine.
+
+[cybexos] never carries Google Chrome, 1Password, Claude Code, ChatGPT or any
+other proprietary binary (AGENTS.md). Each comes from its vendor's own
+download, named by a recipe in /usr/share/cybexos/vendor/<name>.json with an
+exact URL and SHA-256 (the recipes ship in cybexos-system, whose repository
+metadata the signed manifest vouches for). This program downloads a recipe's
+file, checks it against the pinned hash, lays the files out as the recipe
+says, wraps them in a local pacman package and installs that package into a
+staged root, so pacman tracks every file and the snapshot rolls back with it.
+
+    cybexos-vendor-install list
+    cybexos-vendor-install fetch NAME --cache DIR
+    cybexos-vendor-install build NAME --cache DIR --out DIR
+    cybexos-vendor-install install NAME... --root ROOT --cache DIR
+
+`install` writes only below --root, and only into a staged root
+(CYBEXOS_STAGING=1) or a root that is not the running system. Nothing here
+ever changes the running system.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path, PurePosixPath
+
+RECIPE_DIRS = tuple(
+    Path(p) for p in os.environ.get(
+        'CYBEXOS_VENDOR_DIR', '/usr/share/cybexos/vendor').split(':') if p)
+SHARE = Path(os.environ.get('CYBEXOS_SHARE', '/usr/share/cybexos'))
+SHA256_RE = re.compile(r'[0-9a-f]{64}')
+NAME_RE = re.compile(r'[a-z0-9][a-z0-9@._+-]*')
+FORMATS = ('deb', 'zst-binary')
+
+
+class Failure(Exception):
+    pass
+
+
+def load_recipes(dirs=RECIPE_DIRS):
+    """Every recipe with a pinned download, keyed by id, file name and alias."""
+    recipes = {}
+    for directory in dirs:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob('*.json')):
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError) as error:
+                raise Failure(f'{path}: {error}') from error
+            if not isinstance(data, dict) or 'url' not in data:
+                continue
+            check_recipe(path, data)
+            for key in (data['id'], path.stem, *data.get('aliases', [])):
+                recipes.setdefault(key, data)
+    return recipes
+
+
+def check_recipe(path, recipe):
+    url, sha = recipe.get('url'), recipe.get('sha256')
+    if not isinstance(url, str) or not url.startswith('https://'):
+        raise Failure(f'{path}: the download must be an https URL')
+    if not isinstance(sha, str) or not SHA256_RE.fullmatch(sha):
+        raise Failure(f'{path}: sha256 must be 64 lowercase hex digits')
+    package = recipe.get('package', {})
+    if not NAME_RE.fullmatch(str(package.get('name', ''))):
+        raise Failure(f'{path}: invalid package name')
+    if recipe.get('install', {}).get('format') not in FORMATS:
+        raise Failure(f'{path}: unknown install format')
+    if not re.fullmatch(r'[0-9A-Za-z.+_~-]+', str(recipe.get('version', ''))):
+        raise Failure(f'{path}: invalid version')
+
+
+def digest(path):
+    with open(path, 'rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def fetch(recipe, cache):
+    """The recipe's download in the cache, verified against its pinned hash."""
+    cache.mkdir(parents=True, exist_ok=True)
+    name = PurePosixPath(recipe['url']).name
+    if not name or name in ('.', '..'):
+        raise Failure('The download has no file name')
+    target = cache / f"{recipe['sha256'][:16]}-{name}"
+    if target.is_file() and digest(target) == recipe['sha256']:
+        return target
+    fd, partial = tempfile.mkstemp(dir=cache, prefix='.download-')
+    try:
+        request = urllib.request.Request(recipe['url'], headers={'User-Agent': 'cybexos-vendor-install'})
+        with os.fdopen(fd, 'wb') as out, urllib.request.urlopen(request, timeout=60) as response:
+            shutil.copyfileobj(response, out, 1 << 20)
+        found = digest(partial)
+        if found != recipe['sha256']:
+            raise Failure(f"{recipe['id']}: download has SHA-256 {found}, expected {recipe['sha256']}")
+        os.replace(partial, target)
+    finally:
+        if os.path.exists(partial):
+            os.unlink(partial)
+    return target
+
+
+def inside(root, relative):
+    """A recipe path below root; never absolute and never above it."""
+    pure = PurePosixPath(relative)
+    if pure.is_absolute() or '..' in pure.parts or not pure.parts:
+        raise Failure(f'Unsafe path in recipe: {relative}')
+    return root.joinpath(*pure.parts)
+
+
+def run(*command, **kwargs):
+    try:
+        return subprocess.run(command, check=True, **kwargs)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise Failure(f'{command[0]} failed: {error}') from error
+
+
+def unpack_deb(deb, work):
+    """The data member of a Debian package; bsdtar refuses absolute and .. paths."""
+    control = work / 'deb'
+    control.mkdir()
+    run('bsdtar', '-xf', str(deb), '-C', str(control))
+    data = sorted(control.glob('data.tar*'))
+    if len(data) != 1:
+        raise Failure('The Debian package has no single data archive')
+    tree = work / 'tree'
+    tree.mkdir()
+    run('bsdtar', '-xf', str(data[0]), '-C', str(tree))
+    return tree
+
+
+def copy_path(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source.is_dir() and not source.is_symlink():
+        shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
+    else:
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
+def write_text(path, text, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+
+
+def wrapper(spec):
+    for key in (*spec.get('env', {}), *spec.get('envDefault', {})):
+        if not re.fullmatch(r'[A-Z_][A-Z0-9_]*', key):
+            raise Failure(f'Invalid environment name {key}')
+    for value in spec.get('envDefault', {}).values():
+        if not re.fullmatch(r'[A-Za-z0-9._/-]*', value):
+            raise Failure(f'Unsafe default value {value!r}')
+    lines = ['#!/bin/sh', '# Written by cybexos-vendor-install from the vendor recipe.']
+    for key, value in spec.get('env', {}).items():
+        lines.append(f'export {key}={shlex.quote(value)}')
+    for key, value in spec.get('envDefault', {}).items():
+        lines.append(f': "${{{key}:={value}}}"; export {key}')
+    args = ' '.join(shlex.quote(a) for a in spec.get('args', []))
+    lines.append(f"exec {shlex.quote(spec['exec'])}{' ' + args if args else ''} \"$@\"")
+    return '\n'.join(lines) + '\n'
+
+
+def lay_out(recipe, download, work, share=SHARE):
+    """The package's files below work/pkg, as the recipe describes them."""
+    spec = recipe['install']
+    pkg = work / 'pkg'
+    pkg.mkdir()
+    if spec['format'] == 'deb':
+        tree = unpack_deb(download, work)
+        for relative in spec.get('keep', []):
+            source = inside(tree, relative)
+            if source.exists() or source.is_symlink():
+                copy_path(source, inside(pkg, relative))
+    else:
+        target = inside(pkg, spec['path'])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        run('zstd', '-dqf', str(download), '-o', str(target))
+        if digest(target) != recipe.get('binarySha256'):
+            raise Failure(f"{recipe['id']}: the unpacked program does not match binarySha256")
+        target.chmod(0o755)
+    for old, new in spec.get('renames', []):
+        source, target = inside(pkg, old), inside(pkg, new)
+        if not (source.exists() or source.is_symlink()):
+            raise Failure(f'{old} is missing; the vendor layout changed')
+        source.rename(target)
+    for rule in spec.get('substitute', []):
+        for relative in rule['files']:
+            path = inside(pkg, relative)
+            text = path.read_text()
+            if rule['from'] not in text:
+                raise Failure(f"{relative} no longer contains {rule['from']}")
+            path.write_text(text.replace(rule['from'], rule['to']))
+    for template in spec.get('templates', []):
+        text = inside(pkg, template['from']).read_text()
+        for placeholder, value in template['replace'].items():
+            if placeholder not in text:
+                raise Failure(f"{template['from']} no longer contains {placeholder}")
+            text = text.replace(placeholder, value)
+        write_text(inside(pkg, template['path']), text)
+    for relative in spec.get('require', []):
+        if not inside(pkg, relative).exists():
+            raise Failure(f'{relative} is missing; the vendor layout changed')
+    for relative in spec.get('setuid', []):
+        inside(pkg, relative).chmod(0o4755)
+    for group in spec.get('groups', []):
+        for relative in group['setgid']:
+            inside(pkg, relative).chmod(0o2755)
+    icons = spec.get('icons')
+    if icons:
+        for path in sorted(pkg.glob(icons['glob'])):
+            size = re.search(r'(\d+)\.png$', path.name)
+            if size:
+                target = pkg / f"usr/share/icons/hicolor/{size[1]}x{size[1]}/apps/{icons['name']}.png"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, target)
+    for spec_wrapper in spec.get('wrappers', []):
+        write_text(inside(pkg, spec_wrapper['path']), wrapper(spec_wrapper), 0o755)
+    for relative, target in spec.get('links', {}).items():
+        link = inside(pkg, relative)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if link.exists() or link.is_symlink():
+            link.unlink()
+        link.symlink_to(target)
+    for entry in spec.get('files', []):
+        if 'text' in entry:
+            write_text(inside(pkg, entry['path']), entry['text'])
+        else:
+            source = inside(share, entry['from'])
+            if not source.is_file():
+                raise Failure(f'{source} is missing; is cybexos-system installed?')
+            write_text(inside(pkg, entry['path']), source.read_text())
+    name = recipe['package']['name']
+    if recipe.get('proprietary'):
+        # The shell lists proprietary apps once one is installed (Common/Settings.qml).
+        write_text(pkg / f'usr/lib/environment.d/91-cybexos-proprietary-{name}.conf',
+                   'CYBEXOS_PROPRIETARY_APPS=1\n')
+    for group in spec.get('groups', []):
+        if not NAME_RE.fullmatch(group['name']):
+            raise Failure(f"Invalid group {group['name']}")
+        write_text(pkg / f'usr/lib/sysusers.d/cybexos-vendor-{name}.conf', f"g {group['name']} - -\n")
+    return pkg
+
+
+def install_script(recipe):
+    groups = recipe['install'].get('groups', [])
+    if not groups:
+        return None
+    name = recipe['package']['name']
+    lines = ['post_install() {', f'  systemd-sysusers /usr/lib/sysusers.d/cybexos-vendor-{name}.conf']
+    for group in groups:
+        for relative in group['setgid']:
+            path = shlex.quote('/' + relative)
+            lines += [f"  chgrp {group['name']} {path}", f'  chmod 2755 {path}']
+    lines += ['}', '', 'post_upgrade() {', '  post_install', '}', '']
+    return '\n'.join(lines)
+
+
+def package_version(recipe):
+    return recipe['version'].replace('-', '_') + '-1'
+
+
+def pkginfo(recipe, pkg):
+    size = sum(p.lstat().st_size for p in pkg.rglob('*') if not p.is_dir())
+    info = recipe['package']
+    lines = [
+        '# Generated by cybexos-vendor-install',
+        f"pkgname = {info['name']}",
+        f"pkgbase = {info['name']}",
+        f'pkgver = {package_version(recipe)}',
+        f"pkgdesc = {info.get('description', recipe.get('name', info['name']))}",
+        f"url = {recipe['url']}",
+        f"builddate = {int(os.environ.get('SOURCE_DATE_EPOCH', time.time()))}",
+        'packager = Cybex OS vendor installer',
+        f'size = {size}',
+        'arch = x86_64',
+        f"license = {info.get('license', 'custom')}",
+    ]
+    for dependency in info.get('depends', []):
+        if not NAME_RE.fullmatch(dependency):
+            raise Failure(f'Invalid dependency {dependency}')
+        lines.append(f'depend = {dependency}')
+    return '\n'.join(lines) + '\n'
+
+
+def build(recipe, cache, out):
+    download = fetch(recipe, cache)
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='cybexos-vendor-') as tmp:
+        work = Path(tmp)
+        pkg = lay_out(recipe, download, work)
+        (pkg / '.PKGINFO').write_text(pkginfo(recipe, pkg))
+        members = ['.PKGINFO']
+        script = install_script(recipe)
+        if script:
+            (pkg / '.INSTALL').write_text(script)
+            members.append('.INSTALL')
+        members += sorted(p.name for p in pkg.iterdir() if not p.name.startswith('.'))
+        name = f"{recipe['package']['name']}-{package_version(recipe)}-x86_64.pkg.tar.zst"
+        target = out / name
+        run('bsdtar', '--zstd', '--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root',
+            '-cf', str(target), '-C', str(pkg), *members)
+    return target
+
+
+def staged_root(root):
+    root = root.resolve()
+    if root == Path('/') and os.environ.get('CYBEXOS_STAGING') != '1':
+        raise Failure('Vendor apps are installed into a staged root, never the running system')
+    if not (root / 'usr/lib/sysimage/pacman').is_dir():
+        raise Failure(f'{root} has no pacman database at usr/lib/sysimage/pacman')
+    return root
+
+
+def install(recipes, names, root, cache):
+    root = staged_root(root)
+    packages = [build(recipes[n], cache, cache / 'packages') for n in names]
+    environment = dict(os.environ, CYBEXOS_STAGING='1')
+    run('pacman', '--sysroot', str(root), '-U', '--noconfirm', '--needed',
+        *map(str, packages), env=environment)
+    return packages
+
+
+def pick(recipes, name):
+    if name not in recipes:
+        known = ', '.join(sorted({r['id'] for r in recipes.values()}))
+        raise Failure(f'No vendor recipe {name!r} (known: {known})')
+    return recipes[name]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='cybexos-vendor-install', description=__doc__.split('\n')[0])
+    parser.add_argument('--recipes', type=Path, action='append',
+                        help='recipe folder (default: /usr/share/cybexos/vendor)')
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('list')
+    for command in ('fetch', 'build'):
+        sub = commands.add_parser(command)
+        sub.add_argument('name')
+        sub.add_argument('--cache', type=Path, required=True)
+        if command == 'build':
+            sub.add_argument('--out', type=Path, required=True)
+    sub = commands.add_parser('install')
+    sub.add_argument('names', nargs='+')
+    sub.add_argument('--root', type=Path, required=True)
+    sub.add_argument('--cache', type=Path, default=Path('/var/cache/cybexos/vendor'))
+    args = parser.parse_args(argv)
+    try:
+        recipes = load_recipes(tuple(args.recipes) if args.recipes else RECIPE_DIRS)
+        if args.command == 'list':
+            for recipe in sorted({id(r): r for r in recipes.values()}.values(), key=lambda r: r['id']):
+                kind = recipe.get('source', {}).get('kind', 'pinned')
+                print(f"{recipe['id']}\t{recipe['version']}\t{recipe['package']['name']}\t{kind}")
+        elif args.command == 'fetch':
+            print(fetch(pick(recipes, args.name), args.cache))
+        elif args.command == 'build':
+            print(build(pick(recipes, args.name), args.cache, args.out))
+        else:
+            for name in args.names:
+                pick(recipes, name)
+            for path in install(recipes, args.names, args.root, args.cache):
+                print(path)
+    except Failure as error:
+        print(f'cybexos-vendor-install: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

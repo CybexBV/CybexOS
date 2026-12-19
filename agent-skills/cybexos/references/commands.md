@@ -8,6 +8,10 @@ system dialog; the rest run as the person. `cybex --help` lists the public
 commands; any other subcommand is the desktop apps' hidden plumbing, not for
 people or agents.
 
+The commands are the same on Arch Linux. What differs there (one combined
+update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
+`local`, a restart to finish an update) is in [Arch Linux](arch.md).
+
 ## Overview and this computer
 
 - `cybex status [--json]`: quick read-only overview of Cybex OS, updates,

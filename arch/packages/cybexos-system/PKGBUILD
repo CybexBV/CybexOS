@@ -1,0 +1,143 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The Cybex OS system layer for Arch Linux: arch/system's boot ordering
+# generator, units, pacman guard, security and network defaults, and the
+# templates cybexos-system-apply writes to /etc from machine.json. It also
+# pulls in the base desktop system Cybex OS needs from Arch's own
+# repositories (the counterpart of nix/modules/default.nix, security.nix,
+# networking.nix and power.nix).
+#
+# Files other packages own are never replaced: an upstream unit Cybex OS
+# needs changed is rewritten at boot by the generator or adjusted with a
+# drop-in, and /etc files Arch packages own are templates here.
+pkgname=cybexos-system
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS system configuration, units and security defaults for Arch Linux'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=(
+  'cybexos-keyring'
+  # cybexos-vendor-install unpacks and packs vendor downloads.
+  'python' 'libarchive' 'zstd'
+  # Boot, login and the session.
+  'systemd' 'sddm' 'plymouth' 'polkit' 'sudo' 'zram-generator' 'man-db'
+  'glibc-locales' 'sof-firmware' 'linux-firmware' 'bolt' 'fwupd'
+  # Security (nix/modules/security.nix).
+  'nftables' 'apparmor' 'pam-u2f' 'libfido2' 'fprintd' 'gnome-keyring' 'libsecret'
+  # Networking (nix/modules/networking.nix and applications.nix).
+  'networkmanager' 'networkmanager-openvpn' 'networkmanager-openconnect'
+  'networkmanager-strongswan' 'avahi' 'nss-mdns' 'openssh'
+  # Sound, Bluetooth, power and storage.
+  'pipewire' 'pipewire-pulse' 'pipewire-alsa' 'wireplumber' 'rtkit'
+  'bluez' 'bluez-utils' 'blueman' 'power-profiles-daemon' 'upower'
+  'udisks2' 'gvfs'
+  # Printing and scanning.
+  'cups' 'system-config-printer' 'gutenprint' 'hplip' 'sane'
+  # Desktop plumbing.
+  'xdg-desktop-portal-hyprland' 'xdg-desktop-portal-gtk' 'xdg-user-dirs'
+  'at-spi2-core' 'speech-dispatcher' 'flatpak' 'dconf' 'fish'
+)
+optdepends=(
+  'intel-media-driver: Intel video decoding (selected from the hardware by cybexos-system-apply)'
+  'vulkan-intel: Intel Vulkan'
+  'vulkan-radeon: AMD Vulkan'
+)
+install=cybexos-system.install
+backup=(
+  'etc/xdg/mimeapps.list'
+  'etc/xdg/xdg-terminals.list'
+  'etc/xdg/xdg-desktop-portal/hyprland-portals.conf'
+  'etc/xdg/gtk-3.0/settings.ini'
+  'etc/xdg/gtk-4.0/settings.ini'
+  'etc/dconf/profile/user'
+  'etc/dconf/db/local.d/90-cybexos'
+  'etc/apparmor.d/cybexos.chatgpt'
+)
+makedepends=('git')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS/arch/system" || return 1
+  local lib="$pkgdir/usr/lib/cybexos" share="$pkgdir/usr/share/cybexos"
+  local unit dropin
+
+  # Boot ordering without replacing systemd's or PPD's own files.
+  install -Dm755 generators/cybexos-boot-ordering-generator \
+    "$pkgdir/usr/lib/systemd/system-generators/cybexos-boot-ordering-generator"
+
+  install -Dm755 -t "$lib" bin/cybexos-pacman-guard bin/cybexos-splash-stop \
+    bin/cybexos-splash-quit bin/cybexos-session-memory bin/cybexos-network-defaults \
+    bin/claude-code-chrome-native-host
+  # Staging runs it in the new root: a DKMS module not built for the staged
+  # kernel stops the update (arch/hardware/profiles.json, dkms).
+  install -Dm755 ../hardware/bin/cybexos-dkms-check "$lib/cybexos-dkms-check"
+  # Which packages, kernel parameters and units each hardware profile uses.
+  install -Dm644 ../hardware/profiles.json "$share/hardware/profiles.json"
+  # Vendor apps: recipes with pinned downloads, fetched and verified on the
+  # computer, never carried in [cybexos] (arch/vendor).
+  install -Dm644 -t "$share/vendor" ../vendor/*.json
+  install -Dm755 ../vendor/cybexos-vendor-install "$lib/cybexos-vendor-install"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" pacman/hooks/95-cybexos-unmanaged-pacman.hook
+  install -Dm644 pacman/pacman.conf.template "$share/pacman.conf.template"
+
+  # The system's own units. The updater's workers come with cybexos-lifecycle
+  # and the lid guard with cybexos-lid-guard.
+  for unit in cybexos-splash-quit.service cybexos-splash-quit.timer cybexos-splash-quit.socket \
+      cybexos-network-defaults.service; do
+    install -Dm644 "systemd/system/$unit" "$pkgdir/usr/lib/systemd/system/$unit"
+  done
+  for dropin in systemd/system/*.d; do
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system/${dropin##*/}" "$dropin"/*.conf
+  done
+  install -Dm644 systemd/system-preset/90-cybexos.preset "$pkgdir/usr/lib/systemd/system-preset/90-cybexos.preset"
+  install -Dm644 systemd/user-preset/90-cybexos.preset "$pkgdir/usr/lib/systemd/user-preset/90-cybexos.preset"
+
+  # Polkit.
+  install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" polkit/actions/*.policy
+  install -Dm644 polkit/rules/50-cybexos.rules "$pkgdir/usr/share/polkit-1/rules.d/50-cybexos.rules"
+
+  # Templates cybexos-system-apply writes to /etc (Arch packages own those).
+  install -Dm644 -t "$share/pam.d" pam/*
+  install -Dm644 nftables/cybexos.nft "$share/nftables/cybexos.nft"
+  install -Dm644 sudoers.d/90-cybexos "$share/sudoers.d/90-cybexos"
+  install -Dm644 -t "$share/kernel-cmdline" kernel-cmdline/90-cybexos.conf
+  install -Dm644 apparmor/kernel-cmdline.conf "$share/kernel-cmdline/91-cybexos-apparmor.conf"
+  install -Dm644 network/cybexos-wired.nmconnection "$share/network/cybexos-wired.nmconnection"
+  install -Dm644 -t "$share/browser" browser/policies.json
+  install -Dm644 -t "$share/browser/native-messaging" browser/native-messaging/*.json
+  install -Dm644 optional/systemd/sddm.service.d/90-cybexos-autologin-keyring.conf \
+    "$share/system-optional/systemd/sddm.service.d/90-cybexos-autologin-keyring.conf"
+
+  # Vendor defaults in the places the tools read them below /etc.
+  install -Dm644 sysctl/90-cybexos.conf "$pkgdir/usr/lib/sysctl.d/90-cybexos.conf"
+  install -Dm644 tmpfiles/cybexos.conf "$pkgdir/usr/lib/tmpfiles.d/cybexos.conf"
+  install -Dm644 udev/90-cybexos-displays.rules "$pkgdir/usr/lib/udev/rules.d/90-cybexos-displays.rules"
+  install -Dm644 logind/90-cybexos.conf "$pkgdir/usr/lib/systemd/logind.conf.d/90-cybexos.conf"
+  install -Dm644 resolved/90-cybexos.conf "$pkgdir/usr/lib/systemd/resolved.conf.d/90-cybexos.conf"
+  install -Dm644 environment.d/90-cybexos.conf "$pkgdir/usr/lib/environment.d/90-cybexos.conf"
+  install -Dm644 zram-generator.conf "$pkgdir/usr/lib/systemd/zram-generator.conf"
+  install -Dm644 apparmor/chatgpt "$pkgdir/etc/apparmor.d/cybexos.chatgpt"
+  install -Dm644 fontconfig/50-cybexos-defaults.conf \
+    "$pkgdir/usr/share/fontconfig/conf.avail/50-cybexos-defaults.conf"
+  install -d "$pkgdir/usr/share/fontconfig/conf.default"
+  ln -s ../conf.avail/50-cybexos-defaults.conf \
+    "$pkgdir/usr/share/fontconfig/conf.default/50-cybexos-defaults.conf"
+
+  # XDG, GTK and GNOME defaults: below the person's own choices.
+  install -Dm644 xdg/hyprland-portals.conf "$pkgdir/etc/xdg/xdg-desktop-portal/hyprland-portals.conf"
+  install -Dm644 xdg/mimeapps.list "$pkgdir/etc/xdg/mimeapps.list"
+  install -Dm644 xdg/xdg-terminals.list "$pkgdir/etc/xdg/xdg-terminals.list"
+  install -Dm644 gtk/settings.ini "$pkgdir/etc/xdg/gtk-3.0/settings.ini"
+  install -Dm644 gtk/settings.ini "$pkgdir/etc/xdg/gtk-4.0/settings.ini"
+  install -Dm644 dconf/profile/user "$pkgdir/etc/dconf/profile/user"
+  install -Dm644 dconf/db/local.d/90-cybexos "$pkgdir/etc/dconf/db/local.d/90-cybexos"
+
+  install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

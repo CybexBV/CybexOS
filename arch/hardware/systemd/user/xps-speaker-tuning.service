@@ -1,0 +1,18 @@
+# The XPS 14/16 CS35L57 speaker voicing (nix/modules/hardware.nix);
+# cybexos-system-apply enables it for 0DB9 and 0DBA only.
+[Unit]
+Description=XPS speaker tuning
+PartOf=hyprland-session.target
+After=pipewire.service wireplumber.service
+
+[Service]
+Environment=CYBEXOS_LSP_LV2=/usr/lib/lv2
+Environment=LV2_PATH=/usr/lib/lv2
+ExecStart=/usr/bin/bash /usr/lib/cybexos/hardware/xps-speaker-tuning run
+ExecStartPost=/usr/bin/bash /usr/lib/cybexos/hardware/xps-speaker-tuning activate
+ExecStopPost=/usr/bin/bash /usr/lib/cybexos/hardware/xps-speaker-tuning deactivate
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=hyprland-session.target

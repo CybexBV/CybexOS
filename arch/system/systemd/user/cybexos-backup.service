@@ -1,0 +1,8 @@
+# Encrypted personal backup and the overdue reminder (nix/modules/desktop.nix).
+[Unit]
+Description=Encrypted personal backup and overdue reminder
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cybexos-backup scheduled
+UMask=0077

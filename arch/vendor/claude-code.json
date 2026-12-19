@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "claude-code",
+  "name": "Claude Code",
+  "version": "2.1.332",
+  "proprietary": true,
+  "url": "https://downloads.claude.ai/claude-code-releases/2.1.332/linux-x64/claude.zst",
+  "sha256": "e9f53728e093fb9bea7e9c75094b6cfd7e6a82ee3791efbbf22238d6695f6220",
+  "binarySha256": "a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026",
+  "source": {
+    "kind": "signed-manifest",
+    "manifest": "https://downloads.claude.ai/claude-code-releases/2.1.332/manifest.json",
+    "signature": "https://downloads.claude.ai/claude-code-releases/2.1.332/manifest.json.sig",
+    "platform": "linux-x64",
+    "signingKey": "https://downloads.claude.ai/keys/claude-code.asc",
+    "fingerprint": "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+  },
+  "package": {
+    "name": "claude-code",
+    "description": "Claude Code (Anthropic's native build, installed on this computer)",
+    "license": "custom:claude-code",
+    "depends": [
+      "alsa-lib",
+      "procps-ng",
+      "ripgrep",
+      "bubblewrap",
+      "socat"
+    ]
+  },
+  "install": {
+    "format": "zst-binary",
+    "path": "usr/lib/claude-code/claude",
+    "wrappers": [
+      {
+        "path": "usr/bin/claude",
+        "exec": "/usr/lib/claude-code/claude",
+        "env": {
+          "DISABLE_AUTOUPDATER": "1",
+          "DISABLE_UPDATES": "1",
+          "DISABLE_INSTALLATION_CHECKS": "1",
+          "USE_BUILTIN_RIPGREP": "0"
+        },
+        "envDefault": {
+          "FORCE_AUTOUPDATE_PLUGINS": "1",
+          "CLAUDE_CODE_CERT_STORE": "system"
+        }
+      }
+    ]
+  },
+  "notes": "Cybex OS updates Claude Code; `claude update` would install a second, untracked copy, so it is off with the auto-updater."
+}

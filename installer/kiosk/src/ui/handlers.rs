@@ -76,6 +76,13 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             this.send(json!({"action": "keyboard", "layout": key.as_str()}));
         }
     });
+    on!(on_choose_base, |this, store, key: SharedString| {
+        store.set_sheet(s(""));
+        let Some(state) = this.state.as_ref() else { return };
+        if key.as_str() != state.draft.base && this.statics.base_choices().iter().any(|b| b.0 == key.as_str()) {
+            this.draft(json!({"base": key.as_str()}));
+        }
+    });
     on!(on_choose_disk, |this, store, path: SharedString| {
         let _ = &store;
         let Some(state) = this.state.as_ref() else { return };
@@ -188,7 +195,8 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         // Offline, a download profile can't be added, but a chosen one stays
         // and can be dropped.
         let chosen = state.draft.profiles.iter().any(|p| p == id.as_str());
-        let available = this.statics.software.profiles.iter().any(|p| p.id == id.as_str() && (p.on_medium || state.network.connected));
+        let medium = !state.draft.arch();
+        let available = this.statics.software.profiles.iter().any(|p| p.id == id.as_str() && ((medium && p.on_medium) || state.network.connected));
         if !available && !chosen {
             return;
         }

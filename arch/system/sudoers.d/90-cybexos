@@ -1,0 +1,6 @@
+# Administrators use sudo with their password (nix/modules/sudo.nix).
+%wheel ALL=(ALL:ALL) ALL
+# Settings' "sudo without password" switch owns only whether its one rule
+# exists in this folder. sudo skips a missing folder and every name with a
+# dot, and the last matching rule wins, so the include comes last.
+@includedir /var/lib/cybexos/passwordless-sudo

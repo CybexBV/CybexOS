@@ -1,0 +1,463 @@
+"""Hermetic unit tests for Arch Linux schema v1 machine.json reconciliation."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'lifecycle'))
+
+from cybexos.backends.arch import machine
+from cybexos.common import Failure
+
+
+def sample_machine_json(**overrides):
+    base = {
+        'schema': 1,
+        'hostname': 'cybex-arch',
+        'primaryUser': 'john',
+        'encrypted': True,
+        'autoLogin': True,
+        'channel': 'stable',
+        'updateCadence': 'weekly',
+        'timezone': 'Europe/Amsterdam',
+        'locale': 'en_US.UTF-8',
+        'keyboard': 'us',
+        'desktopKeyboard': 'us',
+        'features': {
+            'developer': True,
+            'proprietary': True,
+            'steam': True,
+            'docker': True,
+            'podman': False,
+            'tailscale': True,
+            'connectedWidgets': False,
+            'assistant': True,
+            'localNetworkServices': True,
+            'fingerprint': True,
+        },
+        'hardware': {
+            'profile': 'framework-13-amd-7040',
+            'nvidia': False,
+            'nvidiaOpen': True,
+            'nvidiaPrime': {
+                'enable': False, 'intelBusId': '', 'amdgpuBusId': '', 'nvidiaBusId': '',
+            },
+            'gpuVendors': ['amd'],
+            'xps': {
+                'enable': False, 'sku': '', 'panel': '', 'camera': False,
+                'lowPower': True, 'hapticIntensity': 'high',
+            },
+            'zbookUltraG1a': {'enable': False, 'smartPc': False},
+        },
+        'version': '2.0.0',
+    }
+    base.update(overrides)
+    return base
+
+
+class ArchMachineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='cybexos-arch-machine-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / 'staged-root'
+        self.root.mkdir()
+
+    def test_validation_rejects_unencrypted_autologin_and_bad_fields(self):
+        with self.assertRaisesRegex(Failure, 'full-disk encryption'):
+            machine.validate_machine_config(sample_machine_json(encrypted=False, autoLogin=True))
+
+        with self.assertRaises(Failure):
+            machine.validate_machine_config(sample_machine_json(hostname='BAD HOST!'))
+
+        with self.assertRaises(Failure):
+            machine.validate_machine_config(sample_machine_json(primaryUser='Root-Bad'))
+
+        with self.assertRaises(Failure):
+            machine.validate_machine_config(sample_machine_json(features={'bogus': True}))
+
+    def test_apply_machine_config_reconciles_pacman_mkinitcpio_pam_nftables_sshd(self):
+        # Create an unmanaged user file to verify apply never overwrites it.
+        user_file = self.root / 'etc/my-custom.conf'
+        user_file.parent.mkdir(parents=True)
+        user_file.write_text('keep-me=1\n')
+
+        cfg = sample_machine_json()
+        res = machine.apply_machine_config(self.root, cfg)
+
+        # 1. pacman.conf: DBPath, [multilib] (steam=True), [cybexos] strictly below Arch repos.
+        pacman_conf = (self.root / 'etc/pacman.conf').read_text()
+        self.assertIn('DBPath      = /usr/lib/sysimage/pacman', pacman_conf)
+        idx_core = pacman_conf.index('[core]')
+        idx_extra = pacman_conf.index('[extra]')
+        idx_multilib = pacman_conf.index('[multilib]')
+        idx_cybexos = pacman_conf.index('[cybexos]')
+        self.assertLess(idx_core, idx_extra)
+        self.assertLess(idx_extra, idx_multilib)
+        self.assertLess(idx_multilib, idx_cybexos)
+        self.assertEqual(os.readlink(self.root / 'var/lib/pacman'), '../../usr/lib/sysimage/pacman')
+
+        # 2. mkinitcpio.conf: systemd, sd-vconsole, microcode, plymouth, sd-encrypt, amdgpu.
+        mkinit = (self.root / 'etc/mkinitcpio.conf').read_text()
+        self.assertIn('MODULES=(btrfs amdgpu)', mkinit)
+        for hook in ('systemd', 'sd-vconsole', 'microcode', 'plymouth', 'sd-encrypt'):
+            self.assertIn(hook, mkinit)
+        preset = (self.root / 'etc/mkinitcpio.d/linux.preset').read_text()
+        self.assertEqual(preset.count('fallback'), 0)
+        self.assertIn("PRESETS=('default')", preset)
+
+        # 3. PAM alignment with arch/system/pam/: sddm session-memory, optional -auth U2F/fprint,
+        #    sddm-autologin encryption+keyring chain, and no nullok on login/sshd/cybexos-lock.
+        pam_sddm = (self.root / 'etc/pam.d/sddm').read_text()
+        self.assertIn(
+            'session    optional    pam_exec.so quiet type=open_session '
+            '/usr/lib/cybexos/cybexos-session-memory',
+            pam_sddm,
+        )
+        pam_auto = (self.root / 'etc/pam.d/sddm-autologin').read_text()
+        self.assertIn('/usr/bin/cybexos-verify-encryption', pam_auto)
+        self.assertIn('pam_systemd_loadkey.so', pam_auto)
+        self.assertIn('pam_gnome_keyring.so', pam_auto)
+        self.assertIn('/run/cybexos-autologin-used', pam_auto)
+        self.assertIn('/usr/lib/cybexos/cybexos-session-memory', pam_auto)
+        pam_sudo = (self.root / 'etc/pam.d/sudo').read_text()
+        self.assertIn('-auth      sufficient  pam_u2f.so', pam_sudo)
+        self.assertIn('-auth      sufficient  pam_fprintd.so', pam_sudo)
+        pam_lock = (self.root / 'etc/pam.d/cybexos-lock').read_text()
+        self.assertIn('-auth      sufficient  pam_u2f.so', pam_lock)
+        self.assertNotIn('nullok', pam_lock)
+        pam_login = (self.root / 'etc/pam.d/login').read_text()
+        self.assertIn('pam_shells.so', pam_login)
+        self.assertIn('system-local-login', pam_login)
+        self.assertIn('pam_unix.so', pam_login)
+        self.assertNotIn('nullok', pam_login)
+        pam_sshd = (self.root / 'etc/pam.d/sshd').read_text()
+        self.assertIn('system-remote-login', pam_sshd)
+        self.assertIn('pam_unix.so', pam_sshd)
+        self.assertNotIn('nullok', pam_sshd)
+
+        # 4. sshd_config uses Include and drop-in restricts to primaryUser.
+        sshd_cfg = (self.root / 'etc/ssh/sshd_config').read_text()
+        self.assertIn('Include /etc/ssh/sshd_config.d/*.conf', sshd_cfg)
+        sshd_dropin = (self.root / 'etc/ssh/sshd_config.d/50-cybexos.conf').read_text()
+        self.assertIn('AllowUsers john', sshd_dropin)
+        self.assertIn('PermitRootLogin no', sshd_dropin)
+
+        # 5. nftables.conf: scoped table inet cybexos (no flush ruleset, no forward drop)
+        #    + LocalSend (53317) + mDNS (5353) + Steam ports.
+        nft = (self.root / 'etc/nftables.conf').read_text()
+        self.assertIn('table inet cybexos', nft)
+        self.assertIn('delete table inet cybexos', nft)
+        self.assertIn('policy drop;', nft)
+        self.assertNotIn('flush ruleset', nft)
+        self.assertNotIn('hook forward', nft)
+        self.assertIn('include "/etc/cybexos/firewall.d/*.nft"', nft)
+        self.assertIn('53317', nft)
+        self.assertIn('5353', nft)
+        self.assertIn('27015', nft)
+        self.assertIn('27031-27036', nft)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/nftables.conf').st_mode), 0o600)
+
+        # 6. AppArmor kernel params + Framework 13 PSR quirk & mDNS nsswitch.conf.
+        self.assertIn('lsm=landlock,lockdown,yama,integrity,apparmor,bpf', res['kernelParams'])
+        self.assertIn('amdgpu.dcdebugmask=0x10', res['kernelParams'])
+        fw_rule = self.root / 'etc/udev/rules.d/90-cybexos-framework-ethernet.rules'
+        self.assertFalse(fw_rule.exists())
+        nss = (self.root / 'etc/nsswitch.conf').read_text()
+        self.assertIn('mdns_minimal [NOTFOUND=return]', nss)
+
+        # 7. Declarative /etc/cybexos/*.json files and service symlinks.
+        release_doc = json.loads((self.root / 'etc/cybexos/release.json').read_text())
+        self.assertEqual(release_doc['base'], 'arch')
+        self.assertTrue(release_doc['capabilities']['immediateRegion'])
+        self.assertIn('docker.socket', res['enabledServices'])
+        self.assertIn('tailscaled.service', res['enabledServices'])
+        self.assertIn('avahi-daemon.service', res['enabledServices'])
+
+        # 8. Unmanaged user file untouched.
+        self.assertEqual(user_file.read_text(), 'keep-me=1\n')
+
+        # 9. Re-applying with steam/encrypted/autoLogin off disables multilib, sd-encrypt, docker,
+        #    mDNS nsswitch entry and fingerprint PAM rule.
+        cfg2 = sample_machine_json(
+            encrypted=False,
+            autoLogin=False,
+            features={
+                'developer': False, 'proprietary': False, 'steam': False,
+                'docker': False, 'podman': False, 'tailscale': False,
+                'connectedWidgets': False, 'assistant': True,
+                'localNetworkServices': False, 'fingerprint': False,
+            },
+        )
+        res2 = machine.apply_machine_config(self.root, cfg2)
+        self.assertNotIn('[multilib]', (self.root / 'etc/pacman.conf').read_text())
+        self.assertNotIn('sd-encrypt', (self.root / 'etc/mkinitcpio.conf').read_text())
+        self.assertIn('pam_deny.so', (self.root / 'etc/pam.d/sddm-autologin').read_text())
+        self.assertNotIn('pam_fprintd.so', (self.root / 'etc/pam.d/sudo').read_text())
+        self.assertNotIn('53317', (self.root / 'etc/nftables.conf').read_text())
+        self.assertNotIn('mdns_minimal', (self.root / 'etc/nsswitch.conf').read_text())
+        self.assertIn('docker.socket', res2['disabledServices'])
+        self.assertIn('avahi-daemon.service', res2['disabledServices'])
+
+    def test_hardware_profiles_xps_zbook_framework_optouts_and_nvidia_env(self):
+        # 1. Dell XPS 13 Wildcat Lake (0E53).
+        wcl_cfg = sample_machine_json(hardware={
+            'profile': 'dell-xps-13-dx13260-wcl',
+            'nvidia': False,
+            'nvidiaOpen': True,
+            'gpuVendors': ['intel'],
+            'xps': {
+                'enable': True, 'sku': '0E53', 'panel': '', 'camera': False,
+                'lowPower': True, 'hapticIntensity': 'mid',
+            },
+        })
+        wcl_res = machine.apply_machine_config(self.root, wcl_cfg)
+        self.assertIn('xe.enable_panel_replay=0', wcl_res['kernelParams'])
+        self.assertIn('intel_iommu=on', wcl_res['kernelParams'])
+        self.assertNotIn('xe.enable_psr=1', wcl_res['kernelParams'])
+        self.assertIn('MODULES=(btrfs i915 xe)', (self.root / 'etc/mkinitcpio.conf').read_text())
+        self.assertEqual((self.root / 'etc/cybexos/xps-haptic.conf').read_text(), 'INTENSITY=50\n')
+        self.assertIn('thermald.service', wcl_res['enabledServices'])
+        self.assertIn('xps-haptic-touchpad.service', wcl_res['enabledServices'])
+        self.assertNotIn('intel_lpmd.service', wcl_res['enabledServices'])
+
+        # 2. Dell XPS 13 Panther Lake (0E54), including legacy profile alias & kernelBelow gate.
+        ptl_cfg = sample_machine_json(hardware={
+            'profile': 'dell-xps-13-dx13260',
+            'nvidia': False,
+            'nvidiaOpen': True,
+            'gpuVendors': ['intel'],
+            'xps': {
+                'enable': True, 'sku': '0E54', 'panel': '', 'camera': False,
+                'lowPower': True, 'hapticIntensity': 'high',
+            },
+        })
+        ptl_res = machine.apply_machine_config(self.root, ptl_cfg, kernel_version='7.3.9-arch1-1')
+        self.assertIn('xe.enable_psr=1', ptl_res['kernelParams'])
+        self.assertIn('xe.enable_panel_replay=0', ptl_res['kernelParams'])
+        self.assertIn('intel_iommu=on', ptl_res['kernelParams'])
+        self.assertIn('intel_lpmd.service', ptl_res['enabledServices'])
+        ptl_modprobe = self.root / 'etc/modprobe.d/cybexos-xps-13-ptl.conf'
+        self.assertTrue(ptl_modprobe.is_file())
+        self.assertIn('options snd_soc_sof_sdw quirk=1', ptl_modprobe.read_text())
+        # Kernel 7.4+ removes the kernelBelow 7.4 quirk.
+        machine.apply_machine_config(self.root, ptl_cfg, kernel_version='7.4.0-arch1-1')
+        self.assertFalse(ptl_modprobe.exists())
+
+        # 3. Dell XPS 14 (0DB9) with LG panel 30e4c607 -> panel rules, speaker tuning, modprobe.
+        xps14_cfg = sample_machine_json(hardware={
+            'profile': 'dell-xps-14-da14260',
+            'nvidia': False,
+            'nvidiaOpen': True,
+            'gpuVendors': ['intel'],
+            'xps': {
+                'enable': True, 'sku': '0DB9', 'panel': '30e4c607', 'camera': False,
+                'lowPower': True, 'hapticIntensity': 'low',
+            },
+        })
+        xps14_res = machine.apply_machine_config(self.root, xps14_cfg)
+        self.assertIn('intel_iommu=on', xps14_res['kernelParams'])
+        self.assertIn('xe.enable_dpcd_backlight=1', xps14_res['kernelParams'])
+        self.assertIn('xe.enable_psr=0', xps14_res['kernelParams'])
+        self.assertEqual((self.root / 'etc/cybexos/xps-haptic.conf').read_text(), 'INTENSITY=10\n')
+        self.assertIn(
+            'blacklist intel_cvs',
+            (self.root / 'etc/modprobe.d/cybexos-xps-14-16.conf').read_text(),
+        )
+        self.assertIn('xps-panel-link.service', xps14_res['enabledServices'])
+        self.assertIn('xps-speaker-tuning.service', xps14_res['enabledServices'])
+        self.assertTrue((
+            self.root / 'etc/systemd/user/hyprland-session.target.wants/xps-speaker-tuning.service'
+        ).is_symlink())
+        self.assertIn(
+            'CYBEXOS_XPS_2026=1',
+            (self.root / 'etc/environment.d/91-cybexos-hardware.conf').read_text(),
+        )
+
+        # 4. HP ZBook Ultra G1a smartPc opt-out writes empty mask in /etc/modprobe.d.
+        zbook_cfg = sample_machine_json(hardware={
+            'profile': 'hp-zbook-ultra-g1a',
+            'nvidia': False,
+            'gpuVendors': ['amd'],
+            'zbookUltraG1a': {'enable': True, 'smartPc': True},
+        })
+        machine.apply_machine_config(self.root, zbook_cfg)
+        zbook_mask = self.root / 'etc/modprobe.d/cybexos-hp-zbook-ultra-g1a.conf'
+        self.assertTrue(zbook_mask.is_file())
+        self.assertEqual(zbook_mask.read_text(), '')
+        self.assertFalse((self.root / 'etc/cybexos/xps-haptic.conf').exists())
+        self.assertFalse((self.root / 'etc/modprobe.d/cybexos-xps-14-16.conf').exists())
+
+        # Turning smartPc back off removes the mask so package default applies.
+        zbook_cfg['hardware']['zbookUltraG1a']['smartPc'] = False
+        machine.apply_machine_config(self.root, zbook_cfg)
+        self.assertFalse(zbook_mask.exists())
+
+        # 5. Framework 13 Ethernet autosuspend & PSR opt-outs.
+        fw_optout = sample_machine_json(hardware={
+            'profile': 'framework-13-amd-7040',
+            'nvidia': False,
+            'gpuVendors': ['amd'],
+            'framework13Amd7040': {'disablePsr': False, 'ethernetAutosuspend': False},
+        })
+        fw_res = machine.apply_machine_config(self.root, fw_optout)
+        self.assertNotIn('amdgpu.dcdebugmask=0x10', fw_res['kernelParams'])
+        fw_mask = self.root / 'etc/udev/rules.d/90-cybexos-framework-ethernet.rules'
+        self.assertTrue(fw_mask.is_symlink())
+        self.assertEqual(os.readlink(fw_mask), '/dev/null')
+
+        # 6. Non-PRIME vs PRIME NVIDIA environment variables and units.
+        nv_nonprime = sample_machine_json(hardware={
+            'profile': None,
+            'nvidia': True,
+            'nvidiaOpen': True,
+            'nvidiaPrime': {'enable': False},
+            'gpuVendors': ['nvidia'],
+        })
+        nv_res = machine.apply_machine_config(self.root, nv_nonprime)
+        nv_env = (self.root / 'etc/environment.d/91-cybexos-hardware.conf').read_text()
+        self.assertIn('LIBVA_DRIVER_NAME=nvidia', nv_env)
+        self.assertIn('__GLX_VENDOR_LIBRARY_NAME=nvidia', nv_env)
+        self.assertIn('NVD_BACKEND=direct', nv_env)
+        self.assertIn('nvidia-suspend.service', nv_res['enabledServices'])
+        self.assertNotIn('switcheroo-control.service', nv_res['enabledServices'])
+        self.assertFalse(fw_mask.is_symlink())
+
+        nv_prime = sample_machine_json(hardware={
+            'profile': None,
+            'nvidia': True,
+            'nvidiaOpen': True,
+            'nvidiaPrime': {'enable': True},
+            'gpuVendors': ['intel', 'nvidia'],
+        })
+        prime_res = machine.apply_machine_config(self.root, nv_prime)
+        prime_env = (self.root / 'etc/environment.d/91-cybexos-hardware.conf').read_text()
+        self.assertIn('NVD_BACKEND=direct', prime_env)
+        self.assertNotIn('LIBVA_DRIVER_NAME=nvidia', prime_env)
+        self.assertNotIn('__GLX_VENDOR_LIBRARY_NAME=nvidia', prime_env)
+        self.assertIn('switcheroo-control.service', prime_res['enabledServices'])
+
+    def test_cybexos_system_apply_cli_refuses_live_root_and_works_on_staged_root(self):
+        script = ROOT / 'lifecycle/bin/cybexos-system-apply'
+        env = os.environ | {'PYTHONPATH': str(ROOT / 'lifecycle')}
+
+        # Refuses --root / without --in-staged-root.
+        refused = subprocess.run(
+            [sys.executable, '-B', str(script), '--root', '/'],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Refusing to mutate the running root', refused.stderr)
+
+        # Succeeds on a staged root with --json.
+        (self.root / 'etc/cybexos').mkdir(parents=True)
+        (self.root / 'etc/cybexos/machine.json').write_text(json.dumps(sample_machine_json()))
+        ok = subprocess.run(
+            [sys.executable, '-B', str(script), '--root', str(self.root), '--json'],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        payload = json.loads(ok.stdout)
+        self.assertIn('/etc/pacman.conf', payload['written'])
+
+    def test_hardened_pam_sddm_services_dkms_cadence_repo_url_and_release_version(self):
+        # Install a cybexos-system package in the root so release.json derives its version.
+        pkg_dir = self.root / 'usr/lib/sysimage/pacman/local/cybexos-system-2.1.4-1'
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / 'desc').write_text('%NAME%\ncybexos-system\n\n%VERSION%\n2.1.4-1\n')
+
+        cfg = sample_machine_json(version='2.0.0', updateCadence='daily')
+        res = machine.apply_machine_config(
+            self.root, cfg, repo_url='https://download.cybex.net/arch/stable/gen/7/x86_64/',
+        )
+
+        # Default repo URL matches ARCH_BASE and explicit repo_url overrides it.
+        self.assertEqual(
+            machine.DEFAULT_CYBEXOS_REPO_URL,
+            'https://download.cybex.net/arch/stable/x86_64',
+        )
+        pacman_conf = (self.root / 'etc/pacman.conf').read_text()
+        self.assertIn('DownloadUser = alpm', pacman_conf)
+        self.assertIn('Server = https://download.cybex.net/arch/stable/gen/7/x86_64/', pacman_conf)
+
+        # release.json derives version from installed cybexos-system, not stale machine.json.
+        release_doc = json.loads((self.root / 'etc/cybexos/release.json').read_text())
+        self.assertEqual(release_doc['version'], '2.1.4')
+
+        # DKMS symlink and systemd-resolved stub symlink.
+        self.assertEqual(os.readlink(self.root / 'var/lib/dkms'), '../../usr/lib/sysimage/dkms')
+        self.assertTrue((self.root / 'usr/lib/sysimage/dkms').is_dir())
+        self.assertEqual(
+            os.readlink(self.root / 'etc/resolv.conf'),
+            '/run/systemd/resolve/stub-resolv.conf',
+        )
+
+        # PAM hardening: yescrypt in passwd, no system-auth/login auth nullok in sddm/sudo/polkit.
+        pam_passwd = (self.root / 'etc/pam.d/passwd').read_text()
+        self.assertIn('pam_unix.so try_first_pass shadow yescrypt', pam_passwd)
+        for name in ('sddm', 'sudo', 'polkit-1'):
+            pam_text = (self.root / 'etc/pam.d' / name).read_text()
+            self.assertNotIn('nullok', pam_text)
+            self.assertNotIn('auth       include     system-', pam_text)
+            self.assertIn('pam_unix.so try_first_pass', pam_text)
+
+        # SDDM kiosk Wayland compositor command.
+        sddm_conf = (self.root / 'etc/sddm.conf.d/cybexos.conf').read_text()
+        self.assertIn('[Wayland]\nCompositorCommand=weston --shell=kiosk\n', sddm_conf)
+
+        # Feature markers for cybexos-personal-init.
+        self.assertTrue((self.root / 'etc/cybexos/proprietary-enabled').is_file())
+        self.assertTrue((self.root / 'etc/cybexos/developer-enabled').is_file())
+
+        # New BASE_SERVICES + autologin splash-quit units and SocketUser drop-in.
+        for unit in (
+            'systemd-resolved.service',
+            'cybexos-lid-guard.service',
+            'cybexos-network-defaults.service',
+            'cybexos-maintenance-auto.timer',
+            'cups.socket',
+            'fwupd-refresh.timer',
+            'cybexos-splash-quit.socket',
+            'cybexos-splash-quit.timer',
+            'cybexos-update-auto.timer',
+        ):
+            self.assertIn(unit, res['enabledServices'])
+        splash_dropin = (
+            self.root / 'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf'
+        ).read_text()
+        self.assertIn('SocketUser=john', splash_dropin)
+        cadence_dropin = (
+            self.root / 'etc/systemd/system/cybexos-update-auto.timer.d/cybexos-cadence.conf'
+        ).read_text()
+        self.assertIn('OnCalendar=daily', cadence_dropin)
+
+        # Switching to manual cadence + autologin off + features off cleans up symlinks/drop-ins.
+        cfg_manual = sample_machine_json(
+            autoLogin=False,
+            updateCadence='manual',
+            features={'developer': False, 'proprietary': False},
+        )
+        res_manual = machine.apply_machine_config(self.root, cfg_manual)
+        self.assertIn('cybexos-update-auto.timer', res_manual['disabledServices'])
+        self.assertIn('cybexos-splash-quit.socket', res_manual['disabledServices'])
+        self.assertIn('cybexos-splash-quit.timer', res_manual['disabledServices'])
+        self.assertFalse(
+            (self.root / 'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf')
+            .exists()
+        )
+        self.assertFalse(
+            (self.root / 'etc/systemd/system/cybexos-update-auto.timer.d/cybexos-cadence.conf')
+            .exists()
+        )
+        self.assertFalse((self.root / 'etc/cybexos/proprietary-enabled').exists())
+        self.assertFalse((self.root / 'etc/cybexos/developer-enabled').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

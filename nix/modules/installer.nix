@@ -121,7 +121,14 @@ in {
       description = "Cybex OS installer screen";
       extraGroups = [ "video" "input" ];
     };
-    systemd.tmpfiles.rules = [ "d /run/cybexos-installer 0750 root cybexos-installer -" ];
+    # An Arch Linux installation reads Arch's hardware catalogue where an Arch
+    # system keeps it (lifecycle/cybexos/backends/arch/machine.py). The ISO
+    # needs no further tools for Arch: pacstrap runs inside Arch's own signed
+    # bootstrap, and btrfs-progs, tar, zstd and gnupg are already here.
+    systemd.tmpfiles.rules = [
+      "d /run/cybexos-installer 0750 root cybexos-installer -"
+      "L+ /usr/share/cybexos/hardware/profiles.json - - - - ${updater}/share/cybexos/source/arch/hardware/profiles.json"
+    ];
     # tty1 belongs to the installer screen (or the text installer). NixOS
     # otherwise wants autovt@tty1 (getty@tty1) at boot; a Wants-only conflict
     # in the boot transaction makes systemd drop one side arbitrarily, before

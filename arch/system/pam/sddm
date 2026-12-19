@@ -1,0 +1,19 @@
+#%PAM-1.0
+# Cybex OS PAM template (arch/system/pam), installed to /usr/share/cybexos/pam.d.
+# cybexos-system-apply writes it to /etc/pam.d from machine.json; Arch's own
+# package keeps its copy as the packaged default for the /etc merge.
+# A line after "# cybexos:fingerprint" or "# cybexos:autologin" is kept only
+# when machine.json turns that on. "-" before a type skips a missing module.
+# Login always asks for the password, which also unlocks the keyring: no
+# fingerprint or security key here.
+auth       include     system-login
+-auth      optional    pam_gnome_keyring.so
+account    include     system-login
+password   include     system-login
+-password  optional    pam_gnome_keyring.so use_authtok
+session    optional    pam_keyinit.so force revoke
+session    include     system-login
+-session   optional    pam_gnome_keyring.so auto_start
+# After system-login's pam_systemd has made the session scope: keep the
+# desktop out of swap (cybexos-session-memory).
+session    optional    pam_exec.so quiet type=open_session /usr/lib/cybexos/cybexos-session-memory

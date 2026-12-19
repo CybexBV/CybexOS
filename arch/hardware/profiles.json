@@ -1,0 +1,380 @@
+{
+  "schema": 1,
+  "description": "Arch Linux form of nix/modules/hardware.nix and hardware-profiles.nix. Hardware packages only ship files; cybexos-system-apply reads this file to choose, per machine.json, the packages, kernel parameters, modprobe templates (/usr/share/cybexos/hardware/modprobe.d, linked into /etc/modprobe.d), environment and units. Profile ids are the catalogue's (lifecycle/cybexos/hardware-profiles.json). Inclusion is configuration support, never physical qualification.",
+  "catalogue": "lifecycle/cybexos/hardware-profiles.json",
+  "kernel": {
+    "package": "linux",
+    "repository": "core",
+    "rule": "stock Arch kernel only; no custom, patched or rebuilt kernel"
+  },
+  "profiles": {
+    "dell-xps-13-dx13260-wcl": {
+      "package": "cybexos-hardware-dell-xps-2026",
+      "kernelParams": [
+        "xe.enable_panel_replay=0",
+        "intel_iommu=on"
+      ],
+      "systemUnits": [
+        "thermald.service",
+        "xps-haptic-touchpad.service"
+      ],
+      "healthServices": [
+        "thermald.service"
+      ],
+      "match": {
+        "xpsSku": "0E53"
+      },
+      "notes": "Wildcat Lake. Intel LPMd stays off until this laptop and Arch's LPMd are physically qualified."
+    },
+    "dell-xps-13-dx13260-ptl": {
+      "package": "cybexos-hardware-dell-xps-2026",
+      "kernelParams": [
+        "xe.enable_psr=1",
+        "xe.enable_panel_replay=0",
+        "intel_iommu=on"
+      ],
+      "systemUnits": [
+        "thermald.service",
+        "xps-haptic-touchpad.service"
+      ],
+      "healthServices": [
+        "thermald.service"
+      ],
+      "match": {
+        "xpsSku": "0E54"
+      },
+      "modprobe": [
+        {
+          "template": "cybexos-xps-13-ptl.conf",
+          "kernelBelow": "7.4"
+        }
+      ],
+      "options": {
+        "lowPower": {
+          "option": "hardware.xps.lowPower",
+          "default": true,
+          "packages": [
+            "intel-lpmd"
+          ],
+          "systemUnits": [
+            "intel_lpmd.service"
+          ],
+          "reportedHealthServices": [
+            "intel_lpmd.service"
+          ],
+          "policy": "cybexos-lpmd-policy rewrites intel_lpmd_config_F6_M204.xml (Mode, BalancedDef, PowersaverDef -1 -> 0) only while Intel's three lines are unchanged"
+        }
+      }
+    },
+    "dell-xps-14-da14260": {
+      "package": "cybexos-hardware-dell-xps-2026",
+      "kernelParams": [
+        "intel_iommu=on"
+      ],
+      "systemUnits": [
+        "thermald.service",
+        "xps-haptic-touchpad.service"
+      ],
+      "healthServices": [
+        "thermald.service"
+      ],
+      "match": {
+        "xpsSku": "0DB9"
+      },
+      "userUnits": [
+        "xps-speaker-tuning.service"
+      ],
+      "environment": {
+        "CYBEXOS_XPS_2026": "1"
+      },
+      "modprobe": [
+        {
+          "template": "cybexos-xps-14-16.conf"
+        }
+      ],
+      "panelRules": [
+        {
+          "panelPrefix": "30e4",
+          "kernelParams": [
+            "xe.enable_dpcd_backlight=1"
+          ]
+        },
+        {
+          "panel": "30e4c607",
+          "kernelParams": [
+            "xe.enable_psr=0"
+          ],
+          "systemUnits": [
+            "xps-panel-link.service"
+          ]
+        }
+      ],
+      "options": {
+        "lowPower": {
+          "option": "hardware.xps.lowPower",
+          "default": true,
+          "packages": [
+            "intel-lpmd"
+          ],
+          "systemUnits": [
+            "intel_lpmd.service"
+          ],
+          "reportedHealthServices": [
+            "intel_lpmd.service"
+          ],
+          "policy": "cybexos-lpmd-policy rewrites intel_lpmd_config_F6_M204.xml (Mode, BalancedDef, PowersaverDef -1 -> 0) only while Intel's three lines are unchanged"
+        },
+        "camera": {
+          "optional": "xps-ipu7-camera"
+        }
+      }
+    },
+    "dell-xps-16-da16260": {
+      "package": "cybexos-hardware-dell-xps-2026",
+      "kernelParams": [
+        "intel_iommu=on"
+      ],
+      "systemUnits": [
+        "thermald.service",
+        "xps-haptic-touchpad.service"
+      ],
+      "healthServices": [
+        "thermald.service"
+      ],
+      "match": {
+        "xpsSku": "0DBA"
+      },
+      "userUnits": [
+        "xps-speaker-tuning.service"
+      ],
+      "environment": {
+        "CYBEXOS_XPS_2026": "1"
+      },
+      "modprobe": [
+        {
+          "template": "cybexos-xps-14-16.conf"
+        }
+      ],
+      "panelRules": [
+        {
+          "panelPrefix": "30e4",
+          "kernelParams": [
+            "xe.enable_dpcd_backlight=1"
+          ]
+        }
+      ],
+      "options": {
+        "lowPower": {
+          "option": "hardware.xps.lowPower",
+          "default": true,
+          "packages": [
+            "intel-lpmd"
+          ],
+          "systemUnits": [
+            "intel_lpmd.service"
+          ],
+          "reportedHealthServices": [
+            "intel_lpmd.service"
+          ],
+          "policy": "cybexos-lpmd-policy rewrites intel_lpmd_config_F6_M204.xml (Mode, BalancedDef, PowersaverDef -1 -> 0) only while Intel's three lines are unchanged"
+        },
+        "camera": {
+          "optional": "xps-ipu7-camera"
+        }
+      }
+    },
+    "hp-zbook-ultra-g1a": {
+      "match": {
+        "zbookUltraG1a": true
+      },
+      "package": "cybexos-hardware-hp-zbook-ultra-g1a",
+      "kernelParams": [],
+      "systemUnits": [],
+      "options": {
+        "smartPc": {
+          "option": "hardware.zbookUltraG1a.smartPc",
+          "default": false,
+          "whenTrue": "write an empty /etc/modprobe.d/cybexos-hp-zbook-ultra-g1a.conf, masking the package's amd_pmf smart_pc_support=0"
+        }
+      }
+    },
+    "framework-13-amd-7040": {
+      "match": {
+        "profile": "framework-13-amd-7040"
+      },
+      "package": "cybexos-hardware-framework-13-amd-7040",
+      "kernelParams": [],
+      "systemUnits": [],
+      "options": {
+        "disablePsr": {
+          "option": "hardware.framework13Amd7040.disablePsr",
+          "default": true,
+          "kernelParams": [
+            "amdgpu.dcdebugmask=0x10"
+          ]
+        },
+        "ethernetAutosuspend": {
+          "option": "hardware.framework13Amd7040.ethernetAutosuspend",
+          "default": true,
+          "whenFalse": "link /etc/udev/rules.d/90-cybexos-framework-ethernet.rules to /dev/null"
+        }
+      }
+    },
+    "lenovo-thinkpad-t14-gen5-amd": {
+      "match": {
+        "profile": "lenovo-thinkpad-t14-gen5-amd"
+      },
+      "package": "cybexos-hardware-lenovo-thinkpad-t14-gen5-amd",
+      "kernelParams": [],
+      "systemUnits": [],
+      "options": {
+        "preventEcWakeup": {
+          "option": "hardware.thinkpadT14Gen5Amd.preventEcWakeup",
+          "default": true,
+          "kernelParams": [
+            "acpi.ec_no_wakeup=1"
+          ]
+        }
+      }
+    }
+  },
+  "gpuVendors": {
+    "amd": {
+      "packages": [
+        "vulkan-radeon",
+        "linux-firmware-amdgpu"
+      ],
+      "steamPackages": [
+        "lib32-mesa",
+        "lib32-vulkan-radeon"
+      ],
+      "initramfsModules": [
+        "amdgpu"
+      ]
+    },
+    "intel": {
+      "packages": [
+        "vulkan-intel",
+        "intel-media-driver",
+        "linux-firmware-intel"
+      ],
+      "steamPackages": [
+        "lib32-mesa",
+        "lib32-vulkan-intel"
+      ],
+      "initramfsModules": [
+        "i915",
+        "xe"
+      ]
+    },
+    "nvidia": {
+      "withoutDriver": {
+        "initramfsModules": [
+          "nouveau"
+        ],
+        "packages": [
+          "linux-firmware-nvidia"
+        ]
+      }
+    },
+    "unknown": {
+      "packages": [
+        "intel-media-driver"
+      ],
+      "note": "as NixOS: Intel's media driver when the graphics are unknown"
+    }
+  },
+  "drivers": {
+    "nvidia-open": {
+      "select": {
+        "hardware.nvidia": true,
+        "hardware.nvidiaOpen": true
+      },
+      "package": "cybexos-hardware-nvidia-open",
+      "repository": "extra",
+      "dkms": [
+        "nvidia-open"
+      ],
+      "kernelParams": [
+        "nvidia-drm.modeset=1"
+      ],
+      "initramfsModules": [
+        "nvidia",
+        "nvidia_modeset",
+        "nvidia_uvm",
+        "nvidia_drm"
+      ],
+      "systemUnits": [
+        "nvidia-suspend.service",
+        "nvidia-resume.service",
+        "nvidia-hibernate.service"
+      ],
+      "environment": {
+        "NVD_BACKEND": "direct"
+      },
+      "environmentWithoutPrime": {
+        "LIBVA_DRIVER_NAME": "nvidia",
+        "__GLX_VENDOR_LIBRARY_NAME": "nvidia"
+      },
+      "prime": {
+        "option": "hardware.nvidiaPrime.enable",
+        "packages": [
+          "switcheroo-control"
+        ],
+        "systemUnits": [
+          "switcheroo-control.service"
+        ]
+      },
+      "steamPackages": [
+        "lib32-nvidia-utils"
+      ]
+    },
+    "nvidia-580": {
+      "select": {
+        "hardware.nvidia": true,
+        "hardware.nvidiaOpen": false
+      },
+      "package": "cybexos-hardware-nvidia-580",
+      "available": false,
+      "clientBuilt": true,
+      "reason": "Arch's repositories no longer carry NVIDIA's 580 legacy branch (Maxwell, Pascal, Volta). Its proprietary module may never be published in [cybexos] or on R2; a client-side build from NVIDIA's own download, verified on the machine, is not pinned yet. Until it is, the installer refuses this driver on Arch with this reason, and NixOS remains the choice for these GPUs.",
+      "dkms": [
+        "nvidia-580xx"
+      ]
+    }
+  },
+  "optional": {
+    "xps-ipu7-camera": {
+      "profiles": [
+        "dell-xps-14-da14260",
+        "dell-xps-16-da16260"
+      ],
+      "option": "hardware.xps.camera",
+      "autoSelect": false,
+      "available": false,
+      "clientBuilt": true,
+      "neverPublished": [
+        "ipu75xa-camera-bins"
+      ],
+      "reason": "The processed camera needs Intel's proprietary IPU7 binaries, the psys DKMS module, the camera HAL, icamerasrc and v4l2-relayd, none of which Arch ships. They may only be built on the machine from verified vendor sources. That recipe does not exist for Arch yet, so the option stays off and capture is not claimed.",
+      "dkms": [
+        "intel-ipu7-psys"
+      ],
+      "abiGuard": "hardware/xps/camera/xps-ipu7-abi-check must pass for the booted kernel before intel-ipu7-psys loads",
+      "modprobe": [
+        "blacklist ov08x40",
+        "softdep ov08x40 pre: intel_cvs"
+      ],
+      "systemUnits": [
+        "xps-ipu7-abi.service",
+        "xps-ipu7-camera-init.service",
+        "v4l2-relayd-ipu7.service",
+        "xps-ipu7-camera-sleep.service"
+      ]
+    }
+  },
+  "dkms": {
+    "check": "/usr/lib/cybexos/cybexos-dkms-check --kernel VERSION",
+    "rule": "Staging runs the check inside the new root for the kernel it will boot. A module that does not build fails staging closed; the running system stays as it is."
+  }
+}

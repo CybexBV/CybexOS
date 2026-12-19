@@ -1,0 +1,12 @@
+# If no desktop lets the splash go (SDDM asks for a password after all, or
+# fails), let it go after 10 seconds.
+[Unit]
+Description=Let the boot splash go if no desktop did
+After=plymouth-quit.service
+
+[Timer]
+OnActiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=plymouth-quit.service

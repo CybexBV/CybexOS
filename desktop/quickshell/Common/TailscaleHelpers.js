@@ -46,7 +46,17 @@ function errorMessage(code, message, privileged) {
     return detail || "Tailscale could not complete the request. Try again.";
 }
 
-function command(up, privileged, login) {
+// NixOS keeps the setuid pkexec in its wrappers directory; Arch Linux ships
+// it in /usr/bin. The caller passes the installation's base ("arch") when it
+// knows it; anything else keeps the NixOS path.
+var NIXOS_PKEXEC = "/run/wrappers/bin/pkexec";
+var ARCH_PKEXEC = "/usr/bin/pkexec";
+
+function pkexecPath(base) {
+    return base === "arch" ? ARCH_PKEXEC : NIXOS_PKEXEC;
+}
+
+function command(up, privileged, login, base) {
     // The timeout runs at the same privilege level as tailscale, so even a
     // shell restart cannot leave a root-owned login command waiting forever.
     var args = ["timeout", "--kill-after=2s", "20s", "tailscale"];
@@ -56,10 +66,10 @@ function command(up, privileged, login) {
     // its HTTPS login URL on stderr, which the caller handles separately.
     args = args.concat(!up ? ["down"] : login === false ? ["up"]
         : ["up", "--json", "--timeout=15s"]);
-    return privileged ? ["/run/wrappers/bin/pkexec"].concat(args) : args;
+    return privileged ? [pkexecPath(base)].concat(args) : args;
 }
 
 if (typeof module !== "undefined")
     module.exports = { outputLine: outputLine, authUrl: authUrl,
         needsPermission: needsPermission, waitingTimeout: waitingTimeout,
-        errorMessage: errorMessage, command: command };
+        errorMessage: errorMessage, command: command, pkexecPath: pkexecPath };

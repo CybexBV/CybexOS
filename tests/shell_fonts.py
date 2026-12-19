@@ -10,41 +10,73 @@ its defaults, with their conf.d rules. It returns a private FONTCONFIG_FILE
 that reads that tree instead of the host's /etc/fonts.
 
 CYBEXOS_TEST_FONTS_ETC may name an already built `.../etc/fonts` directory.
+When Nix is unavailable (for example inside a clean Arch Linux container),
+this module falls back to the system fontconfig under `/etc/fonts` and
+`/usr/share/fonts`.
 """
 from __future__ import annotations
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
 ATTRIBUTE = '.#nixosConfigurations.installer.config.cybexos.installer.payload.config.environment.etc.fonts.source'
+SYSTEM_FONTS_ETC = Path('/etc/fonts')
+SYSTEM_FONTS_DIR = Path('/usr/share/fonts')
+ARCH_DEFAULTS_CONF = ROOT / 'arch/system/fontconfig/50-cybexos-defaults.conf'
 
 
 def installed_fonts_etc() -> Path:
     configured = os.environ.get('CYBEXOS_TEST_FONTS_ETC')
     if configured:
         return Path(configured)
-    # The option's value is "<out>/etc/fonts/"; build its derivation.
-    drv = subprocess.run(NIX + ['eval', '--raw', ATTRIBUTE, '--apply',
-                                's: builtins.head (builtins.attrNames (builtins.getContext s))'],
-                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-    out = subprocess.run(NIX + ['build', '--no-link', '--print-out-paths', drv + '^out'],
-                         cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(out) / 'etc/fonts'
+    if shutil.which(NIX[0]) is not None:
+        # The option's value is "<out>/etc/fonts/"; build its derivation.
+        drv = subprocess.run(NIX + ['eval', '--raw', ATTRIBUTE, '--apply',
+                                    's: builtins.head (builtins.attrNames (builtins.getContext s))'],
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        out = subprocess.run(NIX + ['build', '--no-link', '--print-out-paths', drv + '^out'],
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        return Path(out) / 'etc/fonts'
+    if (SYSTEM_FONTS_ETC / 'fonts.conf').is_file():
+        return SYSTEM_FONTS_ETC
+    raise FileNotFoundError(
+        'Neither Nix nor a system /etc/fonts/fonts.conf is available; set CYBEXOS_TEST_FONTS_ETC'
+    )
 
 
 def fontconfig(directory: Path) -> dict:
     """Write DIRECTORY/fonts.conf and return the environment that selects it."""
     etc = installed_fonts_etc()
     source = (etc / 'fonts.conf').read_text()
-    host_rules = '<include ignore_missing="yes">/etc/fonts/conf.d</include>'
-    assert source.count(host_rules) == 1, 'unexpected fonts.conf layout'
+    nix_host_rules = '<include ignore_missing="yes">/etc/fonts/conf.d</include>'
+    rel_host_rules = '<include ignore_missing="yes">conf.d</include>'
+    if source.count(nix_host_rules) == 1:
+        rewritten = source.replace(nix_host_rules, f'<include>{etc}/conf.d</include>')
+        system_fallback = False
+    elif source.count(rel_host_rules) == 1:
+        rewritten = source.replace(
+            rel_host_rules, f'<include ignore_missing="yes">{etc}/conf.d</include>',
+        )
+        system_fallback = True
+    else:
+        raise AssertionError('unexpected fonts.conf layout')
     cache = directory / 'fontconfig-cache'
     cache.mkdir(parents=True, exist_ok=True)
-    lines = [line for line in source.replace(host_rules, f'<include>{etc}/conf.d</include>').splitlines()
-             if '<cachedir' not in line]
-    lines.insert(lines.index('</fontconfig>'), f'<cachedir>{cache}</cachedir>')
+    lines = [line for line in rewritten.splitlines() if '<cachedir' not in line]
+    insert_at = lines.index('</fontconfig>')
+    additions: list[str] = []
+    if system_fallback:
+        if f'<dir>{SYSTEM_FONTS_DIR}</dir>' not in rewritten and SYSTEM_FONTS_DIR.is_dir():
+            additions.append(f'<dir>{SYSTEM_FONTS_DIR}</dir>')
+        if (ARCH_DEFAULTS_CONF.is_file()
+                and not (etc / 'conf.d' / ARCH_DEFAULTS_CONF.name).exists()):
+            additions.append(f'<include ignore_missing="yes">{ARCH_DEFAULTS_CONF}</include>')
+    additions.append(f'<cachedir>{cache}</cachedir>')
+    for offset, entry in enumerate(additions):
+        lines.insert(insert_at + offset, entry)
     target = directory / 'fonts.conf'
     target.write_text('\n'.join(lines) + '\n')
     return {'FONTCONFIG_FILE': str(target)}

@@ -1,5 +1,6 @@
 """Password boundary and rollback fixtures; real LUKS/account checks run in VMs."""
 import ctypes.util
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -119,6 +120,47 @@ class PasswordTests(unittest.TestCase):
         self.metadata['encrypted'] = False
         self.assertTrue(password.change('tester', self.current, 'new-pass', metadata=self.metadata)['success'])
         self.assertEqual(self.changes, [])
+
+    def test_arch_password_acquires_operation_lock_and_fails_closed_on_bad_pending(self):
+        root = Path(self.temporary.name)
+        arch_release = root / 'arch-release.json'
+        arch_release.write_text(json.dumps({'schema': 1, 'base': 'arch', 'version': '2.0.0'}))
+        pending = root / 'pending.json'
+        op_lock = root / 'operation.lock'
+
+        with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(arch_release)}), \
+                patch.object(password, 'PENDING', pending), \
+                patch.object(password, 'OPERATION_LOCK', op_lock):
+            # Malformed pending.json fails closed!
+            pending.write_text('{not valid json')
+            with self.assertRaisesRegex(Failure, 'could not be read'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+
+            # Non-dict JSON pending.json fails closed!
+            pending.write_text('["corrupt"]')
+            with self.assertRaisesRegex(Failure, 'unreadable'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+
+            # Rollback awaiting-boot pending.json refuses password change!
+            pending.write_text(json.dumps({'phase': 'rollback', 'state': 'awaiting-boot'}))
+            with self.assertRaisesRegex(Failure, 'Restart your computer first'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+
+            pending.unlink()
+
+            # Held operation.lock refuses password change until update/rollback finishes!
+            with op_lock.open('a') as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    with self.assertRaisesRegex(Failure, 'update or rollback is in progress'):
+                        password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+                finally:
+                    fcntl.flock(held, fcntl.LOCK_UN)
+
+            self.assertEqual(self.changes, [])
+            # Once pending is cleared and lock is free, change succeeds.
+            result = password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+            self.assertTrue(result['success'])
 
 
 if __name__ == '__main__':

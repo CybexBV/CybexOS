@@ -33,7 +33,7 @@ from cybexos.common import Failure
 from cybexos.credentials import validate_password
 from cybexos.hardware import detect, validate_hardware
 from cybexos import install_features
-from cybexos.install_features import FEATURES, ID, LAYOUTS, SYSTEM_FEATURES, UNFREE_FEATURES
+from cybexos.install_features import BASE_KEYS, BASES, FEATURES, ID, LAYOUTS, SYSTEM_FEATURES, UNFREE_FEATURES
 
 SCHEMA = 'cybexos.installer-state.v1'
 ETC = Path(os.environ.get('CYBEXOS_INSTALLER_ETC', '/etc/cybexos'))
@@ -61,7 +61,7 @@ LANGUAGES = [
 SOFTWARE = Path(os.environ.get('CYBEXOS_INSTALLER_SOFTWARE') or Path(__file__).resolve().parents[1] / 'desktop/software')
 SCREENS = ('welcome', 'disk', 'account', 'software')
 DRAFT_STRINGS = {'screen': 64, 'disk': 64, 'fullName': 64, 'username': 31, 'hostname': 31,
-                 'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16}
+                 'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16, 'base': 16}
 DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen')
 
 
@@ -301,7 +301,8 @@ class Daemon:
         locale = region.get('locale') if region.get('locale') in {entry[0] for entry in LANGUAGES} else 'en_US.UTF-8'
         saved = read_json(RUNTIME / 'draft.json', {}) or {}
         self.nvidia_edited = saved.get('nvidiaEdited') is True
-        self.draft = {'screen': 'welcome', 'disk': '', 'encrypted': True, 'fullName': '', 'username': '',
+        self.draft = {'screen': 'welcome', 'base': install_features.DEFAULT_BASE, 'disk': '', 'encrypted': True,
+                      'fullName': '', 'username': '',
                       'userEdited': False, 'hostname': '', 'hostEdited': False,
                       'timezone': canonical_zone(region.get('timezone', 'UTC'), self.static) or 'UTC',
                       'tzSource': 'default', 'locale': locale, 'layout': layout,
@@ -338,6 +339,8 @@ class Daemon:
         return {'type': 'static', 'schema': SCHEMA, **table,
                 'layouts': [list(entry) for entry in LAYOUTS], 'languages': [list(entry) for entry in LANGUAGES],
                 'features': [list(entry) for entry in SYSTEM_FEATURES],
+                # The base operating systems: key, name, description. NixOS is the default.
+                'bases': [list(entry) for entry in BASES],
                 'defaults': {key: bool(defaults.get(key, True)) for key in FEATURES},
                 'software': {'profiles': catalogue['profiles'],
                              'apps': {key: {field: app[field] for field in ('name', 'free', 'icon', 'downloadBytes')}
@@ -539,9 +542,9 @@ class Daemon:
     def public_plan(plan):
         if not isinstance(plan, dict):
             return None
-        return {key: plan.get(key) for key in ('disk', 'serial', 'hostname', 'username', 'fullName', 'timezone',
+        return {key: plan.get(key) for key in ('base', 'disk', 'serial', 'hostname', 'username', 'fullName', 'timezone',
                                                'locale', 'keyboard', 'desktopKeyboard', 'encrypted', 'autoLogin', 'nvidiaOpen',
-                                               'features', 'software')}
+                                               'features', 'software', 'arch')}
 
     # ── software ─────────────────────────────────────────────────────────────
     def provided(self, profiles=None):
@@ -557,8 +560,11 @@ class Daemon:
         keeps them: installing needs the internet anyway, so review and install
         wait for it instead. Features come from the profiles and
         the system feature switches; unfree features need proprietary too.
+        Arch Linux downloads every app while it installs: nothing comes from
+        the medium, and the medium's NixOS size estimates do not apply.
         """
         draft, apps = self.draft, self.catalogue['apps']
+        arch = draft['base'] == 'arch'
         online = bool(self.state['network'].get('connected'))
         toggles = draft['features']
         proprietary = toggles.get('proprietary', True)
@@ -578,7 +584,7 @@ class Daemon:
             if key in UNFREE_FEATURES and not proprietary:
                 features[key] = False
         download = 0
-        for profile in chosen:
+        for profile in [] if arch else chosen:
             if profile['onMedium']:
                 continue
             # A profile's estimate already counts the dependencies its apps
@@ -591,8 +597,9 @@ class Daemon:
                    'appsOff': sum(app in off for app in members),
                    'withheld': sum(app not in off and not apps[app]['free'] and not proprietary for app in members),
                    'vendor': sum(not apps[app]['free'] for app in installed) + sum(features[key] for key in UNFREE_FEATURES),
-                   'online': online}
-        return {'packages': sorted(apps[app]['attribute'] for app in installed), 'features': features, 'summary': summary}
+                   'online': online, 'base': draft['base']}
+        return {'packages': sorted(apps[app]['attribute'] for app in installed), 'apps': sorted(installed),
+                'features': features, 'summary': summary}
 
     # ── plan ─────────────────────────────────────────────────────────────────
     def plan(self):
@@ -614,13 +621,15 @@ class Daemon:
         if zone is None:
             raise Failure('Choose a time zone from the list.')
         console = next(entry[2] for entry in LAYOUTS if entry[0] == draft['layout'])
-        plan = {'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname, 'username': draft['username'],
+        plan = {'base': draft['base'], 'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname,
+                'username': draft['username'],
                 'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': draft['layout'],
                 'encrypted': bool(draft['encrypted']), 'autoLogin': bool(draft['encrypted']),
                 'nvidiaOpen': bool(draft['nvidiaOpen'])}
         software = self.software()
         plan['features'] = software['features']
-        plan['software'] = {'packages': software['packages']}
+        # Arch Linux plans name the catalogue's stable app ids (cybexos-install).
+        plan['software'] = {'apps': software['apps']} if draft['base'] == 'arch' else {'packages': software['packages']}
         if draft['fullName'].strip():
             plan['fullName'] = draft['fullName'].strip()
         return plan
@@ -637,6 +646,8 @@ class Daemon:
     def apply_draft_value(self, key, value):
         if key in DRAFT_STRINGS and isinstance(value, str) and len(value) <= DRAFT_STRINGS[key]:
             if key == 'screen' and value not in SCREENS:
+                return False
+            if key == 'base' and value not in BASE_KEYS:
                 return False
             if key == 'layout' and value not in {entry[0] for entry in LAYOUTS}:
                 return False

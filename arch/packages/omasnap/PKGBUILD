@@ -1,0 +1,52 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Omasnap, Omarchy's screenshot and annotation overlay for Hyprland (MIT).
+# Arch does not package it. As nix/packages/omasnap.nix: colours from the
+# shell's rendered theme, and Omarchy's `omarchy-notification-send` replaced
+# by a shim on Omasnap's own PATH that sends standard notifications.
+pkgname=omasnap
+pkgver=1.25.0
+pkgrel=1
+_commit=008a3d1ecb8c67b6709ff2fbcd6da1290b2944ee
+pkgdesc='Wayland screenshot and annotation overlay for Hyprland'
+arch=('x86_64')
+url='https://github.com/omacom/omasnap'
+license=('MIT')
+depends=('qt6-base' 'qt6-wayland' 'layer-shell-qt' 'wayland' 'libdeflate' 'bash'
+  'hyprland' 'wl-clipboard' 'tesseract' 'tesseract-data-eng' 'xdg-utils' 'libnotify')
+makedepends=('git' 'cmake' 'ninja' 'pkgconf' 'wayland-protocols')
+source=("omasnap::git+https://github.com/omacom/omasnap.git#commit=${_commit}"
+        'omarchy-notification-send.in')
+sha256sums=('SKIP'
+            '73d89ff84b738e20a1a60c7d8f24ea07084b9d74dcddeb2a63d3b64aedb54e1f')
+
+prepare() {
+  cd "$srcdir/omasnap" || return 1
+  grep -q '".local/state/omarchy/current/theme"' src/chrome-theme.cpp
+  sed -i 's|".local/state/omarchy/current/theme"|".local/state/cybexos/theme/omasnap"|' src/chrome-theme.cpp
+}
+
+build() {
+  cmake -B "$srcdir/build" -S "$srcdir/omasnap" -G Ninja \
+    -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+  cmake --build "$srcdir/build"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  # The program itself moves aside; /usr/bin/omasnap puts the shim first on
+  # Omasnap's own PATH only. The session's hyprctl must match the compositor.
+  install -d "$pkgdir/usr/lib/omasnap/bin"
+  mv "$pkgdir/usr/bin/omasnap" "$pkgdir/usr/lib/omasnap/omasnap"
+  sed -e 's|@bash@|/usr/bin/bash|' -e 's|@notify-send@|/usr/bin/notify-send|' \
+    "$srcdir/omarchy-notification-send.in" >"$pkgdir/usr/lib/omasnap/bin/omarchy-notification-send"
+  chmod 755 "$pkgdir/usr/lib/omasnap/bin/omarchy-notification-send"
+  ! grep -q '@[a-z-]*@' "$pkgdir/usr/lib/omasnap/bin/omarchy-notification-send"
+  # shellcheck disable=SC2016 # The wrapper's own expansion, written literally.
+  printf '%s\n' '#!/bin/sh' \
+    'PATH="/usr/lib/omasnap/bin${PATH:+:$PATH}"' 'export PATH' \
+    'exec /usr/lib/omasnap/omasnap "$@"' >"$pkgdir/usr/bin/omasnap"
+  chmod 755 "$pkgdir/usr/bin/omasnap"
+  if [[ -f $srcdir/omasnap/LICENSE ]]; then
+    install -Dm644 "$srcdir/omasnap/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+}

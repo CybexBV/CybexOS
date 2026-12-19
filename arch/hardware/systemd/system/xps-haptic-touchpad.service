@@ -1,0 +1,14 @@
+# The XPS Synaptics haptic touchpad's click and wake handling
+# (nix/modules/hardware.nix). Without the touchpad the daemon would keep its
+# I2C controller awake while waiting for it.
+[Unit]
+Description=XPS haptic touchpad
+ConditionPathExistsGlob=/sys/bus/i2c/devices/i2c-VEN_06CB:*
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/cybexos/hardware/xps-haptic-touchpad
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,77 @@
+#!/bin/bash
+# Compile the Cybex OS shell's QML and JavaScript bytecode (.qmlc and .jsc)
+# on this machine, against the Qt it actually has. pacman runs it after
+# cybexos-desktop or Qt is installed or upgraded (90-cybexos-qmlc-compile.hook),
+# and with --remove before cybexos-desktop is removed (91-cybexos-qmlc-remove.hook).
+#
+# The [cybexos] repository never ships bytecode: Qt refuses a cache made by
+# another Qt build, and Arch moves Qt on its own schedule. Qt loads a sibling
+# .qmlc only when its recorded source time matches the file's, so the caches
+# are made from the installed files after pacman has written them. The
+# package's shell.qml loads ShellMain.qml through a file:// URL, which is what
+# lets Qt use them (see arch/packages/cybexos-desktop/PKGBUILD).
+#
+# A file that doesn't compile keeps working: Qt compiles it in memory at
+# start. So failures are reported, never fatal to the transaction.
+set -uo pipefail
+
+root=${CYBEXOS_QMLC_ROOT:-/usr/share/cybexos/runtime/quickshell}
+compiler=${CYBEXOS_QMLCACHEGEN:-/usr/lib/qt6/bin/qmlcachegen}
+mode=compile
+case ${1:-} in
+  '') ;;
+  --remove) mode=remove ;;
+  --help|-h)
+    echo "usage: cybexos-compile-qmlc [--remove]"
+    exit 0 ;;
+  *) echo "cybexos-compile-qmlc: unknown argument $1" >&2; exit 2 ;;
+esac
+
+[[ -d $root ]] || exit 0
+
+# Only the shell's own sources. The safe mode, the helper scripts and the
+# compatibility shims load from source on purpose, as on NixOS.
+sources() {
+  find "$root" -type f \( -name '*.qml' -o -name '*.js' \) \
+    ! -path "$root/shell.qml" ! -path "$root/safe-mode/*" \
+    ! -path "$root/scripts/*" ! -path "$root/compat/*" -print0
+}
+
+# Every earlier cache goes first: a file the new package no longer has must
+# not leave its bytecode behind, and pacman removes the folders only when
+# they are empty.
+find "$root" -type f \( -name '*.qmlc' -o -name '*.jsc' -o -name '*.aotstats' \) -delete
+
+if [[ $mode == remove ]]; then
+  exit 0
+fi
+
+if [[ ! -x $compiler ]]; then
+  echo "cybexos-compile-qmlc: $compiler is missing; the shell compiles its QML at start" >&2
+  exit 0
+fi
+
+jobs=$(nproc 2>/dev/null || echo 4)
+[[ $jobs =~ ^[0-9]+$ && $jobs -gt 0 ]] || jobs=4
+((jobs <= 16)) || jobs=16
+
+failures=$(mktemp "${TMPDIR:-/tmp}/cybexos-qmlc.XXXXXX") || exit 0
+trap 'rm -f "$failures"' EXIT
+
+# xargs adds each file as the last argument: $1 is the compiler, $2 the
+# failure list and $3 the file.
+# shellcheck disable=SC2016 # $1, $2 and $3 belong to the inner shell.
+sources | xargs -0 -r -P "$jobs" -n 1 sh -c '
+  if ! "$1" --only-bytecode -o "$3c" "$3" >/dev/null 2>&1; then
+    rm -f "$3c"
+    printf "%s\n" "$3" >> "$2"
+  fi
+' cybexos-compile-qmlc "$compiler" "$failures"
+
+find "$root" -type f -name '*.aotstats' -delete
+count=$(wc -l <"$failures")
+if ((count > 0)); then
+  echo "cybexos-compile-qmlc: $count file(s) did not compile and load from source:" >&2
+  head -n 20 "$failures" >&2
+fi
+exit 0

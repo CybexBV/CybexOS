@@ -1,0 +1,19 @@
+# The desktop's word that it has the screen: the session's first command
+# writes to this pipe, which starts cybexos-splash-quit.service. Writing can
+# do nothing else. Only the account that signs in by itself may write:
+# cybexos-system-apply sets SocketUser= to it in a drop-in
+# (cybexos-splash-quit.socket.d); until then only root can.
+[Unit]
+Description=The desktop's word that the boot splash may go
+
+[Socket]
+ListenFIFO=/run/cybexos-splash-quit
+SocketUser=root
+SocketMode=0200
+RemoveOnStop=true
+# Nothing reads the word: when the quit stops or fails, what the pipe holds
+# is dropped, so a word starts the quit at most once.
+FlushPending=true
+
+[Install]
+WantedBy=sockets.target

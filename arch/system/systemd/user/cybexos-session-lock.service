@@ -1,0 +1,7 @@
+# The lock screen, started on demand by the shell and hypridle.
+[Unit]
+Description=Cybex OS lock screen
+PartOf=hyprland-session.target
+
+[Service]
+ExecStart=/usr/bin/cybexos-runtime exec hyprlock

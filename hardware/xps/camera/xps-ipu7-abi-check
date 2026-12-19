@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Refuse PSYS use when the selected NixOS kernel's in-tree IPU7 private ABI has changed."""
+"""Refuse PSYS use when the selected kernel's in-tree IPU7 private ABI has changed.
+
+NixOS reads the booted system's immutable module closure. An Arch Linux based
+installation (base "arch" in /etc/cybexos/release.json, no /run/booted-system)
+reads the stock kernel package's /usr/lib/modules tree instead, and only
+accepts modules pacman owns there.
+"""
 
 from __future__ import annotations
 
 import gzip
+import json
 import lzma
 import re
 import shutil
@@ -15,6 +22,32 @@ from pathlib import Path
 
 class AbiChanged(RuntimeError):
     pass
+
+
+NIXOS_MODULES = Path("/run/booted-system/kernel-modules")
+RELEASE = Path("/etc/cybexos/release.json")
+BASE_NAMES = {"nixos": "NixOS", "arch": "Arch Linux"}
+
+
+def system_base() -> str:
+    """The installation's base: NixOS whenever its booted closure exists."""
+    if NIXOS_MODULES.exists():
+        return "nixos"
+    try:
+        release = json.loads(RELEASE.read_text())
+    except (OSError, ValueError):
+        return "nixos"
+    return "arch" if isinstance(release, dict) and release.get("base") == "arch" else "nixos"
+
+
+def module_root(kernel: str, base: str) -> Path:
+    """The modinfo base directory holding lib/modules/<kernel> for this base."""
+    if base != "arch":
+        return NIXOS_MODULES
+    for root in (Path("/usr"), Path("/")):
+        if (root / "lib/modules" / kernel).is_dir():
+            return root
+    raise AbiChanged(f"no stock module tree for {kernel} in /usr/lib/modules or /lib/modules")
 
 
 # PSYS dereferences these private structures allocated/owned by the in-tree
@@ -174,12 +207,34 @@ def unpack_module(source: Path, destination: Path) -> None:
         raise AbiChanged(f"unsupported stock-module compression: {source}")
 
 
-def stock_module(kernel: str, name: str) -> Path:
-    prefix = ["modinfo", "-b", "/run/booted-system/kernel-modules", "-k", kernel]
+def packaged_module(kernel: str, root: Path, path: Path) -> None:
+    """Arch: the module is a root-owned, read-only file of an installed package."""
+    resolved = path.resolve()
+    tree = (root / "lib/modules" / kernel / "kernel").resolve()
+    if not resolved.is_relative_to(tree):
+        raise AbiChanged(f"Kernel module is outside the stock module tree {tree}: {resolved}")
+    try:
+        stat = resolved.stat()
+    except OSError as error:
+        raise AbiChanged(f"cannot read {resolved}: {error}") from None
+    if stat.st_uid != 0 or stat.st_mode & 0o022:
+        raise AbiChanged(f"Kernel module is not a root-owned, read-only file: {resolved}")
+    if not shutil.which("pacman"):
+        raise AbiChanged("pacman is missing; the module's package cannot be proved")
+    owner = command_output(["pacman", "-Qqo", str(resolved)])
+    if not owner:
+        raise AbiChanged(f"Kernel module is not owned by an installed package: {resolved}")
+
+
+def stock_module(kernel: str, name: str, base: str = "nixos") -> Path:
+    root = module_root(kernel, base)
+    prefix = ["modinfo", "-b", str(root), "-k", kernel]
     path = Path(command_output([*prefix, "-n", name]))
     if command_output([*prefix, "-F", "intree", name]) != "Y" or "/kernel/" not in str(path):
         raise AbiChanged(f"{name} is not the selected in-tree module: {path}")
-    if not str(path.resolve()).startswith("/nix/store/"):
+    if base == "arch":
+        packaged_module(kernel, root, path)
+    elif not str(path.resolve()).startswith("/nix/store/"):
         raise AbiChanged("Kernel module is outside the immutable selected closure")
     return path
 
@@ -188,25 +243,25 @@ def layout_reviewed(structure: str, actual: tuple) -> bool:
     return actual == EXPECTED[structure] or actual == REVIEWED_ALTERNATES.get(structure)
 
 
-def check_kernel(kernel: str) -> None:
+def check_kernel(kernel: str, base: str = "nixos") -> None:
     if kernel != command_output(["uname", "-r"]):
         raise AbiChanged("Runtime BTF can only validate the booted kernel")
     if not shutil.which("pahole"):
         raise AbiChanged("The native dwarves package is missing")
-    base_module = stock_module(kernel, "intel_ipu7")
-    stock_module(kernel, "intel_ipu7_isys")
-    stock_module(kernel, "intel_cvs")
-    modules = Path(f"/run/booted-system/kernel-modules/lib/modules/{kernel}/kernel")
+    base_module = stock_module(kernel, "intel_ipu7", base)
+    stock_module(kernel, "intel_ipu7_isys", base)
+    stock_module(kernel, "intel_cvs", base)
+    modules = module_root(kernel, base) / "lib/modules" / kernel / "kernel"
     if any(modules.rglob("*ipu7*psys.ko*")):
         raise AbiChanged("Upstream now supplies PSYS; remove the external companion before proceeding")
-    base = Path("/sys/kernel/btf/vmlinux")
-    if not base.is_file():
+    btf = Path("/sys/kernel/btf/vmlinux")
+    if not btf.is_file():
         raise AbiChanged("Booted kernel does not expose BTF; private ABI is unproved")
     with tempfile.TemporaryDirectory(prefix="xps-ipu7-abi.") as work:
         module = Path(work) / "intel-ipu7.ko"
         unpack_module(base_module, module)
         for structure, expected in EXPECTED.items():
-            result = run(["pahole", f"--btf_base={base}", "-F", "btf", "-C", structure, str(module)])
+            result = run(["pahole", f"--btf_base={btf}", "-F", "btf", "-C", structure, str(module)])
             if result.returncode or not layout_reviewed(structure, parse_layout(result.stdout)):
                 raise AbiChanged(f"Unreviewed private layout: {structure}; expected {expected}")
 
@@ -239,6 +294,13 @@ struct callbacks {
 };
 """
     assert parse_layout(callback_fixture) == (16, (("handler", 0), ("base", 8)))
+    assert module_root("0.0.0-test", "nixos") == NIXOS_MODULES
+    try:
+        module_root("0.0.0-no-such-kernel", "arch")
+    except AbiChanged:
+        pass
+    else:
+        raise AssertionError("a missing Arch module tree was accepted")
     print("IPU7 ABI parser self-test passed")
 
 
@@ -251,13 +313,15 @@ def main() -> int:
         print("usage: xps-ipu7-abi-check [kernel]", file=sys.stderr)
         return 2
     kernel = args[0] if args else command_output(["uname", "-r"])
+    base = system_base()
+    label = BASE_NAMES[base]
     try:
-        check_kernel(kernel)
+        check_kernel(kernel, base)
     except AbiChanged as error:
         print(
-            "IPU7_STOCK_ABI_CHANGED: the selected NixOS kernel's stock IPU7 ABI no longer matches "
+            f"IPU7_STOCK_ABI_CHANGED: the selected {label} kernel's stock IPU7 ABI no longer matches "
             f"the reviewed PSYS compatibility layer for {kernel}: {error}. "
-            "The camera stack will not start; the selected NixOS kernel's stock "
+            f"The camera stack will not start; the selected {label} kernel's stock "
             "intel_ipu7 and intel_ipu7_isys modules remain untouched.",
             file=sys.stderr,
         )

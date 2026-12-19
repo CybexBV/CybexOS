@@ -46,7 +46,7 @@
     {
       "name": "lint",
       "about": "A quick first run of the linters here, for the workflows and scripts; the regression step runs them too.",
-      "when": [".github/**", "assets/**"],
+      "when": [".github/**", "assets/**", "arch/**", "tests/arch/**", "lifecycle/cybexos/backends/**"],
       "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint",
       "retry": false
     },

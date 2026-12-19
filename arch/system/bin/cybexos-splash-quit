@@ -1,0 +1,10 @@
+#!/bin/sh
+# Let the boot splash go behind the desktop (cybexos-splash-quit.service), as
+# nix/modules/desktop.nix's splashQuit. A login screen or desktop draws over
+# the splash's last frame; without one, the console comes back instead.
+plymouth=/usr/bin/plymouth
+"$plymouth" --ping 2>/dev/null || exit 0
+if systemctl is-active --quiet display-manager.service; then
+  exec "$plymouth" quit --retain-splash
+fi
+exec "$plymouth" quit

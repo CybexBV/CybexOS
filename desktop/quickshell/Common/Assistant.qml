@@ -2585,7 +2585,8 @@ Singleton {
     }
 
     // ---- notifications (docs/assistant.md) ----------------------------------------------
-    readonly property string posesDir: "/run/current-system/sw/share/cybexos/wiz/notify/"
+    // Whiz's notification poses, wherever this base installs Cybex OS's shared files.
+    readonly property string posesDir: OsBase.shareDir + "/wiz/notify/"
 
     function notifyTurn(snapshot, moment) {
         const actions = [];

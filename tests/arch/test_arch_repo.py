@@ -1,0 +1,500 @@
+"""Offline repository checks. All private keys and package files are disposable."""
+from datetime import UTC, datetime, timedelta
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[2]
+REPO = ROOT / 'arch/repo'
+sys.path[:0] = [str(ROOT / 'release'), str(ROOT / 'lifecycle')]
+from cybexos import trust
+from cybexos.common import Failure
+import r2_manifest
+
+BUILD = runpy.run_path(str(REPO / 'build-repo'))
+PUBLISH = runpy.run_path(str(REPO / 'publish-repo'))
+FILENAME = 'omawrite-1.0-1-x86_64.pkg.tar.zst'
+SNAPSHOT = 'https://archive.archlinux.org/repos/2026/12/19/$repo/os/$arch'
+NOW = datetime(2026, 12, 19, tzinfo=UTC)
+ZSTD = sys.version_info >= (3, 14) or shutil.which('zstd')
+
+
+def tar_bytes(members, mode='w'):
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode=mode) as archive:
+        for name, data in members.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            archive.addfile(entry, io.BytesIO(data))
+    return stream.getvalue()
+
+
+def package_bytes(members):
+    data = tar_bytes(members)
+    if sys.version_info >= (3, 14):
+        from compression import zstd
+        return zstd.compress(data)
+    return subprocess.check_output(['zstd', '-qc'], input=data)
+
+
+class Policy(unittest.TestCase):
+    def test_allowed_and_forbidden(self):
+        rules = BUILD['policy']()
+        for name in rules['allowedPackages']:
+            self.check(name)
+        for name in ('glibc', 'hyprland', 'google-chrome', '1password', 'claude-code',
+                     'linux', 'unknown', 'ipu75xa-camera-bins'):
+            with self.subTest(name=name), self.assertRaises(Failure):
+                self.check(name)
+
+    def check(self, name, extra=''):
+        info = f'pkgname = {name}\npkgver = 1.0-1\narch = any\n{extra}'
+        BUILD['validate'](BUILD['metadata'](info.encode()), BUILD['policy']())
+
+    def test_disguised_shadowing(self):
+        for key in ('replaces', 'provides', 'conflict', 'conflicts'):
+            with self.subTest(key=key), self.assertRaises(Failure):
+                self.check('folio', f'{key} = folio-old\n{key} = systemd>=250')
+        with self.assertRaises(Failure):
+            self.check('folio', 'PATH = unsafe')
+
+    def test_no_build_credentials(self):
+        for name in ('AWS_SECRET_ACCESS_KEY', 'R2_ACCESS_KEY_ID', 'CYBEXOS_SIGNING_KEY'):
+            with patch.dict(os.environ, {name: 'fixture'}), self.assertRaises(Failure):
+                BUILD['check_worker']()
+
+    def test_build_order_and_dependency_installation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('system', 'keyring', 'lifecycle', 'encryption-check'):
+                (root / f'cybexos-{name}').mkdir()
+            get_info = {
+                'cybexos-lifecycle': 'depends = cybexos-system>=1\n makedepends = cybexos-encryption-check\n',
+                'cybexos-system': 'depends = cybexos-keyring\noptdepends = cybexos-desktop\n',
+                'cybexos-encryption-check': '',
+            }
+            commands = []
+
+            def run(cmd, **kwargs):
+                if cmd[0] == 'systemd-detect-virt':
+                    return SimpleNamespace(returncode=0)
+                work = Path(kwargs['cwd'])
+                self.assertEqual(kwargs['env']['CYBEXOS_LOCAL_SOURCE'], str(root))
+                if '--install' in cmd:
+                    self.assertIn('provides=(cybexos-keyring)', (work / 'PKGBUILD').read_text())
+                    return
+                commands.append((work.name, cmd))
+                if cmd[0] == 'makepkg':
+                    self.assertIn('--syncdeps', cmd)
+                    (work / f'{work.name}-1-1-any.pkg.tar.zst').touch()
+
+            argv = ['build-repo', '--output', str(root / 'out'), '--makepkg', '--syncdeps',
+                    '--local-source', str(root), '--exclude', 'cybexos-keyring',
+                    str(root / 'cybexos-lifecycle'), str(root / 'cybexos-keyring')]
+            with (patch.dict(BUILD['main'].__globals__, check_worker=lambda: None,
+                             inspect_bundle=lambda _: {}),
+                  patch.object(sys, 'argv', argv), patch('subprocess.run', side_effect=run),
+                  patch('subprocess.check_output',
+                        side_effect=lambda *a, **kw: get_info[kw['cwd'].name])):
+                BUILD['main']()
+            self.assertEqual(commands[-1][0], 'cybexos-lifecycle')
+            self.assertEqual({name for name, cmd in commands if cmd[:3] == ['sudo', 'pacman', '-U']},
+                             {'cybexos-encryption-check', 'cybexos-system'})
+            self.assertFalse(any('keyring' in name for name, _ in commands))
+
+    def test_watch(self):
+        packages = {
+            'a': {'pkgname': 'folio', 'versions': {'qt6-base': '6.10-1'},
+                  'needed': ['libQt6Core.so.6']},
+            'b': {'pkgname': 'cybexos-titlebars', 'versions': {'aquamarine': '1.0-1'},
+                  'hyprlandBuildId': 'a' * 40, 'needed': ['libaquamarine.so.7']},
+            'c': {'pkgname': 'voxtype-cybexos', 'versions': {'onnxruntime': '1.22-1'},
+                  'needed': ['libonnxruntime.so.1']},
+            'd': {'pkgname': 'cybexos-lifecycle', 'versions': {'python': '3.13.4-1'},
+                  'needed': []},
+            'e': {'pkgname': 'mdview', 'versions': {'python': '3.14.1-1'}, 'needed': []},
+        }
+        upstream = {
+            'versions': {'qt6-base': '6.11-1', 'python': '3.14.2-1', 'aquamarine': '1.1-1',
+                         'onnxruntime': '1.23-1'},
+            'sonames': ['libQt6Core.so.6', 'libonnxruntime.so.1'],
+            'hyprlandBuildId': 'b' * 40,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, fixture = Path(tmp) / 'manifest', Path(tmp) / 'upstream'
+            manifest.write_text(json.dumps({'packages': packages}))
+            fixture.write_text(json.dumps(upstream))
+            out = subprocess.check_output([REPO / 'soname-watch.py', manifest,
+                                           '--upstream', fixture])
+        reasons = {r['pkgname']: r['reasons'] for r in json.loads(out)['rebuild']}
+        self.assertEqual(set(reasons), {packages[n]['pkgname'] for n in 'abcd'})
+        self.assertEqual(reasons['folio'], ['qt6-base: 6.10-1 -> 6.11-1'])
+        self.assertEqual(reasons['cybexos-lifecycle'], ['python: 3.13 -> 3.14'])
+        self.assertIn('onnxruntime:', reasons['voxtype-cybexos'][0])
+        titlebars = reasons['cybexos-titlebars']
+        self.assertIn('missing SONAME libaquamarine.so.7', titlebars)
+        self.assertIn('aquamarine: 1.0-1 -> 1.1-1', titlebars)
+        self.assertIn('Hyprland Build ID:', titlebars[-1])
+
+    def test_mirror_file_databases(self):
+        watch = runpy.run_path(str(REPO / 'soname-watch.py'))
+        packages = {'a': {'pkgname': 'folio', 'versions': {'qt6-base': '6.10-1'},
+                          'needed': ['libQt6Core.so.6']}}
+        extra = tar_bytes({
+            'qt6-base-6.10-1/desc': b'%NAME%\nqt6-base\n\n%VERSION%\n6.10-1\n',
+            'qt6-base-6.10-1/files': b'%FILES%\nusr/lib/libQt6Core.so.6\n',
+        }, 'w:gz')
+        with patch('urllib.request.urlopen', side_effect=[
+                io.BytesIO(tar_bytes({}, 'w:gz')), io.BytesIO(extra)]):
+            upstream = watch['mirror_metadata']('https://mirror.invalid', packages)
+        self.assertEqual(watch['compare'](packages, upstream), {'rebuild': []})
+
+    def test_inferred_build_dependencies(self):
+        build = BUILD['metadata'](
+            b'installed = qt6-base-6.10-1-x86_64\ninstalled = qt6-tools-6.10-1-x86_64\n'
+            b'installed = icu-77.2-1-x86_64\ninstalled = ffmpeg-2:8.0-2-x86_64\n')
+        libs = ['libicuuc.so.77', 'libavcodec.so.62', 'libQt6Gui.so.6']
+        versions = BUILD['build_versions'](BUILD['metadata'](b''), build, libs, False)
+        self.assertEqual(versions, {'icu': '77.2-1', 'ffmpeg': '2:8.0-2', 'qt6-base': '6.10-1'})
+
+    @unittest.skipUnless(ZSTD and shutil.which('readelf'), 'needs zstd and readelf')
+    def test_titlebars_elf_and_build_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'cybexos-titlebars-1.0-1-x86_64.pkg.tar.zst'
+            path.write_bytes(package_bytes({
+                '.PKGINFO': b'pkgname = cybexos-titlebars\npkgver = 1.0-1\narch = x86_64\n',
+                '.BUILDINFO': b'installed = python-3.14.0-1-x86_64\n',
+                'usr/share/cybexos/titlebars-build-id': b'CYBEXOS_HYPRLAND_BUILD_ID=' + b'a' * 40,
+                'usr/lib/cybexos/titlebars.so': Path('/proc/self/exe').read_bytes(),
+            }))
+            record = BUILD['inspect_package'](path, BUILD['policy']())
+        self.assertIn('libc.so.6', record['needed'])
+        self.assertEqual(record['hyprlandBuildId'], 'a' * 40)
+
+
+class Signing(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.key = self.root / 'sign.key'
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', self.key],
+                       check=True)
+        pem = subprocess.check_output(['openssl', 'pkey', '-in', self.key, '-pubout'], text=True)
+        self.keys = {'arch-2': pem}
+        self.canary = self.root / 'canary.key'
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', self.canary], check=True)
+        self.canary_keys = {'arch-canary-1': subprocess.check_output(
+            ['openssl', 'pkey', '-in', self.canary, '-pubout'], text=True)}
+        self.manifest = r2_manifest.build_arch_manifest(
+            channel='beta', serial=5, published_at='2026-12-19T00:00:00Z',
+            packages={FILENAME: {'pkgname': 'omawrite', 'pkgver': '1.0-1', 'sha256': 'a' * 64}},
+            db_sha256='b' * 64, db_sig_sha256='c' * 64, hold=True, hold_reason='canary failed',
+        )
+
+    def verify(self, data, **kwargs):
+        options = dict(channel='beta', keys=self.keys, now=NOW)
+        return trust.verify_arch_manifest(data, **(options | kwargs))
+
+    def test_signature_freshness_and_rollback(self):
+        data = r2_manifest.sign_arch_manifest(self.manifest, key_id='arch-2',
+                                              private_key_path=self.key, keys=self.keys, now=NOW)
+        self.assertEqual(self.verify(data, min_serial=5), self.manifest)
+        for change in (dict(channel='stable'), dict(min_serial=6), dict(keys=trust.TRUSTED_KEYS),
+                       dict(now=NOW + timedelta(days=90)), dict(now=NOW.timestamp() - 1)):
+            with self.subTest(change=change), self.assertRaises(Failure):
+                self.verify(data, **change)
+        with self.assertRaises(Failure):
+            self.verify(data.replace(b'b' * 64, b'd' * 64))
+        envelope = json.loads(data)
+        envelope['signature'] = 'A' * 86 + '=='
+        with self.assertRaises(Failure):
+            self.verify(json.dumps(envelope))
+
+    def test_invalid_but_signed(self):
+        for change in (dict(serial=0), dict(serial=True), dict(schema=True), dict(hold='yes'),
+                       dict(holdReason=None), dict(repoUrl='https://other.invalid/'),
+                       dict(dbSigSha256='bad'), dict(packages={'../escape': {}})):
+            with self.subTest(change=change), self.assertRaises(Failure):
+                self.verify(trust.sign_manifest(self.manifest | change, 'arch-2', self.key))
+
+    def bundle(self):
+        self.input = self.root / 'input'
+        self.input.mkdir()
+        self.package = self.input / FILENAME
+        self.source = self.input / 'omawrite-1.0-1.src.tar.gz'
+        self.source.write_bytes(tar_bytes({'omawrite/PKGBUILD': b'pkgname=omawrite\n',
+                                           'omawrite/source.c': b'int main(void) {}'}, 'w:gz'))
+        self.make_package()
+        self.inventory = self.input / 'build-manifest.json'
+        self.inventory.write_text(json.dumps(BUILD['inspect_bundle'](self.input)))
+        (self.root / 'keys').write_text(json.dumps(self.keys))
+
+    def make_package(self, extra=''):
+        recipe = hashlib.sha256(b'pkgname=omawrite\n').hexdigest()
+        data = package_bytes({
+            '.PKGINFO': ('pkgname = omawrite\npkgver = 1.0-1\narch = x86_64\n'
+                         'depend = qt6-base\n' + extra).encode(),
+            '.BUILDINFO': (f'pkgbuild_sha256sum = {recipe}\n'
+                           'installed = qt6-base-6.10-1-x86_64\n').encode(),
+            'usr/bin/omawrite': b'fixture',
+        })
+        self.package.write_bytes(data)
+
+    def dry_run(self, *args, error=None):
+        env = os.environ.copy()
+        if not shutil.which('repo-add'):
+            # The NixOS test shell has no pacman. Emit its on-disk database format.
+            script = self.root / 'repo-add'
+            script.write_text(
+                '#!/usr/bin/env python3\nimport io, sys, tarfile\n'
+                f'data = {self.desc()!r}\n'
+                'with tarfile.open(sys.argv[1], "w:gz") as tar:\n'
+                '    entry = tarfile.TarInfo("omawrite-1.0-1/desc")\n'
+                '    entry.size = len(data)\n'
+                '    tar.addfile(entry, io.BytesIO(data))\n')
+            script.chmod(0o755)
+            env['PATH'] = f'{self.root}:{env["PATH"]}'
+        proc = subprocess.run([REPO / 'publish-repo', '--channel', 'beta', '--dry-run',
+                               '--key', self.key, '--key-id', 'arch-2', '--keys',
+                               self.root / 'keys', *args], env=env, capture_output=True)
+        if error:
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(error, proc.stderr.decode())
+            return
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        path = self.root / 'previous'
+        path.write_bytes(proc.stdout)
+        return trust.verify_arch_manifest(proc.stdout, channel='beta', keys=self.keys)
+
+    def desc(self):
+        sha = hashlib.sha256(self.package.read_bytes()).hexdigest()
+        return (f'%FILENAME%\n{FILENAME}\n\n%NAME%\nomawrite\n\n%VERSION%\n1.0-1\n\n'
+                f'%SHA256SUM%\n{sha}\n\n').encode()
+
+    @unittest.skipUnless(ZSTD, 'needs zstd for native Arch packages')
+    def test_dry_run_and_hold(self):
+        self.bundle()
+        initial = self.dry_run('--bundle', self.input)
+        self.assertEqual(initial['repoUrl'], 'https://download.cybex.net/arch/beta/gen/1/x86_64/')
+        self.assertEqual(initial['serial'], 1)
+        self.assertEqual(initial['packages'][FILENAME]['sha256'], BUILD['digest'](self.package))
+        self.assertNotIn('testedSnapshotUrl', initial)
+
+    def test_canary_dry_run_and_scope(self):
+        keys = self.root / 'canary.keys'
+        keys.write_text(json.dumps(self.canary_keys))
+        cmd = [REPO / 'publish-repo', '--channel', 'beta', '--dry-run', '--key', self.canary,
+               '--key-id', 'arch-canary-1', '--keys', keys, '--tested-snapshot-url', SNAPSHOT]
+        previous = self.root / 'previous-hold'
+        previous.write_bytes(subprocess.check_output([*cmd, '--write-hold', 'canary failed']))
+        held = trust.verify_arch_hold(previous.read_bytes(), channel='beta', keys=self.canary_keys)
+        self.assertEqual((held['serial'], held['hold'], held['reason']), (1, True, 'canary failed'))
+        data = subprocess.check_output([*cmd, '--previous', previous, '--clear-hold'])
+        clear = trust.verify_arch_hold(data, channel='beta', keys=self.canary_keys)
+        self.assertEqual((clear['serial'], clear['hold'], clear['reason']), (2, False, None))
+        self.assertEqual(set(clear), trust.ARCH_HOLD_FIELDS)
+        merged = trust.merge_arch_hold(self.manifest, clear)
+        self.assertTrue(merged['hold'], 'canary cannot lift an offline hold')
+        self.assertEqual(merged['serial'], 5)
+        self.assertEqual(merged['holdSerial'], 2)
+        self.assertEqual(merged['testedSnapshotUrl'], SNAPSHOT)
+        unheld = self.manifest | {'hold': False, 'holdReason': None}
+        self.assertTrue(trust.merge_arch_hold(unheld, held)['hold'])
+        self.assertFalse(trust.merge_arch_hold(unheld, clear)['hold'])
+        with self.assertRaises(Failure):
+            trust.merge_arch_hold(self.manifest, clear | {'channel': 'stable'})
+
+    def test_canary_key_cannot_sign_repositories_or_releases_even_in_combined_key_map(self):
+        combined = self.keys | self.canary_keys
+        release = {'schema': 1, 'channel': 'beta', 'releases': []}
+        for payload in (self.manifest, release):
+            with self.assertRaises(Failure):
+                trust.sign_manifest(payload, 'arch-canary-1', self.canary)
+            # A malicious signer can always bypass publisher checks.
+            envelope = json.loads(trust.sign_manifest(payload, 'other', self.canary))
+            envelope['keyId'] = 'arch-canary-1'
+            with self.assertRaises(Failure):
+                self.verify(json.dumps(envelope), keys=combined)
+            with self.assertRaises(Failure):
+                trust.verify_manifest(json.dumps(envelope), 'beta', keys=combined)
+        with self.assertRaises(Failure):
+            r2_manifest.sign_arch_manifest(self.manifest, key_id='arch-canary-1',
+                                           private_key_path=self.canary, keys=combined, now=NOW)
+
+    def test_hold_authentication_freshness_and_strict_schema(self):
+        record = r2_manifest.build_arch_hold(channel='beta', serial=8, hold=False,
+                                            issued_at='2026-12-19T00:00:00Z',
+                                            tested_snapshot_url=SNAPSHOT)
+        keys = self.keys | self.canary_keys
+        data = r2_manifest.sign_arch_hold(record, keys=keys, private_key_path=self.canary, now=NOW)
+        options = dict(channel='beta', keys=keys, now=NOW)
+        self.assertEqual(trust.verify_arch_hold(data, **options), record)
+        for change in (dict(channel='stable'), dict(min_serial=9), dict(now=NOW - timedelta(seconds=1)),
+                       dict(now=NOW + timedelta(days=2)), dict(keys=self.keys)):
+            with self.subTest(change=change), self.assertRaises(Failure):
+                trust.verify_arch_hold(data, **(options | change))
+        with self.assertRaises(Failure):
+            trust.verify_arch_hold(trust.sign_manifest(record, 'arch-2', self.key), **options)
+        with self.assertRaises(Failure):
+            r2_manifest.sign_arch_hold(record, key_id='arch-2', private_key_path=self.key, keys=keys)
+        for change in (dict(kind='repo'), dict(packages={}), dict(repoUrl='https://invalid'),
+                       dict(dbSha256='a' * 64), dict(hold=1), dict(serial=True), dict(hold=True),
+                       dict(reason='bad'), dict(testedSnapshotUrl='https://other.invalid/$repo/os/$arch'),
+                       dict(testedSnapshotUrl=SNAPSHOT.replace('/12/', '/13/'))):
+            with self.subTest(change=change):
+                envelope = json.loads(trust.sign_manifest(record | change, 'other', self.canary))
+                envelope['keyId'] = 'arch-canary-1'
+                with self.assertRaises(Failure):
+                    trust.verify_arch_hold(json.dumps(envelope), **options)
+                with self.assertRaises(Failure):
+                    r2_manifest.sign_arch_hold(record | change, keys=keys, private_key_path=self.canary, now=NOW)
+
+    def test_canary_only_writes_one_object_even_after_expiry(self):
+        publish, client = PUBLISH['publish'], Mock()
+        old = r2_manifest.build_arch_hold(channel='beta', serial=9, hold=False,
+                                         issued_at='2020-01-01T00:00:00Z')
+        previous = trust.sign_manifest(old, 'arch-canary-1', self.canary)
+        client.read_channel.side_effect = lambda _: (
+            (client.put_object.call_args.args[1], 'new') if client.put_object.called else (previous, 'old'))
+        args = SimpleNamespace(channel='beta', bundle=None, key=self.canary, key_id='arch-canary-1',
+                               dry_run=False, clear_hold=False, write_hold='failed', tested_snapshot_url=SNAPSHOT)
+        with patch.dict(publish.__globals__, ARCH_CANARY_KEYS=self.canary_keys, load_r2_config=dict,
+                        R2Client=lambda _: client, prepare=Mock(side_effect=AssertionError)):
+            data = publish(args, self.root)
+        client.head_object.assert_not_called()
+        client.put_object.assert_called_once()
+        self.assertEqual(client.put_object.call_args.args[0], 'arch/channels/beta-hold.json')
+        self.assertEqual(client.put_object.call_args.kwargs['condition'], {'if-match': 'old'})
+        self.assertEqual({call.args[0] for call in client.read_channel.call_args_list},
+                         {'arch/channels/beta-hold.json'})
+        self.assertEqual(trust.verify_arch_hold(data, channel='beta', keys=self.canary_keys)['serial'], 10)
+
+    @unittest.skipUnless(ZSTD, 'needs zstd for native Arch packages')
+    def test_recheck_at_publication(self):
+        self.bundle()
+        self.source.unlink()
+        self.dry_run('--bundle', self.input, error='corresponding source')
+        self.source.write_bytes(tar_bytes({'omawrite/PKGBUILD': b'only a recipe'}, 'w:gz'))
+        self.dry_run('--bundle', self.input, error='Incomplete corresponding source')
+        self.make_package('replaces = systemd\n')
+        self.dry_run('--bundle', self.input, error='Forbidden replaces')
+        self.make_package('pkgdesc = changed\n')
+        self.source.write_bytes(tar_bytes({'omawrite/PKGBUILD': b'pkgname=omawrite\n',
+                                           'omawrite/source.c': b'int main(void) {}'}, 'w:gz'))
+        self.dry_run('--bundle', self.input, error='disagrees')
+
+    @unittest.skipUnless(ZSTD, 'needs zstd for native Arch packages')
+    def test_vm_signing_rechecks_bundle_and_exports_public_keys_only(self):
+        from arch.tests import vm_harness
+        self.bundle()
+        keyring = self.root / 'cybexos-keyring-1-1-any.pkg.tar.zst'
+        keyring.write_bytes(package_bytes({
+            '.PKGINFO': b'pkgname = cybexos-keyring\npkgver = 1-1\narch = any\n',
+            'usr/share/pacman/keyrings/cybexos.gpg': b'test public key',
+        }))
+        output = self.root / 'out'
+        output.mkdir()
+        original = subprocess.run
+
+        def run(cmd, **kwargs):
+            if cmd[0] == 'gpg':
+                self.assertIn('test-signer', cmd)
+                Path(str(cmd[-1]) + '.sig').write_bytes(b'test signature')
+            elif cmd[0] == 'repo-add':
+                self.assertIn('--include-sigs', cmd)
+                desc = (f'%FILENAME%\n{keyring.name}\n\n%NAME%\ncybexos-keyring\n\n%VERSION%\n1-1\n\n'
+                        f'%SHA256SUM%\n{BUILD["digest"](keyring)}\n\n').encode()
+                (kwargs['cwd'] / 'cybexos.db.tar.gz').write_bytes(tar_bytes({
+                    'omawrite-1.0-1/desc': self.desc(), 'cybexos-keyring-1-1/desc': desc,
+                }, 'w:gz'))
+            else:
+                return original(cmd, **kwargs)
+
+        with patch('subprocess.run', side_effect=run):
+            vm_harness.create_test_repo(self.input, keyring, output, 'test-signer')
+        keys = json.loads((output / 'trust-keys.json').read_bytes())
+        self.assertEqual(set(keys), {'arch-canary-1', 'arch-vm-test'})
+        self.assertEqual({p.name for p in output.iterdir()}, {'repo', 'channels', 'trust-keys.json'})
+        self.assertEqual((output / 'repo' / FILENAME).read_bytes(), self.package.read_bytes())
+        for channel in ('stable', 'beta'):
+            repo_data = (output / 'channels' / f'{channel}.json').read_bytes()
+            repo = trust.verify_arch_manifest(repo_data, keys=keys, channel=channel)
+            self.assertEqual(set(repo['packages']), {FILENAME, keyring.name})
+            self.assertEqual(repo['dbSigSha256'], BUILD['digest'](output / 'repo/cybexos.db.sig'))
+            hold_data = (output / 'channels' / f'{channel}-hold.json').read_bytes()
+            self.assertFalse(trust.verify_arch_hold(hold_data, keys=keys, channel=channel)['hold'])
+
+    def test_canary_credentials_use_the_explicit_bucket_endpoint(self):
+        env = {'CYBEXOS_R2_ENDPOINT': 'https://storage.invalid', 'R2_ACCESS_KEY_ID': 'fixture',
+               'R2_SECRET_ACCESS_KEY': 'fixture'}
+        with patch.dict(os.environ, env, clear=True):
+            config = r2_manifest.load_r2_config(credentials_path=self.root / 'absent')
+        self.assertEqual(config['endpoint'], 'https://storage.invalid')
+
+    def test_trial_replaces_only_the_hold_in_the_disposable_guest(self):
+        from arch.tests import vm_harness
+        vm_harness.create_canary_trial(self.root, 'beta')
+        keys = json.loads((self.root / 'trust-keys.json').read_bytes())
+        self.assertTrue(keys.pop('arch-canary-1').startswith('-----BEGIN PUBLIC KEY-----'))
+        self.assertEqual(keys, trust.TRUSTED_KEYS)
+        self.assertFalse((self.root / 'trial.key').exists())
+        self.assertEqual([p.name for p in (self.root / 'channels').iterdir()], ['beta-hold.json'])
+
+    def test_database_must_match_packages(self):
+        self.package = self.root / FILENAME
+        self.package.write_bytes(b'changed')
+        db = self.root / 'cybexos.db'
+        db.write_bytes(tar_bytes({'omawrite-1.0-1/desc': self.desc()}, 'w:gz'))
+        with self.assertRaises(Failure):
+            PUBLISH['check_database'](db, self.manifest['packages'])
+
+    def test_conditional_publication_and_interruption(self):
+        publish = PUBLISH['publish']
+        client = Mock()
+        previous = trust.sign_manifest(self.manifest, 'arch-2', self.key)
+        client.read_channel.return_value = previous, '"v5"'
+        args = SimpleNamespace(channel='beta', bundle=self.root, key=self.key, key_id='arch-2',
+                               dry_run=False, gpg_key=None)
+        metadata = {'packages': self.manifest['packages'], 'db_sha256': 'd' * 64}
+        db = self.root / 'db'
+        db.write_bytes(b'fixture')
+        objects = {'cybexos.db': db, FILENAME: db, 'build-manifest.json': db}
+        with patch.dict(publish.__globals__, TRUSTED_KEYS=self.keys, load_r2_config=dict,
+                        R2Client=lambda _: client, prepare=lambda *_: (metadata, objects)):
+            client.head_object.return_value = (False, 0, '')
+            client.put_object.side_effect = [None, Failure('interrupted')]
+            with self.assertRaisesRegex(Failure, 'interrupted'):
+                publish(args, self.root)
+            for call in client.put_object.call_args_list:
+                self.assertIn('arch/beta/gen/6/x86_64/', call.args[0])
+                self.assertEqual(call.kwargs['condition'], {'if-none-match': '*'})
+            client.reset_mock()
+            client.put_object.side_effect = None
+            client.head_object.side_effect = [(True, 1, 'reserved'), (False, 0, ''), (True, 1, 'prior')]
+            client.read_channel.side_effect = lambda _: (
+                (client.put_object.call_args.args[1], '"v7"') if client.put_object.called
+                else (previous, '"v5"'))
+            signed = publish(args, self.root)
+        calls = {call.args[0]: call for call in client.put_object.call_args_list}
+        self.assertEqual(calls['arch/channels/beta.json'].kwargs['condition'], {'if-match': '"v5"'})
+        self.assertEqual(calls['arch/beta/build-manifest.json'].kwargs['condition'], {'if-match': 'prior'})
+        self.assertEqual(calls['arch/beta/gen/7/x86_64/build-manifest.json'].args[1], b'fixture')
+        current = trust.verify_arch_manifest(signed, channel='beta', keys=self.keys)
+        self.assertEqual(current['serial'], 7)
+        self.assertTrue(current['hold'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,14 @@
+# Intel LPMd's Panther Lake low-power policy on matched XPS laptops
+# (cybexos-lpmd-policy). Upstream changes are left alone and reported.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = intel-lpmd
+Target = cybexos-hardware-dell-xps-2026
+
+[Action]
+Description = Applying the Cybex OS Intel LPMd policy...
+When = PostTransaction
+Exec = /usr/lib/cybexos/cybexos-lpmd-policy
+Depends = intel-lpmd

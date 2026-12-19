@@ -1,0 +1,13 @@
+# Cybex OS updater worker, as nix/modules/lifecycle.nix's worker "update-confirm".
+# Privileged desktop requests start it through pkexec cybexos-request.
+[Unit]
+Description=Cybex OS restart confirmation
+ConditionPathExists=!/etc/cybexos/installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cybexos-admin update-confirm
+TimeoutStartSec=5min
+UMask=0077
+KillMode=control-group
+# Started by the signed-in desktop after a trial boot; desktop health decides.

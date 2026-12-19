@@ -118,8 +118,11 @@ SettingsPage {
         : Pointer.failure
 
     readonly property string pointerStatus: {
+        // Arch Linux has no binary cache: scripts/pointer.py fetches the
+        // theme's verified archive from its maker instead.
         if (Pointer.downloading !== "")
-            return I18n.format("Downloading %1 from the NixOS binary cache…", [pointerThemeName(Pointer.downloading)]);
+            return OsBase.arch ? I18n.format("Downloading %1 and checking it…", [pointerThemeName(Pointer.downloading)])
+                : I18n.format("Downloading %1 from the NixOS binary cache…", [pointerThemeName(Pointer.downloading)]);
         if (Pointer.removing !== "")
             return I18n.format("Removing %1…", [pointerThemeName(Pointer.removing)]);
         if (Pointer.failure !== "")
@@ -131,7 +134,8 @@ SettingsPage {
         if (Pointer.resolved.missing)
             return I18n.format("%1 is no longer installed · using %2", [Settings.pointerTheme, pointerName]);
         const source = !pointerEntry ? ""
-            : pointerEntry.source === "download" ? I18n.tr("downloaded from the NixOS binary cache")
+            : pointerEntry.source === "download" ? (OsBase.arch ? I18n.tr("downloaded and checked by Cybex OS")
+                : I18n.tr("downloaded from the NixOS binary cache"))
             : pointerEntry.source === "yours" ? I18n.tr("yours, from your icons folder")
             : pointerEntry.source === "system" ? I18n.tr("installed on this computer")
             : Settings.pointerTheme === "" ? I18n.tr("the default")

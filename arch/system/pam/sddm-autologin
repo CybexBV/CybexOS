@@ -1,0 +1,36 @@
+#%PAM-1.0
+# Cybex OS PAM template (arch/system/pam), installed to /usr/share/cybexos/pam.d.
+# cybexos-system-apply writes it to /etc/pam.d from machine.json; Arch's own
+# package keeps its copy as the packaged default for the /etc merge.
+# A line after "# cybexos:fingerprint" or "# cybexos:autologin" is kept only
+# when machine.json turns that on. "-" before a type skips a missing module.
+# Automatic login only on storage proven encrypted at run time, only once per
+# boot, and with the keyring unlocked from the passphrase cached at disk
+# unlock (nix/modules/desktop.nix and security.nix). Without automatic login
+# in machine.json this stack refuses (pam_deny below).
+# cybexos:autologin
+auth       requisite   pam_exec.so quiet /usr/bin/cybexos-verify-encryption
+auth       required    pam_env.so
+auth       required    pam_faillock.so preauth
+auth       required    pam_shells.so
+auth       requisite   pam_nologin.so
+# systemd-cryptsetup cached the disk passphrase in root's user keyring; SDDM
+# shares it (KeyringMode=shared, sddm.service.d) and GNOME Keyring takes it.
+# cybexos:autologin
+auth       optional    pam_systemd_loadkey.so
+# cybexos:autologin
+-auth      optional    pam_gnome_keyring.so
+# The marker lives on tmpfs: a restarted SDDM can't sign in by itself again.
+# cybexos:autologin
+auth       requisite   pam_exec.so quiet /usr/bin/mkdir /run/cybexos-autologin-used
+# cybexos:autologin
+auth       required    pam_permit.so
+# Replaced by the lines above when machine.json turns automatic login on.
+# cybexos:no-autologin
+auth       required    pam_deny.so
+account    include     system-local-login
+password   include     system-local-login
+session    optional    pam_keyinit.so force revoke
+session    include     system-local-login
+-session   optional    pam_gnome_keyring.so auto_start
+session    optional    pam_exec.so quiet type=open_session /usr/lib/cybexos/cybexos-session-memory

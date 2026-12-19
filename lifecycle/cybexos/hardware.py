@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from . import paths
 from .common import Failure
 
 CATALOGUE = Path('/etc/cybexos/hardware-drivers.json')
@@ -237,6 +238,21 @@ def validate_hardware(hardware, nvidia_open):
                       'Use the automatically recommended driver. No disk has been erased.')
 
 
+def _etc_base(etc):
+    release_file = Path(etc) / 'release.json'
+    if release_file.is_file():
+        return paths.os_base(release_file)
+    return paths.os_base()
+
+
+def _machine_declaration(etc):
+    try:
+        value = json.loads((Path(etc) / 'machine.json').read_text())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def configured_support(assessment, etc):
     """Compare configured declarations with detection, not boot-time behavior."""
     def metadata(name):
@@ -246,8 +262,24 @@ def configured_support(assessment, etc):
         except (OSError, ValueError):
             return {}
 
+    base = _etc_base(etc)
     configured = metadata('hardware-support.json')
     legacy = metadata('hardware-profile.json')
+    machine = _machine_declaration(etc) if base == 'arch' else {}
+    if base == 'arch' and not configured and machine:
+        hw = machine.get('hardware') if isinstance(machine.get('hardware'), dict) else {}
+        profile_choice = machine.get('hardwareProfile')
+        if not isinstance(profile_choice, str):
+            profile_choice = hw.get('profile')
+        chosen_profile = (profile_choice
+                          if isinstance(profile_choice, str) and profile_choice else None)
+        chosen_kernel = hw.get('kernel') if isinstance(hw.get('kernel'), str) else None
+        configured = {
+            'schema': 1,
+            'selectedProfile': chosen_profile,
+            'configuredKernel': chosen_kernel,
+            'installationMedium': False,
+        }
     support = assessment['support']
     detected = support.get('profileId') or support.get('matchedProfileId')
     selected = configured.get('selectedProfile')
@@ -264,13 +296,21 @@ def configured_support(assessment, etc):
         state, summary = 'live', 'The installer will record the selected profile during fresh installation.'
     elif selected and selected != detected:
         state, summary = 'mismatch', 'The configured profile differs from the detected hardware.'
-        guidance = 'Review the hardware settings in your personal configuration before staging an update.'
+        guidance = (
+            'Review the hardware profile in /etc/cybexos/machine.json before applying '
+            'system changes.' if base == 'arch'
+            else 'Review the hardware settings in your personal configuration before '
+                 'staging an update.')
     elif detected and ((needs_legacy and legacy_enabled) or (not needs_legacy and selected == detected)):
         state, summary = 'configured', 'The detected hardware profile is configured; runtime behavior still needs checking.'
     elif detected and configured:
         state, summary = 'available', 'A profile is available for this computer but its settings are not configured.'
         if needs_legacy:
             guidance = 'Review the Laptop fixes check and hardware support documentation before enabling the profile.'
+        elif base == 'arch':
+            guidance = (
+                f'To enable it, set hardware.profile to "{detected}" in '
+                '/etc/cybexos/machine.json, then stage and apply the change with cybex update.')
         else:
             guidance = (f'To enable it, add cybexos.hardware.profile = "{detected}"; to your personal NixOS module, '
                         'then prepare and review the change with cybex update stage local through the normal staged updater.')
@@ -296,22 +336,34 @@ def report(sysroot=Path('/sys'), cpuinfo=Path('/proc/cpuinfo'), *, etc=Path('/et
         release = json.loads((etc / 'release.json').read_text())
     except (OSError, ValueError):
         release = {}
-    release = {key: release[key] for key in ('version', 'revision', 'narHash', 'nixos') if key in release} if isinstance(release, dict) else {}
+    base = _etc_base(etc)
+    release = (
+        {key: release[key] for key in ('version', 'revision', 'narHash', 'nixos', 'base')
+         if key in release}
+        if isinstance(release, dict) else {})
     nixpkgs = {}
-    try:
-        # Read only the independently owned root input; never refresh the lock
-        # or include personal input URLs in a shareable inventory.
-        from .inputs import identity, resolved
-        lock = json.loads(Path(machine_lock).read_text())
-        locked = identity(lock, 'nixpkgs')
-        if isinstance(locked, dict):
-            nixpkgs = {key: locked[key] for key in ('rev', 'narHash') if isinstance(locked.get(key), str)}
-        # The branch the machine follows: release.json no longer names it.
-        branch = resolved(lock, 'nixpkgs')['original'].get('ref')
-        if isinstance(branch, str):
-            nixpkgs['ref'] = branch
-    except (OSError, ValueError, TypeError, KeyError, Failure):
-        pass
+    machine_info = None
+    if base == 'arch':
+        raw_machine = _machine_declaration(etc)
+        if raw_machine:
+            machine_info = {key: raw_machine[key]
+                            for key in ('schema', 'base', 'hardwareProfile', 'hardware', 'features')
+                            if key in raw_machine}
+    else:
+        try:
+            # Read only the independently owned root input; never refresh the lock
+            # or include personal input URLs in a shareable inventory.
+            from .inputs import identity, resolved
+            lock = json.loads(Path(machine_lock).read_text())
+            locked = identity(lock, 'nixpkgs')
+            if isinstance(locked, dict):
+                nixpkgs = {key: locked[key] for key in ('rev', 'narHash') if isinstance(locked.get(key), str)}
+            # The branch the machine follows: release.json no longer names it.
+            branch = resolved(lock, 'nixpkgs')['original'].get('ref')
+            if isinstance(branch, str):
+                nixpkgs['ref'] = branch
+        except (OSError, ValueError, TypeError, KeyError, Failure):
+            pass
     cpu = {}
     for line in text(cpuinfo).splitlines():
         key, separator, value = line.partition(':')
@@ -342,16 +394,19 @@ def report(sysroot=Path('/sys'), cpuinfo=Path('/proc/cpuinfo'), *, etc=Path('/et
                 secure_boot = bool(value[4])
         except OSError:
             pass
-    return {'schema': 'cybexos.hardware-inventory.v1', 'scope': 'Read-only inventory; no hardware qualification performed',
-            'release': release, 'nixpkgs': nixpkgs, 'support': assessment['support'],
-            'configuration': configured_support(assessment, etc),
-            'kernel': os.uname().release, 'architecture': os.uname().machine,
-            'system': {key: text(sysroot / 'class/dmi/id' / key) for key in
-                       ('sys_vendor', 'product_name', 'product_sku', 'board_vendor', 'board_name', 'bios_vendor', 'bios_version', 'bios_date')},
-            'firmware': {'uefi': (sysroot / 'firmware/efi').is_dir(), 'secureBoot': secure_boot},
-            'cpu': cpu, 'pciDevices': pci_devices(sysroot), 'usbDevices': usb, 'disks': disks,
-            'assessment': assessment,
-            'qualification': {name: 'not-run' for name in (
-                'usbBoot', 'pxeBoot', 'secureBoot', 'network', 'storage', 'encryptedInstallation', 'login',
-                'graphics', 'audio', 'input', 'bluetooth', 'suspendResume', 'externalDisplays', 'camera',
-                'stagedUpdate', 'trialBootConfirmation', 'rollback')}}
+    result = {'schema': 'cybexos.hardware-inventory.v1', 'scope': 'Read-only inventory; no hardware qualification performed',
+              'release': release, 'nixpkgs': nixpkgs, 'support': assessment['support'],
+              'configuration': configured_support(assessment, etc),
+              'kernel': os.uname().release, 'architecture': os.uname().machine,
+              'system': {key: text(sysroot / 'class/dmi/id' / key) for key in
+                         ('sys_vendor', 'product_name', 'product_sku', 'board_vendor', 'board_name', 'bios_vendor', 'bios_version', 'bios_date')},
+              'firmware': {'uefi': (sysroot / 'firmware/efi').is_dir(), 'secureBoot': secure_boot},
+              'cpu': cpu, 'pciDevices': pci_devices(sysroot), 'usbDevices': usb, 'disks': disks,
+              'assessment': assessment,
+              'qualification': {name: 'not-run' for name in (
+                  'usbBoot', 'pxeBoot', 'secureBoot', 'network', 'storage', 'encryptedInstallation', 'login',
+                  'graphics', 'audio', 'input', 'bluetooth', 'suspendResume', 'externalDisplays', 'camera',
+                  'stagedUpdate', 'trialBootConfirmation', 'rollback')}}
+    if machine_info is not None:
+        result['machine'] = machine_info
+    return result

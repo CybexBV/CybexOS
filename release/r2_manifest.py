@@ -21,15 +21,24 @@ if str(ROOT / 'lifecycle') not in sys.path:
 from cybexos.common import Failure  # noqa: E402
 from cybexos.inputs import pin  # noqa: E402
 from cybexos.trust import (  # noqa: E402
+    ARCH_BASE,
+    ARCH_CANARY_KEY_ID,
+    ARCH_CANARY_KEYS,
+    _validate_arch_hold,
+    MANIFEST_LIMIT,
     NOTES_LIMIT,
     SRC_BASE,
+    TRUSTED_KEYS,
     sign_manifest,
+    verify_arch_hold,
+    verify_arch_manifest,
     verify_manifest,
     version,
 )
 
 DEFAULT_BUCKET = 'cybexos-downloads'
 DEFAULT_KEY_ID = 'cybexos-release-1'
+CANARY_KEY_PATH = Path.home() / '.config/cybexos/arch-canary-1.key'
 DEFAULT_KEY_PATH = Path.home() / '.config/cybexos/release-signing.key'
 DEFAULT_CREDENTIALS = Path.home() / '.config/cloudflare-r2/credentials.env'
 DEFAULT_PUBLIC_BASE = 'https://download.cybex.net'
@@ -59,12 +68,11 @@ def load_r2_config(credentials_path=None, bucket=None, endpoint=None):
     account_id = os.environ.get('R2_ACCOUNT_ID') or file_vals.get('R2_ACCOUNT_ID', '')
     access_key = os.environ.get('R2_ACCESS_KEY_ID') or file_vals.get('R2_ACCESS_KEY_ID', '')
     secret_key = os.environ.get('R2_SECRET_ACCESS_KEY') or file_vals.get('R2_SECRET_ACCESS_KEY', '')
-    if not (account_id and access_key and secret_key):
+    endpoint = endpoint or os.environ.get('CYBEXOS_R2_ENDPOINT')
+    if not ((account_id or endpoint) and access_key and secret_key):
         raise Failure(f'Cloudflare R2 credentials missing (checked environment and {env_file})')
     resolved_endpoint = (
-        endpoint
-        or os.environ.get('CYBEXOS_R2_ENDPOINT')
-        or f'https://{account_id}.r2.cloudflarestorage.com'
+        endpoint or f'https://{account_id}.r2.cloudflarestorage.com'
     ).rstrip('/')
     resolved_bucket = bucket or os.environ.get('CYBEXOS_R2_BUCKET') or DEFAULT_BUCKET
     return {
@@ -135,9 +143,29 @@ class R2Client:
         except OSError as error:
             raise Failure(f'R2 HEAD {key} unreachable: {error}') from error
 
-    def put_object(self, key, data, *, content_type, cache_control):
+    def read_channel(self, key):
+        """Read the current object and its ETag together, directly from R2."""
+        url, headers = _sigv4_headers('GET', self.endpoint, self.bucket, key,
+                                      self.access_key, self.secret_key, EMPTY_SHA256)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                        timeout=30) as response:
+                etag = response.headers.get('ETag')
+                if not etag:
+                    raise Failure('Missing R2 channel ETag')
+                return response.read(MANIFEST_LIMIT + 1), etag
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None, None
+            raise Failure(f'R2 GET {key} failed (HTTP {error.code})') from error
+        except OSError as error:
+            raise Failure(f'R2 GET {key} unreachable: {error}') from error
+
+    def put_object(self, key, data, *, content_type, cache_control, condition=None):
         payload_hash = hashlib.sha256(data).hexdigest()
         extra = {'content-type': content_type, 'cache-control': cache_control}
+        if condition is not None:
+            extra.update(condition)
         url, headers = _sigv4_headers('PUT', self.endpoint, self.bucket, key,
                                       self.access_key, self.secret_key, payload_hash, extra_headers=extra)
         req = urllib.request.Request(url, data=data, headers=headers, method='PUT')
@@ -149,6 +177,60 @@ class R2Client:
             raise Failure(f'R2 PUT {key} failed (HTTP {error.code}): {detail}') from error
         except OSError as error:
             raise Failure(f'R2 PUT {key} unreachable: {error}') from error
+
+
+def build_arch_manifest(*, channel, serial, db_sha256, packages, db_sig_sha256=None,
+                        repo_url=None, hold=False, hold_reason=None, published_at=None,
+                        expires_at=None):
+    """Create an offline-signed Arch generation independent of daily canary runs."""
+    now = datetime.datetime.now(datetime.UTC)
+    if published_at is None:
+        published_at = now.strftime('%Y-%m-%dT%H:%M:%SZ')
+    if expires_at is None:
+        start = datetime.datetime.fromisoformat(published_at)
+        expires_at = (start + datetime.timedelta(days=90)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return {
+        'schema': 1, 'channel': channel, 'serial': serial,
+        'publishedAt': published_at, 'expiresAt': expires_at,
+        'hold': hold, 'holdReason': hold_reason,
+        'repoUrl': repo_url or f'{ARCH_BASE}/{channel}/gen/{serial}/x86_64/',
+        'dbSha256': db_sha256, 'dbSigSha256': db_sig_sha256, 'packages': packages,
+    }
+
+
+def sign_arch_manifest(manifest, *, key_id=DEFAULT_KEY_ID, private_key_path=DEFAULT_KEY_PATH,
+                       keys=TRUSTED_KEYS, now=None):
+    """Verify the exact signed envelope with the updater before publication."""
+    if key_id == ARCH_CANARY_KEY_ID:
+        raise Failure('A canary key cannot sign Arch generations')
+    data = sign_manifest(manifest, key_id, private_key_path)
+    verify_arch_manifest(data, channel=manifest['channel'], keys=keys, now=now)
+    return data
+
+
+def build_arch_hold(*, channel, serial, hold, reason=None, tested_snapshot_url=None,
+                    issued_at=None, expires_at=None):
+    if issued_at is None:
+        issued_at = datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+    if expires_at is None:
+        start = datetime.datetime.fromisoformat(issued_at)
+        expires_at = (start + datetime.timedelta(hours=48)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    record = {
+        'schema': 1, 'kind': 'arch-hold', 'channel': channel, 'serial': serial,
+        'issuedAt': issued_at, 'expiresAt': expires_at, 'hold': hold, 'reason': reason,
+        'testedSnapshotUrl': tested_snapshot_url,
+    }
+    _validate_arch_hold(record, channel)
+    return record
+
+
+def sign_arch_hold(record, *, key_id=ARCH_CANARY_KEY_ID, private_key_path=CANARY_KEY_PATH,
+                   keys=ARCH_CANARY_KEYS, now=None):
+    if key_id != ARCH_CANARY_KEY_ID:
+        raise Failure('Only the Arch canary key can sign holds')
+    data = sign_manifest(record, key_id, private_key_path)
+    verify_arch_hold(data, channel=record['channel'], keys=keys, now=now)
+    return data
 
 
 def build_source_archive(repo_root, revision, dest_path):
@@ -347,6 +429,8 @@ def build_channel_manifests(github_releases, repo_root, *, archive_dir=None, nar
 
 def sign_and_verify_channels(manifests, *, key_id=DEFAULT_KEY_ID, private_key_path=DEFAULT_KEY_PATH, keys=None):
     """Sign both channel manifests and verify them with trust.verify_manifest before upload."""
+    if key_id == ARCH_CANARY_KEY_ID:
+        raise Failure('A canary key cannot sign release channels')
     signed = {}
     for channel, manifest in manifests.items():
         data = sign_manifest(manifest, key_id, private_key_path)

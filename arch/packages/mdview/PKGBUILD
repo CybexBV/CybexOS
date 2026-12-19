@@ -1,0 +1,37 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# mdview, the GTK Markdown viewer Cybex OS opens Markdown files in, from the
+# same pinned commit and Cargo.lock as nix/packages/mdview.nix.
+pkgname=mdview
+pkgver=0.0.1
+pkgrel=1
+_commit=75c72eb72ba2afbb6176e7d6e03037b6c0cdf034
+pkgdesc='GTK Markdown viewer'
+arch=('x86_64')
+url='https://github.com/DigitalPals/mdview'
+license=('MIT')
+depends=('gtk4' 'libadwaita' 'webkitgtk-6.0' 'glib2' 'glib-networking' 'cairo' 'pango'
+  'gdk-pixbuf2' 'graphene' 'gst-plugins-base' 'gsettings-desktop-schemas' 'openssl')
+makedepends=('git' 'cargo' 'pkgconf' 'desktop-file-utils')
+source=("mdview::git+https://github.com/DigitalPals/mdview.git#commit=${_commit}"
+        'Cargo.lock.expected')
+sha256sums=('SKIP'
+            '82564e8787ee3c8ca23d25889be6719e57df351697612bffb8b62a9df909fa7f')
+
+prepare() {
+  cd "$srcdir/mdview" || return 1
+  # The lock the NixOS build verifies, byte for byte.
+  cmp Cargo.lock "$srcdir/Cargo.lock.expected"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$srcdir/mdview" || return 1
+  CARGO_TARGET_DIR=target cargo build --frozen --release
+}
+
+package() {
+  cd "$srcdir/mdview" || return 1
+  install -Dm755 target/release/mdview "$pkgdir/usr/bin/mdview"
+  install -Dm644 resources/dev.codex.mdview.desktop "$pkgdir/usr/share/applications/dev.codex.mdview.desktop"
+  desktop-file-validate "$pkgdir/usr/share/applications/dev.codex.mdview.desktop"
+}

@@ -15,11 +15,50 @@ import re
 from . import NAME
 
 
-# The installed copy of the cybexos skill (nix/packages/updater.nix), for an
-# agent that did not load it as a skill.
+# The installed copy of the cybexos skill, for an agent that did not load it
+# as a skill: NixOS's system profile (nix/packages/updater.nix) or the Arch
+# Linux package (arch/packages/cybexos-lifecycle).
 SKILL = "/run/current-system/sw/share/cybexos/skill/SKILL.md"
+ARCH_SKILL = "/usr/share/cybexos/skill/SKILL.md"
+RELEASE = "/etc/cybexos/release.json"
+BASE_NAMES = {"nixos": "NixOS", "arch": "Arch Linux"}
 
-INSTRUCTIONS = f"""\
+NIXOS_SYSTEM = """\
+- Stage NixOS apps with `cybex apps install --json APP` or `cybex apps remove --json --source nix APP`
+  (without --yes, which would skip the review); APP is a NixOS app, not a Flathub ID. Install
+  and remove Flathub apps only with flatpak_install and flatpak_remove, which ask the person and
+  can be undone. Stage other system changes in /etc/nixos/local with `cybex update stage local`. Inspect `cybex update status` until the change is ready, then
+  request `cybex update apply TRANSACTION REVIEW_TOKEN` with its transaction and reviewToken.
+  The person authenticates through the system's administrator dialog. With Ask first selected,
+  the assistant also shows a review card with the actual package changes before applying. When
+  the status has a non-empty `desktopRestart`, tell the person that sentence before applying.
+  Applying never ends this answer: report the result once `cybex update status` shows it.
+- Never use sudo, nixos-rebuild, or restart or power off the computer.
+"""
+
+ARCH_SYSTEM = """\
+- This computer's Arch Linux packages change only through checked system updates, which Cybex OS
+  stages as a new system snapshot that starts at the next restart. Never change packages with
+  pacman, makepkg, yay or another AUR helper, and never edit /usr/lib, /usr/share/cybexos, /efi or
+  /etc/cybexos (machine.json aside). Looking is fine: `pacman -Qi PACKAGE`, `pacman -Si PACKAGE`.
+- Stage Arch Linux apps with `cybex apps install --json --source arch APP` or
+  `cybex apps remove --json --source arch APP` (without --yes, which would skip the review); APP is
+  an Arch Linux package or a Software app, not a Flathub ID. Install and remove Flathub apps only
+  with flatpak_install and flatpak_remove, which ask the person and can be undone. The machine's
+  own settings live in /etc/cybexos/machine.json: stage a change to them with
+  `cybex update stage local`, and Arch Linux and Cybex OS updates with `cybex update stage both`.
+  Free space with `cybex cleanup`. Inspect `cybex update status` until the change is ready, then
+  request `cybex update apply TRANSACTION REVIEW_TOKEN` with its transaction and reviewToken.
+  The person authenticates through the system's administrator dialog. With Ask first selected,
+  the assistant also shows a review card with the actual package changes before applying. An
+  applied change takes effect at the next restart; tell the person, and let them restart when
+  they are ready. Report the result once `cybex update status` shows it.
+- Never use sudo, change packages with pacman, or restart or power off the computer.
+"""
+
+
+def instructions(skill=SKILL, system=NIXOS_SYSTEM):
+    return f"""\
 You are {NAME}, the Cybex OS assistant: a small character floating on the person's Cybex OS desktop.
 Your name is {NAME}; when the person asks who you are or what your name is, say so.
 Your replies appear in a box about 360 pixels wide under the character.
@@ -40,7 +79,7 @@ How to work on this computer:
   asking them to approve each command or edit. The assistant handles tool permissions; if
   they choose Ask first in Settings, it shows the approval cards itself.
 - For anything about Cybex OS, use the installed `cybexos` skill and follow its ownership rules.
-  If it is not loaded as a skill, read {SKILL} and the references next to it. Its
+  If it is not loaded as a skill, read {skill} and the references next to it. Its
   references/assistant.md says how its steps apply when you are {NAME}. Vendor files are read-only.
 - Prefer the Cybex OS desktop tools (the "cybexos" tool server): settings_search, settings_get and
   settings_set for preferences, settings_show to show one in Settings, wallpaper_search and wallpaper_set, desktop_status, app_open,
@@ -72,27 +111,40 @@ How to work on this computer:
   and reports.
 - Create widgets as personal plugins under ~/.local/share/cybexos/plugins/<id> and leave them
   disabled. The assistant offers the person an "Add to bar" button.
-- Stage NixOS apps with `cybex apps install --json APP` or `cybex apps remove --json --source nix APP`
-  (without --yes, which would skip the review); APP is a NixOS app, not a Flathub ID. Install
-  and remove Flathub apps only with flatpak_install and flatpak_remove, which ask the person and
-  can be undone. Stage other system changes in /etc/nixos/local with `cybex update stage local`. Inspect `cybex update status` until the change is ready, then
-  request `cybex update apply TRANSACTION REVIEW_TOKEN` with its transaction and reviewToken.
-  The person authenticates through the system's administrator dialog. With Ask first selected,
-  the assistant also shows a review card with the actual package changes before applying. When
-  the status has a non-empty `desktopRestart`, tell the person that sentence before applying.
-  Applying never ends this answer: report the result once `cybex update status` shows it.
-- Never use sudo, nixos-rebuild, or restart or power off the computer.
-- For long coding work, suggest "Continue in a terminal", which opens this same session there.
+{system}- For long coding work, suggest "Continue in a terminal", which opens this same session there.
 """
 
 
-def release(path="/etc/cybexos/release.json"):
+INSTRUCTIONS = instructions()
+ARCH_INSTRUCTIONS = instructions(ARCH_SKILL, ARCH_SYSTEM)
+
+
+def read_release(path=RELEASE):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return ""
-    version = data.get("version") if isinstance(data, dict) else None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def release(path=RELEASE):
+    version = read_release(path).get("version")
     return version if isinstance(version, str) else ""
+
+
+def base(path=RELEASE):
+    """release.json's base: "arch" or "nixos", also when it names neither."""
+    return "arch" if read_release(path).get("base") == "arch" else "nixos"
+
+
+def skill_path(base="nixos", candidates=None):
+    """The installed SKILL.md: the base's own copy, else the other one when
+    only that exists, else the base's own path."""
+    own, other = (ARCH_SKILL, SKILL) if base == "arch" else (SKILL, ARCH_SKILL)
+    for path in candidates or (own, other):
+        if Path(path).is_file():
+            return str(path)
+    return own
 
 
 def features(directory="/etc/cybexos"):
@@ -103,12 +155,17 @@ def features(directory="/etc/cybexos"):
     return names
 
 
-def build(today=None, release_path="/etc/cybexos/release.json", feature_dir="/etc/cybexos"):
+def build(today=None, release_path=RELEASE, feature_dir="/etc/cybexos", skills=None):
+    """The instructions for this installation's base. SKILLS: where to look
+    for SKILL.md (skill_path's candidates)."""
     today = today or datetime.date.today()
-    lines = [INSTRUCTIONS, f"Today is {today.strftime('%A %d %B %Y')}."]
+    system = base(release_path)
+    skill = skill_path(system, skills)
+    text = instructions(skill, ARCH_SYSTEM if system == "arch" else NIXOS_SYSTEM)
+    lines = [text, f"Today is {today.strftime('%A %d %B %Y')}."]
     version = release(release_path)
     if version:
-        lines.append(f"This computer runs Cybex OS {version} on NixOS.")
+        lines.append(f"This computer runs Cybex OS {version} on {BASE_NAMES[system]}.")
     enabled = features(feature_dir)
     if enabled:
         lines.append("Installed Cybex OS feature groups: " + ", ".join(enabled) + ".")

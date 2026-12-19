@@ -1,0 +1,14 @@
+# Cybex OS updater worker, as nix/modules/lifecycle.nix's worker "maintenance-auto".
+# Privileged desktop requests start it through pkexec cybexos-request.
+[Unit]
+Description=Retire obsolete Cybex OS roots and package caches
+ConditionPathExists=!/etc/cybexos/installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cybexos-admin maintenance-auto
+TimeoutStartSec=infinity
+UMask=0077
+KillMode=control-group
+Nice=19
+IOSchedulingClass=idle

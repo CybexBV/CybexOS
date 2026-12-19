@@ -2,8 +2,12 @@
 
 Every permission prompt from either agent reaches decide_tool(),
 decide_command() or decide_edit(). They are pure apart from reading the
-lifecycle status for an apply card, so the table in docs/assistant.md is
-tested here rather than through a model.
+lifecycle status for an apply card and the installation's base, so the table
+in docs/assistant.md is tested here rather than through a model.
+
+The base (release.json's "base": nixos or arch) decides which system files
+are vendor files and which package tools change the system behind the
+updater's back. Every decision takes it as BASE; None reads release.json.
 """
 
 from __future__ import annotations
@@ -25,6 +29,12 @@ READ_ONLY_TOOLS = frozenset({
 EDIT_TOOLS = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path",
               "NotebookEdit": "notebook_path"}
 VENDOR_PREFIXES = ("/nix/store", "/etc/cybexos", "/run/current-system", "/etc/static")
+# Arch Linux: the packaged system, Cybex OS's own files and the boot partition.
+ARCH_VENDOR_PREFIXES = ("/usr/lib", "/usr/share/cybexos", "/efi")
+# The machine's own declaration on Arch (docs/arch.md), staged with
+# `cybex update stage local` like /etc/nixos/local on NixOS.
+ARCH_MACHINE = "/etc/cybexos/machine.json"
+RELEASE = "/etc/cybexos/release.json"
 PERSONAL_PREFIXES = (".config/cybexos", ".local/share/cybexos/plugins")
 TRUSTED_BIN = ("/run/current-system/sw/bin/", "/etc/profiles/per-user/", "/usr/bin/", "/bin/")
 
@@ -49,8 +59,39 @@ STDIN_MESSAGE = ("This shell runs a script read from its input or from another c
                  "can't be checked first. Run the commands themselves instead.")
 RECOVERY_MESSAGE = ("Rollback, boot confirmation and retrying a failed deployment are the "
                     "person's decision. Explain the command instead of running it.")
+PACKAGES_MESSAGE = ("Cybex OS on Arch Linux changes packages only through checked system updates, never with "
+                    "pacman, makepkg or an AUR helper. Stage apps with cybex apps install --json --source arch APP "
+                    "or cybex apps remove --json --source arch APP, updates with cybex update stage both, and free "
+                    "space with cybex cleanup; the person reviews and authenticates the change.")
+BOOT_MESSAGE = ("The boot loader and the system snapshots belong to Cybex OS's updater. Use cybex update to "
+                "install updates and cybex cleanup to remove old snapshots; restoring a previous version is the "
+                "person's decision.")
+# The same refusals in Arch Linux's words: its own source and machine.json.
+ARCH_MESSAGES = {
+    VENDOR_MESSAGE: ("Vendor files are read-only. Personal changes belong in ~/.config/cybexos, a personal "
+                     "plugin under ~/.local/share/cybexos/plugins, or /etc/cybexos/machine.json staged with "
+                     "cybex update stage local."),
+    ADMIN_MESSAGE: ("The assistant does not run commands as administrator. Stage apps with "
+                    "cybex apps install --json --source arch APP or cybex apps remove --json --source arch APP, "
+                    "and other system changes in /etc/cybexos/machine.json with cybex update stage local; the "
+                    "person reviews and authenticates the staged change."),
+    FLATHUB_MESSAGE: ("This command changes Flathub apps at once, without the person's review or Undo. "
+                      "Install or remove a Flathub app with the flatpak_install or flatpak_remove tool. Stage an "
+                      "Arch Linux app with cybex apps install --json --source arch APP or "
+                      "cybex apps remove --json --source arch APP."),
+}
 
 ADMIN_COMMANDS = {"sudo", "doas", "pkexec", "su", "run0"}
+# Arch Linux: building packages and AUR helpers install outside the updater.
+PACKAGE_BUILDERS = {"makepkg", "yay", "paru", "pikaur", "trizen", "aura", "pamac"}
+BOOT_COMMANDS = {"grub-install", "grub-mkconfig", "grub-mkstandalone"}
+# pacman's operations (-Q, --query) and the sync options that only read the
+# sync databases (-Si, -Ss, -Sl, -Sg, quiet and verbose).
+PACMAN_OPERATIONS = {"--database": "D", "--files": "F", "--query": "Q", "--remove": "R", "--sync": "S",
+                     "--deptest": "T", "--upgrade": "U", "--version": "V", "--help": "h"}
+PACMAN_CHANGES = set("SRUD")
+PACMAN_SYNC_READS = set("islgqv")
+PACMAN_SYNC_READS_LONG = {"--info", "--search", "--list", "--groups", "--quiet", "--verbose"}
 POWER_COMMANDS = {"reboot", "poweroff", "shutdown", "halt", "kexec"}
 POWER_VERBS = {"reboot", "poweroff", "halt", "suspend", "hibernate", "hybrid-sleep",
                "suspend-then-hibernate", "kexec", "soft-reboot"}
@@ -87,6 +128,9 @@ APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
 # from Flathub under the auto source.
 FLATHUB_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}")
 APP_SOURCES = ("auto", "nix", "flathub")
+# Arch Linux names its packaged source "arch"; "nix" stays its alias there.
+ARCH_APP_SOURCES = APP_SOURCES + ("arch",)
+NATIVE_SOURCES = ("nix", "arch")
 # Flatpak's own verbs that install or remove apps (remove is uninstall's alias).
 FLATPAK_CHANGES = {"install", "uninstall", "remove"}
 SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "mksh"}
@@ -177,9 +221,26 @@ def display(path, home):
     return "~" + path[len(home):] if under(path, home) else path
 
 
-def vendor(path):
+def os_base(release=None):
+    """The installation's base from release.json: "arch" or "nixos", also
+    when the file is missing or names neither. CYBEXOS_RELEASE_FILE points
+    at another file (tests, a staged root)."""
+    path = release or os.environ.get("CYBEXOS_RELEASE_FILE") or RELEASE
+    return "arch" if read_json(path).get("base") == "arch" else "nixos"
+
+
+def worded(message, base):
+    """A refusal in BASE's words."""
+    return ARCH_MESSAGES.get(message, message) if base == "arch" else message
+
+
+def vendor(path, base=None):
+    base = base or os_base()
+    prefixes = VENDOR_PREFIXES + (ARCH_VENDOR_PREFIXES if base == "arch" else ())
     real = os.path.realpath(path)
-    return any(under(candidate, prefix) for candidate in (path, real) for prefix in VENDOR_PREFIXES)
+    if base == "arch" and ARCH_MACHINE in (path, real):
+        return False
+    return any(under(candidate, prefix) for candidate in (path, real) for prefix in prefixes)
 
 
 def personal(path, home):
@@ -190,13 +251,14 @@ def personal(path, home):
     return inside(path, str(home)) and inside(os.path.realpath(path), os.path.realpath(str(home)))
 
 
-def decide_edit(paths, home, diff="", reason=""):
+def decide_edit(paths, home, diff="", reason="", base=None):
     """One edit (Claude) or one patch of several files (Codex)."""
+    base = base or os_base()
     expanded = [expand(path, home) for path in paths if isinstance(path, str) and path]
     if not expanded:
         return ask({"kind": "edit", "title": "Edit a file", "detail": reason or "", "diff": clip(diff, MAX_DIFF)})
-    if any(vendor(path) for path in expanded):
-        return deny(VENDOR_MESSAGE)
+    if any(vendor(path, base) for path in expanded):
+        return deny(worded(VENDOR_MESSAGE, base))
     if all(personal(path, home) for path in expanded):
         return allow(paths=expanded)
     shown = [display(path, home) for path in expanded]
@@ -295,7 +357,7 @@ def program(argv):
     return name
 
 
-def refusals(command, depth=0, fed=False):
+def refusals(command, depth=0, fed=False, base="nixos"):
     """The refusal for any command in a command line, every pipeline stage,
     chained command, subshell, substitution and shell -c script; "" if none.
     FED: the line's input is fed to it, so a shell in it may read a script."""
@@ -304,18 +366,18 @@ def refusals(command, depth=0, fed=False):
     except shell.TooDeep:
         return NESTED_MESSAGE
     for argv in found or []:
-        message = refusal(argv, depth, fed or getattr(argv, "fed", False))
+        message = refusal(argv, depth, fed or getattr(argv, "fed", False), base)
         if message:
             return message
     return ""
 
 
-def nested_refusals(lines, depth, fed):
+def nested_refusals(lines, depth, fed, base="nixos"):
     """refusals() of the command lines a command hands on (bash -c, eval)."""
     for line in lines:
         if depth >= MAX_NESTING:
             return NESTED_MESSAGE
-        message = refusals(line, depth + 1, fed)
+        message = refusals(line, depth + 1, fed, base)
         if message:
             return message
     return ""
@@ -439,7 +501,7 @@ def joined(name, args):
     return " ".join(args)
 
 
-def refusal(argv, depth=0, fed=False):
+def refusal(argv, depth=0, fed=False, base="nixos"):
     words = list(argv)
     # Assignments, env with its options, and the shell's own words before a
     # command (if, then, do, a group's {, !, time).
@@ -455,23 +517,23 @@ def refusal(argv, depth=0, fed=False):
         # The wrapped command is always shorter, so no depth limit is needed:
         # `nohup nohup nohup nohup sudo …` is read to its end.
         command = wrapped(name, words[1:])
-        message = refusal(command, depth, fed) if command else ""
+        message = refusal(command, depth, fed, base) if command else ""
         if message:
             return message
     if name in JOINED:
-        message = nested_refusals([joined(name, words[1:])], depth, fed)
+        message = nested_refusals([joined(name, words[1:])], depth, fed, base)
         if message:
             return message
     if name == "flock":
         # flock FILE -c COMMAND hands COMMAND to a shell.
         scripts = [script for option, script in zip(words[1:], words[2:], strict=False)
                    if option in ("-c", "--command")]
-        message = nested_refusals(scripts, depth, fed)
+        message = nested_refusals(scripts, depth, fed, base)
         if message:
             return message
     if name in SHELLS:
         lines, script, reads_input = shell_call(name, words[1:])
-        message = nested_refusals(lines, depth, fed)
+        message = nested_refusals(lines, depth, fed, base)
         if message:
             return message
         # `echo reboot | bash`, `bash <<< TEXT`, `bash /dev/stdin`, `bash <(curl …)`.
@@ -498,11 +560,61 @@ def refusal(argv, depth=0, fed=False):
     if name == "cybex" and verbs[:1] == ["update"] and len(verbs) > 1 \
             and verbs[1] in ("rollback", "confirm", "retry-failed"):
         return RECOVERY_MESSAGE
-    if name == "cybex" and (may_touch_flathub(app_change(words[1:])) or flathub_change(verbs)):
+    if name == "cybex" and (may_touch_flathub(app_change(words[1:], base)) or flathub_change(verbs)):
         return FLATHUB_MESSAGE
     if name == "flatpak" and verbs[:1] and verbs[0] in FLATPAK_CHANGES:
         return FLATHUB_MESSAGE
+    if base == "arch":
+        return arch_refusal(name, words[1:], verbs)
     return ""
+
+
+def arch_refusal(name, args, verbs):
+    """Arch Linux's package and boot tools, which would change the running
+    system behind the updater's back (docs/arch.md)."""
+    if name in PACKAGE_BUILDERS:
+        return PACKAGES_MESSAGE
+    # -F and -T only read; a line with no or several operations does nothing.
+    if name == "pacman" and pacman_operation(args) in PACMAN_CHANGES and not pacman_read_only(args):
+        return PACKAGES_MESSAGE
+    if name in BOOT_COMMANDS:
+        return BOOT_MESSAGE
+    # btrfs takes unique prefixes: `btrfs sub del`, `btrfs su set`.
+    if name == "btrfs" and len(verbs) > 1 and len(verbs[0]) > 1 and "subvolume".startswith(verbs[0]) \
+            and ("delete".startswith(verbs[1]) or len(verbs[1]) > 1 and "set-default".startswith(verbs[1])):
+        return BOOT_MESSAGE
+    return ""
+
+
+def pacman_operation(args):
+    """pacman's operation letter (Q, S, R…); "" for none or several."""
+    found = set()
+    for arg in args:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            # getopt takes abbreviations (--rem): count every operation one may name.
+            flag = arg.split("=", 1)[0]
+            found.update(letter for option, letter in PACMAN_OPERATIONS.items()
+                         if option == flag or len(flag) > 3 and option.startswith(flag))
+        elif arg.startswith("-") and len(arg) > 1:
+            found.update(letter for letter in arg[1:] if letter.isupper())
+    return found.pop() if len(found) == 1 else ""
+
+
+def pacman_read_only(args):
+    """pacman -Q… (the local database) and -Si, -Ss, -Sl, -Sg (the sync
+    databases) and -T, which change nothing; -V and --help only print."""
+    operation = pacman_operation(args)
+    if operation in ("Q", "T", "V", "h"):
+        return True
+    if operation != "S":
+        return False
+    letters = {letter for arg in args if arg.startswith("-") and not arg.startswith("--")
+               for letter in arg[1:] if not letter.isupper()}
+    longs = {arg.split("=", 1)[0] for arg in args if arg.startswith("--") and arg != "--"} - {"--sync"}
+    return bool(letters | longs) and letters <= PACMAN_SYNC_READS and longs <= PACMAN_SYNC_READS_LONG \
+        and bool(letters & set("islg") or longs & {"--info", "--search", "--list", "--groups"})
 
 
 def flathub_change(verbs):
@@ -585,7 +697,7 @@ def abbreviates(word, option, shortest):
     return len(flag) >= shortest and flag.startswith("--") and option.startswith(flag)
 
 
-def read_only(argv):
+def read_only(argv, base="nixos"):
     name = program(argv)
     args = argv[1:]
     if not name or any("$" in word and not HOME_VARIABLE.match(word) for word in argv):
@@ -632,6 +744,8 @@ def read_only(argv):
     # fetch from the network and build through import-from-derivation.
     if name == "nix":
         return args == ["--version"]
+    if name == "pacman" and base == "arch":
+        return pacman_read_only(args)
     return False
 
 
@@ -671,7 +785,7 @@ def long_option(word, names):
     return found[0] if len(found) == 1 else ""
 
 
-def app_change(args):
+def app_change(args, base="nixos"):
     """`cybex [--json] apps [--json] install|remove …`, read the way
     lifecycle/cybexos/cli.py's argparse reads it (options anywhere, unique
     abbreviations, --source=S, -- before names, names with spaces): (verb,
@@ -726,7 +840,7 @@ def app_change(args):
             yes = True
         else:
             return None
-    if source not in APP_SOURCES or not names:
+    if source not in (ARCH_APP_SOURCES if base == "arch" else APP_SOURCES) or not names:
         return None
     return verb, source, names, json_mode, yes
 
@@ -736,8 +850,8 @@ def stages_for_nixos(verb, source, names):
     lifecycle/cybexos/cli_flows.py resolves it. An install with the auto
     source takes a Flathub ID from Flathub; a removal with it may match an
     installed Flathub app by ID or by display name, so only --source nix is
-    sure."""
-    if source == "nix":
+    sure. Arch Linux's packaged source stages the same way."""
+    if source in NATIVE_SOURCES:
         return True
     return verb == "install" and source == "auto" and not any(FLATHUB_ID.fullmatch(name) for name in names)
 
@@ -749,19 +863,20 @@ def may_touch_flathub(change):
     return change == UNREADABLE or not stages_for_nixos(*change[:3])
 
 
-def decide_command(command, home=None, status_path=None, depth=0):
+def decide_command(command, home=None, status_path=None, depth=0, base=None):
     if not isinstance(command, str) or not command.strip():
         return ask({"kind": "command", "title": "Run a command", "detail": "", "command": ""})
+    base = base or os_base()
     command = command.strip()
-    message = refusals(command)
+    message = refusals(command, base=base)
     if message:
-        return deny(message)
+        return deny(worded(message, base))
     pipelines = command_list(command)
     if pipelines is not None and len(pipelines) == 1 and len(pipelines[0]) == 1:
         argv = pipelines[0][0]
         name = program(argv)
         if name in SHELLS and len(argv) == 3 and argv[1] in ("-c", "-lc", "-cl", "-ec", "-ce") and depth < 3:
-            inner = decide_command(argv[2], home, status_path, depth + 1)
+            inner = decide_command(argv[2], home, status_path, depth + 1, base)
             if inner.action != "ask":
                 return inner
         if name == "cybex":
@@ -774,7 +889,7 @@ def decide_command(command, home=None, status_path=None, depth=0):
             if verbs[:2] == ["software", "stage"] and len(verbs) == 3:
                 return allow(step="Waiting for administrator authentication", step_kind="install")
             # refusals() turned away anything that may touch Flathub.
-            change = app_change(argv[1:])
+            change = app_change(argv[1:], base)
             if change not in (None, UNREADABLE):
                 verb, source, names, json_mode, yes = change
                 if json_mode and not yes and all(APP_NAME.fullmatch(name) for name in names) \
@@ -783,22 +898,23 @@ def decide_command(command, home=None, status_path=None, depth=0):
             if verbs[:2] == ["update", "apply"] and len(verbs) == 4:
                 card = apply_card(command, verbs[2], status_path)
                 return ask(card, key=None)
-    if pipelines is not None and all(read_only(stage) for stages in pipelines for stage in stages):
+    if pipelines is not None and all(read_only(stage, base) for stages in pipelines for stage in stages):
         return allow()
     card = {"kind": "command", "title": "Run a command", "detail": "", "command": clip(command, 4000)}
     return ask(card, key=("command", command))
 
 
-def decide_tool(name, tool_input, home, status_path=None):
+def decide_tool(name, tool_input, home, status_path=None, base=None):
     """Claude Code's can_use_tool: one tool call and its input."""
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     if name in READ_ONLY_TOOLS:
         return allow()
     if name == "Bash":
-        return decide_command(tool_input.get("command"), home, status_path)
+        return decide_command(tool_input.get("command"), home, status_path, base=base)
     if name in EDIT_TOOLS:
         path = tool_input.get(EDIT_TOOLS[name])
-        decision = decide_edit([path] if isinstance(path, str) else [], home, edit_preview(name, tool_input))
+        decision = decide_edit([path] if isinstance(path, str) else [], home, edit_preview(name, tool_input),
+                               base=base)
         return decision
     if name.startswith("mcp__cybexos__"):
         # Cybex OS's own desktop tools: the service decides on every call

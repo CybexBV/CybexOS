@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -485,3 +486,82 @@ class CatalogueAndCheckTests(unittest.TestCase):
         fallback = software.search('gimp', config=self.config, installed=installed, cache=cache, run=Nix())
         self.assertEqual(fallback['results'][0]['attribute'], 'gimp')
         self.assertIsNone(software.SearchIndex.load(cache, 'wrong-identity'))
+
+
+class ArchCatalogueTests(unittest.TestCase):
+    """desktop/software/arch-packages.json: every Software app, profile and
+    default-app choice resolved for Arch Linux, checked by
+    `scripts/software-catalogue --check` and read by the Arch updater."""
+
+    def setUp(self):
+        from importlib.machinery import SourceFileLoader
+        from importlib.util import module_from_spec, spec_from_loader
+        path = lifecycle.ROOT / 'scripts/software-catalogue'
+        spec = spec_from_loader('software_catalogue', SourceFileLoader('software_catalogue', str(path)))
+        self.catalogue = module_from_spec(spec)
+        spec.loader.exec_module(self.catalogue)
+        self.sources = self.catalogue.sources()
+        self.arch = json.loads(self.catalogue.ARCH_PACKAGES.read_text())
+
+    def problems(self, change):
+        arch = json.loads(json.dumps(self.arch))
+        change(arch)
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (directory / 'arch-packages.json').write_text(json.dumps(arch))
+        with patch.object(self.catalogue, 'ARCH_PACKAGES', directory / 'arch-packages.json'):
+            return self.catalogue.arch_problems(self.sources)
+
+    def test_every_app_profile_and_role_resolves_without_the_aur(self):
+        self.assertEqual(self.catalogue.arch_problems(self.sources), [])
+        self.assertEqual(set(self.arch['apps']), {app[0] for app in self.sources['apps']})
+        self.assertEqual(list(self.arch['profiles']), [profile['id'] for profile in self.sources['profiles']])
+        self.assertEqual(list(self.arch['roles']), list(self.catalogue.ROLES))
+        values = list(self.arch['apps'].values())
+        for profile in self.arch['profiles'].values():
+            values += profile['features']
+            for value in profile['includes'].values():
+                values += value if isinstance(value, list) else [value]
+        values += [value for role in self.arch['roles'].values() for value in role.values()]
+        kinds = {value.partition(':')[0] for value in values}
+        self.assertLessEqual(kinds, {'core', 'extra', 'multilib', 'cybexos', 'vendor', 'flathub', 'web'})
+        # Proprietary apps come from their vendor's verified download or Flathub.
+        self.assertEqual(self.arch['apps']['chrome'], 'vendor:google-chrome')
+        self.assertTrue(self.arch['apps']['slack'].startswith('flathub:'))
+
+    def test_the_updater_reads_the_same_packages(self):
+        from cybexos.backends.arch import software as arch_software
+        mapping = arch_software.load_arch_mapping(self.catalogue.SOFTWARE)
+        for app_id, attribute, *_rest in self.sources['apps']:
+            kind, _, target = self.arch['apps'][app_id].partition(':')
+            with self.subTest(app=app_id):
+                expected = target if kind in ('core', 'extra', 'multilib', 'cybexos') else None
+                self.assertEqual(arch_software.translate_attribute(attribute, mapping), expected)
+
+    def test_a_wrong_resolution_is_named(self):
+        def unpinned(arch):
+            arch['apps']['gimp'] = 'aur:gimp-git'
+        def missing(arch):
+            del arch['apps']['krita']
+        def other_flathub(arch):
+            arch['apps']['slack'] = 'flathub:org.example.Other'
+        def stale_map(arch):
+            arch['gimp'] = 'gimp-git'
+        def included_from_flathub(arch):
+            arch['roles']['browser']['firefox'] = 'flathub:org.mozilla.firefox'
+        def unknown_vendor(arch):
+            arch['apps']['chrome'] = 'vendor:not-a-recipe'
+        def wrong_feature(arch):
+            arch['profiles']['gaming']['features'] = ['cybexos:cybexos-feature-docker']
+        cases = {
+            unpinned: "app gimp has no valid Arch resolution ('aur:gimp-git')",
+            missing: "apps differ from sources.json (missing ['krita']",
+            other_flathub: "app slack has no valid Arch resolution ('flathub:org.example.Other')",
+            stale_map: "the updater map says gimp is 'gimp-git', not 'gimp'",
+            included_from_flathub: 'role browser option firefox comes with Cybex OS, so it needs a system package',
+            unknown_vendor: "app chrome has no valid Arch resolution ('vendor:not-a-recipe')",
+            wrong_feature: "profile gaming features must be ['cybexos:cybexos-feature-steam']",
+        }
+        for change, problem in cases.items():
+            with self.subTest(change=change.__name__):
+                found = self.problems(change)
+                self.assertTrue(any(problem in line for line in found), found)

@@ -1,0 +1,33 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Change the login and disk password together (desktop/password), as
+# nix/packages/password.nix. The privileged worker is cybexos-lifecycle's
+# cybexos-password-worker, reached through polkit (org.cybexos.password).
+pkgname=cybexos-password
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS login and disk password dialog'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('python' 'pyside6' 'qt6-wayland' 'cybexos-lifecycle' 'polkit')
+makedepends=('git')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  install -Dm644 desktop/password/cybexos-password.py "$pkgdir/usr/lib/cybexos/cybexos-password.py"
+  install -d "$pkgdir/usr/bin"
+  cat >"$pkgdir/usr/bin/cybexos-password" <<'WRAPPER'
+#!/bin/sh
+CYBEXOS_PASSWORD_WORKER=/usr/bin/cybexos-password-worker PYTHONDONTWRITEBYTECODE=1 \
+  exec /usr/bin/python3 /usr/lib/cybexos/cybexos-password.py "$@"
+WRAPPER
+  chmod 755 "$pkgdir/usr/bin/cybexos-password"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,72 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Window titlebars for Hyprland: Omarchy's titlebars plugin with the Cybex OS
+# native patch, as nix/packages/titlebars.nix, built against Arch's own
+# Hyprland. Arch rolls forward, so only the Hyprland 0.57 implementation is
+# built here; NixOS keeps the older one for releases on an older Hyprland.
+#
+# A Hyprland plugin must match the exact compositor build it loads into. The
+# build records the installed Hyprland's ELF Build ID
+# (CYBEXOS_HYPRLAND_BUILD_ID) in the plugin and in titlebars.build-id. There
+# is deliberately no exact Hyprland version pin, which would hold back every
+# Arch Hyprland update: the staged update compares the recorded Build ID with
+# the new root's Hyprland and holds the update until [cybexos] has rebuilt
+# this package (docs/arch.md).
+pkgname=cybexos-titlebars
+pkgver=0.3.0
+pkgrel=1
+_cybexos=1.0.71
+_revision=b351b14bbed4b04ed55e6380e03784edcee68399
+pkgdesc='Cybex OS window titlebars plugin for Hyprland'
+arch=('x86_64')
+url='https://github.com/omacom/omarchy-hyprland-titlebars'
+license=('MIT' 'BSD-3-Clause')
+depends=('hyprland')
+makedepends=('git' 'cmake' 'ninja' 'binutils' 'pkgconf' 'hyprland')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${_cybexos}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("omarchy-titlebars-${_revision:0:7}.tar.gz::https://codeload.github.com/omacom/omarchy-hyprland-titlebars/tar.gz/${_revision}"
+        "CybexOS::${_cybexos_source}")
+sha256sums=('b0f9d943da34cdeec56dac70661d86e94f63eaf2ef3c7f327b13b6fb1f9cc4fd'
+            'SKIP')
+
+prepare() {
+  local hyprland
+  hyprland=$(pkg-config --modversion hyprland)
+  if [[ $(vercmp "$hyprland" 0.57) -lt 0 ]]; then
+    echo "Hyprland $hyprland is older than this plugin's 0.57 API" >&2
+    return 1
+  fi
+  rm -rf "$srcdir/titlebars"
+  cp -r "$srcdir/omarchy-hyprland-titlebars-$_revision" "$srcdir/titlebars"
+  patch -d "$srcdir/titlebars" -p1 <"$srcdir/CybexOS/desktop/hypr/titlebars-native-057.patch"
+}
+
+build() {
+  local build_id
+  # Arch's /usr/bin/Hyprland is the compositor ELF itself, not a wrapper.
+  build_id=$(readelf -n /usr/bin/Hyprland | sed -n 's/.*Build ID: //p')
+  [[ $build_id =~ ^[0-9a-f]{16,128}$ ]] || { echo "No Build ID in /usr/bin/Hyprland" >&2; return 1; }
+  printf 'CYBEXOS_HYPRLAND_BUILD_ID=%s\n' "$build_id" >"$srcdir/titlebars.build-id"
+  cmake -B "$srcdir/build" -S "$srcdir/titlebars" -G Ninja -DCMAKE_BUILD_TYPE=None \
+    -DCYBEXOS_HYPRLAND_BUILD_ID="$build_id"
+  cmake --build "$srcdir/build"
+}
+
+package() {
+  local plugin file
+  plugin=$(find "$srcdir/build" -maxdepth 2 -type f -name '*.so' -print -quit)
+  [[ -n $plugin ]] || { echo "The plugin was not built" >&2; return 1; }
+  install -Dm755 "$plugin" "$pkgdir/usr/lib/cybexos/titlebars.so"
+  install -Dm644 "$srcdir/titlebars.build-id" "$pkgdir/usr/lib/cybexos/titlebars.build-id"
+  # Where the desktop loads it, as on NixOS.
+  install -d "$pkgdir/etc/cybexos"
+  ln -s /usr/lib/cybexos/titlebars.so "$pkgdir/etc/cybexos/titlebars.so"
+  for file in LICENSE LICENSE.md COPYING; do
+    if [[ -f $srcdir/titlebars/$file ]]; then
+      install -Dm644 "$srcdir/titlebars/$file" "$pkgdir/usr/share/licenses/$pkgname/$file"
+    fi
+  done
+}

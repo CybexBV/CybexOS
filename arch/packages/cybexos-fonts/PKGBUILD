@@ -1,0 +1,114 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The desktop's own typefaces, as nix/packages/fonts.nix (desktop/fonts.json,
+# each file pinned by its SHA-256) and nix/packages/space-grotesk.nix (the
+# installer's vendored Space Grotesk). Every face is under the SIL Open Font
+# License or iA's free licence, so they may be redistributed. The sources
+# below are generated from desktop/fonts.json; keep them in step with it
+# (tests/arch/test_arch_packaging.py checks that).
+pkgname=cybexos-fonts
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS desktop typefaces: iA Writer, Figtree, Geist Mono, Google Sans Flex, Urbanist, Space Grotesk'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('OFL-1.1')
+depends=('fontconfig')
+makedepends=('git')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}"
+        'iAWriterMonoS-Bold.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Mono/Static/iAWriterMonoS-Bold.ttf'
+        'license-2eb84d6d03a9.txt::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Mono/LICENSE.md'
+        'iAWriterMonoS-BoldItalic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Mono/Static/iAWriterMonoS-BoldItalic.ttf'
+        'iAWriterMonoS-Italic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Mono/Static/iAWriterMonoS-Italic.ttf'
+        'iAWriterMonoS-Regular.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Mono/Static/iAWriterMonoS-Regular.ttf'
+        'iAWriterQuattroS-Bold.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Quattro/Static/iAWriterQuattroS-Bold.ttf'
+        'iAWriterQuattroS-BoldItalic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Quattro/Static/iAWriterQuattroS-BoldItalic.ttf'
+        'iAWriterQuattroS-Italic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Quattro/Static/iAWriterQuattroS-Italic.ttf'
+        'iAWriterQuattroS-Regular.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Quattro/Static/iAWriterQuattroS-Regular.ttf'
+        'iAWriterDuoS-Bold.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Duo/Static/iAWriterDuoS-Bold.ttf'
+        'iAWriterDuoS-BoldItalic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Duo/Static/iAWriterDuoS-BoldItalic.ttf'
+        'iAWriterDuoS-Italic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Duo/Static/iAWriterDuoS-Italic.ttf'
+        'iAWriterDuoS-Regular.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/f32c04c3058a75d7ce28919ce70fe8800817491b/iA%20Writer%20Duo/Static/iAWriterDuoS-Regular.ttf'
+        'iAWriterDuospace-Bold.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/b337fe1a4c93026268f70e4b2678371f3e89e2ce/iA%20Writer%20Duospace/TTF%20%28PC%29/iAWriterDuospace-Bold.ttf'
+        'iAWriterDuospace-BoldItalic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/b337fe1a4c93026268f70e4b2678371f3e89e2ce/iA%20Writer%20Duospace/TTF%20%28PC%29/iAWriterDuospace-BoldItalic.ttf'
+        'iAWriterDuospace-Italic.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/b337fe1a4c93026268f70e4b2678371f3e89e2ce/iA%20Writer%20Duospace/TTF%20%28PC%29/iAWriterDuospace-Italic.ttf'
+        'iAWriterDuospace-Regular.ttf::https://raw.githubusercontent.com/iaolo/iA-Fonts/b337fe1a4c93026268f70e4b2678371f3e89e2ce/iA%20Writer%20Duospace/TTF%20%28PC%29/iAWriterDuospace-Regular.ttf'
+        'Figtree[wght].ttf::https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/variable/Figtree%5Bwght%5D.ttf'
+        'license-140d37233e7f.txt::https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/OFL.txt'
+        'GeistMono[wght].ttf::https://raw.githubusercontent.com/vercel/geist-font/10dc7658f13c38a474cde201bb09a4617267545b/fonts/GeistMono/variable/GeistMono%5Bwght%5D.ttf'
+        'license-c683bfbcc7e0.txt::https://raw.githubusercontent.com/vercel/geist-font/10dc7658f13c38a474cde201bb09a4617267545b/OFL.txt'
+        'GoogleSansFlex[GRAD,ROND,opsz,slnt,wdth,wght].ttf::https://raw.githubusercontent.com/end-4/google-sans-flex/251aa5abd30496368f634e54ce2a508fe5a2fdfa/GoogleSansFlex-VariableFont_GRAD%2CROND%2Copsz%2Cslnt%2Cwdth%2Cwght.ttf'
+        'license-1d361a8f8e8c.txt::https://raw.githubusercontent.com/end-4/google-sans-flex/251aa5abd30496368f634e54ce2a508fe5a2fdfa/LICENSE'
+        'Urbanist[wght].ttf::https://raw.githubusercontent.com/coreyhu/Urbanist/cf64de52fe255c01a13db5f25c6deeb51a240311/fonts/variable/Urbanist%5Bwght%5D.ttf'
+        'license-93b568382826.txt::https://raw.githubusercontent.com/coreyhu/Urbanist/cf64de52fe255c01a13db5f25c6deeb51a240311/OFL.txt')
+sha256sums=('SKIP'
+            '76aa5b5b4f9091a9c686a2a6fe5ff3495bb791994d7079857e5b24ae98063743'
+            '2eb84d6d03a9af6e99816f82f50a77c26e7ff6681293f4619cd33a392a8c13b6'
+            'b0cf9571234528b0896aacf97eb3ec45712da40b8410c799fa43ea123bc19e35'
+            'c7e7e36e8167bf50f27e46c9cab447d04cc570bd388b998044e2e29f4cebc216'
+            '929605302a57250e712908cb5f6e1ce80c7d0accd5fd2555345f29a5e8d4e30b'
+            '40dbb1ffed472cdc96a0133073bc777a40782883678b80dfd31677d5963b72b9'
+            'f61aa3c97d611dec01c7414e07b9212a164501b6d1a800af0dcda11acf4eabb0'
+            '84c19517be57e8c0521f43a1d5c29766b1f0cb9353300e819b193da1b02f47ac'
+            '6e367e0e00e057d383680ffae7b64f520d06e1f96abd28bddd67d424fee8e8df'
+            '779963585007973753ba1c4aa85d67b21c29854c1f9730411d80dc0c879b0908'
+            '830443f3ec75a277ec00917a7ed0523a93869ea9a7ea5f8d9f1d643b25b6cd47'
+            '8e15abab476026abd362d079fd519e9c1220e0ab32b3ce3e4c13695af53e7153'
+            '454a20d2b4569ba66810f0f710bb022065cbaac11c82fdcef677545ab27329f2'
+            'a7d5781c76a42ef3a5b5666e19e694b8797fc9de0be60e6d6bbcfd6bb279420e'
+            '47ab6d0aa3f593bf71f0d5484fe919af245aec53ae9c7c4b51ad8e5256d0ae4b'
+            'c34803c11866af27a10fa283df01b56b1a7980f1229795b3f7ca95ccb70e82d1'
+            '58faf7d444401ca5260a09cfbbe04b7acfe74e6d5a5512dd2163cb29947cae1a'
+            'c8d9e77bb970c18f7b55fd2d8c91f86c9e9cc42696da9c3e7bc4fffba1d3ef5a'
+            '140d37233e7f3ce7313798befa9600893bcceaf41a55fa0fa5ad52f7f657a268'
+            '87c2aff9723544a9adaea19d92e42a33705c9723624801b6e0224c2206a6af0d'
+            'c683bfbcc7e087f5d37a54ef628f10387c451a83ddc459b151403a164ac46c90'
+            '2510a8b7a24beb1fe8163e9a49813ccfe96b5453444b9443d42665ca4fa320c9'
+            '1d361a8f8e8ce6e68457dcd93fb56e162e6baa3bbb7e7573a290d44399f6b57e'
+            'd176915de09db1b4a3e1a95f5523ed327c296c6731ea88ffc3ea1853482113bd'
+            '93b568382826c6f92eda0dc4807d0106b05141fb8348cd63ac996077e8cc47fa')
+
+# name file licence (from desktop/fonts.json)
+_fonts=(
+  'ia-writer-mono-bold' 'iAWriterMonoS-Bold.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-mono-bolditalic' 'iAWriterMonoS-BoldItalic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-mono-italic' 'iAWriterMonoS-Italic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-mono-regular' 'iAWriterMonoS-Regular.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-quattro-bold' 'iAWriterQuattroS-Bold.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-quattro-bolditalic' 'iAWriterQuattroS-BoldItalic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-quattro-italic' 'iAWriterQuattroS-Italic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-quattro-regular' 'iAWriterQuattroS-Regular.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duo-bold' 'iAWriterDuoS-Bold.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duo-bolditalic' 'iAWriterDuoS-BoldItalic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duo-italic' 'iAWriterDuoS-Italic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duo-regular' 'iAWriterDuoS-Regular.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duospace-bold' 'iAWriterDuospace-Bold.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duospace-bolditalic' 'iAWriterDuospace-BoldItalic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duospace-italic' 'iAWriterDuospace-Italic.ttf' 'license-2eb84d6d03a9.txt'
+  'ia-writer-duospace-regular' 'iAWriterDuospace-Regular.ttf' 'license-2eb84d6d03a9.txt'
+  'figtree' 'Figtree[wght].ttf' 'license-140d37233e7f.txt'
+  'geist-mono' 'GeistMono[wght].ttf' 'license-c683bfbcc7e0.txt'
+  'google-sans-flex' 'GoogleSansFlex[GRAD,ROND,opsz,slnt,wdth,wght].ttf' 'license-1d361a8f8e8c.txt'
+  'urbanist' 'Urbanist[wght].ttf' 'license-93b568382826.txt'
+)
+
+package() {
+  local i name file licence
+  local fonts="$pkgdir/usr/share/fonts/cybexos" licences="$pkgdir/usr/share/licenses/$pkgname"
+  install -d "$fonts" "$licences"
+  for ((i = 0; i < ${#_fonts[@]}; i += 3)); do
+    name=${_fonts[i]} file=${_fonts[i + 1]} licence=${_fonts[i + 2]}
+    install -Dm644 "$srcdir/$file" "$fonts/$file"
+    if [[ -n $licence ]]; then
+      install -Dm644 "$srcdir/$licence" "$licences/$name.txt"
+    fi
+  done
+  # Space Grotesk, the installer's face, from the Cybex OS tree.
+  cd "$srcdir/CybexOS/installer/kiosk/assets/fonts" || return 1
+  install -Dm644 -t "$fonts" SpaceGrotesk-Regular.ttf SpaceGrotesk-Medium.ttf SpaceGrotesk-Bold.ttf
+  install -Dm644 OFL-SpaceGrotesk.txt "$licences/space-grotesk.txt"
+}

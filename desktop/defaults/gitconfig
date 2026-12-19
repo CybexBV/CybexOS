@@ -5,9 +5,10 @@
 [delta]
   navigate = true
   side-by-side = true
+# gh from the NixOS system profile, Arch Linux's /usr/bin, or else PATH.
 [credential "https://github.com"]
   helper =
-  helper = !/run/current-system/sw/bin/gh auth git-credential
+  helper = "!f() { for gh in /run/current-system/sw/bin/gh /usr/bin/gh; do if [ -x $gh ]; then exec $gh auth git-credential \"$@\"; fi; done; exec gh auth git-credential \"$@\"; }; f"
 [credential "https://gist.github.com"]
   helper =
-  helper = !/run/current-system/sw/bin/gh auth git-credential
+  helper = "!f() { for gh in /run/current-system/sw/bin/gh /usr/bin/gh; do if [ -x $gh ]; then exec $gh auth git-credential \"$@\"; fi; done; exec gh auth git-credential \"$@\"; }; f"

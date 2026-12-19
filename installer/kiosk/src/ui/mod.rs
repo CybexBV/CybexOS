@@ -284,6 +284,16 @@ impl App {
         let layout = self.statics.layouts.iter().find(|l| l.0 == draft.layout);
         store.set_layout_name(s(layout.map_or(draft.layout.as_str(), |l| l.1.as_str())));
         store.set_layout_code(s(draft.layout.to_uppercase()));
+        let bases = self.statics.base_choices();
+        let base = bases.iter().find(|b| b.0 == draft.base);
+        store.set_base_name(s(base.map_or(draft.base.as_str(), |b| b.1.as_str())));
+        store.set_arch(draft.arch());
+        store.set_bases(model(store.get_bases(),
+            bases
+                .iter()
+                .map(|(key, label, detail)| Choice { key: s(key), label: s(label), detail: s(detail), selected: *key == draft.base })
+                .collect(),
+        ));
         store.set_languages(model(store.get_languages(),
             self.statics
                 .languages

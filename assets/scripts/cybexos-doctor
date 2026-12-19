@@ -53,6 +53,8 @@ SYS = Path('/sys')
 ETC = Path('/etc')
 RUN = Path('/run')
 PROC = Path('/proc')
+USR = Path('/usr')
+EFI = Path('/efi')
 
 _deadline = [time.monotonic() + DEADLINE]
 
@@ -108,9 +110,16 @@ def json_or_none(text):
         return None
 
 
+def system_base():
+    """The installation's base from release.json: "arch", or "nixos" by default."""
+    release = json_or_none(read(ETC / 'cybexos/release.json'))
+    return 'arch' if isinstance(release, dict) and release.get('base') == 'arch' else 'nixos'
+
+
 def tool(name):
     """Resolve a packaged Cybex OS helper in the current user's environment."""
-    for candidate in (shutil.which(name), Path.home() / '.local/bin' / name, Path('/run/current-system/sw/bin') / name):
+    for candidate in (shutil.which(name), Path.home() / '.local/bin' / name, Path('/run/current-system/sw/bin') / name,
+                      Path('/usr/bin') / name):
         if candidate and os.access(candidate, os.X_OK):
             return str(candidate)
     return name
@@ -380,9 +389,10 @@ def check_drivers():
     if not missing:
         return finding('ok', 'Every network, storage, sound, camera and USB device has a driver.', missing=[])
     names = [f"{device['name']} ({device['kind']})" for device in missing]
+    distribution = 'Arch Linux' if system_base() == 'arch' else 'NixOS'
     return finding('problem', f"{plural(len(missing), 'device')} without a driver: {listing(names)}.",
                    'A device without a kernel driver does not work. The kernel log (`journalctl -k -b`) may say '
-                   'why; some devices need a driver that NixOS packages separately.', missing=missing)
+                   f'why; some devices need a driver that {distribution} packages separately.', missing=missing)
 
 
 # Kernel lines naming a firmware file a driver asked for but did not find.
@@ -585,12 +595,28 @@ def size(value):
     return f'{value / 1e9:.1f} GB' if value < 1e12 else f'{value / 1e12:.2f} TB'
 
 
+def btrfs_root():
+    """Arch: the root filesystem type and its Btrfs subvolume, and the boot snapshots kept on /efi."""
+    code, output, _ = run(['findmnt', '-n', '-o', 'FSTYPE,OPTIONS', '/'])
+    fstype, _, options = output.strip().partition(' ') if code == 0 else ('', '', '')
+    subvolume = next((option.split('=', 1)[1] for option in options.strip().split(',')
+                      if option.startswith('subvol=')), None)
+    try:
+        # Each boot snapshot is one manifest file, /efi/cybexos/snapshots/<id>.json.
+        snapshots = sum(1 for entry in (EFI / 'cybexos/snapshots').iterdir()
+                        if entry.suffix == '.json' and entry.is_file() and not entry.is_symlink())
+    except OSError:
+        snapshots = None
+    return {'rootFilesystem': fstype or None, 'rootSubvolume': subvolume, 'snapshots': snapshots}
+
+
 def check_storage():
     root = usage('/')
     if root is None or not root[0]:
         return finding('unknown', 'Free space could not be read.', filesystems=[])
     filesystems = []
-    for mount in ('/', '/home', '/nix'):
+    arch = system_base() == 'arch'
+    for mount in ('/', '/home', '/efi') if arch else ('/', '/home', '/nix'):
         values = root if mount == '/' else usage(mount)
         # Same filesystem (or a btrfs subvolume sharing its space): already shown.
         if values is None or not values[0] or (mount != '/' and (values[2] == root[2] or values[:2] == root[:2])):
@@ -602,15 +628,16 @@ def check_storage():
                             'state': state})
     worst = next((state for state in ('problem', 'suggestion') if any(fs['state'] == state for fs in filesystems)),
                  'ok')
+    extra = {'system': btrfs_root()} if arch else {}
     if worst == 'ok':
         free = ', '.join(f"{size(fs['freeBytes'])} free on {fs['mount']}" for fs in filesystems)
-        return finding('ok', f'Enough free space ({free}).', filesystems=filesystems)
+        return finding('ok', f'Enough free space ({free}).', filesystems=filesystems, **extra)
     low = [fs for fs in filesystems if fs['state'] == worst]
     summary = '; '.join(f"only {size(fs['freeBytes'])} ({fs['freePercent']:g} %) free on {fs['mount']}" for fs in low)
     return finding(worst, summary[0].upper() + summary[1:] + '.',
                    'Updates need room to prepare the next system. Settings → Storage & cleanup reviews old '
                    'system versions to remove; large files in Downloads and the trash are worth checking too.',
-                   filesystems=filesystems)
+                   filesystems=filesystems, **extra)
 
 
 def check_battery():
@@ -688,6 +715,11 @@ def hyprland_signature():
 
 SKILL_SLOTS = ('.claude/skills/cybexos', '.codex/skills/cybexos', '.agents/skills/cybexos')
 SKILL_LINK = '/run/current-system/sw/share/cybexos/skill'
+ARCH_SKILL_LINK = '/usr/share/cybexos/skill'
+
+
+def skill_link():
+    return ARCH_SKILL_LINK if system_base() == 'arch' else SKILL_LINK
 
 
 def skill_version(path):
@@ -705,7 +737,7 @@ def outdated_skills(home):
     its place stays as it is (cybexos-personal-init never replaces it). A copy
     without a stamp predates stamped skills. Reads only; never touches a copy.
     """
-    installed = RUN / 'current-system/sw/share/cybexos/skill'
+    installed = USR / 'share/cybexos/skill' if system_base() == 'arch' else RUN / 'current-system/sw/share/cybexos/skill'
     current = skill_version(installed)
     if current is None:
         return None, []
@@ -713,7 +745,7 @@ def outdated_skills(home):
     for relative in SKILL_SLOTS:
         slot = home / relative
         try:
-            if slot.is_symlink() and os.readlink(slot) in (SKILL_LINK, str(installed)):
+            if slot.is_symlink() and os.readlink(slot) in (skill_link(), str(installed)):
                 continue
             if not slot.is_dir():
                 continue
@@ -734,7 +766,7 @@ def check_desktop(scrub):
             f"older than the installed one ({installed}); coding agents read the old text." if stale else '')
     advice = (f'Cybex OS never replaces a copy you made. To follow the installed skill again, move the {copies} '
               f'away, then run systemctl --user start cybexos-agent-skills.service: each empty slot is then '
-              f'linked to {SKILL_LINK}. Or compare with that folder.'
+              f'linked to {skill_link()}. Or compare with that folder.'
               if stale else '')
     problems, unknown = [], []
     signature = hyprland_signature()
@@ -867,7 +899,11 @@ def check_laptop():
     profile = profile if isinstance(profile, dict) else {}
     active = profile.get('xps') == model['sku'] if model['kind'] == 'xps' else profile.get(model['kind']) is True
     issues = laptop_issues(model)
-    if not active:
+    if not active and system_base() == 'arch':
+        issues.append(('suggestion', f"This {model['name']} has no hardware profile.",
+                       f"Its fixes apply only with the profile. Turn on the {model['name']} hardware profile in "
+                       '/etc/cybexos/machine.json, stage it with `cybex update stage local` and apply the change.'))
+    elif not active:
         issues.append(('suggestion', f"This {model['name']} has no hardware profile.",
                        f"Its fixes apply only with the profile. Add `{model['profile']}` inside `cybexos = {{ … }}` "
                        'in /etc/nixos/machine.nix, stage it with `cybex update stage local` and apply the change.'))

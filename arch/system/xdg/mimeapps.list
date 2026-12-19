@@ -1,0 +1,33 @@
+# The installation's default apps (nix/modules/applications.nix). A
+# person's own choices in ~/.config/mimeapps.list come first. Each list falls
+# back to the next app when the first isn't installed: Google Chrome comes
+# with the proprietary apps (arch/vendor), Firefox otherwise.
+[Default Applications]
+x-scheme-handler/http=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/https=google-chrome.desktop;firefox.desktop;
+text/html=google-chrome.desktop;firefox.desktop;
+application/xhtml+xml=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/about=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/unknown=google-chrome.desktop;firefox.desktop;
+text/plain=org.gnome.TextEditor.desktop;
+application/pdf=org.gnome.Evince.desktop;
+image/png=imv.desktop;
+image/jpeg=imv.desktop;
+image/webp=imv.desktop;
+video/mp4=mpv.desktop;
+video/webm=mpv.desktop;
+video/x-matroska=mpv.desktop;
+audio/mpeg=mpv.desktop;
+audio/flac=mpv.desktop;
+audio/ogg=mpv.desktop;
+audio/x-vorbis+ogg=mpv.desktop;
+audio/x-opus+ogg=mpv.desktop;
+audio/mp4=mpv.desktop;
+audio/x-wav=mpv.desktop;
+inode/directory=folio.desktop;
+x-scheme-handler/goa-oauth2=org.gnome.OnlineAccounts.OAuth2.desktop;
+x-scheme-handler/com.googleusercontent.apps.44438659992-7kgjeitenc16ssihbtdjbgguch7ju55s=org.gnome.OnlineAccounts.OAuth2.desktop;
+
+[Added Associations]
+x-scheme-handler/goa-oauth2=org.gnome.OnlineAccounts.OAuth2.desktop;
+x-scheme-handler/com.googleusercontent.apps.44438659992-7kgjeitenc16ssihbtdjbgguch7ju55s=org.gnome.OnlineAccounts.OAuth2.desktop;

@@ -1,0 +1,12 @@
+# Restore display policy after lid and dock changes (nix/modules/desktop.nix).
+[Unit]
+Description=Restore display policy after lid and dock changes
+PartOf=hyprland-session.target
+
+[Service]
+ExecStart=/usr/bin/external-monitor-toggle
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=hyprland-session.target

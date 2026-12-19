@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 
+from . import paths
 from .common import Failure, atomic, locked, read, syncdir
 
 STATE = Path('/var/lib/cybexos/passwordless-sudo')
@@ -23,6 +24,17 @@ def status(state=STATE, config=CONFIG):
             'enabled': (state / RULE).is_file(), 'user': settings.get('user', '')}
 
 
+def _trusted_visudo(visudo):
+    if not isinstance(visudo, str):
+        return False
+    base = paths.os_base()
+    if not paths.is_trusted_system_binary(visudo, base=base):
+        return False
+    if base == 'arch':
+        return os.path.realpath(visudo) == '/usr/bin/visudo'
+    return visudo.startswith('/nix/store/')
+
+
 def change(action, state=STATE, config=CONFIG):
     if action not in ('enable', 'disable'):
         raise Failure('Choose enable or disable')
@@ -33,8 +45,7 @@ def change(action, state=STATE, config=CONFIG):
     # Turning it off always works, even after a personal module removed the
     # account from wheel; turning it on needs the declared contract.
     if action == 'enable' and (settings.get('available') is not True or not isinstance(user, str)
-                               or not USER.fullmatch(user) or not isinstance(visudo, str)
-                               or not visudo.startswith('/nix/store/')):
+                               or not USER.fullmatch(user) or not _trusted_visudo(visudo)):
         raise Failure('Sudo without password is unavailable in this system configuration')
     rule = state / RULE
     with locked(state / 'operation.lock'):

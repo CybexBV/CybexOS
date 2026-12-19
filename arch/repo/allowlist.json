@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "allowedPackages": [
+    "cybexos-keyring", "cybexos-desktop", "cybexos-assistant", "cybexos-lifecycle",
+    "cybexos-system", "cybexos-plymouth", "cybexos-sddm-theme", "cybexos-boot-theme",
+    "cybexos-symbols-font", "cybexos-goa-account", "cybexos-encryption-check",
+    "cybexos-password", "cybexos-lid-guard", "cybexos-micmute-led", "cybexos-titlebars",
+    "cybexos-fonts", "folio", "omasnap", "omawrite", "voxtype-cybexos", "mdview",
+    "t3code-desktop", "codex", "bibata-cursors", "wayfreeze", "oh-my-posh",
+    "quickshell-cybexos",
+    "cybexos-feature-developer", "cybexos-feature-steam", "cybexos-feature-docker",
+    "cybexos-feature-podman", "cybexos-feature-tailscale", "cybexos-feature-connected-widgets",
+    "cybexos-feature-lan-discovery", "cybexos-hardware-nvidia-open",
+    "cybexos-hardware-dell-xps-2026", "cybexos-hardware-hp-zbook-ultra-g1a",
+    "cybexos-hardware-framework-13-amd-7040", "cybexos-hardware-lenovo-thinkpad-t14-gen5-amd"
+  ],
+  "forbiddenPackages": [
+    "base", "base-devel", "bash", "filesystem", "coreutils", "util-linux", "glibc", "linux",
+    "linux-headers", "linux-firmware", "mkinitcpio", "systemd", "systemd-libs",
+    "systemd-sysvcompat",
+    "pacman", "archlinux-keyring", "sudo", "shadow", "pam", "polkit", "dbus", "openssh", "openssl",
+    "gnupg", "ca-certificates", "curl", "grub", "efibootmgr", "cryptsetup", "btrfs-progs",
+    "nftables", "networkmanager", "python", "hyprland", "hyprlock", "hypridle", "hyprsunset",
+    "xdg-desktop-portal-hyprland", "qt6-base", "qt6-declarative", "aquamarine", "hyprutils",
+    "hyprlang", "hyprcursor", "hyprgraphics", "google-chrome", "1password", "spotify", "chatgpt",
+    "chatgpt-desktop", "claude-code", "claude-code-bin", "ipu75xa-camera-bins", "brave-origin"
+  ],
+  "gplCorrespondingSource": [
+    "omawrite", "voxtype-cybexos", "quickshell-cybexos", "wayfreeze", "bibata-cursors"
+  ]
+}

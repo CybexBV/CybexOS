@@ -1,0 +1,28 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# HP ZBook Ultra G1a (board 8D01, AMD Strix Halo), as nix/modules/hardware.nix:
+# AMD PMF's Smart PC policies off (an empty /etc/modprobe.d file of the same
+# name turns them back on), and the AMD and MediaTek firmware it needs.
+pkgname=cybexos-hardware-hp-zbook-ultra-g1a
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS support files for the HP ZBook Ultra G1a'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('linux-firmware-amdgpu' 'linux-firmware-mediatek' 'linux-firmware-cirrus'
+  'sof-firmware' 'alsa-ucm-conf' 'vulkan-radeon')
+makedepends=('git')
+# Releases build the tagged source. CI (arch/repo/build-repo --local-source)
+# sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
+# built from that exact commit, never from an older tag.
+_cybexos_source="git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}"
+[[ -z ${CYBEXOS_LOCAL_SOURCE:-} ]] || _cybexos_source="git+file://${CYBEXOS_LOCAL_SOURCE}"
+source=("CybexOS::${_cybexos_source}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  install -Dm644 arch/hardware/modprobe.d/cybexos-hp-zbook-ultra-g1a.conf \
+    "$pkgdir/usr/lib/modprobe.d/cybexos-hp-zbook-ultra-g1a.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

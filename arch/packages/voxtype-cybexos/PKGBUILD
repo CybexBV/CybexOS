@@ -1,0 +1,86 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Voxtype with the Cybex OS dictation fixes, as nix/modules/default.nix's
+# dictationPackage: Vulkan acceleration, the ONNX Runtime engines (Arch's
+# onnxruntime runs Parakeet), comma-separated languages, the sliding window
+# and live preview patches. Arch does not package Voxtype.
+#
+# whisper.cpp turns its vector instructions off in reproducible builds; they
+# are turned back on, so dictation needs an x86-64-v3 CPU (AVX2, FMA, F16C,
+# BMI2). voxtype.service does not start on an older one.
+#
+# The patches are byte-identical copies of nix/patches/voxtype
+# (tests/arch/test_arch_packaging.py checks).
+pkgname=voxtype-cybexos
+pkgver=1.1.1
+pkgrel=1
+_commit=014c56105b2f071bb3457c51a95c38be380e5124
+pkgdesc='Push-to-talk dictation for Wayland with the Cybex OS fixes'
+arch=('x86_64')
+url='https://github.com/peteonrails/voxtype'
+license=('MIT')
+depends=('alsa-lib' 'vulkan-icd-loader' 'onnxruntime' 'oniguruma' 'sqlite'
+  'wtype' 'wl-clipboard' 'libnotify')
+makedepends=('git' 'cargo' 'cmake' 'clang' 'pkgconf' 'vulkan-headers' 'shaderc' 'glslang')
+provides=('voxtype')
+conflicts=('voxtype')
+source=("voxtype::git+https://github.com/peteonrails/voxtype.git#commit=${_commit}"
+        '01-comma-separated-languages.patch'
+        '02-parakeet-sliding-window.patch'
+        '03-sliding-window-backlog-and-whole-transcript.patch'
+        '04-daemon-live-preview-and-recordings.patch'
+        'voxtype.service'
+        'ggml-base.bin::https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin')
+noextract=('ggml-base.bin')
+sha256sums=('SKIP'
+            'b0efee53a30f55f91dbf9f3ea3c50ad7d1f08abe1816a2be1c3b7aa3035d64e2'
+            '5b6c13f0fc536d65c29384c6de23a872edb1d0059aa74aed45b76997fa44935d'
+            '03afc888b17c5d50e6d9b96758aed062d0c7e257c38c7c95d3958c3d97984802'
+            '134e53f4e3ca5d7a5afc98b39cc08b9a750d4bb194c5d14c47d217628f016504'
+            '87eadb48662b4c4ddac397507a7b1df20a1bac26ac2623a0d58312563d52c0cb'
+            '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe')
+
+_features='gpu-vulkan,parakeet-load-dynamic,moonshine,sensevoice,paraformer,dolphin,omnilingual'
+
+prepare() {
+  cd "$srcdir/voxtype" || return 1
+  local patch
+  for patch in "$srcdir"/0[1-4]-*.patch; do
+    patch -p1 <"$patch"
+  done
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$srcdir/voxtype" || return 1
+  export GGML_SSE42=ON GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON
+  export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=x86-64-v3"
+  # Arch's own onnxruntime and system libraries, not bundled copies.
+  export ORT_LIB_LOCATION=/usr/lib ORT_DYLIB_PATH=/usr/lib/libonnxruntime.so
+  export RUSTONIG_SYSTEM_LIBONIG=1 LIBSQLITE3_SYS_USE_PKG_CONFIG=1
+  CARGO_TARGET_DIR=target cargo build --frozen --release --features "$_features"
+}
+
+package() {
+  cd "$srcdir/voxtype" || return 1
+  install -Dm755 target/release/voxtype "$pkgdir/usr/bin/voxtype"
+  install -Dm644 config/default.toml "$pkgdir/usr/share/voxtype/default-config.toml"
+  local file
+  while IFS= read -r -d '' file; do
+    case ${file##*/} in
+      voxtype.bash) install -Dm644 "$file" "$pkgdir/usr/share/bash-completion/completions/voxtype" ;;
+      voxtype.fish) install -Dm644 "$file" "$pkgdir/usr/share/fish/vendor_completions.d/voxtype.fish" ;;
+      _voxtype) install -Dm644 "$file" "$pkgdir/usr/share/zsh/site-functions/_voxtype" ;;
+    esac
+  done < <(find . -path ./target -prune -o -type f \( -name voxtype.bash -o -name voxtype.fish -o -name _voxtype \) -print0)
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  # Whisper's base model (MIT), where Settings and the first-run config
+  # expect it, as on NixOS.
+  install -Dm644 "$srcdir/ggml-base.bin" "$pkgdir/usr/share/voxtype/models/ggml-base.bin"
+  install -d "$pkgdir/etc/cybexos/models"
+  ln -s /usr/share/voxtype/models/ggml-base.bin "$pkgdir/etc/cybexos/models/ggml-base.bin"
+
+  install -Dm644 "$srcdir/voxtype.service" "$pkgdir/usr/lib/systemd/user/voxtype.service"
+  install -d "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants"
+  ln -s ../voxtype.service "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants/voxtype.service"
+}

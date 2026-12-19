@@ -137,8 +137,8 @@ complete -c cybex -n '__cybex_using_subcommand apps; and test (__cybex_arg_count
 complete -c cybex -n '__cybex_using_subcommand apps; and test (__cybex_arg_count) -eq 1' -a update -d 'Update installed Flathub apps'
 complete -c cybex -n '__cybex_using_subcommand apps remove' -a '(__cybex_installed_apps)'
 complete -c cybex -n '__cybex_using_subcommand apps list' -l all -d 'Include built-in system packages'
-complete -c cybex -n '__cybex_using_subcommand apps list; or __cybex_using_subcommand apps search' -l source -xa 'all nix flathub' -d 'Filter app source'
-complete -c cybex -n '__cybex_using_subcommand apps info; or __cybex_using_subcommand apps install; or __cybex_using_subcommand apps remove' -l source -xa 'auto nix flathub' -d 'App source'
+complete -c cybex -n '__cybex_using_subcommand apps list; or __cybex_using_subcommand apps search' -l source -xa 'all nix arch flathub' -d 'Filter app source'
+complete -c cybex -n '__cybex_using_subcommand apps info; or __cybex_using_subcommand apps install; or __cybex_using_subcommand apps remove' -l source -xa 'auto nix arch flathub' -d 'App source'
 complete -c cybex -n '__cybex_using_subcommand apps install' -s y -l yes -d 'Install without asking'
 complete -c cybex -n '__cybex_using_subcommand apps remove' -s y -l yes -d 'Remove without asking'
 

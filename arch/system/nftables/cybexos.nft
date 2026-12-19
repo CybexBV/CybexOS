@@ -1,0 +1,56 @@
+#!/usr/bin/nft -f
+# The Cybex OS firewall, as nix/modules/security.nix: nothing comes in unless
+# it answers this computer's own traffic or is listed here. Installed as
+# /etc/nftables.conf by cybexos-system-apply.
+#
+# Only the cybexos table is replaced on a reload, never the whole ruleset,
+# so Docker, Podman and Tailscale keep their own tables. Like NixOS's
+# firewall it filters what comes in, not what is forwarded.
+#
+# The port sets hold the defaults (local network services and Steam on).
+# cybexos-system-apply rewrites the lines marked "cybexos:" from machine.json,
+# and adds the SSH port (/etc/cybexos/firewall.d/ssh.nft) when Settings'
+# SSH Server switch is on.
+
+table inet cybexos
+delete table inet cybexos
+
+table inet cybexos {
+  # cybexos:tcp LocalSend 53317 with local network services; Steam's local
+  # game transfer and Remote Play 27015, 27036-27037 with Steam too.
+  set tcp_accepted {
+    type inet_service
+    flags interval
+    elements = { 53317, 27015, 27036-27037 }
+  }
+
+  # cybexos:udp LocalSend 53317 and mDNS 5353 with local network services;
+  # Steam's 27015, 10400-10401 and 27031-27036 with Steam too.
+  set udp_accepted {
+    type inet_service
+    flags interval
+    elements = { 53317, 5353, 10400-10401, 27015, 27031-27036 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    iif lo accept
+    ct state vmap { invalid : drop, established : accept, related : accept }
+
+    # Ping, and what IPv6 needs to work at all (neighbour discovery, router
+    # adverts, path MTU), as NixOS's firewall allows.
+    icmp type echo-request accept
+    icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded,
+                  parameter-problem, nd-router-advert, nd-neighbor-solicit,
+                  nd-neighbor-advert, mld-listener-query } accept
+    # DHCPv6 answers to this computer's link-local address.
+    ip6 daddr fe80::/64 udp dport 546 accept
+
+    tcp dport @tcp_accepted accept
+    udp dport @udp_accepted accept
+
+    # Optional openings the machine's own settings add (the SSH Server).
+    include "/etc/cybexos/firewall.d/*.nft"
+  }
+}

@@ -29,6 +29,8 @@ Singleton {
     readonly property bool busy: actionProc.running || permissionRetry
     readonly property bool needsLogin: backendState === "NeedsLogin"
     readonly property bool needsApproval: backendState === "NeedsMachineAuth"
+    // The installation's base: Arch Linux keeps pkexec in /usr/bin.
+    readonly property string base: OsBase.base
     readonly property string statusText: actionError !== "" ? actionError
         : missing ? I18n.tr("Tailscale is not installed")
         : statusError !== "" ? I18n.tr("Tailscale service unavailable")
@@ -166,7 +168,7 @@ Singleton {
     function runAction(value, privileged) {
         actionProc.up = value;
         actionProc.privileged = privileged;
-        actionProc.command = TailscaleHelpers.command(value, privileged, actionProc.login);
+        actionProc.command = TailscaleHelpers.command(value, privileged, actionProc.login, root.base);
         actionProc.running = true;
         permissionRetry = false;
     }

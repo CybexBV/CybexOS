@@ -1,0 +1,96 @@
+#!/bin/bash
+# Fail closed when an out-of-tree DKMS module (NVIDIA, the optional XPS IPU7
+# camera) is not built for a kernel. The staged update runs this inside the
+# new root for the kernel it will boot; a non-zero exit stops staging and the
+# running system stays as it is (docs/arch.md, AGENTS.md "stock kernel").
+#
+#   cybexos-dkms-check [--kernel VERSION]...
+#
+# Without --kernel it checks every kernel in /usr/lib/modules that has a
+# vmlinuz. CYBEXOS_DKMS_ROOT and CYBEXOS_DKMS (a dkms executable) override the
+# paths for tests.
+set -euo pipefail
+
+root=${CYBEXOS_DKMS_ROOT:-}
+dkms=${CYBEXOS_DKMS:-dkms}
+kernels=()
+while (($# > 0)); do
+  case $1 in
+    --kernel)
+      (($# >= 2)) || { echo "--kernel needs a version" >&2; exit 2; }
+      kernels+=("$2")
+      shift 2
+      ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+if ((${#kernels[@]} == 0)); then
+  for vmlinuz in "$root"/usr/lib/modules/*/vmlinuz; do
+    [[ -e $vmlinuz ]] || continue
+    kernel=${vmlinuz%/vmlinuz}
+    kernels+=("${kernel##*/}")
+  done
+fi
+if ((${#kernels[@]} == 0)); then
+  echo "cybexos-dkms-check: no kernel to check" >&2
+  exit 1
+fi
+
+# The literal value dkms.conf gives KEY (the last assignment wins, as when
+# dkms sources it), or nothing when it is computed or absent. dkms.conf is
+# read, never run.
+conf_value() {
+  local line value='' pattern="^[[:space:]]*(export[[:space:]]+)?$2=(.*)$"
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ $pattern ]] || continue
+    value=${BASH_REMATCH[2]}
+    case $value in
+      \"*) value=${value#\"} value=${value%%\"*} ;;
+      \'*) value=${value#\'} value=${value%%\'*} ;;
+      *) value=${value%%[[:space:]]*} ;;
+    esac
+  done <"$1"
+  [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9._+:~-]*$ ]] || value=''
+  printf '%s' "$value"
+}
+
+# Every module source pacman installed for DKMS, as name/version. dkms names
+# the folder PACKAGE_NAME-PACKAGE_VERSION, and either part may contain a
+# hyphen (2025.1-3), so the names come from dkms.conf, not from the folder.
+status=0
+modules=()
+for conf in "$root"/usr/src/*/dkms.conf; do
+  [[ -e $conf ]] || continue
+  source_dir=${conf%/dkms.conf}
+  folder=${source_dir##*/}
+  name=$(conf_value "$conf" PACKAGE_NAME)
+  version=$(conf_value "$conf" PACKAGE_VERSION)
+  # A computed value: the folder still holds the other part.
+  if [[ -n $name && -z $version && $folder == "$name"-?* ]]; then
+    version=${folder#"$name"-}
+  elif [[ -z $name && -n $version && $folder == ?*-"$version" ]]; then
+    name=${folder%-"$version"}
+  fi
+  if [[ -z $name || -z $version ]]; then
+    echo "cybexos-dkms-check: $conf names no PACKAGE_NAME and PACKAGE_VERSION" >&2
+    status=1
+    continue
+  fi
+  modules+=("$name/$version")
+done
+((${#modules[@]} > 0)) || exit "$status"
+
+for kernel in "${kernels[@]}"; do
+  for module in "${modules[@]}"; do
+    name=${module%%/*} version=${module#*/}
+    line=$("$dkms" status -m "$name" -v "$version" -k "$kernel" 2>/dev/null || true)
+    if [[ $line != *": installed"* ]]; then
+      echo "cybexos-dkms-check: $name $version is not installed for kernel $kernel" >&2
+      status=1
+    elif [[ ! -d $root/usr/lib/modules/$kernel ]]; then
+      echo "cybexos-dkms-check: kernel $kernel has no module tree" >&2
+      status=1
+    fi
+  done
+done
+exit "$status"

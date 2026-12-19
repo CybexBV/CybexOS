@@ -3,7 +3,8 @@
 No secret crosses this API. fprintd keeps prints in its own root-only store,
 and a security-key registration is an opaque key handle and a public key.
 Enrolment goes through fprintd's own Polkit checks. Authentication policy is
-declared in personal NixOS modules and applied through the staged lifecycle.
+declared in personal NixOS modules (Arch Linux: /etc/cybexos/machine.json) and
+applied through the staged lifecycle.
 
 `python3 system_settings_security.py enroll FINGER` streams one enrolment as
 JSON lines from fprintd's EnrollStatus signal; SIGTERM cancels it.
@@ -32,10 +33,22 @@ FINGERS = ('right-index-finger', 'left-index-finger', 'right-thumb', 'left-thumb
 # another relying party never verify with the Cybex OS PAM steps.
 ORIGIN = 'pam://cybexos'
 FINGERPRINT_POLICY = Path('/etc/cybexos/fingerprint-enabled')
+# The installation's base, and Arch Linux's own machine declaration.
+RELEASE = Path('/etc/cybexos/release.json')
+MACHINE = Path('/etc/cybexos/machine.json')
 PAM_FILES = (Path('/etc/pam.d/sudo'), Path('/etc/pam.d/polkit-1'), Path('/etc/pam.d/cybexos-lock'))
 # KeyHandle,UserKey,CoseType,Options as pamu2fcfg writes them; '*' is the key
 # handle of a resident credential.
 CREDENTIAL = re.compile(r'^(?:\*|[A-Za-z0-9+/=_-]{8,1024}),[A-Za-z0-9+/=_-]{8,1024},[a-z0-9]{2,16},[+a-z]{0,64}$')
+
+
+def system_base():
+    """The installation's base from its release record (CYBEXOS_RELEASE_FILE overrides it); NixOS by default."""
+    try:
+        release = json.loads(Path(os.environ.get('CYBEXOS_RELEASE_FILE') or RELEASE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return 'nixos'
+    return 'arch' if isinstance(release, dict) and release.get('base') == 'arch' else 'nixos'
 
 
 class FprintError(Exception):
@@ -154,12 +167,14 @@ def render_mapping(user, credentials, others):
 
 class SecuritySettings:
     def __init__(self, fprintd=None, account=None, runner=run, nixos_policy=FINGERPRINT_POLICY,
-                 pam_files=PAM_FILES, which=shutil.which):
+                 pam_files=PAM_FILES, which=shutil.which, base=None, machine=MACHINE):
         self._fprintd = fprintd
         account = account or pwd.getpwuid(os.getuid())
         self.user, self.home = account.pw_name, Path(account.pw_dir)
         self.run = runner
         self.nixos_policy = Path(nixos_policy)
+        self.base = base or system_base()
+        self.machine = Path(machine)
         self.pam_files = tuple(Path(path) for path in pam_files)
         self.which = which
 
@@ -192,6 +207,16 @@ class SecuritySettings:
                 'stages': int(props.get('num-enroll-stages', 0) or 0)}, path
 
     def features(self):
+        if self.base == 'arch':
+            # machine.json's features.fingerprint, which is on unless the
+            # machine turns it off (cybexos-system-apply writes PAM from it).
+            try:
+                machine = json.loads(self.machine.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                return []
+            features = machine.get('features') if isinstance(machine, dict) else None
+            enabled = (features.get('fingerprint', True) if isinstance(features, dict) else True) is True
+            return ['with-fingerprint'] if enabled else []
         try:
             enabled = self.nixos_policy.read_text().strip() == 'enabled'
         except FileNotFoundError:
@@ -244,6 +269,9 @@ class SecuritySettings:
         enabled = request.get('enabled')
         if not isinstance(enabled, bool):
             raise ValueError('Invalid fingerprint setting')
+        if self.base == 'arch':
+            raise ValueError('Set features.fingerprint in /etc/cybexos/machine.json, then prepare it with cybex update stage local '
+                             'and apply the reviewed change. Enrolment remains available here.')
         raise ValueError('Set cybexos.authentication.fingerprint in /etc/nixos/local, then preview and apply with cybex update stage local. Enrolment remains available here.')
 
     # ── security keys ───────────────────────────────────────────────────

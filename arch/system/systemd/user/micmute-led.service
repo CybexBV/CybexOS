@@ -1,0 +1,16 @@
+# Laptop drivers light *::micmute from an ALSA capture switch, which the
+# SoundWire and AMD ACP digital microphones of current laptops lack. Follow
+# the default microphone instead, through logind (nix/modules/hardware.nix).
+[Unit]
+Description=Microphone mute light follows the default microphone
+PartOf=hyprland-session.target
+After=pipewire-pulse.service wireplumber.service
+ConditionPathExistsGlob=/sys/class/leds/*::micmute
+
+[Service]
+ExecStart=/usr/bin/cybexos-micmute-led
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=hyprland-session.target

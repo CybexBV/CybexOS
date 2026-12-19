@@ -1,0 +1,14 @@
+# GRUB marks each start pending in grubenv; this clears the mark once the
+# start got this far (nix/modules/default.nix). On Arch the ESP is /efi.
+[Unit]
+Description=Record that this start of Cybex OS finished
+After=multi-user.target
+RequiresMountsFor=/efi
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/cybexos-boot-started
+
+[Install]
+WantedBy=multi-user.target

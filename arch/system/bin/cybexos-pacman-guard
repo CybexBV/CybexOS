@@ -1,0 +1,58 @@
+#!/bin/bash
+# Runs before every pacman transaction (95-cybexos-unmanaged-pacman.hook).
+#
+# Cybex OS updates Arch by building a new root snapshot on the side
+# (docs/arch.md). pacman run by hand changes the running root instead, which
+# is allowed, but two things must not go wrong:
+# - While an update waits for its trial boot (pending.json), the next start
+#   leaves this root. What pacman changes here would not be in the new root,
+#   so the transaction stops, unless CYBEXOS_ALLOW_PACMAN=1 says the person
+#   knows.
+# - An update prepared before this transaction was made from the root as it
+#   was. It is marked stale (staged-stale.json), so the updater prepares it
+#   again rather than drop what pacman installs now.
+# The updater's own pacman runs inside the staged root with CYBEXOS_STAGING=1
+# and pass straight through.
+set -uo pipefail
+
+if [[ ${CYBEXOS_STAGING:-} == 1 ]]; then
+  exit 0
+fi
+
+state=${CYBEXOS_STATE_DIR:-/var/lib/cybexos}
+# Not a Cybex OS machine yet (the installer's bootstrap), or nothing staged.
+[[ -d $state ]] || exit 0
+
+pending=$state/pending.json
+status=$state/status.json
+stale=$state/staged-stale.json
+
+if [[ -s $pending ]]; then
+  echo "==> Cybex OS has an update waiting for a restart ($pending)." >&2
+  echo "    Changes pacman makes now would be left behind when the computer restarts into it." >&2
+  if [[ ${CYBEXOS_ALLOW_PACMAN:-} == 1 ]]; then
+    echo "    CYBEXOS_ALLOW_PACMAN=1: continuing anyway." >&2
+  else
+    echo "    Restart first, or discard the update (cybex update discard), then run pacman again." >&2
+    echo "    To continue anyway: sudo CYBEXOS_ALLOW_PACMAN=1 pacman ..." >&2
+    exit 1
+  fi
+fi
+
+# status.json is the updater's own record; it is read, never written here.
+if [[ -s $status ]] && grep -Eq '"state"[[:space:]]*:[[:space:]]*"ready"' "$status"; then
+  transaction=$(grep -Eo '"transaction"[[:space:]]*:[[:space:]]*"[A-Za-z0-9._:-]*"' "$status" \
+    | head -n 1 | sed -E 's/.*"([A-Za-z0-9._:-]*)"$/\1/')
+  now=$(date +%s)
+  temporary=$(mktemp "$state/.staged-stale.XXXXXX") || exit 0
+  printf '{"schema": 1, "reason": "pacman", "at": %s, "transaction": "%s"}\n' \
+    "$now" "$transaction" >"$temporary"
+  chmod 0644 "$temporary"
+  if mv -f "$temporary" "$stale"; then
+    echo "==> The prepared Cybex OS update was made before this pacman run." >&2
+    echo "    It will be prepared again so it includes these changes." >&2
+  else
+    rm -f "$temporary"
+  fi
+fi
+exit 0
