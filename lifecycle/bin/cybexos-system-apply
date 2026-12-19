@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Reconcile a staged or fresh Arch Linux root from `/etc/cybexos/machine.json`."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from cybexos.backends.arch.machine import apply_machine_config
+from cybexos.cli import entry
+from cybexos.common import Failure
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog='cybexos-system-apply',
+        description='Idempotently reconcile an Arch Linux root from /etc/cybexos/machine.json.',
+    )
+    parser.add_argument(
+        '--root',
+        type=Path,
+        default=Path('/'),
+        help='Target root directory to reconcile (must be a staged or fresh target root).',
+    )
+    parser.add_argument(
+        '--machine',
+        type=Path,
+        default=None,
+        help='Explicit path to machine.json (defaults to <root>/etc/cybexos/machine.json).',
+    )
+    parser.add_argument(
+        '--in-staged-root',
+        action='store_true',
+        help='Acknowledge invocation inside an isolated staged root namespace at /.',
+    )
+    parser.add_argument(
+        '--json',
+        action='store_true',
+        help='Print structured JSON summary.',
+    )
+    args = parser.parse_args()
+    resolved_root = args.root.resolve()
+    if resolved_root == Path('/') and not args.in_staged_root:
+        raise Failure(
+            'Refusing to mutate the running root in place. '
+            'Pass --root <staged-root> or run inside a staged namespace with --in-staged-root.'
+        )
+    result = apply_machine_config(resolved_root, args.machine)
+    if args.json:
+        print(json.dumps(result, sort_keys=True))
+    else:
+        print(
+            f'Reconciled {len(result["written"])} managed files and '
+            f'{len(result["enabledServices"])} services in {resolved_root}.'
+        )
+
+
+if __name__ == '__main__':
+    entry(main)

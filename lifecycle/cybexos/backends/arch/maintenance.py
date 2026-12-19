@@ -1,0 +1,426 @@
+"""Immediate retention policy and protected Btrfs snapshot + ESP blob cleanup for Arch Linux."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import time
+from typing import Any
+import uuid
+
+from ... import maintenance as shared_maintenance
+from ...common import Failure, Runner, atomic, locked, read, syncdir
+from . import boot as arch_boot
+from . import btrfs
+
+POLICY_FILE = 'maintenance-policy.json'
+PINS_FILE = 'maintenance-pins.json'
+STATUS_FILE = 'maintenance-status.json'
+PREVIEW_FILE = 'maintenance-preview.json'
+PENDING_FILE = 'maintenance-pending.json'
+
+
+def load_policy(state: str | Path) -> dict[str, Any]:
+    """Read immediate Arch retention policy (`/var/lib/cybexos/maintenance-policy.json`)."""
+    raw = read(Path(state) / POLICY_FILE, shared_maintenance.DEFAULT_POLICY)
+    try:
+        return shared_maintenance.policy(raw)
+    except Failure:
+        return dict(shared_maintenance.DEFAULT_POLICY)
+
+
+def _disk_space(path: str | Path) -> dict[str, Any]:
+    try:
+        st = os.statvfs(str(path))
+        total = int(st.f_blocks * st.f_frsize)
+        avail = int(st.f_bavail * st.f_frsize)
+        return {
+            'total': total,
+            'available': avail,
+            'low': avail < max(10 * 1024**3, total // 10),
+        }
+    except OSError:
+        return {'total': 0, 'available': 0, 'low': False}
+
+
+class ArchMaintenance:
+    """Safe snapshot & ESP blob maintenance serialized with Arch deployments."""
+
+    def __init__(
+        self,
+        *,
+        state: str | Path = Path('/var/lib/cybexos'),
+        roots_dir: str | Path = Path('/mnt/cybexos-btrfs/@roots'),
+        live_root: str | Path = Path('/'),
+        efi_dir: str | Path = Path('/efi'),
+        run: Any = None,
+        active_root_fn: Any = None,
+        now: Any = time.time,
+        request_id: str | None = None,
+        check_grub_script: bool = True,
+        grub_script_check: str | None = None,
+    ) -> None:
+        self.state = Path(state)
+        self.roots_dir = Path(roots_dir)
+        self.live_root = Path(live_root)
+        self.efi_dir = Path(efi_dir)
+        self.run = run or Runner()
+        self._active_root_fn = active_root_fn
+        self.now = now
+        self.request_id = request_id
+        self.check_grub_script = check_grub_script
+        self.grub_script_check = grub_script_check
+
+        self.status_path = self.state / 'status.json'
+        self.pending_deploy_path = self.state / 'pending.json'
+        self.pending_path = self.state / PENDING_FILE
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / 'transactions').mkdir(exist_ok=True, mode=0o700)
+
+    def _active_root_id(self) -> str:
+        if self._active_root_fn is not None:
+            return btrfs.valid_root_id(str(self._active_root_fn()))
+        return btrfs.active_root_id(run=self.run)
+
+    def _publish(self, **values: Any) -> dict[str, Any]:
+        previous = read(self.state / STATUS_FILE, {}) or {}
+        record = previous | values | {
+            'updatedAt': int(self.now()),
+            'requestId': self.request_id,
+        }
+        atomic(self.state / STATUS_FILE, record, 0o644)
+        return record
+
+    def _guard(self) -> None:
+        deploy_status = read(self.status_path, {}) or {}
+        if self.pending_deploy_path.exists() or deploy_status.get('state') in (
+            'discovering', 'building', 'validating', 'activating', 'recovering', 'firmware',
+            'awaiting-boot', 'awaiting-login', 'recovery-failed',
+        ):
+            raise Failure('Finish or recover the current deployment before storage cleanup.')
+        if self.pending_path.exists():
+            raise Failure('An interrupted storage cleanup awaits recovery.')
+
+    def status(self) -> dict[str, Any]:
+        """Return public maintenance status matching NixOS's `maintenance.public_status()` shape."""
+        effective = load_policy(self.state)
+        saved = read(self.state / STATUS_FILE, {}) or {}
+        return {
+            'schema': 1,
+            'state': 'idle',
+            **saved,
+            'policy': effective,
+            'desiredPolicy': effective,
+            'configurationError': '',
+            'configurationChanged': False,
+            'space': _disk_space(self.live_root),
+            'efiSpace': _disk_space(self.efi_dir),
+            'recoveryPending': self.pending_path.exists(),
+        }
+
+    def update_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Immediately update Arch retention policy in `maintenance-policy.json`."""
+        if not isinstance(payload, dict) or set(payload) != {'previous', 'policy'}:
+            raise Failure('Invalid cleanup policy request.')
+        with locked(self.state / 'operation.lock'):
+            current = load_policy(self.state)
+            if shared_maintenance.policy(payload['previous']) != current:
+                raise Failure('Cleanup preferences changed. Refresh before updating again.')
+            updated = shared_maintenance.policy(payload['policy'])
+            atomic(self.state / POLICY_FILE, updated, 0o644)
+            self._publish(state='idle', policy=updated, error='', reviewToken=None)
+            return {'policy': updated, 'applied': True}
+
+    def _plan_snapshot(self) -> dict[str, Any]:
+        self._guard()
+        chosen = load_policy(self.state)
+        pins = read(self.state / PINS_FILE, [])
+        if not isinstance(pins, list) or any(
+            not isinstance(p, str) or not shared_maintenance.ID.fullmatch(p) for p in pins
+        ):
+            raise Failure('Recovery pins are unreadable. Cleanup refused.')
+        pin_set = set(pins)
+        active_id = self._active_root_id()
+        now_ts = int(self.now())
+        cutoff = now_ts - chosen['keepDays'] * 86400
+
+        records: list[dict[str, Any]] = []
+        tx_root = self.state / 'transactions'
+        for tx_dir in sorted(tx_root.iterdir()):
+            if not tx_dir.is_dir() or tx_dir.is_symlink():
+                continue
+            record = read(tx_dir / 'deployment.json')
+            if not isinstance(record, dict) or record.get('scope') == 'firmware':
+                continue
+            snap_id = record.get('snapshotId')
+            if not isinstance(snap_id, str):
+                continue
+            ended = shared_maintenance.Maintenance.ended(tx_dir)
+            records.append(record | {
+                'good': (tx_dir / 'good.json').exists(),
+                'failed': (tx_dir / 'failed.json').exists(),
+                'retired': (tx_dir / 'retired.json').exists(),
+                'ended': ended,
+            })
+
+        confirmed = sorted(
+            (r for r in records if r['good'] and not r['retired']),
+            key=lambda r: (int(r.get('createdAt', 0)), r['id']),
+            reverse=True,
+        )
+        active_record = next((r for r in confirmed if r['snapshotId'] == active_id), None)
+        keep_ids = {r['id'] for r in confirmed[:chosen['keepConfirmed']]} | pin_set
+        if active_record is not None:
+            keep_ids.add(active_record['id'])
+
+        live_tx = (read(self.status_path, {}) or {}).get('transaction')
+        pending_deploy = read(self.pending_deploy_path, {}) or {}
+        protected_snapshots: set[str] = {active_id}
+        if isinstance(pending_deploy, dict):
+            for key in ('snapshotId', 'previousSnapshotId'):
+                if isinstance(pending_deploy.get(key), str):
+                    protected_snapshots.add(pending_deploy[key])
+        if active_record is not None and isinstance(active_record.get('previousSnapshotId'), str):
+            protected_snapshots.add(active_record['previousSnapshotId'])
+
+        deployments: list[dict[str, Any]] = []
+        eligible_tx_ids: list[str] = []
+        eligible_snapshots: set[str] = set()
+
+        for record in records:
+            snap_id = record['snapshotId']
+            reasons: list[str] = []
+            if record['id'] in keep_ids:
+                reasons.append('Confirmed, pinned or retained by count')
+            unresolved = not record['good'] or record['failed']
+            abandoned = (
+                unresolved and record['id'] != live_tx
+                and record['ended'] is not None
+                and record['ended'] <= now_ts - shared_maintenance.ABANDONED
+            )
+            releasable = abandoned and not record['good']
+            if int(record.get('createdAt', 0)) >= cutoff and not releasable:
+                reasons.append('Within retention period')
+            if unresolved and not abandoned:
+                reasons.append('Unresolved or recently ended deployment')
+            if snap_id in protected_snapshots and not releasable:
+                reasons.append('Active, pending or recovery fallback snapshot')
+
+            eligible = not reasons and not record['retired']
+            if eligible:
+                eligible_tx_ids.append(record['id'])
+                eligible_snapshots.add(snap_id)
+            elif not record['retired']:
+                protected_snapshots.add(snap_id)
+                if isinstance(record.get('previousSnapshotId'), str) and record['good']:
+                    protected_snapshots.add(record['previousSnapshotId'])
+
+            deployments.append({
+                'id': record['id'],
+                'snapshotId': snap_id,
+                'createdAt': int(record.get('createdAt', 0)),
+                'confirmed': record['good'],
+                'pinned': record['id'] in pin_set,
+                'retired': record['retired'],
+                'eligible': eligible,
+                'reasons': reasons,
+            })
+
+        # Never delete any snapshot still referenced as protected!
+        snapshots_to_delete = sorted(eligible_snapshots - protected_snapshots)
+
+        # Estimate reclaimable ESP blob bytes from manifests no longer kept.
+        kept_manifests = [
+            m for m in arch_boot.load_snapshots(self.efi_dir)
+            if m['id'] not in snapshots_to_delete
+        ]
+        kept_blobs = {
+            blob for m in kept_manifests for blob in (m['kernelBlob'], m['initrdBlob'])
+        }
+        blobs_dir = self.efi_dir / arch_boot.BLOBS_SUBDIR
+        est_blob_bytes = 0
+        if blobs_dir.is_dir():
+            for path in blobs_dir.iterdir():
+                if (path.is_file() and arch_boot.SHA256_RE.fullmatch(path.name)
+                        and path.name not in kept_blobs):
+                    est_blob_bytes += path.stat().st_size
+
+        material = {
+            'policy': chosen,
+            'pins': sorted(pin_set),
+            'active': active_id,
+            'candidates': sorted(eligible_tx_ids),
+            'snapshots': snapshots_to_delete,
+        }
+        identity = hashlib.sha256(json.dumps(material, sort_keys=True).encode('utf-8')).hexdigest()
+        return {
+            'identity': identity,
+            'policy': chosen,
+            'activeSnapshot': active_id,
+            'protectedSnapshots': sorted(protected_snapshots),
+            'keptManifestIds': sorted({m['id'] for m in kept_manifests} | {active_id}),
+            'deployments': deployments,
+            'candidates': sorted(eligible_tx_ids),
+            'snapshots': snapshots_to_delete,
+            'estimatedBytes': est_blob_bytes,
+        }
+
+    def preview(self) -> dict[str, Any]:
+        with locked(self.state / 'operation.lock'):
+            self._publish(state='checking', error='', reviewToken=None)
+            try:
+                plan = self._plan_snapshot()
+                plan['id'] = uuid.uuid4().hex
+                plan['token'] = hashlib.sha256(
+                    json.dumps(plan, sort_keys=True).encode('utf-8'),
+                ).hexdigest()
+                atomic(self.state / PREVIEW_FILE, plan)
+                self._publish(
+                    state='ready',
+                    reviewId=plan['id'],
+                    reviewToken=plan['token'],
+                    policy=plan['policy'],
+                    deployments=plan['deployments'],
+                    candidates=plan['candidates'],
+                    estimatedBytes=plan['estimatedBytes'],
+                )
+                return plan
+            except BaseException as error:
+                self._publish(
+                    state='failed',
+                    error=(
+                        str(error) if isinstance(error, Failure)
+                        else 'Storage cleanup preview failed.'
+                    ),
+                    reviewToken=None,
+                )
+                raise
+
+    def clean(
+        self,
+        identifier: str | None = None,
+        token: str | None = None,
+        *,
+        automatic: bool = False,
+    ) -> dict[str, Any] | None:
+        with locked(self.state / 'operation.lock', skip_busy=automatic) as acquired:
+            if not acquired:
+                return None
+            if automatic and self.pending_path.exists():
+                return self._resume_locked()
+            if automatic and not load_policy(self.state)['automatic']:
+                return {'skipped': 'disabled'}
+            try:
+                current = self._plan_snapshot()
+                if automatic:
+                    plan = current | {'id': uuid.uuid4().hex}
+                else:
+                    plan = read(self.state / PREVIEW_FILE, {}) or {}
+                    if (plan.get('id') != identifier or plan.get('token') != token
+                            or plan.get('identity') != current['identity']):
+                        raise Failure('The cleanup review is stale. Review storage cleanup again.')
+                atomic(self.pending_path, plan | {'phase': 'snapshots'})
+                return self._resume_locked()
+            except BaseException as error:
+                self._publish(
+                    state='skipped' if automatic and not self.pending_path.exists() else 'failed',
+                    error=str(error) if isinstance(error, Failure) else 'Storage cleanup failed.',
+                    reviewToken=None,
+                )
+                if not automatic:
+                    raise
+                return None
+
+    def resume(self) -> dict[str, Any] | None:
+        with locked(self.state / 'operation.lock'):
+            return self._resume_locked()
+
+    def _resume_locked(self) -> dict[str, Any] | None:
+        job = read(self.pending_path)
+        if not isinstance(job, dict):
+            return None
+        self._publish(state='cleaning', error='', reviewToken=None)
+        try:
+            active_id = self._active_root_id()
+            protected = set(job.get('protectedSnapshots') or []) | {active_id}
+
+            if job.get('phase') == 'snapshots':
+                for snap_id in job.get('snapshots') or []:
+                    for target_name in (snap_id, f'{snap_id}-base'):
+                        target = self.roots_dir / target_name
+                        if target.exists():
+                            btrfs.delete_snapshot(
+                                target, protected_ids=protected, active_id=active_id, run=self.run,
+                            )
+                    arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
+                for tx_id in job.get('candidates') or []:
+                    tx_dir = self.state / 'transactions' / tx_id
+                    if tx_dir.is_dir():
+                        atomic(
+                            tx_dir / 'retired.json',
+                            {'at': int(self.now()), 'cleanup': job['id']},
+                        )
+                atomic(self.pending_path, job | {'phase': 'efi'})
+                job['phase'] = 'efi'
+
+            reclaimed = 0
+            if job.get('phase') == 'efi':
+                remaining_manifests = arch_boot.load_snapshots(self.efi_dir)
+                if remaining_manifests:
+                    kept_ids = {m['id'] for m in remaining_manifests}
+                    gc_result = arch_boot.gc_blobs(self.efi_dir, kept_ids)
+                    reclaimed += gc_result['reclaimedBytes']
+                    with contextlib.suppress(Failure):
+                        arch_boot.generate_grub_cfg(
+                            self.efi_dir,
+                            remaining_manifests,
+                            default_id=active_id,
+                            check_script=self.check_grub_script,
+                            grub_script_check=self.grub_script_check,
+                        )
+
+                result = self._publish(
+                    state='done',
+                    error='',
+                    reclaimedBytes=reclaimed,
+                    lastCleanup=int(self.now()),
+                    candidates=[],
+                    recoveryPending=False,
+                    deployments=[
+                        d | {'retired': True, 'eligible': False}
+                        if d['id'] in (job.get('candidates') or []) else d
+                        for d in job.get('deployments') or []
+                    ],
+                )
+                self.pending_path.unlink(missing_ok=True)
+                syncdir(self.state)
+                return result
+        except BaseException as error:
+            self._publish(
+                state='failed',
+                error=str(error) if isinstance(error, Failure) else 'Storage cleanup failed.',
+                recoveryPending=True,
+            )
+            raise
+        return None
+
+    def pin(self, identifier: str, enabled: bool) -> dict[str, Any]:
+        if not isinstance(identifier, str) or not shared_maintenance.ID.fullmatch(identifier):
+            raise Failure('Invalid deployment identifier.')
+        with locked(self.state / 'operation.lock'):
+            self._guard()
+            tx_dir = self.state / 'transactions' / identifier
+            if not (tx_dir / 'good.json').exists() or (tx_dir / 'retired.json').exists():
+                raise Failure('Only retained confirmed recovery points can be pinned.')
+            pins = set(read(self.state / PINS_FILE, []) or [])
+            pins.add(identifier) if enabled else pins.discard(identifier)
+            atomic(self.state / PINS_FILE, sorted(pins))
+            plan = self._plan_snapshot()
+            return self._publish(
+                state='idle',
+                reviewToken=None,
+                deployments=plan['deployments'],
+                candidates=[],
+            )

@@ -1,0 +1,487 @@
+"""3-way `/etc` reconciliation and human-account merge for Arch Linux root snapshots."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import stat
+import time
+from typing import Any
+
+from ...common import Failure, atomic
+
+HUMAN_UID_MIN = 1000
+HUMAN_UID_MAX = 60000
+HUMAN_GID_MIN = 1000
+HUMAN_GID_MAX = 60000
+
+ACCOUNT_FILES = ('passwd', 'shadow', 'group', 'gshadow')
+ACCOUNT_DEFAULT_MODES = {
+    'passwd': 0o644,
+    'group': 0o644,
+    'shadow': 0o600,
+    'gshadow': 0o600,
+}
+
+# Live machine-state files modified directly on the running root after staging.
+LIVE_STATE_FILES = frozenset({
+    'localtime',
+    'locale.conf',
+    'vconsole.conf',
+    'hostname',
+    'cybexos/machine.json',
+    'machine-id',
+    'adjtime',
+})
+LIVE_STATE_PREFIXES = ('NetworkManager/system-connections/',)
+
+# Files owned exclusively by the candidate root (never merged from live).
+DEFAULT_CANDIDATE_WINS = frozenset({
+    'cybexos/components.json',
+    'cybexos/software.json',
+    'cybexos/release.json',
+})
+SKIP_PREFIXES = ('pacman.d/gnupg/',)
+
+CONFLICT_SUFFIX = '.cybexos-conflict'
+
+
+def _is_human_id(value: int, name: str, minimum: int, maximum: int) -> bool:
+    return name != 'nobody' and minimum <= value < maximum
+
+
+def _parse_colon_lines(text: str, min_fields: int) -> list[list[str]]:
+    entries: list[list[str]] = []
+    for raw in text.splitlines():
+        if not raw or raw.startswith('#'):
+            continue
+        parts = raw.split(':')
+        if len(parts) < min_fields or not parts[0]:
+            continue
+        entries.append(parts)
+    return entries
+
+
+def _format_colon_lines(entries: list[list[str]]) -> str:
+    if not entries:
+        return ''
+    return '\n'.join(':'.join(parts) for parts in entries) + '\n'
+
+
+def _parse_int(value: str) -> int | None:
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def merge_passwd(live_text: str, target_text: str) -> tuple[str, set[str], set[str]]:
+    """Merge `/etc/passwd`: human accounts (`1000 <= UID < 60000`) from live, system from target.
+
+    Returns `(merged_text, live_human_users, target_human_users)`.
+    """
+    live_entries = _parse_colon_lines(live_text, 7)
+    target_entries = _parse_colon_lines(target_text, 7)
+
+    live_humans: list[list[str]] = []
+    live_human_names: set[str] = set()
+    for parts in live_entries:
+        uid = _parse_int(parts[2])
+        if uid is not None and _is_human_id(uid, parts[0], HUMAN_UID_MIN, HUMAN_UID_MAX):
+            live_humans.append(parts)
+            live_human_names.add(parts[0])
+
+    target_systems: list[list[str]] = []
+    target_human_names: set[str] = set()
+    for parts in target_entries:
+        uid = _parse_int(parts[2])
+        if uid is not None and _is_human_id(uid, parts[0], HUMAN_UID_MIN, HUMAN_UID_MAX):
+            target_human_names.add(parts[0])
+        else:
+            if parts[0] not in live_human_names:
+                target_systems.append(parts)
+
+    merged = target_systems + live_humans
+    return _format_colon_lines(merged), live_human_names, target_human_names
+
+
+def merge_shadow(
+    live_text: str,
+    target_text: str,
+    live_human_users: set[str],
+    target_human_users: set[str],
+) -> str:
+    """Merge `/etc/shadow`: preserve live human password hashes & revocations; keep system rows."""
+    live_by_name = {parts[0]: parts for parts in _parse_colon_lines(live_text, 2)}
+    target_entries = _parse_colon_lines(target_text, 2)
+    all_humans = live_human_users | target_human_users
+
+    merged: list[list[str]] = []
+    seen: set[str] = set()
+    for parts in target_entries:
+        name = parts[0]
+        if name in all_humans:
+            continue
+        merged.append(parts)
+        seen.add(name)
+
+    for parts in _parse_colon_lines(live_text, 2):
+        name = parts[0]
+        if name in live_human_users and name not in seen:
+            merged.append(live_by_name[name])
+            seen.add(name)
+
+    return _format_colon_lines(merged)
+
+
+def _merge_member_list(
+    live_members_csv: str,
+    target_members_csv: str,
+    live_humans: set[str],
+    all_humans: set[str],
+) -> str:
+    live_members = [m for m in live_members_csv.split(',') if m]
+    target_members = [m for m in target_members_csv.split(',') if m]
+    # Keep non-human (system) members from target; reconcile human memberships from live.
+    system_members = [m for m in target_members if m not in all_humans]
+    human_members = [m for m in live_members if m in live_humans]
+    combined: list[str] = []
+    for member in system_members + human_members:
+        if member not in combined:
+            combined.append(member)
+    return ','.join(combined)
+
+
+def merge_group(
+    live_text: str,
+    target_text: str,
+    live_human_users: set[str],
+    target_human_users: set[str],
+) -> tuple[str, set[str], set[str]]:
+    """Merge `/etc/group`: system groups from target with live human memberships."""
+    live_entries = _parse_colon_lines(live_text, 4)
+    target_entries = _parse_colon_lines(target_text, 4)
+    all_humans = live_human_users | target_human_users
+
+    live_by_name = {parts[0]: parts for parts in live_entries}
+    live_human_groups: list[list[str]] = []
+    live_human_group_names: set[str] = set()
+    for parts in live_entries:
+        gid = _parse_int(parts[2])
+        if gid is not None and _is_human_id(gid, parts[0], HUMAN_GID_MIN, HUMAN_GID_MAX):
+            live_human_groups.append(parts)
+            live_human_group_names.add(parts[0])
+
+    merged: list[list[str]] = []
+    target_human_group_names: set[str] = set()
+    for parts in target_entries:
+        gname = parts[0]
+        gid = _parse_int(parts[2])
+        if gid is not None and _is_human_id(gid, gname, HUMAN_GID_MIN, HUMAN_GID_MAX):
+            target_human_group_names.add(gname)
+            continue
+        if gname in live_human_group_names:
+            continue
+        live_row = live_by_name.get(gname)
+        live_csv = live_row[3] if live_row and len(live_row) >= 4 else ''
+        reconciled_members = _merge_member_list(live_csv, parts[3], live_human_users, all_humans)
+        merged.append([parts[0], parts[1], parts[2], reconciled_members])
+
+    merged.extend(live_human_groups)
+    return _format_colon_lines(merged), live_human_group_names, target_human_group_names
+
+
+def merge_gshadow(
+    live_text: str,
+    target_text: str,
+    live_human_users: set[str],
+    target_human_users: set[str],
+    live_human_groups: set[str],
+    target_human_groups: set[str],
+) -> str:
+    """Merge `/etc/gshadow` mirroring `merge_group`."""
+    live_entries = _parse_colon_lines(live_text, 4)
+    target_entries = _parse_colon_lines(target_text, 4)
+    live_by_name = {parts[0]: parts for parts in live_entries}
+    all_humans = live_human_users | target_human_users
+    all_human_groups = live_human_groups | target_human_groups
+
+    merged: list[list[str]] = []
+    seen: set[str] = set()
+    for parts in target_entries:
+        gname = parts[0]
+        if gname in all_human_groups:
+            continue
+        live_row = live_by_name.get(gname)
+        live_admins = live_row[2] if live_row and len(live_row) >= 4 else ''
+        live_members = live_row[3] if live_row and len(live_row) >= 4 else ''
+        admins = _merge_member_list(live_admins, parts[2], live_human_users, all_humans)
+        members = _merge_member_list(live_members, parts[3], live_human_users, all_humans)
+        merged.append([gname, parts[1], admins, members])
+        seen.add(gname)
+
+    for parts in live_entries:
+        gname = parts[0]
+        if gname in live_human_groups and gname not in seen:
+            merged.append(parts)
+            seen.add(gname)
+
+    return _format_colon_lines(merged)
+
+
+def _file_mode(path: Path, fallback: int) -> int:
+    try:
+        return stat.S_IMODE(os.lstat(path).st_mode)
+    except OSError:
+        return fallback
+
+
+def _read_text_with_mode(path: Path, default_mode: int) -> tuple[str | None, int]:
+    if not path.exists():
+        return None, default_mode
+    mode = _file_mode(path, default_mode)
+    # Handle 0o000 shadow/gshadow files cleanly when running as non-root in tests
+    # or root in production: root ignores mode bits, non-root cannot read 0o000.
+    try:
+        return path.read_text(encoding='utf-8'), mode
+    except PermissionError as error:
+        raise Failure(f'Cannot read {path}: insufficient permissions.') from error
+
+
+def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str, Any]:
+    """Reconcile human accounts (`UID >= 1000`) from `live_etc` into `target_etc`."""
+    live = Path(live_etc)
+    target = Path(target_etc)
+    live_passwd, passwd_mode = _read_text_with_mode(
+        live / 'passwd', ACCOUNT_DEFAULT_MODES['passwd'],
+    )
+    target_passwd, target_passwd_mode = _read_text_with_mode(
+        target / 'passwd', ACCOUNT_DEFAULT_MODES['passwd'],
+    )
+    if live_passwd is None or target_passwd is None:
+        return {'humanUsers': [], 'files': []}
+
+    merged_passwd, live_humans, target_humans = merge_passwd(live_passwd, target_passwd)
+    atomic(target / 'passwd', merged_passwd.encode('utf-8'), passwd_mode or target_passwd_mode)
+    written = ['passwd']
+
+    live_shadow, shadow_mode = _read_text_with_mode(
+        live / 'shadow', ACCOUNT_DEFAULT_MODES['shadow'],
+    )
+    target_shadow, target_shadow_mode = _read_text_with_mode(
+        target / 'shadow', ACCOUNT_DEFAULT_MODES['shadow'],
+    )
+    if live_shadow is not None and target_shadow is not None:
+        # Preserve exact strict mode (0o000 or 0o600/0o400) from live/target.
+        final_shadow_mode = shadow_mode if (live / 'shadow').exists() else target_shadow_mode
+        if final_shadow_mode & 0o077:
+            final_shadow_mode = ACCOUNT_DEFAULT_MODES['shadow']
+        merged_shadow = merge_shadow(live_shadow, target_shadow, live_humans, target_humans)
+        atomic(target / 'shadow', merged_shadow.encode('utf-8'), final_shadow_mode)
+        written.append('shadow')
+
+    live_group, group_mode = _read_text_with_mode(live / 'group', ACCOUNT_DEFAULT_MODES['group'])
+    target_group, target_group_mode = _read_text_with_mode(
+        target / 'group', ACCOUNT_DEFAULT_MODES['group'],
+    )
+    live_human_groups: set[str] = set()
+    target_human_groups: set[str] = set()
+    if live_group is not None and target_group is not None:
+        merged_group, live_human_groups, target_human_groups = merge_group(
+            live_group, target_group, live_humans, target_humans,
+        )
+        atomic(target / 'group', merged_group.encode('utf-8'), group_mode or target_group_mode)
+        written.append('group')
+
+    live_gshadow, gshadow_mode = _read_text_with_mode(
+        live / 'gshadow', ACCOUNT_DEFAULT_MODES['gshadow'],
+    )
+    target_gshadow, target_gshadow_mode = _read_text_with_mode(
+        target / 'gshadow', ACCOUNT_DEFAULT_MODES['gshadow'],
+    )
+    if live_gshadow is not None and target_gshadow is not None:
+        final_gshadow_mode = gshadow_mode if (live / 'gshadow').exists() else target_gshadow_mode
+        if final_gshadow_mode & 0o077:
+            final_gshadow_mode = ACCOUNT_DEFAULT_MODES['gshadow']
+        merged_gshadow = merge_gshadow(
+            live_gshadow, target_gshadow,
+            live_humans, target_humans,
+            live_human_groups, target_human_groups,
+        )
+        atomic(target / 'gshadow', merged_gshadow.encode('utf-8'), final_gshadow_mode)
+        written.append('gshadow')
+
+    return {'humanUsers': sorted(live_humans), 'files': written}
+
+
+def reconcile_accounts_on_rollback(from_root: str | Path, to_root: str | Path) -> dict[str, Any]:
+    """Carry human account credentials across a rollback so shadow stays synced with LUKS2."""
+    return reconcile_accounts(Path(from_root) / 'etc', Path(to_root) / 'etc')
+
+
+def _snapshot_entry(root: Path, rel: str) -> tuple[str, Any, int] | None:
+    """Represent a file or symlink at `root / rel` for exact 3-way comparison."""
+    path = root / rel
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(st.st_mode):
+        return ('symlink', os.readlink(path), 0)
+    if stat.S_ISREG(st.st_mode):
+        return ('file', path.read_bytes(), stat.S_IMODE(st.st_mode))
+    return None
+
+
+def _write_entry(root: Path, rel: str, entry: tuple[str, Any, int] | None) -> None:
+    path = root / rel
+    if entry is None:
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        return
+    kind, payload, mode = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == 'symlink':
+        tmp = path.with_name(f'.cybexos-link-{path.name}')
+        tmp.unlink(missing_ok=True)
+        tmp.symlink_to(payload)
+        os.replace(tmp, path)
+    elif kind == 'file':
+        if path.is_symlink():
+            path.unlink()
+        atomic(path, payload, mode)
+
+
+def _walk_rel_files(root: Path) -> set[str]:
+    result: set[str] = set()
+    if not root.is_dir():
+        return result
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        rel_dir = Path(dirpath).relative_to(root)
+        # Keep symlinks to directories as leaf entries without recursing into them.
+        kept_dirs = []
+        for dirname in dirnames:
+            full = Path(dirpath) / dirname
+            rel = str(rel_dir / dirname) if str(rel_dir) != '.' else dirname
+            if full.is_symlink():
+                result.add(rel)
+            else:
+                kept_dirs.append(dirname)
+        dirnames[:] = kept_dirs
+        for filename in filenames:
+            rel = str(rel_dir / filename) if str(rel_dir) != '.' else filename
+            result.add(rel)
+    return result
+
+
+def _is_live_state(rel: str, candidate_wins: set[str]) -> bool:
+    if rel in candidate_wins:
+        return False
+    if rel in LIVE_STATE_FILES:
+        return True
+    return any(rel.startswith(prefix) for prefix in LIVE_STATE_PREFIXES)
+
+
+def _is_skipped(rel: str, candidate_wins: set[str]) -> bool:
+    if rel in ACCOUNT_FILES or rel in candidate_wins:
+        return True
+    if rel.endswith(CONFLICT_SUFFIX):
+        return True
+    return any(rel.startswith(prefix) for prefix in SKIP_PREFIXES)
+
+
+def reconcile(
+    base_etc: str | Path,
+    live_etc: str | Path,
+    candidate_etc: str | Path,
+    *,
+    policy: str = 'keep-live',
+    conflict_report_path: str | Path | None = None,
+    candidate_wins: set[str] | frozenset[str] = DEFAULT_CANDIDATE_WINS,
+) -> dict[str, Any]:
+    """Perform full 3-way `/etc` reconciliation from `(base, live)` into `candidate`.
+
+    - Human accounts (`UID >= 1000`) are merged entry-by-entry from live;
+      system accounts follow candidate.
+    - Live machine-state files (timezone, locale, vconsole, hostname,
+      NetworkManager connections, machine.json) survive from live.
+    - Other modified `/etc` files undergo exact 3-way merge; true conflicts
+      write `<file>.cybexos-conflict` and are recorded in the conflict report.
+    """
+    if policy not in ('keep-live', 'keep-candidate'):
+        raise Failure(f'Unsupported /etc conflict policy: {policy!r}')
+
+    base = Path(base_etc)
+    live = Path(live_etc)
+    candidate = Path(candidate_etc)
+    wins = set(DEFAULT_CANDIDATE_WINS) | set(candidate_wins)
+
+    accounts = reconcile_accounts(live, candidate)
+    all_paths = sorted(_walk_rel_files(base) | _walk_rel_files(live) | _walk_rel_files(candidate))
+
+    preserved_live_state: list[str] = []
+    kept_live: list[str] = []
+    took_candidate: list[str] = []
+    conflicts: list[dict[str, Any]] = []
+
+    for rel in all_paths:
+        if _is_skipped(rel, wins):
+            continue
+        base_entry = _snapshot_entry(base, rel)
+        live_entry = _snapshot_entry(live, rel)
+        cand_entry = _snapshot_entry(candidate, rel)
+
+        if _is_live_state(rel, wins):
+            if live_entry != cand_entry:
+                _write_entry(candidate, rel, live_entry)
+                preserved_live_state.append('/etc/' + rel)
+            continue
+
+        if live_entry == base_entry:
+            # No local edit on live: keep candidate's version (including updates/removals).
+            if cand_entry != base_entry:
+                took_candidate.append('/etc/' + rel)
+            continue
+
+        if cand_entry == base_entry:
+            # Package did not change the file: preserve live's edit/addition/removal.
+            _write_entry(candidate, rel, live_entry)
+            kept_live.append('/etc/' + rel)
+            continue
+
+        if live_entry == cand_entry:
+            # Both changed identically.
+            continue
+
+        # True 3-way conflict: both live and candidate diverged from base.
+        conflict_rel = rel + CONFLICT_SUFFIX
+        if policy == 'keep-live':
+            _write_entry(candidate, rel, live_entry)
+            if cand_entry is not None:
+                _write_entry(candidate, conflict_rel, cand_entry)
+            kept = 'live'
+        else:
+            if live_entry is not None:
+                _write_entry(candidate, conflict_rel, live_entry)
+            kept = 'candidate'
+
+        conflicts.append({
+            'path': '/etc/' + rel,
+            'conflictFile': '/etc/' + conflict_rel,
+            'kept': kept,
+            'reason': 'Modified both locally and by the system update.',
+        })
+
+    if conflict_report_path is not None:
+        atomic(
+            Path(conflict_report_path),
+            {'schema': 1, 'conflicts': conflicts, 'updatedAt': int(time.time())},
+            0o644,
+        )
+
+    return {
+        'accounts': accounts,
+        'preservedLiveState': preserved_live_state,
+        'keptLive': kept_live,
+        'tookCandidate': took_candidate,
+        'conflicts': conflicts,
+    }

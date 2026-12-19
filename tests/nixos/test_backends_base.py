@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -26,6 +26,7 @@ from cybexos import (
     review,
 )
 from cybexos.backends import NixosBackend, OSBackend, get_backend
+from cybexos.backends.arch import ArchBackend
 from cybexos.common import Failure, atomic
 
 
@@ -284,7 +285,7 @@ class BackendContractTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def test_get_backend_nixos_and_missing_arch(self):
+    def test_get_backend_nixos_and_arch(self):
         backend = get_backend('nixos')
         self.assertIsInstance(backend, OSBackend)
         self.assertIsInstance(backend, NixosBackend)
@@ -294,18 +295,22 @@ class BackendContractTests(unittest.TestCase):
         self.assertTrue(caps['separateUpdateSources'])
         self.assertTrue(caps['supportsPrebuiltHold'])
 
-        with self.assertRaisesRegex(Failure, 'Arch Linux lifecycle backend is not installed'):
-            get_backend('arch')
+        arch_backend = get_backend('arch')
+        self.assertIsInstance(arch_backend, OSBackend)
+        self.assertIsInstance(arch_backend, ArchBackend)
+        self.assertEqual(arch_backend.name, 'arch')
+        arch_caps = arch_backend.capabilities()
+        self.assertEqual(arch_caps['configModel'], 'arch')
+        self.assertTrue(arch_caps['immediateRegion'])
+        self.assertTrue(arch_caps['supportsRepoRebuildHold'])
+        self.assertFalse(arch_caps['separateUpdateSources'])
 
         with self.assertRaisesRegex(Failure, 'Unsupported Cybex OS base'):
             get_backend('freebsd')
 
-        # When cybexos.backends.arch is present, get_backend('arch') instantiates it.
-        fake_mod = ModuleType('cybexos.backends.arch')
-        sentinel = object()
-        fake_mod.ArchBackend = lambda **kw: sentinel
-        with patch.dict(sys.modules, {'cybexos.backends.arch': fake_mod}):
-            self.assertIs(get_backend('arch'), sentinel)
+        with patch.dict(sys.modules, {'cybexos.backends.arch': None}):
+            with self.assertRaisesRegex(Failure, 'Arch Linux lifecycle backend is not installed'):
+                get_backend('arch')
 
     def test_nixos_backend_delegates_contract_methods(self):
         state = self.root / 'state'

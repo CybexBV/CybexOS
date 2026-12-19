@@ -1,0 +1,445 @@
+"""Hermetic unit tests for Arch software, region, pointers, maintenance, health & ArchBackend."""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'lifecycle'))
+
+from cybexos.backends import OSBackend, get_backend
+from cybexos.backends.arch import (
+    ArchBackend,
+    automatic as arch_automatic,
+    boot as arch_boot,
+    health as arch_health,
+    maintenance as arch_maintenance,
+    pointers as arch_pointers,
+    region as arch_region,
+    software as arch_software,
+)
+from cybexos.common import Failure, atomic
+
+
+def write_pkg(
+    root: Path, name: str, version: str, *, depends=(), explicit=True, desktop=None,
+) -> None:
+    pkg_dir = root / 'usr/lib/sysimage/pacman/local' / f'{name}-{version}'
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    lines = ['%NAME%', name, '', '%VERSION%', version, '', '%DESC%', f'{name} description', '']
+    if depends:
+        lines.extend(['%DEPENDS%', *depends, ''])
+    if not explicit:
+        lines.extend(['%REASON%', '1', ''])
+    (pkg_dir / 'desc').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    if desktop:
+        desk_rel = f'usr/share/applications/{desktop}'
+        desk_file = root / desk_rel
+        desk_file.parent.mkdir(parents=True, exist_ok=True)
+        desk_file.write_text(
+            f'[Desktop Entry]\nType=Application\nName={name.title()}\nIcon={name}\n'
+        )
+        (pkg_dir / 'files').write_text(f'%FILES%\n{desk_rel}\n', encoding='utf-8')
+
+
+class ArchSoftwareRegionAndContractTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='cybexos-arch-sw-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.live = self.root / 'live'
+        self.state = self.root / 'state'
+        self.state.mkdir()
+        self.live.mkdir()
+
+    def test_pacman_inventory_classifies_cybexos_software_and_personal_origins(self):
+        write_pkg(self.live, 'cybexos-system', '2.0.0-1', depends=('hyprland', 'mesa'))
+        write_pkg(self.live, 'hyprland', '0.56.2-1', explicit=False)
+        write_pkg(self.live, 'mesa', '24.3.4-1', explicit=False)
+        write_pkg(self.live, 'gimp', '3.0.0-1', explicit=True, desktop='gimp.desktop')
+        write_pkg(self.live, 'neovim', '0.10.4-1', explicit=True)
+
+        selected_path = self.state / 'software-selected.json'
+        arch_software.write_selected(['gimp'], selected_path)
+
+        inv = arch_software.build_software_inventory(self.live, selected_path=selected_path)
+        by_name = {pkg['name']: pkg for pkg in inv['packages']}
+        self.assertEqual(by_name['cybexos-system']['origins'], ['cybexos'])
+        self.assertEqual(by_name['hyprland']['origins'], ['cybexos'])
+        self.assertEqual(by_name['gimp']['origins'], ['software'])
+        self.assertEqual(by_name['gimp']['apps'][0]['id'], 'gimp.desktop')
+        self.assertEqual(by_name['neovim']['origins'], ['personal'])
+
+        # Refuses removing a cybexos-owned package.
+        arch_software.write_selected(['gimp', 'hyprland'], selected_path)
+        with self.assertRaisesRegex(Failure, 'system-managed'):
+            arch_software.plan_software_change(
+                {'packages': ['gimp'], 'previous': ['gimp', 'hyprland']},
+                root=self.live,
+                selected_path=selected_path,
+            )
+
+    def test_catalogue_merge_arch_flathub_and_vendor_recipes(self):
+        write_pkg(self.live, 'gimp', '3.0.0-1', explicit=True, desktop='gimp.desktop')
+        selected_path = self.state / 'software-selected.json'
+        arch_software.write_selected(['gimp'], selected_path)
+
+        vendor_dir = self.root / 'vendor'
+        vendor_dir.mkdir()
+        (vendor_dir / 'vscode.json').write_text(json.dumps({
+            'id': 'vscode',
+            'name': 'Visual Studio Code',
+            'version': '1.98.0',
+            'url': 'https://update.code.visualstudio.com/1.98.0/linux-x64/stable',
+            'sha256': 'a' * 64,
+        }))
+
+        cat = arch_software.catalogue(
+            root=self.live,
+            selected_path=selected_path,
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[vendor_dir],
+            available_versions={'gimp': '3.0.2-1', 'okular': '24.12.0-1'},
+        )
+        apps_by_id = {app['id']: app for app in cat['apps']}
+        self.assertEqual(apps_by_id['gimp']['delivery'], 'native')
+        self.assertTrue(apps_by_id['gimp']['installed'])
+        self.assertEqual(apps_by_id['gimp']['owner'], 'software')
+        self.assertEqual(apps_by_id['okular']['archPackage'], 'okular')
+        self.assertEqual(apps_by_id['vscode']['delivery'], 'vendor')
+        self.assertEqual(apps_by_id['vscode']['vendorRecipe'], 'vscode')
+        self.assertEqual(apps_by_id['slack']['delivery'], 'flathub')
+        self.assertEqual(apps_by_id['slack']['flathub'], 'com.slack.Slack')
+
+        # software_search and software_check parse pacman -Ss and pacman -Si cleanly.
+        def fake_pacman(*args, **kwargs):
+            if '-Ss' in args:
+                return 'extra/ripgrep 14.1.1-1\n    A search tool like grep\n'
+            if '-Si' in args:
+                return (
+                    'Repository      : extra\n'
+                    'Name            : ripgrep\n'
+                    'Version         : 14.1.1-1\n'
+                    'Download Size   : 1.50 MiB\n'
+                    'Description     : A search tool like grep\n'
+                )
+            return ''
+
+        srch = arch_software.search(
+            'ripgrep', root=self.live, selected_path=selected_path, run=fake_pacman,
+        )
+        self.assertEqual(srch['total'], 1)
+        self.assertEqual(srch['results'][0]['attribute'], 'ripgrep')
+
+        chk = arch_software.check(
+            ['ripgrep'], source=ROOT / 'desktop/software', run=fake_pacman,
+        )
+        self.assertTrue(chk['prebuilt'])
+        self.assertEqual(chk['packages']['ripgrep']['version'], '14.1.1-1')
+        self.assertGreater(chk['downloadBytes'], 1024 * 1024)
+
+    def test_vendor_recipes_indexed_by_id_and_aliases(self):
+        recipes = arch_software.load_vendor_recipes([ROOT / 'arch/vendor'])
+        self.assertIn('chrome', recipes)
+        self.assertIn('google-chrome', recipes)
+        self.assertIs(recipes['chrome'], recipes['google-chrome'])
+        self.assertEqual(recipes['google-chrome']['id'], 'chrome')
+
+        selected_path = self.state / 'software-selected.json'
+        cat = arch_software.catalogue(
+            root=self.live,
+            selected_path=selected_path,
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[ROOT / 'arch/vendor'],
+            available_versions={},
+        )
+        apps_by_id = {app['id']: app for app in cat['apps']}
+        self.assertEqual(apps_by_id['chrome']['delivery'], 'vendor')
+        self.assertEqual(apps_by_id['chrome']['vendorRecipe'], 'chrome')
+
+        def fake_missing(*args, **kwargs):
+            raise Failure('not in pacman')
+
+        chk = arch_software.check(
+            ['chrome', 'google-chrome'],
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[ROOT / 'arch/vendor'],
+            run=fake_missing,
+        )
+        self.assertTrue(chk['prebuilt'])
+        self.assertTrue(chk['packages']['chrome']['vendor'])
+        self.assertTrue(chk['packages']['google-chrome']['vendor'])
+        self.assertEqual(
+            chk['packages']['chrome']['version'],
+            chk['packages']['google-chrome']['version'],
+        )
+
+    def test_immediate_region_validation_locale_gen_and_cli(self):
+        zoneinfo = self.root / 'zoneinfo'
+        (zoneinfo / 'Europe').mkdir(parents=True)
+        (zoneinfo / 'Europe/Amsterdam').write_bytes(b'TZif')
+        supported = self.root / 'SUPPORTED'
+        supported.write_text('en_US.UTF-8 UTF-8\nnl_NL.UTF-8 UTF-8\n')
+        locale_gen = self.root / 'locale.gen'
+        locale_gen.write_text('#en_US.UTF-8 UTF-8\n#nl_NL.UTF-8 UTF-8\n')
+        machine_json = self.root / 'machine.json'
+        machine_json.write_text(json.dumps({
+            'schema': 1, 'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us',
+        }))
+
+        calls = []
+
+        def fake_run(*args, **kwargs):
+            calls.append(args)
+            if args[:2] == ('localectl', 'list-keymaps'):
+                return 'us\nnl\nde-latin1\n'
+            return ''
+
+        # Invalid timezone or locale rejected before any command runs.
+        with self.assertRaises(Failure):
+            arch_region.apply_region(
+                timezone='../etc/passwd',
+                run=fake_run,
+                zoneinfo_dir=zoneinfo,
+                supported_path=supported,
+                locale_gen_path=locale_gen,
+            )
+        with self.assertRaises(Failure):
+            arch_region.apply_region(
+                locale='xx_FAKE.UTF-8',
+                run=fake_run,
+                zoneinfo_dir=zoneinfo,
+                supported_path=supported,
+                locale_gen_path=locale_gen,
+            )
+        self.assertEqual(calls, [])
+
+        # Valid change applies immediately, uncomments locale.gen, and reports reloginRequired=True.
+        res = arch_region.apply_region(
+            timezone='Europe/Amsterdam',
+            locale='nl_NL.UTF-8',
+            keymap='nl',
+            run=fake_run,
+            zoneinfo_dir=zoneinfo,
+            supported_path=supported,
+            locale_gen_path=locale_gen,
+            machine_path=machine_json,
+        )
+        self.assertTrue(res['applied'])
+        self.assertTrue(res['reloginRequired'])
+        self.assertIn('nl_NL.UTF-8 UTF-8\n', locale_gen.read_text())
+        self.assertIn(('timedatectl', 'set-timezone', 'Europe/Amsterdam'), calls)
+        self.assertIn(('locale-gen',), calls)
+        self.assertIn(('localectl', 'set-locale', 'LANG=nl_NL.UTF-8'), calls)
+        self.assertIn(('localectl', 'set-keymap', 'nl'), calls)
+        updated_machine = json.loads(machine_json.read_text())
+        self.assertEqual(updated_machine['timezone'], 'Europe/Amsterdam')
+        self.assertEqual(updated_machine['locale'], 'nl_NL.UTF-8')
+        self.assertEqual(updated_machine['keyboard'], 'nl')
+
+        # Test cybexos-arch-region CLI script invocation with fake tools on PATH.
+        fake_bin = self.root / 'bin'
+        fake_bin.mkdir()
+        for tool in ('timedatectl', 'locale-gen', 'localectl'):
+            exe = fake_bin / tool
+            exe.write_text('#!/bin/sh\nexit 0\n')
+            exe.chmod(0o755)
+        cli_env = os.environ | {
+            'PATH': f'{fake_bin}:{os.environ["PATH"]}',
+            'PYTHONPATH': str(ROOT / 'lifecycle'),
+            'CYBEXOS_ALLOW_UNPRIVILEGED_TEST': '1',
+        }
+        proc = subprocess.run(
+            [
+                sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-arch-region'),
+                '--timezone', 'Europe/Amsterdam',
+                '--zoneinfo', str(zoneinfo),
+                '--supported', str(supported),
+                '--locale-gen', str(locale_gen),
+                '--machine', str(machine_json),
+                '--json',
+            ],
+            env=cli_env, capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(json.loads(proc.stdout)['applied'])
+
+    def test_pointers_verified_archive_install_and_remove(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+            info = tarfile.TarInfo('CoolCursor/cursors/default')
+            data = b'Xcur\x10\x00\x00\x00'
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        archive = buf.getvalue()
+        sha = hashlib.sha256(archive).hexdigest()
+
+        manifest = self.root / 'pointers.json'
+        manifest.write_text(json.dumps({
+            'schema': 1,
+            'themes': {
+                'CoolCursor': {
+                    'url': 'https://example.org/cool-cursor.tar.gz',
+                    'sha256': sha,
+                },
+            },
+        }))
+        icons = self.root / 'icons'
+
+        # Checksum mismatch fails closed.
+        with self.assertRaisesRegex(Failure, 'checksum mismatch'):
+            arch_pointers.install_theme(
+                'CoolCursor', icons_dir=icons, system_icons_dir=self.root / 'no-sys',
+                manifest_path=manifest, fetcher=lambda _u: b'corrupted',
+            )
+
+        res = arch_pointers.install_theme(
+            'CoolCursor', icons_dir=icons, system_icons_dir=self.root / 'no-sys',
+            manifest_path=manifest, fetcher=lambda _u: archive,
+        )
+        self.assertTrue(res['success'])
+        self.assertTrue((icons / 'CoolCursor/cursors/default').is_file())
+        self.assertEqual(len(arch_pointers.list_installed(icons_dir=icons)), 1)
+
+        rem = arch_pointers.remove_theme('CoolCursor', icons_dir=icons)
+        self.assertTrue(rem['removed'])
+        self.assertFalse((icons / 'CoolCursor').exists())
+
+    def test_maintenance_policy_and_protected_snapshot_cleanup(self):
+        roots = self.root / 'btrfs/@roots'
+        efi = self.root / 'efi'
+        efi.mkdir()
+        now_ts = 100 * 86400
+
+        # Create 7 confirmed snapshots; policy keeps 5 confirmed & 30 days.
+        tx_ids = [f'{i:032x}' for i in range(1, 8)]
+        for idx, tx_id in enumerate(tx_ids):
+            snap_dir = roots / tx_id
+            (snap_dir / 'boot').mkdir(parents=True)
+            (snap_dir / 'boot/vmlinuz-linux').write_bytes(f'k-{idx}'.encode())
+            (snap_dir / 'boot/initramfs-linux.img').write_bytes(f'i-{idx}'.encode())
+            created = now_ts - (7 - idx) * 15 * 86400  # oldest are > 30 days old!
+            arch_boot.install_snapshot_blobs(
+                efi, snap_dir, tx_id, cybexos_version=f'2.0.{idx}',
+                kernel_version='6.13.1', root_uuid='u1', created_at=created,
+            )
+            tx_dir = self.state / 'transactions' / tx_id
+            tx_dir.mkdir(parents=True)
+            atomic(tx_dir / 'deployment.json', {
+                'id': tx_id, 'snapshotId': tx_id,
+                'previousSnapshotId': tx_ids[idx - 1] if idx > 0 else tx_id,
+                'createdAt': created, 'scope': 'both',
+            })
+            atomic(tx_dir / 'good.json', {'at': created})
+
+        active_id = tx_ids[-1]
+        deleted_snaps = []
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                deleted_snaps.append(p.name)
+                if p.exists():
+                    for child in sorted(p.rglob('*'), reverse=True):
+                        child.unlink() if child.is_file() else child.rmdir()
+                    p.rmdir()
+                return ''
+            return ''
+
+        maint = arch_maintenance.ArchMaintenance(
+            state=self.state, roots_dir=roots, live_root=self.live, efi_dir=efi,
+            run=fake_run, active_root_fn=lambda: active_id, now=lambda: now_ts,
+            check_grub_script=False,
+        )
+        # Immediate policy update writes maintenance-policy.json directly.
+        pol_res = maint.update_policy({
+            'previous': {'automatic': True, 'keepConfirmed': 5, 'keepDays': 30},
+            'policy': {'automatic': True, 'keepConfirmed': 5, 'keepDays': 30},
+        })
+        self.assertTrue(pol_res['applied'])
+
+        preview = maint.preview()
+        # tx_ids[0] is outside 5 newest AND older than 30 days AND not fallback of any kept!
+        self.assertIn(tx_ids[0], preview['candidates'])
+        self.assertNotIn(active_id, preview['candidates'])
+
+        cleaned = maint.clean(preview['id'], preview['token'])
+        self.assertEqual(cleaned['state'], 'done')
+        self.assertIn(tx_ids[0], deleted_snaps)
+        self.assertTrue((roots / active_id).is_dir())
+        self.assertTrue((self.state / 'transactions' / tx_ids[0] / 'retired.json').is_file())
+
+    def test_automatic_weekly_cadence_and_arch_backend_contract_parity(self):
+        # Verify get_backend('arch') returns ArchBackend implementing OSBackend!
+        backend = get_backend('arch', state=self.state, live_root=self.live)
+        self.assertIsInstance(backend, OSBackend)
+        self.assertIsInstance(backend, ArchBackend)
+        self.assertEqual(backend.name, 'arch')
+        caps = backend.capabilities()
+        self.assertTrue(caps['immediateRegion'])
+        self.assertTrue(caps['supportsRepoRebuildHold'])
+        self.assertTrue(caps['immediateMaintenancePolicy'])
+        self.assertTrue(caps['rebootRequiredForUpdates'])
+        self.assertFalse(caps['separateUpdateSources'])
+
+        # Weekly cadence and rebuildHold calm wait in automatic.tick().
+        self.assertEqual(arch_automatic.WEEKLY_SECONDS, 7 * 24 * 3600)
+        submitted = []
+
+        def enqueue(st, action, values):
+            submitted.append((action, values))
+            return {'accepted': True, 'requestId': 'd' * 32}
+
+        # rebuildHold pauses automatic preparation calmly.
+        res_held = arch_automatic.tick(
+            backend, 'prepare',
+            enqueue=enqueue,
+            status=lambda: {'state': 'idle', 'installedIdentity': 'id1'},
+            discover=lambda: {
+                'rebuildHold': {'active': True},
+                'arch': {'state': 'available', 'available': 's1'},
+            },
+            is_metered=lambda: False,
+            now=lambda: 1000.0,
+        )
+        self.assertEqual(res_held, {'skipped': 'held'})
+        self.assertEqual(submitted, [])
+
+        # Health check verifies health-services.json + active Btrfs root ID.
+        mountinfo = self.root / 'mountinfo'
+        mountinfo.write_text(
+            '29 1 0:25 /@roots/snapA / rw - btrfs /dev/sda2 rw,subvol=/@roots/snapA\n'
+        )
+        decl = {'schema': 1, 'units': ['NetworkManager.service'], 'userUnits': []}
+        ok_health = arch_health.check(
+            'system',
+            run=lambda *a, **kw: 'active\n',
+            declaration=decl,
+            mountinfo_path=mountinfo,
+            expected_root_id='snapA',
+        )
+        self.assertTrue(ok_health['ok'])
+        self.assertEqual(ok_health['activeRootId'], 'snapA')
+
+        with self.assertRaisesRegex(Failure, 'does not match expected'):
+            arch_health.check(
+                'system',
+                run=lambda *a, **kw: 'active\n',
+                declaration=decl,
+                mountinfo_path=mountinfo,
+                expected_root_id='snapB',
+            )
+
+
+if __name__ == '__main__':
+    unittest.main()

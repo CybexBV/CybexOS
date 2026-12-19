@@ -1,0 +1,1439 @@
+"""Schema v1 `/etc/cybexos/machine.json` validator and idempotent Arch root reconciler."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any
+
+from ... import paths
+from ...common import Failure, atomic, parse, read
+
+MANAGED_HEADER = '# Managed by Cybex OS (cybexos-system-apply). Do not edit directly.\n'
+
+DEFAULT_CYBEXOS_REPO_URL = 'https://download.cybex.net/cybexos/arch/$arch'
+DEFAULT_MIRRORLIST = '/etc/pacman.d/mirrorlist'
+PACMAN_DB_PATH = '/usr/lib/sysimage/pacman'
+PACMAN_SYMLINK_TARGET = '../../usr/lib/sysimage/pacman'
+SYSTEM_PROFILES_PATH = Path('/usr/share/cybexos/hardware/profiles.json')
+REPO_PROFILES_PATH = Path(__file__).resolve().parents[4] / 'arch/hardware/profiles.json'
+SYSTEM_MODPROBE_TEMPLATES_DIR = Path('/usr/share/cybexos/hardware/modprobe.d')
+REPO_MODPROBE_TEMPLATES_DIR = Path(__file__).resolve().parents[4] / 'arch/hardware/modprobe.d'
+ZBOOK_MODPROBE_FILE = 'cybexos-hp-zbook-ultra-g1a.conf'
+FRAMEWORK_UDEV_RULE = 'etc/udev/rules.d/90-cybexos-framework-ethernet.rules'
+LEGACY_FRAMEWORK_UDEV_RULE = 'etc/udev/rules.d/80-cybexos-framework.rules'
+HARDWARE_ENV_FILE = 'etc/environment.d/91-cybexos-hardware.conf'
+LEGACY_PROFILE_ALIASES = frozenset({'dell-xps-13-dx13260'})
+XPS_HAPTIC_INTENSITIES = {'low': 10, 'mid': 50, 'high': 100}
+
+DEFAULT_NSSWITCH_CONF = (
+    'passwd: files systemd\n'
+    'group: files [SUCCESS=merge] systemd\n'
+    'shadow: files systemd\n'
+    'gshadow: files systemd\n'
+    'publickey: files\n'
+    'hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns\n'
+    'networks: files\n'
+    'protocols: files\n'
+    'services: files\n'
+    'ethers: files\n'
+    'rpc: files\n'
+    'netgroup: files\n'
+)
+
+HOSTNAME_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
+USER_RE = re.compile(r'^[a-z_][a-z0-9_-]{0,31}$')
+TOKEN_RE = re.compile(r'^[A-Za-z0-9_+./@-]{1,80}$')
+KEYMAP_RE = re.compile(r'^[A-Za-z0-9_+-]{1,64}$')
+BUS_ID_RE = re.compile(r'^PCI:[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,2}:[0-7]$')
+
+VALID_CHANNELS = ('stable', 'beta')
+VALID_CADENCES = ('weekly', 'daily', 'manual')
+VALID_GPU_VENDORS = frozenset({'amd', 'intel', 'nvidia'})
+VALID_FEATURES = frozenset({
+    'developer',
+    'proprietary',
+    'steam',
+    'docker',
+    'podman',
+    'tailscale',
+    'connectedWidgets',
+    'assistant',
+    'localNetworkServices',
+    'fingerprint',
+})
+XPS_HAPTIC_SKUS = frozenset({'0DB9', '0DBA'})
+
+# Hardware system unit -> list of (wants_dir, unit_name, unit_path_in_usr) entries.
+HARDWARE_SYSTEM_UNIT_TARGETS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    'thermald.service': (
+        ('multi-user.target.wants', 'thermald.service', '/usr/lib/systemd/system/thermald.service'),
+    ),
+    'xps-haptic-touchpad.service': (
+        ('multi-user.target.wants', 'xps-haptic-touchpad.service',
+         '/usr/lib/systemd/system/xps-haptic-touchpad.service'),
+    ),
+    'xps-panel-link.service': (
+        ('multi-user.target.wants', 'xps-panel-link.service',
+         '/usr/lib/systemd/system/xps-panel-link.service'),
+    ),
+    'intel_lpmd.service': (
+        ('multi-user.target.wants', 'intel_lpmd.service',
+         '/usr/lib/systemd/system/intel_lpmd.service'),
+    ),
+    'switcheroo-control.service': (
+        ('multi-user.target.wants', 'switcheroo-control.service',
+         '/usr/lib/systemd/system/switcheroo-control.service'),
+    ),
+    'nvidia-suspend.service': (
+        ('systemd-suspend.service.wants', 'nvidia-suspend.service',
+         '/usr/lib/systemd/system/nvidia-suspend.service'),
+    ),
+    'nvidia-hibernate.service': (
+        ('systemd-hibernate.service.wants', 'nvidia-hibernate.service',
+         '/usr/lib/systemd/system/nvidia-hibernate.service'),
+    ),
+    'nvidia-resume.service': (
+        ('systemd-suspend.service.wants', 'nvidia-resume.service',
+         '/usr/lib/systemd/system/nvidia-resume.service'),
+        ('systemd-hibernate.service.wants', 'nvidia-resume.service',
+         '/usr/lib/systemd/system/nvidia-resume.service'),
+    ),
+}
+
+# Hardware user unit -> (wants_dir, unit_name, unit_path_in_usr).
+HARDWARE_USER_UNIT_TARGETS: dict[str, tuple[str, str, str]] = {
+    'xps-speaker-tuning.service': (
+        'hyprland-session.target.wants',
+        'xps-speaker-tuning.service',
+        '/usr/lib/systemd/user/xps-speaker-tuning.service',
+    ),
+}
+
+
+def load_hardware_profiles(
+    root: str | Path | None = None,
+    profiles_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Load Arch hardware profiles from `/usr/share/cybexos/hardware/profiles.json` or repo."""
+    candidates: list[Path] = []
+    if profiles_path is not None:
+        candidates.append(Path(profiles_path))
+    if root is not None:
+        candidates.append(Path(root) / 'usr/share/cybexos/hardware/profiles.json')
+    candidates.extend([SYSTEM_PROFILES_PATH, REPO_PROFILES_PATH])
+    for candidate in candidates:
+        if candidate.is_file():
+            data = parse(candidate.read_bytes())
+            if isinstance(data, dict) and isinstance(data.get('profiles'), dict):
+                return data
+            raise Failure(f'Invalid Arch hardware profiles catalog: {candidate}')
+    raise Failure('Could not locate Arch hardware profiles catalog (profiles.json).')
+
+
+def valid_profiles(profiles_doc: dict[str, Any] | None = None) -> frozenset[str]:
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    return frozenset((doc.get('profiles') or {}).keys()) | LEGACY_PROFILE_ALIASES
+
+
+VALID_PROFILES = valid_profiles()
+
+
+def resolve_hardware_profile(
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any] | None = None,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Resolve the active profile ID and spec from `profiles.json` and `machine.json`."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    profiles = doc.get('profiles') or {}
+    hw = cfg['hardware']
+    profile_id = hw.get('profile')
+    xps = hw['xps']
+    zbook = hw['zbookUltraG1a']
+
+    if isinstance(profile_id, str) and profile_id in profiles:
+        return profile_id, profiles[profile_id]
+    if profile_id == 'dell-xps-13-dx13260':
+        mapped = (
+            'dell-xps-13-dx13260-ptl'
+            if xps.get('sku', '').upper() == '0E54'
+            else 'dell-xps-13-dx13260-wcl'
+        )
+        return mapped, profiles.get(mapped)
+    if profile_id is None:
+        if xps['enable'] and xps['sku']:
+            sku_upper = xps['sku'].upper()
+            for pid, spec in profiles.items():
+                match = spec.get('match') or {}
+                if isinstance(match.get('xpsSku'), str) and match['xpsSku'].upper() == sku_upper:
+                    return pid, spec
+        if zbook['enable']:
+            for pid, spec in profiles.items():
+                match = spec.get('match') or {}
+                if match.get('zbookUltraG1a') is True:
+                    return pid, spec
+    return None, None
+
+# Always-enabled system services mapped to (target_wants_dir, unit_path_in_usr).
+BASE_SERVICES: tuple[tuple[str, str, str], ...] = (
+    ('multi-user.target.wants', 'NetworkManager.service',
+     '/usr/lib/systemd/system/NetworkManager.service'),
+    ('multi-user.target.wants', 'nftables.service',
+     '/usr/lib/systemd/system/nftables.service'),
+    ('multi-user.target.wants', 'apparmor.service',
+     '/usr/lib/systemd/system/apparmor.service'),
+    ('multi-user.target.wants', 'cybexos-recover.service',
+     '/usr/lib/systemd/system/cybexos-recover.service'),
+    ('multi-user.target.wants', 'cybexos-boot-started.service',
+     '/usr/lib/systemd/system/cybexos-boot-started.service'),
+    ('multi-user.target.wants', 'sshd.service',
+     '/usr/lib/systemd/system/sshd.service'),
+    ('multi-user.target.wants', 'systemd-timesyncd.service',
+     '/usr/lib/systemd/system/systemd-timesyncd.service'),
+    ('bluetooth.target.wants', 'bluetooth.service',
+     '/usr/lib/systemd/system/bluetooth.service'),
+    ('graphical.target.wants', 'power-profiles-daemon.service',
+     '/usr/lib/systemd/system/power-profiles-daemon.service'),
+    ('timers.target.wants', 'cybexos-update-auto.timer',
+     '/usr/lib/systemd/system/cybexos-update-auto.timer'),
+    ('timers.target.wants', 'fstrim.timer',
+     '/usr/lib/systemd/system/fstrim.timer'),
+)
+
+FEATURE_SERVICES: dict[str, tuple[str, str, str]] = {
+    'docker': ('sockets.target.wants', 'docker.socket',
+               '/usr/lib/systemd/system/docker.socket'),
+    'tailscale': ('multi-user.target.wants', 'tailscaled.service',
+                  '/usr/lib/systemd/system/tailscaled.service'),
+    'localNetworkServices': ('multi-user.target.wants', 'avahi-daemon.service',
+                             '/usr/lib/systemd/system/avahi-daemon.service'),
+    'fingerprint': ('multi-user.target.wants', 'fprintd.service',
+                    '/usr/lib/systemd/system/fprintd.service'),
+}
+
+
+def _bool(data: dict[str, Any], key: str, default: bool) -> bool:
+    val = data.get(key, default)
+    if type(val) is not bool:
+        raise Failure(f'machine.json field "{key}" must be a boolean.')
+    return val
+
+
+def validate_machine_config(
+    raw: Any,
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate and normalize schema v1 `/etc/cybexos/machine.json`."""
+    if not isinstance(raw, dict):
+        raise Failure('machine.json must be a JSON object.')
+    if raw.get('schema', 1) != 1 or type(raw.get('schema', 1)) is not int:
+        raise Failure('Unsupported machine.json schema version.')
+
+    hostname = raw.get('hostname', 'cybexos')
+    if not isinstance(hostname, str) or not HOSTNAME_RE.fullmatch(hostname):
+        raise Failure(f'Invalid hostname in machine.json: {hostname!r}')
+
+    primary_user = raw.get('primaryUser')
+    if not isinstance(primary_user, str) or not USER_RE.fullmatch(primary_user):
+        raise Failure(f'Invalid primaryUser in machine.json: {primary_user!r}')
+
+    encrypted = _bool(raw, 'encrypted', False)
+    auto_login = _bool(raw, 'autoLogin', False)
+    if auto_login and not encrypted:
+        raise Failure(
+            'Automatic login requires full-disk encryption (encrypted=true) in machine.json.'
+        )
+
+    channel = raw.get('channel', 'stable')
+    if channel not in VALID_CHANNELS:
+        raise Failure(f'Invalid update channel in machine.json: {channel!r}')
+
+    cadence = raw.get('updateCadence', 'weekly')
+    if cadence not in VALID_CADENCES:
+        raise Failure(f'Invalid updateCadence in machine.json: {cadence!r}')
+
+    timezone = raw.get('timezone', 'UTC')
+    if not isinstance(timezone, str) or not TOKEN_RE.fullmatch(timezone) or '..' in timezone:
+        raise Failure(f'Invalid timezone in machine.json: {timezone!r}')
+
+    locale = raw.get('locale', 'en_US.UTF-8')
+    if not isinstance(locale, str) or not TOKEN_RE.fullmatch(locale) or '..' in locale:
+        raise Failure(f'Invalid locale in machine.json: {locale!r}')
+
+    keyboard = raw.get('keyboard', 'us')
+    if not isinstance(keyboard, str) or not KEYMAP_RE.fullmatch(keyboard):
+        raise Failure(f'Invalid keyboard keymap in machine.json: {keyboard!r}')
+
+    desktop_keyboard = raw.get('desktopKeyboard', keyboard)
+    if not isinstance(desktop_keyboard, str) or not KEYMAP_RE.fullmatch(desktop_keyboard):
+        raise Failure(f'Invalid desktopKeyboard layout in machine.json: {desktop_keyboard!r}')
+
+    raw_features = raw.get('features', {})
+    if not isinstance(raw_features, dict):
+        raise Failure('machine.json "features" must be an object.')
+    unknown_features = set(raw_features) - VALID_FEATURES
+    if unknown_features:
+        raise Failure(f'Unknown feature(s) in machine.json: {", ".join(sorted(unknown_features))}')
+    features = {
+        'developer': False,
+        'proprietary': False,
+        'steam': False,
+        'docker': False,
+        'podman': False,
+        'tailscale': False,
+        'connectedWidgets': False,
+        'assistant': True,
+        'localNetworkServices': False,
+        'fingerprint': True,
+    }
+    for key, val in raw_features.items():
+        if type(val) is not bool:
+            raise Failure(f'Feature "{key}" in machine.json must be a boolean.')
+        features[key] = val
+
+    raw_hw = raw.get('hardware', {})
+    if not isinstance(raw_hw, dict):
+        raise Failure('machine.json "hardware" must be an object.')
+    allowed_profiles = valid_profiles(profiles_doc)
+    profile = raw_hw.get('profile')
+    if profile is not None and (not isinstance(profile, str) or profile not in allowed_profiles):
+        raise Failure(f'Unknown hardware profile in machine.json: {profile!r}')
+    nvidia = _bool(raw_hw, 'nvidia', False)
+    nvidia_open = _bool(raw_hw, 'nvidiaOpen', True)
+
+    raw_prime = raw_hw.get('nvidiaPrime', {})
+    if not isinstance(raw_prime, dict):
+        raise Failure('hardware.nvidiaPrime must be an object.')
+    prime_enable = _bool(raw_prime, 'enable', False)
+    nvidia_prime = {'enable': prime_enable}
+    for bus_key in ('intelBusId', 'amdgpuBusId', 'nvidiaBusId'):
+        bus_val = raw_prime.get(bus_key, '')
+        if not isinstance(bus_val, str) or (bus_val and not BUS_ID_RE.fullmatch(bus_val)):
+            raise Failure(f'Invalid hardware.nvidiaPrime.{bus_key}: {bus_val!r}')
+        nvidia_prime[bus_key] = bus_val
+
+    gpu_vendors = raw_hw.get('gpuVendors')
+    if gpu_vendors is not None:
+        if (not isinstance(gpu_vendors, list)
+                or any(not isinstance(v, str) or v not in VALID_GPU_VENDORS for v in gpu_vendors)):
+            raise Failure('hardware.gpuVendors must be null or a list of amd/intel/nvidia.')
+        gpu_vendors = sorted(set(gpu_vendors))
+
+    raw_xps = raw_hw.get('xps', {})
+    if not isinstance(raw_xps, dict):
+        raise Failure('hardware.xps must be an object.')
+    xps_enable = _bool(raw_xps, 'enable', False)
+    xps_sku = str(raw_xps.get('sku', ''))
+    if xps_sku and not re.fullmatch(r'[0-9A-Za-z]{4}', xps_sku):
+        raise Failure(f'Invalid hardware.xps.sku: {xps_sku!r}')
+    xps = {
+        'enable': xps_enable,
+        'sku': xps_sku,
+        'panel': str(raw_xps.get('panel', ''))[:32],
+        'camera': _bool(raw_xps, 'camera', False),
+        'lowPower': _bool(raw_xps, 'lowPower', True),
+        'hapticIntensity': str(raw_xps.get('hapticIntensity', 'high')),
+    }
+    if xps['hapticIntensity'] not in ('low', 'mid', 'high'):
+        raise Failure('hardware.xps.hapticIntensity must be low, mid, or high.')
+
+    raw_zbook = raw_hw.get('zbookUltraG1a', {})
+    if not isinstance(raw_zbook, dict):
+        raise Failure('hardware.zbookUltraG1a must be an object.')
+    zbook = {
+        'enable': _bool(raw_zbook, 'enable', False),
+        'smartPc': _bool(raw_zbook, 'smartPc', False),
+    }
+
+    raw_fw13 = raw_hw.get('framework13Amd7040', {})
+    if not isinstance(raw_fw13, dict):
+        raise Failure('hardware.framework13Amd7040 must be an object.')
+    framework13 = {
+        'disablePsr': _bool(raw_fw13, 'disablePsr', True),
+        'ethernetAutosuspend': _bool(raw_fw13, 'ethernetAutosuspend', True),
+    }
+
+    raw_t14 = raw_hw.get('thinkpadT14Gen5Amd', {})
+    if not isinstance(raw_t14, dict):
+        raise Failure('hardware.thinkpadT14Gen5Amd must be an object.')
+    thinkpad_t14 = {
+        'preventEcWakeup': _bool(raw_t14, 'preventEcWakeup', True),
+    }
+
+    ssh_ports = raw.get('sshPorts', [22])
+    if (not isinstance(ssh_ports, list) or not ssh_ports
+            or any(type(p) is not int or not 1 <= p <= 65535 for p in ssh_ports)):
+        raise Failure('machine.json sshPorts must be a non-empty list of TCP ports.')
+
+    repo_url = raw.get('cybexosRepoUrl', DEFAULT_CYBEXOS_REPO_URL)
+    if (not isinstance(repo_url, str) or not repo_url.startswith('https://')
+            or any(c in repo_url for c in ('\n', '\r', ' ', '\t'))):
+        raise Failure('machine.json cybexosRepoUrl must be a valid HTTPS URL.')
+
+    version = raw.get('version', '2.0.0')
+    if not isinstance(version, str) or not re.fullmatch(r'[0-9A-Za-z.+-]{1,64}', version):
+        raise Failure(f'Invalid version in machine.json: {version!r}')
+
+    return {
+        'schema': 1,
+        'hostname': hostname,
+        'primaryUser': primary_user,
+        'encrypted': encrypted,
+        'autoLogin': auto_login,
+        'channel': channel,
+        'updateCadence': cadence,
+        'timezone': timezone,
+        'locale': locale,
+        'keyboard': keyboard,
+        'desktopKeyboard': desktop_keyboard,
+        'features': features,
+        'hardware': {
+            'profile': profile,
+            'nvidia': nvidia,
+            'nvidiaOpen': nvidia_open,
+            'nvidiaPrime': nvidia_prime,
+            'gpuVendors': gpu_vendors,
+            'xps': xps,
+            'zbookUltraG1a': zbook,
+            'framework13Amd7040': framework13,
+            'thinkpadT14Gen5Amd': thinkpad_t14,
+        },
+        'sshPorts': ssh_ports,
+        'cybexosRepoUrl': repo_url,
+        'version': version,
+    }
+
+
+def _safe_path(root: Path, rel: str) -> Path:
+    """Resolve `root / rel` while preventing symlinks from escaping `root`."""
+    base = root.resolve()
+    parts = Path(rel).parts
+    if any(p in ('', '.', '..') or p.startswith('/') for p in parts):
+        raise Failure(f'Unsafe relative path: {rel!r}')
+    current = base
+    for part in parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            resolved = current.resolve()
+            if not resolved.is_relative_to(base):
+                raise Failure(f'Symlink escapes root while reconciling {rel}.')
+    target = current / parts[-1]
+    if target.is_symlink():
+        raise Failure(f'Refusing to overwrite unexpected symlink at {rel}.')
+    return target
+
+
+def _write_managed(root: Path, rel: str, content: str, mode: int = 0o644) -> str:
+    target = _safe_path(root, rel)
+    if target.is_file():
+        existing = target.read_text(encoding='utf-8', errors='replace')
+        if existing == content:
+            return '/' + rel
+    atomic(target, content.encode('utf-8'), mode)
+    return '/' + rel
+
+
+def _write_json(root: Path, rel: str, value: Any, mode: int = 0o644) -> str:
+    target = _safe_path(root, rel)
+    atomic(target, value, mode)
+    return '/' + rel
+
+
+def render_pacman_conf(cfg: dict[str, Any]) -> str:
+    """Render `/etc/pacman.conf` with `[cybexos]` strictly below `[core]` and `[extra]`."""
+    lines = [
+        MANAGED_HEADER.rstrip('\n'),
+        '[options]',
+        'HoldPkg     = pacman glibc',
+        'Architecture = x86_64',
+        f'DBPath      = {PACMAN_DB_PATH}',
+        'CheckSpace',
+        'ParallelDownloads = 5',
+        'SigLevel    = Required DatabaseOptional',
+        'LocalFileSigLevel = Optional',
+        '',
+        '[core]',
+        f'Include = {DEFAULT_MIRRORLIST}',
+        '',
+        '[extra]',
+        f'Include = {DEFAULT_MIRRORLIST}',
+    ]
+    if cfg['features'].get('steam'):
+        lines.extend([
+            '',
+            '[multilib]',
+            f'Include = {DEFAULT_MIRRORLIST}',
+        ])
+    lines.extend([
+        '',
+        '# [cybexos] sits strictly below Arch repositories so Arch packages always win.',
+        '[cybexos]',
+        'SigLevel = Required DatabaseRequired',
+        f'Server = {cfg["cybexosRepoUrl"]}',
+        '',
+    ])
+    return '\n'.join(lines)
+
+
+def mkinitcpio_modules(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> list[str]:
+    """Compute native KMS & filesystem initramfs modules from hardware configuration."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    gpu_catalog = doc.get('gpuVendors') or {}
+    nvidia_driver = (doc.get('drivers') or {}).get('nvidia-open') or {}
+    nvidia_mods = list(
+        nvidia_driver.get('initramfsModules')
+        or ['nvidia', 'nvidia_modeset', 'nvidia_uvm', 'nvidia_drm'],
+    )
+    amd_mods = list((gpu_catalog.get('amd') or {}).get('initramfsModules') or ['amdgpu'])
+    intel_mods = list((gpu_catalog.get('intel') or {}).get('initramfsModules') or ['i915', 'xe'])
+    nouveau_mods = list(
+        ((gpu_catalog.get('nvidia') or {}).get('withoutDriver') or {}).get('initramfsModules')
+        or ['nouveau'],
+    )
+
+    hw = cfg['hardware']
+    vendors = hw['gpuVendors']
+    modules: list[str] = ['btrfs']
+    if vendors is None:
+        modules.extend(amd_mods)
+        modules.extend(intel_mods)
+        if hw['nvidia']:
+            modules.extend(nvidia_mods)
+    else:
+        if 'amd' in vendors:
+            modules.extend(amd_mods)
+        if 'intel' in vendors:
+            modules.extend(intel_mods)
+        if 'nvidia' in vendors or hw['nvidia']:
+            if hw['nvidia']:
+                modules.extend(nvidia_mods)
+            else:
+                modules.extend(nouveau_mods)
+    return list(dict.fromkeys(modules))
+
+
+def render_mkinitcpio_conf(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> str:
+    """Render `/etc/mkinitcpio.conf` with systemd, sd-vconsole, microcode, plymouth, sd-encrypt."""
+    modules = mkinitcpio_modules(cfg, profiles_doc=profiles_doc)
+    hooks = [
+        'base', 'systemd', 'autodetect', 'microcode', 'modconf',
+        'kms', 'keyboard', 'sd-vconsole', 'plymouth', 'block',
+    ]
+    if cfg['encrypted']:
+        hooks.append('sd-encrypt')
+    hooks.append('filesystems')
+    return (
+        MANAGED_HEADER
+        + f'MODULES=({" ".join(modules)})\n'
+        + 'BINARIES=()\n'
+        + 'FILES=()\n'
+        + f'HOOKS=({" ".join(hooks)})\n'
+        + 'COMPRESSION="zstd"\n'
+    )
+
+
+def render_mkinitcpio_preset() -> str:
+    """Render `/etc/mkinitcpio.d/linux.preset` with `fallback` disabled."""
+    return (
+        MANAGED_HEADER
+        + 'ALL_kver="/boot/vmlinuz-linux"\n'
+        + 'PRESETS=(\'default\')\n'
+        + 'default_image="/boot/initramfs-linux.img"\n'
+    )
+
+
+def _matching_panel_rules(
+    profile_spec: dict[str, Any] | None,
+    panel: str,
+) -> list[dict[str, Any]]:
+    if not isinstance(profile_spec, dict) or not panel:
+        return []
+    panel_low = panel.lower()
+    matched: list[dict[str, Any]] = []
+    for rule in profile_spec.get('panelRules') or []:
+        if not isinstance(rule, dict):
+            continue
+        exact = rule.get('panel')
+        prefix = rule.get('panelPrefix')
+        if isinstance(exact, str) and panel_low == exact.lower():
+            matched.append(rule)
+        elif isinstance(prefix, str) and panel_low.startswith(prefix.lower()):
+            matched.append(rule)
+    return matched
+
+
+def _profile_option_enabled(cfg: dict[str, Any], option_key: str, default: bool) -> bool:
+    hw = cfg['hardware']
+    if option_key == 'lowPower':
+        return bool(hw['xps'].get('lowPower', default))
+    if option_key == 'disablePsr':
+        return bool(hw['framework13Amd7040'].get('disablePsr', default))
+    if option_key == 'ethernetAutosuspend':
+        return bool(hw['framework13Amd7040'].get('ethernetAutosuspend', default))
+    if option_key == 'preventEcWakeup':
+        return bool(hw['thinkpadT14Gen5Amd'].get('preventEcWakeup', default))
+    if option_key == 'smartPc':
+        return bool(hw['zbookUltraG1a'].get('smartPc', default))
+    return default
+
+
+def kernel_params(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> list[str]:
+    """Compute stock-kernel boot parameters (AppArmor LSM + `profiles.json` quirks)."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    params = [
+        'quiet',
+        'splash',
+        'lsm=landlock,lockdown,yama,integrity,apparmor,bpf',
+    ]
+    hw = cfg['hardware']
+    if hw['nvidia']:
+        nvidia_spec = (doc.get('drivers') or {}).get('nvidia-open') or {}
+        params.extend(nvidia_spec.get('kernelParams') or ['nvidia-drm.modeset=1'])
+
+    _, profile_spec = resolve_hardware_profile(cfg, doc)
+    if isinstance(profile_spec, dict):
+        params.extend(profile_spec.get('kernelParams') or [])
+        for rule in _matching_panel_rules(profile_spec, hw['xps'].get('panel', '')):
+            params.extend(rule.get('kernelParams') or [])
+        for opt_name, opt_spec in (profile_spec.get('options') or {}).items():
+            if not isinstance(opt_spec, dict) or not opt_spec.get('kernelParams'):
+                continue
+            if _profile_option_enabled(cfg, opt_name, bool(opt_spec.get('default', True))):
+                params.extend(opt_spec['kernelParams'])
+    return list(dict.fromkeys(params))
+
+
+def render_nftables_conf(cfg: dict[str, Any]) -> str:
+    """Render scoped `/etc/nftables.conf` matching `arch/system/nftables/cybexos.nft`.
+
+    Replaces only `table inet cybexos` (never `flush ruleset` and never a global
+    `forward` drop chain) so Docker, Podman and Tailscale keep their own tables
+    and forwarding rules.
+    """
+    features = cfg['features']
+    tcp_items: list[str] = [str(p) for p in sorted(set(cfg['sshPorts']))]
+    udp_ports: list[int] = []
+    udp_ranges: list[tuple[int, int]] = []
+
+    if features.get('localNetworkServices'):
+        tcp_items.append('53317')
+        udp_ports.extend([53317, 5353])
+        if features.get('steam'):
+            tcp_items.extend(['27015', '27036-27037'])
+            udp_ports.extend([27015])
+            udp_ranges.extend([(10400, 10401), (27031, 27036)])
+
+    tcp_list = ', '.join(dict.fromkeys(tcp_items))
+    udp_items = [str(p) for p in sorted(set(udp_ports))] + [
+        f'{a}-{b}' for a, b in sorted(set(udp_ranges))
+    ]
+    udp_list = ', '.join(udp_items)
+
+    rules = [
+        '#!/usr/bin/nft -f',
+        MANAGED_HEADER.rstrip('\n'),
+        'table inet cybexos',
+        'delete table inet cybexos',
+        '',
+        'table inet cybexos {',
+        '  set tcp_accepted {',
+        '    type inet_service',
+        '    flags interval',
+    ]
+    if tcp_list:
+        rules.append(f'    elements = {{ {tcp_list} }}')
+    rules.extend([
+        '  }',
+        '',
+        '  set udp_accepted {',
+        '    type inet_service',
+        '    flags interval',
+    ])
+    if udp_list:
+        rules.append(f'    elements = {{ {udp_list} }}')
+    rules.extend([
+        '  }',
+        '',
+        '  chain input {',
+        '    type filter hook input priority filter; policy drop;',
+        '',
+        '    iif lo accept',
+        '    ct state vmap { invalid : drop, established : accept, related : accept }',
+        '',
+        '    icmp type echo-request accept',
+        '    icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded,',
+        '                  parameter-problem, nd-router-advert, nd-neighbor-solicit,',
+        '                  nd-neighbor-advert, mld-listener-query } accept',
+        '    ip6 daddr fe80::/64 udp dport 546 accept',
+        '',
+        '    tcp dport @tcp_accepted accept',
+        '    udp dport @udp_accepted accept',
+        '',
+        '    include "/etc/cybexos/firewall.d/*.nft"',
+        '  }',
+        '}',
+        '',
+    ])
+    return '\n'.join(rules)
+
+
+def render_pam_files(cfg: dict[str, Any]) -> dict[str, str]:
+    """Render all Cybex OS managed `/etc/pam.d/*` service files aligned with `arch/system/pam/`."""
+    pam_header = '#%PAM-1.0\n' + MANAGED_HEADER.rstrip('\n')
+    u2f_rule = (
+        '-auth      sufficient  pam_u2f.so cue userpresence=1 '
+        'origin=pam://cybexos appid=pam://cybexos'
+    )
+    fprint_lines = (
+        ['-auth      sufficient  pam_fprintd.so']
+        if cfg['features'].get('fingerprint', True)
+        else []
+    )
+    session_memory_rule = (
+        'session    optional    pam_exec.so quiet type=open_session '
+        '/usr/lib/cybexos/cybexos-session-memory'
+    )
+    # Arch's system-auth sets nullok; spell out its auth rules without nullok.
+    no_nullok_auth = [
+        'auth       required                    pam_faillock.so preauth',
+        '-auth      [success=2 default=ignore]  pam_systemd_home.so',
+        'auth       [success=1 default=bad]     pam_unix.so try_first_pass',
+        'auth       [default=die]               pam_faillock.so authfail',
+        'auth       optional                    pam_permit.so',
+        'auth       required                    pam_env.so',
+        'auth       required                    pam_faillock.so authsucc',
+    ]
+
+    if cfg['autoLogin'] and cfg['encrypted']:
+        sddm_autologin_auth = [
+            'auth       requisite   pam_exec.so quiet /usr/bin/cybexos-verify-encryption',
+            'auth       required    pam_env.so',
+            'auth       required    pam_faillock.so preauth',
+            'auth       required    pam_shells.so',
+            'auth       requisite   pam_nologin.so',
+            'auth       optional    pam_systemd_loadkey.so',
+            '-auth      optional    pam_gnome_keyring.so',
+            'auth       requisite   pam_exec.so quiet /usr/bin/mkdir /run/cybexos-autologin-used',
+            'auth       required    pam_permit.so',
+        ]
+    else:
+        sddm_autologin_auth = [
+            'auth       required    pam_env.so',
+            'auth       required    pam_faillock.so preauth',
+            'auth       required    pam_shells.so',
+            'auth       requisite   pam_nologin.so',
+            'auth       required    pam_deny.so',
+        ]
+
+    sddm_autologin = '\n'.join([
+        pam_header,
+        *sddm_autologin_auth,
+        'account    include     system-local-login',
+        'password   include     system-local-login',
+        'session    optional    pam_keyinit.so force revoke',
+        'session    include     system-local-login',
+        '-session   optional    pam_gnome_keyring.so auto_start',
+        session_memory_rule,
+        '',
+    ])
+
+    auth_elevated = '\n'.join([
+        pam_header,
+        u2f_rule,
+        *fprint_lines,
+        'auth       include     system-auth',
+        'account    include     system-auth',
+        'password   include     system-auth',
+        'session    include     system-auth',
+        '',
+    ])
+
+    return {
+        'etc/pam.d/sddm': '\n'.join([
+            pam_header,
+            'auth       include     system-login',
+            '-auth      optional    pam_gnome_keyring.so',
+            'account    include     system-login',
+            'password   include     system-login',
+            '-password  optional    pam_gnome_keyring.so use_authtok',
+            'session    optional    pam_keyinit.so force revoke',
+            'session    include     system-login',
+            '-session   optional    pam_gnome_keyring.so auto_start',
+            session_memory_rule,
+            '',
+        ]),
+        'etc/pam.d/sddm-autologin': sddm_autologin,
+        'etc/pam.d/passwd': '\n'.join([
+            pam_header,
+            'password   required    pam_unix.so try_first_pass shadow',
+            'password   required    pam_gnome_keyring.so use_authtok',
+            '',
+        ]),
+        'etc/pam.d/sudo': auth_elevated,
+        'etc/pam.d/polkit-1': auth_elevated,
+        'etc/pam.d/login': '\n'.join([
+            pam_header,
+            'auth       required    pam_shells.so',
+            'auth       requisite   pam_nologin.so',
+            *no_nullok_auth,
+            'account    include     system-local-login',
+            'password   include     system-local-login',
+            'session    include     system-local-login',
+            '',
+        ]),
+        'etc/pam.d/cybexos-lock': '\n'.join([
+            pam_header,
+            u2f_rule,
+            *no_nullok_auth,
+            'account    include     system-auth',
+            '',
+        ]),
+        'etc/pam.d/sshd': '\n'.join([
+            pam_header,
+            'auth       requisite   pam_nologin.so',
+            *no_nullok_auth,
+            'account    include     system-remote-login',
+            'password   include     system-remote-login',
+            'session    include     system-remote-login',
+            '',
+        ]),
+    }
+
+
+def render_sshd_configs(cfg: dict[str, Any]) -> dict[str, str]:
+    """Render `/etc/ssh/sshd_config` (with Include) and Cybex OS drop-in."""
+    ports_lines = [f'Port {port}' for port in cfg['sshPorts']]
+    return {
+        'etc/ssh/sshd_config': (
+            MANAGED_HEADER
+            + 'Include /etc/ssh/sshd_config.d/*.conf\n'
+        ),
+        'etc/ssh/sshd_config.d/50-cybexos.conf': '\n'.join([
+            MANAGED_HEADER.rstrip('\n'),
+            *ports_lines,
+            'PermitRootLogin no',
+            'PasswordAuthentication yes',
+            'KbdInteractiveAuthentication no',
+            'UsePAM yes',
+            f'AllowUsers {cfg["primaryUser"]}',
+            '',
+        ]),
+    }
+
+
+def render_sysctl_conf() -> str:
+    return '\n'.join([
+        MANAGED_HEADER.rstrip('\n'),
+        'kernel.kptr_restrict = 2',
+        'kernel.dmesg_restrict = 1',
+        'kernel.perf_event_paranoid = 3',
+        'kernel.yama.ptrace_scope = 1',
+        'vm.mmap_min_addr = 65536',
+        'net.ipv4.icmp_echo_ignore_broadcasts = 1',
+        'net.ipv4.conf.all.accept_redirects = 0',
+        'net.ipv4.conf.default.accept_redirects = 0',
+        'net.ipv6.conf.all.accept_redirects = 0',
+        'net.ipv6.conf.default.accept_redirects = 0',
+        '',
+    ])
+
+
+def _ensure_pacman_db_symlink(root: Path) -> None:
+    """Ensure `/usr/lib/sysimage/pacman` exists and `/var/lib/pacman` symlinks to it."""
+    sysimage_db = root / 'usr/lib/sysimage/pacman'
+    sysimage_db.mkdir(parents=True, exist_ok=True)
+    var_lib = root / 'var/lib'
+    var_lib.mkdir(parents=True, exist_ok=True)
+    link_path = var_lib / 'pacman'
+    if link_path.is_symlink():
+        if os.readlink(link_path) == PACMAN_SYMLINK_TARGET:
+            return
+        link_path.unlink()
+    elif link_path.is_dir():
+        if any(link_path.iterdir()):
+            raise Failure(
+                f'{link_path} is a non-empty directory instead of a symlink to {PACMAN_DB_PATH}. '
+                'Migrate or clear it before applying machine configuration.'
+            )
+        link_path.rmdir()
+    elif link_path.exists():
+        raise Failure(f'{link_path} exists as a non-directory file; cannot create pacman DB link.')
+    link_path.symlink_to(PACMAN_SYMLINK_TARGET)
+
+
+def _detect_kernel_version(root: Path) -> str | None:
+    modules_dir = root / 'usr/lib/modules'
+    if not modules_dir.is_dir():
+        return None
+    kdirs = sorted(
+        d.name for d in modules_dir.iterdir()
+        if d.is_dir() and not d.is_symlink() and re.match(r'^\d+\.\d+', d.name)
+    )
+    return kdirs[-1] if kdirs else None
+
+
+def _parse_version_tuple(version_str: str) -> tuple[int, ...]:
+    match = re.match(r'^(\d+(?:\.\d+)*)', version_str.strip())
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(1).split('.'))
+
+
+def _kernel_is_below(kernel_version: str | None, upper_bound: str) -> bool:
+    if not kernel_version:
+        return True
+    cur = _parse_version_tuple(kernel_version)
+    bound = _parse_version_tuple(upper_bound)
+    if not cur or not bound:
+        return True
+    length = max(len(cur), len(bound))
+    cur_pad = cur + (0,) * (length - len(cur))
+    bound_pad = bound + (0,) * (length - len(bound))
+    return cur_pad < bound_pad
+
+
+def _load_modprobe_template(root: Path, template_name: str) -> str:
+    for directory in (
+        root / 'usr/share/cybexos/hardware/modprobe.d',
+        SYSTEM_MODPROBE_TEMPLATES_DIR,
+        REPO_MODPROBE_TEMPLATES_DIR,
+    ):
+        candidate = directory / template_name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    raise Failure(f'Missing hardware modprobe template: {template_name}')
+
+
+def _reconcile_modprobe_dropins(
+    root: Path,
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any],
+    profile_id: str | None,
+    profile_spec: dict[str, Any] | None,
+    kernel_version: str | None,
+) -> list[str]:
+    written: list[str] = []
+    all_templates: set[str] = set()
+    for spec in (profiles_doc.get('profiles') or {}).values():
+        if isinstance(spec, dict):
+            for entry in spec.get('modprobe') or []:
+                if isinstance(entry, dict) and isinstance(entry.get('template'), str):
+                    all_templates.add(entry['template'])
+
+    active_templates: set[str] = set()
+    if isinstance(profile_spec, dict):
+        for entry in profile_spec.get('modprobe') or []:
+            if not isinstance(entry, dict) or not isinstance(entry.get('template'), str):
+                continue
+            bound = entry.get('kernelBelow')
+            if isinstance(bound, str) and not _kernel_is_below(kernel_version, bound):
+                continue
+            active_templates.add(entry['template'])
+
+    for template in sorted(all_templates):
+        rel = f'etc/modprobe.d/{template}'
+        target = root / rel
+        if template in active_templates:
+            if target.is_symlink():
+                target.unlink()
+            content = _load_modprobe_template(root, template)
+            written.append(_write_managed(root, rel, content, 0o644))
+        elif target.is_symlink() or target.is_file():
+            target.unlink()
+
+    # HP ZBook Ultra G1a smartPc opt-out: empty /etc/modprobe.d mask overrides package drop-in.
+    is_zbook = profile_id == 'hp-zbook-ultra-g1a' or cfg['hardware']['zbookUltraG1a']['enable']
+    zbook_rel = f'etc/modprobe.d/{ZBOOK_MODPROBE_FILE}'
+    zbook_path = _safe_path(root, zbook_rel)
+    if is_zbook and cfg['hardware']['zbookUltraG1a']['smartPc']:
+        written.append(_write_managed(root, zbook_rel, '', 0o644))
+    elif zbook_path.is_file():
+        zbook_path.unlink()
+
+    return written
+
+
+def _reconcile_framework_udev(root: Path, cfg: dict[str, Any], profile_id: str | None) -> list[str]:
+    written: list[str] = []
+    legacy = root / LEGACY_FRAMEWORK_UDEV_RULE
+    if legacy.is_file() or legacy.is_symlink():
+        legacy.unlink()
+
+    base = root.resolve()
+    udev_dir = base / 'etc/udev/rules.d'
+    mask_link = udev_dir / Path(FRAMEWORK_UDEV_RULE).name
+    opt_out = (
+        profile_id == 'framework-13-amd-7040'
+        and not cfg['hardware']['framework13Amd7040']['ethernetAutosuspend']
+    )
+    if opt_out:
+        udev_dir.mkdir(parents=True, exist_ok=True)
+        if mask_link.is_symlink():
+            if os.readlink(mask_link) != '/dev/null':
+                mask_link.unlink()
+                mask_link.symlink_to('/dev/null')
+        elif mask_link.exists():
+            mask_link.unlink()
+            mask_link.symlink_to('/dev/null')
+        else:
+            mask_link.symlink_to('/dev/null')
+        written.append('/' + FRAMEWORK_UDEV_RULE)
+    elif mask_link.is_symlink() and os.readlink(mask_link) == '/dev/null':
+        mask_link.unlink()
+    return written
+
+
+def render_hardware_environment(
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any],
+    profile_spec: dict[str, Any] | None,
+) -> str:
+    """Render `/etc/environment.d/91-cybexos-hardware.conf` for XPS & NVIDIA settings."""
+    env: dict[str, str] = {}
+    if isinstance(profile_spec, dict):
+        for key, val in (profile_spec.get('environment') or {}).items():
+            if isinstance(key, str) and isinstance(val, str):
+                env[key] = val
+
+    hw = cfg['hardware']
+    if hw['nvidia']:
+        nvidia_spec = (profiles_doc.get('drivers') or {}).get('nvidia-open') or {}
+        for key, val in (nvidia_spec.get('environment') or {'NVD_BACKEND': 'direct'}).items():
+            env[str(key)] = str(val)
+        if not hw['nvidiaPrime']['enable']:
+            non_prime = nvidia_spec.get('environmentWithoutPrime') or {
+                'LIBVA_DRIVER_NAME': 'nvidia',
+                '__GLX_VENDOR_LIBRARY_NAME': 'nvidia',
+            }
+            for key, val in non_prime.items():
+                env[str(key)] = str(val)
+
+    if not env:
+        return ''
+    lines = [MANAGED_HEADER.rstrip('\n')]
+    for key in sorted(env):
+        lines.append(f'{key}={env[key]}')
+    return '\n'.join(lines) + '\n'
+
+
+def render_nsswitch_conf(existing: str | None, *, enable_mdns: bool) -> str:
+    """Add or remove `mdns_minimal [NOTFOUND=return]` on the `hosts:` line of `nsswitch.conf`."""
+    base_text = existing if existing is not None else DEFAULT_NSSWITCH_CONF
+    out_lines: list[str] = []
+    saw_hosts = False
+    for line in base_text.splitlines():
+        if re.match(r'^\s*hosts\s*:', line):
+            saw_hosts = True
+            prefix, _, rest = line.partition(':')
+            tokens = rest.split()
+            cleaned: list[str] = []
+            idx = 0
+            while idx < len(tokens):
+                tok = tokens[idx]
+                if tok in ('mdns_minimal', 'mdns4_minimal'):
+                    idx += 1
+                    if (idx < len(tokens)
+                            and tokens[idx].startswith('[')
+                            and tokens[idx].endswith(']')):
+                        idx += 1
+                    continue
+                cleaned.append(tok)
+                idx += 1
+            if enable_mdns:
+                insert_at = len(cleaned)
+                for anchor in ('resolve', 'dns'):
+                    if anchor in cleaned:
+                        insert_at = cleaned.index(anchor)
+                        break
+                cleaned[insert_at:insert_at] = ['mdns_minimal', '[NOTFOUND=return]']
+            out_lines.append(f'{prefix}: {" ".join(cleaned)}')
+        else:
+            out_lines.append(line)
+    if not saw_hosts:
+        hosts_line = (
+            'hosts: mymachines mdns_minimal [NOTFOUND=return] resolve '
+            '[!UNAVAIL=return] files myhostname dns'
+            if enable_mdns
+            else 'hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns'
+        )
+        out_lines.append(hosts_line)
+    return '\n'.join(out_lines) + '\n'
+
+
+def _hardware_units(
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any],
+    profile_spec: dict[str, Any] | None,
+) -> tuple[set[str], set[str]]:
+    sys_units: set[str] = set()
+    user_units: set[str] = set()
+    hw = cfg['hardware']
+
+    if isinstance(profile_spec, dict):
+        sys_units.update(profile_spec.get('systemUnits') or [])
+        user_units.update(profile_spec.get('userUnits') or [])
+        for rule in _matching_panel_rules(profile_spec, hw['xps'].get('panel', '')):
+            sys_units.update(rule.get('systemUnits') or [])
+            user_units.update(rule.get('userUnits') or [])
+        for opt_name, opt_spec in (profile_spec.get('options') or {}).items():
+            if not isinstance(opt_spec, dict):
+                continue
+            if _profile_option_enabled(cfg, opt_name, bool(opt_spec.get('default', True))):
+                sys_units.update(opt_spec.get('systemUnits') or [])
+                user_units.update(opt_spec.get('userUnits') or [])
+
+    if hw['nvidia']:
+        nvidia_spec = (profiles_doc.get('drivers') or {}).get('nvidia-open') or {}
+        sys_units.update(nvidia_spec.get('systemUnits') or [])
+        if hw['nvidiaPrime']['enable']:
+            prime = nvidia_spec.get('prime') or {}
+            sys_units.update(prime.get('systemUnits') or [])
+
+    return sys_units, user_units
+
+
+def _reconcile_service_symlinks(
+    root: Path,
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any],
+    profile_spec: dict[str, Any] | None,
+) -> tuple[list[str], list[str]]:
+    systemd_etc = root / 'etc/systemd/system'
+    systemd_user_etc = root / 'etc/systemd/user'
+    enabled: list[str] = []
+    disabled: list[str] = []
+
+    def _enable(base_dir: Path, subdir: str, link_name: str, target: str) -> None:
+        parent = base_dir / subdir if subdir else base_dir
+        parent.mkdir(parents=True, exist_ok=True)
+        link = parent / link_name
+        if link.is_symlink():
+            if os.readlink(link) == target:
+                enabled.append(link_name)
+                return
+            link.unlink()
+        elif link.exists():
+            raise Failure(f'Refusing to replace non-symlink systemd unit {link}.')
+        link.symlink_to(target)
+        enabled.append(link_name)
+
+    def _disable(base_dir: Path, subdir: str, link_name: str, expected_target: str) -> None:
+        parent = base_dir / subdir if subdir else base_dir
+        link = parent / link_name
+        if link.is_symlink() and os.readlink(link) == expected_target:
+            link.unlink()
+            disabled.append(link_name)
+
+    # Display manager alias.
+    _enable(systemd_etc, '', 'display-manager.service', '/usr/lib/systemd/system/sddm.service')
+    for subdir, name, target in BASE_SERVICES:
+        _enable(systemd_etc, subdir, name, target)
+
+    features = cfg['features']
+    for feature, (subdir, name, target) in FEATURE_SERVICES.items():
+        if features.get(feature, False):
+            _enable(systemd_etc, subdir, name, target)
+        else:
+            _disable(systemd_etc, subdir, name, target)
+
+    active_sys_hw, active_user_hw = _hardware_units(cfg, profiles_doc, profile_spec)
+    for unit_name, links in HARDWARE_SYSTEM_UNIT_TARGETS.items():
+        for subdir, name, target in links:
+            if unit_name in active_sys_hw:
+                _enable(systemd_etc, subdir, name, target)
+            else:
+                _disable(systemd_etc, subdir, name, target)
+    for unit_name, (subdir, name, target) in HARDWARE_USER_UNIT_TARGETS.items():
+        if unit_name in active_user_hw:
+            _enable(systemd_user_etc, subdir, name, target)
+        else:
+            _disable(systemd_user_etc, subdir, name, target)
+
+    return sorted(set(enabled)), sorted(set(disabled))
+
+
+def _cybexos_metadata_files(
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any],
+    profile_id: str | None,
+    profile_spec: dict[str, Any] | None,
+) -> dict[str, dict[str, Any]]:
+    hw = cfg['hardware']
+    xps = hw['xps']
+    effective_xps_sku = (
+        xps['sku']
+        or (
+            str((profile_spec.get('match') or {}).get('xpsSku') or '')
+            if isinstance(profile_spec, dict) else ''
+        )
+    )
+    xps_active = xps['enable'] or (profile_id or '').startswith('dell-xps-')
+    xps14or16 = (
+        (xps_active and effective_xps_sku.upper() in XPS_HAPTIC_SKUS)
+        or profile_id in ('dell-xps-14-da14260', 'dell-xps-16-da16260')
+    )
+    health_units = [
+        'multi-user.target',
+        'NetworkManager.service',
+        'display-manager.service',
+    ]
+    reported_units: list[str] = []
+    if isinstance(profile_spec, dict):
+        for unit in profile_spec.get('healthServices') or []:
+            if unit not in health_units:
+                health_units.append(unit)
+        for opt_name, opt_spec in (profile_spec.get('options') or {}).items():
+            if not isinstance(opt_spec, dict):
+                continue
+            if _profile_option_enabled(cfg, opt_name, bool(opt_spec.get('default', True))):
+                for unit in opt_spec.get('reportedHealthServices') or []:
+                    if unit not in reported_units:
+                        reported_units.append(unit)
+    if xps14or16 and 'xps-haptic-touchpad.service' not in reported_units:
+        reported_units.append('xps-haptic-touchpad.service')
+    if xps['enable'] and xps['camera']:
+        for unit in ('xps-ipu7-abi.service', 'v4l2-relayd-ipu7.service'):
+            if unit not in reported_units:
+                reported_units.append(unit)
+    reported_user_units = ['xps-speaker-tuning.service'] if xps14or16 else []
+
+    return {
+        'etc/cybexos/hardware-profile.json': {
+            'schema': 1,
+            'xps': effective_xps_sku if xps_active and effective_xps_sku else None,
+            'zbookUltraG1a': (
+                hw['zbookUltraG1a']['enable'] or profile_id == 'hp-zbook-ultra-g1a'
+            ),
+            'profile': profile_id,
+        },
+        'etc/cybexos/ssh-server.json': {
+            'user': cfg['primaryUser'],
+            'ports': cfg['sshPorts'],
+            'available': True,
+        },
+        'etc/cybexos/passwordless-sudo.json': {
+            'user': cfg['primaryUser'],
+            'available': True,
+            'passwordRequired': True,
+            'visudo': '/usr/bin/visudo',
+        },
+        'etc/cybexos/health-services.json': {
+            'schema': 1,
+            'units': health_units,
+            'userUnits': ['hypridle.service'],
+            'reportedUnits': reported_units,
+            'reportedUserUnits': reported_user_units,
+        },
+        'etc/cybexos/update.json': {
+            'schema': 1,
+            'channel': cfg['channel'],
+            'cadence': cfg['updateCadence'],
+        },
+        'etc/cybexos/boot.json': {
+            'schema': 1,
+            'loader': 'grub',
+            'efiDir': '/efi',
+            'menu': '/efi/EFI/CybexOS/grub.cfg',
+            'environment': '/efi/EFI/CybexOS/grubenv',
+        },
+        'etc/cybexos/release.json': {
+            'schema': 1,
+            'base': 'arch',
+            'version': cfg['version'],
+            'updaterApi': 1,
+            'capabilities': paths.default_capabilities('arch'),
+        },
+    }
+
+
+def apply_machine_config(
+    root: str | Path,
+    machine_json: dict[str, Any] | str | Path | None = None,
+    *,
+    profiles_path: str | Path | None = None,
+    kernel_version: str | None = None,
+) -> dict[str, Any]:
+    """Idempotently reconcile an Arch Linux target root from `/etc/cybexos/machine.json`."""
+    root_path = Path(root)
+    if not root_path.is_dir():
+        raise Failure(f'Target root does not exist: {root_path}')
+
+    profiles_doc = load_hardware_profiles(root=root_path, profiles_path=profiles_path)
+
+    if machine_json is None:
+        raw = read(root_path / 'etc/cybexos/machine.json')
+        if raw is None:
+            raise Failure(
+                f'Missing machine declaration at {root_path / "etc/cybexos/machine.json"}'
+            )
+    elif isinstance(machine_json, (str, Path)):
+        raw = parse(Path(machine_json).read_bytes())
+    else:
+        raw = machine_json
+
+    cfg = validate_machine_config(raw, profiles_doc=profiles_doc)
+    profile_id, profile_spec = resolve_hardware_profile(cfg, profiles_doc)
+    effective_kernel = kernel_version or _detect_kernel_version(root_path)
+    written: list[str] = []
+
+    # Pacman config + DBPath symlink.
+    written.append(_write_managed(root_path, 'etc/pacman.conf', render_pacman_conf(cfg), 0o644))
+    _ensure_pacman_db_symlink(root_path)
+
+    # mkinitcpio config & preset (no fallback image).
+    written.append(_write_managed(
+        root_path,
+        'etc/mkinitcpio.conf',
+        render_mkinitcpio_conf(cfg, profiles_doc=profiles_doc),
+        0o644,
+    ))
+    written.append(_write_managed(
+        root_path, 'etc/mkinitcpio.d/linux.preset', render_mkinitcpio_preset(), 0o644,
+    ))
+
+    # Hostname / locale / vconsole baseline.
+    written.append(_write_managed(root_path, 'etc/hostname', cfg['hostname'] + '\n', 0o644))
+    written.append(_write_managed(root_path, 'etc/locale.conf', f'LANG={cfg["locale"]}\n', 0o644))
+    written.append(
+        _write_managed(root_path, 'etc/vconsole.conf', f'KEYMAP={cfg["keyboard"]}\n', 0o644),
+    )
+
+    # PAM services.
+    for rel, content in render_pam_files(cfg).items():
+        written.append(_write_managed(root_path, rel, content, 0o644))
+
+    # SDDM config & KeyringMode=shared drop-in.
+    sddm_lines = [
+        MANAGED_HEADER.rstrip('\n'),
+        '[General]',
+        'DisplayServer=wayland',
+        '',
+        '[Theme]',
+        'Current=cybexos',
+        '',
+    ]
+    if cfg['autoLogin'] and cfg['encrypted']:
+        sddm_lines.extend([
+            '[Autologin]',
+            f'User={cfg["primaryUser"]}',
+            'Session=cybexos',
+            'Relogin=false',
+            '',
+        ])
+    written.append(
+        _write_managed(root_path, 'etc/sddm.conf.d/cybexos.conf', '\n'.join(sddm_lines), 0o644),
+    )
+    keyring_dropin = _safe_path(
+        root_path, 'etc/systemd/system/display-manager.service.d/cybexos-keyring.conf',
+    )
+    if cfg['autoLogin'] and cfg['encrypted']:
+        written.append(_write_managed(
+            root_path,
+            'etc/systemd/system/display-manager.service.d/cybexos-keyring.conf',
+            MANAGED_HEADER + '[Service]\nKeyringMode=shared\n',
+            0o644,
+        ))
+    elif keyring_dropin.is_file():
+        keyring_dropin.unlink()
+
+    # SSH config + ConditionPathExists drop-in.
+    for rel, content in render_sshd_configs(cfg).items():
+        written.append(_write_managed(root_path, rel, content, 0o644))
+    written.append(_write_managed(
+        root_path,
+        'etc/systemd/system/sshd.service.d/cybexos.conf',
+        MANAGED_HEADER + '[Unit]\nConditionPathExists=/var/lib/cybexos/ssh-server/enabled\n',
+        0o644,
+    ))
+
+    # Sudoers drop-in including passwordless-sudo runtime directory.
+    written.append(_write_managed(
+        root_path,
+        'etc/sudoers.d/50-cybexos',
+        (
+            MANAGED_HEADER
+            + '%wheel ALL=(ALL:ALL) ALL\n'
+            + '@includedir /var/lib/cybexos/passwordless-sudo\n'
+        ),
+        0o440,
+    ))
+
+    # Firewall (nftables, scoped table preserving container/VPN forwarding) and sysctl hardening.
+    (root_path / 'etc/cybexos/firewall.d').mkdir(parents=True, exist_ok=True)
+    written.append(_write_managed(root_path, 'etc/nftables.conf', render_nftables_conf(cfg), 0o600))
+    written.append(_write_managed(root_path, 'etc/sysctl.d/90-cybexos.conf', render_sysctl_conf()))
+
+    # mDNS resolution in /etc/nsswitch.conf (paired with avahi-daemon.service).
+    nsswitch_path = _safe_path(root_path, 'etc/nsswitch.conf')
+    enable_mdns = bool(cfg['features'].get('localNetworkServices', False))
+    if enable_mdns or nsswitch_path.is_file():
+        existing_nss = (
+            nsswitch_path.read_text(encoding='utf-8', errors='replace')
+            if nsswitch_path.is_file() else None
+        )
+        written.append(_write_managed(
+            root_path,
+            'etc/nsswitch.conf',
+            render_nsswitch_conf(existing_nss, enable_mdns=enable_mdns),
+            0o644,
+        ))
+
+    # Hardware profile modprobe drop-ins & ZBook smartPc opt-out.
+    written.extend(_reconcile_modprobe_dropins(
+        root_path, cfg, profiles_doc, profile_id, profile_spec, effective_kernel,
+    ))
+
+    # XPS haptic touchpad intensity config.
+    is_xps = cfg['hardware']['xps']['enable'] or (profile_id or '').startswith('dell-xps-')
+    haptic_path = _safe_path(root_path, 'etc/cybexos/xps-haptic.conf')
+    if is_xps:
+        intensity = XPS_HAPTIC_INTENSITIES[cfg['hardware']['xps']['hapticIntensity']]
+        written.append(_write_managed(
+            root_path, 'etc/cybexos/xps-haptic.conf', f'INTENSITY={intensity}\n', 0o644,
+        ))
+    elif haptic_path.is_file():
+        haptic_path.unlink()
+
+    # Framework 13 AMD 7040 Ethernet autosuspend udev opt-out mask.
+    written.extend(_reconcile_framework_udev(root_path, cfg, profile_id))
+
+    # Hardware environment drop-in (XPS session marker + NVIDIA / non-PRIME video env vars).
+    hw_env = render_hardware_environment(cfg, profiles_doc, profile_spec)
+    hw_env_path = _safe_path(root_path, HARDWARE_ENV_FILE)
+    if hw_env:
+        written.append(_write_managed(root_path, HARDWARE_ENV_FILE, hw_env, 0o644))
+    elif hw_env_path.is_file():
+        hw_env_path.unlink()
+
+    # Cybex OS declarative metadata JSON files.
+    for rel, data in _cybexos_metadata_files(cfg, profiles_doc, profile_id, profile_spec).items():
+        written.append(_write_json(root_path, rel, data, 0o644))
+
+    # Systemd service enablement symlinks (base + features + hardware system & user units).
+    enabled, disabled = _reconcile_service_symlinks(root_path, cfg, profiles_doc, profile_spec)
+
+    config_digest = hashlib.sha256(
+        json.dumps(cfg, sort_keys=True, separators=(',', ':')).encode('utf-8'),
+    ).hexdigest()
+    return {
+        'written': sorted(set(written)),
+        'enabledServices': enabled,
+        'disabledServices': disabled,
+        'kernelParams': kernel_params(cfg, profiles_doc=profiles_doc),
+        'configDigest': config_digest,
+    }

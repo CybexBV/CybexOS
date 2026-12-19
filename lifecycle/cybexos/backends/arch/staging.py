@@ -1,0 +1,1879 @@
+"""Transactional Arch Linux staging, verification, apply, confirm, rollback and recovery."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+from pathlib import Path
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+from typing import Any
+import uuid
+
+from ... import channel as channels
+from ... import desktop_check as shared_desktop_check
+from ... import firmware, review, trust
+from ...common import CommandFailure, Failure, Runner, atomic, locked, parse, read, syncdir
+from ...progress import log_line
+from . import boot as arch_boot
+from . import btrfs, etc_merge, machine
+from . import software as arch_software
+
+DEFAULT_STATE = Path('/var/lib/cybexos')
+DEFAULT_ROOTS_DIR = Path('/mnt/cybexos-btrfs/@roots')
+DEFAULT_LIVE_ROOT = Path('/')
+DEFAULT_EFI_DIR = Path('/efi')
+DEFAULT_ARCH_CHANNELS_BASE = f'{trust.ARCH_BASE}/channels'
+DEFAULT_MANIFEST_URL = f'{DEFAULT_ARCH_CHANNELS_BASE}/stable.json'
+DEFAULT_MIRRORLIST = Path('/etc/pacman.d/mirrorlist')
+DEFAULT_PACMAN_CACHE = Path('/var/cache/pacman/pkg')
+DEFAULT_RELEASE = Path('/etc/cybexos/release.json')
+DEFAULT_POLICY = Path('/etc/cybexos/update.json')
+DKMS_CHECK_PATHS = (
+    '/usr/lib/cybexos/cybexos-dkms-check',
+    '/usr/bin/cybexos-dkms-check',
+)
+QMLC_COMPILE_PATHS = (
+    '/usr/lib/cybexos/cybexos-compile-qmlc',
+    '/usr/lib/cybexos/compile-qml-cache',
+)
+
+SCOPES = ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware')
+BUSY = ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware')
+KEYRING_PACKAGES = ('archlinux-keyring', 'cybexos-keyring')
+STOCK_KERNEL_PKG = 'linux'
+FORBIDDEN_CUSTOM_KERNELS = frozenset({
+    'linux-zen', 'linux-hardened', 'linux-lts', 'linux-cachyos', 'linux-xanmod', 'linux-tkg',
+})
+TITLEBAR_BUILD_ID_RE = re.compile(rb'CYBEXOS_HYPRLAND_BUILD_ID=([0-9a-fA-F]{16,128})')
+TX_ID_RE = re.compile(r'^[0-9a-f]{32}$')
+TOKEN_RE = re.compile(r'^[0-9a-f]{64}$')
+MANIFEST_LIMIT = 4 * 1024 * 1024
+
+# Explicit provider defaults so pacman -Su --noconfirm never picks an unintended provider.
+DEFAULT_PROVIDER_PINS: tuple[str, ...] = (
+    'pipewire-jack',
+    'wireplumber',
+    'noto-fonts',
+)
+
+
+class ManifestHold(Failure):
+    """Signed Arch manifest declared an active canary hold."""
+
+    def __init__(self, reason: str, snapshot: str = '') -> None:
+        self.reason = reason
+        self.snapshot = snapshot
+        super().__init__(
+            f'Arch updates are paused by the signed canary manifest ({reason}). '
+            'Your running system was not changed; updates resume once the hold clears.'
+        )
+
+
+class RebuildHold(Failure):
+    """Upstream Hyprland moved ahead of the `[cybexos]` titlebars plugin rebuild."""
+
+    def __init__(self, hyprland_build_id: str, plugin_build_id: str) -> None:
+        self.hyprland_build_id = hyprland_build_id
+        self.plugin_build_id = plugin_build_id
+        super().__init__(
+            'Upstream Hyprland updated ahead of the Cybex OS titlebars plugin rebuild. '
+            'No update was applied; Cybex OS will stage again once the matching plugin ships.'
+        )
+
+
+# ---- Pure verification helpers ----------------------------------------------
+
+def read_elf_build_id(path: str | Path) -> str | None:
+    """Extract lowercase hex GNU Build-ID (`NT_GNU_BUILD_ID`) from a 64-bit ELF binary."""
+    binary = Path(path)
+    if not binary.is_file():
+        return None
+    data = binary.read_bytes()
+    if len(data) < 64 or data[:4] != b'\x7fELF':
+        return None
+    elf_class, endian = data[4], data[5]
+    if elf_class != 2 or endian not in (1, 2):
+        return None
+    bo = '<' if endian == 1 else '>'
+
+    def _scan_note_blob(blob: bytes) -> str | None:
+        offset = 0
+        limit = len(blob)
+        while offset + 12 <= limit:
+            namesz, descsz, ntype = struct.unpack_from(bo + 'III', blob, offset)
+            offset += 12
+            name_end = offset + namesz
+            desc_start = (name_end + 3) & ~3
+            desc_end = desc_start + descsz
+            if desc_end > limit:
+                break
+            name = blob[offset:name_end].rstrip(b'\x00')
+            if name == b'GNU' and ntype == 3 and descsz > 0:
+                return blob[desc_start:desc_end].hex()
+            offset = (desc_end + 3) & ~3
+        return None
+
+    # Check PT_NOTE program headers first.
+    e_phoff = struct.unpack_from(bo + 'Q', data, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from(bo + 'HH', data, 54)
+    if e_phoff and e_phentsize >= 56:
+        for i in range(e_phnum):
+            ph = e_phoff + i * e_phentsize
+            if ph + 56 > len(data):
+                break
+            p_type = struct.unpack_from(bo + 'I', data, ph)[0]
+            if p_type == 4:  # PT_NOTE
+                p_offset, _, _, p_filesz = struct.unpack_from(bo + 'QQQQ', data, ph + 8)
+                found = _scan_note_blob(data[p_offset:p_offset + p_filesz])
+                if found:
+                    return found
+
+    # Fallback: check SHT_NOTE section headers.
+    e_shoff = struct.unpack_from(bo + 'Q', data, 40)[0]
+    e_shentsize, e_shnum = struct.unpack_from(bo + 'HH', data, 58)
+    if e_shoff and e_shentsize >= 64:
+        for i in range(e_shnum):
+            sh = e_shoff + i * e_shentsize
+            if sh + 64 > len(data):
+                break
+            sh_type = struct.unpack_from(bo + 'I', data, sh + 4)[0]
+            if sh_type == 7:  # SHT_NOTE
+                sh_offset, sh_size = struct.unpack_from(bo + 'QQ', data, sh + 24)
+                found = _scan_note_blob(data[sh_offset:sh_offset + sh_size])
+                if found:
+                    return found
+    return None
+
+
+def read_titlebars_hyprland_build_id(root: str | Path) -> str | None:
+    """Read the expected Hyprland ELF Build-ID recorded by the Cybex OS titlebars plugin."""
+    root_path = Path(root)
+    sidecars = (
+        root_path / 'usr/share/cybexos/titlebars-build-id',
+        root_path / 'usr/lib/cybexos/titlebars.build-id',
+        root_path / 'etc/cybexos/titlebars-build-id',
+    )
+    for sidecar in sidecars:
+        if sidecar.is_file():
+            text = sidecar.read_text(encoding='utf-8', errors='replace').strip()
+            text = text.removeprefix('CYBEXOS_HYPRLAND_BUILD_ID=').strip().lower()
+            if re.fullmatch(r'[0-9a-f]{16,128}', text):
+                return text
+
+    for plugin_rel in ('etc/cybexos/titlebars.so', 'usr/lib/cybexos/titlebars.so'):
+        plugin = root_path / plugin_rel
+        if plugin.is_file():
+            match = TITLEBAR_BUILD_ID_RE.search(plugin.read_bytes())
+            if match:
+                return match.group(1).decode('ascii').lower()
+    return None
+
+
+def verify_titlebars_build_id(root: str | Path) -> dict[str, str]:
+    """Verify the candidate's titlebars plugin matches its installed Hyprland ELF Build-ID."""
+    root_path = Path(root)
+    hypr_bin = root_path / 'usr/bin/Hyprland'
+    hypr_build_id = read_elf_build_id(hypr_bin)
+    if not hypr_build_id:
+        raise Failure('Could not read the GNU Build-ID of candidate /usr/bin/Hyprland.')
+    plugin_build_id = read_titlebars_hyprland_build_id(root_path)
+    if not plugin_build_id:
+        raise Failure(
+            'Candidate titlebars plugin does not declare CYBEXOS_HYPRLAND_BUILD_ID; '
+            'staging refused.'
+        )
+    if hypr_build_id.lower() != plugin_build_id.lower():
+        raise RebuildHold(hypr_build_id.lower(), plugin_build_id.lower())
+    return {'hyprlandBuildId': hypr_build_id.lower(), 'pluginBuildId': plugin_build_id.lower()}
+
+
+def verify_stock_kernel(root: str | Path) -> str:
+    """Verify candidate installs unmodified stock Arch `linux` kernel and returns kernel version."""
+    root_path = Path(root)
+    installed = arch_software.read_local_db(root_path)
+    if STOCK_KERNEL_PKG not in installed:
+        raise Failure(
+            'Candidate root is missing the stock Arch "linux" kernel package. '
+            'Cybex OS requires an unmodified stock kernel.'
+        )
+    forbidden = sorted(set(installed) & FORBIDDEN_CUSTOM_KERNELS)
+    if forbidden:
+        raise Failure(
+            f'Candidate root contains unsupported custom/alternate kernel(s): '
+            f'{", ".join(forbidden)}. Cybex OS requires the stock Arch "linux" kernel.'
+        )
+    if not (root_path / 'boot/vmlinuz-linux').is_file():
+        raise Failure('Candidate kernel image /boot/vmlinuz-linux is missing.')
+    if not (root_path / 'boot/initramfs-linux.img').is_file():
+        raise Failure('Candidate initramfs /boot/initramfs-linux.img is missing.')
+
+    modules_dir = root_path / 'usr/lib/modules'
+    if modules_dir.is_dir():
+        kdirs = sorted(
+            d.name for d in modules_dir.iterdir()
+            if d.is_dir() and not d.is_symlink() and 'arch' in d.name
+        )
+        if kdirs:
+            return kdirs[-1]
+    return installed[STOCK_KERNEL_PKG]['version']
+
+
+def verify_dkms_modules(
+    root: str | Path,
+    kernel_release: str,
+    *,
+    dkms_output: str | None = None,
+) -> list[str]:
+    """Ensure every installed DKMS module built cleanly for `kernel_release`; fail closed."""
+    root_path = Path(root)
+    installed = arch_software.read_local_db(root_path)
+    dkms_pkgs = sorted(name for name in installed if name.endswith('-dkms'))
+    dkms_dir = root_path / 'var/lib/dkms'
+    tree_modules: set[str] = set()
+    if dkms_dir.is_dir():
+        for entry in dkms_dir.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                tree_modules.add(entry.name)
+
+    if not dkms_pkgs and not tree_modules and not (dkms_output or '').strip():
+        return []
+
+    installed_for_kernel: set[str] = set()
+    failed_modules: list[str] = []
+    if dkms_output is not None:
+        for raw in dkms_output.splitlines():
+            line = raw.strip()
+            if not line or ':' not in line:
+                continue
+            head, state = line.rsplit(':', 1)
+            mod_name = head.split(',', 1)[0].split('/', 1)[0].strip()
+            state_low = state.strip().lower()
+            if kernel_release in line and state_low.startswith('installed'):
+                installed_for_kernel.add(mod_name)
+            elif any(bad in state_low for bad in ('broken', 'failed', 'error', 'added', 'built')):
+                if kernel_release in line or state_low in ('broken', 'failed'):
+                    failed_modules.append(f'{mod_name} ({state.strip()})')
+
+    # Also verify expected DKMS packages/modules have a built status for target kernel.
+    expected_names = {pkg[:-len('-dkms')] for pkg in dkms_pkgs} | tree_modules
+    missing: list[str] = []
+    for mod in sorted(expected_names):
+        matched = any(
+            inst == mod or inst.startswith(mod) or mod.startswith(inst)
+            for inst in installed_for_kernel
+        )
+        if not matched:
+            missing.append(mod)
+
+    if failed_modules or missing:
+        problems = failed_modules + [f'{m} (not built for {kernel_release})' for m in missing]
+        raise Failure(
+            f'Out-of-tree DKMS kernel module(s) failed for kernel {kernel_release}: '
+            f'{", ".join(problems)}. Staging stopped; your running system was not changed.'
+        )
+    return sorted(installed_for_kernel)
+
+
+def select_pinned_mirror(mirrorlist_path: str | Path = DEFAULT_MIRRORLIST) -> str:
+    """Select one single HTTPS Arch mirror from `mirrorlist` to pin for the transaction."""
+    path = Path(mirrorlist_path)
+    if not path.is_file():
+        raise Failure(f'Pacman mirrorlist is missing: {path}')
+    for raw in path.read_text(encoding='utf-8', errors='replace').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('Server') and '=' in line:
+            url = line.split('=', 1)[1].strip()
+            if url.startswith('https://'):
+                return url
+    raise Failure(f'No active HTTPS mirror found in {path}.')
+
+
+def build_isolated_command(
+    candidate_root: str | Path,
+    inner_cmd: list[str],
+    *,
+    pacman_cache: str | Path = DEFAULT_PACMAN_CACHE,
+    mode: str = 'unshare',
+) -> list[str]:
+    """Construct an isolated private-namespace command for running inside `candidate_root`.
+
+    Guarantees:
+    - Private `tmpfs` on `/run` and `/tmp` inside the candidate (NEVER binds host `/run`).
+    - Bind-mounts only the pacman package cache (`@var_cache_pacman`).
+    - NEVER mounts live `/efi` inside the candidate namespace.
+    """
+    cand = str(Path(candidate_root).resolve())
+    cache = str(Path(pacman_cache))
+    if mode == 'systemd-nspawn':
+        return [
+            'systemd-nspawn',
+            '--quiet',
+            '--directory', cand,
+            '--as-pid2',
+            '--register=no',
+            '--keep-unit',
+            '--setenv=CYBEXOS_STAGING=1',
+            '--tmpfs=/run',
+            '--tmpfs=/tmp',
+            f'--bind={cache}:/var/cache/pacman/pkg',
+            '--',
+            *inner_cmd,
+        ]
+
+    # Default: unshare private mount + PID namespace with private tmpfs on /run and no /efi.
+    quoted_cmd = ' '.join(shlex.quote(arg) for arg in inner_cmd)
+    script = (
+        'set -eu\n'
+        f'CAND={shlex.quote(cand)}\n'
+        f'CACHE={shlex.quote(cache)}\n'
+        'mount --make-rprivate /\n'
+        'mount --bind "$CAND" "$CAND"\n'
+        'mkdir -p "$CAND/run" "$CAND/tmp" "$CAND/dev" "$CAND/sys" '
+        '"$CAND/proc" "$CAND/var/cache/pacman/pkg"\n'
+        'mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$CAND/run"\n'
+        'mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs "$CAND/tmp"\n'
+        'mount --rbind /dev "$CAND/dev"\n'
+        'mount --make-rslave "$CAND/dev"\n'
+        'mount -t sysfs sysfs "$CAND/sys"\n'
+        'mount -t proc proc "$CAND/proc"\n'
+        'if [ -d "$CACHE" ]; then mount --bind "$CACHE" "$CAND/var/cache/pacman/pkg"; fi\n'
+        'exec chroot "$CAND" /usr/bin/env -i PATH=/usr/bin:/usr/sbin '
+        f'HOME=/root TERM=dumb CYBEXOS_STAGING=1 {quoted_cmd}\n'
+    )
+    return ['unshare', '--mount', '--pid', '--fork', '--mount-proc', '/bin/sh', '-c', script]
+
+
+# ---- Signed Arch manifest verification --------------------------------------
+
+def arch_manifest_url(channel: str) -> str:
+    """Return the signed Arch channel manifest URL on download.cybex.net."""
+    if channel not in ('stable', 'beta'):
+        raise Failure(f'Unknown Arch release channel: {channel!r}')
+    return f'{DEFAULT_ARCH_CHANNELS_BASE}/{channel}.json'
+
+
+def verify_arch_manifest(
+    data: bytes | str,
+    *,
+    channel: str = 'stable',
+    now: float | None = None,
+    min_serial: int = 0,
+    keys: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Verify an Ed25519-signed Arch channel manifest via `trust.verify_arch_manifest`."""
+    return trust.verify_arch_manifest(
+        data,
+        channel=channel,
+        now=now,
+        min_serial=min_serial,
+        keys=keys,
+    )
+
+
+def parse_hold(manifest: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Normalize a verified Arch manifest's `hold` and `holdReason` fields."""
+    if not isinstance(manifest, dict):
+        return None
+    if manifest.get('hold') is True:
+        raw_reason = manifest.get('holdReason')
+        reason = (
+            raw_reason.strip()
+            if isinstance(raw_reason, str) and raw_reason.strip()
+            else 'Arch canary hold is active.'
+        )
+        return {'active': True, 'reason': reason}
+    return None
+
+
+def _manifest_snapshot_label(manifest: dict[str, Any] | None) -> str:
+    if not isinstance(manifest, dict):
+        return ''
+    serial = manifest.get('serial')
+    if type(serial) is int and serial > 0:
+        return f'gen-{serial}'
+    return ''
+
+
+def _manifest_cybexos_version(manifest: dict[str, Any] | None) -> str:
+    if not isinstance(manifest, dict):
+        return ''
+    packages = manifest.get('packages')
+    if not isinstance(packages, dict):
+        return ''
+    by_name = {
+        item['pkgname']: item['pkgver']
+        for item in packages.values()
+        if isinstance(item, dict)
+        and isinstance(item.get('pkgname'), str)
+        and isinstance(item.get('pkgver'), str)
+    }
+    for pkg in ('cybexos-system', 'cybexos-desktop'):
+        if pkg in by_name:
+            return by_name[pkg].split('-', 1)[0]
+    return ''
+
+
+def _pin_cybexos_repo_url(pacman_conf_text: str, repo_url: str) -> str:
+    """Rewrite the `[cybexos]` `Server =` entry in `pacman.conf` to the verified `repoUrl`."""
+    lines = pacman_conf_text.splitlines()
+    out: list[str] = []
+    in_cybexos = False
+    replaced = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('[') and stripped.endswith(']'):
+            if in_cybexos and not replaced:
+                out.append(f'Server = {repo_url}')
+                replaced = True
+            in_cybexos = stripped == '[cybexos]'
+            out.append(line)
+            continue
+        if in_cybexos and re.match(r'^Server\s*=', stripped):
+            if not replaced:
+                out.append(f'Server = {repo_url}')
+                replaced = True
+            continue
+        out.append(line)
+    if in_cybexos and not replaced:
+        out.append(f'Server = {repo_url}')
+        replaced = True
+    if not replaced:
+        if out and out[-1] != '':
+            out.append('')
+        out.extend([
+            '[cybexos]',
+            'SigLevel = Required DatabaseRequired',
+            f'Server = {repo_url}',
+        ])
+    return '\n'.join(out) + '\n'
+
+
+def verify_cybexos_repo_db(candidate_root: str | Path, manifest: dict[str, Any] | None) -> str:
+    """Verify `[cybexos]` sync DB (and signature) SHA-256 against the signed Arch manifest."""
+    sync_dir = Path(candidate_root) / 'usr/lib/sysimage/pacman/sync'
+    db_path = sync_dir / 'cybexos.db'
+    expected_db = (
+        str(manifest['dbSha256']).lower()
+        if isinstance(manifest, dict) and manifest.get('dbSha256')
+        else ''
+    )
+    expected_sig = (
+        str(manifest['dbSigSha256']).lower()
+        if isinstance(manifest, dict) and manifest.get('dbSigSha256')
+        else ''
+    )
+    if not db_path.is_file():
+        if expected_db:
+            raise Failure('[cybexos] repository database is missing after sync.')
+        return ''
+    actual = hashlib.sha256(db_path.read_bytes()).hexdigest()
+    if expected_db and actual != expected_db:
+        raise Failure(
+            '[cybexos] repository database does not match its signed manifest hash. '
+            'Update rejected.'
+        )
+    if expected_sig:
+        sig_path = sync_dir / 'cybexos.db.sig'
+        if not sig_path.is_file():
+            raise Failure('[cybexos] repository database signature is missing after sync.')
+        actual_sig = hashlib.sha256(sig_path.read_bytes()).hexdigest()
+        if actual_sig != expected_sig:
+            raise Failure(
+                '[cybexos] repository database signature does not match its signed manifest hash. '
+                'Update rejected.'
+            )
+    return actual
+
+
+# ---- Arch staging engine ----------------------------------------------------
+
+class ArchStagingEngine:
+    """End-to-end transactional Arch Linux update engine."""
+
+    def __init__(
+        self,
+        *,
+        state: str | Path = DEFAULT_STATE,
+        roots_dir: str | Path = DEFAULT_ROOTS_DIR,
+        live_root: str | Path = DEFAULT_LIVE_ROOT,
+        efi_dir: str | Path = DEFAULT_EFI_DIR,
+        release: str | Path | None = None,
+        policy: str | Path | None = None,
+        mirrorlist: str | Path | None = None,
+        pacman_cache: str | Path = DEFAULT_PACMAN_CACHE,
+        manifest_url: str | None = None,
+        manifest_keys: dict[str, str] | None = None,
+        run: Any = None,
+        fetcher: Any = None,
+        active_root_fn: Any = None,
+        boot_id_fn: Any = None,
+        space_check_fn: Any = None,
+        desktop_check_fn: Any = None,
+        health_check_fn: Any = None,
+        root_uuid: str | None = None,
+        luks_uuid: str | None = None,
+        namespace_mode: str = 'unshare',
+        provider_pins: tuple[str, ...] = DEFAULT_PROVIDER_PINS,
+        check_grub_script: bool = True,
+        grub_script_check: str | None = None,
+        now: Any = time.time,
+    ) -> None:
+        self.state = Path(state)
+        self.roots_dir = Path(roots_dir)
+        self.live_root = Path(live_root)
+        self.efi_dir = Path(efi_dir)
+        self.release = (
+            Path(release) if release is not None else self.live_root / 'etc/cybexos/release.json'
+        )
+        self.policy = (
+            Path(policy) if policy is not None else self.live_root / 'etc/cybexos/update.json'
+        )
+        self.mirrorlist = (
+            Path(mirrorlist)
+            if mirrorlist is not None
+            else self.live_root / 'etc/pacman.d/mirrorlist'
+        )
+        self.pacman_cache = Path(pacman_cache)
+        self.manifest_url = manifest_url
+        self.manifest_keys = manifest_keys
+        self.run = run or Runner()
+        self._fetcher = fetcher
+        self._active_root_fn = active_root_fn
+        self._boot_id_fn = boot_id_fn
+        self._space_check_fn = space_check_fn
+        self._desktop_check_fn = desktop_check_fn
+        self._health_check_fn = health_check_fn
+        self._root_uuid = root_uuid
+        self._luks_uuid = luks_uuid
+        self.namespace_mode = namespace_mode
+        self.provider_pins = tuple(provider_pins)
+        self.check_grub_script = check_grub_script
+        self.grub_script_check = grub_script_check
+        self.now = now
+
+        self.status_path = self.state / 'status.json'
+        self.pending_path = self.state / 'pending.json'
+        self.boot_journal_path = self.state / 'arch-boot-journal.json'
+        self.conflicts_path = self.state / 'etc-conflicts.json'
+        self.selected_software_path = self.state / 'software-selected.json'
+        self.manifest_state_path = self.state / 'arch-manifest-state.json'
+        self.stale_path = self.state / 'staged-stale.json'
+
+    def _ensure_state_dirs(self) -> None:
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / 'transactions').mkdir(exist_ok=True, mode=0o700)
+
+    def boot_id(self) -> str:
+        if self._boot_id_fn is not None:
+            return str(self._boot_id_fn())
+        return Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip()
+
+    def active_root_id(self) -> str:
+        if self._active_root_fn is not None:
+            return btrfs.valid_root_id(str(self._active_root_fn()))
+        return btrfs.active_root_id(run=self.run)
+
+    def tx(self, identifier: str) -> Path:
+        if not isinstance(identifier, str) or not TX_ID_RE.fullmatch(identifier):
+            raise Failure('Invalid deployment identifier.')
+        return self.state / 'transactions' / identifier
+
+    def status(self, **values: Any) -> dict[str, Any]:
+        self._ensure_state_dirs()
+        previous = read(self.status_path, {}) or {}
+        now = float(self.now())
+        if 'transaction' in values and values['transaction'] != previous.get('transaction'):
+            previous = {
+                'schema': 1,
+                'base': 'arch',
+                'startedAt': now,
+                'phase': '',
+                'error': '',
+                'notes': '',
+                'releases': [],
+                'changes': '',
+                'packageChanges': [],
+                'highlights': None,
+                'reviewToken': None,
+                'inputs': {},
+                'recovery': '',
+                'retry': '',
+                'restart': '',
+                'restartRecommended': None,
+                'restartRequired': True,
+                'requestId': None,
+                'workerUnit': None,
+                'software': None,
+                'firmware': None,
+                'hold': None,
+                'rebuildHold': None,
+                'etcConflicts': [],
+            }
+        if (values.get('state', previous.get('state')) != previous.get('state')
+                or values.get('phase', previous.get('phase')) != previous.get('phase')):
+            previous['phaseStartedAt'] = now
+        state = values.get('state', previous.get('state'))
+        if state in BUSY and previous.get('state') not in BUSY:
+            previous.update(operationStartedAt=now, finishedAt=None, progress=None)
+        elif state not in BUSY:
+            if previous.get('state') in BUSY:
+                previous['finishedAt'] = now
+            values['progress'] = None
+        record = previous | values | {'updatedAt': now}
+        atomic(self.status_path, record, 0o644)
+        return record
+
+    def _conclude(self, identifier: str | None, outcome: str) -> None:
+        if not isinstance(identifier, str) or not TX_ID_RE.fullmatch(identifier):
+            return
+        tx_dir = self.tx(identifier)
+        if (not tx_dir.is_dir() or (tx_dir / 'good.json').exists()
+                or (tx_dir / 'outcome.json').exists()):
+            return
+        atomic(tx_dir / 'outcome.json', {'outcome': outcome, 'at': int(self.now())})
+
+    def _selected_channel(self) -> str:
+        try:
+            selected = channels.selected(self.state, self.policy)['selected']
+            if selected in ('stable', 'beta'):
+                return selected
+        except Failure:
+            pass
+        return 'stable'
+
+    def _stored_manifest_serial(self, channel: str) -> int:
+        doc = read(self.manifest_state_path, {}) or {}
+        if not isinstance(doc, dict):
+            return 0
+        per_channel = doc.get('channels')
+        if not isinstance(per_channel, dict):
+            return 0
+        val = per_channel.get(channel, 0)
+        return val if type(val) is int and val >= 0 else 0
+
+    def _record_manifest_serial(self, channel: str, serial: int, *, strict: bool = True) -> None:
+        if type(serial) is not int or serial <= 0:
+            return
+        try:
+            doc = read(self.manifest_state_path, {}) or {}
+            per_channel = (
+                dict(doc.get('channels'))
+                if isinstance(doc, dict) and isinstance(doc.get('channels'), dict)
+                else {}
+            )
+            current = per_channel.get(channel, 0)
+            if type(current) is int and serial <= current:
+                return
+            per_channel[channel] = serial
+            atomic(
+                self.manifest_state_path,
+                {'schema': 1, 'channels': per_channel, 'updatedAt': int(self.now())},
+                0o644,
+            )
+        except OSError:
+            if strict:
+                raise
+
+    def _fetch_manifest(
+        self, *, max_age: int = 0, strict_persist: bool = True,
+    ) -> dict[str, Any] | None:
+        channel = self._selected_channel()
+        url = self.manifest_url or arch_manifest_url(channel)
+        fetcher = self._fetcher or trust.Fetcher(self.state / 'cache', max_age=max_age)
+        try:
+            raw = fetcher.get(url, limit=MANIFEST_LIMIT, max_age=max_age)
+        except trust.EndpointNotFound:
+            return None
+        min_serial = self._stored_manifest_serial(channel)
+        manifest = verify_arch_manifest(
+            raw,
+            channel=channel,
+            now=float(self.now()),
+            min_serial=min_serial,
+            keys=self.manifest_keys,
+        )
+        self._record_manifest_serial(channel, manifest['serial'], strict=strict_persist)
+        return manifest
+
+    def _stale_marker_for(self, record: dict[str, Any]) -> dict[str, Any] | None:
+        """Return parsed `staged-stale.json` when it invalidates `record`, else None."""
+        if not self.stale_path.exists():
+            return None
+        try:
+            marker = read(self.stale_path)
+        except Failure:
+            return {'schema': 1, 'reason': 'pacman'}
+        if not isinstance(marker, dict):
+            return {'schema': 1, 'reason': 'pacman'}
+        marker_tx = marker.get('transaction')
+        if isinstance(marker_tx, str) and marker_tx and marker_tx == record.get('id'):
+            return marker
+        marker_at = marker.get('at')
+        created_at = record.get('createdAt')
+        if (isinstance(marker_at, (int, float)) and not isinstance(marker_at, bool)
+                and isinstance(created_at, (int, float)) and not isinstance(created_at, bool)):
+            return marker if marker_at >= created_at else None
+        return marker
+
+    def _check_space(self) -> dict[str, int]:
+        if self._space_check_fn is not None:
+            return self._space_check_fn(self.live_root, self.efi_dir)
+        return btrfs.check_space(self.live_root, self.efi_dir, run=self.run)
+
+    def _resolve_root_uuids(self, cfg: dict[str, Any]) -> tuple[str, str | None]:
+        root_uuid = self._root_uuid
+        luks_uuid = self._luks_uuid
+        if root_uuid is None:
+            try:
+                root_uuid = self.run(
+                    'findmnt', '-n', '-o', 'UUID', '--target', str(self.live_root), timeout=30,
+                ).strip()
+            except (Failure, OSError) as error:
+                raise Failure('Could not determine root filesystem UUID for GRUB entry.') from error
+        if cfg['encrypted'] and luks_uuid is None:
+            try:
+                source = self.run(
+                    'findmnt', '-n', '-o', 'SOURCE', '--target', str(self.live_root), timeout=30,
+                ).strip().split('[')[0]
+                lsblk = parse(self.run(
+                    'lsblk', '--json', '--inverse', '--paths', '--output', 'NAME,FSTYPE,UUID',
+                    source, timeout=30,
+                ))
+
+                def _find_luks(nodes: list[dict[str, Any]]) -> str | None:
+                    for node in nodes:
+                        if node.get('fstype') == 'crypto_LUKS' and node.get('uuid'):
+                            return str(node['uuid'])
+                        found = _find_luks(node.get('children') or [])
+                        if found:
+                            return found
+                    return None
+
+                luks_uuid = _find_luks(lsblk.get('blockdevices') or [])
+            except (Failure, OSError):
+                luks_uuid = None
+        if not root_uuid:
+            raise Failure('Root filesystem UUID is missing; cannot write boot entry.')
+        return root_uuid, luks_uuid
+
+    # ---- Read-only check ----------------------------------------------------
+
+    def check_updates(self, *, cached: bool = False) -> dict[str, Any]:
+        """Read-only update discovery using a private temporary pacman DB copy."""
+        installed_db = arch_software.read_local_db(self.live_root)
+        installed_digest = arch_software.pacman_local_digest(self.live_root)
+        release_info = read(self.release, {}) or {}
+        installed_cybexos = str(release_info.get('version') or '')
+
+        manifest: dict[str, Any] | None = None
+        manifest_error = ''
+        try:
+            manifest = self._fetch_manifest(
+                max_age=trust.CHECK_MAX_AGE if cached else 0,
+                strict_persist=False,
+            )
+        except Failure as error:
+            manifest_error = str(error)
+
+        hold = parse_hold(manifest)
+        device_fw = firmware.discover(self.run, refresh=not cached)
+
+        # Copy /usr/lib/sysimage/pacman/local into a private temp dbpath; NEVER touch live DB!
+        pending_upgrades: list[dict[str, str]] = []
+        pacman_error = ''
+        with tempfile.TemporaryDirectory(prefix='cybexos-pacman-check-') as tmpdir:
+            tmp_db = Path(tmpdir) / 'db'
+            tmp_db.mkdir(mode=0o700)
+            live_local = self.live_root / arch_software.PACMAN_LOCAL_REL
+            if live_local.is_dir():
+                shutil.copytree(live_local, tmp_db / 'local', symlinks=True)
+            else:
+                (tmp_db / 'local').mkdir()
+            live_sync = self.live_root / 'usr/lib/sysimage/pacman/sync'
+            if cached and live_sync.is_dir():
+                shutil.copytree(live_sync, tmp_db / 'sync', symlinks=True)
+            else:
+                (tmp_db / 'sync').mkdir(exist_ok=True)
+                pacman_conf = self.live_root / 'etc/pacman.conf'
+                sync_args = ['pacman', '--dbpath', str(tmp_db), '-Sy', '--noconfirm']
+                if pacman_conf.is_file():
+                    if isinstance(manifest, dict) and manifest.get('repoUrl'):
+                        tmp_conf = Path(tmpdir) / 'pacman.conf'
+                        tmp_conf.write_text(
+                            _pin_cybexos_repo_url(
+                                pacman_conf.read_text(encoding='utf-8', errors='replace'),
+                                manifest['repoUrl'],
+                            ),
+                            encoding='utf-8',
+                        )
+                        sync_args[1:1] = ['--config', str(tmp_conf)]
+                    else:
+                        sync_args[1:1] = ['--config', str(pacman_conf)]
+                try:
+                    self.run(*sync_args, timeout=180)
+                except (CommandFailure, Failure, OSError) as error:
+                    pacman_error = str(error)
+
+            if not pacman_error:
+                try:
+                    qu_out = self.run('pacman', '--dbpath', str(tmp_db), '-Qu', timeout=60)
+                except CommandFailure as error:
+                    # pacman -Qu exits 1 when there are no upgrades available.
+                    if error.returncode == 1:
+                        qu_out = ''
+                    else:
+                        pacman_error = str(error)
+                        qu_out = ''
+                except (Failure, OSError) as error:
+                    pacman_error = str(error)
+                    qu_out = ''
+                for line in qu_out.splitlines():
+                    match = re.fullmatch(r'(\S+)\s+(\S+)\s+->\s+(\S+)', line.strip())
+                    if match:
+                        pending_upgrades.append({
+                            'name': match.group(1),
+                            'before': match.group(2),
+                            'after': match.group(3),
+                            'kind': 'updated',
+                        })
+
+        snapshot_id = _manifest_snapshot_label(manifest)
+        manifest_ver = _manifest_cybexos_version(manifest) or installed_cybexos
+        cybex_pkg_upgrade = next(
+            (u for u in pending_upgrades if u['name'] in ('cybexos-system', 'cybexos-desktop')),
+            None,
+        )
+        cybex_available = (
+            cybex_pkg_upgrade is not None
+            or (
+                bool(manifest_ver)
+                and bool(installed_cybexos)
+                and manifest_ver != installed_cybexos
+            )
+        )
+
+        # Build highlights matching NixOS SoftwareUpdate JSON shape.
+        before_comp = arch_software.build_components_manifest(
+            self.live_root, cybexos_version=installed_cybexos,
+        )['components']
+        after_comp = dict(before_comp)
+        upgrade_map = {u['name']: u['after'] for u in pending_upgrades}
+        for comp_id, pkg_names in arch_software.COMPONENT_PACMAN_PACKAGES.items():
+            for pkg in pkg_names:
+                if pkg in upgrade_map:
+                    after_comp[comp_id] = upgrade_map[pkg]
+                    break
+        if cybex_available and manifest_ver:
+            after_comp['cybexos'] = manifest_ver
+        if snapshot_id and pending_upgrades:
+            after_comp['arch'] = snapshot_id
+
+        comp_rows = [
+            {'id': comp, 'before': before_comp.get(comp), 'after': after_comp.get(comp)}
+            for comp in review.COMPONENTS
+            if before_comp.get(comp) != after_comp.get(comp) and after_comp.get(comp) is not None
+        ]
+        comp_pkg_names = {
+            p
+            for row in comp_rows
+            for p in arch_software.COMPONENT_PACMAN_PACKAGES.get(row['id'], ())
+        }
+        apps_rows = []
+        tools_rows = []
+        for u in pending_upgrades:
+            if u['name'] in comp_pkg_names:
+                continue
+            meta = installed_db.get(u['name']) or {}
+            pkg_apps = meta.get('apps') or []
+            if pkg_apps:
+                apps_rows.append(u | {'title': pkg_apps[0]['name'], 'icon': pkg_apps[0]['icon']})
+            elif meta.get('explicit'):
+                tools_rows.append(u)
+        shown = (
+            comp_pkg_names
+            | {r['name'] for r in apps_rows}
+            | {r['name'] for r in tools_rows}
+        )
+        highlights = {
+            'schema': 1,
+            'components': comp_rows,
+            'apps': apps_rows,
+            'tools': tools_rows,
+            'background': max(0, len(pending_upgrades) - len(shown)),
+            'sizeChange': 0,
+        }
+
+        selected_channel = self._selected_channel()
+
+        if pacman_error:
+            arch_state: dict[str, Any] = {'state': 'unavailable', 'error': pacman_error, 'count': 0}
+        elif hold:
+            arch_state = {
+                'state': 'held',
+                'reason': hold['reason'],
+                'snapshot': snapshot_id,
+                'count': len(pending_upgrades),
+                'packages': pending_upgrades,
+            }
+        elif pending_upgrades:
+            arch_state = {
+                'state': 'available',
+                'available': snapshot_id or f'{len(pending_upgrades)}-packages',
+                'count': len(pending_upgrades),
+                'packages': pending_upgrades,
+            }
+        else:
+            arch_state = {'state': 'current', 'count': 0, 'packages': []}
+
+        if manifest_error and not pending_upgrades:
+            cybex_state: dict[str, Any] = {
+                'state': 'unavailable',
+                'installed': installed_cybexos,
+                'channel': selected_channel,
+                'error': manifest_error,
+            }
+        else:
+            cybex_state = {
+                'state': 'available' if cybex_available else 'current',
+                'installed': installed_cybexos,
+                'available': manifest_ver,
+                'channel': selected_channel,
+                'notes': str((manifest or {}).get('notes') or ''),
+                'releases': [],
+            }
+
+        target_payload = {
+            'installed': installed_digest,
+            'snapshot': snapshot_id,
+            'upgrades': [
+                (u['name'], u['after'])
+                for u in sorted(pending_upgrades, key=lambda x: x['name'])
+            ],
+            'firmware': device_fw.get('devices') or [],
+        }
+        target_id = hashlib.sha256(
+            json.dumps(target_payload, sort_keys=True).encode('utf-8'),
+        ).hexdigest()
+
+        return {
+            'base': 'arch',
+            'arch': arch_state,
+            'upstream': arch_state,
+            'cybexos': cybex_state,
+            'apps': {'state': 'current', 'updates': []},
+            'firmware': device_fw,
+            'highlights': highlights,
+            'hold': hold,
+            'scope': 'both' if (pending_upgrades or cybex_available) else (
+                'firmware' if device_fw.get('state') == 'available' else ''
+            ),
+            'targetIdentity': target_id,
+            'installedIdentity': installed_digest,
+            'checkedAt': int(self.now()),
+        }
+
+    # ---- Transactional staging ----------------------------------------------
+
+    def stage_update(
+        self,
+        scope: str = 'both',
+        *,
+        request_id: str | None = None,
+        software: dict[str, Any] | None = None,
+        add_packages: list[str] | None = None,
+        remove_packages: list[str] | None = None,
+        machine_override: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """Stage a full transactional Arch update into a fresh Btrfs `@roots/<txn>` snapshot."""
+        if scope not in SCOPES:
+            raise Failure('Select upstream, cybexos, both, apps, firmware, or local.')
+
+        self._ensure_state_dirs()
+        with locked(self.state / 'operation.lock'):
+            if self.pending_path.exists():
+                raise Failure(
+                    'A deployment awaits boot confirmation or recovery. '
+                    'Confirm it or roll it back before staging another.'
+                )
+            identifier = uuid.uuid4().hex
+            tx_dir = self.tx(identifier)
+            tx_dir.mkdir(mode=0o700)
+            kind = (
+                'software' if software is not None
+                else ('update' if scope != 'local' else 'configuration')
+            )
+            self.status(
+                transaction=identifier,
+                state='discovering',
+                scope=scope,
+                changeKind=kind,
+                requestId=request_id,
+                phase='Checking signed manifest, disk space and package state',
+                error='',
+                hold=None,
+                rebuildHold=None,
+            )
+            # Clear any stale marker belonging to an older ready preview now that we are re-staging.
+            self.stale_path.unlink(missing_ok=True)
+
+            old_log = getattr(self.run, 'log', None)
+            if hasattr(self.run, 'log'):
+                self.run.log = tx_dir / 'build.log'
+
+            candidate_path: Path | None = None
+            active_id: str | None = None
+            try:
+                device_fw = (
+                    firmware.discover(self.run)
+                    if kind == 'update' and scope != 'apps' else None
+                )
+                if scope == 'firmware':
+                    return self._stage_firmware(identifier, tx_dir, kind, device_fw)
+
+                # 1. Verify signed Arch manifest & honor hold flag before cloning.
+                manifest = (
+                    self._fetch_manifest(max_age=0, strict_persist=True)
+                    if scope != 'local' else None
+                )
+                hold = parse_hold(manifest)
+                if hold is not None and scope != 'local':
+                    self._conclude(identifier, 'held')
+                    self.status(
+                        state='held',
+                        phase='Updates are temporarily paused while an issue is investigated.',
+                        error=hold['reason'],
+                        hold=hold,
+                        reviewToken=None,
+                    )
+                    raise ManifestHold(hold['reason'], _manifest_snapshot_label(manifest))
+
+                # 2. Check Btrfs data + metadata + ESP free space BEFORE cloning.
+                self._check_space()
+
+                # 3. Record live baseline state & pin ONE mirror for the transaction.
+                active_id = self.active_root_id()
+                baseline_pacman = arch_software.pacman_local_digest(self.live_root)
+                pinned_mirror = select_pinned_mirror(self.mirrorlist)
+                active_snap_path = self.roots_dir / active_id
+                base_snap_path = self.roots_dir / f'{active_id}-base'
+                candidate_path = self.roots_dir / identifier
+
+                # Ensure read-only base snapshot exists for 3-way /etc reconciliation.
+                if not base_snap_path.exists():
+                    source_for_base = (
+                        active_snap_path if active_snap_path.exists() else self.live_root
+                    )
+                    btrfs.snapshot(source_for_base, base_snap_path, readonly=True, run=self.run)
+
+                # Create writable candidate snapshot from active root.
+                source_for_cand = active_snap_path if active_snap_path.exists() else self.live_root
+                self.status(
+                    state='building',
+                    phase='Creating candidate root snapshot and synchronizing packages',
+                )
+                btrfs.snapshot(source_for_cand, candidate_path, readonly=False, run=self.run)
+
+                # Write single pinned mirror inside candidate (never touches running root!).
+                cand_mirrorlist = candidate_path / 'etc/pacman.d/mirrorlist'
+                atomic(
+                    cand_mirrorlist,
+                    (
+                        '# Pinned single mirror for Cybex OS transactional stage.\n'
+                        f'Server = {pinned_mirror}\n'
+                    ).encode(),
+                    0o644,
+                )
+
+                # Pin `[cybexos]` to the verified immutable generation `repoUrl` before syncing.
+                if isinstance(manifest, dict) and manifest.get('repoUrl'):
+                    cand_pacman = candidate_path / 'etc/pacman.conf'
+                    if cand_pacman.is_file():
+                        pinned_conf = _pin_cybexos_repo_url(
+                            cand_pacman.read_text(encoding='utf-8', errors='replace'),
+                            manifest['repoUrl'],
+                        )
+                    else:
+                        raw_machine = (
+                            machine_override
+                            if machine_override is not None
+                            else read(candidate_path / 'etc/cybexos/machine.json')
+                        )
+                        if isinstance(raw_machine, dict):
+                            cfg_for_pin = machine.validate_machine_config(raw_machine)
+                            cfg_for_pin['cybexosRepoUrl'] = manifest['repoUrl']
+                            pinned_conf = machine.render_pacman_conf(cfg_for_pin)
+                        else:
+                            pinned_conf = _pin_cybexos_repo_url('', manifest['repoUrl'])
+                    atomic(cand_pacman, pinned_conf.encode('utf-8'), 0o644)
+
+                # 4. Run transactional pacman operations inside isolated private namespace.
+                self._run_in_candidate(candidate_path, ['pacman', '-Sy', '--noconfirm'])
+                repo_db_sha = verify_cybexos_repo_db(candidate_path, manifest)
+
+                # Keyring FIRST so packages signed by new keys verify cleanly.
+                self._run_in_candidate(
+                    candidate_path,
+                    ['pacman', '-S', '--needed', '--noconfirm', *KEYRING_PACKAGES],
+                )
+
+                # Full transactional upgrade (+ provider pins + requested package additions).
+                upgrade_cmd = ['pacman', '-Su', '--noconfirm']
+                targets = list(self.provider_pins) + [
+                    pkg for pkg in (add_packages or []) if pkg not in self.provider_pins
+                ]
+                if targets:
+                    upgrade_cmd.extend(['--needed', *targets])
+                self._run_in_candidate(candidate_path, upgrade_cmd)
+
+                removes = list(remove_packages or [])
+                if removes:
+                    self._run_in_candidate(
+                        candidate_path, ['pacman', '-Rs', '--noconfirm', *removes],
+                    )
+
+                # 5. Reconcile machine configuration inside candidate.
+                if machine_override is not None:
+                    atomic(candidate_path / 'etc/cybexos/machine.json', machine_override, 0o644)
+                machine_result = machine.apply_machine_config(candidate_path)
+
+                # 6. Rebuild initramfs inside candidate (never mounts host /efi).
+                self.status(state='building', phase='Rebuilding initramfs and desktop caches')
+                self._run_in_candidate(candidate_path, ['mkinitcpio', '-p', 'linux'])
+
+                # 7. Run .qmlc/.jsc QML compilation hook inside candidate when present.
+                for qml_rel in QMLC_COMPILE_PATHS:
+                    if (candidate_path / qml_rel.lstrip('/')).is_file():
+                        self._run_in_candidate(candidate_path, [qml_rel])
+                        break
+
+                # 8. Candidate verifications (all fail-closed!).
+                self.status(
+                    state='validating',
+                    phase='Verifying stock kernel, DKMS modules and desktop compatibility',
+                )
+                kernel_release = verify_stock_kernel(candidate_path)
+                self._run_dkms_check(candidate_path, kernel_release)
+                dkms_out = self._query_candidate_dkms(candidate_path)
+                dkms_built = verify_dkms_modules(
+                    candidate_path, kernel_release, dkms_output=dkms_out,
+                )
+                titlebar_info = verify_titlebars_build_id(candidate_path)
+
+                # Desktop compositor check inside isolated candidate sandbox.
+                self._run_desktop_check(candidate_path, tx_dir)
+
+                # 9. Generate candidate components.json and software.json.
+                snapshot_label = _manifest_snapshot_label(manifest)
+                cybex_ver = (
+                    _manifest_cybexos_version(manifest)
+                    or str(
+                        (read(candidate_path / 'etc/cybexos/release.json', {}) or {}).get('version')
+                        or ''
+                    )
+                )
+                cand_components = arch_software.build_components_manifest(
+                    candidate_path, snapshot_label=snapshot_label, cybexos_version=cybex_ver,
+                )
+                atomic(candidate_path / 'etc/cybexos/components.json', cand_components, 0o644)
+
+                desired_pkgs = (
+                    software['packages']
+                    if isinstance(software, dict) and 'packages' in software else None
+                )
+                cand_software = arch_software.build_software_inventory(
+                    candidate_path,
+                    selected_path=self.selected_software_path,
+                    desired=desired_pkgs,
+                )
+                atomic(candidate_path / 'etc/cybexos/software.json', cand_software, 0o644)
+
+                # 10. Compute package diff, highlights, and freeze review token.
+                live_software = arch_software.build_software_inventory(
+                    self.live_root, selected_path=self.selected_software_path,
+                )
+                live_components = arch_software.build_components_manifest(
+                    self.live_root,
+                )['components']
+                package_changes = review.compare(
+                    json.dumps(live_software),
+                    json.dumps(cand_software),
+                    base='arch',
+                )
+                highlights = review.highlights(
+                    package_changes,
+                    live_components,
+                    cand_components['components'],
+                    '',
+                    entry=lambda _path: None,
+                )
+                sync_digest = self._sync_db_digest(candidate_path)
+                token_material = (
+                    identifier
+                    + '|' + sync_digest
+                    + '|' + baseline_pacman
+                    + '|' + review.identity(package_changes)
+                    + '|' + review.identity(highlights)
+                    + '|' + review.identity(device_fw)
+                )
+                review_token = hashlib.sha256(token_material.encode('utf-8')).hexdigest()
+
+                record = {
+                    'schema': 1,
+                    'id': identifier,
+                    'base': 'arch',
+                    'scope': scope,
+                    'changeKind': kind,
+                    'requestId': request_id,
+                    'snapshotId': identifier,
+                    'previousSnapshotId': active_id,
+                    'baseSnapshotId': f'{active_id}-base',
+                    'createdAt': int(self.now()),
+                    'mirror': pinned_mirror,
+                    'manifestSnapshot': snapshot_label,
+                    'manifestSerial': manifest['serial'] if isinstance(manifest, dict) else None,
+                    'manifestRepoUrl': manifest['repoUrl'] if isinstance(manifest, dict) else '',
+                    'manifestExpiresAt': (
+                        manifest['expiresAt'] if isinstance(manifest, dict) else ''
+                    ),
+                    'repoDbSha256': repo_db_sha,
+                    'syncDigest': sync_digest,
+                    'baselinePacmanDigest': baseline_pacman,
+                    'kernelVersion': kernel_release,
+                    'cybexosVersion': cybex_ver,
+                    'dkmsModules': dkms_built,
+                    'titlebars': titlebar_info,
+                    'kernelParams': machine_result['kernelParams'],
+                    'machineDigest': machine_result['configDigest'],
+                    'machineOverride': machine_override is not None,
+                    'software': software,
+                    'packageChanges': package_changes,
+                    'highlights': highlights,
+                    'firmware': device_fw,
+                    'reviewToken': review_token,
+                    'restartRequired': True,
+                }
+                atomic(tx_dir / 'deployment.json', record)
+                self.status(
+                    state='ready',
+                    phase='Staged and verified; review changes before applying',
+                    packageChanges=package_changes,
+                    highlights=highlights,
+                    firmware=device_fw,
+                    reviewToken=review_token,
+                    installedVersion=str((read(self.release, {}) or {}).get('version') or ''),
+                    availableVersion=cybex_ver,
+                    notes=str((manifest or {}).get('notes') or ''),
+                    software=software,
+                    restartRequired=True,
+                    restart='Restart required to boot into the updated system snapshot.',
+                )
+                return record
+
+            except RebuildHold as hold_err:
+                self._cleanup_failed_candidate(candidate_path, active_id)
+                self._conclude(identifier, 'rebuild-hold')
+                self.status(
+                    state='held',
+                    phase='Waiting for Cybex OS titlebars plugin rebuild to match Hyprland.',
+                    error=str(hold_err),
+                    rebuildHold={
+                        'active': True,
+                        'reason': str(hold_err),
+                        'hyprlandBuildId': hold_err.hyprland_build_id,
+                        'pluginBuildId': hold_err.plugin_build_id,
+                    },
+                    reviewToken=None,
+                )
+                raise
+            except ManifestHold:
+                raise
+            except BaseException as error:
+                self._cleanup_failed_candidate(candidate_path, active_id)
+                self._conclude(identifier, 'failed')
+                self.status(
+                    state='failed',
+                    phase='Staging failed; running system was not changed',
+                    error=str(error),
+                    reviewToken=None,
+                )
+                raise
+            finally:
+                if hasattr(self.run, 'log'):
+                    self.run.log = old_log
+
+    def _stage_firmware(
+        self,
+        identifier: str,
+        tx_dir: Path,
+        kind: str,
+        device_fw: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        if not device_fw or device_fw.get('state') != 'available':
+            raise Failure(
+                (device_fw or {}).get('error')
+                or 'No device firmware updates are available. Check again.'
+            )
+        token = hashlib.sha256(review.identity(device_fw).encode('utf-8')).hexdigest()
+        record = {
+            'schema': 1,
+            'id': identifier,
+            'base': 'arch',
+            'scope': 'firmware',
+            'changeKind': kind,
+            'createdAt': int(self.now()),
+            'firmware': device_fw,
+            'packageChanges': [],
+            'highlights': None,
+            'reviewToken': token,
+        }
+        atomic(tx_dir / 'deployment.json', record)
+        self.status(
+            state='ready',
+            phase='Device firmware ready for review',
+            firmware=device_fw,
+            packageChanges=[],
+            reviewToken=token,
+        )
+        return record
+
+    def _cleanup_failed_candidate(self, candidate_path: Path | None, active_id: str | None) -> None:
+        if candidate_path is not None and candidate_path.exists():
+            with contextlib.suppress(Failure, OSError):
+                btrfs.delete_snapshot(candidate_path, active_id=active_id, run=self.run)
+
+    def _run_in_candidate(self, candidate_path: Path, inner_cmd: list[str]) -> str:
+        cmd = build_isolated_command(
+            candidate_path,
+            inner_cmd,
+            pacman_cache=self.pacman_cache,
+            mode=self.namespace_mode,
+        )
+        return self.run(*cmd, timeout=3600)
+
+    def _run_dkms_check(self, candidate_path: Path, kernel_release: str) -> None:
+        for helper in DKMS_CHECK_PATHS:
+            if (candidate_path / helper.lstrip('/')).is_file():
+                try:
+                    self._run_in_candidate(
+                        candidate_path, [helper, '--kernel', kernel_release],
+                    )
+                except CommandFailure as error:
+                    raise Failure(
+                        f'Out-of-tree DKMS verification failed for kernel {kernel_release} '
+                        f'({helper}). Staging stopped; your running system was not changed.'
+                    ) from error
+                return
+
+    def _query_candidate_dkms(self, candidate_path: Path) -> str:
+        installed = arch_software.read_local_db(candidate_path)
+        has_dkms = any(name.endswith('-dkms') for name in installed) or (
+            (candidate_path / 'var/lib/dkms').is_dir()
+            and any((candidate_path / 'var/lib/dkms').iterdir())
+        )
+        if not has_dkms:
+            return ''
+        return self._run_in_candidate(candidate_path, ['dkms', 'status'])
+
+    def _run_desktop_check(self, candidate_path: Path, tx_dir: Path) -> None:
+        if self._desktop_check_fn is not None:
+            self._desktop_check_fn(candidate_path, tx_dir)
+            return
+        shared_desktop_check.verify_compositor(
+            candidate_path, tx_dir, run=subprocess.run, base='arch',
+        )
+
+    @staticmethod
+    def _sync_db_digest(candidate_path: Path) -> str:
+        sync_dir = candidate_path / 'usr/lib/sysimage/pacman/sync'
+        digest = hashlib.sha256()
+        if sync_dir.is_dir():
+            for db_file in sorted(sync_dir.glob('*.db')):
+                if db_file.is_file():
+                    digest.update(db_file.name.encode('utf-8'))
+                    digest.update(b'\0')
+                    digest.update(db_file.read_bytes())
+                    digest.update(b'\0')
+        return digest.hexdigest()
+
+    # ---- Apply, confirm, rollback, discard, recover -------------------------
+
+    def apply_update(self, transaction: str, review_token: str) -> dict[str, Any]:
+        """Reconcile `/etc`, install ESP blobs, write `grub.cfg`, and arm one-shot trial boot."""
+        if not TX_ID_RE.fullmatch(transaction) or not TOKEN_RE.fullmatch(review_token):
+            raise Failure('Invalid deployment identifier or review token.')
+        self._ensure_state_dirs()
+        with locked(self.state / 'operation.lock'):
+            if self.pending_path.exists():
+                raise Failure(
+                    'Another deployment is already awaiting boot confirmation or recovery.'
+                )
+            tx_dir = self.tx(transaction)
+            record = read(tx_dir / 'deployment.json')
+            current_status = read(self.status_path, {}) or {}
+            if (not isinstance(record, dict)
+                    or current_status.get('state') != 'ready'
+                    or current_status.get('transaction') != transaction):
+                raise Failure('This deployment is not ready for application.')
+            if review_token != record.get('reviewToken'):
+                raise Failure('Staged deployment changed after review; stage and review again.')
+
+            if record.get('scope') == 'firmware':
+                result = firmware.install(self, tx_dir, record['firmware'])
+                self.status(
+                    state='failed' if result['error'] else 'done',
+                    phase='Firmware update finished',
+                    error=result['error'],
+                )
+                if result['error']:
+                    raise Failure(result['error'])
+                return result
+
+            # Reject if unmanaged manual pacman altered live system since staging.
+            if self._stale_marker_for(record) is not None:
+                message = (
+                    'Installed packages changed outside Cybex OS after staging '
+                    '(manual pacman run recorded in staged-stale.json). '
+                    'Stage again to avoid losing changes.'
+                )
+                self.status(state='stale', phase=message, error=message, reviewToken=None)
+                raise Failure(message)
+
+            live_digest = arch_software.pacman_local_digest(self.live_root)
+            if live_digest != record.get('baselinePacmanDigest'):
+                message = (
+                    'Installed packages changed outside Cybex OS after staging '
+                    '(manual pacman modification detected). Stage again to avoid losing changes.'
+                )
+                self.status(state='stale', phase=message, error=message, reviewToken=None)
+                raise Failure(message)
+
+            active_id = self.active_root_id()
+            if active_id != record.get('previousSnapshotId'):
+                message = 'Active root snapshot changed after staging. Stage again.'
+                self.status(state='stale', phase=message, error=message, reviewToken=None)
+                raise Failure(message)
+
+            candidate_path = self.roots_dir / record['snapshotId']
+            base_path = self.roots_dir / record['baseSnapshotId']
+            if not candidate_path.is_dir():
+                raise Failure(f'Staged root snapshot {record["snapshotId"]} is missing.')
+
+            self.status(state='activating', phase='Reconciling /etc and preparing boot entry')
+
+            # 3-way /etc reconciliation (base = <cur>-base, live = /, cand = <txn>).
+            cand_wins = (
+                etc_merge.DEFAULT_CANDIDATE_WINS | {'cybexos/machine.json'}
+                if record.get('machineOverride')
+                else etc_merge.DEFAULT_CANDIDATE_WINS
+            )
+            merge_report = etc_merge.reconcile(
+                base_path / 'etc',
+                self.live_root / 'etc',
+                candidate_path / 'etc',
+                conflict_report_path=self.conflicts_path,
+                candidate_wins=cand_wins,
+            )
+
+            # Ensure previous snapshot has a manifest on /efi before arming trial boot.
+            machine_cfg = machine.validate_machine_config(
+                read(candidate_path / 'etc/cybexos/machine.json'),
+            )
+            root_uuid, luks_uuid = self._resolve_root_uuids(machine_cfg)
+            prev_manifest_path = self.efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{active_id}.json'
+            if not prev_manifest_path.is_file():
+                prev_root = (
+                    self.roots_dir / active_id
+                    if (self.roots_dir / active_id).is_dir() else self.live_root
+                )
+                prev_rel = read(prev_root / 'etc/cybexos/release.json', {}) or {}
+                prev_kver = verify_stock_kernel(prev_root)
+                arch_boot.install_snapshot_blobs(
+                    self.efi_dir,
+                    prev_root,
+                    active_id,
+                    cybexos_version=str(prev_rel.get('version') or ''),
+                    kernel_version=prev_kver,
+                    kernel_params=record.get('kernelParams') or [],
+                    encrypted=machine_cfg['encrypted'],
+                    luks_uuid=luks_uuid,
+                    root_uuid=root_uuid,
+                    created_at=int(self.now()) - 1,
+                )
+
+            # Install content-addressed kernel/initramfs blobs & snapshot manifest for candidate.
+            arch_boot.install_snapshot_blobs(
+                self.efi_dir,
+                candidate_path,
+                record['snapshotId'],
+                cybexos_version=record.get('cybexosVersion', ''),
+                kernel_version=record.get('kernelVersion', ''),
+                kernel_params=record.get('kernelParams') or [],
+                encrypted=machine_cfg['encrypted'],
+                luks_uuid=luks_uuid,
+                root_uuid=root_uuid,
+                created_at=int(self.now()),
+            )
+
+            # Regenerate grub.cfg directly (validated with grub-script-check).
+            snapshots = arch_boot.load_snapshots(self.efi_dir)
+            grub_runner = (
+                self.run
+                if (self.check_grub_script and self.grub_script_check is None
+                    and shutil.which('grub-script-check') is None)
+                else None
+            )
+            arch_boot.generate_grub_cfg(
+                self.efi_dir,
+                snapshots,
+                default_id=active_id,
+                check_script=self.check_grub_script,
+                grub_script_check=self.grub_script_check,
+                run=grub_runner,
+            )
+
+            # Arm one-shot trial boot in grubenv (previous remains saved_entry).
+            arch_boot.arm_trial(
+                self.efi_dir,
+                record['snapshotId'],
+                active_id,
+                journal_path=self.boot_journal_path,
+                lock_path=self.state / 'boot.lock',
+            )
+
+            pending_record = record | {
+                'phase': 'boot',
+                'state': 'awaiting-boot',
+                'bootId': self.boot_id(),
+                'etcConflicts': merge_report['conflicts'],
+                'appliedAt': int(self.now()),
+            }
+            atomic(self.pending_path, pending_record)
+            self.status(
+                state='awaiting-boot',
+                phase='Update prepared for next boot. Restart when ready, then sign in to confirm.',
+                recovery=(
+                    'Previous root snapshot remains the default until the trial boot passes '
+                    'health checks.'
+                ),
+                restart='Reboot required',
+                etcConflicts=merge_report['conflicts'],
+            )
+            return pending_record
+
+    def confirm_update(self) -> dict[str, Any]:
+        """Confirm a healthy Arch trial boot and commit the active root snapshot as default."""
+        self._ensure_state_dirs()
+        with locked(self.state / 'operation.lock'):
+            return self._confirm_locked()
+
+    def _confirm_locked(self) -> dict[str, Any]:
+        pending = read(self.pending_path)
+        if not isinstance(pending, dict) or pending.get('phase') != 'boot':
+            raise Failure('No running trial deployment to confirm.')
+        if self.boot_id() == pending.get('bootId'):
+            raise Failure('Confirmation requires a fresh boot into the updated snapshot.')
+        active_id = self.active_root_id()
+        if active_id != pending.get('snapshotId'):
+            raise Failure(
+                f'Running snapshot "{active_id}" does not match trial snapshot '
+                f'"{pending.get("snapshotId")}".'
+            )
+
+        # Run Arch system & desktop health checks.
+        if self._health_check_fn is not None:
+            self._health_check_fn('system')
+            self._health_check_fn('desktop-required')
+
+        arch_boot.confirm_entry(
+            self.efi_dir,
+            active_id,
+            journal_path=self.boot_journal_path,
+            lock_path=self.state / 'boot.lock',
+        )
+        # Refresh grub.cfg so the newly confirmed root is the top-level current entry.
+        snapshots = arch_boot.load_snapshots(self.efi_dir)
+        if snapshots:
+            arch_boot.generate_grub_cfg(
+                self.efi_dir,
+                snapshots,
+                default_id=active_id,
+                check_script=self.check_grub_script,
+                grub_script_check=self.grub_script_check,
+            )
+
+        # Persist updated software selection if this transaction changed native apps.
+        sw = pending.get('software')
+        if isinstance(sw, dict) and isinstance(sw.get('packages'), list):
+            arch_software.write_selected(sw['packages'], self.selected_software_path)
+
+        tx_dir = self.tx(pending['id'])
+        atomic(tx_dir / 'good.json', {'at': int(self.now()), 'snapshotId': active_id})
+        done_status = self.status(
+            state='done',
+            phase='Boot, login, system services, Hyprland and Quickshell passed health checks.',
+            recovery='Confirmed snapshot and previous recovery snapshot retained.',
+            restart='None',
+        )
+        self.pending_path.unlink(missing_ok=True)
+        syncdir(self.state)
+        return done_status
+
+    def rollback_update(self, transaction: str | None = None) -> dict[str, Any]:
+        """Restore a previous confirmed Arch snapshot and carry human passwords forward."""
+        self._ensure_state_dirs()
+        with locked(self.state / 'operation.lock'):
+            return self._rollback_locked(transaction)
+
+    def _rollback_locked(self, transaction: str | None = None) -> dict[str, Any]:
+        pending = read(self.pending_path)
+        if transaction is not None:
+            tx_dir = self.tx(transaction)
+            if (tx_dir / 'retired.json').exists():
+                raise Failure(
+                    'This recovery point was retired by storage cleanup. '
+                    'Choose a retained deployment.'
+                )
+            if isinstance(pending, dict) and pending.get('id') != transaction:
+                raise Failure(
+                    'Another deployment awaits confirmation or recovery. '
+                    'Confirm or roll back that one first.'
+                )
+            record = read(tx_dir / 'deployment.json')
+        else:
+            record = pending
+
+        if not isinstance(record, dict):
+            raise Failure('Select a retained deployment from cybex update history.')
+        if record.get('scope') == 'firmware':
+            raise Failure('Device firmware cannot be reverted by a snapshot rollback.')
+
+        target_id = record.get('previousSnapshotId')
+        if not isinstance(target_id, str):
+            raise Failure('Deployment record names no previous snapshot to restore.')
+        target_root = self.roots_dir / target_id
+        if not target_root.is_dir():
+            raise Failure(f'Previous root snapshot "{target_id}" is no longer present.')
+
+        self.status(state='recovering', phase=f'Restoring previous root snapshot {target_id}')
+
+        # Reconcile human accounts (UID >= 1000) so password changes behind LUKS2 survive rollback!
+        etc_merge.reconcile_accounts_on_rollback(self.live_root, target_root)
+
+        arch_boot.restore_default(
+            self.efi_dir,
+            target_id,
+            journal_path=self.boot_journal_path,
+            lock_path=self.state / 'boot.lock',
+        )
+        snapshots = arch_boot.load_snapshots(self.efi_dir)
+        if snapshots:
+            arch_boot.generate_grub_cfg(
+                self.efi_dir,
+                snapshots,
+                default_id=target_id,
+                check_script=self.check_grub_script,
+                grub_script_check=self.grub_script_check,
+            )
+
+        tx_dir = self.tx(record['id'])
+        if not (tx_dir / 'good.json').exists():
+            atomic(
+                tx_dir / 'failed.json',
+                {'reason': 'Explicit rollback requested', 'at': int(self.now())},
+            )
+        self.pending_path.unlink(missing_ok=True)
+        syncdir(self.state)
+        return self.status(
+            state='rolled-back',
+            phase='Previous root snapshot restored as default. Restart to boot into it.',
+            recovery='Human account credentials carried forward; personal data untouched.',
+            restart='Reboot required',
+        )
+
+    def discard_update(self, transaction: str) -> dict[str, Any]:
+        """Discard an unapplied staged Arch snapshot or dismiss a finished failure."""
+        self._ensure_state_dirs()
+        with locked(self.state / 'operation.lock'):
+            tx_dir = self.tx(transaction)
+            current = read(self.status_path, {}) or {}
+            if (self.pending_path.exists()
+                    or current.get('transaction') != transaction
+                    or current.get('state') not in (
+                        'ready', 'stale', 'failed', 'interrupted', 'rolled-back', 'held',
+                    )):
+                raise Failure(
+                    'Only the current unapplied preview or a finished failure can be dismissed.'
+                )
+            record = read(tx_dir / 'deployment.json', {}) or {}
+            snap_id = record.get('snapshotId')
+            if isinstance(snap_id, str) and not (tx_dir / 'good.json').exists():
+                cand = self.roots_dir / snap_id
+                if cand.exists():
+                    with contextlib.suppress(Failure, OSError):
+                        active_id = self.active_root_id()
+                        btrfs.delete_snapshot(cand, active_id=active_id, run=self.run)
+            self.stale_path.unlink(missing_ok=True)
+            self._conclude(transaction, 'discarded')
+            return self.status(
+                transaction=None,
+                state='idle',
+                changeKind=None,
+                scope=None,
+                reviewToken=None,
+                hold=None,
+                rebuildHold=None,
+                phase=(
+                    'Preview discarded. No update was applied.'
+                    if current.get('state') in ('ready', 'stale')
+                    else 'Dismissed. The running system was not changed.'
+                ),
+            )
+
+    def recover(self) -> dict[str, Any]:
+        """Reconcile boot-time trial state, fallback boot, or interrupted boot journal."""
+        self._ensure_state_dirs()
+        with locked(self.state / 'operation.lock', skip_busy=True) as acquired:
+            if not acquired:
+                return {'skipped': 'busy'}
+            active_id: str | None = None
+            with contextlib.suppress(Failure):
+                active_id = self.active_root_id()
+
+            journal_res = arch_boot.recover_boot_journal(
+                self.efi_dir,
+                journal_path=self.boot_journal_path,
+                active_id=active_id,
+                lock_path=self.state / 'boot.lock',
+            )
+            pending = read(self.pending_path)
+            if not isinstance(pending, dict):
+                current = read(self.status_path, {}) or {}
+                if current.get('state') in BUSY:
+                    self._conclude(current.get('transaction'), 'interrupted')
+                    self.status(
+                        state='interrupted',
+                        phase='Interrupted before applying; running system retained. Stage again.',
+                        reviewToken=None,
+                    )
+                return {
+                    'state': read(self.status_path, {}).get('state', 'idle'),
+                    'journal': journal_res,
+                }
+
+            if pending.get('phase') != 'boot':
+                return self._rollback_locked(pending['id'])
+
+            if self.boot_id() == pending.get('bootId'):
+                return {'state': 'awaiting-boot', 'journal': journal_res}
+
+            if active_id != pending.get('snapshotId'):
+                # Trial boot failed or user booted previous snapshot; mark failed and clean pending.
+                tx_dir = self.tx(pending['id'])
+                atomic(
+                    tx_dir / 'failed.json',
+                    {'reason': 'Failed trial boot', 'at': int(self.now())},
+                )
+                if isinstance(pending.get('previousSnapshotId'), str):
+                    with contextlib.suppress(Failure):
+                        arch_boot.restore_default(
+                            self.efi_dir,
+                            pending['previousSnapshotId'],
+                            journal_path=self.boot_journal_path,
+                            lock_path=self.state / 'boot.lock',
+                        )
+                self.pending_path.unlink(missing_ok=True)
+                syncdir(self.state)
+                return self.status(
+                    state='rolled-back',
+                    phase='Trial boot did not start; previous root snapshot kept as default.',
+                    recovery='Previous root snapshot is active and safe.',
+                )
+
+            if (self.tx(pending['id']) / 'good.json').is_file():
+                return self._confirm_locked()
+
+            if self._health_check_fn is not None:
+                try:
+                    self._health_check_fn('system')
+                except Failure:
+                    return self._rollback_locked(pending['id'])
+
+            return self.status(
+                state='awaiting-login',
+                phase='Trial boot passed system health. Sign in to confirm the desktop.',
+            )
+
+    def update_status(self) -> dict[str, Any]:
+        """Return reconciled Arch update status including `/etc` conflicts and hold state."""
+        from ... import automatic
+        default_status = {'state': 'idle', 'base': 'arch'}
+        status = read(self.status_path, default_status) or dict(default_status)
+        now = float(self.now())
+        status['base'] = 'arch'
+        status['installedIdentity'] = arch_software.pacman_local_digest(self.live_root)
+        status['automatic'] = automatic.policy(self.state)
+        try:
+            status['channel'] = channels.selected(self.state, self.policy)
+        except Failure:
+            status['channel'] = {'selected': 'stable', 'declared': 'stable', 'override': False}
+        conflicts_doc = read(self.conflicts_path, {}) or {}
+        if isinstance(conflicts_doc, dict) and isinstance(conflicts_doc.get('conflicts'), list):
+            status['etcConflicts'] = conflicts_doc['conflicts']
+        else:
+            status.setdefault('etcConflicts', [])
+        tx_id = status.get('transaction')
+        if (status.get('state') == 'ready'
+                and isinstance(tx_id, str) and TX_ID_RE.fullmatch(tx_id)):
+            record = read(self.tx(tx_id) / 'deployment.json')
+            if isinstance(record, dict) and self._stale_marker_for(record) is not None:
+                status['state'] = 'stale'
+                status['reviewToken'] = None
+                status['phase'] = (
+                    'Installed packages changed outside Cybex OS after staging. '
+                    'Stage again before applying.'
+                )
+        busy = status.get('state') in BUSY
+        end = now if busy else status.get('finishedAt') or status.get('updatedAt', now)
+        status['phaseElapsedSeconds'] = max(0, int(end - status.get('phaseStartedAt', end)))
+        status['elapsedSeconds'] = max(
+            0, int(end - status.get('operationStartedAt', status.get('startedAt', end))),
+        )
+        return status
+
+    def update_history(self) -> list[dict[str, Any]]:
+        found = []
+        for tx_dir in sorted((self.state / 'transactions').glob('*')):
+            if (tx_dir / 'deployment.json').exists():
+                found.append(read(tx_dir / 'deployment.json') | {
+                    'good': (tx_dir / 'good.json').exists(),
+                    'failed': read(tx_dir / 'failed.json'),
+                    'retired': (tx_dir / 'retired.json').exists(),
+                    'outcome': read(tx_dir / 'outcome.json'),
+                })
+        return found
+
+    def update_log(self, transaction: str) -> str:
+        tx_dir = self.tx(transaction)
+        path = tx_dir / 'build.log'
+        if not path.is_file():
+            raise Failure('No build log for this deployment.')
+        with path.open('r', errors='replace') as stream:
+            return ''.join(log_line(line) for line in stream)
+
+    def retry_failed(self, transaction: str) -> dict[str, Any]:
+        self._ensure_state_dirs()
+        tx_dir = self.tx(transaction)
+        if not (tx_dir / 'failed.json').exists():
+            raise Failure('No failed deployment found.')
+        with locked(self.state / 'operation.lock'):
+            atomic(tx_dir / 'retry-authorized.json', {'authorizedAt': float(self.now())})
+        return {'retryAuthorized': transaction, 'sameSystemDeployments': [transaction]}
