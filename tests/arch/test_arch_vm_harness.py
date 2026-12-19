@@ -344,19 +344,23 @@ class LocalRepoServerTests(unittest.TestCase):
                 self.assertIn(f"CYBEXOS_ARCH_MIRROR='{srv.guest_mirror_url}'", script)
                 self.assertNotIn('CYBEXOS_ARCH_MIRROR_URL', script)
                 self.assertIn(f'CYBEXOS_ARCH_REPO_URL={srv.guest_repo_url}', script)
+                self.assertIn('CYBEXOS_TEST_CA_FILE=/run/qa-ca.pem cybexos-install ', script)
+                for race in ('until ', 'cybexos.gpg', 'ca_pid', 'update-ca-trust', ') &'):
+                    self.assertNotIn(race, script)
                 subprocess.run(['bash', '-n'], input=script, text=True, check=True)
                 tvm.configure_guest_staging_sources(vm, srv)
                 self.assertEqual(vm.upload_file.call_args.args[1], f'Server = {srv.guest_mirror_url}\n')
             self.assertFalse(ca.exists())
 
-    def test_rolling_install_uses_an_older_archive_and_stages_the_target(self):
+    def test_single_repo_rolling_install_uses_the_target_archive_for_titlebars(self):
         mirror = 'https://archive.archlinux.org/repos/2026/01/03'
         with vm_harness.LocalArchRepoServer(mirror_url=mirror, tls=False) as srv:
             vm = Mock(disk_serial='test')
             evidence = tvm.install_arch_from_iso(vm, encrypted=True, repo_server=srv, rolling=True)
             self.assertTrue(json.loads(vm.upload_file.call_args.args[1])['autoLogin'])
             self.assertIn(srv.guest_baseline_url, vm.run_stdout.call_args.args[0])
-            self.assertEqual(evidence['baselineUrl'], 'https://archive.archlinux.org/repos/2025/12/27')
+            self.assertEqual(evidence['baselineUrl'], mirror)
+            self.assertNotIn('CYBEXOS_TEST_CA_FILE', vm.run_stdout.call_args.args[0])
             with patch.object(vm_harness._RepoProxyHandler, '_proxy_mirror', autospec=True,
                               side_effect=lambda h, *args: h._send(200, b'ok')) as upstream:
                 with urllib.request.urlopen(srv.host_url + '/baseline/core/os/x86_64/core.db',
@@ -366,6 +370,66 @@ class LocalRepoServerTests(unittest.TestCase):
             self.assertEqual(tvm.configure_guest_staging_sources(vm, srv)['mirrorUrl'],
                              srv.guest_mirror_url)
             self.assertEqual(srv.mirror_url, mirror)
+
+    def test_explicit_pair_serves_baseline_channels_only_during_installation(self):
+        baseline = vm_harness.ARCHIVE + '2026/01/01'
+        target = vm_harness.ARCHIVE + '2026/01/03'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('baseline', 'candidate'):
+                (root / name / 'repo').mkdir(parents=True)
+                (root / name / 'channels').mkdir()
+                (root / name / 'repo/cybexos.db').write_text(name)
+                for suffix in ('', '-hold'):
+                    (root / name / f'channels/stable{suffix}.json').write_text(name)
+            (root / 'baseline/trust-keys.json').write_bytes(b'baseline public keys')
+            with vm_harness.LocalArchRepoServer(
+                repo_dir=root / 'candidate/repo', channels_dir=root / 'candidate/channels',
+                baseline_repo_dir=root / 'baseline/repo', baseline_snapshot_url=baseline + tvm.MIRROR_SUFFIX,
+                mirror_url=target, tls=False,
+            ) as srv:
+                def read(path):
+                    with urllib.request.urlopen(srv.host_url + path, timeout=5) as response:
+                        return response.read().decode()
+
+                def install(command, **_kwargs):
+                    self.assertIn(f'CYBEXOS_ARCH_REPO_URL={srv.guest_baseline_repo_url}', command)
+                    self.assertIn(srv.guest_baseline_url, command)
+                    self.assertEqual(read('/baseline-repo/cybexos.db'), 'baseline')
+                    self.assertEqual(read('/arch/channels/stable.json'), 'baseline')
+                    self.assertEqual(read('/arch/channels/stable-hold.json'), 'baseline')
+
+                vm = Mock(disk_serial='test', test_keys=root / 'candidate/trust-keys.json')
+                vm.run_stdout.side_effect = install
+                result = tvm.install_arch_from_iso(vm, encrypted=False, repo_server=srv, rolling=True)
+                vm.upload_file.assert_any_call('/run/cybexos/trust-keys.json', b'baseline public keys')
+                self.assertEqual(result['baselineUrl'], baseline)
+                self.assertEqual(srv.mirror_url, target)
+                self.assertEqual(read('/arch/channels/stable.json'), 'candidate')
+                self.assertEqual(read('/arch/channels/stable-hold.json'), 'candidate')
+                self.assertEqual(read('/repo/cybexos.db'), 'candidate')
+                self.assertEqual(read('/arch/stable/gen/1/x86_64/cybexos.db'), 'baseline')
+                self.assertEqual(read('/arch/stable/gen/2/x86_64/cybexos.db'), 'candidate')
+                vm.run_stdout.side_effect = tvm.HarnessError('installation failed')
+                with self.assertRaises(tvm.HarnessError):
+                    tvm.install_arch_from_iso(vm, encrypted=False, repo_server=srv, rolling=True)
+                self.assertEqual(read('/arch/channels/stable.json'), 'candidate')
+
+    def test_default_archive_matches_local_hold_even_if_vm_starts_the_next_day(self):
+        target = vm_harness.ARCHIVE + '2026/01/03'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vm_harness.create_canary_trial(root, 'stable', target)
+            with vm_harness.LocalArchRepoServer(
+                repo_dir=root / 'repo', channels_dir=root / 'channels', tls=False,
+            ) as srv:
+                self.assertEqual((srv.baseline_url, srv.mirror_url), (target, target))
+
+    def test_baseline_requires_a_matching_repository_and_dated_archive(self):
+        for kwargs in ({'baseline_repo_dir': 'old'}, {'baseline_snapshot_url': vm_harness.ARCHIVE + '2026/01/01'},
+                       {'baseline_repo_dir': 'old', 'baseline_snapshot_url': 'https://undated.invalid'}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                vm_harness.LocalArchRepoServer(repo_dir='new', **kwargs)
 
     def test_guest_receives_ca_and_test_keys_on_live_and_installed_boot(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -442,6 +506,20 @@ class LocalRepoServerTests(unittest.TestCase):
 
 
 class TransactionalCLIAndGatesTests(unittest.TestCase):
+    def test_baseline_pair_forwarded_to_proxy(self):
+        baseline = vm_harness.ARCHIVE + '2026/12/18'
+        argv = ['--iso', 'qa.iso', '--repo-dir', 'new/repo', '--channels-dir', 'new/channels',
+                '--mirror-url', vm_harness.ARCHIVE + '2026/12/19',
+                '--baseline-repo-dir', 'old/repo', '--baseline-snapshot-url', baseline]
+        with (patch.object(tvm, 'LocalArchRepoServer') as server,
+              patch.object(tvm, 'run_case', return_value={'result': 'passed'}), patch('builtins.print')):
+            server.return_value.__enter__.return_value.summary.return_value = []
+            self.assertEqual(tvm.main(argv), 0)
+            self.assertEqual(server.call_args.kwargs['baseline_repo_dir'], Path('old/repo'))
+            self.assertEqual(server.call_args.kwargs['baseline_snapshot_url'], baseline)
+            with patch('sys.stderr'), self.assertRaises(SystemExit):
+                tvm.main(argv[:-2])
+
     def test_canary_distinguishes_runner_and_baseline_failures_from_trial_failures(self):
         argv = ['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'stable',
                 '--mirror-url', 'https://archive.archlinux.org/repos/2026/12/19']
@@ -474,6 +552,30 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
         self.assertIn("['pacman', '-Q']", vm.run_json.call_args.args[0])
         self.assertEqual(vm.run_stdout.call_args.args[0], 'vercmp 1.0-10 1.0-9')
 
+    def test_same_snapshot_requires_the_signed_fixture_to_upgrade_in_the_trial(self):
+        vm = Mock()
+        tvm.install_upgrade_fixture(vm)
+        script = vm.run_stdout.call_args.args[0]
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        self.assertIn('repo-add --sign', script)
+        self.assertIn('/gen/1', script)
+        self.assertIn('pacman -Qlq', script)
+        self.assertIn('pkgver = 0-1', script)
+        self.assertNotIn('>> /etc/pacman.conf', script)
+        self.assertIn('pacman --config /run/qa-pacman.conf -Sy --noconfirm', script)
+        before = {tvm.TRIAL_PACKAGE: '0-1', 'unrelated': '1'}
+        for version in (None, '0-1'):
+            vm.run_json.return_value = {tvm.TRIAL_PACKAGE: version, 'unrelated': '2'}
+            with self.subTest(version=version), self.assertRaisesRegex(tvm.HarnessError, 'boot theme'):
+                tvm.upgraded_package(vm, before, fixture=True)
+        vm.run_json.return_value = {tvm.TRIAL_PACKAGE: '2-1'}
+        vm.run_stdout.return_value = '1'
+        self.assertEqual(tvm.upgraded_package(vm, before, fixture=True),
+                         dict(name=tvm.TRIAL_PACKAGE, before='0-1', after='2-1'))
+        self.assertIn("['pacman', '-Q']", vm.run_json.call_args.args[0])
+        self.assertIn('test ! -e /usr/share/cybexos-qa-baseline', vm.run_stdout.call_args_list[-2].args[0])
+        self.assertEqual(vm.run_stdout.call_args.args[0], 'vercmp 2-1 0-1')
+
     def test_confirmation_requires_desktop_success_first(self):
         vm = Mock()
         with patch.object(tvm, 'wait_update_state'):
@@ -488,16 +590,50 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                 call.run_stdout('cybex update confirm --json', timeout=300),
             ])
 
+    def test_two_repos_require_signed_generations_and_an_actual_upgrade(self):
+        target = vm_harness.ARCHIVE + '2026/12/19'
+        server = Mock(canary_channel=None, mirror_url=target, repo_dir=Path('candidate'),
+                      baseline_repo_dir=Path('old'), baseline_url=vm_harness.ARCHIVE + '2026/12/18')
+        repo = 'https://download.cybex.net/arch/stable/gen/'
+        machine = dict(channel='stable', cybexosRepoUrl=repo + '1/x86_64/')
+        state = dict(channels={'stable': 1}, testedSnapshotDates={'stable': '2026-12-18'})
+        pending = dict(snapshotId='2', kernelParams=[tvm.SERIAL_CONSOLE], channel='stable',
+                       mirror=target + tvm.MIRROR_SUFFIX, testedSnapshotUrl=target + tvm.MIRROR_SUFFIX,
+                       manifestSerial=2, manifestRepoUrl=repo + '2/x86_64/')
+        for serial, version in ((1, '2-1'), (2, '1-1'), (2, '2-1')):
+            vm = Mock(fresh_install=True)
+            vm.run_json.side_effect = [machine, state, {'cybexos-system': '1-1'},
+                                       pending | {'manifestSerial': serial}, {'cybexos-system': version}]
+            vm.run_stdout.return_value = '1'
+            with (self.subTest(serial=serial, version=version),
+                  patch.object(tvm, 'install_upgrade_fixture') as fixture,
+                  patch.object(tvm, 'request_stage'),
+                  patch.object(tvm, 'wait_update_state', return_value=dict(transaction='2', reviewToken='token')),
+                  patch.object(tvm, 'active_root_id', side_effect=['1', '2']),
+                  patch.object(tvm, 'read_grubenv', side_effect=[
+                      dict(saved_entry=tvm.arch_entry_id('1'), next_entry=tvm.arch_entry_id('2')),
+                      {}, dict(saved_entry=tvm.arch_entry_id('2'))])):
+                args = dict(encrypted=True, password='qa', repo_server=server)
+                if serial != 2 or version != '2-1':
+                    with self.assertRaises(tvm.HarnessError):
+                        tvm.gate_rolling_upgrade_confirm(vm, **args)
+                    vm.login_desktop.assert_not_called()
+                else:
+                    result = tvm.gate_rolling_upgrade_confirm(vm, **args)
+                    self.assertEqual(result['upgradedPackage']['name'], 'cybexos-system')
+                fixture.assert_not_called()
+
     def test_rolling_trial_checks_the_channel_snapshot_and_package_before_confirmation(self):
         mirror = 'https://archive.archlinux.org/repos/2026/12/19'
         target = mirror + '/$repo/os/$arch'
-        server = Mock(canary_channel='stable', mirror_url=mirror, repo_dir=None)
+        server = Mock(canary_channel='stable', mirror_url=mirror, repo_dir=None, baseline_repo_dir=None)
         pending = dict(snapshotId='2', kernelParams=[tvm.SERIAL_CONSOLE], channel='stable',
                        mirror=target, testedSnapshotUrl=target)
         for change in ({'kernelParams': []}, {'channel': 'beta'}, {'mirror': 'wrong'},
                        {'testedSnapshotUrl': None}, {}):
             vm = Mock()
-            vm.run_json.side_effect = [{'pkg': '1-1'}, pending | change, {'pkg': '1-2'}]
+            vm.run_json.side_effect = [{tvm.TRIAL_PACKAGE: '0-1'}, pending | change,
+                                       {tvm.TRIAL_PACKAGE: '2-1'}]
             vm.run_stdout.return_value = '1'
             with (self.subTest(change=change),
                   patch.object(tvm, 'request_stage'),
@@ -513,7 +649,8 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                     vm.reboot.assert_not_called()
                 else:
                     result = tvm.gate_rolling_upgrade_confirm(vm, **args)
-                    self.assertEqual(result['upgradedPackage']['after'], '1-2')
+                    self.assertEqual(result['upgradedPackage']['after'], '2-1')
+                    self.assertTrue(any('repo-add --sign' in c.args[0] for c in vm.run_stdout.call_args_list))
                     self.assertEqual(result['mirror'], target)
                     self.assertEqual(result['channel'], 'stable')
                     vm.login_desktop.assert_called_once_with(encrypted=True, password='qa')

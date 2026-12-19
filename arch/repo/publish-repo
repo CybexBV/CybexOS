@@ -26,6 +26,7 @@ builder = runpy.run_path(str(HERE / 'build-repo'))
 from cybexos.common import Failure, parse  # noqa: E402
 from cybexos.trust import (  # noqa: E402
     ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, TRUSTED_KEYS, _arch_hold_publication, _arch_publication,
+    arch_snapshot_date,
 )
 from r2_manifest import (  # noqa: E402
     CANARY_KEY_PATH, DEFAULT_KEY_ID, DEFAULT_KEY_PATH, R2Client, build_arch_hold,
@@ -117,6 +118,8 @@ def generation(channel, serial):
 def publish(args, work):
     client, previous, etag = None, None, None
     canary = args.bundle is None
+    if not canary and not args.dry_run and not ARCH_CANARY_KEYS and not args.allow_unprovisioned_canary:
+        raise Failure('Provision arch-canary-1.pub before publishing or pass --allow-unprovisioned-canary')
     suffix = '-hold' if canary else ''
     channel_key = f'arch/channels/{args.channel}{suffix}.json'
     keys = ARCH_CANARY_KEYS if canary else TRUSTED_KEYS
@@ -142,6 +145,9 @@ def publish(args, work):
     if canary:
         record = build_arch_hold(channel=args.channel, serial=serial, hold=args.mode == 'set',
                                  reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url)
+        if args.mode == 'clear' and old and old['testedSnapshotUrl']:
+            if arch_snapshot_date(args.tested_snapshot_url) < arch_snapshot_date(old['testedSnapshotUrl']):
+                raise Failure('Cannot publish a tested snapshot older than the previous hold record')
         data = sign_arch_hold(record, key_id=args.key_id, keys=keys,
                               private_key_path=args.key or CANARY_KEY_PATH)
     else:
@@ -205,6 +211,8 @@ def main():
     parser.add_argument('--key', type=Path)
     parser.add_argument('--key-id')
     parser.add_argument('--gpg-key', help='GPG key for pacman package and database signatures')
+    parser.add_argument('--allow-unprovisioned-canary', action='store_true',
+                        help='explicitly allow a live bundle before the canary public key is pinned')
     parser.add_argument('--allow-unsigned-db', action='store_true',
                         help='allow unsigned test fixtures with --dry-run --bundle only')
     parser.add_argument('--approve-signing', action='store_true')

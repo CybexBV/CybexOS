@@ -317,6 +317,21 @@ class Signing(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn('--gpg-key', result.stderr)
 
+    def test_live_bundle_requires_canary_pin_before_accessing_r2(self):
+        main = PUBLISH['main']
+        argv = ['publish-repo', '--channel', 'stable', '--approve-signing', '--bundle',
+                str(self.root), '--gpg-key', 'fixture']
+        load = Mock(side_effect=Failure('reached R2 configuration'))
+        with (patch.dict(main.__globals__, ARCH_CANARY_KEYS={}, load_r2_config=load),
+              patch.object(sys, 'argv', argv)):
+            with self.assertRaisesRegex(Failure, '--allow-unprovisioned-canary'):
+                main()
+            load.assert_not_called()
+            argv.append('--allow-unprovisioned-canary')
+            with self.assertRaisesRegex(Failure, 'reached R2 configuration'):
+                main()
+            load.assert_called_once_with()
+
     def test_signing_requires_database_signature_by_default(self):
         with self.assertRaises(Failure):
             r2_manifest.sign_arch_manifest(self.manifest | {'dbSigSha256': None}, key_id='arch-2',
@@ -353,6 +368,27 @@ class Signing(unittest.TestCase):
         self.assertFalse(trust.merge_arch_hold(unheld, clear)['hold'])
         with self.assertRaises(Failure):
             trust.merge_arch_hold(self.manifest, clear | {'channel': 'stable'})
+
+    def test_canary_clear_cannot_move_a_tested_snapshot_backwards(self):
+        keys = self.root / 'canary.keys'
+        keys.write_text(json.dumps(self.canary_keys))
+        cmd = [REPO / 'publish-repo', '--channel', 'beta', '--dry-run', '--key', self.canary,
+               '--keys', keys, '--hold-only', '--mode', 'clear', '--tested-snapshot-url']
+        previous = self.root / 'previous-hold'
+        previous.write_bytes(subprocess.check_output([*cmd, SNAPSHOT]))
+        for day in (18, 19, 20):
+            url = SNAPSHOT.replace('/19/', f'/{day}/')
+            result = subprocess.run([*cmd, url, '--previous', previous], capture_output=True)
+            with self.subTest(day=day):
+                if day == 18:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b'Cannot publish a tested snapshot older than the previous hold record',
+                                  result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    record = trust.verify_arch_hold(result.stdout, channel='beta', keys=self.canary_keys)
+                    self.assertEqual((record['serial'], record['testedSnapshotUrl']), (2, url))
 
     def test_canary_key_cannot_sign_repositories_or_releases_even_in_combined_key_map(self):
         combined = self.keys | self.canary_keys
@@ -471,6 +507,7 @@ class Signing(unittest.TestCase):
         for channel in ('stable', 'beta'):
             repo_data = (output / 'channels' / f'{channel}.json').read_bytes()
             repo = trust.verify_arch_manifest(repo_data, keys=keys, channel=channel)
+            self.assertEqual(repo['repoUrl'], f'https://download.cybex.net/arch/{channel}/gen/2/x86_64/')
             self.assertEqual(set(repo['packages']), {FILENAME, keyring.name})
             self.assertEqual(repo['dbSigSha256'], BUILD['digest'](output / 'repo/cybexos.db.sig'))
             hold_data = (output / 'channels' / f'{channel}-hold.json').read_bytes()
@@ -518,7 +555,8 @@ class Signing(unittest.TestCase):
         db = self.root / 'db'
         db.write_bytes(b'fixture')
         objects = {'cybexos.db': db, 'cybexos.db.sig': db, FILENAME: db, 'build-manifest.json': db}
-        with patch.dict(publish.__globals__, TRUSTED_KEYS=self.keys, load_r2_config=dict,
+        with patch.dict(publish.__globals__, TRUSTED_KEYS=self.keys, ARCH_CANARY_KEYS=self.canary_keys,
+                        load_r2_config=dict,
                         R2Client=lambda _: client, prepare=lambda *_: (metadata, objects)):
             client.head_object.return_value = (False, 0, '')
             with self.assertRaisesRegex(Failure, 'signed pacman database'):

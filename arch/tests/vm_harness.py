@@ -8,8 +8,9 @@ never `/run/user/<uid>`. Cleanup is guaranteed through context managers and
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -554,9 +555,10 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
     def _serve(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.removeprefix('/arch')
-        generation = re.fullmatch(r'/(?:beta|stable)/gen/1/x86_64/([^/]+)', path)
+        generation = re.fullmatch(r'/(?:beta|stable)/gen/([12])/x86_64/([^/]+)', path)
         if generation and self.server.repo_dir is not None:
-            self._serve_file(self.server.repo_dir, generation[1], 'repo')
+            repo = self.server.baseline_repo_dir if generation[1] == '1' else self.server.repo_dir
+            self._serve_file(repo or self.server.repo_dir, generation[2], 'repo')
             return
         if self.server.canary_channel:
             channel = self.server.canary_channel
@@ -573,6 +575,9 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
             return
         if path.startswith('/repo/') and self.server.repo_dir is not None:
             self._serve_file(self.server.repo_dir, path[len('/repo/'):], 'repo')
+            return
+        if path.startswith('/baseline-repo/') and self.server.baseline_repo_dir is not None:
+            self._serve_file(self.server.baseline_repo_dir, path[len('/baseline-repo/'):], 'repo')
             return
         if path.startswith('/baseline/'):
             self._proxy_mirror(path[len('/baseline/'):], self.server.baseline_url)
@@ -621,7 +626,8 @@ def create_canary_trial(output: Path, channel: str, mirror_url: str) -> None:
     (output / 'channels' / f'{channel}-hold.json').write_bytes(signed)
 
 
-def create_test_repo(bundle: Path, keyring: Path, output: Path, gpg_key: str) -> None:
+def create_test_repo(bundle: Path, keyring: Path, output: Path, gpg_key: str, *,
+                     serial: int = 2, mirror_url: str | None = None) -> None:
     """Sign the exact CI artifacts with disposable keys inside the VM job's Arch container."""
     root = Path(__file__).resolve().parents[2]
     publisher = runpy.run_path(str(root / 'arch/repo/publish-repo'))
@@ -649,13 +655,13 @@ def create_test_repo(bundle: Path, keyring: Path, output: Path, gpg_key: str) ->
             subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
             keys[name] = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
         (output / 'trust-keys.json').write_text(json.dumps(keys))
-        snapshot = archive_snapshot() + MIRROR_SUFFIX
+        snapshot = archive_snapshot(mirror_url) + MIRROR_SUFFIX
         for channel in ('stable', 'beta'):
-            manifest = build_arch_manifest(channel=channel, serial=1, **metadata)
+            manifest = build_arch_manifest(channel=channel, serial=serial, **metadata)
             data = sign_arch_manifest(manifest, key_id='arch-vm-test', keys=keys,
                                       private_key_path=work / 'arch-vm-test')
             (channels / f'{channel}.json').write_bytes(data)
-            hold = build_arch_hold(channel=channel, serial=1, hold=False, tested_snapshot_url=snapshot)
+            hold = build_arch_hold(channel=channel, serial=serial, hold=False, tested_snapshot_url=snapshot)
             data = sign_arch_hold(hold, keys=keys, private_key_path=work / 'arch-canary-1')
             (channels / f'{channel}-hold.json').write_bytes(data)
 
@@ -673,6 +679,8 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         self,
         *,
         repo_dir: str | Path | None = None,
+        baseline_repo_dir: str | Path | None = None,
+        baseline_snapshot_url: str | None = None,
         channels_dir: str | Path | None = None,
         mirror_url: str | None = None,
         bind_host: str = '127.0.0.1',
@@ -682,13 +690,35 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         work_dir: Path | None = None,
     ) -> None:
         self.repo_dir = Path(repo_dir).resolve() if repo_dir is not None else None
+        if (baseline_repo_dir is None) != (baseline_snapshot_url is None):
+            raise ValueError('Supply --baseline-repo-dir and --baseline-snapshot-url together')
+        if baseline_repo_dir is not None and self.repo_dir is None:
+            raise ValueError('A baseline repository requires a candidate --repo-dir')
+        self.baseline_repo_dir = Path(baseline_repo_dir).resolve() if baseline_repo_dir else None
         self.channels_dir = Path(channels_dir).resolve() if channels_dir is not None else None
+        # CI signs the target before building the ISO. Keep that day even if
+        # the VM starts after midnight. The guest authenticates the record.
+        if self.channels_dir and not mirror_url:
+            targets = set()
+            for hold in self.channels_dir.glob('*-hold.json'):
+                envelope = json.loads(hold.read_bytes())
+                snapshot = json.loads(envelope['payload'])['testedSnapshotUrl']
+                if snapshot:
+                    targets.add(archive_snapshot(snapshot))
+            if len(targets) > 1:
+                raise ValueError('Channels use different archive dates. Specify --mirror-url')
+            mirror_url = next(iter(targets), None)
         self.mirror_url = mirror_url.rstrip('/').removesuffix(MIRROR_SUFFIX) if mirror_url else None
-        # Install last week's packages for rolling trials. The updater then
-        # synchronizes against the dated target in the signed canary record.
-        target = self.mirror_url if self.mirror_url and self.mirror_url.startswith(ARCHIVE) else None
-        date = datetime.strptime(archive_snapshot(target).removeprefix(ARCHIVE), '%Y/%m/%d')
-        self.baseline_url = ARCHIVE + (date - timedelta(days=7)).strftime('%Y/%m/%d')
+        # A different Hyprland build requires its own matching titlebars plugin.
+        if self.baseline_repo_dir:
+            if not baseline_snapshot_url:
+                raise ValueError('A baseline needs a dated Arch Linux Archive snapshot')
+            self.baseline_url = archive_snapshot(baseline_snapshot_url)
+            self.mirror_url = archive_snapshot(self.mirror_url)
+            if self.baseline_url > self.mirror_url:
+                raise ValueError('Baseline snapshot is newer than the target')
+        else:
+            self.baseline_url = self.mirror_url or archive_snapshot()
         self.canary_channel = canary_channel
         self.ca_path = None
         self._cert_dir = None
@@ -741,6 +771,21 @@ class LocalArchRepoServer(ThreadingHTTPServer):
     @property
     def guest_repo_url(self) -> str:
         return f'{self.guest_url}/repo'
+
+    @property
+    def guest_baseline_repo_url(self) -> str:
+        return f'{self.guest_url}/baseline-repo' if self.baseline_repo_dir else self.guest_repo_url
+
+    @contextmanager
+    def baseline_channels(self):
+        """Serve the matching signed manifests for every installer read, then restore the candidate."""
+        candidate = self.channels_dir
+        if self.baseline_repo_dir:
+            self.channels_dir = self.baseline_repo_dir.parent / 'channels'
+        try:
+            yield
+        finally:
+            self.channels_dir = candidate
 
     @property
     def guest_mirror_url(self) -> str:
@@ -807,6 +852,7 @@ class ArchVM:
         self.workspace = workspace
         self.disk = Path(disk)
         self.iso = Path(iso) if iso is not None else None
+        self.fresh_install = iso is not None
         self.memory_mib = memory_mib
         self.cpus = cpus
         self.display = display
