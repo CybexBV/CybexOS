@@ -250,7 +250,7 @@ class ArchBtrfsTests(unittest.TestCase):
                 return ''
             return ''
 
-        # Default path mounts subvolid=5 with nosuid,nodev,noexec and unmounts on error.
+        # Default path mounts subvolid=5 with nosuid,nodev (exec allowed!) and unmounts on error.
         with self.assertRaisesRegex(RuntimeError, 'boom'):
             with btrfs.toplevel_roots(
                 None, mountpoint=mountpoint, run=fake_run, mountinfo_path=empty_mountinfo,
@@ -262,18 +262,18 @@ class ArchBtrfsTests(unittest.TestCase):
         self.assertEqual(
             calls[1],
             (
-                'mount', '-t', 'btrfs', '-o', 'nosuid,nodev,noexec,subvolid=5',
+                'mount', '-t', 'btrfs', '-o', 'nosuid,nodev,subvolid=5',
                 '/dev/mapper/cryptroot', str(mountpoint),
             ),
         )
         self.assertEqual(calls[2], ('umount', str(mountpoint)))
 
-        # Lingering subvolid=5 mount in mountinfo avoids stacking a duplicate mount!
+        # Pre-existing matching subvolid=5 mount is reused WITHOUT stacking mount or unmounting it!
         lingering = self.root / 'run-btrfs-lingering'
         (lingering / '@roots').mkdir(parents=True)
         lingering_info = self.root / 'mountinfo-lingering'
         lingering_info.write_text(
-            f'45 1 0:25 / {lingering} rw,nosuid,nodev,noexec - btrfs '
+            f'45 1 0:25 / {lingering} rw,nosuid,nodev - btrfs '
             '/dev/mapper/cryptroot rw,subvolid=5,subvol=/\n'
         )
         calls.clear()
@@ -282,7 +282,65 @@ class ArchBtrfsTests(unittest.TestCase):
         ) as roots:
             self.assertEqual(roots, lingering / '@roots')
         self.assertFalse(any(c[0] == 'mount' for c in calls))
-        self.assertEqual(calls[-1], ('umount', str(lingering)))
+        self.assertFalse(any(c[0] == 'umount' for c in calls))
+
+        # Pre-existing mount with different device alias matching via Btrfs UUID is accepted safely.
+        uuid_match_info = self.root / 'mountinfo-uuid-match'
+        uuid_match_info.write_text(
+            f'45 1 0:25 / {lingering} rw,nosuid,nodev - btrfs '
+            '/dev/dm-0 rw,subvolid=5,subvol=/\n'
+        )
+        uuid_calls = []
+
+        def fake_run_uuid(*args, **kwargs):
+            uuid_calls.append(args)
+            if args[:4] == ('findmnt', '-n', '-o', 'SOURCE'):
+                return '/dev/mapper/cryptroot[/@roots/snap1]\n'
+            if args[:4] == ('findmnt', '-n', '-o', 'UUID'):
+                return '11111111-2222-3333-4444-555555555555\n'
+            return ''
+
+        with btrfs.toplevel_roots(
+            None, mountpoint=lingering, run=fake_run_uuid, mountinfo_path=uuid_match_info,
+        ) as roots:
+            self.assertEqual(roots, lingering / '@roots')
+        self.assertFalse(any(c[0] == 'mount' for c in uuid_calls))
+        self.assertFalse(any(c[0] == 'umount' for c in uuid_calls))
+
+        # Unrelated mount occupying mountpoint (different device, wrong fstype, wrong subvol,
+        # or noexec) fails closed and NEVER calls umount!
+        bad_mountinfos = [
+            (
+                'different device',
+                f'45 1 0:26 / {lingering} rw,nosuid,nodev - btrfs '
+                '/dev/sdb2 rw,subvolid=5,subvol=/\n',
+            ),
+            (
+                'unexpected filesystem',
+                f'45 1 8:2 / {lingering} rw,nosuid,nodev - ext4 /dev/mapper/cryptroot rw\n',
+            ),
+            (
+                'unexpected filesystem',
+                f'45 1 0:25 /@roots/snap1 {lingering} rw,nosuid,nodev - btrfs '
+                '/dev/mapper/cryptroot rw,subvolid=257,subvol=/@roots/snap1\n',
+            ),
+            (
+                'noexec',
+                f'45 1 0:25 / {lingering} rw,nosuid,nodev,noexec - btrfs '
+                '/dev/mapper/cryptroot rw,subvolid=5,subvol=/\n',
+            ),
+        ]
+        for idx, (pattern, line) in enumerate(bad_mountinfos):
+            bad_info = self.root / f'mountinfo-bad-{idx}'
+            bad_info.write_text(line)
+            calls.clear()
+            with self.subTest(pattern=pattern, idx=idx):
+                with self.assertRaisesRegex(Failure, pattern):
+                    with btrfs.toplevel_roots(
+                        None, mountpoint=lingering, run=fake_run, mountinfo_path=bad_info,
+                    ):
+                        pass
+                self.assertFalse(any(c[0] == 'umount' for c in calls))
 
         # umount failure surfaces cleanly instead of being silently suppressed.
         def fake_run_umount_fail(*args, **kwargs):

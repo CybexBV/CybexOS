@@ -82,21 +82,120 @@ FEATURE_PACKAGES: dict[str, str] = {
     'localNetworkServices': 'cybexos-feature-lan-discovery',
     'assistant': 'cybexos-assistant',
 }
+EXTRA_KERNEL_PARAMS_LIMIT = 16
 FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES = (
     'root=',
     'rootflags=',
+    'rootfstype=',
     'init=',
     'rdinit=',
+    'initrd=',
+    'boot_image=',
+    'resume=',
+    'resume_offset=',
     'lsm=',
     'apparmor=',
+    'security=',
+    'selinux=',
     'lockdown=',
     'mitigations=',
     'enforcing=',
     'rd.luks',
+    'luks.',
     'cryptdevice=',
+    'cryptkey=',
     'module.sig_enforce=',
+    'rd.break',
+    'rd.shell',
+    'rd.emergency',
+    'systemd.debug_shell',
+    'systemd.debug-shell',
+    'rd.systemd.debug_shell',
+    'rd.systemd.debug-shell',
+    'systemd.unit=',
+    'rd.systemd.unit=',
+    'systemd.mask=',
+    'rd.systemd.mask=',
+    'systemd.wants=',
+    'rd.systemd.wants=',
+    'systemd.mount-extra',
+    'systemd.swap-extra',
+    'spectre_v2=',
+    'pti=',
+    'nokaslr',
 )
+FORBIDDEN_EXTRA_KERNEL_PARAM_EXACT = frozenset({
+    'single',
+    'rescue',
+    'emergency',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    's',
+    'ro',
+    'rw',
+    'root',
+    'rootflags',
+    'rootfstype',
+    'init',
+    'rdinit',
+    'initrd',
+    'boot_image',
+    'resume',
+    'resume_offset',
+    'cryptdevice',
+    'cryptkey',
+    'lsm',
+    'security',
+    'apparmor',
+    'selinux',
+    'enforcing',
+    'lockdown',
+    'module.sig_enforce',
+    'mitigations',
+    'rd.break',
+    'rd.shell',
+    'rd.emergency',
+    'systemd.debug_shell',
+    'systemd.debug-shell',
+    'rd.systemd.debug_shell',
+    'rd.systemd.debug-shell',
+    'init=/bin/sh',
+    'nosmt',
+    'nokaslr',
+    'selinux=0',
+    'apparmor=0',
+})
+MANAGED_FEATURES_REL = Path('etc/cybexos/managed-features.json')
+DEFAULT_MANAGED_FEATURES_PATH = Path('/var/lib/cybexos/managed-features.json')
 XPS_HAPTIC_SKUS = frozenset({'0DB9', '0DBA'})
+
+
+def validate_extra_kernel_params(params: Any) -> list[str]:
+    """Validate and deduplicate extra kernel parameters (shared with `cybexos-install`)."""
+    if not isinstance(params, (list, tuple)):
+        raise Failure('extraKernelParams must be a list of kernel parameters.')
+    if len(params) > EXTRA_KERNEL_PARAMS_LIMIT:
+        raise Failure(
+            f'Too many extra kernel parameters (maximum {EXTRA_KERNEL_PARAMS_LIMIT}).'
+        )
+    cleaned: list[str] = []
+    for param in params:
+        if (not isinstance(param, str) or len(param) > 256
+                or not arch_boot.KERNEL_PARAM_RE.fullmatch(param)
+                or param.startswith('=')):
+            raise Failure(f'Invalid kernel parameter in extraKernelParams: {param!r}')
+        low = param.lower()
+        if (low in FORBIDDEN_EXTRA_KERNEL_PARAM_EXACT
+                or any(low.startswith(prefix) for prefix in FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES)):
+            raise Failure(
+                f'Kernel parameter is not allowed in extraKernelParams: {param!r}'
+            )
+        if param not in cleaned:
+            cleaned.append(param)
+    return cleaned
 
 
 @contextlib.contextmanager
@@ -449,23 +548,7 @@ def validate_machine_config(
         raise Failure(f'Invalid version in machine.json: {version!r}')
 
     raw_extra_params = raw.get('extraKernelParams', [])
-    if not isinstance(raw_extra_params, list) or len(raw_extra_params) > 64:
-        raise Failure(
-            'machine.json extraKernelParams must be a list of up to 64 kernel parameters.'
-        )
-    extra_kernel_params: list[str] = []
-    for param in raw_extra_params:
-        if not isinstance(param, str) or not arch_boot.KERNEL_PARAM_RE.fullmatch(param):
-            raise Failure(
-                f'Invalid kernel parameter in machine.json extraKernelParams: {param!r}'
-            )
-        low = param.lower()
-        if any(low.startswith(prefix) for prefix in FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES):
-            raise Failure(
-                f'Refused security or root override in machine.json extraKernelParams: {param!r}'
-            )
-        if param not in extra_kernel_params:
-            extra_kernel_params.append(param)
+    extra_kernel_params = validate_extra_kernel_params(raw_extra_params)
 
     return {
         'schema': 1,
@@ -783,6 +866,100 @@ def machine_package_delta(
         to_add = sorted(added)
         to_remove = sorted(removed)
     return to_add, to_remove
+
+
+def read_managed_features(
+    path: str | Path = DEFAULT_MANAGED_FEATURES_PATH,
+) -> set[str] | None:
+    """Read Cybex-managed feature/hardware package ownership, or None if uninitialized."""
+    target = Path(path)
+    if not target.is_file() or target.is_symlink():
+        return None
+    try:
+        data = read(target)
+    except (Failure, OSError):
+        return None
+    if (not isinstance(data, dict) or data.get('schema') != 1
+            or not isinstance(data.get('packages'), list)):
+        return None
+    return {
+        pkg for pkg in data['packages']
+        if isinstance(pkg, str) and arch_software.PKG_NAME_RE.fullmatch(pkg)
+    }
+
+
+def write_managed_features(
+    packages: set[str] | list[str] | tuple[str, ...],
+    path: str | Path = DEFAULT_MANAGED_FEATURES_PATH,
+) -> list[str]:
+    """Atomically write validated Cybex-managed feature/hardware package ownership."""
+    clean = arch_software.validate_package_names(sorted(set(packages)))
+    atomic(Path(path), {'schema': 1, 'packages': clean}, 0o644)
+    return clean
+
+
+def sync_managed_features_from_root(
+    root: str | Path,
+    state_path: str | Path = DEFAULT_MANAGED_FEATURES_PATH,
+) -> list[str] | None:
+    """Restore `/var/lib/cybexos/managed-features.json` from `<root>/etc/cybexos/managed-features.json`."""
+    loaded = read_managed_features(Path(root) / MANAGED_FEATURES_REL)
+    if loaded is None:
+        return None
+    return write_managed_features(loaded, state_path)
+
+
+def cybexos_feature_meta_packages(
+    profiles_doc: dict[str, Any] | None = None,
+) -> set[str]:
+    """Return Cybex-owned meta-packages declared across features and hardware profiles."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    meta: set[str] = set(FEATURE_PACKAGES.values())
+    for spec in (doc.get('profiles') or {}).values():
+        if isinstance(spec, dict) and isinstance(spec.get('package'), str) and spec['package']:
+            meta.add(spec['package'])
+    for drv in (doc.get('drivers') or {}).values():
+        if isinstance(drv, dict) and isinstance(drv.get('package'), str) and drv['package']:
+            meta.add(drv['package'])
+    return {
+        pkg for pkg in meta
+        if pkg.startswith(('cybexos-feature-', 'cybexos-hardware-')) or pkg == 'cybexos-assistant'
+    }
+
+
+def reconcile_feature_packages(
+    target_cfg: dict[str, Any],
+    *,
+    current_cfg: dict[str, Any] | None = None,
+    installed: set[str],
+    managed: set[str] | None = None,
+    selected_software: set[str] | None = None,
+    profiles_doc: dict[str, Any] | None = None,
+) -> tuple[list[str], list[str], list[str]]:
+    """Compute `(to_add, to_remove, next_managed)` without removing unrelated user packages."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    desired = desired_machine_packages(target_cfg, profiles_doc=doc)
+    installed_set = set(installed)
+    user_selected = set(selected_software or ())
+    meta_pkgs = cybexos_feature_meta_packages(doc)
+
+    to_add = sorted(pkg for pkg in desired if pkg not in installed_set)
+    if managed is not None:
+        prev_managed = set(managed)
+    elif current_cfg is not None:
+        prev_managed = (
+            (desired_machine_packages(current_cfg, profiles_doc=doc) & installed_set)
+            | (meta_pkgs & installed_set)
+        )
+    else:
+        prev_managed = meta_pkgs & installed_set
+
+    to_remove = sorted(
+        pkg for pkg in (prev_managed - desired)
+        if pkg in installed_set and pkg not in user_selected
+    )
+    next_managed = sorted((prev_managed & desired) | set(to_add) | (desired & meta_pkgs))
+    return to_add, to_remove, next_managed
 
 
 def render_nftables_conf(cfg: dict[str, Any]) -> str:

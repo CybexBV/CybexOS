@@ -59,7 +59,9 @@ SCOPES = ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware')
 BUSY = ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware')
 KEYRING_PACKAGES = ('archlinux-keyring', 'cybexos-keyring')
 STOCK_KERNEL_PKG = 'linux'
-STOCK_KERNEL_VER_RE = re.compile(r'^(?:\d+:)?(\d+\.\d+(?:\.\d+)?)\.arch(\d+)-(\d+(?:\.\d+)*)$')
+STOCK_KERNEL_VER_RE = re.compile(
+    r'^(?:[0-9]+:)?([0-9]+\.[0-9]+(?:\.[0-9]+)?)\.arch([0-9]+)-([0-9]+(?:\.[0-9]+)*)$'
+)
 FORBIDDEN_CUSTOM_KERNELS = frozenset({
     'linux-zen', 'linux-hardened', 'linux-lts', 'linux-cachyos', 'linux-xanmod', 'linux-tkg',
 })
@@ -286,6 +288,19 @@ def read_titlebars_hyprland_build_id(root: str | Path) -> str | None:
     return None
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _normalize_locale(value: str) -> str:
+    cleaned = value.strip()
+    return re.sub(r'\.utf-?8$', '.utf8', cleaned, flags=re.IGNORECASE).lower()
+
+
 def _expected_stock_kernel_releases(pkg_version: str) -> set[str]:
     """Map an Arch stock `linux` pacman version to its valid `/usr/lib/modules/<kver>` name(s)."""
     match = STOCK_KERNEL_VER_RE.fullmatch(pkg_version.strip())
@@ -371,6 +386,7 @@ def verify_arch_kernel_tree(root: str | Path, *, run: Any = None) -> str:
         raise Failure('Candidate root has no kernel module tree under /usr/lib/modules.')
 
     valid_releases: list[str] = []
+    root_resolved = root_path.resolve()
     for kdir in kdirs:
         pkgbase_path = kdir / 'pkgbase'
         if not pkgbase_path.is_file() or pkgbase_path.is_symlink():
@@ -385,7 +401,8 @@ def verify_arch_kernel_tree(root: str | Path, *, run: Any = None) -> str:
                 f'(expected "{STOCK_KERNEL_PKG}"). Non-stock kernels are refused.'
             )
         vmlinuz_path = kdir / 'vmlinuz'
-        if not vmlinuz_path.is_file() or vmlinuz_path.is_symlink():
+        if (not vmlinuz_path.is_file() or vmlinuz_path.is_symlink()
+                or not vmlinuz_path.resolve().is_relative_to(root_resolved)):
             raise Failure(
                 f'Candidate stock kernel image /usr/lib/modules/{kdir.name}/vmlinuz is missing.'
             )
@@ -409,6 +426,21 @@ def verify_arch_kernel_tree(root: str | Path, *, run: Any = None) -> str:
             f'Candidate kernel tree "{kver}" does not match stock Arch linux package '
             f'version "{linux_version}".'
         )
+
+    mod_vmlinuz = modules_dir / kver / 'vmlinuz'
+    expected_digest = _sha256_file(mod_vmlinuz)
+    boot_vmlinuz_raw = root_path / 'boot/vmlinuz-linux'
+    if boot_vmlinuz_raw.exists() or boot_vmlinuz_raw.is_symlink():
+        boot_vmlinuz = _resolve_inside_root(root_path, 'boot/vmlinuz-linux')
+        if boot_vmlinuz is None or not boot_vmlinuz.is_file():
+            raise Failure(
+                'Candidate kernel image /boot/vmlinuz-linux is invalid or escapes the root.'
+            )
+        if _sha256_file(boot_vmlinuz) != expected_digest:
+            raise Failure(
+                f'Candidate /boot/vmlinuz-linux does not match /usr/lib/modules/{kver}/vmlinuz '
+                '(is not the stock kernel).'
+            )
     return kver
 
 
@@ -434,9 +466,6 @@ def verify_stock_kernel(root: str | Path, *, run: Any = None) -> str:
     """Verify candidate installs unmodified stock Arch `linux` kernel + boot images."""
     root_path = Path(root)
     kernel_release = verify_arch_kernel_tree(root_path, run=run)
-    vmlinuz = _resolve_inside_root(root_path, 'boot/vmlinuz-linux')
-    if vmlinuz is None or not vmlinuz.is_file():
-        raise Failure('Candidate kernel image /boot/vmlinuz-linux is missing.')
     initrd = _resolve_inside_root(root_path, 'boot/initramfs-linux.img')
     if initrd is None or not initrd.is_file():
         raise Failure('Candidate initramfs /boot/initramfs-linux.img is missing.')
@@ -818,6 +847,22 @@ def _render_check_pacman_conf(
     return rendered
 
 
+def _sync_cache_provenance(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Build exact provenance metadata binding cached sync DBs to a verified manifest."""
+    return {
+        'schema': 1,
+        'channel': manifest.get('channel'),
+        'serial': manifest.get('serial'),
+        'repoUrl': manifest.get('repoUrl'),
+        'dbSha256': str(manifest.get('dbSha256') or '').lower(),
+        'dbSigSha256': (
+            str(manifest['dbSigSha256']).lower()
+            if manifest.get('dbSigSha256') else None
+        ),
+        'testedSnapshotUrl': manifest.get('testedSnapshotUrl'),
+    }
+
+
 def _verify_sync_dir_against_manifest(
     sync_dir: Path,
     manifest: dict[str, Any] | None,
@@ -949,6 +994,7 @@ class ArchStagingEngine:
         self.boot_journal_path = self.state / 'arch-boot-journal.json'
         self.conflicts_path = self.state / 'etc-conflicts.json'
         self.selected_software_path = self.state / 'software-selected.json'
+        self.managed_features_path = self.state / 'managed-features.json'
         self.manifest_state_path = self.state / 'arch-manifest-state.json'
         self.stale_path = self.state / 'staged-stale.json'
 
@@ -1328,7 +1374,14 @@ class ArchStagingEngine:
             device_fw = firmware.discover(self.run, refresh=not cached)
 
             # Copy /usr/lib/sysimage/pacman/local into a private temp dbpath; NEVER touch live DB!
-            if stale_hold is None:
+            # Skip pacman -Sy completely whenever ANY hold (offline, canary, or stale) is active,
+            # or when no signed manifest could be verified.
+            if hold is None and not isinstance(manifest, dict):
+                pacman_error = (
+                    manifest_error
+                    or 'Cannot verify package databases without a signed manifest.'
+                )
+            elif hold is None:
                 with tempfile.TemporaryDirectory(prefix='cybexos-pacman-check-') as tmpdir:
                     tmp_path = Path(tmpdir)
                     tmp_db = tmp_path / 'db'
@@ -1344,25 +1397,24 @@ class ArchStagingEngine:
 
                     need_sync = True
                     if cached:
-                        if isinstance(manifest, dict):
-                            live_sync = self.live_root / 'usr/lib/sysimage/pacman/sync'
-                            cached_sync = cache_dir / 'sync'
-                            for candidate_sync in (cached_sync, live_sync):
-                                if (candidate_sync.is_dir()
-                                        and _verify_sync_dir_against_manifest(
-                                            candidate_sync, manifest,
-                                        )):
-                                    shutil.copytree(candidate_sync, tmp_db / 'sync', symlinks=True)
-                                    if _verify_sync_dir_against_manifest(tmp_db / 'sync', manifest):
-                                        need_sync = False
-                                        break
-                                    shutil.rmtree(tmp_db / 'sync', ignore_errors=True)
-                        else:
-                            pacman_error = (
-                                manifest_error
-                                or 'Cannot verify cached package databases without a signed manifest.'
-                            )
-                            need_sync = False
+                        expected_meta = _sync_cache_provenance(manifest)
+                        cached_sync = cache_dir / 'sync-cache'
+                        cached_meta_path = cache_dir / 'sync-meta.json'
+                        stored_meta = None
+                        try:
+                            stored_meta = read(cached_meta_path)
+                        except (Failure, OSError):
+                            stored_meta = None
+                        if (cached_sync.is_dir() and not cached_sync.is_symlink()
+                                and stored_meta == expected_meta
+                                and _verify_sync_dir_against_manifest(
+                                    cached_sync, manifest,
+                                )):
+                            shutil.copytree(cached_sync, tmp_db / 'sync', symlinks=True)
+                            if _verify_sync_dir_against_manifest(tmp_db / 'sync', manifest):
+                                need_sync = False
+                            else:
+                                shutil.rmtree(tmp_db / 'sync', ignore_errors=True)
 
                     if need_sync:
                         sync_dir = tmp_db / 'sync'
@@ -1370,23 +1422,18 @@ class ArchStagingEngine:
                         os.chmod(sync_dir, dir_mode)
                         pacman_conf = self.live_root / 'etc/pacman.conf'
                         if is_root:
-                            sync_args = ['pacman', '--dbpath', str(tmp_db), '-Sy', '--noconfirm']
-                            conf_insert_idx = 1
+                            sync_args = ['pacman']
+                        elif isinstance(self.run, Runner) and shutil.which('fakeroot') is None:
+                            pacman_error = (
+                                'fakeroot is required to check Arch updates without '
+                                'administrator privileges.'
+                            )
+                            sync_args = []
                         else:
-                            if isinstance(self.run, Runner) and shutil.which('fakeroot') is None:
-                                pacman_error = (
-                                    'fakeroot is required to check Arch updates without '
-                                    'administrator privileges.'
-                                )
-                                sync_args = []
-                                conf_insert_idx = 0
-                            else:
-                                sync_args = [
-                                    'fakeroot', '--', 'pacman',
-                                    '--disable-sandbox', '--logfile', '/dev/null',
-                                    '--dbpath', str(tmp_db), '-Sy', '--noconfirm',
-                                ]
-                                conf_insert_idx = 5
+                            sync_args = [
+                                'fakeroot', '--', 'pacman',
+                                '--disable-sandbox', '--logfile', '/dev/null',
+                            ]
 
                         if sync_args and pacman_conf.is_file():
                             conf_text = pacman_conf.read_text(encoding='utf-8', errors='replace')
@@ -1415,9 +1462,10 @@ class ArchStagingEngine:
                             tmp_conf = tmp_path / 'pacman.conf'
                             tmp_conf.write_text(rendered, encoding='utf-8')
                             os.chmod(tmp_conf, 0o644)
-                            sync_args[conf_insert_idx:conf_insert_idx] = ['--config', str(tmp_conf)]
+                            sync_args.extend(['--config', str(tmp_conf)])
 
                         if sync_args:
+                            sync_args.extend(['--dbpath', str(tmp_db), '-Sy', '--noconfirm'])
                             try:
                                 self.run(*sync_args, timeout=180)
                             except (CommandFailure, Failure, OSError) as error:
@@ -1432,13 +1480,18 @@ class ArchStagingEngine:
                                         'manifest hash.'
                                     )
                                 else:
-                                    with contextlib.suppress(OSError):
-                                        dest_cache = cache_dir / 'sync'
-                                        tmp_cache = cache_dir / f'.sync-{os.getpid()}'
+                                    with contextlib.suppress(OSError, Failure):
+                                        dest_cache = cache_dir / 'sync-cache'
+                                        tmp_cache = cache_dir / f'.sync-cache-{os.getpid()}'
+                                        meta_path = cache_dir / 'sync-meta.json'
                                         shutil.rmtree(tmp_cache, ignore_errors=True)
                                         shutil.copytree(sync_dir, tmp_cache, symlinks=True)
+                                        meta_path.unlink(missing_ok=True)
                                         shutil.rmtree(dest_cache, ignore_errors=True)
                                         tmp_cache.rename(dest_cache)
+                                        atomic(
+                                            meta_path, _sync_cache_provenance(manifest), 0o644,
+                                        )
 
                     if not pacman_error:
                         try:
@@ -1595,7 +1648,7 @@ class ArchStagingEngine:
             ),
             'targetIdentity': target_id,
             'installedIdentity': installed_digest,
-            'checkedAt': int(self.now()),
+            'checkedAt': float(self.now()),
         }
 
     # ---- Transactional staging ----------------------------------------------
@@ -1662,30 +1715,52 @@ class ArchStagingEngine:
             effective_add = list(add_packages or [])
             effective_remove = list(remove_packages or [])
             validated_override: dict[str, Any] | None = None
+            target_cfg: dict[str, Any] | None = None
+            next_managed_features: list[str] | None = None
 
             try:
-                if machine_override is not None:
-                    profiles_doc = machine.load_hardware_profiles(root=self.live_root)
-                    validated_override = machine.validate_machine_config(
-                        machine_override, profiles_doc=profiles_doc,
-                    )
+                if scope != 'firmware':
                     live_machine_raw = read(self.live_root / 'etc/cybexos/machine.json')
-                    current_cfg = (
-                        machine.validate_machine_config(live_machine_raw, profiles_doc=profiles_doc)
-                        if isinstance(live_machine_raw, dict)
-                        else None
-                    )
-                    installed_live = set(arch_software.read_local_db(self.live_root))
-                    feat_add, feat_remove = machine.machine_package_delta(
-                        current_cfg, validated_override,
-                        installed=installed_live, profiles_doc=profiles_doc,
-                    )
-                    for pkg in feat_add:
-                        if pkg not in effective_add:
-                            effective_add.append(pkg)
-                    for pkg in feat_remove:
-                        if pkg not in effective_remove:
-                            effective_remove.append(pkg)
+                    if machine_override is not None or isinstance(live_machine_raw, dict):
+                        profiles_doc = machine.load_hardware_profiles(root=self.live_root)
+                        current_cfg = (
+                            machine.validate_machine_config(
+                                live_machine_raw, profiles_doc=profiles_doc,
+                            )
+                            if isinstance(live_machine_raw, dict)
+                            else None
+                        )
+                        if machine_override is not None:
+                            validated_override = machine.validate_machine_config(
+                                machine_override, profiles_doc=profiles_doc,
+                            )
+                            target_cfg = validated_override
+                        else:
+                            target_cfg = current_cfg
+                        if target_cfg is not None:
+                            installed_live = set(arch_software.read_local_db(self.live_root))
+                            managed_now = self._read_managed_features()
+                            selected_sw = set(
+                                arch_software.read_selected(self.selected_software_path)
+                            )
+                            feat_add, feat_remove, next_managed_features = (
+                                machine.reconcile_feature_packages(
+                                    target_cfg,
+                                    current_cfg=(
+                                        current_cfg if machine_override is not None else None
+                                    ),
+                                    installed=installed_live,
+                                    managed=managed_now,
+                                    selected_software=selected_sw,
+                                    profiles_doc=profiles_doc,
+                                )
+                            )
+                            for pkg in feat_add:
+                                if pkg not in effective_add and pkg not in effective_remove:
+                                    effective_add.append(pkg)
+                            for pkg in feat_remove:
+                                if pkg not in effective_remove and pkg not in effective_add:
+                                    effective_remove.append(pkg)
 
                 needs_repo_sync = (
                     scope != 'local'
@@ -1758,7 +1833,8 @@ class ArchStagingEngine:
                             f'Active root snapshot "{active_id}" was not found under {roots_dir}. '
                             'Refusing to create a nested snapshot inside /.'
                         )
-                    base_snap_path = roots_dir / f'{active_id}-base'
+                    base_snap_id = f'{identifier}-base'
+                    base_snap_path = roots_dir / base_snap_id
                     candidate_path = roots_dir / identifier
 
                     try:
@@ -1769,15 +1845,15 @@ class ArchStagingEngine:
                             'id': identifier,
                             'snapshotId': identifier,
                             'previousSnapshotId': active_id,
-                            'baseSnapshotId': f'{active_id}-base',
+                            'baseSnapshotId': base_snap_id,
                             'createdAt': int(self.now()),
                         })
 
-                        # Ensure read-only base snapshot exists for 3-way /etc reconciliation.
-                        if not base_snap_path.exists():
-                            btrfs.snapshot(
-                                active_snap_path, base_snap_path, readonly=True, run=self.run,
-                            )
+                        # Create a fresh per-transaction read-only base snapshot from active root
+                        # so live /etc edits made BEFORE staging never falsely conflict.
+                        btrfs.snapshot(
+                            active_snap_path, base_snap_path, readonly=True, run=self.run,
+                        )
 
                         # Create writable candidate snapshot from active root.
                         self.status(
@@ -1803,8 +1879,8 @@ class ArchStagingEngine:
                             if not repo_url:
                                 raise Failure('Signed Arch manifest is missing repoUrl.')
                             cand_pacman = candidate_path / 'etc/pacman.conf'
-                            if validated_override is not None:
-                                cfg_for_pin = dict(validated_override)
+                            if target_cfg is not None:
+                                cfg_for_pin = dict(target_cfg)
                                 cfg_for_pin['cybexosRepoUrl'] = repo_url
                                 base_pacman_conf = machine.render_pacman_conf(cfg_for_pin)
                             elif cand_pacman.is_file():
@@ -1985,6 +2061,11 @@ class ArchStagingEngine:
                                 cand_components,
                                 0o644,
                             )
+                            if next_managed_features is not None:
+                                machine.write_managed_features(
+                                    next_managed_features,
+                                    candidate_path / machine.MANAGED_FEATURES_REL,
+                                )
                             arch_software.write_selected(
                                 cand_selected,
                                 candidate_path / arch_software.ROOT_SELECTED_REL,
@@ -2041,7 +2122,7 @@ class ArchStagingEngine:
                             'requestId': request_id,
                             'snapshotId': identifier,
                             'previousSnapshotId': active_id,
-                            'baseSnapshotId': f'{active_id}-base',
+                            'baseSnapshotId': base_snap_id,
                             'createdAt': created_at,
                             'mirror': pinned_mirror,
                             'manifestSnapshot': snapshot_label,
@@ -2068,6 +2149,7 @@ class ArchStagingEngine:
                             'kernelParams': machine_result['kernelParams'],
                             'machineDigest': machine_result['configDigest'],
                             'machineOverride': machine_override is not None,
+                            'managedFeatures': next_managed_features,
                             'conflictResolution': conflict_resolution,
                             'software': software,
                             'vendorInstalled': list(add_vendor or []),
@@ -2098,6 +2180,7 @@ class ArchStagingEngine:
                         return record
                     except BaseException:
                         self._cleanup_failed_candidate(candidate_path, active_id)
+                        self._cleanup_failed_candidate(base_snap_path, active_id)
                         raise
 
             except RebuildHold as hold_err:
@@ -2306,6 +2389,61 @@ class ArchStagingEngine:
                 return
         arch_software.sync_selected_from_root(self.live_root, self.selected_software_path)
 
+    def _read_managed_features(self) -> set[str] | None:
+        state_managed = machine.read_managed_features(self.managed_features_path)
+        if state_managed is not None:
+            return state_managed
+        return machine.read_managed_features(self.live_root / machine.MANAGED_FEATURES_REL)
+
+    def _sync_managed_features_from_active(self, active_id: str | None) -> None:
+        if (active_id is not None and self._roots_dir_arg is not None
+                and self._roots_dir_arg not in (btrfs.DEFAULT_ROOTS_DIR, btrfs.LEGACY_ROOTS_DIR)):
+            active_root = self._roots_dir_arg / active_id
+            if (active_root / machine.MANAGED_FEATURES_REL).is_file():
+                machine.sync_managed_features_from_root(active_root, self.managed_features_path)
+                return
+        machine.sync_managed_features_from_root(self.live_root, self.managed_features_path)
+
+    @staticmethod
+    def _configured_locale(root: Path) -> str:
+        locale_conf = root / 'etc/locale.conf'
+        if locale_conf.is_file() and not locale_conf.is_symlink():
+            for raw in locale_conf.read_text(encoding='utf-8', errors='replace').splitlines():
+                line = raw.strip()
+                if line.startswith('LANG='):
+                    val = line.split('=', 1)[1].strip().strip('"').strip("'")
+                    if val:
+                        return val
+        doc = read(root / 'etc/cybexos/machine.json')
+        if isinstance(doc, dict) and isinstance(doc.get('locale'), str) and doc['locale'].strip():
+            return doc['locale'].strip()
+        return ''
+
+    def _lock_pending_recovery_failed(
+        self,
+        pending: Any,
+        *,
+        phase: str,
+        error: str,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        base = dict(pending) if isinstance(pending, dict) else {'schema': 1}
+        locked_pending = base | (extra or {}) | {
+            'state': 'recovery-failed',
+            'guard': 'locked',
+            'error': error,
+        }
+        atomic(self.pending_path, locked_pending)
+        syncdir(self.state)
+        return self.status(
+            state='recovery-failed',
+            bootArmed=False,
+            phase=phase,
+            error=error,
+            recovery='Password changes remain locked until GRUB and active root are verified.',
+            reviewToken=None,
+        )
+
     def _snapshot_grub_files(self) -> tuple[bytes | None, bytes | None, bool]:
         env_path = self.efi_dir / arch_boot.GRUBENV_REL
         cfg_path = self.efi_dir / arch_boot.GRUB_CFG_REL
@@ -2431,154 +2569,211 @@ class ArchStagingEngine:
                     )
 
                 # Fail closed on real /etc conflicts unless user chose an explicit resolution.
+                # Keep the deployment ready with its valid reviewToken so the user can apply
+                # immediately with --etc-conflict keep-mine|take-new.
                 if merge_report['conflicts'] and effective_resolution is None:
                     conflict_paths = [c['livePath'] for c in merge_report['conflicts']]
+                    tx_id = record['id']
+                    tok = record['reviewToken']
+                    scope_name = record.get('scope') or 'both'
                     message = (
                         'Configuration conflict(s) in /etc require resolution before applying: '
                         + ', '.join(conflict_paths[:5])
                         + f'. Inspect {self.conflicts_path} (proposed files saved under '
-                        + f'{conflicts_dir}) or re-stage with conflict_resolution='
-                        + "'keep-mine' or 'take-new'."
+                        + f'{conflicts_dir}), then run '
+                        + f"'cybex update apply {tx_id} {tok} --etc-conflict keep-mine' or "
+                        + f"'cybex update apply {tx_id} {tok} --etc-conflict take-new' "
+                        + f"(or re-stage with 'cybex update stage {scope_name} "
+                        + "--etc-conflict keep-mine|take-new')."
                     )
                     self.status(
-                        state='failed',
-                        phase='Apply stopped due to /etc configuration conflicts.',
+                        state='ready',
+                        phase='Apply paused due to /etc configuration conflicts.',
                         error=message,
                         etcConflicts=merge_report['conflicts'],
-                        reviewToken=None,
+                        reviewToken=tok,
                     )
                     raise Failure(message)
 
-                resolved_conflicts: list[dict[str, Any]] = []
-                if merge_report['conflicts'] and effective_resolution is not None:
-                    resolved_conflicts = [
-                        c | {'resolution': effective_resolution}
-                        for c in merge_report['conflicts']
-                    ]
-                    atomic(
-                        self.conflicts_path,
-                        {
-                            'schema': 1,
-                            'conflicts': [],
-                            'resolved': resolved_conflicts,
-                            'resolution': effective_resolution,
-                            'updatedAt': int(self.now()),
-                        },
-                        0o644,
-                    )
+                try:
+                    resolved_conflicts: list[dict[str, Any]] = []
+                    if merge_report['conflicts'] and effective_resolution is not None:
+                        resolved_conflicts = [
+                            c | {'resolution': effective_resolution}
+                            for c in merge_report['conflicts']
+                        ]
+                        atomic(
+                            self.conflicts_path,
+                            {
+                                'schema': 1,
+                                'conflicts': [],
+                                'pacnew': merge_report.get('pacnew', []),
+                                'resolved': resolved_conflicts,
+                                'resolution': effective_resolution,
+                                'updatedAt': int(self.now()),
+                            },
+                            0o644,
+                        )
 
-                # Persist verified manifest repoUrl into candidate machine.json after /etc merge.
-                manifest_repo_url = str(record.get('manifestRepoUrl') or '')
-                if manifest_repo_url:
-                    with _public_umask(0o022):
-                        merged_machine = read(candidate_path / 'etc/cybexos/machine.json')
-                        if isinstance(merged_machine, dict):
-                            if merged_machine.get('cybexosRepoUrl') != manifest_repo_url:
-                                updated_machine = dict(merged_machine)
-                                updated_machine['cybexosRepoUrl'] = manifest_repo_url
+                    # Persist verified manifest repoUrl into candidate machine.json after /etc merge.
+                    manifest_repo_url = str(record.get('manifestRepoUrl') or '')
+                    if manifest_repo_url:
+                        with _public_umask(0o022):
+                            merged_machine = read(candidate_path / 'etc/cybexos/machine.json')
+                            if isinstance(merged_machine, dict):
+                                if merged_machine.get('cybexosRepoUrl') != manifest_repo_url:
+                                    updated_machine = dict(merged_machine)
+                                    updated_machine['cybexosRepoUrl'] = manifest_repo_url
+                                    atomic(
+                                        candidate_path / 'etc/cybexos/machine.json',
+                                        updated_machine,
+                                        0o644,
+                                    )
+                            cand_pacman = candidate_path / 'etc/pacman.conf'
+                            if cand_pacman.is_file():
                                 atomic(
-                                    candidate_path / 'etc/cybexos/machine.json',
-                                    updated_machine,
+                                    cand_pacman,
+                                    _pin_cybexos_repo_url(
+                                        cand_pacman.read_text(encoding='utf-8', errors='replace'),
+                                        manifest_repo_url,
+                                    ).encode('utf-8'),
                                     0o644,
                                 )
-                        cand_pacman = candidate_path / 'etc/pacman.conf'
-                        if cand_pacman.is_file():
-                            atomic(
-                                cand_pacman,
-                                _pin_cybexos_repo_url(
-                                    cand_pacman.read_text(encoding='utf-8', errors='replace'),
-                                    manifest_repo_url,
-                                ).encode('utf-8'),
-                                0o644,
+
+                    # Re-run locale-gen, mkinitcpio and/or desktop_check when merged live /etc edits
+                    # or keep-mine retained conflict paths affect them.
+                    merged_paths = (
+                        set(merge_report['preservedLiveState'])
+                        | set(merge_report['keptLive'])
+                        | set(merge_report.get('changed') or ())
+                    )
+                    if ('/etc/cybexos/machine.json' in merged_paths
+                            and not self._machine_changed_on_live(base_path, self.live_root)):
+                        merged_paths.discard('/etc/cybexos/machine.json')
+
+                    kernel_params = list(record.get('kernelParams') or [])
+                    kernel_version = str(record.get('kernelVersion') or '')
+                    if '/etc/cybexos/machine.json' in merged_paths:
+                        locale_gen_path = candidate_path / 'etc/locale.gen'
+                        before_locale_gen = (
+                            locale_gen_path.read_bytes() if locale_gen_path.is_file() else None
+                        )
+                        with _public_umask(0o022):
+                            reapplied = machine.apply_machine_config(
+                                candidate_path, repo_url=manifest_repo_url or None,
                             )
-
-                # Re-run mkinitcpio and/or desktop_check when merged live /etc edits affect them.
-                merged_paths = (
-                    set(merge_report['preservedLiveState']) | set(merge_report['keptLive'])
-                )
-                if ('/etc/cybexos/machine.json' in merged_paths
-                        and not self._machine_changed_on_live(base_path, self.live_root)):
-                    merged_paths.discard('/etc/cybexos/machine.json')
-
-                kernel_params = list(record.get('kernelParams') or [])
-                kernel_version = str(record.get('kernelVersion') or '')
-                if '/etc/cybexos/machine.json' in merged_paths:
-                    with _public_umask(0o022):
-                        reapplied = machine.apply_machine_config(
-                            candidate_path, repo_url=manifest_repo_url or None,
+                        kernel_params = reapplied['kernelParams']
+                        after_locale_gen = (
+                            locale_gen_path.read_bytes() if locale_gen_path.is_file() else None
                         )
-                    kernel_params = reapplied['kernelParams']
+                        if after_locale_gen != before_locale_gen:
+                            merged_paths.add('/etc/locale.gen')
 
-                if self._affects_paths(merged_paths, BOOT_ETC_PATHS, BOOT_ETC_PREFIXES):
-                    self.status(
-                        state='activating',
-                        phase='Rebuilding candidate initramfs after /etc merge',
-                    )
-                    self._run_in_candidate(candidate_path, ['mkinitcpio', '-p', 'linux'])
-
-                # Strictly re-verify stock kernel tree and images right before copying blobs to /efi.
-                kernel_version = verify_stock_kernel(candidate_path, run=self.run)
-
-                if self._affects_paths(merged_paths, DESKTOP_ETC_PATHS, DESKTOP_ETC_PREFIXES):
-                    self.status(
-                        state='activating',
-                        phase='Re-verifying candidate desktop after /etc merge',
-                    )
-                    self._run_desktop_check(candidate_path, tx_dir)
-
-                # Ensure previous snapshot has a manifest on /efi before arming trial boot.
-                machine_cfg = machine.validate_machine_config(
-                    read(candidate_path / 'etc/cybexos/machine.json'),
-                )
-                root_uuid, luks_uuid = self._resolve_root_uuids(machine_cfg)
-                prev_manifest_path = (
-                    self.efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{active_id}.json'
-                )
-                if not prev_manifest_path.is_file():
-                    prev_root = roots_dir / active_id
-                    if not prev_root.is_dir():
-                        raise Failure(
-                            f'Active root snapshot "{active_id}" is missing from {roots_dir}.'
+                    if '/etc/locale.gen' in merged_paths:
+                        self.status(
+                            state='activating',
+                            phase='Regenerating candidate locales after /etc merge',
                         )
-                    prev_rel = read(prev_root / 'etc/cybexos/release.json', {}) or {}
-                    prev_kver = verify_stock_kernel(prev_root, run=self.run)
+                        self._run_in_candidate(candidate_path, ['locale-gen'])
+                        configured_locale = self._configured_locale(candidate_path)
+                        if configured_locale:
+                            locale_out = self._run_in_candidate(candidate_path, ['locale', '-a'])
+                            available_locales = {
+                                _normalize_locale(line)
+                                for line in locale_out.splitlines()
+                                if line.strip()
+                            }
+                            if _normalize_locale(configured_locale) not in available_locales:
+                                raise Failure(
+                                    f'Configured locale "{configured_locale}" is missing after '
+                                    'locale-gen in the candidate root.'
+                                )
+
+                    if self._affects_paths(merged_paths, BOOT_ETC_PATHS, BOOT_ETC_PREFIXES):
+                        self.status(
+                            state='activating',
+                            phase='Rebuilding candidate initramfs after /etc merge',
+                        )
+                        self._run_in_candidate(candidate_path, ['mkinitcpio', '-p', 'linux'])
+
+                    # Strictly re-verify stock kernel tree and images right before copying blobs to /efi.
+                    kernel_version = verify_stock_kernel(candidate_path, run=self.run)
+
+                    if self._affects_paths(merged_paths, DESKTOP_ETC_PATHS, DESKTOP_ETC_PREFIXES):
+                        self.status(
+                            state='activating',
+                            phase='Re-verifying candidate desktop after /etc merge',
+                        )
+                        self._run_desktop_check(candidate_path, tx_dir)
+
+                    # Ensure previous snapshot has a manifest on /efi before arming trial boot.
+                    machine_cfg = machine.validate_machine_config(
+                        read(candidate_path / 'etc/cybexos/machine.json'),
+                    )
+                    root_uuid, luks_uuid = self._resolve_root_uuids(machine_cfg)
+                    prev_manifest_path = (
+                        self.efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{active_id}.json'
+                    )
+                    if not prev_manifest_path.is_file():
+                        prev_root = roots_dir / active_id
+                        if not prev_root.is_dir():
+                            raise Failure(
+                                f'Active root snapshot "{active_id}" is missing from {roots_dir}.'
+                            )
+                        prev_rel = read(prev_root / 'etc/cybexos/release.json', {}) or {}
+                        prev_kver = verify_stock_kernel(prev_root, run=self.run)
+                        arch_boot.install_snapshot_blobs(
+                            self.efi_dir,
+                            prev_root,
+                            active_id,
+                            cybexos_version=str(prev_rel.get('version') or ''),
+                            kernel_version=prev_kver,
+                            kernel_params=kernel_params,
+                            encrypted=machine_cfg['encrypted'],
+                            luks_uuid=luks_uuid,
+                            root_uuid=root_uuid,
+                            created_at=int(self.now()) - 1,
+                            kernel_rel=f'usr/lib/modules/{prev_kver}/vmlinuz',
+                        )
+
+                    # Install verified /usr/lib/modules/<kver>/vmlinuz + initramfs blobs to /efi.
                     arch_boot.install_snapshot_blobs(
                         self.efi_dir,
-                        prev_root,
-                        active_id,
-                        cybexos_version=str(prev_rel.get('version') or ''),
-                        kernel_version=prev_kver,
+                        candidate_path,
+                        record['snapshotId'],
+                        cybexos_version=record.get('cybexosVersion', ''),
+                        kernel_version=kernel_version,
                         kernel_params=kernel_params,
                         encrypted=machine_cfg['encrypted'],
                         luks_uuid=luks_uuid,
                         root_uuid=root_uuid,
-                        created_at=int(self.now()) - 1,
+                        created_at=int(self.now()),
+                        kernel_rel=f'usr/lib/modules/{kernel_version}/vmlinuz',
                     )
 
-                # Install content-addressed kernel/initramfs blobs & snapshot manifest.
-                arch_boot.install_snapshot_blobs(
-                    self.efi_dir,
-                    candidate_path,
-                    record['snapshotId'],
-                    cybexos_version=record.get('cybexosVersion', ''),
-                    kernel_version=kernel_version,
-                    kernel_params=kernel_params,
-                    encrypted=machine_cfg['encrypted'],
-                    luks_uuid=luks_uuid,
-                    root_uuid=root_uuid,
-                    created_at=int(self.now()),
-                )
-
-                # Regenerate grub.cfg directly (validated with grub-script-check).
-                snapshots = arch_boot.load_snapshots(self.efi_dir)
-                arch_boot.generate_grub_cfg(
-                    self.efi_dir,
-                    snapshots,
-                    default_id=active_id,
-                    check_script=self.check_grub_script,
-                    grub_script_check=self.grub_script_check,
-                    run=self._grub_runner(),
-                )
+                    # Regenerate grub.cfg directly (validated with grub-script-check).
+                    snapshots = arch_boot.load_snapshots(self.efi_dir)
+                    arch_boot.generate_grub_cfg(
+                        self.efi_dir,
+                        snapshots,
+                        default_id=active_id,
+                        check_script=self.check_grub_script,
+                        grub_script_check=self.grub_script_check,
+                        run=self._grub_runner(),
+                    )
+                except BaseException as act_error:
+                    self.status(
+                        state='failed',
+                        bootArmed=False,
+                        phase='Apply failed before arming trial boot; running system unchanged.',
+                        error=(
+                            str(act_error)
+                            if isinstance(act_error, Failure)
+                            else 'Apply failed before arming trial boot.'
+                        ),
+                        reviewToken=None,
+                    )
+                    raise
 
                 # Write durable pending.json (password guard) BEFORE arming GRUB next_entry!
                 current_boot_id = self.boot_id()
@@ -2669,6 +2864,7 @@ class ArchStagingEngine:
                 state='awaiting-boot',
                 bootArmed=True,
                 phase='Update prepared for next boot. Restart when ready, then sign in to confirm.',
+                error='',
                 recovery=(
                     'Previous root snapshot remains the default until the trial boot passes '
                     'health checks.'
@@ -2735,12 +2931,17 @@ class ArchStagingEngine:
                 run=self._grub_runner(),
             )
 
-        # Keep /var/lib/cybexos/software-selected.json in sync with the confirmed root.
+        # Keep /var/lib/cybexos/software-selected.json & managed-features.json in sync.
         sw = pending.get('software')
         if isinstance(sw, dict) and isinstance(sw.get('packages'), list):
             arch_software.write_selected(sw['packages'], self.selected_software_path)
         else:
             self._sync_selected_from_active(active_id)
+        managed_features = pending.get('managedFeatures')
+        if isinstance(managed_features, list):
+            machine.write_managed_features(managed_features, self.managed_features_path)
+        else:
+            self._sync_managed_features_from_active(active_id)
 
         tx_dir = self.tx(pending['id'])
         atomic(tx_dir / 'good.json', {'at': int(self.now()), 'snapshotId': active_id})
@@ -2932,14 +3133,19 @@ class ArchStagingEngine:
             record = read(tx_dir / 'deployment.json', {}) or {}
             intent = read(tx_dir / 'intent.json', {}) or {}
             snap_id = record.get('snapshotId') or intent.get('snapshotId')
+            base_snap_id = record.get('baseSnapshotId') or intent.get('baseSnapshotId')
             if (isinstance(snap_id, str)
                     and record.get('scope') != 'firmware'
                     and not (tx_dir / 'good.json').exists()):
                 with self._roots_context() as roots_dir:
+                    active_id = self.active_root_id()
                     cand = roots_dir / snap_id
                     if cand.exists():
-                        active_id = self.active_root_id()
                         btrfs.delete_snapshot(cand, active_id=active_id, run=self.run)
+                    if isinstance(base_snap_id, str) and base_snap_id == f'{snap_id}-base':
+                        base_cand = roots_dir / base_snap_id
+                        if base_cand.exists():
+                            btrfs.delete_snapshot(base_cand, active_id=active_id, run=self.run)
             self.stale_path.unlink(missing_ok=True)
             self._conclude(transaction, 'discarded')
             return self.status(
@@ -2975,8 +3181,7 @@ class ArchStagingEngine:
                 lock_path=self.state / 'boot.lock',
                 boot_id=current_boot_id,
             )
-            pending = read(self.pending_path)
-            if not isinstance(pending, dict):
+            if not self.pending_path.exists():
                 current = read(self.status_path, {}) or {}
                 if current.get('state') in BUSY:
                     self._conclude(current.get('transaction'), 'interrupted')
@@ -2990,15 +3195,79 @@ class ArchStagingEngine:
                     'journal': journal_res,
                 }
 
-            if pending.get('phase') == 'rollback':
+            try:
+                pending = read(self.pending_path)
+            except (Failure, OSError) as error:
+                return self._lock_pending_recovery_failed(
+                    None,
+                    phase='Pending deployment record is unreadable; password changes remain locked.',
+                    error=str(error),
+                )
+            if not isinstance(pending, dict):
+                return self._lock_pending_recovery_failed(
+                    None,
+                    phase='Pending deployment record is malformed; password changes remain locked.',
+                    error='Malformed pending.json: expected a JSON object.',
+                )
+
+            phase = pending.get('phase')
+            tx_id = pending.get('id')
+            valid_tx_id = isinstance(tx_id, str) and bool(TX_ID_RE.fullmatch(tx_id))
+
+            if phase == 'rollback':
                 if current_boot_id == pending.get('bootId'):
-                    if pending.get('state') == 'recovery-failed':
+                    if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
                         return {'state': 'recovery-failed', 'journal': journal_res}
                     return {'state': 'rolled-back', 'journal': journal_res}
                 target_id = pending.get('targetSnapshotId') or pending.get('previousSnapshotId')
                 origin_id = pending.get('snapshotId')
+                if not isinstance(target_id, str) or not btrfs.ROOT_ID_RE.fullmatch(target_id):
+                    return self._lock_pending_recovery_failed(
+                        pending,
+                        phase='Rollback record is missing a valid target snapshot; password changes remain locked.',
+                        error=f'Malformed rollback pending.json targetSnapshotId: {target_id!r}.',
+                    )
                 if active_id is not None and active_id == target_id:
+                    restored_clean = False
+                    restore_err = ''
+                    try:
+                        arch_boot.restore_default(
+                            self.efi_dir,
+                            target_id,
+                            journal_path=self.boot_journal_path,
+                            lock_path=self.state / 'boot.lock',
+                        )
+                        snapshots = arch_boot.load_snapshots(self.efi_dir)
+                        if not snapshots:
+                            raise Failure('No bootable snapshot manifests found on /efi.')
+                        arch_boot.generate_grub_cfg(
+                            self.efi_dir,
+                            snapshots,
+                            default_id=target_id,
+                            check_script=self.check_grub_script,
+                            grub_script_check=self.grub_script_check,
+                            run=self._grub_runner(),
+                        )
+                        boot_state = arch_boot.read_boot_state(self.efi_dir)
+                        restored_clean = (
+                            boot_state.get('nextEntry') == ''
+                            and boot_state.get('savedEntry') == arch_boot.entry_id(target_id)
+                            and not self.boot_journal_path.exists()
+                        )
+                    except (Failure, OSError) as error:
+                        restore_err = str(error)
+                        restored_clean = False
+                    if not restored_clean:
+                        return self._lock_pending_recovery_failed(
+                            pending,
+                            phase=(
+                                'Booted rollback target, but GRUB default could not be verified '
+                                'clean. Password changes remain locked.'
+                            ),
+                            error=restore_err or 'GRUB default could not be verified clean.',
+                        )
                     self._sync_selected_from_active(active_id)
+                    self._sync_managed_features_from_active(active_id)
                     self.pending_path.unlink(missing_ok=True)
                     syncdir(self.state)
                     return self.status(
@@ -3009,16 +3278,8 @@ class ArchStagingEngine:
                         restart='None',
                     )
                 if active_id is None or active_id not in (target_id, origin_id):
-                    locked_pending = pending | {
-                        'state': 'recovery-failed',
-                        'guard': 'locked',
-                        'activeSnapshotId': active_id,
-                    }
-                    atomic(self.pending_path, locked_pending)
-                    syncdir(self.state)
-                    return self.status(
-                        state='recovery-failed',
-                        bootArmed=False,
+                    return self._lock_pending_recovery_failed(
+                        pending,
                         phase=(
                             f'Booted unexpected root snapshot "{active_id or "unknown"}" '
                             'while rollback was pending. Verify GRUB and active root.'
@@ -3027,28 +3288,35 @@ class ArchStagingEngine:
                             f'Active root "{active_id or "unknown"}" does not match rollback '
                             f'target "{target_id}".'
                         ),
-                        recovery=(
-                            'Password changes remain locked until GRUB and active root are '
-                            'verified.'
-                        ),
-                        reviewToken=None,
+                        extra={'activeSnapshotId': active_id},
                     )
-                return self._rollback_locked(pending['id'])
+                if not valid_tx_id:
+                    return self._lock_pending_recovery_failed(
+                        pending,
+                        phase='Rollback record is missing a valid transaction ID; password changes remain locked.',
+                        error='Malformed rollback pending.json: missing or invalid id.',
+                    )
+                return self._rollback_locked(tx_id)
 
             if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
-                return self.status(
-                    state='recovery-failed',
-                    bootArmed=False,
+                return self._lock_pending_recovery_failed(
+                    pending,
                     phase=(
                         'Pending deployment requires manual recovery before unlocking password '
                         'changes or new updates.'
                     ),
                     error=str(pending.get('error') or 'Pending deployment is in recovery-failed.'),
-                    reviewToken=None,
                 )
 
-            if pending.get('phase') != 'boot':
-                return self._rollback_locked(pending['id'])
+            if phase != 'boot' or not valid_tx_id:
+                return self._lock_pending_recovery_failed(
+                    pending,
+                    phase=(
+                        'Pending deployment record has an unrecognized phase or missing '
+                        'transaction ID; password changes remain locked.'
+                    ),
+                    error=f'Malformed pending.json (phase={phase!r}, id={tx_id!r}).',
+                )
 
             if current_boot_id == pending.get('bootId'):
                 return {'state': 'awaiting-boot', 'journal': journal_res}
@@ -3058,16 +3326,8 @@ class ArchStagingEngine:
             if active_id != pending_id:
                 if active_id is None or active_id != previous_id:
                     # Unknown active root (neither trial nor previous): FAIL CLOSED and keep locked!
-                    locked_pending = pending | {
-                        'state': 'recovery-failed',
-                        'guard': 'locked',
-                        'activeSnapshotId': active_id,
-                    }
-                    atomic(self.pending_path, locked_pending)
-                    syncdir(self.state)
-                    return self.status(
-                        state='recovery-failed',
-                        bootArmed=False,
+                    return self._lock_pending_recovery_failed(
+                        pending,
                         phase=(
                             f'Booted unexpected root snapshot "{active_id or "unknown"}" '
                             'while a trial update was pending. Verify GRUB state before continuing.'
@@ -3076,15 +3336,11 @@ class ArchStagingEngine:
                             f'Active root "{active_id or "unknown"}" does not match trial '
                             f'snapshot "{pending_id}" or previous snapshot "{previous_id}".'
                         ),
-                        recovery=(
-                            'Password changes remain locked until GRUB state and active root '
-                            'are positively verified.'
-                        ),
-                        reviewToken=None,
+                        extra={'activeSnapshotId': active_id},
                     )
 
                 # Positively verified we fell back to previous_id; mark failed and verify GRUB!
-                tx_dir = self.tx(pending['id'])
+                tx_dir = self.tx(tx_id)
                 atomic(
                     tx_dir / 'failed.json',
                     {'reason': 'Failed trial boot', 'at': int(self.now())},
@@ -3109,25 +3365,17 @@ class ArchStagingEngine:
                     restored_clean = False
 
                 if not restored_clean:
-                    locked_pending = pending | {
-                        'state': 'recovery-failed',
-                        'guard': 'locked',
-                        'error': restore_err or 'Could not verify GRUB default after trial fallback.',
-                    }
-                    atomic(self.pending_path, locked_pending)
-                    syncdir(self.state)
-                    return self.status(
-                        state='recovery-failed',
-                        bootArmed=False,
+                    return self._lock_pending_recovery_failed(
+                        pending,
                         phase=(
                             'Trial boot fell back, but GRUB default could not be verified clean. '
                             'Password changes remain locked.'
                         ),
                         error=restore_err or 'GRUB state could not be verified clean.',
-                        reviewToken=None,
                     )
 
                 self._sync_selected_from_active(active_id)
+                self._sync_managed_features_from_active(active_id)
                 self.pending_path.unlink(missing_ok=True)
                 syncdir(self.state)
                 return self.status(
@@ -3137,14 +3385,14 @@ class ArchStagingEngine:
                     recovery='Previous root snapshot is active and safe.',
                 )
 
-            if (self.tx(pending['id']) / 'good.json').is_file():
+            if (self.tx(tx_id) / 'good.json').is_file():
                 return self._confirm_locked()
 
             if self._health_check_fn is not None:
                 try:
                     self._health_check_fn('system')
                 except Failure:
-                    return self._rollback_locked(pending['id'])
+                    return self._rollback_locked(tx_id)
 
             return self.status(
                 state='awaiting-login',

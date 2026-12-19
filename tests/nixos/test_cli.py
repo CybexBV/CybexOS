@@ -653,6 +653,174 @@ class GuidedFlowTests(unittest.TestCase):
                     cli_flows.run_privileged(*arguments)
                     self.assertEqual(run.call_args.args[0], [cli.PKEXEC, cli_flows.REQUEST_BIN, *arguments])
 
+    def test_update_etc_conflict_flag_and_update_arguments_validation(self):
+        tx = 'a' * 32
+        tok = 'b' * 64
+        # update_arguments accepts optional keep-mine|take-new for stage (2nd) and apply (3rd).
+        for action, vals in (
+            ('stage', ['both']),
+            ('stage', ['both', 'keep-mine']),
+            ('stage', ['local', 'take-new']),
+            ('apply', [tx, tok]),
+            ('apply', [tx, tok, 'keep-mine']),
+            ('apply', [tx, tok, 'take-new']),
+        ):
+            cli.update_arguments(action, vals)
+        for action, bad in (
+            ('stage', ['both', 'invalid']),
+            ('stage', ['both', 'keep-mine', 'extra']),
+            ('apply', [tx, tok, 'invalid']),
+            ('apply', [tx, tok, 'keep-mine', 'extra']),
+        ):
+            with self.subTest(action=action, bad=bad), self.assertRaises(Failure):
+                cli.update_arguments(action, bad)
+
+        # CLI forwards --etc-conflict in both --json and human modes for stage and apply.
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli.os, 'execv', side_effect=SystemExit(0)) as execv:
+            code, _, _ = run_cli('update', 'apply', tx, tok, '--etc-conflict', 'take-new', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(execv.call_args.args[1][-4:], ['apply', tx, tok, 'take-new'])
+
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli.os, 'execv', side_effect=SystemExit(0)) as execv:
+            code, _, _ = run_cli('update', 'stage', 'both', '--etc-conflict', 'keep-mine', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(execv.call_args.args[1][-3:], ['stage', 'both', 'keep-mine'])
+
+        priv_calls = []
+
+        def fake_priv(action, *extra, **kwargs):
+            priv_calls.append((action, *extra))
+            return {'accepted': True, 'requestId': 'c' * 32}
+
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli_flows, 'run_privileged', side_effect=fake_priv), \
+                patch.object(cli_flows, 'wait_for_update', return_value={'state': 'awaiting-boot'}):
+            code, _, _ = run_cli('update', 'apply', tx, tok, '--etc-conflict', 'keep-mine')
+        self.assertEqual(code, 0)
+        self.assertEqual(priv_calls, [('apply', tx, tok, 'keep-mine')])
+
+        priv_calls.clear()
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli_flows, 'run_privileged', side_effect=fake_priv):
+            code, _, _ = run_cli('update', 'stage', 'both', '--no-wait', '--etc-conflict', 'take-new')
+        self.assertEqual(code, 0)
+        self.assertEqual(priv_calls, [('stage', 'both', 'take-new')])
+
+    def test_arch_apps_cli_maps_catalogue_packages_and_routes_flathub_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            arch_rel = Path(tmp) / 'arch-release.json'
+            arch_rel.write_text(json.dumps({'schema': 1, 'base': 'arch', 'version': '2.0.0'}))
+            sw_share = ROOT / 'desktop'
+            env = {
+                'CYBEXOS_RELEASE_FILE': str(arch_rel),
+                'CYBEXOS_SHARE_DIR': str(sw_share),
+            }
+
+            # 1. Mapped Arch apps: zed-editor -> zed, libreoffice -> libreoffice-fresh,
+            #    bitwarden-desktop -> bitwarden, wireshark -> wireshark-qt, kdePackages.kate -> kate!
+            inv = {
+                'schema': 1,
+                'selected': ['zed', 'kate'],
+                'desired': ['zed', 'kate'],
+                'packages': [
+                    {'name': 'zed', 'version': '0.180.0-1', 'origins': ['software'], 'attributes': ['zed']},
+                    {'name': 'kate', 'version': '25.04.0-1', 'origins': ['software'], 'attributes': ['kate']},
+                ],
+            }
+            checked = {
+                'prebuilt': True,
+                'downloadBytes': 4096,
+                'compiles': [],
+                'packages': {
+                    'zed': {'state': 'prebuilt', 'version': '0.180.0-1'},
+                    'libreoffice-fresh': {'state': 'prebuilt', 'version': '25.2.0-1'},
+                    'bitwarden': {'state': 'prebuilt', 'version': '2025.2.0-1'},
+                    'wireshark-qt': {'state': 'prebuilt', 'version': '4.4.3-1'},
+                    'kate': {'state': 'prebuilt', 'version': '25.04.0-1'},
+                },
+            }
+            with patch.dict(os.environ, env), \
+                    patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                    patch.object(cli_flows, '_native_inventory', return_value=inv), \
+                    patch.object(cli_flows, '_native_check', return_value=checked) as check_mock:
+                code, out_json, _ = run_cli('apps', 'info', 'zed-editor', '--json')
+                self.assertEqual(code, 0)
+                info = json.loads(out_json)
+                self.assertEqual(info['source'], 'arch')
+                self.assertEqual(info['attribute'], 'zed')
+                self.assertTrue(info['installed'])
+                check_mock.assert_called_with(['zed'])
+
+                # Install libreoffice, bitwarden-desktop, wireshark -> stages canonical Arch names!
+                priv_calls = []
+
+                def fake_priv(action, *extra, **kwargs):
+                    priv_calls.append((action, *extra))
+                    return {'accepted': True, 'requestId': 'd' * 32}
+
+                with patch.object(cli, 'update_status', return_value={'state': 'idle', 'transaction': None}), \
+                        patch.object(cli_flows, 'run_privileged', side_effect=fake_priv):
+                    code, _, _ = run_cli(
+                        'apps', 'install', 'libreoffice', 'bitwarden-desktop', 'wireshark', '--json',
+                    )
+                self.assertEqual(code, 0)
+                self.assertEqual(priv_calls[0][0], 'software')
+                self.assertEqual(
+                    json.loads(priv_calls[0][1]),
+                    {
+                        'packages': ['bitwarden', 'kate', 'libreoffice-fresh', 'wireshark-qt', 'zed'],
+                        'previous': ['zed', 'kate'],
+                    },
+                )
+
+                # Remove kdePackages.kate -> removes canonical 'kate' from desired!
+                priv_calls.clear()
+                with patch('cybexos.flathub.status', return_value={'installed': []}), \
+                        patch.object(cli, 'update_status', return_value={'state': 'idle', 'transaction': None}), \
+                        patch.object(cli_flows, 'run_privileged', side_effect=fake_priv):
+                    code, _, _ = run_cli('apps', 'remove', 'kdePackages.kate', '--json')
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    json.loads(priv_calls[0][1]),
+                    {'packages': ['zed'], 'previous': ['zed', 'kate']},
+                )
+
+            # 2. Flathub-delivered Arch app ("Visual Studio Code" / vscode -> com.visualstudio.code)
+            #    routes info, install, and remove to Flathub instead of failing!
+            fh_state = {
+                'installed': [
+                    {'id': 'com.visualstudio.code', 'name': 'Visual Studio Code', 'installation': 'user'},
+                ],
+            }
+            with patch.dict(os.environ, env), \
+                    patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                    patch.object(cli_flows, '_native_inventory', return_value=inv), \
+                    patch('cybexos.flathub.details', return_value={'id': 'com.visualstudio.code', 'name': 'Visual Studio Code'}) as fh_details, \
+                    patch('cybexos.flathub.status', return_value=fh_state), \
+                    patch('cybexos.flathub.start', return_value={'accepted': True, 'task': 'e' * 32}) as fh_start:
+                code, out_json, _ = run_cli('apps', 'info', 'Visual Studio Code', '--json')
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out_json)['source'], 'flathub')
+                fh_details.assert_called_once_with('com.visualstudio.code')
+
+                code, _, _ = run_cli('apps', 'install', 'Visual Studio Code', '--json')
+                self.assertEqual(code, 0)
+                fh_start.assert_called_with(
+                    'install', ['com.visualstudio.code'],
+                    names={'com.visualstudio.code': 'Visual Studio Code'},
+                )
+
+                code, _, _ = run_cli('apps', 'remove', 'vscode', '--json')
+                self.assertEqual(code, 0)
+                fh_start.assert_called_with('remove', ['com.visualstudio.code'])
+
+                # Explicitly forcing --source arch for a Flathub-only app fails with clear guidance.
+                with self.assertRaisesRegex(Failure, 'delivered via Flathub'):
+                    with patch.object(sys, 'argv', ['cybex', 'apps', 'install', 'vscode', '--source', 'arch']):
+                        cli.main()
+
 
 class FishCompletionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('fish'), 'fish is not installed')

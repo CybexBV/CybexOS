@@ -567,6 +567,15 @@ class ArchNeutralModuleTests(unittest.TestCase):
                 cli.admin()
             fake_backend.recover.assert_called_once_with()
 
+            # NixOS run_update rejects Arch-only --etc-conflict arguments cleanly without TypeError.
+            nix_state = self.root / 'nix-run-update'
+            rid = '9' * 32
+            atomic(nix_state / 'requests' / f'{rid}.json', {'action': 'apply', 'arguments': ['a' * 32, 'b' * 64, 'keep-mine']})
+            atomic(nix_state / 'request-status' / f'{rid}.json', {'state': 'queued'}, 0o644)
+            fake_nix = SimpleNamespace(state=nix_state, request_context={})
+            with self.assertRaisesRegex(Failure, 'only supported on Arch Linux'):
+                cli.run_update(fake_nix, rid)
+
     def test_cybexos_health_system_mode_on_arch_does_not_require_booted_system(self):
         fake_bin = self.root / 'bin'
         fake_bin.mkdir()

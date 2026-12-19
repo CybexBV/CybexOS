@@ -172,16 +172,14 @@ def active_arch_canary_keys(keys=None):
                 if ARCH_CANARY_KEY_ID in resolved else {})
     if _root_owned_safe(RUNTIME_KEYS_PATH):
         runtime = _load_key_map(RUNTIME_KEYS_PATH)
-        if ARCH_CANARY_KEY_ID in runtime:
-            return {ARCH_CANARY_KEY_ID: runtime[ARCH_CANARY_KEY_ID]}
+        return ({ARCH_CANARY_KEY_ID: runtime[ARCH_CANARY_KEY_ID]}
+                if ARCH_CANARY_KEY_ID in runtime else {})
     env_path = os.environ.get('CYBEXOS_TRUST_KEYS')
     if env_path:
         env_keys = _load_key_map(env_path)
-        if ARCH_CANARY_KEY_ID in env_keys:
-            return {ARCH_CANARY_KEY_ID: env_keys[ARCH_CANARY_KEY_ID]}
-    if ARCH_CANARY_KEY_ID in ARCH_CANARY_KEYS:
-        return {ARCH_CANARY_KEY_ID: ARCH_CANARY_KEYS[ARCH_CANARY_KEY_ID]}
-    return {}
+        return ({ARCH_CANARY_KEY_ID: env_keys[ARCH_CANARY_KEY_ID]}
+                if ARCH_CANARY_KEY_ID in env_keys else {})
+    return dict(ARCH_CANARY_KEYS)
 
 
 def sign_payload(payload_bytes, private_key_path):
@@ -247,7 +245,15 @@ def _verified_payload(data, keys, *, canary=False):
     key_id = envelope['keyId']
     if (key_id == ARCH_CANARY_KEY_ID) != canary:
         raise Failure('Signing key is not authorized for this record')
-    key_map = trusted_keys(None if (canary and not keys) else keys)
+    if canary:
+        if keys is None:
+            key_map = active_arch_canary_keys(None)
+        elif isinstance(keys, dict) and not keys:
+            key_map = {}
+        else:
+            key_map = trusted_keys(keys)
+    else:
+        key_map = trusted_keys(keys)
     if canary and ARCH_CANARY_KEY_ID not in key_map:
         raise Failure('The Arch canary public key has not been provisioned')
     if not isinstance(key_id, str) or key_id not in key_map:
@@ -407,6 +413,7 @@ def fetch_arch_channel_state(
     max_age=0,
     require_db_sig=True,
     allow_missing_snapshot_pin=False,
+    allow_unprovisioned_canary=False,
 ):
     """Fetch, verify and merge an Arch channel manifest and its canary hold record."""
     if channel not in ('stable', 'beta'):
@@ -426,36 +433,38 @@ def fetch_arch_channel_state(
         keys=keys,
         require_db_sig=require_db_sig,
     )
-    if hold_keys is not None:
-        effective_hold_keys = active_arch_canary_keys(hold_keys)
-    elif keys is None:
-        effective_hold_keys = active_arch_canary_keys(None)
-    elif hold_url:
-        effective_hold_keys = active_arch_canary_keys(keys)
-    else:
-        effective_hold_keys = {}
-    if effective_hold_keys or hold_url:
-        h_url = hold_url or f'{ARCH_BASE}/channels/{channel}-hold.json'
-        try:
-            hold_raw = fetcher.get(h_url, limit=MANIFEST_LIMIT, max_age=max_age)
-        except EndpointNotFound as error:
-            raise ArchHoldStaleFailure(
-                f'Signed Arch {channel} canary hold record is unavailable (HTTP 404).'
-            ) from error
-        hold_record = verify_arch_hold(
-            hold_raw,
-            channel=channel,
-            now=now,
-            min_serial=min_hold_serial,
-            keys=effective_hold_keys or hold_keys,
-        )
-        new_date = arch_snapshot_date(hold_record['testedSnapshotUrl'])
-        if min_snapshot_date and new_date and new_date < min_snapshot_date:
-            raise Failure('Arch canary tested snapshot date moved backwards')
-        manifest = merge_arch_hold(manifest, hold_record)
-        if (not manifest['hold'] and not manifest.get('testedSnapshotUrl')
-                and not allow_missing_snapshot_pin):
-            raise Failure('Signed Arch canary hold record is missing a tested snapshot URL.')
+    effective_hold_keys = active_arch_canary_keys(hold_keys if hold_keys is not None else keys)
+    if not effective_hold_keys:
+        if hold_url:
+            raise Failure('The Arch canary public key has not been provisioned')
+        if (not allow_unprovisioned_canary
+                and os.environ.get('CYBEXOS_ALLOW_UNPROVISIONED_CANARY') != '1'):
+            raise Failure(
+                'The Arch canary public key has not been provisioned; '
+                'refusing unverified Arch update.'
+            )
+        return manifest
+    h_url = hold_url or f'{ARCH_BASE}/channels/{channel}-hold.json'
+    try:
+        hold_raw = fetcher.get(h_url, limit=MANIFEST_LIMIT, max_age=max_age)
+    except EndpointNotFound as error:
+        raise ArchHoldStaleFailure(
+            f'Signed Arch {channel} canary hold record is unavailable (HTTP 404).'
+        ) from error
+    hold_record = verify_arch_hold(
+        hold_raw,
+        channel=channel,
+        now=now,
+        min_serial=min_hold_serial,
+        keys=effective_hold_keys,
+    )
+    new_date = arch_snapshot_date(hold_record['testedSnapshotUrl'])
+    if min_snapshot_date and new_date and new_date < min_snapshot_date:
+        raise Failure('Arch canary tested snapshot date moved backwards')
+    manifest = merge_arch_hold(manifest, hold_record)
+    if (not manifest['hold'] and not manifest.get('testedSnapshotUrl')
+            and not allow_missing_snapshot_pin):
+        raise Failure('Signed Arch canary hold record is missing a tested snapshot URL.')
     return manifest
 
 

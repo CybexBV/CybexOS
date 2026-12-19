@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / 'lifecycle'))
 from cybexos import cli, password, trust
 from cybexos.backends.arch import ArchBackend
 from cybexos.backends.arch import boot as arch_boot
+from cybexos.backends.arch import machine as arch_machine
 from cybexos.backends.arch import software as arch_software
 from cybexos.backends.arch import staging
 from cybexos.common import CommandFailure, Failure, atomic
@@ -119,6 +120,10 @@ class ArchStagingTests(unittest.TestCase):
 
         self.priv_key, self.pub_pem = make_ed25519_keypair(self.root)
         self.keys = {'test-arch-1': self.pub_pem}
+        canary_dir = self.root / 'default-canary'
+        canary_dir.mkdir()
+        self.canary_priv, self.canary_pub = make_ed25519_keypair(canary_dir)
+        self.hold_keys = {trust.ARCH_CANARY_KEY_ID: self.canary_pub}
 
     def _populate_root(
         self, root: Path, *, build_id: str, plugin_build_id: str | None = None, dkms: bool = False,
@@ -183,6 +188,7 @@ class ArchStagingTests(unittest.TestCase):
         write_pacman_pkg(root, 'mesa', '24.3.4-1')
         write_pacman_pkg(root, 'hyprland', '0.56.2-1')
         write_pacman_pkg(root, 'cybexos-system', '2.0.0-1')
+        write_pacman_pkg(root, 'cybexos-assistant', '2.0.0-1')
         if dkms:
             write_pacman_pkg(root, 'nvidia-open-dkms', '570.86-1')
 
@@ -257,6 +263,54 @@ class ArchStagingTests(unittest.TestCase):
         }
         return trust.sign_manifest(record, trust.ARCH_CANARY_KEY_ID, canary_priv_key)
 
+    def _channel_fetcher(
+        self,
+        *,
+        channel: str = 'stable',
+        serial: int = 5,
+        hold: bool = False,
+        hold_reason: str | None = None,
+        canary_hold: bool = False,
+        canary_reason: str | None = None,
+        hold_serial: int = 1,
+        tested_snapshot_url: object = _UNSET,
+        db_bytes: bytes = b'CYBEXOS-REPO-DB',
+        db_sig_bytes: bytes | None = b'CYBEXOS-REPO-SIG',
+        version: str = '2.0.1',
+        published_at: datetime = FIXED_NOW - timedelta(hours=1),
+        expires_at: datetime = FIXED_NOW + timedelta(days=6),
+        hold_issued_at: datetime = FIXED_NOW - timedelta(hours=1),
+        hold_expires_at: datetime = FIXED_NOW + timedelta(hours=24),
+        include_hold: bool = True,
+    ) -> FakeFetcher:
+        manifest_url = f'{trust.ARCH_BASE}/channels/{channel}.json'
+        hold_url = f'{trust.ARCH_BASE}/channels/{channel}-hold.json'
+        payload: dict[str, bytes] = {
+            manifest_url: self._signed_manifest(
+                channel=channel,
+                serial=serial,
+                hold=hold,
+                hold_reason=hold_reason,
+                db_bytes=db_bytes,
+                db_sig_bytes=db_sig_bytes,
+                version=version,
+                published_at=published_at,
+                expires_at=expires_at,
+            ),
+        }
+        if include_hold:
+            payload[hold_url] = self._signed_hold(
+                canary_priv_key=self.canary_priv,
+                channel=channel,
+                serial=hold_serial,
+                hold=canary_hold,
+                reason=canary_reason,
+                tested_snapshot_url=tested_snapshot_url,
+                issued_at=hold_issued_at,
+                expires_at=hold_expires_at,
+            )
+        return FakeFetcher(payload)
+
     def test_isolated_namespace_command_mounts_private_run_dns_and_never_live_efi(self):
         cmd_unshare = staging.build_isolated_command(
             '/mnt/btrfs/@roots/txn1', ['pacman', '-Su', '--noconfirm'], mode='unshare',
@@ -299,20 +353,27 @@ class ArchStagingTests(unittest.TestCase):
                 return 'linux 6.13.5.arch1-1 -> 6.13.6.arch1-1\nhyprland 0.56.2-1 -> 0.56.3-1\n'
             return ''
 
-        fetcher = FakeFetcher(self._signed_manifest(serial=5, hold=False))
+        fetcher = self._channel_fetcher(serial=5, hold=False)
         engine = staging.ArchStagingEngine(
             state=self.state,
             roots_dir=self.roots_dir,
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
             fetcher=fetcher,
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             now=lambda: FIXED_NOW.timestamp(),
         )
         res = engine.check_updates()
-        self.assertEqual(fetcher.urls, ['https://download.cybex.net/arch/channels/stable.json'])
+        self.assertEqual(
+            fetcher.urls,
+            [
+                'https://download.cybex.net/arch/channels/stable.json',
+                'https://download.cybex.net/arch/channels/stable-hold.json',
+            ],
+        )
         self.assertEqual(res['arch']['state'], 'available')
         self.assertEqual(res['arch']['count'], 2)
         self.assertIsNone(res['hold'])
@@ -328,8 +389,9 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(
-                self._signed_manifest(serial=6, hold=True, hold_reason='Canary regression')
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(
+                serial=6, hold=True, hold_reason='Canary regression', hold_serial=2,
             ),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
@@ -346,7 +408,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=4, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=4, hold=False, hold_serial=2),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             now=lambda: FIXED_NOW.timestamp(),
@@ -361,11 +424,12 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(
                 serial=10,
                 published_at=FIXED_NOW - timedelta(days=10),
                 expires_at=FIXED_NOW - timedelta(days=1),
-            )),
+            ),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             now=lambda: FIXED_NOW.timestamp(),
@@ -388,9 +452,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(
-                self._signed_manifest(serial=5, hold=True, hold_reason='Canary failed')
-            ),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=True, hold_reason='Canary failed'),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             space_check_fn=lambda *a: self.fail('Space check/cloning should not run while held'),
@@ -432,7 +495,7 @@ class ArchStagingTests(unittest.TestCase):
                     if '-Su' in script and 'pacman' in script:
                         # Simulate upgraded linux & cybexos-system in candidate root.
                         for cand in self.roots_dir.iterdir():
-                            if cand.name not in (self.active_id, f'{self.active_id}-base'):
+                            if cand.name != self.active_id and not cand.name.endswith('-base'):
                                 write_pacman_pkg(cand, 'cybexos-system', '2.0.1-1')
                                 if break_build_id:
                                     (cand / 'usr/bin/Hyprland').write_bytes(
@@ -456,7 +519,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=False),
             run=runner1,
             active_root_fn=lambda: active_holder['id'],
             boot_id_fn=lambda: boot_counter['id'],
@@ -561,7 +625,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=False),
             run=make_runner(break_build_id=True),
             active_root_fn=lambda: self.active_id,
             space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
@@ -585,7 +650,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=dkms_live,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=False),
             run=make_runner(dkms_status='nvidia/570.86, 6.13.5-arch1-1, x86_64: broken\n'),
             active_root_fn=lambda: 'rootdkms',
             space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
@@ -606,7 +672,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=dkms_live,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=False),
             run=make_runner(
                 dkms_status='nvidia/570.86, 6.13.5-arch1-1, x86_64: installed\n',
                 fail_dkms_check=True,
@@ -630,7 +697,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, db_bytes=b'DIFFERENT-DB')),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, db_bytes=b'DIFFERENT-DB'),
             run=make_runner(),
             active_root_fn=lambda: self.active_id,
             space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
@@ -664,7 +732,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=False),
             run=fake_run,
             active_root_fn=lambda: active_state['id'],
             boot_id_fn=lambda: boot_state['id'],
@@ -751,6 +820,7 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
             fetcher=FakeFetcher({}),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
@@ -858,6 +928,7 @@ class ArchStagingTests(unittest.TestCase):
         mod_dir.mkdir(parents=True)
         (mod_dir / 'pkgbase').write_text('linux\n')
         (mod_dir / 'vmlinuz').write_bytes(b'KERNEL-6.10.1')
+        (kroot / 'boot/vmlinuz-linux').write_bytes(b'KERNEL-6.10.1')
         self.assertEqual(staging.verify_arch_kernel_tree(kroot), '6.10.1-arch1-1')
         self.assertEqual(staging.verify_stock_kernel(kroot), '6.10.1-arch1-1')
 
@@ -934,7 +1005,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=dkms_live,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold=False),
             run=fake_dkms_run,
             active_root_fn=lambda: 'root1',
             space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
@@ -980,14 +1052,14 @@ class ArchStagingTests(unittest.TestCase):
         state.mkdir()
         atomic(state / 'update-channel.json', {'schema': 1, 'channel': 'beta'}, 0o644)
 
-        beta_manifest = self._signed_manifest(channel='beta', serial=5, hold=False)
         engine = staging.ArchStagingEngine(
             state=state,
             roots_dir=self.roots_dir,
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(beta_manifest),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(channel='beta', serial=5, hold=False),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             boot_id_fn=lambda: 'boot-1',
@@ -1021,7 +1093,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(channel='stable', serial=6, hold=False)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(channel='stable', serial=6, hold=False),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             boot_id_fn=lambda: 'boot-1',
@@ -1121,6 +1194,7 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
             run=fw_only_run,
             active_root_fn=lambda: self.active_id,
             boot_id_fn=lambda: 'boot-1',
@@ -1165,12 +1239,15 @@ class ArchStagingTests(unittest.TestCase):
         # Unprivileged check_updates writes Fetcher cache to XDG_CACHE_HOME/cybexos/arch-check!
         created_caches: list[Path] = []
         manifest_bytes = self._signed_manifest(serial=5, hold=False)
+        hold_bytes = self._signed_hold(canary_priv_key=self.canary_priv, serial=1, hold=False)
 
         class RecordingFetcher:
             def __init__(self, cache, max_age=0):
                 created_caches.append(Path(cache))
 
             def get(self, url, limit=0, max_age=0):
+                if url.endswith('-hold.json'):
+                    return hold_bytes
                 return manifest_bytes
 
         with patch.dict(os.environ, {'XDG_CACHE_HOME': str(xdg_cache)}), \
@@ -1189,7 +1266,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(manifest_bytes),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
             run=fw_only_run,
             active_root_fn=lambda: self.active_id,
             space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
@@ -1263,14 +1341,17 @@ class ArchStagingTests(unittest.TestCase):
         with patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_keys_file)}), \
                 patch.object(trust, '_root_owned_safe', return_value=False):
             self.assertEqual(trust.active_arch_canary_keys(), canary_map)
-            # _verified_payload resolves CYBEXOS_TRUST_KEYS even when keys={} or None!
+            # _verified_payload resolves CYBEXOS_TRUST_KEYS when keys=None,
+            # but explicit empty keys={} MUST fail closed (no ambient fallback)!
             hold_bytes = self._signed_hold(canary_priv_key=canary_priv, serial=1, hold=False)
             verified = trust.verify_arch_hold(
                 hold_bytes, channel='stable', now=FIXED_NOW.timestamp(), keys=None,
             )
             self.assertEqual(verified['serial'], 1)
-            payload_empty = trust._verified_payload(hold_bytes, {}, canary=True)
-            self.assertEqual(payload_empty['serial'], 1)
+            payload_ambient = trust._verified_payload(hold_bytes, None, canary=True)
+            self.assertEqual(payload_ambient['serial'], 1)
+            with self.assertRaisesRegex(Failure, 'not been provisioned'):
+                trust._verified_payload(hold_bytes, {}, canary=True)
 
         # Runtime root-owned keys take priority over CYBEXOS_TRUST_KEYS.
         rt_dir = self.root / 'rt-keys'
@@ -1419,22 +1500,29 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(manifest_bytes),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
             run=recording_run,
             active_root_fn=lambda: self.active_id,
             now=lambda: FIXED_NOW.timestamp(),
         )
 
-        # 1. Unprivileged: invokes fakeroot -- pacman --disable-sandbox --logfile /dev/null and strips DownloadUser!
+        # 1. Unprivileged: exact contiguous argv order (no --config spliced into --logfile /dev/null)!
         with patch.object(staging.os, 'geteuid', return_value=1000):
             res_unpriv = engine.check_updates(cached=False)
         self.assertEqual(res_unpriv['arch']['state'], 'available')
         sy_cmd = next(c for c in seen_cmds if '-Sy' in c)
-        self.assertEqual(sy_cmd[:5], ('fakeroot', '--', 'pacman', '--disable-sandbox', '--logfile'))
-        self.assertIn('/dev/null', sy_cmd)
+        self.assertEqual(
+            sy_cmd[:6],
+            ('fakeroot', '--', 'pacman', '--disable-sandbox', '--logfile', '/dev/null'),
+        )
+        self.assertEqual(sy_cmd[6], '--config')
+        self.assertTrue(sy_cmd[7].endswith('/pacman.conf'))
+        self.assertEqual(sy_cmd[8], '--dbpath')
+        self.assertEqual(sy_cmd[10:], ('-Sy', '--noconfirm'))
         self.assertNotIn('DownloadUser', seen_confs[-1])
 
-        # 2. Root: NO fakeroot, keeps DownloadUser = alpm, and sets 0o755 on tmpdir/tmp_db/sync!
+        # 2. Root: NO fakeroot, keeps DownloadUser = alpm, exact argv order, 0o755 on tmpdir/tmp_db/sync!
         seen_cmds.clear()
         seen_confs.clear()
         seen_modes.clear()
@@ -1443,27 +1531,28 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(res_root['arch']['state'], 'available')
         sy_root = next(c for c in seen_cmds if '-Sy' in c)
         self.assertEqual(sy_root[0], 'pacman')
+        self.assertEqual(sy_root[1], '--config')
+        self.assertTrue(sy_root[2].endswith('/pacman.conf'))
+        self.assertEqual(sy_root[3], '--dbpath')
+        self.assertEqual(sy_root[5:], ('-Sy', '--noconfirm'))
         self.assertIn('DownloadUser = alpm', seen_confs[-1])
         self.assertEqual(seen_modes[-1], (0o755, 0o755, 0o755))
 
-        # 3. cached=True verifies cybexos.db + cybexos.db.sig digest before -Qu!
-        #    When live sync DB matches manifest, -Sy is skipped!
+        # 3. cached=True verifies sync-cache provenance + cybexos.db/.sig digest before -Qu!
+        #    When cached sync DB + sync-meta.json match manifest, -Sy is skipped!
         seen_cmds.clear()
         with patch.object(staging.os, 'geteuid', return_value=0):
             res_cached_ok = engine.check_updates(cached=True)
         self.assertEqual(res_cached_ok['arch']['state'], 'available')
         self.assertFalse(any('-Sy' in c for c in seen_cmds))
 
-        #    When live sync DB (and cache sync DB) fails digest check, refuses stale DB and re-syncs!
-        shutil.rmtree(engine.state / 'cache/sync', ignore_errors=True)
-        (self.live_root / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'TAMPERED-DB')
+        #    When cached sync DB fails digest check, refuses tampered cache and re-syncs!
+        (engine.state / 'cache/sync-cache/cybexos.db').write_bytes(b'TAMPERED-DB')
         seen_cmds.clear()
         with patch.object(staging.os, 'geteuid', return_value=0):
             res_cached_refresh = engine.check_updates(cached=True)
         self.assertEqual(res_cached_refresh['arch']['state'], 'available')
         self.assertTrue(any('-Sy' in c for c in seen_cmds))
-        # Restore valid live DB.
-        (self.live_root / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'CYBEXOS-REPO-DB')
 
         # 4. ArchHoldStaleFailure surfaces as calm 'held' state in check_updates and stage_update!
         canary_dir = self.root / 'stale-hold-keys'
@@ -1525,7 +1614,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
             run=fake_run,
             active_root_fn=lambda: active_state['id'],
             boot_id_fn=lambda: boot_state['id'],
@@ -1617,7 +1707,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             boot_id_fn=lambda: 'boot-1',
@@ -1629,25 +1720,32 @@ class ArchStagingTests(unittest.TestCase):
             now=lambda: FIXED_NOW.timestamp(),
         )
         (self.live_root / 'etc/user-app.conf').write_text('val=base\n')
-        base_snap = self.roots_dir / f'{self.active_id}-base'
-        if base_snap.exists():
-            shutil.rmtree(base_snap)
         rec = engine.stage_update('both')
         cand_dir = self.roots_dir / rec['snapshotId']
         (self.live_root / 'etc/user-app.conf').write_text('val=mine\n')
         (cand_dir / 'etc/user-app.conf').write_text('val=upstream\n')
 
-        # Default fails closed and points to live path + etc-conflicts.json (NOT .cybexos-conflict).
+        # Default fails closed, prints runnable CLI commands, AND keeps state=ready + reviewToken!
         with self.assertRaises(Failure) as ctx:
             engine.apply_update(rec['id'], rec['reviewToken'])
         msg = str(ctx.exception)
         self.assertIn('/etc/user-app.conf', msg)
         self.assertIn(str(state / 'etc-conflicts.json'), msg)
+        self.assertIn(
+            f"cybex update apply {rec['id']} {rec['reviewToken']} --etc-conflict keep-mine",
+            msg,
+        )
+        self.assertIn(
+            f"cybex update apply {rec['id']} {rec['reviewToken']} --etc-conflict take-new",
+            msg,
+        )
         self.assertNotIn('.cybexos-conflict', msg)
         self.assertEqual((state / 'etc-conflicts/user-app.conf').read_text(), 'val=upstream\n')
+        st_after_conflict = engine.update_status()
+        self.assertEqual(st_after_conflict['state'], 'ready')
+        self.assertEqual(st_after_conflict['reviewToken'], rec['reviewToken'])
 
-        # Explicit conflict_resolution='take-new' unblocks and keeps candidate's proposed file!
-        engine.status(state='ready', transaction=rec['id'], reviewToken=rec['reviewToken'])
+        # Explicit conflict_resolution='take-new' immediately unblocks WITHOUT resetting status!
         engine.apply_update(rec['id'], rec['reviewToken'], conflict_resolution='take-new')
         self.assertEqual((cand_dir / 'etc/user-app.conf').read_text(), 'val=upstream\n')
         engine.pending_path.unlink()
@@ -1655,9 +1753,10 @@ class ArchStagingTests(unittest.TestCase):
         # Explicit conflict_resolution='keep-mine' via stage_update keeps user's live file!
         rec2 = engine.stage_update('both', conflict_resolution='keep-mine')
         cand_dir2 = self.roots_dir / rec2['snapshotId']
+        (self.live_root / 'etc/user-app.conf').write_text('val=mine-v2\n')
         (cand_dir2 / 'etc/user-app.conf').write_text('val=upstream-v2\n')
         engine.apply_update(rec2['id'], rec2['reviewToken'])
-        self.assertEqual((cand_dir2 / 'etc/user-app.conf').read_text(), 'val=mine\n')
+        self.assertEqual((cand_dir2 / 'etc/user-app.conf').read_text(), 'val=mine-v2\n')
 
     def test_discard_surfaces_errors_intent_before_snapshot_titlebar_symlink_worker_unit_and_umask(self):
         # 1. read_titlebars_hyprland_build_id NEVER follows absolute symlinks onto the live host!
@@ -1722,7 +1821,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
             run=fake_run,
             active_root_fn=lambda: self.active_id,
             boot_id_fn=lambda: 'boot-1',
@@ -1741,6 +1841,8 @@ class ArchStagingTests(unittest.TestCase):
         finally:
             os.umask(old_umask)
         self.assertEqual(intent_existed_before_snap, [True])
+        self.assertEqual(rec['baseSnapshotId'], f"{rec['snapshotId']}-base")
+        self.assertTrue((self.roots_dir / rec['baseSnapshotId']).is_dir())
         self.assertTrue(observed_umasks)
         self.assertTrue(all(m == 0o022 for m in observed_umasks))
 
@@ -1756,6 +1858,8 @@ class ArchStagingTests(unittest.TestCase):
         fail_delete['flag'] = False
         engine.discard_update(rec['id'])
         self.assertEqual(engine.update_status()['state'], 'idle')
+        self.assertFalse((self.roots_dir / rec['snapshotId']).exists())
+        self.assertFalse((self.roots_dir / rec['baseSnapshotId']).exists())
 
     def test_feature_reconciliation_and_rollback_software_selected_sync(self):
         unshare_scripts: list[str] = []
@@ -1794,7 +1898,8 @@ class ArchStagingTests(unittest.TestCase):
             live_root=self.live_root,
             efi_dir=self.efi,
             manifest_keys=self.keys,
-            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
             run=fake_run,
             active_root_fn=lambda: active_state['id'],
             boot_id_fn=lambda: boot_state['id'],
@@ -1849,6 +1954,689 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(
             arch_software.read_selected(state / 'software-selected.json'),
             ['gimp'],
+        )
+
+    def test_trust_wave5a_exclusive_overrides_combined_keys_and_unprovisioned_fail_closed(self):
+        canary_dir = self.root / 'trust-w5a-canary'
+        canary_dir.mkdir()
+        canary_priv, canary_pub = make_ed25519_keypair(canary_dir)
+        canary_map = {trust.ARCH_CANARY_KEY_ID: canary_pub}
+        prod_fake = {trust.ARCH_CANARY_KEY_ID: self.canary_pub}
+
+        env_with_canary = self.root / 'env-with-canary.json'
+        env_with_canary.write_text(json.dumps(self.keys | canary_map))
+        env_without_canary = self.root / 'env-without-canary.json'
+        env_without_canary.write_text(json.dumps(self.keys))
+        rt_without_canary = self.root / 'rt-without-canary.json'
+        rt_without_canary.write_text(json.dumps(self.keys))
+
+        # 1. Existing root-owned RUNTIME_KEYS_PATH omitting arch-canary-1 returns {} (NO fallthrough!).
+        with patch.object(trust, 'ARCH_CANARY_KEYS', prod_fake), \
+                patch.object(trust, 'RUNTIME_KEYS_PATH', rt_without_canary), \
+                patch.object(trust, '_root_owned_safe', return_value=True), \
+                patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_with_canary)}):
+            self.assertEqual(trust.active_arch_canary_keys(), {})
+
+        # 2. CYBEXOS_TRUST_KEYS set and omitting arch-canary-1 returns {} (NO fallthrough to prod!).
+        with patch.object(trust, 'ARCH_CANARY_KEYS', prod_fake), \
+                patch.object(trust, '_root_owned_safe', return_value=False), \
+                patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_without_canary)}):
+            self.assertEqual(trust.active_arch_canary_keys(), {})
+
+        # 3. _verified_payload with explicit empty keys={} fails closed even with ambient keys!
+        hold_bytes = self._signed_hold(canary_priv_key=canary_priv, serial=1, hold=False)
+        with patch.object(trust, 'ARCH_CANARY_KEYS', canary_map), \
+                patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_with_canary)}):
+            with self.assertRaisesRegex(Failure, 'not been provisioned'):
+                trust._verified_payload(hold_bytes, {}, canary=True)
+
+        # 4. fetch_arch_channel_state with combined keys enforces <channel>-hold.json even with hold_url=None!
+        stable_url = f'{trust.ARCH_BASE}/channels/stable.json'
+        hold_url = f'{trust.ARCH_BASE}/channels/stable-hold.json'
+        good_manifest = self._signed_manifest(serial=5)
+        combined = self.keys | canary_map
+        # Missing hold -> ArchHoldStaleFailure.
+        with self.assertRaises(trust.ArchHoldStaleFailure):
+            trust.fetch_arch_channel_state(
+                FakeFetcher({stable_url: good_manifest}),
+                channel='stable',
+                now=FIXED_NOW.timestamp(),
+                keys=combined,
+            )
+        # Held canary -> hold=True propagated.
+        held_canary = self._signed_hold(
+            canary_priv_key=canary_priv, serial=2, hold=True, reason='Canary caught regression',
+        )
+        merged_held = trust.fetch_arch_channel_state(
+            FakeFetcher({stable_url: good_manifest, hold_url: held_canary}),
+            channel='stable',
+            now=FIXED_NOW.timestamp(),
+            keys=combined,
+        )
+        self.assertTrue(merged_held['hold'])
+        self.assertEqual(merged_held['holdReason'], 'Canary caught regression')
+
+        # 5. Release-only keys + explicit hold_url ALWAYS fails closed (even with allow_unprovisioned_canary=True
+        #    or ambient CYBEXOS_TRUST_KEYS)!
+        with patch.object(trust, 'ARCH_CANARY_KEYS', canary_map), \
+                patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_with_canary)}):
+            with self.assertRaisesRegex(Failure, 'not been provisioned'):
+                trust.fetch_arch_channel_state(
+                    FakeFetcher({stable_url: good_manifest, hold_url: hold_bytes}),
+                    channel='stable',
+                    now=FIXED_NOW.timestamp(),
+                    keys=self.keys,
+                    hold_url=hold_url,
+                    allow_unprovisioned_canary=True,
+                )
+
+        # 6. Unprovisioned canary (no hold_url) fails closed by default; succeeds ONLY when opted in!
+        with patch.dict(os.environ, {'CYBEXOS_ALLOW_UNPROVISIONED_CANARY': ''}):
+            with self.assertRaisesRegex(Failure, 'refusing unverified Arch update'):
+                trust.fetch_arch_channel_state(
+                    FakeFetcher({stable_url: good_manifest}),
+                    channel='stable',
+                    now=FIXED_NOW.timestamp(),
+                    keys=self.keys,
+                )
+            ok_flag = trust.fetch_arch_channel_state(
+                FakeFetcher({stable_url: good_manifest}),
+                channel='stable',
+                now=FIXED_NOW.timestamp(),
+                keys=self.keys,
+                allow_unprovisioned_canary=True,
+            )
+            self.assertEqual(ok_flag['serial'], 5)
+        with patch.dict(os.environ, {'CYBEXOS_ALLOW_UNPROVISIONED_CANARY': '1'}):
+            ok_env = trust.fetch_arch_channel_state(
+                FakeFetcher({stable_url: good_manifest}),
+                channel='stable',
+                now=FIXED_NOW.timestamp(),
+                keys=self.keys,
+            )
+            self.assertEqual(ok_env['serial'], 5)
+
+    def test_check_updates_skips_pacman_on_holds_verifies_sync_provenance_and_float_timestamps(self):
+        # 1. Active holds (offline manifest hold, canary hold, stale hold) MUST skip pacman -Sy/-Qu
+        #    completely and never overwrite 'held' with 'unavailable' even if pacman fails!
+        pacman_calls: list[tuple] = []
+
+        def failing_pacman_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            pacman_calls.append(args)
+            raise CommandFailure('pacman', 1, 'mirror unreachable')
+
+        hold_fetchers = [
+            ('offline', self._channel_fetcher(serial=5, hold=True, hold_reason='Offline hold')),
+            ('canary', self._channel_fetcher(serial=5, canary_hold=True, canary_reason='Canary hold')),
+            (
+                'stale',
+                self._channel_fetcher(
+                    serial=5,
+                    hold_issued_at=FIXED_NOW - timedelta(days=3),
+                    hold_expires_at=FIXED_NOW - timedelta(hours=1),
+                ),
+            ),
+        ]
+        for idx, (label, fetcher) in enumerate(hold_fetchers):
+            pacman_calls.clear()
+            eng = staging.ArchStagingEngine(
+                state=self.root / f'state-hold-skip-{idx}-{label}',
+                roots_dir=self.roots_dir,
+                live_root=self.live_root,
+                efi_dir=self.efi,
+                manifest_keys=self.keys,
+                hold_keys=self.hold_keys,
+                fetcher=fetcher,
+                run=failing_pacman_run,
+                active_root_fn=lambda: self.active_id,
+                now=lambda: FIXED_NOW.timestamp(),
+            )
+            res = eng.check_updates(cached=False)
+            self.assertEqual(res['arch']['state'], 'held', msg=label)
+            self.assertEqual(res['upstream']['state'], 'held', msg=label)
+            self.assertEqual(pacman_calls, [], msg=f'pacman ran during {label} hold')
+
+        # 2. cached=True enforces full provenance metadata (including testedSnapshotUrl and serial)
+        #    even when cybexos.db and cybexos.db.sig bytes are identical!
+        (self.live_root / 'etc/pacman.conf').write_text(
+            '[options]\nDBPath = /usr/lib/sysimage/pacman\n'
+            '[core]\nInclude = /etc/pacman.d/mirrorlist\n'
+            '[cybexos]\nServer = https://download.cybex.net/arch/stable/x86_64\n'
+        )
+        sync_runs: list[tuple] = []
+
+        def sync_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if '-Sy' in args:
+                sync_runs.append(args)
+                db_path = Path(args[args.index('--dbpath') + 1])
+                (db_path / 'sync/cybexos.db').write_bytes(b'CYBEXOS-REPO-DB')
+                (db_path / 'sync/cybexos.db.sig').write_bytes(b'CYBEXOS-REPO-SIG')
+                return ''
+            if '-Qu' in args:
+                return 'mesa 24.3.4-1 -> 24.3.5-1\n'
+            return ''
+
+        snap_18 = 'https://archive.archlinux.org/repos/2026/12/18/$repo/os/$arch'
+        snap_19 = 'https://archive.archlinux.org/repos/2026/12/19/$repo/os/$arch'
+        prov_state = self.root / 'state-provenance'
+        base_ts = float(int(FIXED_NOW.timestamp()))
+        clock = {'t': base_ts + 0.25}
+
+        eng1 = staging.ArchStagingEngine(
+            state=prov_state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold_serial=1, tested_snapshot_url=snap_18),
+            run=sync_run,
+            active_root_fn=lambda: self.active_id,
+            now=lambda: clock['t'],
+        )
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            eng1.check_updates(cached=False)
+        self.assertEqual(len(sync_runs), 1)
+        meta = json.loads((prov_state / 'cache/sync-meta.json').read_text())
+        self.assertEqual(meta['channel'], 'stable')
+        self.assertEqual(meta['serial'], 5)
+        self.assertEqual(meta['testedSnapshotUrl'], snap_18)
+        self.assertEqual(meta['dbSha256'], hashlib.sha256(b'CYBEXOS-REPO-DB').hexdigest())
+        self.assertEqual(meta['dbSigSha256'], hashlib.sha256(b'CYBEXOS-REPO-SIG').hexdigest())
+
+        # Same manifest + same snapshot URL -> cached=True skips -Sy!
+        sync_runs.clear()
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            eng1.check_updates(cached=True)
+        self.assertEqual(sync_runs, [])
+
+        # New testedSnapshotUrl (same cybexos.db bytes!) -> cached=True invalidates cache & re-syncs!
+        eng2 = staging.ArchStagingEngine(
+            state=prov_state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5, hold_serial=2, tested_snapshot_url=snap_19),
+            run=sync_run,
+            active_root_fn=lambda: self.active_id,
+            now=lambda: clock['t'],
+        )
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            eng2.check_updates(cached=True)
+        self.assertEqual(len(sync_runs), 1)
+        meta2 = json.loads((prov_state / 'cache/sync-meta.json').read_text())
+        self.assertEqual(meta2['testedSnapshotUrl'], snap_19)
+
+        # 3. Same-second float timestamps: checkedAt >= finishedAt!
+        eng2.status(state='building', phase='testing')
+        clock['t'] = base_ts + 0.40
+        finished_st = eng2.status(state='held', phase='held')
+        clock['t'] = base_ts + 0.75
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            checked = eng2.check_updates(cached=True)
+        self.assertIsInstance(finished_st['finishedAt'], float)
+        self.assertIsInstance(checked['checkedAt'], float)
+        self.assertGreaterEqual(checked['checkedAt'], finished_st['finishedAt'])
+
+    def test_recover_handles_malformed_pending_and_verifies_rollback_grub_before_unlocking(self):
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            return ''
+
+        boot_state = {'id': 'boot-1'}
+        active_state = {'id': self.active_id}
+        state = self.root / 'state-recover-w5a'
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: active_state['id'],
+            boot_id_fn=lambda: boot_state['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # 1. Malformed / {} / missing id / unrecognized phase / corrupt / non-dict pending.json
+        #    MUST never crash with KeyError and MUST remain locked in recovery-failed!
+        malformed_cases = [
+            '{}',
+            json.dumps({'phase': 'boot'}),
+            json.dumps({'id': 'a' * 32, 'phase': 'unknown-phase'}),
+            '{not-valid-json',
+            '[1, 2, 3]',
+            json.dumps({'phase': 'rollback', 'bootId': 'old-boot', 'targetSnapshotId': '../bad'}),
+        ]
+        for idx, raw in enumerate(malformed_cases):
+            state.mkdir(parents=True, exist_ok=True)
+            engine.pending_path.write_text(raw, encoding='utf-8')
+            res = engine.recover()
+            self.assertEqual(res['state'], 'recovery-failed', msg=f'case {idx}: {raw}')
+            self.assertTrue(engine.pending_path.is_file(), msg=f'case {idx} unlinked pending.json')
+            locked = json.loads(engine.pending_path.read_text())
+            self.assertEqual(locked['state'], 'recovery-failed')
+            self.assertEqual(locked['guard'], 'locked')
+            engine.pending_path.unlink()
+
+        # 2. phase == 'rollback' with active_id == target_id MUST run restore_default +
+        #    generate_grub_cfg AND positively verify grubenv + absent boot journal before unlinking!
+        rec = engine.stage_update('both')
+        engine.apply_update(rec['id'], rec['reviewToken'])
+        boot_state['id'] = 'boot-2'
+        active_state['id'] = rec['snapshotId']
+        engine.recover()
+        engine.confirm_update()
+        engine.rollback_update(rec['id'])
+        self.assertTrue(engine.pending_path.is_file())
+
+        # Boot into rollback target, but fail restore_default -> MUST stay locked in recovery-failed!
+        boot_state['id'] = 'boot-3'
+        active_state['id'] = self.active_id
+        with patch.object(arch_boot, 'restore_default', side_effect=Failure('efi write failed')):
+            res_fail_restore = engine.recover()
+        self.assertEqual(res_fail_restore['state'], 'recovery-failed')
+        self.assertTrue(engine.pending_path.is_file())
+        self.assertEqual(json.loads(engine.pending_path.read_text())['guard'], 'locked')
+
+        # Fail generate_grub_cfg -> MUST stay locked in recovery-failed!
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('grub cfg failed')):
+            res_fail_grub = engine.recover()
+        self.assertEqual(res_fail_grub['state'], 'recovery-failed')
+        self.assertTrue(engine.pending_path.is_file())
+
+        # Dirty grubenv verification (nextEntry still set) -> MUST stay locked in recovery-failed!
+        with patch.object(
+            arch_boot,
+            'read_boot_state',
+            return_value={
+                'savedEntry': arch_boot.entry_id(self.active_id),
+                'nextEntry': arch_boot.entry_id(rec['snapshotId']),
+            },
+        ):
+            res_dirty = engine.recover()
+        self.assertEqual(res_dirty['state'], 'recovery-failed')
+        self.assertTrue(engine.pending_path.is_file())
+
+        # Once restore_default + generate_grub_cfg + verification all succeed -> unlinks pending.json!
+        called_steps: list[str] = []
+        orig_restore = arch_boot.restore_default
+        orig_gen = arch_boot.generate_grub_cfg
+
+        def track_restore(*a, **kw):
+            called_steps.append('restore_default')
+            return orig_restore(*a, **kw)
+
+        def track_gen(*a, **kw):
+            called_steps.append('generate_grub_cfg')
+            return orig_gen(*a, **kw)
+
+        with patch.object(arch_boot, 'restore_default', side_effect=track_restore), \
+                patch.object(arch_boot, 'generate_grub_cfg', side_effect=track_gen):
+            res_ok = engine.recover()
+        self.assertEqual(res_ok['state'], 'rolled-back')
+        self.assertEqual(called_steps, ['restore_default', 'generate_grub_cfg'])
+        self.assertFalse(engine.pending_path.exists())
+        final_boot = arch_boot.read_boot_state(self.efi)
+        self.assertEqual(final_boot['nextEntry'], '')
+        self.assertEqual(final_boot['savedEntry'], arch_boot.entry_id(self.active_id))
+        self.assertFalse(engine.boot_journal_path.exists())
+
+    def test_kernel_digest_decimal_pkgrel_esp_copy_and_locale_gen_after_merge(self):
+        # 1. Decimal pkgrel accepted, escaping symlink rejected, /boot/vmlinuz-linux mismatch rejected!
+        kroot = self.root / 'kroot-w5a'
+        self._populate_root(kroot, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
+        shutil.rmtree(kroot / 'usr/lib/sysimage/pacman/local/linux-6.13.5.arch1-1')
+        write_pacman_pkg(kroot, 'linux', '6.13.5.arch1-1.1')
+        (kroot / 'usr/lib/modules/6.13.5-arch1-1').rename(
+            kroot / 'usr/lib/modules/6.13.5-arch1-1.1',
+        )
+        self.assertEqual(staging.verify_arch_kernel_tree(kroot), '6.13.5-arch1-1.1')
+
+        # Mismatched /boot/vmlinuz-linux vs /usr/lib/modules/<kver>/vmlinuz fails closed!
+        (kroot / 'boot/vmlinuz-linux').write_bytes(b'TAMPERED-BOOT-KERNEL')
+        with self.assertRaisesRegex(Failure, 'does not match'):
+            staging.verify_arch_kernel_tree(kroot)
+
+        # Absent /boot/vmlinuz-linux is allowed when /usr/lib/modules/<kver>/vmlinuz is verified!
+        (kroot / 'boot/vmlinuz-linux').unlink()
+        self.assertEqual(staging.verify_arch_kernel_tree(kroot), '6.13.5-arch1-1.1')
+
+        # Symlink escaping root for /usr/lib/modules/<kver>/vmlinuz fails closed!
+        outside_kernel = self.root / 'outside-vmlinuz'
+        outside_kernel.write_bytes(b'OUTSIDE-KERNEL')
+        mod_vmlinuz = kroot / 'usr/lib/modules/6.13.5-arch1-1.1/vmlinuz'
+        mod_vmlinuz.unlink()
+        mod_vmlinuz.symlink_to(outside_kernel)
+        with self.assertRaisesRegex(Failure, 'escapes candidate root|regular file|vmlinuz is missing'):
+            staging.verify_arch_kernel_tree(kroot)
+
+        # 2. apply_update copies verified /usr/lib/modules/<kver>/vmlinuz into ESP AND runs
+        #    locale-gen + locale -a inside isolated candidate when /etc/locale.gen changes or is kept!
+        (self.live_root / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\n')
+        (self.live_root / 'etc/locale.conf').write_text('LANG=en_US.UTF-8\n')
+        unshare_cmds: list[str] = []
+        locale_a_output = {'text': 'C\nPOSIX\nen_US.utf8\n'}
+
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            if args[0] == 'unshare':
+                script = args[-1]
+                unshare_cmds.append(script)
+                if 'locale -a' in script:
+                    return locale_a_output['text']
+            return ''
+
+        efi_locale = self.root / 'efi-locale'
+        efi_locale.mkdir()
+        engine = staging.ArchStagingEngine(
+            state=self.root / 'state-locale',
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=efi_locale,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        rec = engine.stage_update('both')
+        cand_dir = self.roots_dir / rec['snapshotId']
+        # Remove /boot/vmlinuz-linux in candidate and update verified /usr/lib/modules/.../vmlinuz
+        # to prove apply_update copies strictly from /usr/lib/modules/<kver>/vmlinuz!
+        (cand_dir / 'boot/vmlinuz-linux').unlink()
+        (cand_dir / 'usr/lib/modules/6.13.5-arch1-1/vmlinuz').write_bytes(b'VERIFIED-MODULE-KERNEL')
+        # Simulate conflicting /etc/locale.gen resolved with keep-mine -> MUST run locale-gen!
+        (self.live_root / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n')
+        (cand_dir / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\nfr_FR.UTF-8 UTF-8\n')
+
+        # If configured locale is missing after locale-gen -> fail closed BEFORE arming GRUB!
+        locale_a_output['text'] = 'C\nPOSIX\n'
+        unshare_cmds.clear()
+        with self.assertRaisesRegex(Failure, 'missing after locale-gen'):
+            engine.apply_update(rec['id'], rec['reviewToken'], conflict_resolution='keep-mine')
+        self.assertTrue(any('locale-gen' in s for s in unshare_cmds))
+        self.assertTrue(any('locale -a' in s for s in unshare_cmds))
+        self.assertFalse(engine.pending_path.exists())
+        engine.discard_update(rec['id'])
+
+        # Re-stage cleanly; once locale -a includes en_US.utf8, keep-mine succeeds and copies
+        # the verified /usr/lib/modules/<kver>/vmlinuz bytes to ESP!
+        locale_a_output['text'] = 'C\nPOSIX\nen_US.utf8\n'
+        rec2 = engine.stage_update('both')
+        cand_dir2 = self.roots_dir / rec2['snapshotId']
+        (cand_dir2 / 'boot/vmlinuz-linux').unlink()
+        (cand_dir2 / 'usr/lib/modules/6.13.5-arch1-1/vmlinuz').write_bytes(b'VERIFIED-MODULE-KERNEL')
+        (self.live_root / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\nnl_NL.UTF-8 UTF-8\n')
+        (cand_dir2 / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\nfr_FR.UTF-8 UTF-8\n')
+        unshare_cmds.clear()
+        engine.apply_update(rec2['id'], rec2['reviewToken'], conflict_resolution='keep-mine')
+        self.assertTrue(any('locale-gen' in s for s in unshare_cmds))
+        self.assertTrue(any('locale -a' in s for s in unshare_cmds))
+        snap_doc = json.loads(
+            (efi_locale / arch_boot.SNAPSHOTS_SUBDIR / f"{rec2['snapshotId']}.json").read_text()
+        )
+        expected_hash = hashlib.sha256(b'VERIFIED-MODULE-KERNEL').hexdigest()
+        self.assertEqual(snap_doc['kernelBlob'], expected_hash)
+        self.assertEqual(
+            (efi_locale / arch_boot.BLOBS_SUBDIR / expected_hash).read_bytes(),
+            b'VERIFIED-MODULE-KERNEL',
+        )
+
+    def test_per_txn_base_avoids_false_conflicts_keep_mine_rebuilds_and_cli_admin_forwards_conflict(self):
+        unshare_cmds: list[str] = []
+        fail_mkinit = {'flag': False}
+
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            if args[0] == 'unshare':
+                script = args[-1]
+                unshare_cmds.append(script)
+                if fail_mkinit['flag'] and 'mkinitcpio -p linux' in script:
+                    raise CommandFailure('mkinitcpio', 1, 'simulated stage failure')
+            return ''
+
+        # 1. Pre-existing stale <active>-base with older /etc/custom.conf MUST NOT cause false
+        #    conflict when live /etc/custom.conf was edited BEFORE staging!
+        stale_base = self.roots_dir / f'{self.active_id}-base'
+        if stale_base.exists():
+            shutil.rmtree(stale_base)
+        shutil.copytree(self.live_root, stale_base, symlinks=True)
+        (stale_base / 'etc/custom.conf').write_text('very-old-base\n')
+        (self.live_root / 'etc/custom.conf').write_text('edited-before-staging\n')
+        (self.live_root / 'etc/mkinitcpio.conf').write_text('HOOKS=(base udev)\n')
+
+        engine = staging.ArchStagingEngine(
+            state=self.root / 'state-per-txn-base',
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # Staging failure cleans up BOTH <txn> and <txn>-base!
+        fail_mkinit['flag'] = True
+        before_snaps = {p.name for p in self.roots_dir.iterdir()}
+        with self.assertRaises(Failure):
+            engine.stage_update('both')
+        after_fail_snaps = {p.name for p in self.roots_dir.iterdir()}
+        self.assertEqual(after_fail_snaps, before_snaps)
+        fail_mkinit['flag'] = False
+
+        # Successful stage creates fresh <txn>-base; candidate updating /etc/custom.conf does NOT
+        # falsely conflict against stale <active>-base!
+        rec = engine.stage_update('both')
+        self.assertEqual(rec['baseSnapshotId'], f"{rec['snapshotId']}-base")
+        cand_dir = self.roots_dir / rec['snapshotId']
+        (cand_dir / 'etc/custom.conf').write_text('upstream-updated-cleanly\n')
+        # Now create a real conflict on /etc/mkinitcpio.conf, resolved via keep-mine -> MUST trigger
+        # post-merge mkinitcpio rebuild because keep-mine paths are reported in merge_report['changed']!
+        (self.live_root / 'etc/mkinitcpio.conf').write_text('HOOKS=(base systemd custom)\n')
+        (cand_dir / 'etc/mkinitcpio.conf').write_text('HOOKS=(base systemd upstream)\n')
+
+        unshare_cmds.clear()
+        engine.apply_update(rec['id'], rec['reviewToken'], conflict_resolution='keep-mine')
+        self.assertEqual((cand_dir / 'etc/custom.conf').read_text(), 'upstream-updated-cleanly\n')
+        self.assertEqual(
+            (cand_dir / 'etc/mkinitcpio.conf').read_text(), 'HOOKS=(base systemd custom)\n',
+        )
+        self.assertTrue(any('mkinitcpio -p linux' in s for s in unshare_cmds))
+
+        # 2. cli._admin_arch forwards optional conflict_resolution for both stage and apply!
+        admin_state = self.root / 'admin-conflict-state'
+        forwarded: list[tuple] = []
+
+        class ConflictStubBackend:
+            def stage_update(self, scope, *, request_id=None, conflict_resolution=None):
+                forwarded.append(('stage', scope, request_id, conflict_resolution))
+
+            def apply_update(self, tx, tok, *, request_id=None, conflict_resolution=None):
+                forwarded.append(('apply', tx, tok, request_id, conflict_resolution))
+
+        cases = [
+            ('5' * 32, 'stage', ['both', 'keep-mine']),
+            ('6' * 32, 'apply', ['a' * 32, 'f' * 64, 'take-new']),
+        ]
+        with patch('cybexos.backends.get_backend', return_value=ConflictStubBackend()), \
+                patch.object(
+                    cli, 'Path',
+                    side_effect=lambda p: admin_state if p == '/var/lib/cybexos' else Path(p),
+                ):
+            for rid, op, op_args in cases:
+                atomic(
+                    admin_state / 'requests' / f'{rid}.json',
+                    {'action': op, 'arguments': op_args},
+                )
+                atomic(admin_state / 'request-status' / f'{rid}.json', {'state': 'queued'}, 0o644)
+                cli._admin_arch('update', [rid])
+        self.assertEqual(forwarded, [
+            ('stage', 'both', '5' * 32, 'keep-mine'),
+            ('apply', 'a' * 32, 'f' * 64, '6' * 32, 'take-new'),
+        ])
+
+    def test_ordinary_local_staging_reconciles_machine_features_and_preserves_user_packages(self):
+        unshare_scripts: list[str] = []
+
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            if args[0] == 'unshare':
+                script = args[-1]
+                unshare_scripts.append(script)
+                if ' -Su ' in script and 'pacman' in script:
+                    # Simulate installing docker & steam feature packages into the latest candidate.
+                    for cand in self.roots_dir.iterdir():
+                        if cand.name != self.active_id and not cand.name.endswith('-base'):
+                            if 'cybexos-feature-docker' in script:
+                                write_pacman_pkg(cand, 'cybexos-feature-docker', '1.0-1')
+                            if 'cybexos-feature-steam' in script:
+                                write_pacman_pkg(cand, 'cybexos-feature-steam', '1.0-1')
+            return ''
+
+        # User manually installed ripgrep and cybexos-feature-tailscale (NOT Cybex-managed!).
+        write_pacman_pkg(self.live_root, 'ripgrep', '14.1.0-1')
+        write_pacman_pkg(self.live_root, 'cybexos-feature-tailscale', '1.0-1')
+        state = self.root / 'state-ordinary-features'
+        # Seed managed-features.json showing only cybexos-assistant is Cybex-managed!
+        arch_machine.write_managed_features(
+            ['cybexos-assistant'], state / 'managed-features.json',
+        )
+        arch_machine.write_managed_features(
+            ['cybexos-assistant'], self.live_root / arch_machine.MANAGED_FEATURES_REL,
+        )
+
+        # Edit live machine.json directly (NO machine_override!): enable steam + docker, disable assistant.
+        live_cfg = json.loads((self.live_root / 'etc/cybexos/machine.json').read_text())
+        live_cfg['features'] = {'assistant': False, 'docker': True, 'steam': True, 'tailscale': False}
+        (self.live_root / 'etc/cybexos/machine.json').write_text(json.dumps(live_cfg))
+
+        boot_state = {'id': 'boot-1'}
+        active_state = {'id': self.active_id}
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: active_state['id'],
+            boot_id_fn=lambda: boot_state['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # Ordinary local staging WITHOUT machine_override reconciles features!
+        rec = engine.stage_update('local')
+        su_script = next(s for s in unshare_scripts if ' -Su ' in s and 'pacman' in s)
+        self.assertIn('cybexos-feature-docker', su_script)
+        self.assertIn('cybexos-feature-steam', su_script)
+        self.assertIn('[multilib]', su_script)
+        # Removes Cybex-managed cybexos-assistant, NEVER removes unmanaged tailscale or ripgrep!
+        rs_scripts = [s for s in unshare_scripts if '-Rs --noconfirm' in s]
+        self.assertEqual(len(rs_scripts), 1)
+        self.assertIn('cybexos-assistant', rs_scripts[0])
+        self.assertNotIn('cybexos-feature-tailscale', rs_scripts[0])
+        self.assertNotIn('ripgrep', rs_scripts[0])
+
+        cand_root = self.roots_dir / rec['snapshotId']
+        self.assertEqual(
+            arch_machine.read_managed_features(cand_root / arch_machine.MANAGED_FEATURES_REL),
+            {'cybexos-feature-docker', 'cybexos-feature-steam'},
+        )
+
+        # Apply -> boot -> confirm syncs /var/lib/cybexos/managed-features.json!
+        engine.apply_update(rec['id'], rec['reviewToken'])
+        boot_state['id'] = 'boot-2'
+        active_state['id'] = rec['snapshotId']
+        engine.recover()
+        engine.confirm_update()
+        self.assertEqual(
+            arch_machine.read_managed_features(state / 'managed-features.json'),
+            {'cybexos-feature-docker', 'cybexos-feature-steam'},
+        )
+
+        # Rollback restores /var/lib/cybexos/managed-features.json from previous active root!
+        engine.rollback_update(rec['id'])
+        boot_state['id'] = 'boot-3'
+        active_state['id'] = self.active_id
+        engine.recover()
+        self.assertEqual(
+            arch_machine.read_managed_features(state / 'managed-features.json'),
+            {'cybexos-assistant'},
         )
 
 

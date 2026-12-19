@@ -99,6 +99,8 @@ class ArchBootTests(unittest.TestCase):
             check_script=has_checker,
         )
         self.assertIn('set cybexos_boot=pending', cfg)
+        self.assertIn('export cybexos_dir', cfg)
+        self.assertLess(cfg.index('fi\nexport cybexos_dir'), cfg.index('submenu '))
         self.assertIn('save_env -f $cybexos_dir/grubenv cybexos_boot', cfg)
         self.assertIn('load_env -f $cybexos_dir/grubenv', cfg)
         self.assertNotIn('$prefix/grubenv', cfg)
@@ -114,11 +116,21 @@ class ArchBootTests(unittest.TestCase):
         parsed = arch_boot.boot_entries(efi_dir=self.efi)
         self.assertGreaterEqual(len(parsed['children']), 3)
 
-        # Embedded standalone cfg must NOT overwrite $prefix, and efifwsetup must be bundled.
+        # Embedded standalone cfg must NOT overwrite $prefix, MUST export cybexos_dir,
+        # pass grub-script-check, and efifwsetup must be bundled.
         self.assertIn('efifwsetup', arch_boot.GRUB_STANDALONE_MODULES)
         self.assertNotIn('set prefix=', arch_boot._EMBEDDED_STANDALONE_CFG)
         self.assertIn('set cybexos_dir=($root)/EFI/CybexOS', arch_boot._EMBEDDED_STANDALONE_CFG)
+        self.assertIn('export cybexos_dir', arch_boot._EMBEDDED_STANDALONE_CFG)
+        self.assertLess(
+            arch_boot._EMBEDDED_STANDALONE_CFG.index('export cybexos_dir'),
+            arch_boot._EMBEDDED_STANDALONE_CFG.index('configfile $cybexos_dir/grub.cfg'),
+        )
         self.assertIn('configfile $cybexos_dir/grub.cfg', arch_boot._EMBEDDED_STANDALONE_CFG)
+        if has_checker:
+            embedded_file = self.root / 'standalone-embedded.cfg'
+            embedded_file.write_text(arch_boot._EMBEDDED_STANDALONE_CFG, encoding='utf-8')
+            arch_boot.validate_grub_cfg(embedded_file)
 
         # validate_grub_cfg respects injected runner even when grub-script-check is off PATH!
         runner_calls = []

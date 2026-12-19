@@ -550,6 +550,96 @@ class ArchMachineTests(unittest.TestCase):
         )
         self.assertEqual(rem_pkgs, ['cybexos-assistant'])
 
+    def test_validate_extra_kernel_params_shared_contract_and_managed_features_ownership(self):
+        # Accepts list or tuple, deduplicates preserving order, returns list[str].
+        self.assertEqual(
+            machine.validate_extra_kernel_params(('console=tty0', 'loglevel=4', 'console=tty0')),
+            ['console=tty0', 'loglevel=4'],
+        )
+        # Rejects non-list/tuple, >16 params, >256 chars, leading '=', whitespace/metachars.
+        with self.assertRaises(Failure):
+            machine.validate_extra_kernel_params('console=tty0')
+        with self.assertRaisesRegex(Failure, 'Too many'):
+            machine.validate_extra_kernel_params([f'opt{i}=1' for i in range(17)])
+        for bad in (
+            '',
+            '=x',
+            'a' * 257,
+            'quiet splash',
+            'console="tty0"',
+            "console='tty0'",
+            'foo;bar',
+            '$(reboot)',
+            123,
+        ):
+            with self.subTest(bad=bad), self.assertRaises(Failure):
+                machine.validate_extra_kernel_params([bad])
+
+        # Rejects all forbidden security/root/debug prefixes and exact tokens (case-insensitive).
+        forbidden_cases = [
+            'root=/dev/sda1', 'ROOT=/dev/sda1', 'rootflags=subvol=@', 'init=/bin/sh',
+            'rdinit=/bin/sh', 'lsm=none', 'apparmor=0', 'security=none', 'selinux=0',
+            'lockdown=none', 'mitigations=off', 'enforcing=0', 'rd.luks=0',
+            'rd.luks.name=a=b', 'cryptdevice=/dev/sda1:root', 'module.sig_enforce=0',
+            'rd.break', 'rd.break=pre-mount', 'rd.shell', 'systemd.debug_shell=1',
+            'systemd.debug-shell=1', 'systemd.unit=emergency.target',
+            'systemd.mask=apparmor.service', 'systemd.wants=debug-shell.service',
+            'spectre_v2=off', 'pti=off', 'nokaslr', 'NOKASLR',
+            'single', 'SINGLE', 'rescue', 'emergency', '1', 's', 'S', 'nosmt', 'rw',
+        ]
+        for bad_param in forbidden_cases:
+            with self.subTest(bad_param=bad_param), self.assertRaisesRegex(Failure, 'not allowed'):
+                machine.validate_extra_kernel_params([bad_param])
+
+        # Managed feature ownership: toggling a feature OFF removes Cybex-managed packages
+        # without ever removing unrelated user-installed packages!
+        managed_path = self.root / 'state/managed-features.json'
+        self.assertIsNone(machine.read_managed_features(managed_path))
+        machine.write_managed_features({'cybexos-assistant', 'cybexos-feature-docker'}, managed_path)
+        self.assertEqual(
+            machine.read_managed_features(managed_path),
+            {'cybexos-assistant', 'cybexos-feature-docker'},
+        )
+
+        # User manually installed switcheroo-control (NOT in managed-features.json).
+        prime_on = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': True, 'docker': False},
+            hardware={
+                'profile': None, 'nvidia': True, 'nvidiaOpen': True,
+                'nvidiaPrime': {'enable': True}, 'gpuVendors': ['intel', 'nvidia'],
+            },
+        ))
+        add1, rem1, next_managed1 = machine.reconcile_feature_packages(
+            prime_on,
+            installed={'cybexos-assistant', 'cybexos-feature-docker', 'switcheroo-control'},
+            managed=machine.read_managed_features(managed_path),
+        )
+        self.assertEqual(add1, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(rem1, ['cybexos-feature-docker'])
+        self.assertNotIn('switcheroo-control', next_managed1)
+        self.assertEqual(next_managed1, ['cybexos-assistant', 'cybexos-hardware-nvidia-open'])
+
+        # Later turning nvidiaPrime OFF removes cybexos-hardware-nvidia-open, NOT switcheroo-control!
+        prime_off = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': True, 'docker': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['intel']},
+        ))
+        add2, rem2, next_managed2 = machine.reconcile_feature_packages(
+            prime_off,
+            installed={'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control'},
+            managed=set(next_managed1),
+        )
+        self.assertEqual(add2, [])
+        self.assertEqual(rem2, ['cybexos-hardware-nvidia-open'])
+        self.assertNotIn('switcheroo-control', rem2)
+        self.assertEqual(next_managed2, ['cybexos-assistant'])
+
+        # Sync helper restores managed-features.json from root.
+        machine.write_managed_features(['cybexos-assistant'], self.root / machine.MANAGED_FEATURES_REL)
+        restored = machine.sync_managed_features_from_root(self.root, managed_path)
+        self.assertEqual(restored, ['cybexos-assistant'])
+        self.assertEqual(machine.read_managed_features(managed_path), {'cybexos-assistant'})
+
 
 if __name__ == '__main__':
     unittest.main()

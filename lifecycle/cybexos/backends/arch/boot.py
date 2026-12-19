@@ -95,6 +95,7 @@ menuentry 'Shut down' --class power {
 
 _EMBEDDED_STANDALONE_CFG = """search --no-floppy --file --set=root /EFI/CybexOS/grub.cfg
 set cybexos_dir=($root)/EFI/CybexOS
+export cybexos_dir
 configfile $cybexos_dir/grub.cfg
 """
 
@@ -453,6 +454,7 @@ def generate_grub_cfg(
         'if [ -z "${cybexos_dir}" ]; then',
         '  set cybexos_dir=($root)/EFI/CybexOS',
         'fi',
+        'export cybexos_dir',
         'if [ -s $cybexos_dir/grubenv ]; then',
         '  load_env -f $cybexos_dir/grubenv',
         'fi',

@@ -39,6 +39,7 @@ LIVE_STATE_PREFIXES = ('NetworkManager/system-connections/',)
 # Files owned exclusively by the candidate root (never merged from live).
 DEFAULT_CANDIDATE_WINS = frozenset({
     'cybexos/components.json',
+    'cybexos/managed-features.json',
     'cybexos/software.json',
     'cybexos/software-selected.json',
     'cybexos/release.json',
@@ -564,6 +565,20 @@ def reconcile(
     all_paths = sorted(
         _walk_rel_files(base) | _walk_rel_files(live) | _walk_rel_files(candidate)
     )
+    pacnew_entries: list[dict[str, Any]] = []
+    for rel in all_paths:
+        if not rel.endswith('.pacnew') or _is_skipped(rel, wins):
+            continue
+        base_entry = _snapshot_entry(base, rel)
+        cand_entry = _snapshot_entry(candidate, rel)
+        if cand_entry is not None and cand_entry != base_entry:
+            base_rel = rel[:-len('.pacnew')]
+            pacnew_entries.append({
+                'path': '/etc/' + base_rel,
+                'pacnewPath': '/etc/' + rel,
+                'relativePath': rel,
+                'reason': 'Package update wrote a .pacnew file alongside a locally modified config.',
+            })
 
     if fail_on_conflict:
         pre_conflicts: list[dict[str, Any]] = []
@@ -597,6 +612,7 @@ def reconcile(
                     {
                         'schema': 1,
                         'conflicts': pre_conflicts,
+                        'pacnew': pacnew_entries,
                         'conflictsDir': str(staging_dir) if staging_dir is not None else None,
                         'updatedAt': int(time.time()),
                     },
@@ -608,6 +624,8 @@ def reconcile(
                 'keptLive': [],
                 'tookCandidate': [],
                 'managedBackups': [],
+                'changed': [],
+                'pacnew': pacnew_entries,
                 'conflicts': pre_conflicts,
             }
 
@@ -618,6 +636,7 @@ def reconcile(
         kept_live: list[str] = []
         took_candidate: list[str] = []
         managed_backups: list[str] = []
+        changed: list[str] = []
         conflicts: list[dict[str, Any]] = []
 
         for rel in all_paths:
@@ -631,6 +650,7 @@ def reconcile(
                 if live_entry != cand_entry:
                     _write_entry(candidate, rel, live_entry, source_root=live)
                     preserved_live_state.append('/etc/' + rel)
+                    changed.append('/etc/' + rel)
                 continue
 
             if live_entry == base_entry:
@@ -643,6 +663,7 @@ def reconcile(
                 # Package did not change the file: preserve live's edit/addition/removal.
                 _write_entry(candidate, rel, live_entry, source_root=live)
                 kept_live.append('/etc/' + rel)
+                changed.append('/etc/' + rel)
                 continue
 
             if live_entry == cand_entry:
@@ -664,6 +685,7 @@ def reconcile(
                 _write_entry(candidate, rel, live_entry, source_root=live)
                 if cand_entry is not None:
                     _write_entry(candidate, conflict_rel, cand_entry, source_root=candidate)
+                changed.append('/etc/' + rel)
                 kept = 'live'
             else:
                 if live_entry is not None:
@@ -690,6 +712,7 @@ def reconcile(
             {
                 'schema': 1,
                 'conflicts': conflicts,
+                'pacnew': pacnew_entries,
                 'conflictsDir': str(staging_dir) if staging_dir is not None else None,
                 'updatedAt': int(time.time()),
             },
@@ -702,5 +725,7 @@ def reconcile(
         'keptLive': kept_live,
         'tookCandidate': took_candidate,
         'managedBackups': managed_backups,
+        'changed': sorted(set(changed)),
+        'pacnew': pacnew_entries,
         'conflicts': conflicts,
     }

@@ -1,7 +1,6 @@
 """Immediate retention policy and protected Btrfs snapshot + ESP blob cleanup for Arch Linux."""
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -110,6 +109,39 @@ class ArchMaintenance:
         if self.pending_path.exists():
             raise Failure('An interrupted storage cleanup awaits recovery.')
 
+    def _live_boot_protected_ids(self) -> set[str]:
+        """Collect snapshot IDs currently referenced by live `grubenv`, boot journal, or `pending.json`."""
+        protected: set[str] = set()
+        if self.pending_deploy_path.exists():
+            try:
+                pending_deploy = read(self.pending_deploy_path, {}) or {}
+            except (Failure, OSError):
+                pending_deploy = {}
+            if isinstance(pending_deploy, dict):
+                for key in ('snapshotId', 'previousSnapshotId', 'targetSnapshotId'):
+                    val = pending_deploy.get(key)
+                    if isinstance(val, str) and btrfs.ROOT_ID_RE.fullmatch(val):
+                        protected.add(val)
+        journal_path = self.state / 'arch-boot-journal.json'
+        if journal_path.exists():
+            try:
+                journal = read(journal_path, {}) or {}
+            except (Failure, OSError):
+                journal = {}
+            if isinstance(journal, dict):
+                for key in ('candidate', 'previous'):
+                    val = journal.get(key)
+                    if isinstance(val, str) and btrfs.ROOT_ID_RE.fullmatch(val):
+                        protected.add(val)
+        boot_state = arch_boot.read_boot_state(self.efi_dir)
+        for key in ('savedEntry', 'nextEntry'):
+            entry = boot_state.get(key) or ''
+            if isinstance(entry, str) and arch_boot.ENTRY_PREFIX in entry:
+                snap_id = entry.split(arch_boot.ENTRY_PREFIX, 1)[1].strip()
+                if btrfs.ROOT_ID_RE.fullmatch(snap_id):
+                    protected.add(snap_id)
+        return protected
+
     def status(self) -> dict[str, Any]:
         """Return public maintenance status matching NixOS's `maintenance.public_status()` shape."""
         effective = load_policy(self.state)
@@ -155,6 +187,8 @@ class ArchMaintenance:
 
         records: list[dict[str, Any]] = []
         aborted_intents: list[dict[str, Any]] = []
+        all_tx_snapshots: set[str] = set()
+        all_tx_base_snapshots: set[str] = set()
         tx_root = self.state / 'transactions'
         for tx_dir in sorted(tx_root.iterdir()):
             if not tx_dir.is_dir() or tx_dir.is_symlink():
@@ -166,6 +200,10 @@ class ArchMaintenance:
                 snap_id = record.get('snapshotId')
                 if not isinstance(snap_id, str):
                     continue
+                all_tx_snapshots.add(snap_id)
+                base_snap = record.get('baseSnapshotId')
+                if isinstance(base_snap, str):
+                    all_tx_base_snapshots.add(base_snap)
                 ended = shared_maintenance.Maintenance.ended(tx_dir)
                 records.append(record | {
                     'good': (tx_dir / 'good.json').exists(),
@@ -175,9 +213,14 @@ class ArchMaintenance:
                 })
                 continue
             intent = read(tx_dir / 'intent.json')
-            if isinstance(intent, dict) and not (tx_dir / 'retired.json').exists():
+            if isinstance(intent, dict):
                 snap_id = intent.get('snapshotId')
+                base_snap = intent.get('baseSnapshotId')
+                if isinstance(base_snap, str):
+                    all_tx_base_snapshots.add(base_snap)
                 if isinstance(snap_id, str):
+                    all_tx_snapshots.add(snap_id)
+                if isinstance(snap_id, str) and not (tx_dir / 'retired.json').exists():
                     ended = shared_maintenance.Maintenance.ended(tx_dir)
                     if ended is None:
                         created = intent.get('createdAt')
@@ -204,12 +247,7 @@ class ArchMaintenance:
             keep_ids.add(active_record['id'])
 
         live_tx = (read(self.status_path, {}) or {}).get('transaction')
-        pending_deploy = read(self.pending_deploy_path, {}) or {}
-        protected_snapshots: set[str] = {active_id}
-        if isinstance(pending_deploy, dict):
-            for key in ('snapshotId', 'previousSnapshotId', 'targetSnapshotId'):
-                if isinstance(pending_deploy.get(key), str):
-                    protected_snapshots.add(pending_deploy[key])
+        protected_snapshots: set[str] = {active_id} | self._live_boot_protected_ids()
         if active_record is not None and isinstance(active_record.get('previousSnapshotId'), str):
             protected_snapshots.add(active_record['previousSnapshotId'])
 
@@ -294,6 +332,11 @@ class ArchMaintenance:
                 continue
             if name in known_tx_snapshots or name in protected_snapshots:
                 continue
+            # Only consider @roots/<id> subvolumes demonstrably managed by Cybex OS:
+            # present in transactions/*, /efi/cybexos/snapshots/<id>.json, or initial root '1'.
+            if name not in all_tx_snapshots and name not in efi_by_id and name != '1':
+                protected_snapshots.add(name)
+                continue
             if name in efi_by_id:
                 created_at = int(efi_by_id[name].get('createdAt') or root_mtimes.get(name, now_ts))
                 if created_at < cutoff and len(confirmed) >= chosen['keepConfirmed']:
@@ -309,12 +352,21 @@ class ArchMaintenance:
                 else:
                     protected_snapshots.add(name)
 
-        # Reclaim dangling `<id>-base` snapshots whose main snapshot is already gone and unprotected.
+        # Reclaim dangling Cybex-managed `<id>-base` snapshots whose main snapshot is already gone.
         for name in actual_roots:
             if not name.endswith('-base'):
                 continue
             canonical = name[:-len('-base')]
             if canonical in protected_snapshots or canonical in eligible_snapshots:
+                continue
+            managed_base = (
+                canonical == '1'
+                or canonical in all_tx_snapshots
+                or canonical in efi_by_id
+                or name in all_tx_base_snapshots
+            )
+            if not managed_base:
+                protected_snapshots.add(canonical)
                 continue
             if canonical not in actual_root_set:
                 mtime = root_mtimes.get(name, now_ts)
@@ -444,16 +496,29 @@ class ArchMaintenance:
         self._publish(state='cleaning', error='', reviewToken=None)
         try:
             active_id = self._active_root_id()
-            protected = set(job.get('protectedSnapshots') or []) | {active_id}
+            if self.pending_deploy_path.exists():
+                raise Failure(
+                    'Finish or recover the current deployment before storage cleanup.'
+                )
+            protected = (
+                set(job.get('protectedSnapshots') or [])
+                | {active_id}
+                | self._live_boot_protected_ids()
+            )
 
             if job.get('phase') == 'snapshots':
                 with self._roots_context() as roots_dir:
                     for snap_id in job.get('snapshots') or []:
+                        if self.pending_deploy_path.exists():
+                            raise Failure(
+                                'Finish or recover the current deployment before storage cleanup.'
+                            )
+                        live_protected = protected | self._live_boot_protected_ids()
                         if snap_id.endswith('-base'):
                             target = roots_dir / snap_id
                             if target.exists():
                                 btrfs.delete_snapshot(
-                                    target, protected_ids=protected, active_id=active_id,
+                                    target, protected_ids=live_protected, active_id=active_id,
                                     run=self.run,
                                 )
                             continue
@@ -461,7 +526,7 @@ class ArchMaintenance:
                             target = roots_dir / target_name
                             if target.exists():
                                 btrfs.delete_snapshot(
-                                    target, protected_ids=protected, active_id=active_id,
+                                    target, protected_ids=live_protected, active_id=active_id,
                                     run=self.run,
                                 )
                         arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
@@ -481,24 +546,24 @@ class ArchMaintenance:
             if job.get('phase') == 'efi':
                 remaining_manifests = arch_boot.load_snapshots(self.efi_dir)
                 if remaining_manifests:
-                    kept_ids = {m['id'] for m in remaining_manifests}
-                    gc_result = arch_boot.gc_blobs(self.efi_dir, kept_ids)
-                    reclaimed += gc_result['reclaimedBytes']
                     grub_runner = (
                         self.run
                         if (self.check_grub_script and self.grub_script_check is None
                             and shutil.which('grub-script-check') is None)
                         else None
                     )
-                    with contextlib.suppress(Failure):
-                        arch_boot.generate_grub_cfg(
-                            self.efi_dir,
-                            remaining_manifests,
-                            default_id=active_id,
-                            check_script=self.check_grub_script,
-                            grub_script_check=self.grub_script_check,
-                            run=grub_runner,
-                        )
+                    # Regenerate and validate grub.cfg BEFORE gc_blobs; surface any GRUB error!
+                    arch_boot.generate_grub_cfg(
+                        self.efi_dir,
+                        remaining_manifests,
+                        default_id=active_id,
+                        check_script=self.check_grub_script,
+                        grub_script_check=self.grub_script_check,
+                        run=grub_runner,
+                    )
+                    kept_ids = {m['id'] for m in remaining_manifests}
+                    gc_result = arch_boot.gc_blobs(self.efi_dir, kept_ids)
+                    reclaimed += gc_result['reclaimedBytes']
 
                 result = self._publish(
                     state='done',

@@ -508,6 +508,61 @@ def resolve_software_item(
     return 'unavailable', None, None
 
 
+def load_arch_apps_spec(source: str | Path | None = None) -> dict[str, str]:
+    """Load the `apps` delivery map from `arch-packages.json` (`id -> repo:pkg|flathub:id|vendor:id`)."""
+    src = resolve_software_source(source)
+    override_path = src / 'arch-packages.json'
+    if not override_path.is_file():
+        return {}
+    data = read(override_path, {})
+    apps = data.get('apps') if isinstance(data, dict) else None
+    if not isinstance(apps, dict):
+        return {}
+    return {
+        k: v for k, v in apps.items()
+        if isinstance(k, str) and isinstance(v, str)
+    }
+
+
+def resolve_catalogue_entry(
+    app: dict[str, Any],
+    *,
+    source: str | Path | None = None,
+    vendor_dirs: tuple[Path, ...] | list[Path] = DEFAULT_VENDOR_DIRS,
+    mapping: dict[str, str | None] | None = None,
+    vendor_recipes: dict[str, dict[str, Any]] | None = None,
+    apps_spec: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Resolve a catalogue app entry to its Arch delivery (`native`, `vendor`, or `flathub`)."""
+    src = resolve_software_source(source)
+    pkg_map = mapping if mapping is not None else load_arch_mapping(src)
+    recipes = vendor_recipes if vendor_recipes is not None else load_vendor_recipes(vendor_dirs)
+    specs = apps_spec if apps_spec is not None else load_arch_apps_spec(src)
+
+    attribute = str(app.get('attribute') or '')
+    app_id = str(app.get('id') or '')
+    kind, resolved_pkg, vendor = resolve_software_item(attribute, pkg_map, recipes)
+    if vendor is None and app_id:
+        vendor = recipes.get(app_id)
+        if vendor is not None and kind == 'unavailable':
+            kind = 'vendor'
+            resolved_pkg = vendor_package_name(vendor)
+
+    delivery = 'native' if kind == 'pacman' else ('vendor' if kind == 'vendor' else 'flathub')
+    flathub_id = app.get('appstream') if delivery == 'flathub' else None
+    if delivery == 'flathub' and not flathub_id and app_id:
+        spec = specs.get(app_id, '')
+        if spec.startswith('flathub:'):
+            flathub_id = spec.split(':', 1)[1].strip() or None
+    return {
+        'delivery': delivery,
+        'package': resolved_pkg,
+        'archPackage': resolved_pkg if kind == 'pacman' else None,
+        'vendorRecipe': vendor['id'] if vendor else None,
+        'flathub': flathub_id,
+    }
+
+
 def _parse_pacman_search(output: str) -> list[dict[str, str]]:
     """Parse `pacman -Ss` output into catalogue-compatible search rows."""
     rows: list[dict[str, str]] = []
