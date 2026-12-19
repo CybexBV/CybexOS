@@ -137,6 +137,23 @@ test("permissions retry once through graphical authorization using a bounded fix
     assert.ok(calls.setup > 0);
 });
 
+test("the privileged retry passes the installation's base, so Arch Linux uses /usr/bin/pkexec", () => {
+    assert.match(source, /readonly property string base: OsBase\.base/);
+    assert.match(source, /TailscaleHelpers\.command\(value, privileged, actionProc\.login, root\.base\)/);
+    for (const [base, pkexec] of [["arch", "/usr/bin/pkexec"], ["nixos", "/run/wrappers/bin/pkexec"], [undefined, "/run/wrappers/bin/pkexec"]]) {
+        const { state: s, flush } = service();
+        s.base = base;
+        s.signIn();
+        assert.equal(s.actionProc.command[0], "timeout", "an unprivileged try never names pkexec");
+        s.actionProc.running = false;
+        s.actionProc.errorText = "Access denied: prefs write access denied";
+        s.finishAction(1);
+        flush();
+        assert.deepEqual(s.actionProc.command, H.command(true, true, s.actionProc.login, base));
+        assert.equal(s.actionProc.command[0], pkexec, String(base));
+    }
+});
+
 test("reconnect preserves preferences and stopping a pending sign-in disconnects without logout", () => {
     const { state: s } = service();
     s.backendState = "Stopped";

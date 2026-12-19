@@ -18,7 +18,9 @@ PageScroll {
     Notice {
         width: parent.width
         glyph: "shield-lock"
-        text: I18n.tr("Every change to NixOS apps is a checked system update. Your previous system stays available as a fallback if something goes wrong.")
+        text: OsBase.arch
+            ? I18n.tr("Every change to Arch Linux apps is a checked system update. Your previous system stays available as a fallback if something goes wrong.")
+            : I18n.tr("Every change to NixOS apps is a checked system update. Your previous system stays available as a fallback if something goes wrong.")
     }
     Notice {
         width: parent.width
@@ -88,7 +90,10 @@ PageScroll {
         width: parent.width
         visible: root.groups.personal.length > 0
         text: I18n.tr("From your configuration")
-        detail: I18n.tr("Change these in /etc/nixos")
+        // Arch Linux: packages installed with pacman outside Software, and
+        // the extras /etc/cybexos/machine.json chooses.
+        detail: OsBase.arch ? I18n.tr("Change these in /etc/cybexos/machine.json or with pacman")
+            : I18n.tr("Change these in /etc/nixos")
     }
     Repeater {
         model: root.groups.personal

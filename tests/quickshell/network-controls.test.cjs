@@ -85,7 +85,7 @@ test("the Tailscale switch issues exactly one requested state change", () => {
     assert.doesNotMatch(toggle, /execDetached/);
     assert.match(singleton, /function setRunning\(value\)/);
     assert.doesNotMatch(singleton, /execDetached\(\["tailscale"/);
-    assert.match(singleton, /actionProc\.command = TailscaleHelpers\.command\(value, privileged, actionProc\.login\)/);
+    assert.match(singleton, /actionProc\.command = TailscaleHelpers\.command\(value, privileged, actionProc\.login, root\.base\)/);
 });
 
 test("wired monitoring is ref-counted by each visible Network consumer", () => {

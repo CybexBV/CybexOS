@@ -14,6 +14,10 @@ SettingsPage {
     readonly property var status: Maintenance.snapshot
     readonly property var draft: RetentionDraft.draft
     readonly property bool dirty: RetentionDraft.dirty
+    // Arch Linux keeps Btrfs system snapshots, not a Nix store, and saves the
+    // cleanup preferences at once instead of building a system change.
+    readonly property bool arch: OsBase.arch
+    readonly property bool immediatePolicy: OsBase.capabilities.immediateMaintenancePolicy === true
     Binding { target: Maintenance; property: "watched"; value: page.visible && Settings.panelOpen }
     Component.onCompleted: Maintenance.refresh()
 
@@ -24,7 +28,9 @@ SettingsPage {
             visible: page.section === "storage"
             ValueRow { width: parent.width; label: I18n.tr("Available space"); value: Maintenance.bytes(page.status.space.available) + " / " + Maintenance.bytes(page.status.space.total); valueColor: page.status.space.low ? Theme.amber : Theme.textMid }
             SettingsHint { width: parent.width; visible: page.status.space.low === true; text: I18n.tr("Storage is running low. Review cleanup before building another deployment."); tone: "warning" }
-            SettingsHint { width: parent.width; text: I18n.tr("Cleanup removes obsolete system references and unreachable Nix store contents. Documents, downloads, application data and saved personal configuration stay yours.") }
+            SettingsHint { width: parent.width; text: page.arch
+                ? I18n.tr("Cleanup removes old system snapshots and the kernels only they still use. Documents, downloads, application data and saved personal configuration stay yours.")
+                : I18n.tr("Cleanup removes obsolete system references and unreachable Nix store contents. Documents, downloads, application data and saved personal configuration stay yours.") }
             ValueRow {
                 width: parent.width; label: I18n.tr("System cleanup")
                 value: Maintenance.busy ? I18n.tr("Working…") : page.status.state || ""
@@ -35,11 +41,14 @@ SettingsPage {
             ValueRow {
                 width: parent.width; visible: Maintenance.ready; label: I18n.tr("Recovery points to retire")
                 value: String((page.status.candidates || []).length)
-                hint: I18n.format("Estimated system contents: %1. Shared paths stay while another profile or recovery point needs them.",
-                    [Maintenance.bytes(page.status.estimatedBytes)])
+                hint: page.arch
+                    ? I18n.format("Estimated system snapshot contents: %1. A kernel stays while another recovery point needs it.",
+                        [Maintenance.bytes(page.status.estimatedBytes)])
+                    : I18n.format("Estimated system contents: %1. Shared paths stay while another profile or recovery point needs them.",
+                        [Maintenance.bytes(page.status.estimatedBytes)])
                 SettingsAction { text: I18n.tr("Clean reviewed items"); enabled: Maintenance.ready; danger: true; onTriggered: Maintenance.clean() }
             }
-            ValueRow { width: parent.width; visible: page.status.reclaimedBytes !== undefined; label: I18n.tr("Last cleanup removed"); value: Maintenance.bytes(page.status.reclaimedBytes); hint: I18n.tr("Uncompressed store contents; filesystem space can differ.") }
+            ValueRow { width: parent.width; visible: page.status.reclaimedBytes !== undefined; label: I18n.tr("Last cleanup removed"); value: Maintenance.bytes(page.status.reclaimedBytes); hint: page.arch ? I18n.tr("System snapshots share unchanged files; filesystem space can differ.") : I18n.tr("Uncompressed store contents; filesystem space can differ.") }
         }
         SettingsGroup {
             width: parent.width; title: I18n.tr("Recovery points")
@@ -66,7 +75,7 @@ SettingsPage {
         SettingsGroup {
             width: parent.width; title: I18n.tr("Retention")
             visible: page.section === "recovery"
-            changeTag: "restart"
+            changeTag: page.immediatePolicy ? "admin" : "restart"
             SwitchRow {
                 width: parent.width; label: I18n.tr("Automatic weekly cleanup"); searchAnchor: "storage-automatic"
                 checked: page.draft.automatic
@@ -77,7 +86,8 @@ SettingsPage {
             // review); the updater's own term stays in the hint.
             SelectRow {
                 width: parent.width; label: I18n.tr("Recovery points to keep")
-                hint: I18n.tr("Only systems that started and were confirmed count (confirmed deployments).")
+                hint: page.arch ? I18n.tr("Only system snapshots that started and were confirmed count.")
+                    : I18n.tr("Only systems that started and were confirmed count (confirmed deployments).")
                 model: [5, 10, 20, 50, 100].map(v => ({value:v, label:String(v)})); current: page.draft.keepConfirmed
                 onPicked: value => RetentionDraft.edit({keepConfirmed:value})
             }
@@ -89,9 +99,11 @@ SettingsPage {
             ValueRow {
                 width: parent.width; label: I18n.tr("Cleanup preferences")
                 hint: RetentionDraft.dirty && SettingsChanges.systemBusy && !Maintenance.busy
-                    ? I18n.tr("Prepare these after the current system change is finished.") : ""
+                    ? (page.immediatePolicy ? I18n.tr("Save these after the current update is finished.")
+                        : I18n.tr("Prepare these after the current system change is finished."))
+                    : page.immediatePolicy ? I18n.tr("Saved at once. No restart needed.") : ""
                 SettingsAction { text: I18n.tr("Discard"); enabled: RetentionDraft.dirty; onTriggered: RetentionDraft.discard() }
-                SettingsAction { text: I18n.tr("Prepare change"); primary: true; enabled: RetentionDraft.canPrepare; onTriggered: RetentionDraft.prepare() }
+                SettingsAction { text: page.immediatePolicy ? I18n.tr("Save") : I18n.tr("Prepare change"); primary: true; enabled: RetentionDraft.canPrepare; onTriggered: RetentionDraft.prepare() }
             }
         }
         SettingsHint { width: parent.width; visible: page.section === "recovery" && RetentionDraft.conflict; tone: "warning"; text: I18n.tr("Cleanup preferences changed elsewhere. Discard your draft and review the current preferences.") }

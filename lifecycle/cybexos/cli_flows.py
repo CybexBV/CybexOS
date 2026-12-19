@@ -567,9 +567,14 @@ def _resolve_catalogue_app(query):
     return None
 
 
+def _normalize_source(source):
+    return 'nix' if source == 'arch' else source
+
+
 def _resolve_install_target(name, source):
     """Classify an app target into ('flathub', id, label) or ('nix', attr, label)."""
     from . import flathub, software
+    source = _normalize_source(source)
     if source == 'flathub':
         if not flathub.valid_id(name):
             raise Failure(f"'{name}' is not a valid Flathub app ID (for example org.gimp.GIMP). Run 'cybex apps search {name}'.")
@@ -613,11 +618,12 @@ def handle_apps(args, *, json_mode=False, style=None):
     style = style or fmt.Style()
     cli.require_installed()
     action = args.apps_action
+    source = _normalize_source(getattr(args, 'source', 'auto'))
 
     if action == 'list':
-        nix_inv = (_native_inventory() if args.source in ('all', 'nix')
+        nix_inv = (_native_inventory() if source in ('all', 'nix')
                    else {'selected': [], 'desired': [], 'packages': []})
-        fh_state = flathub.status() if args.source in ('all', 'flathub') else {'installed': []}
+        fh_state = flathub.status() if source in ('all', 'flathub') else {'installed': []}
         if json_mode:
             print(json.dumps({'nix': nix_inv, 'flathub': fh_state}))
             return
@@ -627,7 +633,7 @@ def handle_apps(args, *, json_mode=False, style=None):
     if action == 'search':
         query = ' '.join(args.query).strip()
         nix_rows, fh_rows, fh_note = [], [], ''
-        if args.source in ('all', 'nix'):
+        if source in ('all', 'nix'):
             found = _native_search(query)
             selected = set(found.get('desired') or found.get('selected') or [])
             installed_names = {p.get('name') for p in found.get('packages') or []}
@@ -635,15 +641,15 @@ def handle_apps(args, *, json_mode=False, style=None):
                 row | {'installed': row['attribute'] in selected or row['name'] in installed_names}
                 for row in found.get('results') or []
             ]
-        if args.source in ('all', 'flathub') and query:
+        if source in ('all', 'flathub') and query:
             if flathub.enabled():
                 try:
                     fh_rows = (flathub.search(query).get('results') or [])
                 except Failure as error:
-                    if args.source == 'flathub':
+                    if source == 'flathub':
                         raise
                     fh_note = f'Flathub search skipped: {error}'
-            elif args.source == 'flathub':
+            elif source == 'flathub':
                 raise Failure('Flathub is turned off on this computer.')
         if json_mode:
             print(json.dumps({'query': query, 'nix': nix_rows, 'flathub': fh_rows}))
@@ -776,21 +782,21 @@ def handle_apps(args, *, json_mode=False, style=None):
 
         fh_remove, nix_remove = [], []
         for raw in args.names:
-            if args.source in ('auto', 'flathub') and raw in fh_system:
+            if source in ('auto', 'flathub') and raw in fh_system:
                 raise Failure(f"'{raw}' is installed for every account on this computer, not from Software. "
                               f"Remove it with 'flatpak uninstall --system {raw}'.")
-            if args.source in ('auto', 'flathub') and raw in fh_installed:
+            if source in ('auto', 'flathub') and raw in fh_installed:
                 fh_remove.append(raw)
                 continue
-            if args.source == 'flathub' and raw.casefold() in fh_by_name:
+            if source == 'flathub' and raw.casefold() in fh_by_name:
                 fh_remove.append(fh_by_name[raw.casefold()])
                 continue
             matched = _resolve_catalogue_app(raw)
             attr = matched['attribute'] if matched else raw
-            if args.source in ('auto', 'nix') and attr in current_desired:
+            if source in ('auto', 'nix') and attr in current_desired:
                 nix_remove.append(attr)
                 continue
-            if args.source == 'auto' and raw.casefold() in fh_by_name:
+            if source == 'auto' and raw.casefold() in fh_by_name:
                 fh_remove.append(fh_by_name[raw.casefold()])
                 continue
             owned = next(

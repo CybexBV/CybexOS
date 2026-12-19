@@ -11,9 +11,13 @@ import "InputDraft.js" as Draft
 // review) prepares both together: one build and one restart. Each format
 // row's caption reads the result back just before its choices ("Now 19:16",
 // "15° outside"), in the interface face: it is a phrase, not a code.
+// On Arch Linux (OsBase capability immediateRegion) Apply changes the
+// timezone at once and sets the language for the next sign-in: nothing is
+// built and nothing waits for a restart.
 SettingsPage {
     id: page
     pageReset: true
+    readonly property bool immediate: OsBase.capabilities.immediateRegion === true
     readonly property SystemSettingsBackend service: SystemSettings.region
     property string timezoneQuery: ""
     property string localeQuery: ""
@@ -37,13 +41,14 @@ SettingsPage {
     overlay: ApplyBar {
         id: applyBar
         pending: RegionDrafts.dirty
-        title: I18n.tr("System change not prepared yet")
+        title: page.immediate ? I18n.tr("Change not applied yet") : I18n.tr("System change not prepared yet")
         detail: page.draftText + " · " + (SettingsChanges.systemBusy && !page.service.busy
             ? I18n.tr("finish the current system change first")
+            : page.immediate ? I18n.tr("needs an administrator")
             : I18n.tr("needs an administrator and a restart"))
         busy: page.service.busy
         applyEnabled: page.service.loaded && !SettingsChanges.systemBusy
-        applyText: I18n.tr("Prepare change")
+        applyText: page.immediate ? I18n.tr("Apply") : I18n.tr("Prepare change")
         onDiscard: RegionDrafts.discard()
         onApply: RegionDrafts.prepare()
     }
@@ -72,6 +77,11 @@ SettingsPage {
         spacing: Theme.settingsGroupSpacing
 
         SystemServiceStatus { width: parent.width; service: page.service; notice: page.service.message }
+        SettingsHint {
+            width: parent.width
+            visible: page.immediate
+            text: I18n.tr("A new timezone applies at once. A new language takes effect the next time you sign in.")
+        }
         // A prepared change is the deployment's now: say where it stands
         // until the restart that uses it.
         SettingsHint {
@@ -85,7 +95,7 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("System timezone")
-            changeTag: "restart"
+            changeTag: page.immediate ? "admin" : "restart"
             DraftFieldRow {
                 width: parent.width
                 label: I18n.tr("Find a timezone")
@@ -103,7 +113,8 @@ SettingsPage {
                     I18n.format("%1 (current)", [RegionDrafts.timezone]))
                 disabledReason: page.disabledReason
                 hint: RegionDrafts.timezoneDirty
-                    ? I18n.format("Was %1 · applies after a restart", [RegionDrafts.originalTimezone.replace(/_/g, " ")])
+                    ? (page.immediate ? I18n.format("Was %1 · applies at once", [RegionDrafts.originalTimezone.replace(/_/g, " ")])
+                        : I18n.format("Was %1 · applies after a restart", [RegionDrafts.originalTimezone.replace(/_/g, " ")]))
                     : I18n.tr("Changes the timezone for everyone on this computer.")
                 onPicked: value => RegionDrafts.timezone = value
                 onResetRequested: RegionDrafts.discardTimezone()
@@ -112,7 +123,7 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("System language")
-            changeTag: "restart"
+            changeTag: page.immediate ? "admin" : "restart"
             DraftFieldRow {
                 width: parent.width
                 label: I18n.tr("Find a locale")
@@ -132,7 +143,9 @@ SettingsPage {
                 }), page.localeQuery, RegionDrafts.locale, I18n.format("%1 (current)", [RegionDrafts.locale]))
                 disabledReason: page.disabledReason
                 hint: RegionDrafts.localeDirty
-                    ? I18n.format("Was %1 · applies after a restart", [I18n.localeName(RegionDrafts.originalLocale)])
+                    ? (page.immediate ? I18n.format("Was %1 · applies at your next sign-in", [I18n.localeName(RegionDrafts.originalLocale)])
+                        : I18n.format("Was %1 · applies after a restart", [I18n.localeName(RegionDrafts.originalLocale)]))
+                    : page.immediate ? I18n.tr("Cybex OS installs the language you choose. Explicit regional format overrides are preserved.")
                     : I18n.tr("Installed locales only. Explicit regional format overrides are preserved.")
                 onPicked: value => RegionDrafts.locale = value
                 onResetRequested: RegionDrafts.discardLocale()

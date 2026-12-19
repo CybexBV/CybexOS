@@ -29,7 +29,9 @@ Its `roles` list the apps Software's home offers for each everyday job
 
 Regenerate before each release, after updating `flake.lock`.
 `scripts/software-catalogue --check` verifies the catalogue against
-`sources.json` and the icons without network access.
+`sources.json` and the icons without network access, and that
+`arch-packages.json` resolves every app, profile and role for Arch Linux
+([below](#arch-linux)).
 
 Screenshots are not shipped. Software loads them from Flathub's media server
 when someone opens an app's page. Icons and screenshots belong to their
@@ -80,6 +82,39 @@ package's own `icon` file from cache.nixos.org (a hicolor `share/icons`
 path). Ghostty, Alacritty, foot and Thunar use theirs this way, and Brave
 Origin its own from the package built here. These icons belong to their
 projects too.
+
+## Arch Linux
+
+On Arch Linux the same list, profiles and roles install from Arch's own
+repositories. `arch-packages.json` records, by hand, where each one comes
+from there. Each answer is one of:
+
+- `core:NAME`, `extra:NAME` or `multilib:NAME`: Arch's own package, from the
+  repository it is in;
+- `cybexos:NAME`: a free package from the `[cybexos]` repository (Folio,
+  T3 Code, the profile feature packages), one `arch/repo/allowlist.json`
+  allows;
+- `vendor:NAME`: a proprietary or unpackaged app the computer downloads from
+  its maker and checks against the hash in its `arch/vendor/*.json` recipe
+  (Google Chrome, Brave Origin);
+- `flathub:ID`: the app's own Flathub ID, for apps Arch only has in the AUR
+  or not at all. Software never builds from the AUR;
+- `web`: a Cybex OS mail handler (Gmail, Outlook), nothing to install.
+
+`apps` answers for every app, `profiles` for each profile's feature packages
+and what it includes, and `roles` for every default-app option (an option
+included with Cybex OS needs a system package). The file's other top-level
+keys are the flat map the Arch updater reads
+(`lifecycle/cybexos/backends/arch/software.py`): each Nixpkgs attribute the
+list names, and the Arch package it installs, or `null` when it comes from a
+vendor recipe or Flathub. `--check` refuses the file when any app, profile or
+option lacks a valid answer, a Flathub ID differs from the app's own, or the
+flat map disagrees with the answers.
+
+Check a package name against Arch's package lists (`pacman -Si NAME` on an
+Arch machine, or [archlinux.org/packages](https://archlinux.org/packages/))
+before changing it. An app that moves from the AUR into `[extra]` should
+switch from `flathub:` to its package.
 
 ## What a profile includes
 

@@ -17,6 +17,9 @@ Rectangle {
         && service.selectedScope !== (service.deployment.scope || "")
 
     function scopeName(scope) {
+        // Arch Linux updates its packages and Cybex OS as one.
+        if (!service.separateSources && ["both", "upstream", "cybexos"].includes(scope))
+            return I18n.tr("Arch Linux and Cybex OS");
         return scope === "both" ? I18n.tr("NixOS packages and Cybex OS")
             : scope === "upstream" ? I18n.tr("NixOS packages")
             : scope === "cybexos" ? I18n.tr("Cybex OS")
@@ -105,12 +108,12 @@ Rectangle {
         }
 
         Heading {
-            visible: root.service.sourcesLoaded && root.service.sources.upstream.state === "available"
+            visible: root.service.separateSources && root.service.sourcesLoaded && root.service.sources.upstream.state === "available"
                 && root.service.sources.cybexos.state === "available"
             text: I18n.tr("Sources to include")
         }
         Repeater {
-            model: root.service.sourcesLoaded && root.service.sources.upstream.state === "available"
+            model: root.service.separateSources && root.service.sourcesLoaded && root.service.sources.upstream.state === "available"
                 && root.service.sources.cybexos.state === "available" ? ["upstream", "cybexos"] : []
             delegate: Row {
                 id: sourceRow

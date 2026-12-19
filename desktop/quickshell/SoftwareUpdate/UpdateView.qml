@@ -159,6 +159,18 @@ Item {
                     + "\n" + (service.automatic.prepare
                         ? I18n.tr("Update checks remain enabled. Cybex OS will check again automatically.")
                         : I18n.tr("Check again later. You don't need to restart or change your update sources.")) };
+        // Arch Linux's calm waits: nothing for the person to do, and the
+        // running system is untouched, so no warning colour.
+        case "held":
+            return service.repoHold.kind === "rebuild"
+                ? { tone: "neutral", busy: false, title: service.holdTitle,
+                    body: I18n.tr("Arch Linux has newer packages than a Cybex OS package was built for. It is being rebuilt to match. Your current system is unchanged.")
+                        + "\n" + (service.automatic.prepare
+                            ? I18n.tr("The update is prepared again by itself once the rebuild is published.")
+                            : I18n.tr("Check again later to prepare the update once the rebuild is published.")) }
+                : { tone: "neutral", busy: false, title: service.holdTitle,
+                    body: I18n.tr("Cybex OS tests each day's Arch Linux packages before computers install them. Your current system is unchanged.")
+                        + "\n" + I18n.tr("Updates continue by themselves once the check passes. You don't need to do anything.") };
         case "preparing":
             return { tone: "accent", busy: true, title: I18n.tr("Getting the update ready"),
                 body: service.automatic.prepare && service.automatic.tools && deployment.scope === "apps"
@@ -168,12 +180,15 @@ Item {
             return { tone: "accent", busy: true, title: I18n.tr("Installing the update"),
                 body: deployment.state === "firmware"
                     ? I18n.tr("Installing device firmware. Keep your computer on and external power connected. Follow any device instructions below.")
+                    : service.restartToInstall
+                    ? I18n.tr("Setting up the new system. What runs now stays as it is until you restart.")
                     : I18n.tr("This takes a few minutes. Keep your computer on. The desktop may restart briefly; this window opens again by itself.") };
         case "restart":
             if (firmware.needsShutdown)
                 return { tone: "warn", busy: false, title: I18n.tr("Shut down to finish updating"),
                     body: I18n.tr("This device firmware requires a full shutdown. Save your work, shut down, then turn your computer on again.") };
-            return { tone: "warn", busy: false, title: I18n.tr("Restart to finish updating"),
+            return { tone: "warn", busy: false, title: service.restartToInstall && deployment.state === "awaiting-boot"
+                    ? I18n.tr("Restart to finish installing the update") : I18n.tr("Restart to finish updating"),
                 body: I18n.tr("The update is installed and starts the next time you restart. Save your work first.") };
         case "finishing":
             return { tone: "accent", busy: true, title: I18n.tr("Finishing the update"),
@@ -470,7 +485,8 @@ Item {
             objectName: "updateActivity"
             visible: root.page === "installing" && root.deployment.state !== "firmware"
             width: parent.width
-            text: root.installStep === 1 ? I18n.tr("Installing the new version and checking it…")
+            text: root.installStep === 1 ? (root.service.restartToInstall ? I18n.tr("Setting up the new system for the next restart…")
+                    : I18n.tr("Installing the new version and checking it…"))
                 : I18n.tr("Waiting for authorisation…")
             color: Theme.textHi
             horizontalAlignment: Text.AlignHCenter
@@ -487,7 +503,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.scaled(8)
             Repeater {
-                model: ["cybexos", "nixos", "kernel"].filter(id => !!root.installed[id])
+                model: ["cybexos", "nixos", "arch", "kernel"].filter(id => !!root.installed[id])
                 delegate: Rectangle {
                     id: fact
                     required property string modelData
@@ -616,8 +632,9 @@ Item {
         }
 
         // Source choice before a manual download, when both have updates.
+        // Arch Linux installs both together, so it offers no choice.
         Column {
-            visible: root.page === "available" && root.bothAvailable && root.chooseSources
+            visible: root.page === "available" && root.bothAvailable && root.chooseSources && root.service.separateSources
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.scaled(8)
             Repeater {
@@ -716,12 +733,12 @@ Item {
             spacing: Theme.scaled(10)
 
             UpdateButton {
-                visible: root.page === "available" && root.bothAvailable
+                visible: root.page === "available" && root.bothAvailable && root.service.separateSources
                 text: root.chooseSources ? I18n.tr("Hide sources") : I18n.tr("Choose sources")
                 onTriggered: root.chooseSources = !root.chooseSources
             }
             UpdateButton {
-                visible: ["problem", "waiting"].includes(root.page) || (root.page === "confirm" && root.service.error !== "")
+                visible: ["problem", "waiting", "held"].includes(root.page) || (root.page === "confirm" && root.service.error !== "")
                 text: root.problemDetails ? I18n.tr("Hide details") : I18n.tr("Show details")
                 onTriggered: root.problemDetails = !root.problemDetails
             }
@@ -753,12 +770,15 @@ Item {
             }
             UpdateButton {
                 objectName: "updateCheck"
-                visible: root.page === "current" || (root.page === "problem" && root.problem === "check")
+                visible: ["current", "held"].includes(root.page) || (root.page === "problem" && root.problem === "check")
                 primary: root.page === "problem"
                 tone: root.current.tone
-                text: root.page === "current" ? I18n.tr("Check again") : I18n.tr("Try again")
-                enabled: !root.service.busy
-                onTriggered: { root.service.refreshStatus(); root.service.check(true); }
+                text: root.page === "problem" ? I18n.tr("Try again") : I18n.tr("Check again")
+                enabled: !root.service.busy && !(root.page === "held" && root.service.requestPending)
+                onTriggered: {
+                    if (root.page === "held") root.service.retryHold();
+                    else { root.service.refreshStatus(); root.service.check(true); }
+                }
             }
             UpdateButton {
                 objectName: "updatePrimary"
@@ -874,7 +894,8 @@ Item {
                 Text {
                     objectName: "updateError"
                     width: parent.width
-                    text: root.service.error || root.deployment.phase || I18n.tr("No further details were reported.")
+                    text: root.service.error || (root.service.repoHold ? root.service.repoHold.reason : "")
+                        || root.deployment.phase || I18n.tr("No further details were reported.")
                     color: Theme.textMid
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.typography.metadata

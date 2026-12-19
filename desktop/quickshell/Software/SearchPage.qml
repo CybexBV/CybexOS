@@ -151,7 +151,9 @@ PageScroll {
     }
     Text {
         width: parent.width
-        text: I18n.tr("Everything else in NixOS: command-line tools, libraries and other apps. Each is checked before you can add it to the queue, so it arrives ready to use.")
+        text: OsBase.arch
+            ? I18n.tr("Everything else in Arch Linux's repositories: command-line tools, libraries and other apps. Each is checked before you can add it to the queue, so it arrives ready to use.")
+            : I18n.tr("Everything else in NixOS: command-line tools, libraries and other apps. Each is checked before you can add it to the queue, so it arrives ready to use.")
         color: Theme.textDim
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
@@ -167,7 +169,8 @@ PageScroll {
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: I18n.tr("Searching NixOS packages… The first search takes a minute while the list is built.")
+            text: OsBase.arch ? I18n.tr("Searching Arch Linux packages…")
+                : I18n.tr("Searching NixOS packages… The first search takes a minute while the list is built.")
             color: Theme.textDim
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary

@@ -22,6 +22,15 @@ does not have fails instead. The theme is then linked into
 the person's own and is left alone. `remove` takes the links and the root
 away again, and Nix frees the space at its next collection.
 
+On Arch Linux (base "arch" in /etc/cybexos/release.json) there is no Nix
+store: a theme is downloadable when the installed updater's verified source
+list names it (/etc/cybexos/pointers-arch.json, else
+/usr/share/cybexos/pointers/sources.json: an HTTPS archive and its SHA-256),
+and `download` and `remove` go through cybexos.backends.arch.pointers, which
+checks the archive's hash, unpacks it safely into ~/.local/share/icons and
+marks the copy as its own. A theme a system package already installs needs no
+download, and a name taken by the person's own theme is left alone.
+
 Themes outside the catalogue on XCURSOR_PATH are listed too, as the person's
 own ("yours", under their home) or another package's ("system"). Their
 previews are drawn on first sight into ~/.cache/cybexos/pointer-previews.
@@ -66,6 +75,12 @@ DOWNLOAD_TIMEOUT = 900
 STEP_TIMEOUT = 15
 SCHEMA = 'org.gnome.desktop.interface'
 XSETTINGS_UNIT = 'cybexos-xsettings.service'
+RELEASE = '/etc/cybexos/release.json'
+# The installed updater's Python package on Arch Linux (cybexos-lifecycle).
+ARCH_LIFECYCLE = '/usr/lib/cybexos/python'
+ARCH_SOURCES = ('/etc/cybexos/pointers-arch.json', '/usr/share/cybexos/pointers/sources.json')
+ARCH_MARKER = '.cybexos-pointer-managed'
+SHA256 = re.compile(r'^[0-9a-f]{64}$')
 
 
 class PointerError(Exception):
@@ -134,6 +149,49 @@ def machine():
     return {'theme': theme, 'size': size}, downloads, True
 
 
+def os_base():
+    """The installation's base from its release record; NixOS by default."""
+    data = read_json(os.environ.get('CYBEXOS_RELEASE_FILE') or RELEASE)
+    return 'arch' if isinstance(data, dict) and data.get('base') == 'arch' else 'nixos'
+
+
+def arch_sources():
+    """Theme ids Arch Linux can download: the updater's verified archive list."""
+    for path in ARCH_SOURCES:
+        data = read_json(path)
+        if not isinstance(data, dict) or data.get('schema', 1) != 1:
+            continue
+        themes = data.get('themes') if isinstance(data.get('themes'), dict) else {}
+        return {name for name, spec in themes.items()
+                if pointer_xcursor.valid_name(name) and isinstance(spec, dict)
+                and str(spec.get('url', '')).startswith('https://')
+                and SHA256.match(str(spec.get('sha256', '')).lower())}
+    return set()
+
+
+def arch_managed(name):
+    """Whether ~/.local/share/icons/NAME is a download the Arch installer made."""
+    path = os.path.join(icons_dir(), name)
+    return not os.path.islink(path) and os.path.isfile(os.path.join(path, ARCH_MARKER))
+
+
+def arch_pointers():
+    """cybexos.backends.arch.pointers, from the installed updater."""
+    if ARCH_LIFECYCLE not in sys.path:
+        sys.path.append(ARCH_LIFECYCLE)
+    from cybexos.backends.arch import pointers
+    return pointers
+
+
+def arch_variants(theme):
+    """A download's every catalogue variant, as on NixOS: one package, all names."""
+    names = []
+    for other in catalogue():
+        if other['package'] == theme['package']:
+            names.extend(name for name in (other['id'], other['left']) if name and name not in names)
+    return names
+
+
 def root_name(package):
     return re.sub(r'[^A-Za-z0-9._-]', '-', package)
 
@@ -199,18 +257,22 @@ def extra_preview(name, directory, dirs):
 
 def list_themes():
     default, downloads, configured = machine()
+    arch = os_base() == 'arch'
+    if arch:
+        downloads = arch_sources()
+        configured = configured or bool(downloads)
     dirs = pointer_xcursor.search_path()
     previews = catalogue_previews()
     themes, known = [], set()
     for theme in catalogue():
         known.update(filter(None, (theme['id'], theme['left'])))
-        downloadable = not theme['bundled'] and theme['package'] in downloads
+        downloadable = not theme['bundled'] and (theme['id'] if arch else theme['package']) in downloads
         entry = {
             'id': theme['id'], 'name': theme['name'], 'package': theme['package'],
             'source': 'bundled' if theme['bundled'] else 'download',
             'installed': installed(theme['id'], dirs),
             'downloadable': downloadable,
-            'removable': not theme['bundled'] and managed(theme['id']),
+            'removable': not theme['bundled'] and (arch_managed(theme['id']) if arch else managed(theme['id'])),
             'left': theme['left'],
             'leftInstalled': bool(theme['left']) and installed(theme['left'], dirs),
         }
@@ -273,6 +335,8 @@ def download(name):
     theme = catalogue_theme(name)
     if theme['bundled']:
         return {'success': True}
+    if os_base() == 'arch':
+        return arch_download(theme)
     _default, downloads, _configured = machine()
     store = downloads.get(theme['package'])
     if store is None:
@@ -300,10 +364,48 @@ def download(name):
     return {'success': True}
 
 
+def arch_download(theme):
+    """Arch Linux: the verified archive of every variant the source list names."""
+    sources = arch_sources()
+    if theme['id'] not in sources:
+        raise PointerError(f"{theme['name']} cannot be downloaded on this computer")
+    try:
+        pointers = arch_pointers()
+    except ImportError:
+        raise PointerError(f"Could not download {theme['name']}", 'the Cybex OS updater is not installed') from None
+    for variant in arch_variants(theme):
+        if variant != theme['id'] and variant not in sources:
+            continue
+        try:
+            pointers.install_theme(variant, icons_dir=icons_dir())
+        except Exception as error:  # the updater's Failure, an archive or a network error
+            if variant == theme['id']:
+                raise PointerError(f"Could not download {theme['name']}. Check the internet connection and try again.",
+                                   str(error)[:300]) from None
+    return {'success': True}
+
+
+def arch_remove(theme):
+    """Arch Linux: only the copies the installer marked as its own go."""
+    try:
+        pointers = arch_pointers()
+    except ImportError:
+        raise PointerError(f"Could not remove {theme['name']}", 'the Cybex OS updater is not installed') from None
+    for variant in arch_variants(theme):
+        if arch_managed(variant):
+            try:
+                pointers.remove_theme(variant, icons_dir=icons_dir())
+            except Exception as error:  # the updater's Failure or a filesystem error
+                raise PointerError(f"Could not remove {theme['name']}", str(error)[:300]) from None
+    return {'success': True}
+
+
 def remove(name):
     theme = catalogue_theme(name)
     if theme['bundled']:
         raise PointerError(f"{theme['name']} is part of Cybex OS")
+    if os_base() == 'arch':
+        return arch_remove(theme)
     for other in catalogue():
         if other['package'] == theme['package']:
             for variant in filter(None, (other['id'], other['left'])):

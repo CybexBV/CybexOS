@@ -60,12 +60,26 @@ Singleton {
     property string announced: ""
     property bool announcedLoaded: false
 
+    // The installation's base (OsBase): NixOS updates its packages and Cybex
+    // OS as two sources and switches to them live; Arch Linux updates both
+    // from one mirror snapshot into a new root that starts at the next
+    // restart, and can wait calmly on a canary or a package rebuild.
+    readonly property string base: OsBase.base
+    readonly property var osCapabilities: OsBase.capabilities
+    readonly property bool separateSources: osCapabilities.separateUpdateSources !== false
+    readonly property bool restartToInstall: osCapabilities.rebootRequiredForUpdates === true
+    // Arch Linux's calm wait (UpdatesHelpers.repoHold), or null.
+    readonly property var repoHold: osCapabilities.supportsRepoRebuildHold === true
+        ? Helpers.repoHold(deployment, sourcesLoaded ? sources : null) : null
+    readonly property string holdTitle: !repoHold ? ""
+        : repoHold.kind === "rebuild" ? I18n.tr("Waiting for Cybex OS package rebuild")
+        : I18n.tr("Updates paused while today's Arch snapshot is checked")
     readonly property bool available: statusLoaded && deployment.available !== false && sources.available !== false
     readonly property bool busy: checker.busy
     readonly property bool requestPending: requester.busy || Helpers.pending(deployment.request)
     readonly property bool runActive: Helpers.active(deployment.state) || requestPending
     // Packages NixOS hasn't built yet are no update to offer (nixosPending).
-    readonly property bool hasUpdates: sourcesLoaded && !nixosPending
+    readonly property bool hasUpdates: sourcesLoaded && !nixosPending && !repoHold
         && [sources.upstream, sources.cybexos, sources.apps || {}, sources.firmware || {}].some(source => source.state === "available")
     readonly property var waitingPackages: Helpers.waitingPackages(deployment)
     // Waiting for a Cybex OS release that supports the new Nixpkgs, or null.
@@ -90,7 +104,9 @@ Singleton {
     readonly property bool restartSuggested: Helpers.restartSuggested(deployment)
     readonly property string rebootRecommendation: deployment.state === "awaiting-login"
         ? I18n.tr("Confirm this boot after signing in. No further restart is needed.")
-        : rebootRecommended ? I18n.tr("Restart when ready to finish this update.") : ""
+        : rebootRecommended ? (restartToInstall && !Helpers.firmwareRestart(deployment)
+            ? I18n.tr("Restart to finish installing the update.")
+            : I18n.tr("Restart when ready to finish this update.")) : ""
     readonly property string runPhaseLabel: deployment.phase || ""
     readonly property var automatic: deployment.automatic || ({prepare: false, tools: false, confirm: false})
     readonly property bool choosingAutomatic: chooser.busy
@@ -103,28 +119,29 @@ Singleton {
     readonly property string requestFailure: requestError
         || ((deployment.request || {}).state === "failed" && !Helpers.replacementRequest(deployment)
             && !(held && deployment.request.action === "stage"
-                && deployment.request.id === deployment.requestId) ? deployment.request.error || "" : "")
+                && deployment.request.id === deployment.requestId)
+            && !(repoHold && deployment.request.action === "stage") ? deployment.request.error || "" : "")
     readonly property string page: Helpers.page({statusLoaded: statusLoaded, statusError: statusError,
         sourcesLoaded: sourcesLoaded, hasUpdates: hasUpdates, error: error, state: deployment.state,
         request: deployment.request, requestAction: requestAction, automatic: automatic,
-        waitingForPackages: held, quietHold: nixosPending, holdTarget: holdTarget,
+        waitingForPackages: held, quietHold: nixosPending, holdTarget: holdTarget, repoHold: repoHold,
         firmwareRestart: Helpers.firmwareRestart(deployment)})
     readonly property string problem: Helpers.problem({statusLoaded: statusLoaded, state: deployment.state})
     readonly property var review: Helpers.summary(deployment)
     // Packages a newer release pins come only with it (Helpers.scope).
-    readonly property bool upstreamOnlyAvailable: deployment.state === "failed" && deployment.scope === "both"
+    readonly property bool upstreamOnlyAvailable: separateSources && deployment.state === "failed" && deployment.scope === "both"
         && sourcesLoaded && Helpers.scope(sources, ["upstream"]) === "upstream"
         && sourcesLoaded && sources.upstream.state === "available"
     readonly property string error: [...new Set([requestError, statusError, checkError,
-        Helpers.replacementRequest(deployment) || nixosPending ? "" : (deployment.request || {}).error || "",
-        nixosPending ? "" : deployment.error || "",
+        Helpers.replacementRequest(deployment) || nixosPending || repoHold ? "" : (deployment.request || {}).error || "",
+        nixosPending || repoHold ? "" : deployment.error || "",
         sources.error || "", sources.upstream.error || "", sources.cybexos.error || "",
         (sources.apps || {}).state === "unreachable" ? (sources.apps.error || "") : "",
         (sources.firmware || {}).error || "", (deployment.firmware || {}).error || ""].filter(value => value))].join("\n\n")
     // An "ahead" source names its channel's older newest release, never an update.
     readonly property string projectVersion: ready ? deployment.availableVersion || ""
         : sources.cybexos.state !== "ahead" ? sources.cybexos.available || "" : ""
-    readonly property string scopeLabel: Helpers.scopeLabel(ready || runActive || rebootRecommended ? deployment.scope : selectedScope)
+    readonly property string scopeLabel: Helpers.scopeLabel(ready || runActive || rebootRecommended ? deployment.scope : selectedScope, base)
     readonly property bool overviewVisible: Helpers.overviewVisible(hasUpdates,
         nixosPending ? { request: deployment.request } : deployment, error)
     readonly property string summary: deployment.available === false ? deployment.phase || "System updates are available after installation."
@@ -135,6 +152,7 @@ Singleton {
         : rebootRecommended ? rebootRecommendation
         : deployment.state === "recovery-failed" ? "Recovery needs attention"
         : deployment.state === "stale" ? "The configuration changed. Prepare again."
+        : page === "held" ? holdTitle
         : page === "waiting" ? (incompatible ? "Waiting for a Cybex OS update" : "Waiting for NixOS packages")
         : nixosPending ? "Your system is up to date"
         : ["failed", "interrupted"].includes(deployment.state) ? "The update did not finish"
@@ -200,8 +218,9 @@ Singleton {
         pollEpoch = requestEpoch;
         poll.run(["cybex", "update", "status", "--json"]);
     }
+    // Arch Linux installs its packages and Cybex OS together: no choice.
     function selectSource(name, selected) {
-        if (runActive || !["upstream", "cybexos"].includes(name)) return;
+        if (runActive || !separateSources || !["upstream", "cybexos"].includes(name)) return;
         selectedSources = selected ? [...new Set(selectedSources.concat([name]))] : selectedSources.filter(value => value !== name);
     }
     function request(args) {
@@ -230,6 +249,12 @@ Singleton {
     }
     // NixOS packages alone, up to the installed release's pinned revision.
     function prepareUpstream() { if (upstreamOnlyAvailable && !runActive) request(["stage", "upstream"]); }
+    // A calm wait's "Check again": a package rebuild is tried again by
+    // preparing the update; a canary hold only asks whether it has cleared.
+    function retryHold() {
+        if (repoHold && repoHold.kind === "rebuild" && actions.prepare) prepare();
+        else { refreshStatus(); check(true); }
+    }
     function apply() { if (actions.apply) request(["apply", deployment.transaction, deployment.reviewToken]); }
     function discard() { if (actions.discard) request(["discard", deployment.transaction]); }
     function rollback() { if (actions.rollback) request(["rollback", deployment.transaction]); }

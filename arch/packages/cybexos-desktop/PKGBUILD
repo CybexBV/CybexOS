@@ -134,6 +134,7 @@ QML
   sed -i "s|@CYBEXOS_FASTFETCH@|/usr/share/cybexos/fastfetch/cybexos-large.fastfetch.txt|" \
     "$share/defaults/fastfetch.jsonc"
   install -Dm644 -t "$share/software" desktop/software/catalogue.json \
+    desktop/software/arch-packages.json \
     desktop/software/marks/THIRD_PARTY_LICENSES.md
   cp -r desktop/software/icons "$share/software/"
   cp -r assets/brand "$share/"

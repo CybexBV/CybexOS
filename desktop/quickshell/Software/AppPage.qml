@@ -25,7 +25,11 @@ PageScroll {
     readonly property bool wide: innerWidth >= Theme.scaled(700)
     readonly property bool viaFlathub: Software.viaFlathub(app)
     // NixOS can't install it here yet, for a reason Flathub doesn't share.
-    readonly property bool blocked: !app.installed && ((app.unavailable !== undefined && app.unavailable !== ""
+    // On Arch Linux an app without an Arch package (desktop/software/
+    // arch-packages.json) comes from Flathub, never from the AUR.
+    readonly property bool archFlathub: OsBase.arch && (app.delivery === "flathub"
+        || (verdict !== null && verdict.state === "unavailable" && verdict.reason === "flathub"))
+    readonly property bool blocked: !app.installed && (archFlathub || (app.unavailable !== undefined && app.unavailable !== ""
         && app.unavailable !== "unfree") || (verdict !== null && (verdict.state === "compiles"
         || (verdict.state === "unavailable" && verdict.reason !== "unfree"))))
     readonly property bool flathubOffer: Software.flathubOn && Helpers.flathubId(app.appstream || "")
@@ -46,10 +50,14 @@ PageScroll {
             return I18n.tr("In the queue. Install it from the bar below.");
         if (app.unavailable === "unfree")
             return I18n.tr("Proprietary apps are turned off on this computer.");
+        if (archFlathub)
+            return I18n.tr("On Arch Linux, this app comes from Flathub.");
         if (app.unavailable === "missing")
-            return I18n.tr("This app isn't in this computer's NixOS packages.");
+            return OsBase.arch ? I18n.tr("This app isn't in this computer's Arch Linux repositories.")
+                : I18n.tr("This app isn't in this computer's NixOS packages.");
         if (app.unavailable)
-            return I18n.tr("NixOS marks this app as unavailable for this computer.");
+            return OsBase.arch ? I18n.tr("Arch Linux has no package of this app for this computer.")
+                : I18n.tr("NixOS marks this app as unavailable for this computer.");
         const state = verdict ? verdict.state : "checking";
         // The reason sits under the disabled action; the way round it, when
         // Flathub has the app, sits beside it (2026-11-24 review).
@@ -82,6 +90,10 @@ PageScroll {
                 ? I18n.format("Made by %1 and downloaded from them, ready to use. It isn't open source, and it updates with Software Update.", [app.developer])
                 : I18n.tr("Downloaded from its maker, ready to use. It isn't open source, and it updates with Software Update.");
         // No promise of "ready to use" while NixOS can't deliver it.
+        if (OsBase.arch)
+            return blocked
+                ? I18n.tr("Open source, from Arch Linux, which Cybex OS is built on. It updates with Software Update once it can be installed.")
+                : I18n.tr("Open source, from Arch Linux, which Cybex OS is built on. It arrives ready to use and updates with Software Update.");
         if (blocked)
             return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It updates with Software Update once it can be installed.");
         return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It arrives ready to use and updates with Software Update.");
@@ -451,8 +463,9 @@ PageScroll {
                 FactRow {
                     width: parent.width
                     label: I18n.tr("Comes from")
-                    value: root.vendor ? I18n.tr("Its maker, via NixOS") : I18n.tr("NixOS")
-                    code: root.app.attribute || ""
+                    value: root.vendor ? (OsBase.arch ? I18n.tr("Its maker, checked by Cybex OS") : I18n.tr("Its maker, via NixOS"))
+                        : OsBase.label // i18n: untranslated (a product name)
+                    code: (OsBase.arch ? root.app.archPackage : "") || root.app.attribute || ""
                 }
                 FactRow {
                     width: parent.width

@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -1044,6 +1045,170 @@ class TextTest(unittest.TestCase):
         for purpose in ("other", ["system-check"], None):
             self.assertEqual(prompt.turn_text("Hi", {"purpose": purpose}), "Hi")
         self.assertNotIn("cybex doctor", prompt.build(release_path="/nonexistent", feature_dir="/nonexistent"))
+
+
+class ArchPolicyTest(unittest.TestCase):
+    """The same rules on Cybex OS on Arch Linux: its package and boot tools
+    change the system only through the updater, and its own files are vendor
+    files (docs/arch.md)."""
+    home = "/home/person"
+
+    def decide(self, command, base="arch"):
+        return policy.decide_command(command, self.home, "/nonexistent/status.json", base=base)
+
+    def test_the_base_comes_from_release_json_and_defaults_to_nixos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            release = Path(directory) / "release.json"
+            self.assertEqual(policy.os_base(release), "nixos")
+            for written, expected in (({"base": "arch"}, "arch"), ({"base": "nixos"}, "nixos"),
+                                      ({"base": "gentoo"}, "nixos"), ([], "nixos")):
+                release.write_text(json.dumps(written))
+                self.assertEqual(policy.os_base(release), expected, written)
+            release.write_text(json.dumps({"base": "arch"}))
+            with patch.dict(os.environ, {"CYBEXOS_RELEASE_FILE": str(release)}):
+                self.assertEqual(policy.os_base(), "arch")
+                self.assertEqual(self.decide("pacman -Syu", base=None).action, "deny")
+                self.assertEqual(policy.decide_tool("Write", {"file_path": "/usr/lib/x"}, self.home).action, "deny")
+                self.assertTrue(policy.vendor("/efi/EFI/CybexOS/grub.cfg"))
+
+    def test_package_and_boot_tools_are_refused_with_the_supported_way(self):
+        for command in ("pacman -S firefox", "pacman -Syu", "pacman -Sy", "pacman -Sc", "pacman -R firefox",
+                        "pacman -Rns firefox", "pacman -U ./x.pkg.tar.zst", "pacman --sync firefox",
+                        "pacman --rem firefox", "pacman -D --asdeps x", "pacman -Si --noconfirm x",
+                        "/usr/bin/pacman -S x", "makepkg -si", "yay -S foo", "paru", "pikaur -Syu",
+                        "bash -c 'pacman -Syu'", "nohup pacman -S x", "ls && pacman -Syu",
+                        "echo $(paru -S foo)"):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.message), ("deny", policy.PACKAGES_MESSAGE), command)
+        self.assertIn("cybex apps install --json --source arch APP", policy.PACKAGES_MESSAGE)
+        self.assertIn("cybex update stage both", policy.PACKAGES_MESSAGE)
+        self.assertIn("cybex cleanup", policy.PACKAGES_MESSAGE)
+        for command in ("grub-install --efi-directory=/efi", "grub-mkconfig -o /boot/grub/grub.cfg",
+                        "btrfs subvolume delete /x", "btrfs sub del /x", "btrfs -q subvolume delete /x",
+                        "btrfs subvolume set-default 256 /"):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.message), ("deny", policy.BOOT_MESSAGE), command)
+        # Looking at a subvolume is no change; asking is the ordinary default.
+        self.assertEqual(self.decide("btrfs subvolume list /").action, "ask")
+
+    def test_pacman_queries_are_allowed(self):
+        for command in ("pacman -Q", "pacman -Qi firefox", "pacman -Qqe", "pacman -Ql firefox", "pacman -Qo /usr/bin/x",
+                        "pacman -Qk firefox | head", "pacman -Si firefox", "pacman -Sii firefox", "pacman -Ss vim",
+                        "pacman -Sl extra", "pacman -Sg gnome", "pacman --query --info firefox", "pacman -T foo",
+                        "/usr/bin/pacman -Qi bash", "pacman -V"):
+            self.assertEqual(self.decide(command).action, "allow", command)
+        # A query on NixOS asks: there is no pacman there.
+        self.assertEqual(self.decide("pacman -Qi firefox", base="nixos").action, "ask")
+
+    def test_apps_stage_from_arch_and_flathub_stays_with_its_tools(self):
+        for command in ("cybex apps install --json --source arch obsidian",
+                        "cybex apps install --json --source=arch obsidian gimp",
+                        "cybex apps remove --json --source arch obsidian",
+                        "cybex apps install --json --source nix obsidian", "cybex apps install --json obsidian"):
+            decision = self.decide(command)
+            self.assertEqual((decision.action, decision.step, decision.step_kind),
+                             ("allow", "Waiting for administrator authentication", "install"), command)
+        for command in ("cybex apps install --json --source flathub org.gimp.GIMP",
+                        "cybex apps install --json org.gimp.GIMP", "cybex apps remove --json obsidian",
+                        "flatpak install flathub org.gimp.GIMP"):
+            decision = self.decide(command)
+            self.assertEqual(decision.action, "deny", command)
+            self.assertIn("--source arch", decision.message)
+            self.assertNotIn("NixOS", decision.message)
+        # Without --json the CLI would ask in a terminal the assistant can't answer.
+        self.assertEqual(self.decide("cybex apps install --source arch obsidian").action, "ask")
+        # NixOS has no arch source: its CLI turns the command away, so it isn't a staged change there.
+        self.assertEqual(self.decide("cybex apps install --json --source arch obsidian", base="nixos").action, "ask")
+
+    def test_updates_and_administrator_commands_name_machine_json(self):
+        for command in ("cybex update stage both", "cybex update stage local", "cybex update status",
+                        "cybex cleanup status"):
+            self.assertEqual(self.decide(command).action, "allow", command)
+        refused = self.decide("sudo pacman -Syu")
+        self.assertEqual(refused.action, "deny")
+        self.assertIn("/etc/cybexos/machine.json", refused.message)
+        self.assertNotIn("/etc/nixos", refused.message)
+        self.assertEqual(self.decide("sudo ls", base="nixos").message, policy.ADMIN_MESSAGE)
+        self.assertEqual(self.decide("cybex update rollback").message, policy.RECOVERY_MESSAGE)
+        self.assertEqual(self.decide("systemctl reboot").message, policy.POWER_MESSAGE)
+
+    def test_arch_vendor_files_are_read_only_and_machine_json_asks(self):
+        home = self.home
+        for path in ("/usr/lib/cybexos/python/cybexos/cli.py", "/usr/share/cybexos/skill/SKILL.md",
+                     "/etc/cybexos/release.json", "/etc/cybexos/runtime/x", "/efi/EFI/CybexOS/grubenv",
+                     "/nix/store/abc-x/y"):
+            decision = policy.decide_tool("Write", {"file_path": path, "content": "x"}, home, base="arch")
+            self.assertEqual(decision.action, "deny", path)
+            self.assertIn("/etc/cybexos/machine.json", decision.message)
+            self.assertNotIn("/etc/nixos", decision.message)
+        machine = policy.decide_edit(["/etc/cybexos/machine.json"], home, base="arch")
+        self.assertEqual((machine.action, machine.card["path"]), ("ask", "/etc/cybexos/machine.json"))
+        self.assertEqual(policy.decide_edit(["~/.config/cybexos/shell.json"], home, base="arch").action, "allow")
+        # The NixOS rules are unchanged: /usr/lib and /efi aren't its vendor files,
+        # and machine.json is not a NixOS file to edit.
+        self.assertEqual(policy.decide_edit(["/usr/lib/x"], home, base="nixos").action, "ask")
+        self.assertEqual(policy.decide_edit(["/etc/cybexos/machine.json"], home, base="nixos").message,
+                         policy.VENDOR_MESSAGE)
+
+
+class ArchPromptTest(unittest.TestCase):
+    def build(self, directory, release, skills=None):
+        path = Path(directory) / "release.json"
+        path.write_text(json.dumps(release))
+        return prompt.build(today=datetime.date(2026, 12, 19), release_path=path, feature_dir=directory,
+                            skills=skills)
+
+    def test_arch_names_its_base_skill_and_supported_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            built = self.build(directory, {"version": "1.2.3", "base": "arch"}, skills=["/nonexistent/SKILL.md"])
+        self.assertIn("This computer runs Cybex OS 1.2.3 on Arch Linux.", built)
+        self.assertNotIn("on NixOS", built)
+        self.assertIn(prompt.ARCH_SKILL, built)
+        self.assertNotIn(prompt.SKILL, built)
+        for text in ("cybex apps install --json --source arch APP", "cybex apps remove --json --source arch APP",
+                     "/etc/cybexos/machine.json", "cybex update stage local", "cybex update stage both",
+                     "cybex update apply TRANSACTION REVIEW_TOKEN", "cybex cleanup", "pacman -Qi",
+                     "Never use sudo", "next restart", "flatpak_install"):
+            self.assertIn(text, built, text)
+        for text in ("/etc/nixos", "nixos-rebuild", "--source nix", "NixOS app"):
+            self.assertNotIn(text, built, text)
+
+    def test_nixos_keeps_its_prompt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for release in ({"version": "1.2.3"}, {"version": "1.2.3", "base": "nixos"}):
+                built = self.build(directory, release, skills=["/nonexistent/SKILL.md"])
+                self.assertIn("This computer runs Cybex OS 1.2.3 on NixOS.", built)
+                self.assertTrue(built.startswith(prompt.INSTRUCTIONS))
+                self.assertNotIn("Arch Linux", built)
+
+    def test_the_skill_is_found_on_either_base(self):
+        with tempfile.TemporaryDirectory() as directory:
+            nixos = Path(directory) / "run/SKILL.md"
+            arch = Path(directory) / "usr/SKILL.md"
+            self.assertEqual(prompt.skill_path("arch", [arch, nixos]), prompt.ARCH_SKILL)
+            self.assertEqual(prompt.skill_path("nixos", [nixos, arch]), prompt.SKILL)
+            arch.parent.mkdir()
+            arch.write_text("skill\n")
+            self.assertEqual(prompt.skill_path("arch", [arch, nixos]), str(arch))
+            self.assertEqual(prompt.skill_path("nixos", [nixos, arch]), str(arch))
+            nixos.parent.mkdir()
+            nixos.write_text("skill\n")
+            self.assertEqual(prompt.skill_path("nixos", [nixos, arch]), str(nixos))
+            built = self.build(directory, {"version": "1.2.3", "base": "arch"}, skills=[arch, nixos])
+            self.assertIn(f"read {arch} and the references", built)
+
+    def test_the_arch_commands_are_documented_in_the_skill(self):
+        references = ROOT / "agent-skills/cybexos/references"
+        reference = (references / "arch.md").read_text()
+        documented = reference + (references / "commands.md").read_text()
+        self.assertIn("(references/arch.md)", (ROOT / "agent-skills/cybexos/SKILL.md").read_text())
+        self.assertIn("(arch.md)", (references / "commands.md").read_text())
+        for command in sorted(set(re.findall(r"`(cybex [^`]+)`", prompt.ARCH_INSTRUCTIONS))):
+            words = [word for word in command.split()[1:] if not word.startswith("-")][:2]
+            with self.subTest(command=command):
+                self.assertIn("`cybex " + " ".join(words), documented)
+        for refused in ("makepkg", "yay", "paru", "grub-install", "btrfs subvolume", "pacman -Qi", "pacman -Si"):
+            self.assertIn(refused, reference)
 
 
 class ClaudeTest(ServiceTest):
