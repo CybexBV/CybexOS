@@ -14,6 +14,8 @@ test("the launcher is warm before the first shortcut press", () => {
 
     assert.match(window, /Rectangle \{\s*id: panel\s*clip: true/, "the card must paint on the software backend");
     assert.doesNotMatch(window, /ClippingRectangle/);
+    assert.match(read("LauncherView.qml"), /delegate: Keycap \{[^}]*anchors.verticalCenter: trailing\.verticalCenter/,
+        "removing a result detaches its keycaps from their parent");
     assert.match(window, /LauncherView\s*\{/);
     assert.match(window, /width:\s*launcherView\.implicitWidth/);
     assert.match(window, /height:\s*launcherView\.implicitHeight/);

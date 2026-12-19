@@ -769,7 +769,7 @@ Surface {
 
                         delegate: Keycap {
                             required property string modelData
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenter: trailing.verticalCenter
                             label: modelData
                         }
                     }

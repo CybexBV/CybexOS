@@ -51,6 +51,15 @@ test("Super+Tab and the overview IPC target reach one overview", () => {
         assert.match(ipc, new RegExp(`function ${name}\\(\\): void`), `overview ${name}() is missing`);
 });
 
+test("overflowing workspaces stay reachable by keyboard and drag", () => {
+    assert.match(overviewView, /Flickable \{\s*id: stripArea/);
+    assert.match(overviewView, /onHighlightedChanged: Qt\.callLater\(revealTile\)/);
+    assert.match(overviewView, /running: root\.overStrip && stripArea\.interactive && direction !== 0/);
+    for (const helper of ["cellAt", "dropZoneFor"])
+        assert.ok(overviewView.split("OverviewHelpers." + helper + "(")[1].split(")")[0]
+            .includes("dragPoint.x - stripArea.x + stripArea.contentX"), helper + " includes scrolling");
+});
+
 test("a closed overview maps nothing and captures nothing", () => {
     assert.match(overviewWindow, /visible: Overview\.open \|\| presence > 0\.001/);
     assert.match(overviewWindow, /Loader \{[\s\S]*?active: root\.visible && root\.screen !== null[\s\S]*?if \(active\) setSource\(Qt\.resolvedUrl\("OverviewView\.qml"\), \{ output: root\.screen \}\)/,

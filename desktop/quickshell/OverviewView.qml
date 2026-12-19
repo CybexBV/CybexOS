@@ -202,8 +202,11 @@ FocusScope {
     // ---- drag to a workspace in the strip --------------------------------
     property string dragAddress: ""
     property point dragPoint: Qt.point(0, 0)
-    readonly property int dropIndex: dragAddress === "" ? -1
-        : OverviewHelpers.cellAt(strip.cells, dragPoint.x - stripArea.x, dragPoint.y - stripArea.y)
+    readonly property bool overStrip: dragAddress !== "" && dragPoint.x >= stripArea.x
+        && dragPoint.x < stripArea.x + stripArea.width && dragPoint.y >= stripArea.y
+        && dragPoint.y < stripArea.y + stripArea.height
+    readonly property int dropIndex: !overStrip ? -1
+        : OverviewHelpers.cellAt(strip.cells, dragPoint.x - stripArea.x + stripArea.contentX, dragPoint.y - stripArea.y)
     readonly property string dropZone: {
         if (dragAddress === "" || dropIndex < 0 || dropIndex >= tiles.length)
             return "move";
@@ -211,7 +214,7 @@ FocusScope {
         const cell = strip.cells[dropIndex];
         if (!tile || tile.isNew || !cell || (windowCounts[tile.id] || 0) === 0)
             return "move";
-        return OverviewHelpers.dropZoneFor(cell, dragPoint.x - stripArea.x, dragPoint.y - stripArea.y);
+        return OverviewHelpers.dropZoneFor(cell, dragPoint.x - stripArea.x + stripArea.contentX, dragPoint.y - stripArea.y);
     }
 
     function record(toplevel) {
@@ -807,8 +810,48 @@ FocusScope {
         // ---- workspace strip ---------------------------------------------
         // One row of every workspace. A tile shows the workspace's wallpaper
         // and its apps' icons in screen order; it captures nothing.
-        Item {
+        Flickable {
             id: stripArea
+
+            // A small output can have more workspaces than fit even at the
+            // minimum tile size. Keep the current one and New reachable.
+            readonly property var lastCell: root.strip.cells[root.strip.cells.length - 1]
+            readonly property int highlighted: root.selectedTileIndex >= 0 ? root.selectedTileIndex
+                : root.tiles.findIndex(tile => tile.id === root.previewWorkspaceId)
+            contentWidth: Math.max(width, lastCell ? lastCell.x + lastCell.width : 0)
+            contentHeight: height
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.HorizontalFlick
+            interactive: contentWidth > width
+            clip: interactive
+
+            function revealTile() {
+                const cell = root.strip.cells[highlighted];
+                if (!cell || !interactive)
+                    return;
+                if (cell.x < contentX)
+                    contentX = cell.x;
+                else if (cell.x + cell.width > contentX + width)
+                    contentX = cell.x + cell.width - width;
+            }
+
+            onHighlightedChanged: Qt.callLater(revealTile)
+            onContentWidthChanged: Qt.callLater(revealTile)
+            onWidthChanged: Qt.callLater(revealTile)
+
+            // Pan at the edge while carrying a window. The drop calculation
+            // above uses content coordinates, including this scroll offset.
+            Timer {
+                readonly property real edge: Theme.scaled(26)
+                readonly property real localX: root.dragPoint.x - stripArea.x
+                readonly property int direction: localX < edge ? -1 : localX > stripArea.width - edge ? 1 : 0
+                running: root.overStrip && stripArea.interactive && direction !== 0
+                    && (direction < 0 ? !stripArea.atXBeginning : !stripArea.atXEnd)
+                interval: 160
+                repeat: true
+                onTriggered: stripArea.contentX = Math.max(0, Math.min(stripArea.contentWidth - stripArea.width,
+                    stripArea.contentX + direction * root.strip.tileWidth))
+            }
 
             anchors.left: parent.left
             anchors.right: parent.right
@@ -841,8 +884,10 @@ FocusScope {
                         || tile.previewed || tileHover.hovered
                     // The marks' model goes through a string, which notifies
                     // only when the apps or their order really change.
+                    readonly property int markLimit: Math.max(1, Math.min(4, Math.floor(
+                        (width - Theme.scaled(12)) / Theme.scaled(18)) - 1))
                     readonly property string marksKey: modelData.isNew ? "{\"shown\":[],\"more\":0}"
-                        : JSON.stringify(OverviewHelpers.stripMarks(root.windows, modelData.id, 4))
+                        : JSON.stringify(OverviewHelpers.stripMarks(root.windows, modelData.id, markLimit))
                     readonly property var marks: JSON.parse(marksKey)
 
                     visible: cell !== null
@@ -879,19 +924,25 @@ FocusScope {
                         // The workspace's own wallpaper, clipped to the
                         // rounded corner. Nothing live sits inside a clip.
                         ClippingRectangle {
+                            id: tileClip
                             anchors.fill: parent
-                            visible: !tile.modelData.isNew
+                            visible: !tile.modelData.isNew && GraphicsInfo.api !== GraphicsInfo.Software
                             radius: surface.radius
                             color: Theme.chip
+                        }
 
-                            Image {
-                                anchors.fill: parent
-                                source: backdrop.source
-                                sourceSize: backdrop.sourceSize
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: true
-                            }
+                        Image {
+                            // Native round clipping needs the GPU. Keep a
+                            // rectangular crop on the software renderer.
+                            parent: tileClip.visible ? tileClip : surface
+                            anchors.fill: parent
+                            visible: !tile.modelData.isNew
+                            clip: !tileClip.visible
+                            source: visible ? backdrop.source : ""
+                            sourceSize: backdrop.sourceSize
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
                         }
 
                         Rectangle {
@@ -1004,12 +1055,13 @@ FocusScope {
                     // The previewed workspace, the keyboard's workspace and
                     // a drop target wear the selected mark, set off the tile.
                     Rectangle {
-                        x: surface.x - 4
-                        y: surface.y - 4
-                        width: surface.width + 8
-                        height: surface.height + 8
+                        readonly property int outset: stripArea.interactive ? 0 : 4
+                        x: surface.x - outset
+                        y: surface.y - outset
+                        width: surface.width + 2 * outset
+                        height: surface.height + 2 * outset
                         scale: surface.scale
-                        radius: surface.radius + 4
+                        radius: surface.radius + outset
                         color: "transparent"
                         border.width: tile.dropTarget || tile.keyed || tile.previewed ? Theme.selectedBorderWidth
                             : tile.modelData.isNew || tileHover.hovered ? 1 : 0
