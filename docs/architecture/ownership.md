@@ -1,8 +1,17 @@
 # Ownership and installation contract
 
+Cybex OS has two base operating systems (owner's decision, 2026-12-19):
+NixOS, the default, and Arch Linux. Both are chosen at a fresh installation
+from the same live ISO and its `cybexos-install`. Neither converts an
+installed machine to the other base, and neither provisions any other
+operating system. The personal desktop, code and apps rows mean the same on
+both bases; the system layers differ and are listed per base below.
+
+## NixOS
+
 `nix/modules` is authoritative for fresh NixOS installations. The ISO imports
 these modules plus a live-only profile; both checkout entry points invoke that
-ISO's `cybexos-install`. They do not provision another operating system.
+ISO's `cybexos-install`.
 
 | Layer | Locations | Update semantics |
 |---|---|---|
@@ -42,3 +51,36 @@ backwards; see [docs/updates.md](../updates.md#nixpkgs-comes-with-the-release)).
 When a release moves to the next stable NixOS branch, the updater rewrites the
 machine flake's literal `nixpkgs.url` alongside its lock as part of that
 qualified update.
+
+## Arch Linux
+
+Arch installations follow Arch's rolling repositories. There is no Nix store:
+vendor files are ordinary pacman packages, and each update is a new Btrfs
+root snapshot that boots once on trial before it counts. The full design is
+in [docs/arch.md](../arch.md).
+
+| Layer | Locations | Update semantics |
+|---|---|---|
+| Vendor | Packages under `/usr` and `/usr/lib` from Arch's `[core]`/`[extra]` and the `[cybexos]` repository | Owned by pacman; changed only by staging a new root, never edited in place |
+| Machine declarations | `/etc/cybexos/machine.json`; the rest of `/etc` | Root-owned; applied by `cybexos-system-apply`; local `/etc` edits survive updates through a 3-way merge |
+| Atomic root | `@roots/<id>` holding `/usr`, `/etc`, `/boot` and pacman's database in `/usr/lib/sysimage/pacman` | One snapshot per update; the database travels with the files it describes, so a rollback is coherent |
+| Persistent system state | `@var` (with `/var/lib`), `@var_log`, `@var_cache_pacman` | Shared by every root; untouched by update and rollback |
+| Home | `@home` | Never touched by updates or rollback |
+| Boot | ESP at `/efi`: kernels and initramfs images in `/efi/cybexos/blobs` (named by content hash), GRUB in `/efi/EFI/CybexOS/` | Roots point at blobs by hash, so an old root still boots after a newer one adds files; unused blobs are removed only when no kept root names them |
+| Personal desktop, code and apps | Same as NixOS above | Same as NixOS above |
+| Secrets | `/var/lib/cybexos/secrets`; keyring; private runtime credentials | Same rules as NixOS: root 0700, files 0600, never in a package, argv or log |
+| Deployment records | `/var/lib/cybexos/transactions` | Per-update record of the root ID, mirror snapshot, manifest and result |
+
+`/etc` lives inside each root, so the updater reconciles it. When a root is
+staged, it merges three versions of each file: the packaged default the
+running root started from, the running root's file, and the new package's
+default. Local edits are kept; a conflict stops the stage with the file named
+instead of picking a side. Human accounts (`UID >= 1000`) in `passwd`,
+`shadow`, `group` and `gshadow` are always copied from the running root, both
+when staging and when rolling back, so a password changed after an update is
+not lost by a rollback. System accounts follow the packages.
+
+`machine.json` is the machine's own declaration (hostname, primary user,
+hardware profile, chosen extras). `cybexos-system-apply` turns it into `/etc`
+files and enabled services inside the staged root; it never edits the running
+root.
