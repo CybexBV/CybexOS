@@ -28,6 +28,9 @@ PanelWindow {
 
     required property var modelData
 
+    // Move only the images. Hit areas and running indicators stay put, even
+    // when an icon is pressed or its neighbours follow the pointer.
+    readonly property bool lift: !Theme.reducedMotion && !Settings.highContrast && !Activity.idle
     readonly property int iconSize: Theme.scaled(36)
     readonly property int itemSize: Theme.scaled(48)
     readonly property int padding: Theme.scaled(6)
@@ -319,7 +322,7 @@ PanelWindow {
                                     && local.x <= width && local.y <= height;
                             }
                             readonly property real opticalProximity: {
-                                if (!Theme.opticalEffects || separator || !dockHover.hovered
+                                if (!root.lift || separator || !dockHover.hovered
                                         || root.menuKey !== "")
                                     return 0;
                                 const at = root.pointerAt;
@@ -385,18 +388,18 @@ PanelWindow {
                                 anchors.verticalCenterOffset: -Theme.scaled(2)
                                     - Theme.scaled(5) * item.opticalProximity
                                 implicitSize: root.iconSize
-                                scale: 1 + 0.16 * item.opticalProximity
+                                scale: root.lift && itemMouse.pressed ? 0.96 : 1 + 0.16 * item.opticalProximity
                                 asynchronous: true
                                 source: item.app ? Dock.iconFor(item.app) : ""
 
                                 Behavior on scale {
-                                    enabled: Theme.opticalEffects
-                                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                    enabled: root.lift
+                                    NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
                                 }
 
                                 Behavior on anchors.verticalCenterOffset {
-                                    enabled: Theme.opticalEffects
-                                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                    enabled: root.lift
+                                    NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
                                 }
                             }
 
@@ -444,7 +447,11 @@ PanelWindow {
 
                             // The app's name above it while pointed at.
                             Rectangle {
-                                visible: item.pointed && root.menuKey === "" && item.title !== ""
+                                visible: opacity > 0
+                                opacity: item.pointed && root.menuKey === "" && item.title !== "" ? 1 : 0
+                                Behavior on opacity {
+                                    NumberAnimation { duration: Theme.chipFadeDuration }
+                                }
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: -height - Theme.scaled(10) - root.padding
                                 width: Math.min(nameText.implicitWidth + Theme.scaled(16), Theme.scaled(220))

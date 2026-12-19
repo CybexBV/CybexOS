@@ -12,6 +12,8 @@ function read(rel) {
 test("the launcher is warm before the first shortcut press", () => {
     const window = read("LauncherWindow.qml");
 
+    assert.match(window, /Rectangle \{\s*id: panel\s*clip: true/, "the card must paint on the software backend");
+    assert.doesNotMatch(window, /ClippingRectangle/);
     assert.match(window, /LauncherView\s*\{/);
     assert.match(window, /width:\s*launcherView\.implicitWidth/);
     assert.match(window, /height:\s*launcherView\.implicitHeight/);

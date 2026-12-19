@@ -1047,14 +1047,14 @@ PanelWindow {
             BarIcon {
                 host: barWindow
                 shape: "pill"
-                glyph: "apps"
+                glyph: "search"
                 glyphSize: Theme.barIconSize
                 glyphWeight: 500
                 idleColor: Theme.barIcon
                 restFill: Launcher.open && Launcher.screen === barWindow.screen
                     ? Theme.barChipHover : "transparent"
                 hPadding: 5
-                tooltip: I18n.tr("Apps  ·  Super Space")
+                tooltip: I18n.tr("Search  ·  Super Space")
                 tooltipAlign: -1
                 onClicked: Launcher.toggle(barWindow.screen)
             }

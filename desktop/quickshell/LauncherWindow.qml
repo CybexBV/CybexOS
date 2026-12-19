@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Widgets
 import "Common"
 
 // The launcher: a centred glass card that springs in over an undimmed
@@ -15,7 +14,7 @@ import "Common"
 // not the whole output. The compositor blurs every pixel of a blurred layer
 // surface, transparent or not, so a full-output overlay paid for ~8 MP of
 // blur on a 4K output — every open frame, keystroke and cursor blink — to
-// show a ~460 px card. Clicks outside the surface reach whatever is under
+// show a ~560 px card. Clicks outside the surface reach whatever is under
 // them and clear the focus grab, which closes the launcher.
 PanelWindow {
     id: root
@@ -108,7 +107,7 @@ PanelWindow {
             Launcher.toggle();
         }
 
-        // Opens on a tab (apps, emoji, clipboard, actions) or a prefix
+        // Opens on a tab (All, Apps, Files, Actions, Emoji, History) or a prefix
         // provider (files, command, calculator, web, windows).
         function open(providerId: string): void {
             Launcher.openProvider(providerId);
@@ -168,8 +167,12 @@ PanelWindow {
             }
         }
 
-        ClippingRectangle {
+        // The native rounded clip drops the entire launcher in Qt's
+        // software renderer. A regular clip bounds the resizing list on
+        // both backends. Its content is inset from the rounded corners.
+        Rectangle {
             id: panel
+            clip: true
 
             // The entry travel slides the card down into place from `-travel`,
             // which is what the strip above it is reserved for.
