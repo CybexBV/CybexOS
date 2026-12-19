@@ -20,6 +20,9 @@ Controls.Popup {
     property Item opener: null
     // Right edges aligned with the opener rather than left edges.
     property bool alignEnd: false
+    // Opens under the opener instead of above it: the compact Control
+    // Center's header button sits at the top of the drawer.
+    property bool below: false
     property string accessibleName: ""
     signal chosen(string id)
 
@@ -59,7 +62,7 @@ Controls.Popup {
 
     parent: opener
     x: alignEnd && opener ? opener.width - width : 0
-    y: -height - Theme.scaled(6)
+    y: below && opener ? opener.height + Theme.scaled(6) : -height - Theme.scaled(6)
     width: Math.max(opener ? opener.width : 0,
         leftPadding + rightPadding + rowPadding * 2 + Theme.iconMedium
             + Theme.iconTextSpacing + labelWidth)
