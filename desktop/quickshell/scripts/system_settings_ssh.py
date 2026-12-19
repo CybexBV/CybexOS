@@ -3,7 +3,24 @@ import json
 import os
 import subprocess
 
-HELPER = '/run/current-system/sw/bin/cybexos-ssh-server'
+
+def _base():
+    """The installation's base from /etc/cybexos/release.json; NixOS by default."""
+    try:
+        with open('/etc/cybexos/release.json', encoding='utf-8') as stream:
+            release = json.load(stream)
+    except (OSError, ValueError):
+        return 'nixos'
+    return 'arch' if isinstance(release, dict) and release.get('base') == 'arch' else 'nixos'
+
+
+def _system_path(nixos, arch):
+    """The NixOS path when present or not on Arch Linux; else Arch's /usr/bin path."""
+    return nixos if os.path.exists(nixos) or _base() != 'arch' else arch
+
+
+HELPER = _system_path('/run/current-system/sw/bin/cybexos-ssh-server', '/usr/bin/cybexos-ssh-server')
+PKEXEC = _system_path('/run/wrappers/bin/pkexec', '/usr/bin/pkexec')
 
 
 class SshSettings:
@@ -12,7 +29,7 @@ class SshSettings:
         if action == 'snapshot' and set(request) == {'action'}:
             command = [HELPER, 'status']
         elif action == 'set-enabled' and set(request) == {'action', 'enabled'} and type(request['enabled']) is bool:
-            command = ['/run/wrappers/bin/pkexec', os.path.realpath(HELPER), 'enable' if request['enabled'] else 'disable']
+            command = [PKEXEC, os.path.realpath(HELPER), 'enable' if request['enabled'] else 'disable']
         else:
             raise ValueError('Invalid SSH Server request')
         result = subprocess.run(command, capture_output=True, text=True, timeout=180)

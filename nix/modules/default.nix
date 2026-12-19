@@ -189,6 +189,16 @@ in {
       # flake.lock (Engine.installed_branch); "nixpkgs" is the release's.
       updaterApi = 1;
       architecture = pkgs.stdenv.hostPlatform.system;
+      base = "nixos";
+      capabilities = {
+        immediateRegion = false;
+        separateUpdateSources = true;
+        rebootRequiredForUpdates = false;
+        supportsRepoRebuildHold = false;
+        supportsPrebuiltHold = true;
+        immediateMaintenancePolicy = false;
+        configModel = "nixos";
+      };
       nixpkgs = { inherit (pinned.locked) rev narHash lastModified; inherit (pinned.original) ref; };
     };
   }) (mkIf cfg.enable {

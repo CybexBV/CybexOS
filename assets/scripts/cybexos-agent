@@ -81,13 +81,27 @@ agent_available() {
   command -v -- "$1" >/dev/null 2>&1
 }
 
+# The installation's base from /etc/cybexos/release.json: "arch" for an
+# Arch Linux based installation, otherwise NixOS.
+system_base() {
+  local release=${CYBEXOS_RELEASE_FILE:-/etc/cybexos/release.json}
+  if [[ -r $release ]] && grep -Eq '"base"[[:space:]]*:[[:space:]]*"arch"' -- "$release"; then
+    printf 'arch'
+  else
+    printf 'nixos'
+  fi
+}
+
 # Where an agent comes from when it is missing. Codex is part of every
 # installation and Claude Code of the proprietary applications; Cybex OS does
 # not bundle OpenCode.
 install_hint() {
   case $1 in
     opencode) printf 'Cybex OS does not include it; install OpenCode yourself' ;;
-    claude) printf "it comes with the proprietary applications: change features.proprietary to true in /etc/nixos/machine.nix and preview with 'cybex update stage local'" ;;
+    claude)
+      local machine=/etc/nixos/machine.nix
+      [[ $(system_base) != arch ]] || machine=/etc/cybexos/machine.json
+      printf "it comes with the proprietary applications: change features.proprietary to true in %s and preview with 'cybex update stage local'" "$machine" ;;
     codex) printf "it is part of every Cybex OS installation; run 'cybex doctor' to check this system" ;;
   esac
 }

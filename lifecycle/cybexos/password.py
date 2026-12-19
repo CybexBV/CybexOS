@@ -1,5 +1,6 @@
 """Coordinated local account/LUKS password changes for fresh Cybex OS installs."""
 import ctypes
+import ctypes.util
 import fcntl
 import hmac
 import json
@@ -9,10 +10,12 @@ import pwd
 import subprocess
 from contextlib import contextmanager
 
+from . import paths
 from .common import Failure, atomic, read
 from .credentials import validate_password
 
 TRANSACTION = Path('/var/lib/cybexos/password-change.json')
+PENDING = Path('/var/lib/cybexos/pending.json')
 
 
 def command(*args, input=None, pass_fds=()):
@@ -37,7 +40,10 @@ def key_input(value):
 
 
 def crypt_hash(password, setting):
-    library = ctypes.CDLL(os.environ['CYBEXOS_LIBCRYPT'])
+    libcrypt = os.environ.get('CYBEXOS_LIBCRYPT') or ctypes.util.find_library('crypt')
+    if not libcrypt:
+        raise Failure('The account password could not be verified')
+    library = ctypes.CDLL(libcrypt)
     library.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
     library.crypt.restype = ctypes.c_char_p
     value = library.crypt(password.encode(), setting.encode())
@@ -115,7 +121,30 @@ def recover_disk_change(user, device, current):
     TRANSACTION.unlink()
 
 
-def change(user, current, new, *, metadata=None):
+def _require_not_awaiting_arch_boot(pending_path=None):
+    """On Arch, a staged root snapshot owns its own /etc/shadow copy.
+
+    Changing the password while a snapshot is armed for the next boot would
+    update LUKS2 and the running /etc/shadow while leaving the armed snapshot's
+    /etc/shadow on the old password. Ask the user to restart first.
+    """
+    if not paths.is_arch():
+        return
+    target = PENDING if pending_path is None else Path(pending_path)
+    try:
+        pending = read(target, {})
+    except (Failure, OSError):
+        pending = {}
+    if isinstance(pending, dict) and (
+            pending.get('state') == 'awaiting-boot' or pending.get('phase') == 'boot'):
+        raise Failure(
+            'A system update is waiting for a restart. Restart your computer first, '
+            'then change your password so your login and disk encryption stay in sync.'
+        )
+
+
+def change(user, current, new, *, metadata=None, pending_path=None):
+    _require_not_awaiting_arch_boot(pending_path)
     validate_password(new)
     if not isinstance(current, str) or not current or len(current.encode()) > 4096 or any(c in current for c in ('\x00', '\n', '\r')):
         raise Failure('Enter your current password')
@@ -151,7 +180,7 @@ def change(user, current, new, *, metadata=None):
         runtime = '/run/user/' + str(pwd.getpwnam(user).pw_uid)
         command('runuser', '-u', user, '--', 'env',
                 'XDG_RUNTIME_DIR=' + runtime, 'GNOME_KEYRING_CONTROL=' + runtime + '/keyring',
-                '/run/wrappers/bin/passwd',
+                paths.executable('passwd', wrapper=True),
                 input=(current + '\n' + new + '\n' + new + '\n').encode())
     except BaseException:
         try:

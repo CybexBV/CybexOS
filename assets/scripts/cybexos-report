@@ -158,14 +158,26 @@ def read(path, limit=None):
 
 def tool(name):
     """Resolve a packaged Cybex OS helper in the current user's environment."""
-    for candidate in (shutil.which(name), Path.home() / '.local/bin' / name, Path('/run/current-system/sw/bin') / name):
+    for candidate in (shutil.which(name), Path.home() / '.local/bin' / name, Path('/run/current-system/sw/bin') / name,
+                      Path('/usr/bin') / name):
         if candidate and os.access(candidate, os.X_OK):
             return str(candidate)
     return name
 
 
+RELEASE = '/etc/cybexos/release.json'
+
+
+def system_base():
+    """The installation's base from release.json: "arch", or "nixos" by default."""
+    release = json_or_text(read(RELEASE))
+    return 'arch' if isinstance(release, dict) and release.get('base') == 'arch' else 'nixos'
+
+
 def installation():
-    return 'nixos' if Path('/etc/cybexos/release.json').is_file() else 'unknown'
+    if not Path(RELEASE).is_file():
+        return 'unknown'
+    return system_base()
 
 
 def os_release():
@@ -220,6 +232,52 @@ def json_or_text(output):
         return json.loads(output)
     except ValueError:
         return None
+
+
+PACMAN_DATABASES = ('/usr/lib/sysimage/pacman', '/var/lib/pacman')
+CONFLICT_SUFFIX = '.cybexos-conflict'
+CONFLICT_LIMIT = 100
+
+
+def conflict_files(root='/etc'):
+    """Arch: configuration files an update could not merge, left beside the person's own."""
+    found = []
+    for directory, _, files in os.walk(root, onerror=lambda _error: None):
+        found += sorted(os.path.join(directory, name) for name in files if name.endswith(CONFLICT_SUFFIX))
+        if len(found) >= CONFLICT_LIMIT:
+            break
+    return sorted(found)[:CONFLICT_LIMIT]
+
+
+def arch_system():
+    """Arch: the package manager, the Btrfs root, the boot snapshots and unmerged configuration."""
+    sections = []
+    rc, output = run(['pacman', '-V'])
+    match = re.search(r'Pacman v\S+(?: - libalpm v\S+)?', output)
+    version = match.group(0) if match else output
+    sections.append(f'## pacman\n{version if rc == 0 else f"unavailable ({output})"}')
+    database = next((path for path in PACMAN_DATABASES if Path(path, 'local').is_dir()), None)
+    lock = database and Path(database, 'db.lck').exists()
+    sections.append(f'## Package database\n{database or "not found"}'
+                    + ('\nlocked: a package operation is running or was interrupted' if lock else ''))
+    rc, output = run(['pacman', '-Qs', '^cybexos'])
+    sections.append(f'## Cybex OS packages\n{output if rc == 0 else f"unavailable ({output})"}')
+    rc, output = run(['findmnt', '-n', '-o', 'SOURCE,FSTYPE,OPTIONS', '/'])
+    sections.append(f'## Root filesystem\n{output if rc == 0 else f"unavailable ({output})"}')
+    snapshots = Path('/efi/cybexos/snapshots')
+    try:
+        names = sorted(entry.name for entry in snapshots.iterdir())
+        listed = '\n'.join(names) or 'none'
+    except OSError as error:
+        listed = f'unavailable ({error.strerror})'
+    sections.append(f'## {snapshots}\n{listed}')
+    machine = json_or_text(read('/etc/cybexos/machine.json'))
+    described = (f"valid; settings: {', '.join(sorted(machine)) or 'none'}" if isinstance(machine, dict)
+                 else 'missing or not valid JSON')
+    sections.append(f'## /etc/cybexos/machine.json\n{described}')
+    conflicts = conflict_files()
+    sections.append(f'## Unmerged configuration ({CONFLICT_SUFFIX})\n' + ('\n'.join(conflicts) or 'none'))
+    return '\n\n'.join(sections) + '\n'
 
 
 def hardware_summary():
@@ -338,13 +396,19 @@ def collect():
                      f"session: {os.environ.get('XDG_CURRENT_DESKTOP', '')} {os.environ.get('XDG_SESSION_TYPE', '')}".strip()]
     rc, version = run([cybex, 'version'])
     version_lines.insert(0, f"cybexos: {version if rc == 0 else 'unknown'}")
-    rc, system = run(['nix', 'path-info', '/run/current-system'])
+    arch = system_base() == 'arch'
+    if arch:
+        rc, system = run(['findmnt', '-n', '-o', 'SOURCE,FSTYPE', '/'])
+    else:
+        rc, system = run(['nix', 'path-info', '/run/current-system'])
     version_lines += ['', '## Running system', system if rc == 0 else f'unavailable ({system})']
     for title, argv in (('Hyprland', ['hyprctl', 'version']), ('Quickshell', ['qs', '--version'])):
         rc, output = run(argv)
         version_lines += ['', f'## {title}', output if rc == 0 else f'unavailable ({output})']
     sections['versions.txt'] = '\n'.join(version_lines) + '\n'
     sections['hardware.txt'] = hardware_summary()
+    if arch:
+        sections['arch-system.txt'] = arch_system()
     rc, shell = outputs['shell']
     sections['shell-health.json'] = shell if rc == 0 and json_or_text(shell) is not None else json.dumps(
         {'available': False, 'output': shell[-2000:]})
@@ -379,12 +443,15 @@ def summary(sections, redactions, name):
                if isinstance(check, dict) and check.get('state') in ('fail', 'warning', 'pending')]
     version = next((line.split(': ', 1)[1] for line in sections['versions.txt'].splitlines()
                     if line.startswith('cybexos: ')), 'unknown')
+    # NixOS keeps its key and version; Arch Linux is rolling, so its build.
+    distribution = ({'arch': release.get('BUILD_ID', 'rolling')} if system_base() == 'arch'
+                    else {'nixos': release.get('VERSION_ID', 'unknown')})
     return {
         'version': 1,
         'archive': name,
         'cybexos': version,
         'installation': installation(),
-        'nixos': release.get('VERSION_ID', 'unknown'),
+        **distribution,
         'kernel': os.uname().release,
         'gpus': gpu_summary(),
         'health': health.get('overall', 'unavailable') if isinstance(health, dict) else 'unavailable',
@@ -394,10 +461,14 @@ def summary(sections, redactions, name):
     }
 
 
+def distribution_name(info):
+    return f"Arch Linux ({info['arch']})" if 'arch' in info else f"NixOS {info['nixos']}"
+
+
 def issue_url(info, redact):
     """A short, redacted environment block; the logs stay in the archive."""
     lines = [f"- Cybex OS: {info['cybexos']} ({info['installation']} installation)",
-             f"- NixOS {info['nixos']}, kernel {info['kernel']}"]
+             f"- {distribution_name(info)}, kernel {info['kernel']}"]
     lines += [f'- GPU: {gpu}' for gpu in info['gpus'][:3]]
     attention = ', '.join(info['attention']) if info['attention'] else 'none'
     lines += [f"- System diagnostics: {info['health']} (needs attention: {attention})",
@@ -488,7 +559,7 @@ def main(argv=None):
                           'summary': info}, sort_keys=True))
         return 0
     print(f'Diagnostic bundle: {path} ({size} bytes)')
-    print(f"Cybex OS {info['cybexos']} ({info['installation']}), NixOS {info['nixos']}, kernel {info['kernel']}")
+    print(f"Cybex OS {info['cybexos']} ({info['installation']}), {distribution_name(info)}, kernel {info['kernel']}")
     for gpu in info['gpus']:
         print(f'GPU: {gpu}')
     print(f"System diagnostics: {info['health']}" + (f" (needs attention: {', '.join(info['attention'])})"

@@ -7,10 +7,40 @@ import sys
 from cybexos.common import read
 from cybexos.health import (USER_UNIT, baseline, desktop, desktop_sessions, preexisting_arguments, reported,
                             system_services, user_services)
+from cybexos.paths import is_arch, share_dir
 
 
 def run(*argv):
     return subprocess.check_output(argv, text=True, stderr=subprocess.STDOUT).strip()
+
+
+def arch_expected_runtime(updater_share):
+    """Expected desktop runtime versions on Arch from metadata or pacman + compatibility."""
+    runtime_paths = (
+        updater_share / 'desktop-runtime.json',
+        Path('/etc/cybexos/desktop-runtime.json'),
+    )
+    for candidate in runtime_paths:
+        data = read(candidate)
+        if isinstance(data, dict) and isinstance(data.get('hyprland'), str) and data['hyprland']:
+            return data
+    output = run('pacman', '-Q', 'hyprland')
+    parts = output.split()
+    if len(parts) < 2:
+        raise ValueError('Installed Hyprland package version is unavailable')
+    raw_version = parts[1].split(':', 1)[-1].split('-', 1)[0]
+    policy_paths = (
+        updater_share / 'desktop-compatibility.json',
+        Path('/etc/cybexos/desktop-compatibility.json'),
+    )
+    for policy_path in policy_paths:
+        policy = read(policy_path)
+        if isinstance(policy, dict) and isinstance(policy.get('hyprland'), list):
+            series = '.'.join(raw_version.split('.')[:2])
+            if series not in policy['hyprland']:
+                raise ValueError(f'hyprland {raw_version} is outside the reviewed runtime series.')
+            break
+    return {'hyprland': raw_version}
 
 
 try:
@@ -24,15 +54,26 @@ try:
         print(json.dumps(reported(run, declaration, desktop_sessions(run, Path('/run/user')))))
     elif mode == 'system':
         system_services(run, declaration, preexisting_arguments(sys.argv[2:]))
-        if not Path('/run/booted-system').exists():
+        if is_arch():
+            if not Path('/').is_dir() or not Path('/usr').is_dir():
+                raise ValueError('Booted system identity missing')
+        elif not Path('/run/booted-system').exists():
             raise ValueError('Booted system identity missing')
     elif mode in ('desktop', 'desktop-required'):
         preexisting = preexisting_arguments(sys.argv[2:], USER_UNIT)
         sessions = desktop_sessions(run, Path('/run/user'))
         for _, prefix in sessions:
             user_services(prefix, run, declaration, preexisting)
-            guard = os.environ['CYBEXOS_UPDATER_SHARE'] + '/lib/quickshell-live'
-            expected = read(Path(os.environ['CYBEXOS_UPDATER_SHARE']) / 'desktop-runtime.json') if mode == 'desktop-required' else None
+            if is_arch():
+                updater_share = Path(os.environ.get('CYBEXOS_UPDATER_SHARE') or share_dir('arch'))
+                guard = str(updater_share / 'lib/quickshell-live')
+                expected = (arch_expected_runtime(updater_share)
+                            if mode == 'desktop-required' else None)
+            else:
+                share_env = os.environ['CYBEXOS_UPDATER_SHARE']
+                guard = share_env + '/lib/quickshell-live'
+                expected = (read(Path(share_env) / 'desktop-runtime.json')
+                            if mode == 'desktop-required' else None)
             desktop(prefix, run, guard, expected)
         if not sessions and mode == 'desktop-required':
             raise ValueError('No authenticated Cybex OS desktop session. Sign in before confirming.')

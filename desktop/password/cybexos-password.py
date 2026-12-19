@@ -6,6 +6,27 @@ import sys
 from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
+def _base():
+    """The installation's base from /etc/cybexos/release.json; NixOS by default."""
+    try:
+        with open('/etc/cybexos/release.json', encoding='utf-8') as stream:
+            release = json.load(stream)
+    except (OSError, ValueError):
+        return 'nixos'
+    return 'arch' if isinstance(release, dict) and release.get('base') == 'arch' else 'nixos'
+
+
+def _system_path(nixos, arch):
+    """The NixOS path when present or not on Arch Linux; else Arch's /usr/bin path."""
+    return nixos if os.path.exists(nixos) or _base() != 'arch' else arch
+
+
+PKEXEC = _system_path('/run/wrappers/bin/pkexec', '/usr/bin/pkexec')
+# The Nix package names its worker; elsewhere Polkit's policy names the
+# system profile's real file.
+WORKER = os.environ.get('CYBEXOS_PASSWORD_WORKER') or os.path.realpath(
+    _system_path('/run/current-system/sw/bin/cybexos-password-worker', '/usr/bin/cybexos-password-worker'))
+
 app = QApplication(sys.argv)
 app.setApplicationName('Cybex OS Password')
 class PasswordDialog(QDialog):
@@ -63,7 +84,7 @@ def submit():
     new.setEnabled(False)
     status.setText('Approve the system authorization prompt. Keep this window open until the password change finishes.')
     payload = json.dumps({'current': current.text(), 'new': new.text()}).encode()
-    process.start('/run/wrappers/bin/pkexec', [os.environ['CYBEXOS_PASSWORD_WORKER']])
+    process.start(PKEXEC, [WORKER])
     process.write(payload)
     process.closeWriteChannel()
     current.clear()

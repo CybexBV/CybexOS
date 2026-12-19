@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from .common import Failure, atomic, read
-from . import prebuilt
+from . import paths, prebuilt
 from .trust import version
 
 POLICY = 'update-automatic.json'
@@ -22,6 +22,9 @@ LAST_RUN = 'update-automatic-run.json'
 DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
 # A failed automatic preparation of the same target is retried at most daily.
 RETRY_SECONDS = 24 * 3600
+# Default background update cadence per OS base.
+NIXOS_CADENCE_SECONDS = 6 * 3600
+ARCH_CADENCE_SECONDS = 7 * 24 * 3600
 # A prepared update is prepared again for newer NixOS packages alone (the
 # Nixpkgs revision a release was checked with, left out of a preview) only
 # once it is this old, so a review doesn't keep being rebuilt. A new Cybex OS
@@ -65,8 +68,28 @@ def metered(run=subprocess.run):
     return bool(match) and int(match[1]) in (1, 3)
 
 
+def default_cadence(base=None):
+    """Default background update cadence in seconds (weekly on Arch, 6h on NixOS)."""
+    resolved = paths.os_base() if base is None else base
+    return ARCH_CADENCE_SECONDS if resolved == 'arch' else NIXOS_CADENCE_SECONDS
+
+
+def held_flag(record):
+    """Whether a discovery or status record declares an active update hold."""
+    if not isinstance(record, dict):
+        return False
+    value = record.get('hold')
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        active = value.get('active', True)
+        return bool(active and (value.get('reason') or active is True))
+    return isinstance(value, str) and bool(value.strip())
+
+
 def target(config, discovery):
-    sources = {name: discovery[name].get('available') if discovery[name].get('state') == 'available' else None
+    sources = {name: (discovery.get(name) or {}).get('available')
+               if (discovery.get(name) or {}).get('state') == 'available' else None
                for name in ('upstream', 'cybexos')}
     apps = discovery.get('apps') or {}
     apps_available = apps.get('available') if apps.get('state') == 'available' else None
@@ -81,9 +104,19 @@ def target(config, discovery):
     devices = (discovery.get('firmware') or {}).get('devices', [])
     if not scope and devices:
         scope = 'firmware'
+    if not scope and (discovery.get('arch') or {}).get('state') == 'available':
+        supplied_scope = discovery.get('scope')
+        scope = supplied_scope if isinstance(supplied_scope, str) and supplied_scope else 'both'
+    supplied_identity = discovery.get('targetIdentity')
+    if isinstance(supplied_identity, str) and supplied_identity:
+        if not scope and isinstance(discovery.get('scope'), str) and discovery.get('scope'):
+            scope = discovery['scope']
+        return scope, supplied_identity
     payload = {'config': config, **sources, 'firmware': devices}
     if apps_available:
         payload['apps'] = apps_available
+    if (discovery.get('arch') or {}).get('state') == 'available':
+        payload['arch'] = discovery['arch'].get('available')
     identity = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return scope, identity
 
@@ -121,7 +154,8 @@ def refresh(current, discovery, automatic, now):
                         for name in ('upstream', 'cybexos', 'apps') if name not in wanted}
 
 
-def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=metered, now=time.time):
+def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=metered,
+            now=time.time, *, target_fn=None, cadence=None, is_held=None):
     """Submit one preparation per available target; never repeat a reviewed one.
 
     A prepared update is prepared again when a newer release (or, after a
@@ -137,7 +171,9 @@ def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=me
     last = read(state / LAST_RUN, {}) or {}
     own_failure = (current.get('state') in ('failed', 'interrupted') and last.get('requestId')
                    and current.get('requestId') == last.get('requestId'))
-    held = prebuilt.held(current) and current.get('changeKind') == 'update'
+    prebuilt_held = prebuilt.held(current) and current.get('changeKind') == 'update'
+    status_held = held_flag(current) or (is_held is not None and bool(is_held(current)))
+    held = prebuilt_held or status_held
     prepared = (current.get('state') == 'ready' and current.get('changeKind') == 'update'
                 and current.get('scope') in SOURCES)
     # Anything else in progress, awaiting review/restart or needing attention
@@ -146,15 +182,24 @@ def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=me
         return {'skipped': current.get('state')}
     if (current.get('request') or {}).get('state') in ('queued', 'running', 'unknown'):
         return {'skipped': 'request'}
+    default_wait = ARCH_CADENCE_SECONDS if paths.is_arch() else 0
+    effective_cadence = default_wait if cadence is None else cadence
+    if (effective_cadence and last.get('at') and not own_failure and not held and not prepared
+            and now() - last.get('at', 0) < effective_cadence):
+        return {'skipped': 'cadence'}
     if is_metered():
         return {'skipped': 'metered'}
     discovery = (discover or engine.check)()
-    configuration = config_digest(engine.working)
+    if held_flag(discovery) or (is_held is not None and bool(is_held(discovery))):
+        return {'skipped': 'held'}
+    configuration = (config_digest(getattr(engine, 'working', None))
+                     if config_digest is not None else '')
     if prepared:
         discovery = refresh(current, discovery, submitted(last), now())
         if discovery is None:
             return {'skipped': 'ready'}
-    scope, identity = target(configuration, discovery)
+    resolve_target = target_fn or getattr(engine, 'target_identity', None) or target
+    scope, identity = resolve_target(configuration, discovery)
     if not scope:
         return {'skipped': 'current'}
     if prepared:
@@ -166,11 +211,13 @@ def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=me
     # An unavailable package is safe to check again without dismissing the
     # result. Retry changed sources/configuration promptly, the same candidate
     # at most daily, including a hold first encountered by a manual request.
-    if held and prebuilt.hold_target(current, discovery) != 'changed':
+    if prebuilt_held and prebuilt.hold_target(current, discovery) != 'changed':
         changed_config = current.get('baseline') and current['baseline'] != configuration
         if not changed_config and now() - current.get('finishedAt', now()) < RETRY_SECONDS:
             return {'skipped': 'waiting'}
-    if last.get('target') == identity and not ((own_failure or held) and now() - last.get('at', 0) >= RETRY_SECONDS):
+    hold_cleared = status_held and not prebuilt_held
+    if last.get('target') == identity and not (
+            hold_cleared or ((own_failure or held) and now() - last.get('at', 0) >= RETRY_SECONDS)):
         return {'skipped': 'prepared'}
     return submit(state, enqueue, last, scope, identity, now)
 
