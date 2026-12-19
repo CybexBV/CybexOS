@@ -21,9 +21,13 @@ if str(ROOT / 'lifecycle') not in sys.path:
 from cybexos.common import Failure  # noqa: E402
 from cybexos.inputs import pin  # noqa: E402
 from cybexos.trust import (  # noqa: E402
+    ARCH_BASE,
+    MANIFEST_LIMIT,
     NOTES_LIMIT,
     SRC_BASE,
+    TRUSTED_KEYS,
     sign_manifest,
+    verify_arch_manifest,
     verify_manifest,
     version,
 )
@@ -135,9 +139,29 @@ class R2Client:
         except OSError as error:
             raise Failure(f'R2 HEAD {key} unreachable: {error}') from error
 
-    def put_object(self, key, data, *, content_type, cache_control):
+    def read_channel(self, key):
+        """Read the current object and its ETag together, directly from R2."""
+        url, headers = _sigv4_headers('GET', self.endpoint, self.bucket, key,
+                                      self.access_key, self.secret_key, EMPTY_SHA256)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                        timeout=30) as response:
+                etag = response.headers.get('ETag')
+                if not etag:
+                    raise Failure('Missing R2 channel ETag')
+                return response.read(MANIFEST_LIMIT + 1), etag
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None, None
+            raise Failure(f'R2 GET {key} failed (HTTP {error.code})') from error
+        except OSError as error:
+            raise Failure(f'R2 GET {key} unreachable: {error}') from error
+
+    def put_object(self, key, data, *, content_type, cache_control, condition=None):
         payload_hash = hashlib.sha256(data).hexdigest()
         extra = {'content-type': content_type, 'cache-control': cache_control}
+        if condition is not None:
+            extra.update(condition)
         url, headers = _sigv4_headers('PUT', self.endpoint, self.bucket, key,
                                       self.access_key, self.secret_key, payload_hash, extra_headers=extra)
         req = urllib.request.Request(url, data=data, headers=headers, method='PUT')
@@ -149,6 +173,33 @@ class R2Client:
             raise Failure(f'R2 PUT {key} failed (HTTP {error.code}): {detail}') from error
         except OSError as error:
             raise Failure(f'R2 PUT {key} unreachable: {error}') from error
+
+
+def build_arch_manifest(*, channel, serial, db_sha256, packages, db_sig_sha256=None,
+                        repo_url=None, hold=False, hold_reason=None, published_at=None,
+                        expires_at=None):
+    """Create an Arch generation, or refresh an existing generation's hold state."""
+    now = datetime.datetime.now(datetime.UTC)
+    if published_at is None:
+        published_at = now.strftime('%Y-%m-%dT%H:%M:%SZ')
+    if expires_at is None:
+        start = datetime.datetime.fromisoformat(published_at)
+        expires_at = (start + datetime.timedelta(days=7)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return {
+        'schema': 1, 'channel': channel, 'serial': serial,
+        'publishedAt': published_at, 'expiresAt': expires_at,
+        'hold': hold, 'holdReason': hold_reason,
+        'repoUrl': repo_url or f'{ARCH_BASE}/{channel}/gen/{serial}/x86_64/',
+        'dbSha256': db_sha256, 'dbSigSha256': db_sig_sha256, 'packages': packages,
+    }
+
+
+def sign_arch_manifest(manifest, *, key_id=DEFAULT_KEY_ID, private_key_path=DEFAULT_KEY_PATH,
+                       keys=TRUSTED_KEYS, now=None):
+    """Verify the exact signed envelope with the updater before publication."""
+    data = sign_manifest(manifest, key_id, private_key_path)
+    verify_arch_manifest(data, channel=manifest['channel'], keys=keys, now=now)
+    return data
 
 
 def build_source_archive(repo_root, revision, dest_path):

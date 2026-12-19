@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Build a complete unsigned bundle on a disposable Arch worker without credentials.
+
+Use extra-x86_64-build by default. Use --makepkg only inside a fresh, dedicated
+container or chroot with its build dependencies installed. Each argument is a
+self-contained recipe directory, including any local source files. For packages
+requiring source, makepkg --allsource must include the complete build inputs.
+"""
+import argparse
+from collections import defaultdict
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE.parents[1] / 'lifecycle'))
+from cybexos.common import Failure, parse  # noqa: E402
+
+PACKAGE = '*.pkg.tar.zst'
+RELATIONS = ('replaces', 'provides', 'conflicts', 'conflict')
+# repo-add uses field names as shell variable names. Accept only makepkg fields.
+PKGINFO = {
+    'pkgname', 'pkgbase', 'xdata', 'pkgver', 'pkgdesc', 'url', 'builddate', 'packager',
+    'size', 'arch', 'license', 'group', 'backup', 'depend', 'optdepend', 'makedepend',
+    'checkdepend', 'CYBEXOS_HYPRLAND_BUILD_ID', *RELATIONS,
+}
+WATCH = {
+    'hyprland', 'aquamarine', 'hyprutils', 'hyprgraphics', 'hyprlang', 'hyprcursor',
+    'layer-shell-qt', 'onnxruntime', 'python', 'icu', 'ffmpeg', 'libdeflate',
+}
+
+
+def policy():
+    rules = parse((HERE / 'allowlist.json').read_bytes())
+    fields = {'allowedPackages', 'forbiddenPackages', 'gplCorrespondingSource'}
+    if (not isinstance(rules, dict) or set(rules) != fields | {'schema'}
+            or type(rules['schema']) is not int or rules['schema'] != 1):
+        raise Failure('Invalid allowlist schema')
+    for key in fields:
+        names = rules[key]
+        if (not isinstance(names, list) or not names
+                or any(not isinstance(n, str) or not re.fullmatch('[a-z0-9][a-z0-9+._-]*', n)
+                       for n in names) or len(set(names)) != len(names)):
+            raise Failure(f'Invalid allowlist field {key}')
+        rules[key] = set(names)
+    if (rules['allowedPackages'] & rules['forbiddenPackages']
+            or not rules['gplCorrespondingSource'] <= rules['allowedPackages']):
+        raise Failure('Inconsistent package allowlist')
+    return rules
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+@contextmanager
+def archive(path):
+    """Stream members without ever unpacking untrusted paths or following links."""
+    if path.suffix != '.zst':
+        with tarfile.open(path, 'r|*') as tar:
+            yield tar
+        return
+    if sys.version_info >= (3, 14):
+        with tarfile.open(path, 'r|zst') as tar:
+            yield tar
+        return
+    with subprocess.Popen(['zstd', '-qdc', '--', path], stdout=subprocess.PIPE) as proc:
+        with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
+            yield tar
+        while proc.stdout.read(65536):
+            pass
+        if proc.wait():
+            raise Failure(f'Invalid zstd archive {path.name}')
+
+
+def metadata(data):
+    fields = defaultdict(list)
+    for line in data.decode().split('\n'):
+        if not line or line.startswith('#'):
+            continue
+        key, sep, value = line.partition(' = ')
+        if (not sep or not re.fullmatch('[a-zA-Z0-9_]+', key)
+                or '\0' in value or '\r' in value):
+            raise Failure('Malformed package metadata')
+        fields[key].append(value)
+    return fields
+
+
+def one(info, key):
+    if len(info[key]) != 1:
+        raise Failure(f'Missing or repeated {key}')
+    return info[key][0]
+
+
+def validate(info, rules):
+    if set(info) - PKGINFO:
+        raise Failure('Unknown .PKGINFO field')
+    name = one(info, 'pkgname')
+    if name in rules['forbiddenPackages'] or name not in rules['allowedPackages']:
+        raise Failure(f'Package not allowed: {name}')
+    for key in RELATIONS:
+        for value in info[key]:
+            target = re.split('[<>=]', value, maxsplit=1)[0].strip()
+            if (not re.fullmatch(r'[a-z0-9@_+][a-z0-9@._+-]*(?:[<>=]+[^\s]+)?', value)
+                    or target in rules['forbiddenPackages']):
+                raise Failure(f'Forbidden {key} in {name}: {value}')
+    ver, arch = one(info, 'pkgver'), one(info, 'arch')
+    if arch not in ('any', 'x86_64') or not re.fullmatch(r'[\w+.@:~]+-[0-9.]+', ver, re.ASCII):
+        raise Failure(f'Invalid package version or architecture for {name}')
+    return name, ver, arch
+
+
+def elf_info(stream, prefix=b'', *, titlebar_ids=None):
+    with tempfile.NamedTemporaryFile() as tmp:
+        tmp.write(prefix)
+        shutil.copyfileobj(stream, tmp)
+        tmp.flush()
+        if titlebar_ids is not None:
+            tmp.seek(0)
+            for match in re.finditer(rb'CYBEXOS_HYPRLAND_BUILD_ID=([a-fA-F0-9]+)', tmp.read()):
+                titlebar_ids.add(match[1].decode().lower())
+        out = subprocess.check_output(['readelf', '-d', '-n', tmp.name],
+                                      env=dict(os.environ, LC_ALL='C'), text=True)
+    needed = re.findall(r'\(NEEDED\).*?\[([^\]]+)\]', out)
+    build_id = re.search('Build ID: ([0-9a-f]+)', out)
+    return needed, build_id[1] if build_id else None
+
+
+def build_versions(info, build, needed, python_module):
+    deps = {re.split('[<>=]', s, maxsplit=1)[0] for s in info['depend'] + info['makedepend']}
+    if python_module:
+        deps.add('python')
+    # Private ABI consumers may only declare a SONAME or inherit a dependency.
+    prefixes = {
+        'libQt6': 'qt6-base', 'libaquamarine': 'aquamarine', 'libhyprutils': 'hyprutils',
+        'libhyprgraphics': 'hyprgraphics', 'libhyprlang': 'hyprlang',
+        'libhyprcursor': 'hyprcursor', 'libLayerShellQt': 'layer-shell-qt',
+        'libonnxruntime': 'onnxruntime', 'libpython3': 'python', 'libicu': 'icu',
+        'libavcodec': 'ffmpeg', 'libavformat': 'ffmpeg', 'libavutil': 'ffmpeg',
+        'libswresample': 'ffmpeg', 'libswscale': 'ffmpeg', 'libdeflate': 'libdeflate',
+    }
+    for lib in needed:
+        deps.update(name for prefix, name in prefixes.items() if lib.startswith(prefix))
+    installed = {}
+    for entry in build['installed']:
+        name, version, release, _arch = entry.rsplit('-', 3)
+        if name in WATCH or name.startswith('qt6-'):
+            installed[name] = f'{version}-{release}'
+    wanted = {name for name in deps if name in WATCH or name.startswith('qt6-')}
+    if missing := wanted - installed.keys():
+        raise Failure(f'Missing .BUILDINFO dependency versions: {sorted(missing)}')
+    return {name: installed[name] for name in sorted(wanted)}
+
+
+def inspect_package(path, rules):
+    meta, needed, ids, libraries = {}, set(), set(), set()
+    python_module = False
+    with archive(path) as tar:
+        for member in tar:
+            key = member.name.removeprefix('./')
+            if key.startswith('usr/lib/') and '.so' in key and not member.isdir():
+                libraries.add(Path(key).name)
+            marker = Path(key).name in ('CYBEXOS_HYPRLAND_BUILD_ID', 'hyprland-build-id',
+                                        'titlebars-build-id', 'titlebars.build-id')
+            if key in ('.PKGINFO', '.BUILDINFO') or marker:
+                if not member.isfile() or member.size > 4 * 1024 * 1024 or key in meta:
+                    raise Failure(f'Invalid metadata member {key}')
+                raw = tar.extractfile(member).read()
+                if marker:
+                    value = raw.decode().strip().removeprefix('CYBEXOS_HYPRLAND_BUILD_ID=')
+                    ids.add(value.strip().lower())
+                else:
+                    meta[key] = metadata(raw)
+            elif member.isfile():
+                python_module |= key.startswith('usr/lib/python3.')
+                stream = tar.extractfile(member)
+                prefix = stream.read(4)
+                if prefix == b'\x7fELF':
+                    titlebar_ids = ids if key.endswith('/titlebars.so') else None
+                    needed.update(elf_info(stream, prefix, titlebar_ids=titlebar_ids)[0])
+    if '.PKGINFO' not in meta:
+        raise Failure('Missing .PKGINFO')
+    info, build = meta['.PKGINFO'], meta.get('.BUILDINFO', defaultdict(list))
+    name, ver, arch = validate(info, rules)
+    if path.name != f'{name}-{ver}-{arch}.pkg.tar.zst':
+        raise Failure('Package filename disagrees with .PKGINFO')
+    record = {
+        'pkgname': name, 'pkgver': ver, 'sha256': digest(path), 'needed': sorted(needed),
+        'libraries': sorted(libraries),
+        'versions': build_versions(info, build, needed, python_module),
+    }
+    if name in rules['gplCorrespondingSource']:
+        record['recipeSha256'] = one(build, 'pkgbuild_sha256sum')
+    for fields in (info, build):
+        ids.update(fields['CYBEXOS_HYPRLAND_BUILD_ID'])
+    if ids or name == 'cybexos-titlebars':
+        if len(ids) != 1 or not re.fullmatch('[0-9a-f]{8,128}', next(iter(ids))):
+            raise Failure('Missing or inconsistent Hyprland Build ID')
+        record['hyprlandBuildId'] = ids.pop()
+    return record
+
+
+def check_source(path, name, recipe_hash):
+    recipe, source = None, False
+    with archive(path) as tar:
+        for member in tar:
+            parts = Path(member.name).parts
+            if not parts or parts[0] != name or '..' in parts:
+                raise Failure(f'Unexpected corresponding source path for {name}')
+            if not member.isfile() or not member.size:
+                continue
+            if parts == (name, 'PKGBUILD'):
+                if recipe or member.size > 1024 * 1024:
+                    raise Failure(f'Invalid source recipe for {name}')
+                recipe = hashlib.sha256(tar.extractfile(member).read()).hexdigest()
+            elif parts[-1] != '.SRCINFO' and not parts[-1].endswith(('.sig', '.asc', '.patch')):
+                source = True
+    if recipe != recipe_hash or not source:
+        raise Failure(f'Incomplete corresponding source for {name}')
+
+
+def inspect_bundle(directory):
+    rules, packages, names, expected = policy(), {}, set(), {'build-manifest.json'}
+    for path in sorted(directory.glob(PACKAGE)):
+        if not path.is_file() or path.is_symlink():
+            raise Failure('Expected a regular package file')
+        record = inspect_package(path, rules)
+        name = record['pkgname']
+        if name in names:
+            raise Failure(f'Duplicate package: {name}')
+        names.add(name)
+        expected.add(path.name)
+        if name in rules['gplCorrespondingSource']:
+            sources = list(directory.glob(f"{name}-{record['pkgver']}.src.tar*"))
+            if (len(sources) != 1 or sources[0].is_symlink() or not sources[0].is_file()
+                    or not re.fullmatch(r'.+\.src\.tar(?:\.(?:gz|xz|zst|bz2))?', sources[0].name)):
+                raise Failure(f'Missing or invalid corresponding source for {name}')
+            source = sources[0]
+            check_source(source, name, record['recipeSha256'])
+            expected.add(source.name)
+            record['source'] = {'filename': source.name, 'sha256': digest(source)}
+        packages[path.name] = record
+    if not packages or {p.name for p in directory.iterdir()} - expected:
+        raise Failure('Empty bundle or unexpected artifacts')
+    return {'schema': 1, 'packages': packages}
+
+
+def check_worker():
+    secrets = ('R2_', 'AWS_', 'CYBEXOS_R2_', 'CYBEXOS_SIGNING_', 'GPG_', 'GNUPGHOME')
+    if (any(k.startswith(secrets) for k in os.environ)
+            or any((Path.home() / p).exists() for p in (
+                '.config/cloudflare-r2/credentials.env', '.config/cybexos/release-signing.key',
+                '.gnupg/private-keys-v1.d', '.aws/credentials'))):
+        raise Failure('Use a clean builder without signing keys or upload credentials')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('recipes', type=Path, nargs='+')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--makepkg', action='store_true', help='inside a clean container/chroot')
+    args = parser.parse_args()
+    check_worker()
+    if args.makepkg and not any(
+            subprocess.run(['systemd-detect-virt', '--quiet', mode]).returncode == 0
+            for mode in ('--container', '--chroot')):
+        raise Failure('Refusing to run makepkg outside an isolated container or chroot')
+    rules = policy()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    for recipe in args.recipes:
+        if recipe.name not in rules['allowedPackages']:
+            raise Failure(f'Unlisted recipe: {recipe.name}')
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / recipe.name
+            shutil.copytree(recipe, work, ignore=shutil.ignore_patterns(
+                'src', 'pkg', '*.pkg.tar*', '*.src.tar*', '*.sig'))
+            env = {'HOME': tmp, 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
+                   'USER': os.environ['USER'], 'PKGDEST': str(work), 'SRCPKGDEST': str(work)}
+            cmd = (['makepkg', '--cleanbuild', '--nosign', '--noconfirm'] if args.makepkg
+                   else ['extra-x86_64-build', '--', '--', '--nosign'])
+            subprocess.run(cmd, cwd=work, env=env, check=True, stdout=sys.stderr)
+            if not list(work.glob(PACKAGE)):
+                raise Failure(f'No packages built for {recipe.name}')
+            if recipe.name in rules['gplCorrespondingSource']:
+                subprocess.run(['makepkg', '--allsource', '--nosign'], cwd=work, env=env,
+                               check=True, stdout=sys.stderr)
+            for path in [*work.glob(PACKAGE), *work.glob('*.src.tar*')]:
+                if (output / path.name).exists() or not path.is_file() or path.is_symlink():
+                    raise Failure(f'Invalid or repeated artifact: {path.name}')
+                shutil.copyfile(path, output / path.name)
+    manifest = inspect_bundle(output)
+    (output / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (Failure, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        sys.exit(f'build-repo: {error}')
