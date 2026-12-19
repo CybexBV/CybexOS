@@ -189,10 +189,12 @@ class ArchMaintenance:
         aborted_intents: list[dict[str, Any]] = []
         all_tx_snapshots: set[str] = set()
         all_tx_base_snapshots: set[str] = set()
+        retired_tx_snapshots: set[str] = set()
         tx_root = self.state / 'transactions'
         for tx_dir in sorted(tx_root.iterdir()):
             if not tx_dir.is_dir() or tx_dir.is_symlink():
                 continue
+            is_retired = (tx_dir / 'retired.json').exists()
             record = read(tx_dir / 'deployment.json')
             if isinstance(record, dict):
                 if record.get('scope') == 'firmware':
@@ -201,14 +203,28 @@ class ArchMaintenance:
                 if not isinstance(snap_id, str):
                     continue
                 all_tx_snapshots.add(snap_id)
+                if is_retired:
+                    retired_tx_snapshots.add(snap_id)
                 base_snap = record.get('baseSnapshotId')
                 if isinstance(base_snap, str):
                     all_tx_base_snapshots.add(base_snap)
                 ended = shared_maintenance.Maintenance.ended(tx_dir)
+                if ended is None and record.get('outcome') == 'superseded':
+                    rec_ended = record.get('endedAt')
+                    if isinstance(rec_ended, (int, float)) and not isinstance(rec_ended, bool):
+                        ended = int(rec_ended)
+                    else:
+                        rec_created = record.get('createdAt')
+                        ended = (
+                            int(rec_created)
+                            if isinstance(rec_created, (int, float))
+                            and not isinstance(rec_created, bool)
+                            else int(tx_dir.stat().st_mtime)
+                        )
                 records.append(record | {
                     'good': (tx_dir / 'good.json').exists(),
                     'failed': (tx_dir / 'failed.json').exists(),
-                    'retired': (tx_dir / 'retired.json').exists(),
+                    'retired': is_retired,
                     'ended': ended,
                 })
                 continue
@@ -220,7 +236,9 @@ class ArchMaintenance:
                     all_tx_base_snapshots.add(base_snap)
                 if isinstance(snap_id, str):
                     all_tx_snapshots.add(snap_id)
-                if isinstance(snap_id, str) and not (tx_dir / 'retired.json').exists():
+                    if is_retired:
+                        retired_tx_snapshots.add(snap_id)
+                if isinstance(snap_id, str) and not is_retired:
                     ended = shared_maintenance.Maintenance.ended(tx_dir)
                     if ended is None:
                         created = intent.get('createdAt')
@@ -232,6 +250,7 @@ class ArchMaintenance:
                     aborted_intents.append({
                         'id': tx_dir.name,
                         'snapshotId': snap_id,
+                        'baseSnapshotId': base_snap if isinstance(base_snap, str) else None,
                         'createdAt': int(intent.get('createdAt') or ended),
                         'ended': int(ended),
                     })
@@ -248,19 +267,18 @@ class ArchMaintenance:
 
         live_tx = (read(self.status_path, {}) or {}).get('transaction')
         protected_snapshots: set[str] = {active_id} | self._live_boot_protected_ids()
-        if active_record is not None and isinstance(active_record.get('previousSnapshotId'), str):
-            protected_snapshots.add(active_record['previousSnapshotId'])
+        if active_record is not None:
+            protected_snapshots.add(active_record['snapshotId'])
+            if isinstance(active_record.get('baseSnapshotId'), str) and active_record['baseSnapshotId']:
+                protected_snapshots.add(active_record['baseSnapshotId'])
+            if isinstance(active_record.get('previousSnapshotId'), str) and active_record['previousSnapshotId']:
+                protected_snapshots.add(active_record['previousSnapshotId'])
 
-        deployments: list[dict[str, Any]] = []
-        eligible_tx_ids: list[str] = []
-        aborted_tx_ids: list[str] = []
-        eligible_snapshots: set[str] = set()
-
+        # Pass 1 (fixed-point): evaluate policy retention independent of UUID sort order and
+        # populate protected_snapshots before marking any record eligible.
+        record_flags: list[tuple[dict[str, Any], bool, bool, bool]] = []
         for record in records:
-            snap_id = record['snapshotId']
-            reasons: list[str] = []
-            if record['id'] in keep_ids:
-                reasons.append('Confirmed, pinned or retained by count')
+            in_keep = record['id'] in keep_ids
             unresolved = not record['good'] or record['failed']
             abandoned = (
                 unresolved and record['id'] != live_tx
@@ -268,21 +286,66 @@ class ArchMaintenance:
                 and record['ended'] <= now_ts - shared_maintenance.ABANDONED
             )
             releasable = abandoned and not record['good']
-            if int(record.get('createdAt', 0)) >= cutoff and not releasable:
+            within_days = int(record.get('createdAt', 0)) >= cutoff and not releasable
+            unresolved_kept = unresolved and not abandoned
+            record_flags.append((record, in_keep, within_days, unresolved_kept))
+            if not record['retired'] and (in_keep or within_days or unresolved_kept):
+                protected_snapshots.add(record['snapshotId'])
+                base_snap = record.get('baseSnapshotId')
+                if isinstance(base_snap, str) and base_snap:
+                    protected_snapshots.add(base_snap)
+                if record['good']:
+                    prev_snap = record.get('previousSnapshotId')
+                    if isinstance(prev_snap, str) and prev_snap:
+                        protected_snapshots.add(prev_snap)
+
+        for item in aborted_intents:
+            abandoned = (
+                item['id'] != live_tx
+                and item['ended'] <= now_ts - shared_maintenance.ABANDONED
+            )
+            if not abandoned:
+                protected_snapshots.add(item['snapshotId'])
+                if item.get('baseSnapshotId'):
+                    protected_snapshots.add(item['baseSnapshotId'])
+
+        # Fixed-point closure: any non-retired record whose snapshot is protected also protects
+        # its own baseSnapshotId (without transitively retaining expired rollback chains).
+        changed = True
+        while changed:
+            changed = False
+            for record, _, _, _ in record_flags:
+                if record['retired']:
+                    continue
+                if record['snapshotId'] in protected_snapshots:
+                    base_snap = record.get('baseSnapshotId')
+                    if isinstance(base_snap, str) and base_snap and base_snap not in protected_snapshots:
+                        protected_snapshots.add(base_snap)
+                        changed = True
+
+        # Pass 2: mark records eligible ONLY when snap_id is not protected (never exempting
+        # releasable records from active/boot/grubenv/retained protection).
+        deployments: list[dict[str, Any]] = []
+        eligible_tx_ids: list[str] = []
+        aborted_tx_ids: list[str] = []
+        eligible_snapshots: set[str] = set()
+
+        for record, in_keep, within_days, unresolved_kept in record_flags:
+            snap_id = record['snapshotId']
+            reasons: list[str] = []
+            if in_keep:
+                reasons.append('Confirmed, pinned or retained by count')
+            if within_days:
                 reasons.append('Within retention period')
-            if unresolved and not abandoned:
+            if unresolved_kept:
                 reasons.append('Unresolved or recently ended deployment')
-            if snap_id in protected_snapshots and not releasable:
+            if snap_id in protected_snapshots:
                 reasons.append('Active, pending or recovery fallback snapshot')
 
             eligible = not reasons and not record['retired']
             if eligible:
                 eligible_tx_ids.append(record['id'])
                 eligible_snapshots.add(snap_id)
-            elif not record['retired']:
-                protected_snapshots.add(snap_id)
-                if isinstance(record.get('previousSnapshotId'), str) and record['good']:
-                    protected_snapshots.add(record['previousSnapshotId'])
 
             deployments.append({
                 'id': record['id'],
@@ -309,6 +372,8 @@ class ArchMaintenance:
                 eligible_snapshots.add(snap_id)
             else:
                 protected_snapshots.add(snap_id)
+                if item.get('baseSnapshotId'):
+                    protected_snapshots.add(item['baseSnapshotId'])
 
         # Enumerate actual @roots/* subvolumes to catch initial root `1` and untracked orphans.
         actual_roots: list[str] = []
@@ -323,7 +388,10 @@ class ArchMaintenance:
 
         all_efi_manifests = arch_boot.load_snapshots(self.efi_dir)
         efi_by_id = {m['id']: m for m in all_efi_manifests}
-        known_tx_snapshots = {r['snapshotId'] for r in records} | set(aborted_by_snap)
+        # Exclude retired records so any retired-but-unprotected snapshot can be reclaimed as orphan.
+        known_tx_snapshots = {
+            r['snapshotId'] for r in records if not r['retired']
+        } | set(aborted_by_snap)
         orphan_snapshots: list[str] = []
         actual_root_set = set(actual_roots)
 
@@ -337,7 +405,10 @@ class ArchMaintenance:
             if name not in all_tx_snapshots and name not in efi_by_id and name != '1':
                 protected_snapshots.add(name)
                 continue
-            if name in efi_by_id:
+            if name in retired_tx_snapshots:
+                eligible_snapshots.add(name)
+                orphan_snapshots.append(name)
+            elif name in efi_by_id:
                 created_at = int(efi_by_id[name].get('createdAt') or root_mtimes.get(name, now_ts))
                 if created_at < cutoff and len(confirmed) >= chosen['keepConfirmed']:
                     eligible_snapshots.add(name)
@@ -352,12 +423,14 @@ class ArchMaintenance:
                 else:
                     protected_snapshots.add(name)
 
-        # Reclaim dangling Cybex-managed `<id>-base` snapshots whose main snapshot is already gone.
+        # Reclaim dangling Cybex-managed `<id>-base` snapshots whose main snapshot is already
+        # gone or is being deleted in this same cleanup run.
         for name in actual_roots:
             if not name.endswith('-base'):
                 continue
             canonical = name[:-len('-base')]
-            if canonical in protected_snapshots or canonical in eligible_snapshots:
+            if (name in protected_snapshots or canonical in protected_snapshots
+                    or name in eligible_snapshots):
                 continue
             managed_base = (
                 canonical == '1'
@@ -368,9 +441,11 @@ class ArchMaintenance:
             if not managed_base:
                 protected_snapshots.add(canonical)
                 continue
-            if canonical not in actual_root_set:
+            if canonical in eligible_snapshots or canonical not in actual_root_set:
                 mtime = root_mtimes.get(name, now_ts)
-                if mtime <= now_ts - shared_maintenance.ABANDONED:
+                if (canonical in eligible_snapshots
+                        or canonical in retired_tx_snapshots
+                        or mtime <= now_ts - shared_maintenance.ABANDONED):
                     eligible_snapshots.add(name)
                     orphan_snapshots.append(name)
 
@@ -507,6 +582,15 @@ class ArchMaintenance:
             )
 
             if job.get('phase') == 'snapshots':
+                skipped_snapshots: list[str] = list(job.get('skippedSnapshots') or [])
+                skipped_set: set[str] = set(skipped_snapshots)
+                tx_snap_map: dict[str, str] = {}
+                for d in job.get('deployments') or []:
+                    if (isinstance(d, dict) and isinstance(d.get('id'), str)
+                            and isinstance(d.get('snapshotId'), str)):
+                        tx_snap_map[d['id']] = d['snapshotId']
+                retired_tx_ids: list[str] = []
+
                 with self._roots_context() as roots_dir:
                     for snap_id in job.get('snapshots') or []:
                         if self.pending_deploy_path.exists():
@@ -514,6 +598,11 @@ class ArchMaintenance:
                                 'Finish or recover the current deployment before storage cleanup.'
                             )
                         live_protected = protected | self._live_boot_protected_ids()
+                        if btrfs._is_protected_name(snap_id, live_protected, active_id):
+                            if snap_id not in skipped_set:
+                                skipped_snapshots.append(snap_id)
+                                skipped_set.add(snap_id)
+                            continue
                         if snap_id.endswith('-base'):
                             target = roots_dir / snap_id
                             if target.exists():
@@ -525,22 +614,51 @@ class ArchMaintenance:
                         for target_name in (snap_id, f'{snap_id}-base'):
                             target = roots_dir / target_name
                             if target.exists():
+                                if btrfs._is_protected_name(target_name, live_protected, active_id):
+                                    if target_name not in skipped_set:
+                                        skipped_snapshots.append(target_name)
+                                        skipped_set.add(target_name)
+                                    continue
                                 btrfs.delete_snapshot(
                                     target, protected_ids=live_protected, active_id=active_id,
                                     run=self.run,
                                 )
                         arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
-                for tx_id in list(job.get('candidates') or []) + list(
-                    job.get('abortedTransactions') or []
-                ):
-                    tx_dir = self.state / 'transactions' / tx_id
-                    if tx_dir.is_dir():
+
+                    for tx_id in list(job.get('candidates') or []) + list(
+                        job.get('abortedTransactions') or []
+                    ):
+                        tx_dir = self.state / 'transactions' / tx_id
+                        if not tx_dir.is_dir():
+                            continue
+                        snap_id = tx_snap_map.get(tx_id)
+                        if not snap_id:
+                            rec = (
+                                read(tx_dir / 'deployment.json')
+                                or read(tx_dir / 'intent.json')
+                                or {}
+                            )
+                            if isinstance(rec, dict) and isinstance(rec.get('snapshotId'), str):
+                                snap_id = rec['snapshotId']
+                        live_protected = protected | self._live_boot_protected_ids()
+                        if snap_id and (
+                            snap_id in skipped_set
+                            or btrfs._is_protected_name(snap_id, live_protected, active_id)
+                            or (roots_dir / snap_id).exists()
+                        ):
+                            continue
                         atomic(
                             tx_dir / 'retired.json',
                             {'at': int(self.now()), 'cleanup': job['id']},
                         )
-                atomic(self.pending_path, job | {'phase': 'efi'})
-                job['phase'] = 'efi'
+                        retired_tx_ids.append(tx_id)
+
+                job = job | {
+                    'phase': 'efi',
+                    'skippedSnapshots': skipped_snapshots,
+                    'retiredTransactions': retired_tx_ids,
+                }
+                atomic(self.pending_path, job)
 
             reclaimed = 0
             if job.get('phase') == 'efi':
@@ -565,16 +683,22 @@ class ArchMaintenance:
                     gc_result = arch_boot.gc_blobs(self.efi_dir, kept_ids)
                     reclaimed += gc_result['reclaimedBytes']
 
+                retired_set = (
+                    set(job['retiredTransactions'])
+                    if isinstance(job.get('retiredTransactions'), list)
+                    else set(job.get('candidates') or [])
+                )
                 result = self._publish(
                     state='done',
                     error='',
                     reclaimedBytes=reclaimed,
                     lastCleanup=int(self.now()),
                     candidates=[],
+                    skippedSnapshots=list(job.get('skippedSnapshots') or []),
                     recoveryPending=False,
                     deployments=[
                         d | {'retired': True, 'eligible': False}
-                        if d['id'] in (job.get('candidates') or []) else d
+                        if d['id'] in retired_set else d
                         for d in job.get('deployments') or []
                     ],
                 )

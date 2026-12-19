@@ -297,8 +297,71 @@ def _sha256_file(path: Path) -> str:
 
 
 def _normalize_locale(value: str) -> str:
-    cleaned = value.strip()
-    return re.sub(r'\.utf-?8$', '.utf8', cleaned, flags=re.IGNORECASE).lower()
+    base, at, modifier = value.strip().partition('@')
+    language, dot, codeset = base.partition('.')
+    if dot:
+        normalized_codeset = re.sub(r'[^0-9a-z]', '', codeset.lower())
+        base = f'{language}.{normalized_codeset}'
+    return f'{base}{at}{modifier}'.lower()
+
+
+def _package_affecting_hardware(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Extract DKMS- and package-affecting hardware/feature fields from validated `machine.json`."""
+    doc = profiles_doc if profiles_doc is not None else machine.load_hardware_profiles()
+    validated = machine.validate_machine_config(cfg, profiles_doc=doc)
+    hw = validated['hardware']
+    profile_id, _ = machine.resolve_hardware_profile(validated, doc)
+    return {
+        'nvidia': bool(hw['nvidia']),
+        'nvidiaOpen': bool(hw['nvidiaOpen']),
+        'nvidiaPrime': bool(hw['nvidiaPrime']['enable']),
+        'profile': profile_id,
+        'gpuVendors': hw['gpuVendors'],
+        'xpsCamera': bool(hw['xps']['camera']),
+        'proprietary': bool(validated['features']['proprietary']),
+    }
+
+
+def _validate_pending_record(
+    record: Any,
+    *,
+    expected_phases: tuple[str, ...] = ('boot', 'rollback'),
+) -> dict[str, Any]:
+    """Strictly validate `pending.json` IDs and phase before mutating GRUB or unlinking state."""
+    if not isinstance(record, dict):
+        raise Failure('Malformed pending.json: expected a JSON object.')
+    tx_id = record.get('id')
+    if not isinstance(tx_id, str) or not TX_ID_RE.fullmatch(tx_id):
+        raise Failure(f'Malformed pending.json: missing or invalid transaction id ({tx_id!r}).')
+    phase = record.get('phase')
+    if phase not in expected_phases:
+        raise Failure(f'Malformed pending.json: unrecognized phase ({phase!r}).')
+    snap_id = record.get('snapshotId')
+    if not isinstance(snap_id, str) or not btrfs.ROOT_ID_RE.fullmatch(snap_id):
+        raise Failure(f'Malformed pending.json: missing or invalid snapshotId ({snap_id!r}).')
+    prev_id = record.get('previousSnapshotId')
+    if phase == 'boot':
+        if not isinstance(prev_id, str) or not btrfs.ROOT_ID_RE.fullmatch(prev_id):
+            raise Failure(
+                f'Malformed pending.json: missing or invalid previousSnapshotId ({prev_id!r}).'
+            )
+    elif phase == 'rollback':
+        target_id = record.get('targetSnapshotId') or prev_id
+        if not isinstance(target_id, str) or not btrfs.ROOT_ID_RE.fullmatch(target_id):
+            raise Failure(
+                f'Malformed pending.json: missing or invalid targetSnapshotId ({target_id!r}).'
+            )
+        if prev_id is not None and (
+            not isinstance(prev_id, str) or not btrfs.ROOT_ID_RE.fullmatch(prev_id)
+        ):
+            raise Failure(
+                f'Malformed pending.json: invalid previousSnapshotId ({prev_id!r}).'
+            )
+    return record
 
 
 def _expected_stock_kernel_releases(pkg_version: str) -> set[str]:
@@ -1422,7 +1485,7 @@ class ArchStagingEngine:
                         os.chmod(sync_dir, dir_mode)
                         pacman_conf = self.live_root / 'etc/pacman.conf'
                         if is_root:
-                            sync_args = ['pacman']
+                            sync_args = ['pacman', '--logfile', '/dev/null']
                         elif isinstance(self.run, Runner) and shutil.which('fakeroot') is None:
                             pacman_error = (
                                 'fakeroot is required to check Arch updates without '
@@ -1686,6 +1749,8 @@ class ArchStagingEngine:
                     'A deployment awaits boot confirmation or recovery. '
                     'Confirm it or roll it back before staging another.'
                 )
+            self._supersede_previous_preview()
+            self._clear_etc_conflicts()
             identifier = uuid.uuid4().hex
             tx_dir = self.tx(identifier)
             tx_dir.mkdir(mode=0o700)
@@ -1989,6 +2054,17 @@ class ArchStagingEngine:
                                     else None
                                 ),
                             )
+                            cand_profiles_doc = machine.load_hardware_profiles(root=candidate_path)
+                            staged_machine_cfg = machine.validate_machine_config(
+                                read(candidate_path / 'etc/cybexos/machine.json'),
+                                profiles_doc=cand_profiles_doc,
+                            )
+                            staged_desired_packages = machine.desired_system_packages(
+                                staged_machine_cfg, profiles_doc=cand_profiles_doc,
+                            )
+                            staged_pkg_hardware = _package_affecting_hardware(
+                                staged_machine_cfg, profiles_doc=cand_profiles_doc,
+                            )
 
                         # 5a. Strictly verify stock Arch kernel tree BEFORE DKMS or initramfs!
                         kver = verify_arch_kernel_tree(candidate_path, run=self.run)
@@ -2149,6 +2225,8 @@ class ArchStagingEngine:
                             'kernelParams': machine_result['kernelParams'],
                             'machineDigest': machine_result['configDigest'],
                             'machineOverride': machine_override is not None,
+                            'desiredFeaturePackages': staged_desired_packages,
+                            'packageAffectingHardware': staged_pkg_hardware,
                             'managedFeatures': next_managed_features,
                             'conflictResolution': conflict_resolution,
                             'software': software,
@@ -2395,14 +2473,91 @@ class ArchStagingEngine:
             return state_managed
         return machine.read_managed_features(self.live_root / machine.MANAGED_FEATURES_REL)
 
+    def _clear_etc_conflicts(self) -> None:
+        self.conflicts_path.unlink(missing_ok=True)
+        conflicts_dir = self.state / 'etc-conflicts'
+        if conflicts_dir.is_symlink():
+            conflicts_dir.unlink(missing_ok=True)
+        elif conflicts_dir.is_dir():
+            shutil.rmtree(conflicts_dir, ignore_errors=True)
+
+    def _supersede_previous_preview(self) -> None:
+        prev_status = read(self.status_path, {}) or {}
+        if prev_status.get('state') not in ('ready', 'stale'):
+            return
+        prev_tx = prev_status.get('transaction')
+        if not isinstance(prev_tx, str) or not TX_ID_RE.fullmatch(prev_tx):
+            return
+        prev_dir = self.tx(prev_tx)
+        if not prev_dir.is_dir() or (prev_dir / 'good.json').exists():
+            return
+        ended_at = int(self.now())
+        self._conclude(prev_tx, 'superseded')
+        dep_path = prev_dir / 'deployment.json'
+        prev_rec = read(dep_path)
+        if isinstance(prev_rec, dict) and prev_rec.get('outcome') != 'superseded':
+            atomic(dep_path, prev_rec | {'outcome': 'superseded', 'endedAt': ended_at})
+
+    def _delete_tx_base_snapshot(
+        self,
+        record: dict[str, Any] | None,
+        active_id: str | None,
+    ) -> None:
+        if not isinstance(record, dict):
+            return
+        snap_id = record.get('snapshotId')
+        base_snap_id = record.get('baseSnapshotId')
+        if (not isinstance(snap_id, str) or not isinstance(base_snap_id, str)
+                or base_snap_id != f'{snap_id}-base'
+                or not btrfs.ROOT_ID_RE.fullmatch(base_snap_id)):
+            return
+        with contextlib.suppress(Failure, OSError):
+            with self._roots_context() as roots_dir:
+                base_path = roots_dir / base_snap_id
+                if base_path.exists() and not base_path.is_symlink():
+                    # `<tx>-base` is only used during apply's 3-way /etc diff; after confirm
+                    # or confirmed rollback it is safe to reclaim even when `snap_id == active_id`.
+                    btrfs.delete_snapshot(
+                        base_path,
+                        active_id=None if snap_id == active_id else active_id,
+                        run=self.run,
+                    )
+
+    def _preserve_corrupt_pending(self, raw_bytes: bytes) -> Path:
+        corrupt_path = self.state / 'pending.json.corrupt'
+        if not corrupt_path.exists():
+            atomic(corrupt_path, raw_bytes, 0o600)
+            syncdir(self.state)
+        return corrupt_path
+
     def _sync_managed_features_from_active(self, active_id: str | None) -> None:
+        target_root = self.live_root
         if (active_id is not None and self._roots_dir_arg is not None
                 and self._roots_dir_arg not in (btrfs.DEFAULT_ROOTS_DIR, btrfs.LEGACY_ROOTS_DIR)):
-            active_root = self._roots_dir_arg / active_id
-            if (active_root / machine.MANAGED_FEATURES_REL).is_file():
-                machine.sync_managed_features_from_root(active_root, self.managed_features_path)
+            candidate_active = self._roots_dir_arg / active_id
+            if candidate_active.is_dir():
+                target_root = candidate_active
+        restored = machine.sync_managed_features_from_root(target_root, self.managed_features_path)
+        if restored is not None:
+            return
+        if target_root != self.live_root:
+            restored = machine.sync_managed_features_from_root(
+                self.live_root, self.managed_features_path,
+            )
+            if restored is not None:
                 return
-        machine.sync_managed_features_from_root(self.live_root, self.managed_features_path)
+        # Fallback for an older root (e.g. pre-seeded root 1) without managed-features.json:
+        # derive owned feature/hardware packages from that root's machine.json and installed DB.
+        with contextlib.suppress(Failure, OSError):
+            raw_machine = read(target_root / 'etc/cybexos/machine.json')
+            if isinstance(raw_machine, dict):
+                profiles_doc = machine.load_hardware_profiles(root=target_root)
+                desired = set(machine.desired_system_packages(raw_machine, profiles_doc=profiles_doc))
+                installed = set(arch_software.read_local_db(target_root))
+                if installed:
+                    machine.write_managed_features(
+                        sorted(desired & installed), self.managed_features_path,
+                    )
 
     @staticmethod
     def _configured_locale(root: Path) -> str:
@@ -2425,9 +2580,15 @@ class ArchStagingEngine:
         *,
         phase: str,
         error: str,
+        recovery: str | None = None,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         base = dict(pending) if isinstance(pending, dict) else {'schema': 1}
+        guidance = recovery or (
+            'Password changes remain locked until GRUB and active root are verified. '
+            'Check the running root (`findmnt /`) and `/efi/EFI/CybexOS/grubenv`, '
+            f'then clear {self.pending_path} only after confirming the default boot entry.'
+        )
         locked_pending = base | (extra or {}) | {
             'state': 'recovery-failed',
             'guard': 'locked',
@@ -2440,8 +2601,85 @@ class ArchStagingEngine:
             bootArmed=False,
             phase=phase,
             error=error,
-            recovery='Password changes remain locked until GRUB and active root are verified.',
+            recovery=guidance,
             reviewToken=None,
+        )
+
+    def _check_live_machine_package_drift(
+        self,
+        record: dict[str, Any],
+        base_path: Path,
+        candidate_path: Path,
+    ) -> None:
+        """Fail closed if live `machine.json` changed package- or DKMS-affecting settings after staging."""
+        def _mark_stale(message: str) -> None:
+            self.status(state='stale', phase=message, error=message, reviewToken=None)
+            raise Failure(message)
+
+        live_raw = read(self.live_root / 'etc/cybexos/machine.json')
+        expected_pkgs = record.get('desiredFeaturePackages')
+        expected_hw = record.get('packageAffectingHardware')
+        profiles_root = candidate_path
+
+        # When staging used an explicit machine_override, live machine.json still holds
+        # the pre-override baseline from base_path; detect any post-staging package drift
+        # on live machine.json relative to that baseline.
+        if record.get('machineOverride') or expected_pkgs is None:
+            profiles_root = base_path
+            base_raw = read(base_path / 'etc/cybexos/machine.json')
+            if isinstance(base_raw, dict):
+                base_profiles = machine.load_hardware_profiles(root=base_path)
+                base_cfg = machine.validate_machine_config(base_raw, profiles_doc=base_profiles)
+                expected_pkgs = machine.desired_system_packages(
+                    base_cfg, profiles_doc=base_profiles,
+                )
+                expected_hw = _package_affecting_hardware(
+                    base_cfg, profiles_doc=base_profiles,
+                )
+            elif expected_pkgs is None:
+                return
+
+        if not isinstance(live_raw, dict):
+            _mark_stale(
+                'Live /etc/cybexos/machine.json is missing or invalid after staging. '
+                'Fix machine.json and stage again.'
+            )
+
+        try:
+            profiles_doc = machine.load_hardware_profiles(root=profiles_root)
+            live_cfg = machine.validate_machine_config(live_raw, profiles_doc=profiles_doc)
+            live_pkgs = machine.desired_system_packages(live_cfg, profiles_doc=profiles_doc)
+            live_hw = _package_affecting_hardware(live_cfg, profiles_doc=profiles_doc)
+        except Failure as error:
+            _mark_stale(
+                'Live /etc/cybexos/machine.json changed after staging and cannot be reconciled '
+                f'without restaging: {error}'
+            )
+
+        expected_pkg_list = sorted(str(p) for p in expected_pkgs)
+        pkgs_changed = live_pkgs != expected_pkg_list
+        hw_changed = isinstance(expected_hw, dict) and live_hw != expected_hw
+        if not pkgs_changed and not hw_changed:
+            return
+
+        details: list[str] = []
+        added = sorted(set(live_pkgs) - set(expected_pkg_list))
+        removed = sorted(set(expected_pkg_list) - set(live_pkgs))
+        if added:
+            details.append(f'added packages: {", ".join(added)}')
+        if removed:
+            details.append(f'removed packages: {", ".join(removed)}')
+        if hw_changed and isinstance(expected_hw, dict):
+            changed_keys = sorted(
+                k for k in set(expected_hw) | set(live_hw)
+                if expected_hw.get(k) != live_hw.get(k)
+            )
+            if changed_keys:
+                details.append(f'hardware/DKMS settings: {", ".join(changed_keys)}')
+        detail_suffix = f' ({"; ".join(details)})' if details else ''
+        _mark_stale(
+            'Package- or hardware-affecting settings in /etc/cybexos/machine.json changed after '
+            f'staging{detail_suffix}. Stage again so packages and kernel modules match.'
         )
 
     def _snapshot_grub_files(self) -> tuple[bytes | None, bytes | None, bool]:
@@ -2546,6 +2784,10 @@ class ArchStagingEngine:
                     raise Failure(f'Staged root snapshot {record["snapshotId"]} is missing.')
                 if not base_path.is_dir():
                     raise Failure(f'Base root snapshot {record["baseSnapshotId"]} is missing.')
+
+                # Reject package- or DKMS-affecting live machine.json edits made AFTER staging
+                # BEFORE copying live machine.json or mutating the candidate snapshot!
+                self._check_live_machine_package_drift(record, base_path, candidate_path)
 
                 self.status(state='activating', phase='Reconciling /etc and preparing boot entry')
 
@@ -2668,6 +2910,13 @@ class ArchStagingEngine:
                         )
                         if after_locale_gen != before_locale_gen:
                             merged_paths.add('/etc/locale.gen')
+
+                    if any(c.get('livePath') == '/etc/locale.gen' for c in resolved_conflicts):
+                        configured_loc = self._configured_locale(candidate_path)
+                        if configured_loc:
+                            with _public_umask(0o022):
+                                machine._ensure_locale_gen(candidate_path, configured_loc)
+                        merged_paths.add('/etc/locale.gen')
 
                     if '/etc/locale.gen' in merged_paths:
                         self.status(
@@ -2896,9 +3145,14 @@ class ArchStagingEngine:
             return self._confirm_locked()
 
     def _confirm_locked(self) -> dict[str, Any]:
-        pending = read(self.pending_path)
-        if not isinstance(pending, dict) or pending.get('phase') != 'boot':
+        if not self.pending_path.exists():
             raise Failure('No running trial deployment to confirm.')
+        pending = read(self.pending_path)
+        _validate_pending_record(pending, expected_phases=('boot',))
+        if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
+            raise Failure(
+                'This pending deployment is locked in recovery-failed; recover it before confirming.'
+            )
         if self.boot_id() == pending.get('bootId'):
             raise Failure('Confirmation requires a fresh boot into the updated snapshot.')
         active_id = self.active_root_id()
@@ -2954,6 +3208,7 @@ class ArchStagingEngine:
         )
         self.pending_path.unlink(missing_ok=True)
         syncdir(self.state)
+        self._delete_tx_base_snapshot(pending, active_id)
         return done_status
 
     def rollback_update(
@@ -3097,8 +3352,11 @@ class ArchStagingEngine:
                 {'reason': 'Explicit rollback requested', 'at': int(self.now())},
             )
         if not needs_reboot:
+            self._sync_selected_from_active(active_id)
+            self._sync_managed_features_from_active(active_id)
             self.pending_path.unlink(missing_ok=True)
             syncdir(self.state)
+            self._delete_tx_base_snapshot(record, active_id)
         return self.status(
             state='rolled-back',
             bootArmed=False,
@@ -3147,6 +3405,7 @@ class ArchStagingEngine:
                         if base_cand.exists():
                             btrfs.delete_snapshot(base_cand, active_id=active_id, run=self.run)
             self.stale_path.unlink(missing_ok=True)
+            self._clear_etc_conflicts()
             self._conclude(transaction, 'discarded')
             return self.status(
                 transaction=None,
@@ -3196,37 +3455,86 @@ class ArchStagingEngine:
                 }
 
             try:
-                pending = read(self.pending_path)
-            except (Failure, OSError) as error:
+                raw_pending_bytes = self.pending_path.read_bytes()
+            except OSError as error:
                 return self._lock_pending_recovery_failed(
                     None,
                     phase='Pending deployment record is unreadable; password changes remain locked.',
                     error=str(error),
                 )
+
+            try:
+                pending = parse(raw_pending_bytes)
+            except (Failure, ValueError) as error:
+                corrupt_path = self._preserve_corrupt_pending(raw_pending_bytes)
+                return self._lock_pending_recovery_failed(
+                    None,
+                    phase='Pending deployment record is unreadable; password changes remain locked.',
+                    error=str(error),
+                    recovery=(
+                        f'Original pending.json preserved at {corrupt_path}. '
+                        'Inspect `findmnt /` and `/efi/EFI/CybexOS/grubenv`, verify the intended '
+                        f'default boot entry, then remove {self.pending_path}.'
+                    ),
+                )
             if not isinstance(pending, dict):
+                corrupt_path = self._preserve_corrupt_pending(raw_pending_bytes)
                 return self._lock_pending_recovery_failed(
                     None,
                     phase='Pending deployment record is malformed; password changes remain locked.',
                     error='Malformed pending.json: expected a JSON object.',
+                    recovery=(
+                        f'Original pending.json preserved at {corrupt_path}. '
+                        'Inspect `findmnt /` and `/efi/EFI/CybexOS/grubenv`, verify the intended '
+                        f'default boot entry, then remove {self.pending_path}.'
+                    ),
                 )
 
-            phase = pending.get('phase')
-            tx_id = pending.get('id')
-            valid_tx_id = isinstance(tx_id, str) and bool(TX_ID_RE.fullmatch(tx_id))
+            already_locked = (
+                pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked'
+            )
+            if already_locked and pending.get('phase') != 'rollback':
+                return self._lock_pending_recovery_failed(
+                    pending,
+                    phase=(
+                        'Pending deployment requires manual recovery before unlocking password '
+                        'changes or new updates.'
+                    ),
+                    error=str(pending.get('error') or 'Pending deployment is in recovery-failed.'),
+                )
+
+            try:
+                _validate_pending_record(pending, expected_phases=('boot', 'rollback'))
+            except Failure as error:
+                if not already_locked:
+                    corrupt_path = self._preserve_corrupt_pending(raw_pending_bytes)
+                    guidance = (
+                        f'Original pending.json preserved at {corrupt_path}. '
+                        'Inspect `findmnt /` and `/efi/EFI/CybexOS/grubenv`, verify the intended '
+                        f'default boot entry, then remove {self.pending_path}.'
+                    )
+                else:
+                    guidance = None
+                return self._lock_pending_recovery_failed(
+                    pending,
+                    phase=(
+                        'Pending deployment record is missing or has invalid identifiers; '
+                        'password changes remain locked.'
+                    ),
+                    error=str(error),
+                    recovery=guidance,
+                )
+
+            phase = pending['phase']
+            tx_id = pending['id']
 
             if phase == 'rollback':
                 if current_boot_id == pending.get('bootId'):
-                    if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
+                    if already_locked:
                         return {'state': 'recovery-failed', 'journal': journal_res}
                     return {'state': 'rolled-back', 'journal': journal_res}
                 target_id = pending.get('targetSnapshotId') or pending.get('previousSnapshotId')
-                origin_id = pending.get('snapshotId')
-                if not isinstance(target_id, str) or not btrfs.ROOT_ID_RE.fullmatch(target_id):
-                    return self._lock_pending_recovery_failed(
-                        pending,
-                        phase='Rollback record is missing a valid target snapshot; password changes remain locked.',
-                        error=f'Malformed rollback pending.json targetSnapshotId: {target_id!r}.',
-                    )
+                origin_id = pending['snapshotId']
                 if active_id is not None and active_id == target_id:
                     restored_clean = False
                     restore_err = ''
@@ -3270,6 +3578,7 @@ class ArchStagingEngine:
                     self._sync_managed_features_from_active(active_id)
                     self.pending_path.unlink(missing_ok=True)
                     syncdir(self.state)
+                    self._delete_tx_base_snapshot(pending, active_id)
                     return self.status(
                         state='rolled-back',
                         bootArmed=False,
@@ -3290,39 +3599,13 @@ class ArchStagingEngine:
                         ),
                         extra={'activeSnapshotId': active_id},
                     )
-                if not valid_tx_id:
-                    return self._lock_pending_recovery_failed(
-                        pending,
-                        phase='Rollback record is missing a valid transaction ID; password changes remain locked.',
-                        error='Malformed rollback pending.json: missing or invalid id.',
-                    )
                 return self._rollback_locked(tx_id)
-
-            if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
-                return self._lock_pending_recovery_failed(
-                    pending,
-                    phase=(
-                        'Pending deployment requires manual recovery before unlocking password '
-                        'changes or new updates.'
-                    ),
-                    error=str(pending.get('error') or 'Pending deployment is in recovery-failed.'),
-                )
-
-            if phase != 'boot' or not valid_tx_id:
-                return self._lock_pending_recovery_failed(
-                    pending,
-                    phase=(
-                        'Pending deployment record has an unrecognized phase or missing '
-                        'transaction ID; password changes remain locked.'
-                    ),
-                    error=f'Malformed pending.json (phase={phase!r}, id={tx_id!r}).',
-                )
 
             if current_boot_id == pending.get('bootId'):
                 return {'state': 'awaiting-boot', 'journal': journal_res}
 
-            pending_id = pending.get('snapshotId')
-            previous_id = pending.get('previousSnapshotId')
+            pending_id = pending['snapshotId']
+            previous_id = pending['previousSnapshotId']
             if active_id != pending_id:
                 if active_id is None or active_id != previous_id:
                     # Unknown active root (neither trial nor previous): FAIL CLOSED and keep locked!
@@ -3378,6 +3661,7 @@ class ArchStagingEngine:
                 self._sync_managed_features_from_active(active_id)
                 self.pending_path.unlink(missing_ok=True)
                 syncdir(self.state)
+                self._delete_tx_base_snapshot(pending, active_id)
                 return self.status(
                     state='rolled-back',
                     bootArmed=False,
@@ -3443,7 +3727,7 @@ class ArchStagingEngine:
         if isinstance(conflicts_doc, dict) and isinstance(conflicts_doc.get('conflicts'), list):
             status['etcConflicts'] = conflicts_doc['conflicts']
         else:
-            status.setdefault('etcConflicts', [])
+            status['etcConflicts'] = []
 
         device_firmware = status.get('firmware') or {}
         if device_firmware.get('needsReboot') and device_firmware.get('bootId'):

@@ -338,6 +338,36 @@ class NativeDiagnostics(unittest.TestCase):
                 self.assertEqual(self.probe(declaration=declaration)['overall'], 'warning')
                 self.assertFalse(any('--all' in command for command in self.calls))
 
+    def test_arch_system_includes_open_etc_conflicts_alongside_conflict_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            conflicts_json = Path(directory) / 'etc-conflicts.json'
+            self.assertEqual(report.open_etc_conflicts(str(conflicts_json)), [])
+            conflicts_json.write_text(json.dumps({
+                'schema': 1,
+                'conflicts': [
+                    {
+                        'livePath': '/etc/ssh/custom.conf',
+                        'proposedPath': '/var/lib/cybexos/etc-conflicts/ssh/custom.conf',
+                    },
+                    {'path': '/etc/locale.gen'},
+                ],
+            }))
+            self.assertEqual(
+                report.open_etc_conflicts(str(conflicts_json)),
+                [
+                    '/etc/locale.gen',
+                    '/etc/ssh/custom.conf (proposed: /var/lib/cybexos/etc-conflicts/ssh/custom.conf)',
+                ],
+            )
+            with patch.object(report, 'ETC_CONFLICTS', str(conflicts_json)), \
+                    patch.object(report, 'conflict_files', return_value=['/etc/legacy.conf.cybexos-conflict']), \
+                    patch.object(report, 'run', return_value=(0, 'ok')):
+                text = report.arch_system()
+            self.assertIn(f'## Open /etc conflicts ({conflicts_json})', text)
+            self.assertIn('/etc/ssh/custom.conf (proposed: /var/lib/cybexos/etc-conflicts/ssh/custom.conf)', text)
+            self.assertIn('/etc/locale.gen', text)
+            self.assertIn('## Unmerged configuration (.cybexos-conflict)\n/etc/legacy.conf.cybexos-conflict', text)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -164,8 +164,11 @@ def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, pr
             progress.update(phase, status.get('progress'))
 
             req_state = req.get('state') if isinstance(req, dict) else None
-            if req_state == 'failed' and state not in ('failed', 'interrupted', 'stale', 'recovery-failed'):
-                error = req.get('error') or 'The operation failed.'
+            if req_state == 'failed' and (
+                state not in terminal
+                or state not in ('failed', 'interrupted', 'stale', 'recovery-failed')
+            ):
+                error = req.get('error') or status.get('error') or 'The operation failed.'
                 progress.finish()
                 raise Failure(error)
 
@@ -299,9 +302,15 @@ def _apply_ready_status(
         raise Failure('The prepared change has no valid review token. Prepare it again.')
     print(style.dim('Applying change (administrator authorization may be required)…'))
     accepted = run_privileged('apply', tx, token, *([etc_conflict] if etc_conflict else []))
-    result = wait_for_update(accepted.get('requestId'), target_states=('awaiting-boot', 'awaiting-login', 'done', 'failed', 'rolled-back', 'recovery-failed'))
+    result = wait_for_update(
+        accepted.get('requestId'),
+        target_states=(
+            'awaiting-boot', 'awaiting-login', 'done',
+            'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed',
+        ),
+    )
     state = result.get('state')
-    if state in ('failed', 'rolled-back', 'recovery-failed'):
+    if state in ('failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed'):
         raise Failure(result.get('error') or result.get('phase') or 'Applying the change failed.')
     if state == 'awaiting-boot':
         print(style.ok('✓ Ready.') + ' Restart when convenient to finish.')
@@ -345,7 +354,10 @@ def interactive_update(
         if stage_only:
             print(fmt.format_update_status(current, style=style))
             return
-        _apply_ready_status(current, assume_yes=assume_yes, prompt_text='Apply this update now?', style=style)
+        _apply_ready_status(
+            current, assume_yes=assume_yes, prompt_text='Apply this update now?',
+            etc_conflict=etc_conflict, style=style,
+        )
         return
 
     chosen_scope = scope

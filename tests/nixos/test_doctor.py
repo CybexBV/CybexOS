@@ -573,6 +573,56 @@ class Checks(unittest.TestCase):
         self.fixture.disks = {}
         self.assertEqual(self.check('storage')['state'], 'unknown')
 
+    def test_arch_storage_reports_open_etc_conflicts_without_changing_check_ids_or_nixos(self):
+        # NixOS never exposes Arch system/etcConflicts facts.
+        nix_storage = self.check('storage')
+        self.assertNotIn('system', nix_storage['facts'])
+
+        # Arch with open /etc conflicts reports them inside the existing 'storage' check.
+        var_root = self.fixture.base / 'var'
+        efi_root = self.fixture.base / 'efi'
+        (var_root / 'lib/cybexos').mkdir(parents=True)
+        (efi_root / 'cybexos/snapshots').mkdir(parents=True)
+        (efi_root / 'cybexos/snapshots/1.json').write_text('{}')
+        (self.fixture.etc / 'cybexos/release.json').write_text(json.dumps({'schema': 1, 'base': 'arch', 'version': '2.0.0'}))
+        (var_root / 'lib/cybexos/etc-conflicts.json').write_text(json.dumps({
+            'schema': 1,
+            'conflicts': [
+                {'livePath': '/etc/locale.gen', 'proposedPath': '/var/lib/cybexos/etc-conflicts/locale.gen'},
+                {'path': '/etc/ssh/sshd_config'},
+            ],
+        }))
+        with self.fixture.patched(), \
+                patch.object(doctor, 'VAR', var_root), \
+                patch.object(doctor, 'EFI', efi_root):
+            report = doctor.collect()
+        self.assertEqual([c['id'] for c in report['checks']], ORDER)
+        storage = by_id(report)['storage']
+        self.assertEqual(storage['state'], 'suggestion')
+        self.assertEqual(storage['facts']['system']['etcConflicts'], ['/etc/locale.gen', '/etc/ssh/sshd_config'])
+        self.assertIn('/etc/locale.gen', storage['summary'])
+        self.assertIn('--etc-conflict keep-mine', storage['detail'])
+
+        # Critical low disk space stays 'problem' while still mentioning the open /etc conflicts.
+        self.fixture.disks = {'/': (500 * GIB, 4 * GIB, 1)}
+        with self.fixture.patched(), \
+                patch.object(doctor, 'VAR', var_root), \
+                patch.object(doctor, 'EFI', efi_root):
+            storage_low = by_id(doctor.collect())['storage']
+        self.assertEqual(storage_low['state'], 'problem')
+        self.assertIn('/etc/locale.gen', storage_low['summary'])
+        self.assertIn('--etc-conflict take-new', storage_low['detail'])
+
+        # Empty conflicts list returns normal 'ok' storage state on Arch.
+        self.fixture.disks = {'/': (500 * GIB, 200 * GIB, 1)}
+        (var_root / 'lib/cybexos/etc-conflicts.json').write_text(json.dumps({'schema': 1, 'conflicts': []}))
+        with self.fixture.patched(), \
+                patch.object(doctor, 'VAR', var_root), \
+                patch.object(doctor, 'EFI', efi_root):
+            storage_clean = by_id(doctor.collect())['storage']
+        self.assertEqual(storage_clean['state'], 'ok')
+        self.assertEqual(storage_clean['facts']['system']['etcConflicts'], [])
+
     def test_battery_capacity(self):
         self.fixture.battery(full=30_000_000, design=57_000_000)
         check = self.check('battery')

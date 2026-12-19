@@ -348,7 +348,8 @@ ARCH_HOLD_FIELDS = {
 
 
 def _validate_arch_hold(record, channel):
-    if (not isinstance(record, dict) or set(record) != ARCH_HOLD_FIELDS
+    if (not isinstance(record, dict)
+            or (set(record) - {'lastTestedSnapshotUrl'}) != ARCH_HOLD_FIELDS
             or type(record['schema']) is not int or record['schema'] != 1
             or record['kind'] != 'arch-hold' or channel not in ('stable', 'beta')
             or record['channel'] != channel or type(record['serial']) is not int
@@ -364,6 +365,13 @@ def _validate_arch_hold(record, channel):
             raise Failure('Invalid Arch canary snapshot URL')
     elif arch_snapshot_date(snapshot) is None:
         raise Failure('Invalid Arch canary snapshot URL')
+    if 'lastTestedSnapshotUrl' in record:
+        last_snapshot = record['lastTestedSnapshotUrl']
+        if record['hold']:
+            if last_snapshot is not None and arch_snapshot_date(last_snapshot) is None:
+                raise Failure('Invalid Arch canary last tested snapshot URL')
+        elif last_snapshot is not None:
+            raise Failure('Invalid Arch canary last tested snapshot URL')
     if _arch_timestamp(record['issuedAt']) >= _arch_timestamp(record['expiresAt']):
         raise Failure('Invalid Arch canary freshness window')
 

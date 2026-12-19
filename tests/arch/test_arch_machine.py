@@ -609,9 +609,10 @@ class ArchMachineTests(unittest.TestCase):
                 'nvidiaPrime': {'enable': True}, 'gpuVendors': ['intel', 'nvidia'],
             },
         ))
+        intel_gpu_pkgs = {'intel-media-driver', 'linux-firmware-intel', 'vulkan-intel'}
         add1, rem1, next_managed1 = machine.reconcile_feature_packages(
             prime_on,
-            installed={'cybexos-assistant', 'cybexos-feature-docker', 'switcheroo-control'},
+            installed={'cybexos-assistant', 'cybexos-feature-docker', 'switcheroo-control'} | intel_gpu_pkgs,
             managed=machine.read_managed_features(managed_path),
         )
         self.assertEqual(add1, ['cybexos-hardware-nvidia-open'])
@@ -626,7 +627,7 @@ class ArchMachineTests(unittest.TestCase):
         ))
         add2, rem2, next_managed2 = machine.reconcile_feature_packages(
             prime_off,
-            installed={'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control'},
+            installed={'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control'} | intel_gpu_pkgs,
             managed=set(next_managed1),
         )
         self.assertEqual(add2, [])
@@ -639,6 +640,171 @@ class ArchMachineTests(unittest.TestCase):
         restored = machine.sync_managed_features_from_root(self.root, managed_path)
         self.assertEqual(restored, ['cybexos-assistant'])
         self.assertEqual(machine.read_managed_features(managed_path), {'cybexos-assistant'})
+
+    def test_desired_system_packages_unifies_gpu_steam_profiles_and_write_managed_features(self):
+        # AMD GPU without vs with steam.
+        amd_plain = sample_machine_json(
+            features={'assistant': True, 'steam': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['amd']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(amd_plain),
+            ['cybexos-assistant', 'linux-firmware-amdgpu', 'vulkan-radeon'],
+        )
+        amd_steam = sample_machine_json(
+            features={'assistant': True, 'steam': True},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['amd']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(amd_steam),
+            [
+                'cybexos-assistant',
+                'cybexos-feature-steam',
+                'lib32-mesa',
+                'lib32-vulkan-radeon',
+                'linux-firmware-amdgpu',
+                'vulkan-radeon',
+            ],
+        )
+
+        # Intel GPU with steam.
+        intel_steam = sample_machine_json(
+            features={'assistant': False, 'steam': True},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['intel']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(intel_steam),
+            [
+                'cybexos-feature-steam',
+                'intel-media-driver',
+                'lib32-mesa',
+                'lib32-vulkan-intel',
+                'linux-firmware-intel',
+                'vulkan-intel',
+            ],
+        )
+
+        # NVIDIA without proprietary driver uses withoutDriver packages from profiles.json.
+        nv_nouveau = sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['nvidia']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(nv_nouveau),
+            ['linux-firmware-nvidia'],
+        )
+
+        # NVIDIA open + PRIME + steam includes driver, switcheroo-control, and lib32-nvidia-utils.
+        nv_prime_steam = sample_machine_json(
+            features={'assistant': False, 'steam': True},
+            hardware={
+                'profile': None,
+                'nvidia': True,
+                'nvidiaOpen': True,
+                'nvidiaPrime': {'enable': True},
+                'gpuVendors': ['intel', 'nvidia'],
+            },
+        )
+        pkgs = machine.desired_system_packages(nv_prime_steam)
+        for expected in (
+            'cybexos-feature-steam',
+            'cybexos-hardware-nvidia-open',
+            'intel-media-driver',
+            'lib32-mesa',
+            'lib32-nvidia-utils',
+            'lib32-vulkan-intel',
+            'linux-firmware-intel',
+            'switcheroo-control',
+            'vulkan-intel',
+        ):
+            self.assertIn(expected, pkgs)
+
+        # Legacy nvidia-580 (nvidia=True, nvidiaOpen=False) fails closed.
+        nv_legacy = sample_machine_json(
+            features={'assistant': False},
+            hardware={'profile': None, 'nvidia': True, 'nvidiaOpen': False, 'gpuVendors': ['nvidia']},
+        )
+        with self.assertRaisesRegex(Failure, '580|available'):
+            machine.desired_system_packages(nv_legacy)
+
+        # Unknown gpuVendors (None) uses profiles.json 'unknown' fallback.
+        unknown_gpu = sample_machine_json(
+            features={'assistant': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': None},
+        )
+        self.assertEqual(machine.desired_system_packages(unknown_gpu), ['intel-media-driver'])
+
+        # Hardware profile + options (XPS lowPower toggles intel-lpmd).
+        xps_low = sample_machine_json(
+            features={'assistant': False},
+            hardware={
+                'profile': 'dell-xps-14-da14260',
+                'nvidia': False,
+                'gpuVendors': ['intel'],
+                'xps': {'enable': True, 'sku': '0DB9', 'lowPower': True},
+            },
+        )
+        self.assertIn('cybexos-hardware-dell-xps-2026', machine.desired_system_packages(xps_low))
+        self.assertIn('intel-lpmd', machine.desired_system_packages(xps_low))
+        xps_no_low = sample_machine_json(
+            features={'assistant': False},
+            hardware={
+                'profile': 'dell-xps-14-da14260',
+                'nvidia': False,
+                'gpuVendors': ['intel'],
+                'xps': {'enable': True, 'sku': '0DB9', 'lowPower': False},
+            },
+        )
+        self.assertIn('cybexos-hardware-dell-xps-2026', machine.desired_system_packages(xps_no_low))
+        self.assertNotIn('intel-lpmd', machine.desired_system_packages(xps_no_low))
+
+        # write_managed_features accepts (packages, path), (path, packages), and kwargs.
+        p1 = self.root / 'managed-order1.json'
+        p2 = self.root / 'managed-order2.json'
+        p3 = self.root / 'managed-kwargs.json'
+        self.assertEqual(machine.write_managed_features(['vulkan-radeon', 'cybexos-assistant'], p1),
+                         ['cybexos-assistant', 'vulkan-radeon'])
+        self.assertEqual(machine.write_managed_features(p2, ['vulkan-radeon', 'cybexos-assistant']),
+                         ['cybexos-assistant', 'vulkan-radeon'])
+        self.assertEqual(machine.write_managed_features(path=p3, packages=['cybexos-assistant']),
+                         ['cybexos-assistant'])
+        self.assertEqual(machine.read_managed_features(p1), {'cybexos-assistant', 'vulkan-radeon'})
+        self.assertEqual(machine.read_managed_features(p2), {'cybexos-assistant', 'vulkan-radeon'})
+        self.assertEqual(machine.read_managed_features(p3), {'cybexos-assistant'})
+
+    def test_apply_machine_config_enables_locale_and_fallback_in_locale_gen(self):
+        locale_gen = self.root / 'etc/locale.gen'
+        locale_gen.parent.mkdir(parents=True, exist_ok=True)
+        locale_gen.write_text(
+            '# Configuration file for locale-gen\n'
+            '#en_US.UTF-8 UTF-8\n'
+            '#de_DE.UTF-8 UTF-8\n'
+            '#sr_RS.UTF-8@latin UTF-8\n'
+        )
+        cfg = sample_machine_json(locale='de_DE.utf8')
+        machine.apply_machine_config(self.root, cfg)
+        lines = locale_gen.read_text().splitlines()
+        self.assertIn('de_DE.UTF-8 UTF-8', lines)
+        self.assertIn('en_US.UTF-8 UTF-8', lines)
+        self.assertEqual(lines.count('de_DE.UTF-8 UTF-8'), 1)
+        self.assertEqual(lines.count('en_US.UTF-8 UTF-8'), 1)
+        self.assertEqual((self.root / 'etc/locale.conf').read_text().splitlines()[-1], 'LANG=de_DE.utf8')
+
+        # Re-applying is idempotent and preserves @modifier locales cleanly.
+        cfg_mod = sample_machine_json(locale='sr_RS.UTF-8@latin')
+        machine.apply_machine_config(self.root, cfg_mod)
+        lines2 = locale_gen.read_text().splitlines()
+        self.assertIn('sr_RS.UTF-8@latin UTF-8', lines2)
+        self.assertIn('en_US.UTF-8 UTF-8', lines2)
+        self.assertEqual(lines2.count('sr_RS.UTF-8@latin UTF-8'), 1)
+        self.assertEqual(lines2.count('en_US.UTF-8 UTF-8'), 1)
+
+        # Built-in POSIX/C locale does not get written as 'C UTF-8', only en_US.UTF-8 fallback.
+        locale_gen.write_text('#en_US.UTF-8 UTF-8\n')
+        machine.apply_machine_config(self.root, sample_machine_json(locale='C.UTF-8'))
+        lines3 = locale_gen.read_text().splitlines()
+        self.assertIn('en_US.UTF-8 UTF-8', lines3)
+        self.assertNotIn('C.UTF-8 UTF-8', lines3)
 
 
 if __name__ == '__main__':

@@ -675,14 +675,33 @@ class GuidedFlowTests(unittest.TestCase):
             with self.subTest(action=action, bad=bad), self.assertRaises(Failure):
                 cli.update_arguments(action, bad)
 
-        # CLI forwards --etc-conflict in both --json and human modes for stage and apply.
+        # On NixOS (not Arch), --etc-conflict fails BEFORE asking for administrator authentication!
+        for argv in (
+            ('update', 'apply', tx, tok, '--etc-conflict', 'take-new', '--json'),
+            ('update', 'stage', 'both', '--etc-conflict', 'keep-mine', '--json'),
+            ('update', 'apply', tx, tok, '--etc-conflict', 'keep-mine'),
+            ('update', 'stage', 'both', '--no-wait', '--etc-conflict', 'take-new'),
+        ):
+            with self.subTest(nixos_reject=argv), \
+                    patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                    patch.object(cli.paths, 'is_arch', return_value=False), \
+                    patch.object(cli.os, 'execv') as execv, \
+                    patch.object(cli_flows, 'run_privileged') as priv:
+                with self.assertRaisesRegex(Failure, 'Arch Linux'):
+                    run_cli(*argv)
+            execv.assert_not_called()
+            priv.assert_not_called()
+
+        # On Arch, CLI forwards --etc-conflict in both --json and human modes for stage and apply.
         with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli.paths, 'is_arch', return_value=True), \
                 patch.object(cli.os, 'execv', side_effect=SystemExit(0)) as execv:
             code, _, _ = run_cli('update', 'apply', tx, tok, '--etc-conflict', 'take-new', '--json')
         self.assertEqual(code, 0)
         self.assertEqual(execv.call_args.args[1][-4:], ['apply', tx, tok, 'take-new'])
 
         with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli.paths, 'is_arch', return_value=True), \
                 patch.object(cli.os, 'execv', side_effect=SystemExit(0)) as execv:
             code, _, _ = run_cli('update', 'stage', 'both', '--etc-conflict', 'keep-mine', '--json')
         self.assertEqual(code, 0)
@@ -695,6 +714,7 @@ class GuidedFlowTests(unittest.TestCase):
             return {'accepted': True, 'requestId': 'c' * 32}
 
         with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli.paths, 'is_arch', return_value=True), \
                 patch.object(cli_flows, 'run_privileged', side_effect=fake_priv), \
                 patch.object(cli_flows, 'wait_for_update', return_value={'state': 'awaiting-boot'}):
             code, _, _ = run_cli('update', 'apply', tx, tok, '--etc-conflict', 'keep-mine')
@@ -703,10 +723,54 @@ class GuidedFlowTests(unittest.TestCase):
 
         priv_calls.clear()
         with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                patch.object(cli.paths, 'is_arch', return_value=True), \
                 patch.object(cli_flows, 'run_privileged', side_effect=fake_priv):
             code, _, _ = run_cli('update', 'stage', 'both', '--no-wait', '--etc-conflict', 'take-new')
         self.assertEqual(code, 0)
         self.assertEqual(priv_calls, [('stage', 'both', 'take-new')])
+
+    def test_apply_and_wait_for_update_handle_stale_and_interrupted_as_terminal_failures(self):
+        tx = 'a' * 32
+        tok = 'b' * 64
+        req_id = 'c' * 32
+
+        # 1. wait_for_update raises immediately on req_state='failed' even if caller omitted stale/interrupted!
+        for term_state in ('stale', 'interrupted'):
+            with self.subTest(wait_omitted=term_state), \
+                    patch.object(cli, 'update_status', return_value={'state': term_state, 'error': f'{term_state} error'}), \
+                    patch.object(cli, 'request_status', return_value={'state': 'failed', 'error': f'{term_state} req error'}), \
+                    patch.object(cli_flows.time, 'sleep', side_effect=AssertionError('must not loop')):
+                with self.assertRaisesRegex(Failure, f'{term_state} req error'):
+                    cli_flows.wait_for_update(req_id, target_states=('awaiting-boot', 'done', 'failed'))
+
+        # 2. _apply_ready_status and `cybex update apply <tx> <tok>` both fail cleanly on stale/interrupted!
+        for term_state in ('stale', 'interrupted'):
+            status_doc = {
+                'state': term_state,
+                'transaction': tx,
+                'error': f'Preview became {term_state}; stage again.',
+                'request': {'id': req_id, 'state': 'failed', 'error': f'Preview became {term_state}; stage again.'},
+            }
+            req_doc = {'id': req_id, 'state': 'failed', 'error': f'Preview became {term_state}; stage again.'}
+            with self.subTest(apply_ready=term_state), \
+                    patch.object(cli_flows, 'run_privileged', return_value={'accepted': True, 'requestId': req_id}), \
+                    patch.object(cli, 'update_status', return_value=status_doc), \
+                    patch.object(cli, 'request_status', return_value=req_doc), \
+                    patch.object(cli_flows.time, 'sleep', side_effect=AssertionError('must not loop')):
+                with self.assertRaisesRegex(Failure, term_state):
+                    cli_flows._apply_ready_status(
+                        {'state': 'ready', 'transaction': tx, 'reviewToken': tok},
+                        assume_yes=True,
+                    )
+
+            with self.subTest(cli_apply=term_state), \
+                    patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                    patch.object(cli_flows, 'run_privileged', return_value={'accepted': True, 'requestId': req_id}), \
+                    patch.object(cli, 'update_status', return_value=status_doc), \
+                    patch.object(cli, 'request_status', return_value=req_doc), \
+                    patch.object(cli_flows.time, 'sleep', side_effect=AssertionError('must not loop')):
+                with self.assertRaisesRegex(Failure, term_state):
+                    run_cli('update', 'apply', tx, tok)
 
     def test_arch_apps_cli_maps_catalogue_packages_and_routes_flathub_delivery(self):
         with tempfile.TemporaryDirectory() as tmp:

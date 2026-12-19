@@ -795,38 +795,59 @@ def kernel_params(
     return list(dict.fromkeys(params))
 
 
-def desired_machine_packages(
+def desired_system_packages(
     cfg: dict[str, Any],
     *,
     profiles_doc: dict[str, Any] | None = None,
-) -> set[str]:
-    """Compute feature and hardware packages declared by a validated `machine.json`."""
+) -> list[str]:
+    """Compute the canonical sorted list of feature, GPU, and hardware profile packages for `cfg`."""
     doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    validated = validate_machine_config(cfg, profiles_doc=doc)
+    features = validated['features']
+    hw = validated['hardware']
+    steam = bool(features.get('steam', False))
+
     wanted: set[str] = {
         pkg for feature, pkg in FEATURE_PACKAGES.items()
-        if cfg['features'].get(feature, False)
+        if features.get(feature, False)
     }
-    _, profile_spec = resolve_hardware_profile(cfg, doc)
-    if isinstance(profile_spec, dict):
-        pkg = profile_spec.get('package')
-        if isinstance(pkg, str) and pkg:
-            wanted.add(pkg)
-        for opt_name, opt_spec in (profile_spec.get('options') or {}).items():
-            if not isinstance(opt_spec, dict) or not opt_spec.get('packages'):
+
+    gpu_catalog = doc.get('gpuVendors') or {}
+    drivers = doc.get('drivers') or {}
+    vendors = hw.get('gpuVendors')
+    vendor_keys = vendors if isinstance(vendors, list) else ['unknown']
+
+    for vendor in vendor_keys:
+        spec = gpu_catalog.get(vendor) or {}
+        if not isinstance(spec, dict):
+            continue
+        if vendor == 'nvidia':
+            if hw['nvidia']:
                 continue
-            if _profile_option_enabled(cfg, opt_name, bool(opt_spec.get('default', True))):
-                wanted.update(p for p in opt_spec['packages'] if isinstance(p, str) and p)
-    hw = cfg['hardware']
+            spec = spec.get('withoutDriver') or {}
+            if not isinstance(spec, dict):
+                continue
+        wanted.update(p for p in (spec.get('packages') or []) if isinstance(p, str) and p)
+        if steam:
+            wanted.update(
+                p for p in (spec.get('steamPackages') or []) if isinstance(p, str) and p
+            )
+
     if hw['nvidia']:
-        drivers = doc.get('drivers') or {}
         if hw['nvidiaOpen']:
             nv_open = drivers.get('nvidia-open') or {}
             nv_pkg = nv_open.get('package') or 'cybexos-hardware-nvidia-open'
-            wanted.add(nv_pkg)
+            if isinstance(nv_pkg, str) and nv_pkg:
+                wanted.add(nv_pkg)
+            wanted.update(
+                p for p in (nv_open.get('packages') or []) if isinstance(p, str) and p
+            )
             if hw['nvidiaPrime']['enable']:
                 prime = nv_open.get('prime') or {}
-                wanted.update(p for p in (prime.get('packages') or []) if isinstance(p, str) and p)
-            if cfg['features'].get('steam'):
+                wanted.update(
+                    p for p in (prime.get('packages') or []) if isinstance(p, str) and p
+                )
+            if steam:
                 wanted.update(
                     p for p in (nv_open.get('steamPackages') or []) if isinstance(p, str) and p
                 )
@@ -840,7 +861,38 @@ def desired_machine_packages(
             nv_pkg = nv580.get('package')
             if isinstance(nv_pkg, str) and nv_pkg:
                 wanted.add(nv_pkg)
-    return wanted
+            wanted.update(
+                p for p in (nv580.get('packages') or []) if isinstance(p, str) and p
+            )
+            if steam:
+                wanted.update(
+                    p for p in (nv580.get('steamPackages') or []) if isinstance(p, str) and p
+                )
+
+    _, profile_spec = resolve_hardware_profile(validated, doc)
+    if isinstance(profile_spec, dict):
+        pkg = profile_spec.get('package')
+        if isinstance(pkg, str) and pkg:
+            wanted.add(pkg)
+        wanted.update(
+            p for p in (profile_spec.get('packages') or []) if isinstance(p, str) and p
+        )
+        for opt_name, opt_spec in (profile_spec.get('options') or {}).items():
+            if not isinstance(opt_spec, dict) or not opt_spec.get('packages'):
+                continue
+            if _profile_option_enabled(validated, opt_name, bool(opt_spec.get('default', True))):
+                wanted.update(p for p in opt_spec['packages'] if isinstance(p, str) and p)
+
+    return sorted(wanted)
+
+
+def desired_machine_packages(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> set[str]:
+    """Compute feature, GPU, and hardware packages declared by a validated `machine.json`."""
+    return set(desired_system_packages(cfg, profiles_doc=profiles_doc))
 
 
 def machine_package_delta(
@@ -889,12 +941,28 @@ def read_managed_features(
 
 
 def write_managed_features(
-    packages: set[str] | list[str] | tuple[str, ...],
-    path: str | Path = DEFAULT_MANAGED_FEATURES_PATH,
+    packages: set[str] | list[str] | tuple[str, ...] | str | Path,
+    path: str | Path | set[str] | list[str] | tuple[str, ...] = DEFAULT_MANAGED_FEATURES_PATH,
 ) -> list[str]:
-    """Atomically write validated Cybex-managed feature/hardware package ownership."""
-    clean = arch_software.validate_package_names(sorted(set(packages)))
-    atomic(Path(path), {'schema': 1, 'packages': clean}, 0o644)
+    """Atomically write validated Cybex-managed feature/hardware package ownership.
+
+    Accepts both `(packages, path)` and `(path, packages)` (as well as keyword
+    arguments `path=..., packages=...`) so both the installer and updater can
+    seed `<root>/etc/cybexos/managed-features.json` and
+    `/var/lib/cybexos/managed-features.json` cleanly.
+    """
+    if isinstance(packages, (str, Path)):
+        if isinstance(path, (str, Path)):
+            raise Failure('write_managed_features requires a package list.')
+        target_path = Path(packages)
+        pkg_items = path
+    else:
+        if not isinstance(path, (str, Path)):
+            raise Failure('write_managed_features requires a valid destination path.')
+        target_path = Path(path)
+        pkg_items = packages
+    clean = arch_software.validate_package_names(sorted(set(pkg_items)))
+    atomic(target_path, {'schema': 1, 'packages': clean}, 0o644)
     return clean
 
 
@@ -1737,6 +1805,49 @@ def apply_machine_config(
         )
 
 
+def _ensure_locale_gen(root_path: Path, locale: str) -> str:
+    """Uncomment/enable `locale` (and `en_US.UTF-8` fallback) in `<root>/etc/locale.gen`."""
+    target = _safe_path(root_path, 'etc/locale.gen')
+    cleaned = locale.strip()
+    normalized = re.sub(r'\.utf-?8(?=@|$)', '.UTF-8', cleaned, flags=re.IGNORECASE)
+    locales_to_enable: list[str] = []
+    if normalized and normalized.upper() not in ('C', 'POSIX', 'C.UTF-8', 'C.UTF8'):
+        locales_to_enable.append(normalized)
+    if 'en_US.UTF-8' not in locales_to_enable:
+        locales_to_enable.append('en_US.UTF-8')
+
+    lines = (
+        target.read_text(encoding='utf-8', errors='replace').splitlines()
+        if target.is_file() else []
+    )
+    changed = False
+    for loc in locales_to_enable:
+        entry = f'{loc} UTF-8'
+        found = False
+        out: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped == entry:
+                found = True
+                out.append(line)
+                continue
+            uncommented = stripped.lstrip('#').strip()
+            if uncommented == entry and not found:
+                found = True
+                changed = True
+                out.append(entry)
+                continue
+            out.append(line)
+        if not found:
+            out.append(entry)
+            changed = True
+        lines = out
+
+    if changed or not target.is_file():
+        atomic(target, ('\n'.join(lines) + '\n').encode('utf-8'), 0o644)
+    return '/etc/locale.gen'
+
+
 def _apply_machine_config_inner(
     root_path: Path,
     cfg: dict[str, Any],
@@ -1769,6 +1880,7 @@ def _apply_machine_config_inner(
     # Hostname / locale / vconsole baseline.
     written.append(_write_managed(root_path, 'etc/hostname', cfg['hostname'] + '\n', 0o644))
     written.append(_write_managed(root_path, 'etc/locale.conf', f'LANG={cfg["locale"]}\n', 0o644))
+    written.append(_ensure_locale_gen(root_path, cfg['locale']))
     written.append(
         _write_managed(root_path, 'etc/vconsole.conf', f'KEYMAP={cfg["keyboard"]}\n', 0o644),
     )

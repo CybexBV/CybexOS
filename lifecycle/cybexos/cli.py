@@ -660,6 +660,8 @@ def _handle_update(args, *, json_mode):
 
     # JSON / machine-caller async boundary (Updates.qml, tests, scripts)
     etc_conflict = getattr(args, 'etc_conflict', None)
+    if etc_conflict is not None and not paths.is_arch():
+        raise Failure('--etc-conflict is only supported on Arch Linux.')
     if json_mode or action == 'retry-failed':
         if action == 'apply' and (not args.transaction or not args.review_token):
             raise Failure('Applying with --json requires TRANSACTION and REVIEW_TOKEN.')
@@ -705,9 +707,14 @@ def _handle_update(args, *, json_mode):
         accepted = cli_flows.run_privileged(
             'apply', args.transaction, args.review_token, *([etc_conflict] if etc_conflict else []),
         )
-        result = cli_flows.wait_for_update(accepted.get('requestId'),
-                                           target_states=('awaiting-boot', 'awaiting-login', 'done', 'failed', 'rolled-back', 'recovery-failed'))
-        if result.get('state') in ('failed', 'rolled-back', 'recovery-failed'):
+        result = cli_flows.wait_for_update(
+            accepted.get('requestId'),
+            target_states=(
+                'awaiting-boot', 'awaiting-login', 'done',
+                'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed',
+            ),
+        )
+        if result.get('state') in ('failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed'):
             raise Failure(result.get('error') or result.get('phase') or 'Applying the update failed.')
         print(style.ok('✓ Update applied.') + (' Restart when convenient to finish.' if result.get('state') == 'awaiting-boot' else ''))
         return
@@ -725,7 +732,10 @@ def _handle_update(args, *, json_mode):
         return
     if action == 'confirm':
         accepted = cli_flows.run_privileged('confirm')
-        result = cli_flows.wait_for_update(accepted.get('requestId'), target_states=('done', 'failed', 'rolled-back'))
+        result = cli_flows.wait_for_update(
+            accepted.get('requestId'),
+            target_states=('done', 'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed'),
+        )
         if result.get('state') != 'done':
             raise Failure(result.get('error') or result.get('phase') or 'Could not confirm this boot.')
         print(style.ok('✓ Deployment confirmed and kept.'))
@@ -733,8 +743,11 @@ def _handle_update(args, *, json_mode):
     if action == 'rollback':
         tx = cli_flows.resolve_transaction(args.transaction) if args.transaction else None
         accepted = cli_flows.run_privileged('rollback', *([tx] if tx else []))
-        result = cli_flows.wait_for_update(accepted.get('requestId'), target_states=('rolled-back', 'done', 'failed', 'recovery-failed'))
-        if result.get('state') in ('failed', 'recovery-failed'):
+        result = cli_flows.wait_for_update(
+            accepted.get('requestId'),
+            target_states=('rolled-back', 'done', 'failed', 'interrupted', 'stale', 'recovery-failed'),
+        )
+        if result.get('state') in ('failed', 'interrupted', 'stale', 'recovery-failed'):
             raise Failure(result.get('error') or result.get('phase') or 'Rollback failed.')
         print(style.ok('✓ Restored previous deployment.') + ' Restart if the previous kernel or boot changed.')
 

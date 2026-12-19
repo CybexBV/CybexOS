@@ -55,6 +55,7 @@ RUN = Path('/run')
 PROC = Path('/proc')
 USR = Path('/usr')
 EFI = Path('/efi')
+VAR = Path('/var')
 
 _deadline = [time.monotonic() + DEADLINE]
 
@@ -610,6 +611,22 @@ def btrfs_root():
     return {'rootFilesystem': fstype or None, 'rootSubvolume': subvolume, 'snapshots': snapshots}
 
 
+def arch_etc_conflicts():
+    """Arch: unresolved /etc configuration conflict paths from /var/lib/cybexos/etc-conflicts.json."""
+    doc = json_or_none(read(VAR / 'lib/cybexos/etc-conflicts.json'))
+    if not isinstance(doc, dict) or not isinstance(doc.get('conflicts'), list):
+        return []
+    found = []
+    for item in doc['conflicts']:
+        if isinstance(item, dict):
+            target = item.get('livePath') or item.get('path')
+            if isinstance(target, str) and target.strip():
+                found.append(target.strip())
+        elif isinstance(item, str) and item.strip():
+            found.append(item.strip())
+    return sorted(set(found))
+
+
 def check_storage():
     root = usage('/')
     if root is None or not root[0]:
@@ -628,16 +645,32 @@ def check_storage():
                             'state': state})
     worst = next((state for state in ('problem', 'suggestion') if any(fs['state'] == state for fs in filesystems)),
                  'ok')
-    extra = {'system': btrfs_root()} if arch else {}
+    conflicts = arch_etc_conflicts() if arch else []
+    extra = {'system': btrfs_root() | {'etcConflicts': conflicts}} if arch else {}
+    conflict_note = (
+        f"{plural(len(conflicts), 'open /etc configuration conflict')}: {listing(conflicts)}."
+        if conflicts else ''
+    )
+    conflict_detail = (
+        'Resolve /etc conflicts by inspecting /var/lib/cybexos/etc-conflicts.json and running '
+        '`cybex update apply --etc-conflict keep-mine` or `cybex update apply --etc-conflict take-new`.'
+        if conflicts else ''
+    )
     if worst == 'ok':
         free = ', '.join(f"{size(fs['freeBytes'])} free on {fs['mount']}" for fs in filesystems)
+        if conflicts:
+            return finding('suggestion', f'Enough free space ({free}); {conflict_note}',
+                           conflict_detail, filesystems=filesystems, **extra)
         return finding('ok', f'Enough free space ({free}).', filesystems=filesystems, **extra)
     low = [fs for fs in filesystems if fs['state'] == worst]
     summary = '; '.join(f"only {size(fs['freeBytes'])} ({fs['freePercent']:g} %) free on {fs['mount']}" for fs in low)
-    return finding(worst, summary[0].upper() + summary[1:] + '.',
-                   'Updates need room to prepare the next system. Settings → Storage & cleanup reviews old '
-                   'system versions to remove; large files in Downloads and the trash are worth checking too.',
-                   filesystems=filesystems, **extra)
+    summary = summary[0].upper() + summary[1:] + '.'
+    detail = ('Updates need room to prepare the next system. Settings → Storage & cleanup reviews old '
+              'system versions to remove; large files in Downloads and the trash are worth checking too.')
+    if conflicts:
+        summary = f'{summary} {conflict_note}'
+        detail = f'{detail} {conflict_detail}'
+    return finding(worst, summary, detail, filesystems=filesystems, **extra)
 
 
 def check_battery():
