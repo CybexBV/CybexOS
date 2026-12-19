@@ -1,0 +1,29 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# NVIDIA's open kernel modules for Turing and newer GPUs, from Arch's own
+# [extra] (nvidia-open-dkms), as nix/modules/hardware.nix: kernel
+# modesetting, video memory kept across suspend, NVIDIA's VA-API driver
+# (NVD_BACKEND=direct). The module builds through DKMS for the staged kernel;
+# cybexos-dkms-check fails staging closed when it does not.
+# LIBVA_DRIVER_NAME and __GLX_VENDOR_LIBRARY_NAME depend on PRIME, so
+# cybexos-system-apply sets them from arch/hardware/profiles.json.
+pkgname=cybexos-hardware-nvidia-open
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS NVIDIA open kernel module configuration'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('nvidia-open-dkms' 'nvidia-utils' 'libva-nvidia-driver' 'egl-wayland' 'dkms'
+  'linux-headers' 'linux-firmware-nvidia')
+optdepends=('lib32-nvidia-utils: 32-bit graphics for Steam'
+  'switcheroo-control: PRIME render offload on hybrid graphics')
+makedepends=('git')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  install -Dm644 arch/hardware/modprobe.d/cybexos-nvidia.conf "$pkgdir/usr/lib/modprobe.d/cybexos-nvidia.conf"
+  printf 'NVD_BACKEND=direct\n' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/91-cybexos-nvidia.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

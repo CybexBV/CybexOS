@@ -1,0 +1,15 @@
+# X11 applications under XWayland read the pointer theme from XSETTINGS;
+# Settings rewrites the file and reloads this service (nix/modules/desktop.nix).
+[Unit]
+Description=Cybex OS pointer settings for X11 applications
+PartOf=hyprland-session.target
+ConditionEnvironment=DISPLAY
+
+[Service]
+ExecStart=/usr/bin/cybexos-runtime exec xsettings
+ExecReload=/usr/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=hyprland-session.target

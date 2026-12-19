@@ -1,0 +1,17 @@
+# Cybex OS updater worker, as nix/modules/lifecycle.nix's worker "update-auto".
+# Privileged desktop requests start it through pkexec cybexos-request.
+[Unit]
+Description=Cybex OS background update preparation
+ConditionPathExists=!/etc/cybexos/installer
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cybexos-admin update-auto
+TimeoutStartSec=1h
+UMask=0077
+KillMode=control-group
+# On Arch a background stage also runs DKMS for the new kernel inside the
+# snapshot (docs/arch.md), so it gets longer than on NixOS, at low priority.
+Nice=10
+IOSchedulingClass=idle

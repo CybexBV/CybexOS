@@ -1,0 +1,42 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Settings' bridge to GNOME Online Accounts (desktop/goa-account): opens
+# GOA's own sign-in dialog for one provider or account, as
+# nix/packages/goa-account.nix. Installed with the connected-widgets extra.
+pkgname=cybexos-goa-account
+pkgver=1.0.71
+pkgrel=1
+pkgdesc="Opens GNOME Online Accounts' sign-in dialog for Cybex OS Settings"
+arch=('x86_64')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('gtk4' 'libadwaita' 'gnome-online-accounts' 'glib-networking' 'gsettings-desktop-schemas')
+makedepends=('git' 'pkgconf')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/CybexOS" || return 1
+  # A deprecation in a newer GTK or libadwaita must not stop an Arch update.
+  # shellcheck disable=SC2046,SC2086 # pkg-config and makepkg flags are word lists.
+  ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror -Wno-error=deprecated-declarations \
+    -o "$srcdir/cybexos-goa-account" desktop/goa-account/cybexos-goa-account.c \
+    $(pkg-config --cflags --libs goa-backend-1.0 libadwaita-1) $LDFLAGS
+}
+
+check() {
+  # Listing needs no display and no session bus.
+  HOME="$srcdir" "$srcdir/cybexos-goa-account" list >"$srcdir/providers.json"
+  local type
+  for type in google ms_graph owncloud exchange imap_smtp webdav; do
+    grep -q "\"type\":\"$type\"" "$srcdir/providers.json"
+  done
+  # A missing provider argument is a usage error.
+  local status=0
+  HOME="$srcdir" "$srcdir/cybexos-goa-account" add >/dev/null 2>&1 || status=$?
+  [[ $status -eq 2 ]]
+}
+
+package() {
+  install -Dm755 "$srcdir/cybexos-goa-account" "$pkgdir/usr/bin/cybexos-goa-account"
+  install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

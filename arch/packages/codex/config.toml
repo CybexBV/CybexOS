@@ -1,0 +1,7 @@
+# Cybex OS keeps Codex current: no update notice, and no background daemon
+# installing newer Codex releases into ~/.codex (nix/modules/applications.nix).
+# A person's own ~/.codex/config.toml still overrides this.
+check_for_update_on_startup = false
+
+[features]
+daemon_auto_start = false

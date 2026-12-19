@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Cybex OS
+Comment=Hyprland with the Cybex OS desktop
+Exec=/usr/bin/cybexos-session
+Type=Application
+DesktopNames=Hyprland

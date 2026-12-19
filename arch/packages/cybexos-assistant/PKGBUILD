@@ -1,0 +1,40 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Whiz's agent service (desktop/assistant), as nix/packages/assistant.nix and
+# the cybexos-assistant user service of nix/modules/desktop.nix. Installing
+# this package is the Arch form of features.assistant.
+pkgname=cybexos-assistant
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS Assistant (Whiz) agent service'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('python' 'cybexos-desktop')
+# Its agents: codex from [cybexos]; Claude Code from its vendor recipe
+# (arch/vendor/claude-code.json), never a repository package.
+optdepends=('codex: the Codex agent')
+makedepends=('git' 'python')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  local lib="$pkgdir/usr/lib/cybexos/assistant"
+  install -d "$lib" "$pkgdir/usr/bin"
+  cp -r desktop/assistant/cybexos_assistant "$lib/"
+  find "$lib" -name __pycache__ -prune -exec rm -rf {} +
+  python -m compileall -q -s "$pkgdir" -p / --invalidation-mode unchecked-hash "$lib"
+  cat >"$pkgdir/usr/bin/cybexos-assistant" <<'WRAPPER'
+#!/bin/sh
+PYTHONPATH=/usr/lib/cybexos/assistant PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -m cybexos_assistant "$@"
+WRAPPER
+  chmod 755 "$pkgdir/usr/bin/cybexos-assistant"
+
+  install -Dm644 arch/system/systemd/user/cybexos-assistant.service \
+    "$pkgdir/usr/lib/systemd/user/cybexos-assistant.service"
+  install -d "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants"
+  ln -s ../cybexos-assistant.service "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants/"
+  # The shell shows Whiz once this is set (Common/Settings.qml).
+  printf 'CYBEXOS_ASSISTANT=1\n' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/91-cybexos-assistant.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

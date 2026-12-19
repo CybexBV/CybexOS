@@ -1,0 +1,41 @@
+# /etc/pacman.conf on Cybex OS for Arch Linux (docs/arch.md), written by the
+# installer and cybexos-system-apply.
+#
+# - pacman's database lives inside the root snapshot, so a rollback brings
+#   back files and database together.
+# - Arch's [core] and [extra] come first: when Arch has a package of the same
+#   name, Arch's wins. [cybexos] only adds what Arch lacks.
+# - The updater pins one mirror snapshot per update in the staged root; this
+#   file names the everyday mirrorlist.
+
+[options]
+HoldPkg     = pacman glibc
+Architecture = x86_64
+DBPath      = /usr/lib/sysimage/pacman
+CacheDir    = /var/cache/pacman/pkg/
+LogFile     = /var/log/pacman.log
+GPGDir      = /etc/pacman.d/gnupg/
+HookDir     = /etc/pacman.d/hooks/
+CheckSpace
+ParallelDownloads = 5
+DownloadUser = alpm
+SigLevel    = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+# cybexos:multilib Steam's 32-bit libraries. cybexos-system-apply turns this
+# on with the Steam extra; it stays above [cybexos].
+#[multilib]
+#Include = /etc/pacman.d/mirrorlist
+
+# Cybex OS's own free packages, signed by cybexos-keyring, strictly below
+# Arch's repositories. Its database is also checked against the offline-signed
+# manifest before the updater uses it.
+[cybexos]
+SigLevel = Required DatabaseRequired
+Server = https://download.cybex.net/cybexos/arch/$arch

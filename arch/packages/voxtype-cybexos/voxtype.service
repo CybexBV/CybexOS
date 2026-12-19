@@ -1,0 +1,26 @@
+# Push-to-talk dictation (nix/modules/desktop.nix, docs/dictation.md).
+[Unit]
+Description=Push-to-talk dictation
+PartOf=hyprland-session.target
+After=cybexos-personal-init.service pipewire.service pipewire-pulse.service
+Requires=cybexos-personal-init.service
+# voxtype-cybexos is built for AVX2 (FMA, F16C, BMI2): skipped cleanly on an
+# older processor instead of crashing in a loop. systemd has no name for FMA,
+# which every AVX2 processor has.
+ConditionCPUFeature=sse4_2
+ConditionCPUFeature=avx
+ConditionCPUFeature=avx2
+ConditionCPUFeature=f16c
+ConditionCPUFeature=bmi2
+
+[Service]
+ExecStart=/usr/bin/voxtype daemon
+Restart=on-failure
+RestartSec=5
+# Model loading must not compete with the shell at login.
+Nice=10
+IOSchedulingClass=idle
+CPUWeight=20
+
+[Install]
+WantedBy=hyprland-session.target

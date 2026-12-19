@@ -1,0 +1,17 @@
+# Seeds the account's defaults and agent skills without replacing the
+# person's own, and adds the account's Flathub remote once. Runs alongside
+# the shell rather than blocking it (nix/modules/desktop.nix).
+[Unit]
+Description=Install vendor agent skills without replacing user skills
+After=cybexos-agent-skills.service
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/cybexos-personal-init
+# The helper records removed defaults and never recreates them.
+ExecStartPost=-/usr/bin/cybexos-webapp seed
+
+[Install]
+WantedBy=hyprland-session.target

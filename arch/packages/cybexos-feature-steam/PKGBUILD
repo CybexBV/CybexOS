@@ -1,0 +1,23 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.steam (nix/modules/applications.nix and hardware.nix): Steam from
+# [multilib] (cybexos-system-apply turns [multilib] on with this feature),
+# GameMode and MangoHud, the kernel's NT synchronisation driver for Proton,
+# and 4 GiB shader caches. The 32-bit graphics driver comes with the machine's
+# hardware profile (arch/hardware/profiles.json, steamPackages). ProtonUp-Qt
+# is not in Arch's repositories: Software offers it from Flathub
+# (net.davidotek.pupgui2). Remote Play's ports open only with local network
+# services, as on NixOS.
+pkgname=cybexos-feature-steam
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS gaming: Steam, GameMode, MangoHud and Proton tuning'
+arch=('x86_64')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('steam' 'gamemode' 'lib32-gamemode' 'mangohud' 'lib32-mangohud')
+
+package() {
+  printf 'ntsync\n' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/modules-load.d/cybexos-ntsync.conf"
+  printf '%s\n' 'MESA_SHADER_CACHE_MAX_SIZE=4G' '__GL_SHADER_DISK_CACHE_SIZE=4294967296' |
+    install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/91-cybexos-steam.conf"
+}

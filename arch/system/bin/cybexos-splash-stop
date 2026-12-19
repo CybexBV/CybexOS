@@ -1,0 +1,17 @@
+#!/bin/sh
+# plymouth-quit.service's command on Cybex OS (plymouth-quit.service.d),
+# as nix/modules/desktop.nix's splashStop. With automatic login the splash
+# stays on screen until the desktop draws over it: just before SDDM starts it
+# fills the bar and stops drawing (deactivate), keeping its last frame; the
+# session's first command lets it go (cybexos-splash-quit.socket). Without
+# automatic login, or when nothing waits for SDDM, it quits as usual.
+plymouth=/usr/bin/plymouth
+"$plymouth" --ping 2>/dev/null || exit 0
+if [ -e /etc/cybexos/splash-handoff ] \
+  && systemctl list-jobs --no-legend display-manager.service 2>/dev/null \
+    | awk '$2 == "display-manager.service" && $3 == "start" { found = 1 } END { exit !found }'; then
+  "$plymouth" update --status=cybexos-desktop-ready || true
+  sleep 0.15
+  exec "$plymouth" deactivate
+fi
+exec "$plymouth" quit

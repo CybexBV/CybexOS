@@ -1,0 +1,21 @@
+#%PAM-1.0
+# Cybex OS PAM template (arch/system/pam), installed to /usr/share/cybexos/pam.d.
+# cybexos-system-apply writes it to /etc/pam.d from machine.json; Arch's own
+# package keeps its copy as the packaged default for the /etc merge.
+# A line after "# cybexos:fingerprint" or "# cybexos:autologin" is kept only
+# when machine.json turns that on. "-" before a type skips a missing module.
+# Remote login: the password only, never an empty one (nix/modules/ssh.nix).
+auth       requisite   pam_nologin.so
+# Arch's system-auth allows an empty password (nullok). Cybex OS requires
+# one even if an account has an empty hash by accident (nix/modules/security.nix),
+# so this stack spells out system-auth's auth part without it.
+auth       required                    pam_faillock.so preauth
+-auth      [success=2 default=ignore]  pam_systemd_home.so
+auth       [success=1 default=bad]     pam_unix.so try_first_pass
+auth       [default=die]               pam_faillock.so authfail
+auth       optional                    pam_permit.so
+auth       required                    pam_env.so
+auth       required                    pam_faillock.so authsucc
+account    include     system-remote-login
+password   include     system-remote-login
+session    include     system-remote-login

@@ -1,0 +1,12 @@
+# Cybex OS updater worker, as nix/modules/lifecycle.nix's worker "maintenance %i".
+# Privileged desktop requests start it through pkexec cybexos-request.
+[Unit]
+Description=Cybex OS maintenance %i
+ConditionPathExists=!/etc/cybexos/installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cybexos-admin maintenance %i
+TimeoutStartSec=infinity
+UMask=0077
+KillMode=control-group

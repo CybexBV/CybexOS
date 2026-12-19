@@ -1,0 +1,35 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# A fallback build of Quickshell (LGPL-3.0-only) at the release the desktop
+# is tested with. Arch's own quickshell from [extra] always wins: [cybexos]
+# sits below [extra] and this package is never pulled in by a dependency.
+# It exists so that, when an Arch quickshell update breaks the shell, the
+# canary can hold the snapshot and a machine can be pointed at this build
+# deliberately. Built against Arch's own Qt; no Qt pin.
+pkgname=quickshell-cybexos
+pkgver=0.3.2
+pkgrel=1
+_commit=4f508be500dea6e5732cc3d50382a0048b17e7b1
+pkgdesc='Flexible QtQuick-based desktop shell toolkit (Cybex OS fallback build)'
+arch=('x86_64')
+url='https://quickshell.org'
+license=('LGPL-3.0-only')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'wayland' 'libdrm' 'mesa'
+  'jemalloc' 'pipewire' 'libxcb' 'pam' 'polkit' 'glib2' 'cli11')
+makedepends=('git' 'cmake' 'ninja' 'pkgconf' 'qt6-shadertools' 'wayland-protocols' 'spirv-tools')
+provides=('quickshell')
+conflicts=('quickshell')
+source=("quickshell::git+https://git.outfoxxed.me/quickshell/quickshell.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+build() {
+  cmake -B "$srcdir/build" -S "$srcdir/quickshell" -G Ninja \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
+    -DDISTRIBUTOR='Cybex OS [cybexos]' -DDISTRIBUTOR_DEBUGINFO_AVAILABLE=NO \
+    -DINSTALL_QML_PREFIX=lib/qt6/qml -DCRASH_REPORTER=OFF
+  cmake --build "$srcdir/build"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  install -Dm644 "$srcdir/quickshell/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

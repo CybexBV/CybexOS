@@ -1,0 +1,13 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.localNetworkServices (nix/modules/default.nix and security.nix):
+# mDNS through Avahi, publishing addresses only. cybexos-system-apply enables
+# avahi-daemon, adds mdns_minimal to the hosts line of nsswitch.conf and opens
+# LocalSend's and mDNS's ports for this feature.
+pkgname=cybexos-feature-lan-discovery
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS local network discovery (mDNS)'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('avahi' 'nss-mdns')

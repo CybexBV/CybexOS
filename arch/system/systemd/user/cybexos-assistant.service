@@ -1,0 +1,24 @@
+# Whiz's agent service (nix/modules/desktop.nix). It owns the agents'
+# processes, so a shell restart never ends a turn. An update must not end the
+# answer that reports it: pacman never restarts user services, and once its
+# unit has changed the service restarts itself after it has been idle a while
+# (exit 75, cybexos_assistant.server's RENEW_EXIT), or at the next login.
+[Unit]
+Description=Cybex OS Assistant agent service
+PartOf=hyprland-session.target
+# Without the skill links the assistant still answers: Wants, not Requires.
+After=cybexos-agent-skills.service
+Wants=cybexos-agent-skills.service
+
+[Service]
+ExecStart=/usr/bin/cybexos-assistant serve
+UMask=0077
+Restart=on-failure
+RestartSec=2
+RestartForceExitStatus=75
+SuccessExitStatus=75
+TimeoutStopSec=10
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=hyprland-session.target

@@ -1,0 +1,13 @@
+# The Cybex OS skill links for coding agents, when the user manager starts:
+# SSH and console sessions get them before the first graphical login.
+# System users (the greeter's among them) get none (nix/modules/desktop.nix).
+[Unit]
+Description=Link the Cybex OS skill for coding agents
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cybexos-personal-init --skills
+
+[Install]
+WantedBy=default.target

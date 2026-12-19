@@ -1,0 +1,76 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The Cybex OS updater, installer and `cybex` command (lifecycle/) for Arch
+# Linux: the counterpart of nix/packages/updater.nix and the workers of
+# nix/modules/lifecycle.nix. The Python package lives in
+# /usr/lib/cybexos/python and each command in /usr/bin is a small wrapper
+# that names it exactly, so no inherited PYTHONPATH reaches a root process.
+pkgname=cybexos-lifecycle
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS updater, installer and cybex command for Arch Linux'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=(
+  'cybexos-system' 'cybexos-encryption-check' 'python' 'pacman' 'pacman-contrib'
+  'arch-install-scripts' 'btrfs-progs' 'cryptsetup' 'parted' 'dosfstools' 'e2fsprogs'
+  'gptfdisk' 'util-linux' 'shadow' 'libxcrypt' 'systemd' 'dbus' 'procps-ng' 'iproute2'
+  'curl' 'gnupg' 'openssl' 'bubblewrap' 'grub' 'efibootmgr' 'mkinitcpio' 'dkms'
+  'binutils' 'zstd' 'git'
+)
+makedepends=('git' 'python')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  local lib="$pkgdir/usr/lib/cybexos" share="$pkgdir/usr/share/cybexos"
+  local script name unit
+
+  install -d "$lib/python" "$lib/bin" "$pkgdir/usr/bin"
+  cp -r lifecycle/cybexos "$lib/python/"
+  find "$lib/python" -name __pycache__ -prune -exec rm -rf {} +
+  python -m compileall -q -s "$pkgdir" -p / --invalidation-mode unchecked-hash "$lib/python/cybexos"
+
+  # The encryption check is its own package (cybexos-encryption-check).
+  for script in lifecycle/bin/* installer/cybexos-install; do
+    name=${script##*/}
+    [[ $name == cybexos-verify-encryption ]] && continue
+    install -Dm755 "$script" "$lib/bin/$name"
+    cat >"$pkgdir/usr/bin/$name" <<WRAPPER
+#!/bin/sh
+PYTHONPATH=/usr/lib/cybexos/python PYTHONDONTWRITEBYTECODE=1 CYBEXOS_UPDATER_SHARE=/usr/share/cybexos \\
+  exec /usr/bin/python3 /usr/lib/cybexos/bin/$name "\$@"
+WRAPPER
+    chmod 755 "$pkgdir/usr/bin/$name"
+  done
+
+  install -Dm644 lifecycle/completions/cybex.fish "$pkgdir/usr/share/fish/vendor_completions.d/cybex.fish"
+  install -d "$share"
+  cp -r agent-skills/cybexos "$share/skill"
+  # The release that installed this skill; cybex doctor compares the
+  # person's own copy with it.
+  printf '%s\n' "$pkgver" >"$share/skill/VERSION"
+  cp -r tests/lib "$share/lib"
+  cp -r tests/desktop-smoke "$share/desktop-smoke"
+  install -Dm644 desktop/runtime-compatibility.json "$share/desktop-compatibility.json"
+  find "$share" -name __pycache__ -prune -exec rm -rf {} +
+
+  # The updater's workers (nix/modules/lifecycle.nix and maintenance.nix).
+  cd arch/system/systemd || return 1
+  for unit in cybexos-update@.service cybexos-software@.service cybexos-maintenance@.service \
+      cybexos-maintenance-policy@.service cybexos-region.service cybexos-update-auto.service \
+      cybexos-update-auto.timer cybexos-update-confirm.service cybexos-recover.service \
+      cybexos-boot-started.service cybexos-maintenance-auto.service cybexos-maintenance-auto.timer; do
+    install -Dm644 "system/$unit" "$pkgdir/usr/lib/systemd/system/$unit"
+  done
+  # The agent skill links and the account's first-login seeding.
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" user/cybexos-agent-skills.service \
+    user/cybexos-personal-init.service
+  install -d "$pkgdir/usr/lib/systemd/user/default.target.wants" \
+    "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants"
+  ln -s ../cybexos-agent-skills.service "$pkgdir/usr/lib/systemd/user/default.target.wants/"
+  ln -s ../cybexos-personal-init.service "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants/"
+
+  install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

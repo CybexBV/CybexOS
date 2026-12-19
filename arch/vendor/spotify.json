@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "spotify",
+  "name": "Spotify",
+  "proprietary": true,
+  "delivery": [
+    {
+      "kind": "pacman",
+      "repository": "extra",
+      "package": "spotify-launcher",
+      "notes": "Arch's free launcher downloads Spotify's own Debian package on first start and checks it against Spotify's signing key."
+    },
+    {
+      "kind": "flathub",
+      "id": "com.spotify.Client"
+    }
+  ],
+  "notes": "No download pin: Cybex OS never fetches or hosts the Spotify client itself."
+}

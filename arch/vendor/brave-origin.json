@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "brave-origin",
+  "name": "Brave Origin",
+  "version": "1.100.59",
+  "proprietary": false,
+  "url": "https://github.com/brave/brave-browser/releases/download/v1.100.59/brave-origin_1.100.59_amd64.deb",
+  "sha256": "ce38a50afc3449ae9c305100608c6abab1a30c85f751915187bd7c634b2b736f",
+  "source": {
+    "kind": "github-release",
+    "repository": "brave/brave-browser",
+    "tag": "v1.100.59",
+    "checksumAsset": "brave-origin_1.100.59_amd64.deb.sha256"
+  },
+  "package": {
+    "name": "brave-origin",
+    "description": "Brave Origin web browser (vendor download, installed on this computer)",
+    "license": "MPL-2.0",
+    "depends": [
+      "alsa-lib",
+      "gtk3",
+      "libcups",
+      "libxss",
+      "libxtst",
+      "nss",
+      "xdg-utils",
+      "libsecret"
+    ]
+  },
+  "install": {
+    "format": "deb",
+    "keep": [
+      "opt/brave.com",
+      "usr/share/applications",
+      "usr/share/gnome-control-center",
+      "usr/share/man"
+    ],
+    "renames": [
+      [
+        "opt/brave.com/brave-origin",
+        "opt/brave.com/brave"
+      ],
+      [
+        "opt/brave.com/brave/brave-origin",
+        "opt/brave.com/brave/brave-browser"
+      ],
+      [
+        "usr/share/applications/brave-origin.desktop",
+        "usr/share/applications/brave-browser.desktop"
+      ],
+      [
+        "usr/share/applications/com.brave.Origin.desktop",
+        "usr/share/applications/com.brave.Browser.desktop"
+      ]
+    ],
+    "substitute": [
+      {
+        "files": [
+          "usr/share/applications/brave-browser.desktop",
+          "usr/share/applications/com.brave.Browser.desktop"
+        ],
+        "from": "/usr/bin/brave-origin-stable",
+        "to": "/usr/bin/brave-browser-stable"
+      },
+      {
+        "files": [
+          "opt/brave.com/brave/default-app-block"
+        ],
+        "from": "/opt/brave.com/brave-origin",
+        "to": "/opt/brave.com/brave"
+      }
+    ],
+    "require": [
+      "opt/brave.com/brave/brave-browser",
+      "opt/brave.com/brave/chrome-sandbox"
+    ],
+    "setuid": [
+      "opt/brave.com/brave/chrome-sandbox"
+    ],
+    "wrappers": [
+      {
+        "path": "usr/bin/brave-browser-stable",
+        "exec": "/opt/brave.com/brave/brave-browser",
+        "args": [
+          "--ozone-platform=wayland",
+          "--enable-features=TouchpadOverscrollHistoryNavigation,PipeWireCamera,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoEncoder",
+          "--enable-wayland-ime",
+          "--restore-last-session",
+          "--hide-crash-restore-bubble"
+        ]
+      }
+    ],
+    "links": {
+      "usr/bin/brave": "brave-browser-stable",
+      "usr/bin/brave-origin-stable": "brave-browser-stable",
+      "usr/share/applications/brave-origin.desktop": "brave-browser.desktop",
+      "usr/share/applications/com.brave.Origin.desktop": "com.brave.Browser.desktop"
+    },
+    "files": [
+      {
+        "path": "etc/brave/policies/managed/cybexos.json",
+        "from": "browser/policies.json"
+      },
+      {
+        "path": "etc/brave/native-messaging-hosts/com.1password.1password.json",
+        "from": "browser/native-messaging/com.1password.1password.json"
+      },
+      {
+        "path": "etc/brave/native-messaging-hosts/com.anthropic.claude_code_browser_extension.json",
+        "from": "browser/native-messaging/com.anthropic.claude_code_browser_extension.json"
+      }
+    ]
+  },
+  "notes": "Free software, but Arch does not package Brave and [cybexos] carries no browser binaries: it is fetched and verified on the computer like the proprietary apps. Brave's names, which the browser defaults and 1Password's host check expect, as nix/packages/brave."
+}

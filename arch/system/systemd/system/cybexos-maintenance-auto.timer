@@ -1,0 +1,11 @@
+# Weekly recovery-aware cleanup, as nix/modules/maintenance.nix.
+[Unit]
+Description=Weekly Cybex OS cleanup
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

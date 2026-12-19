@@ -1,0 +1,14 @@
+# Arch updates stage in the background once a week by default
+# (docs/arch.md). Settings makes them daily or manual only:
+# cybexos-system-apply writes a drop-in (cybexos-update-auto.timer.d) from
+# /etc/cybexos/machine.json, or disables this timer.
+[Unit]
+Description=Prepare Cybex OS updates in the background
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=2h
+
+[Install]
+WantedBy=timers.target

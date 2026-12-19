@@ -1,0 +1,9 @@
+#!/bin/sh
+# Keep the desktop login's session scope (Hyprland) out of swap, as
+# nix/modules/desktop.nix's sessionMemory. pam_exec runs it as root from
+# SDDM's session stack once pam_systemd has made the scope; SSH and console
+# logins don't have it, so their work swaps as usual. No memory limit is set,
+# so nothing ever kills the session.
+id=${XDG_SESSION_ID:-}
+case $id in ""|*[!A-Za-z0-9]*) exit 0 ;; esac
+exec /usr/bin/systemctl set-property --runtime "session-$id.scope" MemorySwapMax=0

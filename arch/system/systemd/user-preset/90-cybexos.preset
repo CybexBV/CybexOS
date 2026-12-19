@@ -1,0 +1,8 @@
+# The desktop's user services are linked into hyprland-session.target.wants
+# by their packages, as NixOS's wantedBy does; these cover the rest.
+enable cybexos-backup.timer
+enable cybexos-agent-skills.service
+enable pipewire.socket
+enable pipewire-pulse.socket
+enable wireplumber.service
+enable gnome-keyring-daemon.socket

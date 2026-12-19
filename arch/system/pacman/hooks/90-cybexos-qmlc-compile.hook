@@ -1,0 +1,15 @@
+# Compile the Cybex OS shell's QML bytecode against the Qt this machine has,
+# after the desktop or Qt changes. No bytecode is ever shipped in a package.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = cybexos-desktop
+Target = qt6-base
+Target = qt6-declarative
+
+[Action]
+Description = Compiling the Cybex OS shell for the installed Qt...
+When = PostTransaction
+Exec = /usr/lib/cybexos/cybexos-compile-qmlc
+Depends = qt6-declarative

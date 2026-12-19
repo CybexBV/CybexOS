@@ -1,0 +1,13 @@
+[connection]
+id=Cybex OS Wired
+uuid=eb7f047d-b8bf-4c3d-a9d6-884ff7ab9b64
+type=ethernet
+autoconnect=true
+autoconnect-priority=-100
+multi-connect=3
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto

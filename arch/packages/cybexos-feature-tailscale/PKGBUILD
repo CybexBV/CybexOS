@@ -1,0 +1,11 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.tailscale (nix/modules/applications.nix); cybexos-system-apply
+# enables tailscaled.service for this feature.
+pkgname=cybexos-feature-tailscale
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS Tailscale'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('tailscale')

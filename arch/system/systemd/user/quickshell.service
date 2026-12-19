@@ -1,0 +1,20 @@
+# The Cybex OS shell: bar, launcher and panels (nix/modules/desktop.nix).
+[Unit]
+Description=Cybex OS Quickshell desktop
+PartOf=hyprland-session.target
+
+[Service]
+ExecStart=/usr/bin/cybexos-runtime exec quickshell
+ExecStopPost=/usr/bin/cybexos-runtime shell record-stop
+Restart=on-failure
+RestartSec=2
+# The shell stays in RAM, as Hyprland does (cybexos-session-memory); apps it
+# starts get scopes of their own in app.slice, where they swap as usual.
+MemorySwapMax=0
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The shell picks folders and files inside its own surfaces and draws its own
+# colours, so it keeps Qt's default platform theme rather than qt6ct's.
+Environment="QT_QPA_PLATFORMTHEME="
+
+[Install]
+WantedBy=hyprland-session.target

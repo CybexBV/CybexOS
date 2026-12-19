@@ -1,0 +1,45 @@
+#!/bin/bash
+# Intel LPMd's Panther Lake policy (F6_M204) with its automatic low-power mode
+# on in Balanced and Power Saver, as nix/modules/hardware.nix and Omarchy 4.6:
+# Intel ships Mode, BalancedDef and PowersaverDef at -1 (off). Performance
+# stays off, and power-profiles-daemon keeps EPP/EPB.
+#
+# Runs after pacman installs or upgrades intel-lpmd. It rewrites exactly the
+# three lines, and only when Intel's file still has them: a changed upstream
+# policy is left as Intel ships it and reported, so it gets reviewed rather
+# than patched blind. CYBEXOS_LPMD_DIR overrides the policy folder for tests.
+set -euo pipefail
+
+policy_dir=${CYBEXOS_LPMD_DIR:-}
+if [[ -z $policy_dir ]]; then
+  for candidate in /etc/intel_lpmd /usr/share/intel_lpmd /usr/share/intel-lpmd; do
+    if [[ -f $candidate/intel_lpmd_config_F6_M204.xml ]]; then
+      policy_dir=$candidate
+      break
+    fi
+  done
+fi
+policy=${policy_dir:+$policy_dir/intel_lpmd_config_F6_M204.xml}
+if [[ -z $policy || ! -f $policy ]]; then
+  echo "cybexos-lpmd-policy: no Panther Lake policy found; nothing to change." >&2
+  exit 0
+fi
+
+patched='<Mode>0</Mode>|<BalancedDef>0</BalancedDef>|<PowersaverDef>0</PowersaverDef>'
+original='<Mode>-1</Mode>|<BalancedDef>-1</BalancedDef>|<PowersaverDef>-1</PowersaverDef>'
+count() { grep -cE "$1" "$policy" || true; }
+if [[ $(count "$original") -eq 0 && $(count "$patched") -eq 3 ]]; then
+  exit 0
+fi
+if [[ $(count "$original") -ne 3 ]]; then
+  echo "cybexos-lpmd-policy: $policy changed upstream; left as Intel ships it." >&2
+  exit 1
+fi
+tmp=$(mktemp "$policy.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+sed -e 's|<Mode>-1</Mode>|<Mode>0</Mode>|' \
+  -e 's|<BalancedDef>-1</BalancedDef>|<BalancedDef>0</BalancedDef>|' \
+  -e 's|<PowersaverDef>-1</PowersaverDef>|<PowersaverDef>0</PowersaverDef>|' "$policy" >"$tmp"
+chmod --reference="$policy" "$tmp"
+mv -f "$tmp" "$policy"
+trap - EXIT

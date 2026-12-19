@@ -1,0 +1,25 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The Cybex OS mark as a one-glyph font, so terminals draw it in the fish
+# prompt through fontconfig's fallback, as nix/packages/symbols-font.nix.
+pkgname=cybexos-symbols-font
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS mark as a private-use glyph for terminal prompts'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('fontconfig')
+makedepends=('git' 'python' 'python-fonttools')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/CybexOS" || return 1
+  python scripts/build-symbols-font.py assets/brand/symbol/svg/cybexos-symbol-mono-white.svg \
+    "$srcdir/CybexOSSymbols.ttf"
+}
+
+package() {
+  install -Dm644 "$srcdir/CybexOSSymbols.ttf" "$pkgdir/usr/share/fonts/cybexos/CybexOSSymbols.ttf"
+  install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

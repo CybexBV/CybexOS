@@ -1,0 +1,15 @@
+# XPS 14 (0DB9) with panel 30e4c607 only; cybexos-system-apply enables it
+# from arch/hardware/profiles.json (nix/modules/hardware.nix).
+[Unit]
+Description=Keep the XPS panel link on between frames
+Requires=sys-kernel-debug.mount
+After=sys-kernel-debug.mount
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/cybexos/hardware/xps-panel-link
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,43 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Codex from OpenAI's own release build (Apache-2.0), the codex-package
+# archive its installer installs, as nix/packages/codex. The archive is
+# upstream's package layout, kept whole in /usr/lib/codex: codex finds its
+# helpers beside itself through codex-package.json. Installed by pacman,
+# Codex offers no self-update; config.toml turns its update notice and
+# background installer off (nix/modules/applications.nix).
+pkgname=codex
+pkgver=0.172.0
+pkgrel=1
+pkgdesc="OpenAI's lightweight coding agent for the terminal (official release build)"
+arch=('x86_64')
+url='https://github.com/openai/codex'
+license=('Apache-2.0')
+depends=('glibc' 'gstreamer' 'gst-plugins-base-libs')
+options=('!strip' '!debug')
+backup=('etc/codex/config.toml')
+source=("codex-package-${pkgver}.tar.gz::https://github.com/openai/codex/releases/download/rust-v${pkgver}/codex-package-x86_64-unknown-linux-musl.tar.gz"
+        'config.toml')
+noextract=("codex-package-${pkgver}.tar.gz")
+sha256sums=('63e3b00065ed7f62166d0522e17f663cb866a31d80d03e63365482ed34a1d991'
+            'b45f55edd5df55450c1efbcfc711184fd4d9a57e01b9501082eb6ce43b199975')
+
+prepare() {
+  rm -rf "$srcdir/codex"
+  mkdir "$srcdir/codex"
+  bsdtar -xf "$srcdir/codex-package-${pkgver}.tar.gz" -C "$srcdir/codex"
+  grep -q "\"version\": \"$pkgver\"" "$srcdir/codex/codex-package.json"
+}
+
+package() {
+  install -d "$pkgdir/usr/lib/codex" "$pkgdir/usr/bin"
+  cp -r "$srcdir/codex/bin" "$srcdir/codex/codex-path" "$srcdir/codex/codex-resources" \
+    "$srcdir/codex/codex-package.json" "$pkgdir/usr/lib/codex/"
+  # current_exe resolves this link, so codex still finds its package.
+  ln -s ../lib/codex/bin/codex "$pkgdir/usr/bin/codex"
+  local codex="$pkgdir/usr/lib/codex/bin/codex"
+  HOME="$srcdir" "$codex" --version | grep -q "$pkgver"
+  HOME="$srcdir" "$codex" completion bash | install -Dm644 /dev/stdin "$pkgdir/usr/share/bash-completion/completions/codex"
+  HOME="$srcdir" "$codex" completion fish | install -Dm644 /dev/stdin "$pkgdir/usr/share/fish/vendor_completions.d/codex.fish"
+  HOME="$srcdir" "$codex" completion zsh | install -Dm644 /dev/stdin "$pkgdir/usr/share/zsh/site-functions/_codex"
+  install -Dm644 "$srcdir/config.toml" "$pkgdir/etc/codex/config.toml"
+}

@@ -1,0 +1,12 @@
+# ChatGPT's Chromium sandbox needs user namespaces, which AppArmor restricts.
+# Match upstream's exact-executable exception (nix/modules/applications.nix):
+# no other sandbox or policy is weakened. The ChatGPT download itself comes
+# from arch/vendor/chatgpt.json and lives in /usr/lib/chatgpt.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile chatgpt /usr/lib/chatgpt/ChatGPT flags=(unconfined) {
+  userns,
+
+  include if exists <local/chatgpt>
+}

@@ -1,0 +1,44 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Folio ("Files"), Omarchy's file manager (MIT): the file manager, the Open
+# and Save dialogs other apps ask xdg-desktop-portal for (`folio chooser`),
+# and "Show in folder". Arch does not package it. Patched as
+# nix/packages/folio.nix: colours from the shell's rendered theme, the
+# session's language without Omarchy's language file.
+pkgname=folio
+pkgver=0.7.5
+pkgrel=1
+_commit=c306f2401a491c6ff788f1aa33cd1ba3f09e2614
+pkgdesc='Keyboard-first file manager and file chooser that follows the desktop theme'
+arch=('x86_64')
+url='https://github.com/omacom/folio'
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'qt6-imageformats'
+  'qt6-multimedia' 'qt6-webengine' 'glib2' 'fontconfig' 'zlib' 'wayland'
+  'libarchive' 'poppler' 'shared-mime-info')
+makedepends=('git' 'cmake' 'ninja' 'pkgconf')
+source=("folio::git+https://github.com/omacom/folio.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$srcdir/folio" || return 1
+  # Colours the shell renders (desktop/quickshell/scripts/theme_folio.py).
+  grep -q '"/.local/state/omarchy/current"' src/theme.cpp
+  sed -i 's|"/.local/state/omarchy/current"|"/.local/state/cybexos/theme/folio"|' src/theme.cpp
+  # Without Omarchy's language file, the session's locale (Settings → Region).
+  grep -q 'return "en";' src/translator.cpp
+  sed -i 's|return "en";|return QLocale::system().language() == QLocale::C ? QStringLiteral("en") : QLocale::system().name().section(QStringLiteral("_"), 0, 0);|' \
+    src/translator.cpp
+}
+
+build() {
+  cmake -B "$srcdir/build" -S "$srcdir/folio" -G Ninja \
+    -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+  cmake --build "$srcdir/build"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  if [[ -f $srcdir/folio/LICENSE ]]; then
+    install -Dm644 "$srcdir/folio/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+}

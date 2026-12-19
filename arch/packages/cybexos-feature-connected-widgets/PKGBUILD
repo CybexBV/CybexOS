@@ -1,0 +1,15 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.connectedWidgets (nix/modules/applications.nix): calendar and
+# online accounts. GNOME Calendar, GNOME Online Accounts and Evolution Data
+# Server give the clock its events and Settings its accounts; evolution-ews
+# reads Microsoft 365 calendars, and cybexos-goa-account is Settings' bridge
+# to the sign-in dialog. The name is historical, as on NixOS.
+pkgname=cybexos-feature-connected-widgets
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS calendar and online accounts'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('gnome-calendar' 'gnome-online-accounts' 'evolution-data-server' 'evolution-ews'
+  'gvfs-goa' 'cybexos-goa-account')

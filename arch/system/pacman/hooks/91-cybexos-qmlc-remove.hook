@@ -1,0 +1,11 @@
+# The compiled bytecode belongs to no package: remove it before the desktop
+# goes, so pacman can remove the shell's folders.
+[Trigger]
+Type = Package
+Operation = Remove
+Target = cybexos-desktop
+
+[Action]
+Description = Removing the Cybex OS shell's compiled QML...
+When = PreTransaction
+Exec = /usr/lib/cybexos/cybexos-compile-qmlc --remove

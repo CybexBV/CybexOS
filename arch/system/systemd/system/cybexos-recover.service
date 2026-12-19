@@ -1,0 +1,18 @@
+# Recovery runs once per boot (nix/modules/lifecycle.nix). An explicit
+# After=multi-user.target suppresses the target's implicit ordering, and the
+# trial boot's health needs an active login manager, so it waits for SDDM too.
+[Unit]
+Description=Cybex OS recover
+ConditionPathExists=!/etc/cybexos/installer
+After=multi-user.target display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/cybexos-admin recover
+TimeoutStartSec=infinity
+UMask=0077
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

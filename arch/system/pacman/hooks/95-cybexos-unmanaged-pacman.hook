@@ -1,0 +1,15 @@
+# pacman run by hand on a Cybex OS machine: stop while an update waits for
+# its trial boot, and mark a prepared update stale (cybexos-pacman-guard).
+# The updater's own runs set CYBEXOS_STAGING=1 and pass through.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = *
+
+[Action]
+Description = Checking for a prepared Cybex OS update...
+When = PreTransaction
+Exec = /usr/lib/cybexos/cybexos-pacman-guard
+AbortOnFail

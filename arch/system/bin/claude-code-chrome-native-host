@@ -1,0 +1,10 @@
+#!/bin/sh
+# Claude in Chrome reaches Claude Code through this native messaging host
+# (browser/native-messaging/com.anthropic.claude_code_browser_extension.json),
+# as nix/modules/applications.nix's claudeHost. Claude Code itself comes from
+# Anthropic's signed download (arch/vendor/claude-code.json).
+if [ ! -x /usr/bin/claude ]; then
+  echo "Claude Code is not installed" >&2
+  exit 1
+fi
+exec /usr/bin/claude --chrome-native-host "$@"

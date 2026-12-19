@@ -1,0 +1,50 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The T3 Code desktop client the connected widget's bar API was reviewed with
+# (MIT): the same exact nightly AppImage as nix/packages/t3-code.nix,
+# unpacked into /opt so it needs no FUSE. Review its release and bar API
+# together.
+pkgname=t3code-desktop
+pkgver=0.1.2_nightly.20261022.3512
+_version=${pkgver//_/-}
+pkgrel=1
+pkgdesc='T3 Code connected desktop client'
+arch=('x86_64')
+url='https://github.com/pingdotgg/t3code'
+license=('MIT')
+depends=('gtk3' 'nss' 'alsa-lib' 'libxss' 'libxtst' 'libsecret' 'mesa' 'xdg-utils')
+options=('!strip' '!debug')
+source=("T3-Code-${_version}-x86_64.AppImage::https://github.com/pingdotgg/t3code/releases/download/v${_version}/T3-Code-${_version}-x86_64.AppImage")
+noextract=("T3-Code-${_version}-x86_64.AppImage")
+sha256sums=('cdda407bf1bdff08f6de5d939f451ea83b8bb927332b669fe00cda8b15b7eea3')
+
+prepare() {
+  cd "$srcdir" || return 1
+  rm -rf squashfs-root
+  chmod +x "T3-Code-${_version}-x86_64.AppImage"
+  "./T3-Code-${_version}-x86_64.AppImage" --appimage-extract >/dev/null
+}
+
+package() {
+  install -d "$pkgdir/opt"
+  cp -a "$srcdir/squashfs-root" "$pkgdir/opt/t3code-desktop"
+  chmod -R u+rwX,go+rX,go-w "$pkgdir/opt/t3code-desktop"
+  install -d "$pkgdir/usr/bin"
+  printf '%s\n' '#!/bin/sh' 'exec /opt/t3code-desktop/AppRun --ozone-platform=wayland "$@"' \
+    >"$pkgdir/usr/bin/t3code-desktop"
+  chmod 755 "$pkgdir/usr/bin/t3code-desktop"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/t3code-nightly.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=T3 Code
+Exec=t3code-desktop %U
+Icon=t3code
+Terminal=false
+Categories=Development;
+MimeType=x-scheme-handler/t3code;
+DESKTOP
+  local icon
+  icon=$(find "$srcdir/squashfs-root" -name '*.png' -not -path '*/node_modules/*' -print -quit)
+  if [[ -n $icon ]]; then
+    install -Dm644 "$icon" "$pkgdir/usr/share/icons/hicolor/512x512/apps/t3code.png"
+  fi
+}

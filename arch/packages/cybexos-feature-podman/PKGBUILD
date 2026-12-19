@@ -1,0 +1,11 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.podman (nix/modules/applications.nix): rootless Podman with
+# Compose and Distrobox.
+pkgname=cybexos-feature-podman
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS Podman containers and Distrobox'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('podman' 'podman-compose' 'distrobox' 'passt' 'netavark' 'aardvark-dns')

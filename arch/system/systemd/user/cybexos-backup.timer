@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted personal backup and overdue reminder
+
+[Timer]
+OnStartupSec=15m
+OnUnitActiveSec=1h
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

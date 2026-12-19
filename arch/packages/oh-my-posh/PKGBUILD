@@ -1,0 +1,42 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# oh-my-posh (MIT), the prompt engine the default fish configuration uses
+# when present (desktop/defaults/fish-config.fish). Arch does not package it.
+pkgname=oh-my-posh
+pkgver=32.0.0
+pkgrel=1
+_commit=d01ca021d6ceb899e252884f3a95db5969a4b8fd
+pkgdesc='Prompt theme engine for any shell'
+arch=('x86_64')
+url='https://github.com/JanDeDobbeleer/oh-my-posh'
+license=('MIT')
+depends=('glibc')
+makedepends=('git' 'go')
+source=("oh-my-posh::git+https://github.com/JanDeDobbeleer/oh-my-posh.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$srcdir/oh-my-posh/src" || return 1
+  go mod download
+}
+
+build() {
+  cd "$srcdir/oh-my-posh/src" || return 1
+  export CGO_CPPFLAGS="${CPPFLAGS:-}" CGO_CFLAGS="${CFLAGS:-}" CGO_CXXFLAGS="${CXXFLAGS:-}" CGO_LDFLAGS="${LDFLAGS:-}"
+  export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+  go build -ldflags "-linkmode=external \
+    -X github.com/jandedobbeleer/oh-my-posh/src/build.Version=${pkgver} \
+    -X github.com/jandedobbeleer/oh-my-posh/src/build.Date=1970-01-01T00:00:00Z" \
+    -o "$srcdir/oh-my-posh-bin" .
+}
+
+package() {
+  install -Dm755 "$srcdir/oh-my-posh-bin" "$pkgdir/usr/bin/oh-my-posh"
+  install -d "$pkgdir/usr/share/oh-my-posh"
+  cp -r "$srcdir/oh-my-posh/themes" "$pkgdir/usr/share/oh-my-posh/themes"
+  local file
+  for file in COPYING LICENSE; do
+    if [[ -f $srcdir/oh-my-posh/$file ]]; then
+      install -Dm644 "$srcdir/oh-my-posh/$file" "$pkgdir/usr/share/licenses/$pkgname/$file"
+    fi
+  done
+}

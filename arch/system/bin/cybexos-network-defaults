@@ -1,0 +1,19 @@
+#!/bin/sh
+# Install the editable wired default once, on a fresh system
+# (cybexos-network-defaults.service, as nix/modules/networking.nix).
+# Personal, packaged and initrd-made profiles always win: when any profile
+# exists, this never edits or replaces it.
+set -eu
+profile=${CYBEXOS_WIRED_PROFILE:-/usr/share/cybexos/network/cybexos-wired.nmconnection}
+marker=/var/lib/cybexos-network/defaults-initialized
+for directory in /etc/NetworkManager/system-connections /run/NetworkManager/system-connections /usr/lib/NetworkManager/system-connections; do
+  for existing in "$directory"/*; do
+    if [ -f "$existing" ]; then
+      touch "$marker"
+      exit 0
+    fi
+  done
+done
+install -d -m 0700 /etc/NetworkManager/system-connections
+install -m 0600 "$profile" /etc/NetworkManager/system-connections/cybexos-wired.nmconnection
+touch "$marker"

@@ -1,0 +1,37 @@
+# What a fresh Cybex OS root enables (systemctl preset-all, run by the
+# installer and cybexos-system-apply). Earlier preset files win, so a
+# person's own /etc/systemd/system-preset/ choices stay theirs.
+# The desktop and its login.
+enable sddm.service
+enable NetworkManager.service
+enable systemd-resolved.service
+enable bluetooth.service
+enable power-profiles-daemon.service
+enable upower.service
+enable udisks2.service
+enable fstrim.timer
+enable fwupd-refresh.timer
+enable cups.socket
+enable avahi-daemon.service
+enable nftables.service
+enable apparmor.service
+enable systemd-timesyncd.service
+enable bolt.service
+enable fprintd.service
+enable man-db.timer
+# Cybex OS itself.
+enable cybexos-recover.service
+enable cybexos-boot-started.service
+enable cybexos-lid-guard.service
+enable cybexos-network-defaults.service
+enable cybexos-update-auto.timer
+enable cybexos-maintenance-auto.timer
+# Off unless machine.json chooses them (cybexos-system-apply): the SSH
+# server's switch is its own marker, the splash hand-off needs automatic
+# login, and the extras enable their own services.
+enable sshd.service
+disable cybexos-splash-quit.socket
+disable cybexos-splash-quit.timer
+disable docker.service
+disable docker.socket
+disable tailscaled.service

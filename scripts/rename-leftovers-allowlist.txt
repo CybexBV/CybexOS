@@ -4,6 +4,7 @@ docs/branding.md :: NerdOS|Nerd Font  # explains the reverted identity
 scripts/check_leftovers.py :: (?i)nerdos|nerd  # scanner must recognize retired names
 scripts/rename-leftovers-allowlist.txt :: .  # exception patterns necessarily mention retired names
 nix/modules/applications.nix :: nerd-fonts  # upstream Nixpkgs attribute
+arch/packages/cybexos-desktop/PKGBUILD :: ttf-[a-z-]+-nerd  # upstream Arch Nerd Fonts packages
 desktop/defaults/kitty.conf :: Nerd Font  # upstream font family
 desktop/hypr/hyprlock.conf :: Nerd Font  # upstream font family
 docs/omarchy-plugin-compatibility.md :: Nerd Font  # upstream font family

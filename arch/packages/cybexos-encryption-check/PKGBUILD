@@ -1,0 +1,31 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The check that permits automatic login only on storage proven encrypted at
+# run time (pam.d/sddm-autologin), as nix/packages/encryption-check.nix. PAM
+# starts it with an almost empty environment, so the wrapper names its
+# interpreter and PATH.
+pkgname=cybexos-encryption-check
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS encrypted-storage check for automatic login'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('python' 'util-linux' 'btrfs-progs' 'cryptsetup')
+makedepends=('git')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  install -Dm755 lifecycle/bin/cybexos-verify-encryption \
+    "$pkgdir/usr/lib/cybexos/cybexos-verify-encryption.py"
+  install -d "$pkgdir/usr/bin"
+  cat >"$pkgdir/usr/bin/cybexos-verify-encryption" <<'WRAPPER'
+#!/bin/sh
+PATH=/usr/bin
+export PATH
+exec /usr/bin/python3 -I /usr/lib/cybexos/cybexos-verify-encryption.py "$@"
+WRAPPER
+  chmod 755 "$pkgdir/usr/bin/cybexos-verify-encryption"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

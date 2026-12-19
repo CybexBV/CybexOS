@@ -1,0 +1,18 @@
+# shellcheck shell=bash
+# Rebuild the dconf database after its defaults change. systemd's own pacman
+# hooks already apply sysctl, tmpfiles and udev files. Enabling services is the installer's
+# and cybexos-system-apply's job (systemctl preset-all), inside the root
+# being prepared, never the running one.
+_cybexos_refresh() {
+  if [ -x usr/bin/dconf ]; then
+    usr/bin/dconf update || true
+  fi
+}
+
+post_install() {
+  _cybexos_refresh
+}
+
+post_upgrade() {
+  _cybexos_refresh
+}

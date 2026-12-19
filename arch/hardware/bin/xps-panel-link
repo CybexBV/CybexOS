@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keep the XPS 14 (0DB9, panel 30e4c607) panel link on between frames: with
+# PSR off, Xe enables Link Off Between Frames, whose link drops about every
+# three seconds and freezes the desktop on each retrain. Xe has no parameter
+# for LOBF, only this debugfs switch (nix/modules/hardware.nix).
+found=0
+for control in /sys/kernel/debug/dri/*/eDP-1/i915_edp_lobf_debug; do
+  [ -e "$control" ] || continue
+  echo 1 >"$control"
+  found=1
+done
+[ "$found" = 1 ] || { echo "The internal panel's LOBF control is missing." >&2; exit 1; }

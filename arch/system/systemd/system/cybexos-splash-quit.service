@@ -1,0 +1,12 @@
+# Let the boot splash go behind the desktop (nix/modules/desktop.nix). Only
+# machines with automatic login hand the splash over; cybexos-system-apply
+# enables the socket and timer for them.
+[Unit]
+Description=Let the boot splash go behind the desktop
+After=plymouth-quit.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/cybexos/cybexos-splash-quit
+TimeoutStartSec=15s

@@ -1,0 +1,12 @@
+# shellcheck shell=bash
+# Trust the [cybexos] keys once pacman's own keyring exists (the installer
+# initialises it before Cybex OS's packages are installed).
+post_install() {
+  if [ -d etc/pacman.d/gnupg ]; then
+    usr/bin/pacman-key --populate cybexos
+  fi
+}
+
+post_upgrade() {
+  post_install
+}

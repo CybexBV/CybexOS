@@ -1,0 +1,20 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# features.developer (nix/modules/applications.nix): the developer tools
+# Cybex OS installs, the developer flag the shell reads, and the marker file
+# the desktop checks. balena-cli is not in Arch's repositories and is left
+# out; Software offers it separately.
+pkgname=cybexos-feature-developer
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS developer tools'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('git-lfs' 'gcc' 'cmake' 'make' 'mold' 'sccache' 'rustup' 'nodejs' 'bun'
+  'jdk25-openjdk' 'tree-sitter-cli' 'python' 'ruff' 'shellcheck' 'lazygit' 'lazydocker'
+  'android-tools' 'mdview' 't3code-desktop')
+
+package() {
+  printf 'CYBEXOS_DEVELOPER_TOOLS=1\n' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/91-cybexos-developer.conf"
+  printf 'enabled\n' | install -Dm644 /dev/stdin "$pkgdir/etc/cybexos/developer-enabled"
+}

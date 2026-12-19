@@ -1,0 +1,31 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# wayfreeze (AGPL-3.0-only): freezes the screen while a region is chosen for
+# a screenshot, as in the NixOS desktop. Arch does not package it.
+pkgname=wayfreeze
+pkgver=0.2.1
+pkgrel=1
+_commit=59ac913ebb71920992c52dc1002535b733994397
+pkgdesc='Freeze the Wayland screen while a screenshot region is chosen'
+arch=('x86_64')
+url='https://github.com/Jappie3/wayfreeze'
+license=('AGPL-3.0-only')
+depends=('libxkbcommon' 'wayland')
+makedepends=('git' 'cargo' 'pkgconf')
+source=("wayfreeze::git+https://github.com/Jappie3/wayfreeze.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$srcdir/wayfreeze" || return 1
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$srcdir/wayfreeze" || return 1
+  CARGO_TARGET_DIR=target cargo build --frozen --release
+}
+
+package() {
+  cd "$srcdir/wayfreeze" || return 1
+  install -Dm755 target/release/wayfreeze "$pkgdir/usr/bin/wayfreeze"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

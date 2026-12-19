@@ -1,0 +1,53 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Dell XPS 13/14/16 (2026) support files, as nix/modules/hardware.nix. The
+# package only ships files; arch/hardware/profiles.json says which of them a
+# machine uses for its exact SKU and panel, and cybexos-system-apply applies
+# that (kernel parameters, modprobe templates, enabled units). The optional
+# IPU7 camera is not part of it: its Intel binaries are never in [cybexos].
+pkgname=cybexos-hardware-dell-xps-2026
+pkgver=1.0.71
+pkgrel=1
+pkgdesc='Cybex OS support files for the Dell XPS 13, 14 and 16 (2026)'
+arch=('any')
+url='https://github.com/CybexBV/CybexOS'
+license=('MIT')
+depends=('python' 'bash' 'gawk' 'sed' 'grep' 'libpulse' 'pipewire' 'wireplumber'
+  'lsp-plugins-lv2' 'thermald' 'intel-media-driver' 'vpl-gpu-rt' 'intel-compute-runtime'
+  'sof-firmware' 'alsa-ucm-conf' 'linux-firmware-intel' 'linux-firmware-cirrus')
+optdepends=('intel-lpmd: active-idle power saving on the XPS 14, 16 and 13 Panther Lake')
+backup=('etc/cybexos/xps-haptic.conf')
+makedepends=('git')
+source=("CybexOS::git+https://github.com/CybexBV/CybexOS.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/CybexOS" || return 1
+  local lib="$pkgdir/usr/lib/cybexos/hardware" share="$pkgdir/usr/share/cybexos/hardware"
+  install -Dm755 -t "$lib" hardware/xps/xps-haptic-touchpad hardware/xps/xps-speaker-tuning \
+    arch/hardware/bin/xps-panel-link
+  install -Dm755 arch/hardware/bin/cybexos-lpmd-policy "$pkgdir/usr/lib/cybexos/cybexos-lpmd-policy"
+  install -Dm644 arch/hardware/pacman/92-cybexos-lpmd-policy.hook \
+    "$pkgdir/usr/share/libalpm/hooks/92-cybexos-lpmd-policy.hook"
+
+  # The speaker voicing, read from /etc as on NixOS.
+  install -Dm644 hardware/xps/xps-speaker-filter-chain.conf "$share/xps-audio/filter-chain.conf"
+  install -Dm644 hardware/xps/xps-speaker-host.conf "$share/xps-audio/host.conf"
+  install -d "$pkgdir/etc/cybexos/xps-audio"
+  ln -s /usr/share/cybexos/hardware/xps-audio/filter-chain.conf "$pkgdir/etc/cybexos/xps-audio/filter-chain.conf"
+  ln -s /usr/share/cybexos/hardware/xps-audio/host.conf "$pkgdir/etc/cybexos/xps-audio/host.conf"
+  # The default haptic strength (high); cybexos-system-apply rewrites it from
+  # machine.json's hardware.xps.hapticIntensity.
+  printf 'INTENSITY=100\n' | install -Dm644 /dev/stdin "$pkgdir/etc/cybexos/xps-haptic.conf"
+
+  # Per-SKU modprobe templates, linked into /etc/modprobe.d by system-apply.
+  install -Dm644 -t "$share/modprobe.d" arch/hardware/modprobe.d/cybexos-xps-14-16.conf \
+    arch/hardware/modprobe.d/cybexos-xps-13-ptl.conf
+
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" arch/hardware/systemd/system/xps-panel-link.service \
+    arch/hardware/systemd/system/xps-haptic-touchpad.service
+  install -Dm644 arch/hardware/systemd/system/intel_lpmd.service.d/90-cybexos.conf \
+    "$pkgdir/usr/lib/systemd/system/intel_lpmd.service.d/90-cybexos.conf"
+  install -Dm644 arch/hardware/systemd/user/xps-speaker-tuning.service \
+    "$pkgdir/usr/lib/systemd/user/xps-speaker-tuning.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,16 @@
+#%PAM-1.0
+# Cybex OS PAM template (arch/system/pam), installed to /usr/share/cybexos/pam.d.
+# cybexos-system-apply writes it to /etc/pam.d from machine.json; Arch's own
+# package keeps its copy as the packaged default for the /etc merge.
+# A line after "# cybexos:fingerprint" or "# cybexos:autologin" is kept only
+# when machine.json turns that on. "-" before a type skips a missing module.
+# A security key or a fingerprint, else the password. An unmapped key falls
+# through to the password: nouserok stays off, or a sufficient rule could let
+# an unenrolled account in (nix/modules/security.nix).
+-auth      sufficient  pam_u2f.so cue userpresence=1 origin=pam://cybexos appid=pam://cybexos
+# cybexos:fingerprint
+-auth      sufficient  pam_fprintd.so
+auth       include     system-auth
+account    include     system-auth
+password   include     system-auth
+session    include     system-auth

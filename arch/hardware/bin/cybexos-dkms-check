@@ -1,0 +1,62 @@
+#!/bin/bash
+# Fail closed when an out-of-tree DKMS module (NVIDIA, the optional XPS IPU7
+# camera) is not built for a kernel. The staged update runs this inside the
+# new root for the kernel it will boot; a non-zero exit stops staging and the
+# running system stays as it is (docs/arch.md, AGENTS.md "stock kernel").
+#
+#   cybexos-dkms-check [--kernel VERSION]...
+#
+# Without --kernel it checks every kernel in /usr/lib/modules that has a
+# vmlinuz. CYBEXOS_DKMS_ROOT and CYBEXOS_DKMS (a dkms executable) override the
+# paths for tests.
+set -euo pipefail
+
+root=${CYBEXOS_DKMS_ROOT:-}
+dkms=${CYBEXOS_DKMS:-dkms}
+kernels=()
+while (($# > 0)); do
+  case $1 in
+    --kernel)
+      (($# >= 2)) || { echo "--kernel needs a version" >&2; exit 2; }
+      kernels+=("$2")
+      shift 2
+      ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+if ((${#kernels[@]} == 0)); then
+  for vmlinuz in "$root"/usr/lib/modules/*/vmlinuz; do
+    [[ -e $vmlinuz ]] || continue
+    kernel=${vmlinuz%/vmlinuz}
+    kernels+=("${kernel##*/}")
+  done
+fi
+if ((${#kernels[@]} == 0)); then
+  echo "cybexos-dkms-check: no kernel to check" >&2
+  exit 1
+fi
+
+# Every module source pacman installed for DKMS.
+modules=()
+for conf in "$root"/usr/src/*/dkms.conf; do
+  [[ -e $conf ]] || continue
+  source_dir=${conf%/dkms.conf}
+  modules+=("${source_dir##*/}")
+done
+((${#modules[@]} > 0)) || exit 0
+
+status=0
+for kernel in "${kernels[@]}"; do
+  for module in "${modules[@]}"; do
+    name=${module%-*} version=${module##*-}
+    line=$("$dkms" status -m "$name" -v "$version" -k "$kernel" 2>/dev/null || true)
+    if [[ $line != *": installed"* ]]; then
+      echo "cybexos-dkms-check: $name $version is not installed for kernel $kernel" >&2
+      status=1
+    elif [[ ! -d $root/usr/lib/modules/$kernel ]]; then
+      echo "cybexos-dkms-check: kernel $kernel has no module tree" >&2
+      status=1
+    fi
+  done
+done
+exit "$status"
