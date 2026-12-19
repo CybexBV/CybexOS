@@ -82,10 +82,13 @@ test("the overview leaves special workspaces out and keys delegates structurally
     assert.match(overviewView, /readonly property string tilesKey: JSON\.stringify/);
     assert.match(overviewView, /readonly property var tiles: JSON\.parse\(tilesKey\)/);
     assert.match(overviewView, /model: root\.tiles/);
-    assert.match(overviewView, /model: tile\.addresses/,
-        "thumbnails are keyed by address, so a title change never restarts a capture");
-    assert.match(overviewView, /readonly property string addressesKey: placement \? placement\.key : "\[\]"\s*readonly property var addresses: JSON\.parse\(addressesKey\)/,
-        "the model goes through a string, which notifies only when the set changes");
+    assert.match(overviewView, /readonly property string shownKey: JSON\.stringify\(shown\.map\(entry => entry\.address\)\)\s*readonly property var shownAddresses: JSON\.parse\(shownKey\)/,
+        "previews are keyed by address through a string, so a title change never restarts a capture");
+    assert.match(overviewView, /model: root\.shownAddresses/);
+    assert.match(overviewView, /readonly property var marks: JSON\.parse\(marksKey\)/,
+        "the strip's app marks notify only when the apps change");
+    // The strip shows icons only: the one ScreencopyView is the previews'.
+    assert.equal((overviewView.match(/ScreencopyView \{/g) || []).length, 1);
     assert.match(overviewView, /OverviewHelpers\.filterScores\(windows, query,\s*LauncherHelpers\.windowScore\)/,
         "the filter ranks as the launcher's window provider does");
 });
@@ -112,6 +115,28 @@ test("the overview's keys: arrows, Tab, Enter, and Esc clears before it closes",
         assert.match(keys, new RegExp(`Qt\\.Key_${key}:\\s*root\\.move\\("${action}"\\)`));
     assert.match(keys, /Qt\.Key_Escape:\s*if \(filterInput\.text !== ""\)\s*filterInput\.text = "";\s*else\s*Overview\.close\(\);/);
     assert.match(keys, /Qt\.Key_Enter:[\s\S]{0,250}?root\.activateWorkspace\(root\.tiles\[root\.selectedTileIndex\]\)[\s\S]{0,160}?root\.activateWindow\(root\.selected\)/);
+});
+
+test("the overview's motion never holds input and respects reduced motion", () => {
+    // The glide and the fades use the shared tokens (0 / 80 ms with
+    // reduced motion) and the shared curves.
+    assert.match(overviewWindow, /duration: Theme\.overviewFadeDuration/);
+    assert.match(overviewView, /id: enterAnimation[\s\S]{0,160}?duration: Theme\.overviewDuration/);
+    assert.match(overviewView, /id: launchAnimation[\s\S]{0,240}?duration: Theme\.overviewDuration[\s\S]{0,160}?onFinished: Overview\.endGlide\(\)/);
+    assert.doesNotMatch(overviewView + overviewWindow, /duration: \d/, "no private timings");
+    // Choosing a window closes at once; the glide only keeps the surface
+    // mapped, without the keyboard and with an empty input region.
+    const activate = functionBody(overviewView, "activateWindow");
+    assert.ok(activate.indexOf("startLaunch(address)") < activate.indexOf("Overview.close()"));
+    assert.match(functionBody(overviewView, "startLaunch"), /Theme\.overviewDuration <= 0[\s\S]*?return;/);
+    assert.match(overviewWindow, /visible: Overview\.open \|\| presence > 0\.001 \|\| Overview\.gliding/);
+    assert.match(overviewWindow, /WlrLayershell\.keyboardFocus: Overview\.open\s*\? WlrKeyboardFocus\.Exclusive : WlrKeyboardFocus\.None/);
+    assert.match(overviewWindow, /mask: Overview\.open \? null : passThrough/);
+    // A lost view can never keep the surface up.
+    assert.match(functionBody(overview, "beginGlide"), /glideGuard\.restart\(\)/);
+    assert.match(functionBody(overview, "show"), /endGlide\(\);\s*open = true;/);
+    assert.match(overviewView, /Component\.onDestruction: \{\s*if \(root\.launchAddress !== ""\)\s*Overview\.endGlide\(\);/);
+    assert.match(overviewView, /if \(Theme\.overviewDuration > 0\) \{\s*enterProgress = 1;/);
 });
 
 // ---- dock -----------------------------------------------------------------
@@ -227,7 +252,7 @@ test("an overview with no windows says so and offers one way on", () => {
     assert.match(overviewView, /id: status\s*visible: !root\.empty/);
     assert.match(overviewView, /id: windowActions[\s\S]*?visible: !root\.empty/);
     const empty = overviewView.slice(overviewView.indexOf("id: emptyState"),
-        overviewView.indexOf("// ---- workspace grid"));
+        overviewView.indexOf("// ---- workspace strip"));
     assert.match(empty, /visible: root\.empty\s*anchors\.horizontalCenter: parent\.horizontalCenter/);
     assert.match(empty, /text: "No windows open"/);
     assert.equal((empty.match(/SettingsAction \{/g) || []).length, 1, "one action");
@@ -236,7 +261,8 @@ test("an overview with no windows says so and offers one way on", () => {
     // with nothing to select does the same as the button.
     assert.match(functionBody(overviewView, "openLauncher"), /Launcher\.openProvider\("apps", root\.output\)/);
     assert.match(overviewView, /else if \(root\.empty\)\s*root\.openLauncher\(\);/);
-    assert.match(overviewView, /anchors\.top: root\.empty \? emptyState\.bottom : windowActions\.bottom/);
+    assert.match(overviewView, /anchors\.top: root\.empty \? emptyState\.bottom : filterField\.bottom/);
+    assert.match(overviewView, /id: previewArea\s*visible: !root\.empty/);
     // 2026-11-24 review: with nothing to filter the field is hidden, the
     // empty state takes the keys (Enter opens an app, the arrows walk the
     // workspaces, Esc closes), and New workspace shrinks to a compact,
@@ -248,8 +274,8 @@ test("an overview with no windows says so and offers one way on", () => {
     assert.match(overviewView, /onEmptyChanged: takeKeys\(\)/);
     assert.match(functionBody(overviewView, "move"),
         /if \(empty\) \{\s*selectWorkspace\(selectedTileIndex < 0 \? 0/);
-    assert.match(overviewView,
-        /const box = tile\.isNew && empty\s*\? OverviewHelpers\.compactBox\(full, Theme\.scaled\(176\)\) : full;/);
+    assert.match(overviewView, /maxTileWidth: Theme\.scaled\(empty \? 176 : 216\)/,
+        "with nothing open the strip stays small");
     // The action row is as wide as its actions, so it centres under the hint.
     assert.match(overviewView, /width: Math\.max\(1, Math\.min\(maxWidth, rowWidth\)\)/);
     assert.match(overviewView, /I18n\.format\("No windows match “%1”", \[root\.query\.trim\(\)\]\)/);

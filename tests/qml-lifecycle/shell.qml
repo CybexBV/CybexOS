@@ -741,7 +741,8 @@ ShellRoot {
             if (view) {
                 check(view.tiles.length === 1 && view.tiles[0].isNew === true,
                     "an empty desktop is not just the new-workspace slot");
-                check(view.layout.cells.length === 1, "the overview grid did not lay out");
+                check(view.strip.cells.length === 1, "the overview's workspace strip did not lay out");
+                check(view.preview.cards.length === 0, "an empty desktop previewed a window");
                 check(view.selected === "", "an empty overview selected something");
                 view.query = "anything";
                 check(!view.anyMatch, "a filter matched windows that do not exist");

@@ -470,6 +470,256 @@ function reselect(items, current, scores, activeAddress, query) {
     return first === -1 ? "" : list[first].address;
 }
 
+// ---- the redesigned overview: a workspace strip and a preview row -------
+//
+// The overview shows its workspaces as one horizontal strip of small tiles,
+// and the windows of one workspace (or, while searching, every match) as a
+// row of larger previews below it. The previews keep the windows' order on
+// screen, so what is left of something stays left of it.
+
+function list(value) {
+    return (Array.isArray(value) || value instanceof Array) ? value : [];
+}
+
+// Screen order inside a workspace: left to right, then top to bottom, with
+// windows that have no geometry yet and minimized windows after the rest.
+// Ties keep the more recently focused window first.
+function compareScreenOrder(a, b) {
+    var pa = a && !a.minimized ? pair(a.at) : null;
+    var pb = b && !b.minimized ? pair(b.at) : null;
+    if (pa === null || pb === null) {
+        if (pa !== null || pb !== null)
+            return pa === null ? 1 : -1;
+    } else if (Math.abs(pa[0] - pb[0]) > 1 || Math.abs(pa[1] - pb[1]) > 1) {
+        return pa[0] - pb[0] || pa[1] - pb[1];
+    }
+    return finite(a && a.focusHistoryID, 1000000) - finite(b && b.focusHistoryID, 1000000)
+        || String(a && a.address).localeCompare(String(b && b.address));
+}
+
+function orderedWindows(windows) {
+    return list(windows).filter(function(window) { return window && window.address; })
+        .slice().sort(compareScreenOrder);
+}
+
+// The windows the preview row shows. With no query, the previewed
+// workspace's windows in screen order. With one, every match on every
+// workspace, workspace by workspace in the strip's order, and within one
+// workspace in screen order. `scores` is filterScores' result.
+function previewWindows(windows, workspaceId, scores, query, workspaceOrder) {
+    var searching = String(query || "").trim() !== "";
+    var order = {};
+    list(workspaceOrder).forEach(function(id, index) { order[id] = index; });
+    var chosen = list(windows).filter(function(window) {
+        if (!window || !window.address)
+            return false;
+        if (searching)
+            return !!scores && Object.prototype.hasOwnProperty.call(scores, window.address);
+        return window.workspaceId === workspaceId;
+    });
+    if (!searching)
+        return orderedWindows(chosen);
+    return chosen.slice().sort(function(a, b) {
+        var oa = order[a.workspaceId] !== undefined ? order[a.workspaceId] : 100000;
+        var ob = order[b.workspaceId] !== undefined ? order[b.workspaceId] : 100000;
+        if (oa !== ob)
+            return oa - ob;
+        if (a.workspaceId !== b.workspaceId)
+            return compareWorkspaces({ id: a.workspaceId }, { id: b.workspaceId });
+        return compareScreenOrder(a, b);
+    });
+}
+
+// The strip: one row of `count` tiles of the monitor's aspect, centred in
+// `width`, each with a label line under the tile. Cells use gridLayout's
+// shape (the tile at tileY inside the cell), so cellAt and dropZoneFor work
+// on them unchanged.
+function stripLayout(count, width, aspect, options) {
+    var o = options || {};
+    var spacing = Math.max(0, finite(o.spacing, 16));
+    var label = Math.max(0, finite(o.labelHeight, 24));
+    var maxTile = Math.max(1, finite(o.maxTileWidth, 200));
+    var minTile = Math.max(1, Math.min(maxTile, finite(o.minTileWidth, 48)));
+    var n = Math.max(0, Math.floor(finite(count, 0)));
+    var ratio = finite(aspect, 0) > 0 ? Number(aspect) : 16 / 9;
+    var empty = { tileWidth: 0, tileHeight: 0, labelHeight: label, height: 0, cells: [] };
+    if (n === 0 || !(width > 0))
+        return empty;
+    var fit = (width - spacing * (n - 1)) / n;
+    var tileWidth = Math.max(minTile, Math.min(maxTile, Math.floor(fit)));
+    // A very long strip shrinks its gaps before its tiles go below minTile.
+    var gap = n > 1 ? Math.min(spacing, Math.max(2, (width - tileWidth * n) / (n - 1))) : 0;
+    var tileHeight = Math.max(1, Math.floor(tileWidth / ratio));
+    var rowWidth = n * tileWidth + (n - 1) * gap;
+    var left = Math.max(0, (width - rowWidth) / 2);
+    var cells = [];
+    for (var index = 0; index < n; index++)
+        cells.push({
+            x: Math.round(left + index * (tileWidth + gap)),
+            y: 0,
+            width: tileWidth,
+            height: tileHeight + label,
+            tileY: 0,
+            tileHeight: tileHeight
+        });
+    return { tileWidth: tileWidth, tileHeight: tileHeight, labelHeight: label,
+        height: tileHeight + label, cells: cells };
+}
+
+// The preview row: each window at the same scale, keeping its shape, in
+// screen order, split into as few rows as give the largest previews.
+// `sizes` are the windows' logical sizes ([w, h] or { width, height });
+// a window without one previews at `fallback` (16:10 of the monitor).
+// A card is the window's frame; its label line sits under it.
+//
+// Returns { scale, cards: [{ x, y, width, height }] } in area coordinates.
+function previewLayout(sizes, width, height, options) {
+    var o = options || {};
+    var spacing = Math.max(0, finite(o.spacing, 24));
+    var label = Math.max(0, finite(o.labelHeight, 28));
+    var maxScale = Math.max(0.01, finite(o.maxScale, 0.6));
+    var maxRows = Math.max(1, Math.floor(finite(o.maxRows, 3)));
+    var minSide = Math.max(1, finite(o.minSize, 24));
+    var fallback = pair(o.fallback) || [1280, 800];
+    var w = Math.max(0, finite(width, 0));
+    var h = Math.max(0, finite(height, 0));
+    var natural = list(sizes).map(function(size) {
+        var value = pair(size) || (size ? pair([size.width, size.height]) : null);
+        return value !== null && value[0] > 0 && value[1] > 0 ? value : fallback;
+    });
+    var n = natural.length;
+    if (n === 0 || !(w > 0) || !(h > 0))
+        return { scale: 0, rows: 0, cards: [] };
+
+    function split(rows) {
+        var perRow = Math.ceil(n / rows);
+        var out = [];
+        for (var start = 0; start < n; start += perRow)
+            out.push(natural.slice(start, start + perRow));
+        return out;
+    }
+
+    var best = null;
+    for (var rows = 1; rows <= Math.min(n, maxRows); rows++) {
+        var groups = split(rows);
+        var scale = maxScale;
+        var tallest = 0;
+        groups.forEach(function(group) {
+            var sum = group.reduce(function(total, size) { return total + size[0]; }, 0);
+            scale = Math.min(scale, (w - spacing * (group.length - 1)) / sum);
+            tallest += Math.max.apply(null, group.map(function(size) { return size[1]; }));
+        });
+        scale = Math.min(scale, (h - groups.length * label - spacing * (groups.length - 1)) / tallest);
+        if (!(scale > 0))
+            continue;
+        if (best === null || scale > best.scale + 1e-6)
+            best = { scale: scale, groups: groups };
+    }
+    if (best === null)
+        return { scale: 0, rows: 0, cards: [] };
+
+    var s = best.scale;
+    var rowHeights = best.groups.map(function(group) {
+        return Math.max.apply(null, group.map(function(size) { return Math.max(minSide, size[1] * s); }));
+    });
+    var total = rowHeights.reduce(function(sum, value) { return sum + value + label; }, 0)
+        + spacing * (best.groups.length - 1);
+    var y = Math.max(0, (h - total) / 2);
+    var cards = [];
+    best.groups.forEach(function(group, row) {
+        var widths = group.map(function(size) { return Math.max(minSide, size[0] * s); });
+        var rowWidth = widths.reduce(function(sum, value) { return sum + value; }, 0)
+            + spacing * (group.length - 1);
+        var x = (w - rowWidth) / 2;
+        group.forEach(function(size, index) {
+            var cardHeight = Math.max(minSide, size[1] * s);
+            cards.push({
+                x: Math.round(x),
+                // Frames share their row's bottom edge, so the labels line up.
+                y: Math.round(y + rowHeights[row] - cardHeight),
+                width: Math.round(widths[index]),
+                height: Math.round(cardHeight)
+            });
+            x += widths[index] + spacing;
+        });
+        y += rowHeights[row] + label + spacing;
+    });
+    return { scale: s, rows: best.groups.length, cards: cards };
+}
+
+// Where a window really is on `output` (logical, relative to the output's
+// top-left), which is where its preview glides to as it is chosen and from
+// as the overview opens. null when that is unknown or another output's:
+// such a window just fades.
+function screenRect(window, output) {
+    if (!window || window.minimized || !output)
+        return null;
+    var ow = finite(output.width, 0);
+    var oh = finite(output.height, 0);
+    if (!(ow > 0) || !(oh > 0))
+        return null;
+    var ox = finite(output.x, 0);
+    var oy = finite(output.y, 0);
+    var at = pair(window.at);
+    var size = pair(window.size);
+    if (window.fullscreen) {
+        if (at !== null && (at[0] < ox || at[0] >= ox + ow || at[1] < oy || at[1] >= oy + oh))
+            return null;
+        return { x: 0, y: 0, width: ow, height: oh };
+    }
+    if (at === null || size === null || !(size[0] > 0) || !(size[1] > 0))
+        return null;
+    var cx = at[0] + size[0] / 2;
+    var cy = at[1] + size[1] / 2;
+    if (cx < ox || cx >= ox + ow || cy < oy || cy >= oy + oh)
+        return null;
+    return { x: at[0] - ox, y: at[1] - oy, width: size[0], height: size[1] };
+}
+
+// The transform that puts a card drawn at `card` over `target` by
+// `progress` (0 = the card where it is laid out, 1 = exactly on target):
+// a scale about the card's top-left, then a translation. Both rects are in
+// the same coordinates. Returns identity without a target.
+function glide(card, target, progress) {
+    var p = Math.max(0, Math.min(1, finite(progress, 0)));
+    var cw = finite(card && card.width, 0);
+    var ch = finite(card && card.height, 0);
+    if (!target || !(cw > 0) || !(ch > 0) || p === 0)
+        return { x: 0, y: 0, xScale: 1, yScale: 1 };
+    return {
+        x: (finite(target.x, 0) - finite(card.x, 0)) * p,
+        y: (finite(target.y, 0) - finite(card.y, 0)) * p,
+        xScale: 1 + (finite(target.width, cw) / cw - 1) * p,
+        yScale: 1 + (finite(target.height, ch) / ch - 1) * p
+    };
+}
+
+// Keyboard items for the preview row, in the order shown, with centres for
+// navigate(). Every shown preview is selectable.
+function previewItems(addresses, cards) {
+    var out = [];
+    list(addresses).forEach(function(address, index) {
+        var card = list(cards)[index];
+        if (!card)
+            return;
+        out.push({ address: address, cellIndex: 0,
+            cx: card.x + card.width / 2, cy: card.y + card.height / 2, enabled: true });
+    });
+    return out;
+}
+
+// The small app marks in a strip tile: the workspace's windows in screen
+// order, at most `limit`, and how many more there are.
+function stripMarks(windows, workspaceId, limit) {
+    var max = Math.max(0, Math.floor(finite(limit, 4)));
+    var own = orderedWindows(list(windows).filter(function(window) {
+        return window && window.workspaceId === workspaceId;
+    }));
+    return { shown: own.slice(0, max).map(function(window) {
+        return { address: window.address, appClass: window.appClass || "" };
+    }), more: Math.max(0, own.length - max) };
+}
+
 var exported = {
     isSpecialWorkspace: isSpecialWorkspace,
     compareWorkspaces: compareWorkspaces,
@@ -486,7 +736,16 @@ var exported = {
     navigate: navigate,
     step: step,
     indexOfAddress: indexOfAddress,
-    reselect: reselect
+    reselect: reselect,
+    compareScreenOrder: compareScreenOrder,
+    orderedWindows: orderedWindows,
+    previewWindows: previewWindows,
+    stripLayout: stripLayout,
+    previewLayout: previewLayout,
+    screenRect: screenRect,
+    glide: glide,
+    previewItems: previewItems,
+    stripMarks: stripMarks
 };
 
 if (typeof module !== "undefined" && module.exports)

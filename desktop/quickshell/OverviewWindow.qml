@@ -6,9 +6,10 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "Common"
 
-// The window overview: every occupied workspace as a tile of live window
-// thumbnails on the focused output (Super+Tab, `overview` IPC). The surface
-// is mapped only while the overview is open or fading out, and the view —
+// The window overview: a strip of every workspace and larger live previews
+// of one workspace's windows on the focused output (Super+Tab, `overview`
+// IPC). The surface is mapped only while the overview is open, fading out or
+// gliding a chosen window into place, and the view —
 // with every screen capture in it — exists only while the surface is mapped,
 // so a closed overview costs nothing.
 //
@@ -19,18 +20,21 @@ import "Common"
 PanelWindow {
     id: root
 
-    // Opacity of the whole view; the surface stays mapped until it reaches 0
-    // so the closing fade is visible. Reduced motion keeps a short fade.
+    // Opacity of the view's chrome; the surface stays mapped until it
+    // reaches 0 so the closing fade is visible. A chosen window's preview is
+    // not faded with it: it glides onto the real window (OverviewView).
+    // Reduced motion keeps a short fade and no movement.
     property real presence: Overview.open ? 1 : 0
 
     Behavior on presence {
         NumberAnimation {
-            duration: Overview.open ? Theme.panelFadeDuration : Theme.panelCloseDuration
-            easing.type: Easing.OutCubic
+            duration: Theme.overviewFadeDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Overview.open ? Theme.easeOutCurve : Theme.easeInCurve
         }
     }
 
-    visible: Overview.open || presence > 0.001
+    visible: Overview.open || presence > 0.001 || Overview.gliding
     screen: Overview.screen
     anchors {
         top: true
@@ -45,6 +49,11 @@ PanelWindow {
     WlrLayershell.namespace: "qs-overview"
     WlrLayershell.keyboardFocus: Overview.open
         ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // Once closed, the fading or gliding surface takes no pointer input:
+    // clicks reach the desktop under it at once.
+    // An empty region: no input at all.
+    readonly property Region passThrough: Region {}
+    mask: Overview.open ? null : passThrough
 
     // The surface covers its output, so this clears only on a click on
     // another output or when another surface takes the keyboard.
@@ -132,7 +141,7 @@ PanelWindow {
             const loaded = root.loadedView;
             if (!loaded) return;
             loaded.output = Qt.binding(() => root.screen);
-            loaded.opacity = Qt.binding(() => root.presence);
+            loaded.presence = Qt.binding(() => root.presence);
         }
     }
 
