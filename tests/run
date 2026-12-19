@@ -45,4 +45,13 @@ for path in tests/nixos/test*.py; do
   check "$path" python3 -B -m unittest discover -s tests/nixos -p "$module" -v
 done
 
+# What `unittest discover -s tests/arch` finds: every test_*.py there.
+if [[ -d tests/arch ]]; then
+  for path in tests/arch/test_*.py; do
+    [[ -f $path ]] || continue
+    module=${path##*/}
+    check "$path" python3 -B -m unittest discover -s tests/arch -p "$module" -v
+  done
+fi
+
 run_checks tests/run

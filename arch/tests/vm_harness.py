@@ -1,0 +1,916 @@
+"""Reusable QEMU/KVM + OVMF UEFI harness for disposable Arch Linux VM qualification.
+
+All VM disks, OVMF NVRAM copies, QMP sockets, logs, TMPDIR, and XDG_RUNTIME_DIR
+stay strictly inside the caller's `--work-dir` (or `$AGENT_RESOURCE_WORKSPACE`),
+never `/run/user/<uid>`. Cleanup is guaranteed through context managers and
+`finally` blocks.
+"""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass, field
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from typing import Any
+import urllib.parse
+
+try:
+    import pexpect
+except ImportError:  # pragma: no cover - optional for unit tests without VM execution
+    pexpect = None  # type: ignore[assignment]
+
+DEFAULT_PASSWORD = 'Cybexos8!'
+DEFAULT_USERNAME = 'cybexqa'
+UNIX_PATH_SAFE_LIMIT = 100
+
+OVMF_SEARCH_DIRS = (
+    Path('/usr/share/edk2/x64'),
+    Path('/usr/share/OVMF'),
+    Path('/usr/share/ovmf/x64'),
+    Path('/run/libvirt/nix-ovmf'),
+)
+
+OVMF_CODE_NAMES = ('OVMF_CODE.4m.fd', 'OVMF_CODE.fd', 'OVMF_CODE.secboot.fd')
+OVMF_VARS_NAMES = ('OVMF_VARS.4m.fd', 'OVMF_VARS.fd')
+
+HOP_BY_HOP_HEADERS = frozenset({
+    'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+    'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length',
+})
+
+KEY_MAP = {
+    '-': 'minus',
+    '!': 'shift-1',
+    '@': 'shift-2',
+    '#': 'shift-3',
+    '$': 'shift-4',
+    '%': 'shift-5',
+    '^': 'shift-6',
+    '&': 'shift-7',
+    '*': 'shift-8',
+    '(': 'shift-9',
+    ')': 'shift-0',
+    '_': 'shift-minus',
+    '=': 'equal',
+    '+': 'shift-equal',
+    '.': 'dot',
+    ',': 'comma',
+    '/': 'slash',
+    ':': 'shift-semicolon',
+    ';': 'semicolon',
+    ' ': 'spc',
+}
+
+
+class HarnessError(RuntimeError):
+    """Base error for Arch VM harness operations."""
+
+
+class GuestCommandError(HarnessError):
+    """A command executed inside the disposable guest exited non-zero."""
+
+    def __init__(self, script: str, returncode: int, output: str) -> None:
+        self.script = script
+        self.returncode = returncode
+        self.output = output
+        super().__init__(
+            f'Guest command failed (exit {returncode}): {script[:160]}\n{output[-4000:]}'
+        )
+
+
+def resolve_work_dir(
+    work_dir: str | Path | None = None,
+    *,
+    env: dict[str, str] | None = None,
+) -> Path | None:
+    """Resolve the managed workspace parent from `--work-dir` or `$AGENT_RESOURCE_WORKSPACE`."""
+    if work_dir is not None:
+        return Path(work_dir).expanduser().resolve()
+    source_env = os.environ if env is None else env
+    lease_ws = source_env.get('AGENT_RESOURCE_WORKSPACE', '').strip()
+    if lease_ws:
+        return Path(lease_ws).expanduser().resolve()
+    return None
+
+
+def find_ovmf(
+    ovmf_dir: str | Path | None = None,
+    *,
+    env: dict[str, str] | None = None,
+    search_dirs: tuple[Path, ...] = OVMF_SEARCH_DIRS,
+) -> tuple[Path, Path]:
+    """Locate read-only OVMF_CODE and template OVMF_VARS firmware images."""
+    source_env = os.environ if env is None else env
+    candidates: list[Path] = []
+    if ovmf_dir is not None:
+        candidates.append(Path(ovmf_dir))
+    elif env_dir := source_env.get('CYBEXOS_OVMF', '').strip():
+        candidates.append(Path(env_dir))
+    candidates.extend(search_dirs)
+
+    for directory in candidates:
+        if not directory.is_dir():
+            continue
+        code = next((directory / name for name in OVMF_CODE_NAMES if (directory / name).is_file()),
+                    None)
+        vars_file = next(
+            (directory / name for name in OVMF_VARS_NAMES if (directory / name).is_file()),
+            None,
+        )
+        if code is not None and vars_file is not None:
+            return code, vars_file
+    searched = ', '.join(str(d) for d in candidates)
+    raise HarnessError(f'OVMF UEFI firmware (OVMF_CODE/OVMF_VARS) not found in: {searched}')
+
+
+class VMWorkspace:
+    """Private workspace holding VM disks, OVMF vars, QMP socket, TMPDIR, and XDG_RUNTIME_DIR.
+
+    Ensures nothing writes to `/run/user/<uid>` and cleans up all owned files
+    on exit (including on exceptions) unless `keep_artifacts=True`.
+    """
+
+    def __init__(
+        self,
+        work_dir: str | Path | None = None,
+        *,
+        prefix: str = 'arch-vm-',
+        keep_artifacts: bool = False,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        parent = resolve_work_dir(work_dir, env=env)
+        if parent is not None:
+            parent.mkdir(parents=True, exist_ok=True)
+        self.parent = parent
+        self.keep_artifacts = keep_artifacts
+        self.root = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+        self.tmp_dir = self.root / 'tmp'
+        self.xdg_runtime_dir = self.root / 'xdg'
+        self.disks_dir = self.root / 'disks'
+        self.logs_dir = self.root / 'logs'
+        self.qmp_socket = self.root / 'q.sock'
+        self.ovmf_vars = self.root / 'ovmf-vars.fd'
+        self._cleaned = False
+
+        self.tmp_dir.mkdir(mode=0o700, exist_ok=True)
+        self.xdg_runtime_dir.mkdir(mode=0o700, exist_ok=True)
+        self.disks_dir.mkdir(mode=0o755, exist_ok=True)
+        self.logs_dir.mkdir(mode=0o755, exist_ok=True)
+
+    def child_env(self, base_env: dict[str, str] | None = None) -> dict[str, str]:
+        """Return an isolated subprocess environment pointing TMPDIR/XDG_RUNTIME_DIR here."""
+        merged = dict(os.environ if base_env is None else base_env)
+        merged['TMPDIR'] = str(self.tmp_dir)
+        merged['TEMP'] = str(self.tmp_dir)
+        merged['TMP'] = str(self.tmp_dir)
+        merged['XDG_RUNTIME_DIR'] = str(self.xdg_runtime_dir)
+        return merged
+
+    def prepare_ovmf_vars(self, template_vars: Path) -> Path:
+        """Copy OVMF_VARS into this workspace so host firmware stays untouched."""
+        if not self.ovmf_vars.exists():
+            shutil.copyfile(template_vars, self.ovmf_vars)
+        return self.ovmf_vars
+
+    def cleanup(self) -> None:
+        """Remove owned temporary files unless artifact retention was requested."""
+        if self._cleaned:
+            return
+        self._cleaned = True
+        if self.keep_artifacts:
+            return
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def __enter__(self) -> VMWorkspace:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.cleanup()
+
+
+@dataclass(frozen=True)
+class VMConfig:
+    """Declarative QEMU/KVM configuration for an Arch qualification VM."""
+
+    disk: Path
+    ovmf_code: Path
+    ovmf_vars: Path
+    qmp_socket: Path
+    iso: Path | None = None
+    memory_mib: int = 8192
+    cpus: int = 4
+    display: tuple[int, int] = (1280, 800)
+    disk_serial: str = 'CYBEXOS-ARCH-QA'
+    shared_dir: Path | None = None
+    shared_tag: str = 'cybexos-share'
+    use_kvm: bool | None = None
+    require_kvm: bool = False
+    extra_qemu_args: tuple[str, ...] = field(default_factory=tuple)
+
+
+def kvm_available(device: str = '/dev/kvm') -> bool:
+    """Return True when KVM acceleration is readable and writable."""
+    return os.access(device, os.R_OK | os.W_OK)
+
+
+def build_qemu_command(
+    config: VMConfig,
+    *,
+    qmp_bind_path: str | None = None,
+    qemu_binary: str = 'qemu-system-x86_64',
+) -> list[str]:
+    """Construct the QEMU command line for a UEFI Arch Linux VM."""
+    use_kvm = kvm_available() if config.use_kvm is None else config.use_kvm
+    if config.require_kvm and not use_kvm:
+        raise HarnessError('/dev/kvm is unavailable; Arch VM qualification requires KVM')
+    qmp_target = qmp_bind_path if qmp_bind_path is not None else str(config.qmp_socket)
+    args = [
+        qemu_binary,
+        '-no-user-config',
+        '-machine', 'q35',
+        '-accel', 'kvm' if use_kvm else 'tcg,thread=multi',
+        '-cpu', 'host' if use_kvm else 'max',
+        '-m', str(config.memory_mib),
+        '-smp', str(config.cpus),
+        '-drive', f'if=pflash,format=raw,readonly=on,file={config.ovmf_code}',
+        '-drive', f'if=pflash,format=raw,file={config.ovmf_vars}',
+        '-drive', f'file={config.disk},if=none,id=systemdisk,format=qcow2',
+        '-device', f'virtio-blk-pci,drive=systemdisk,serial={config.disk_serial}',
+        '-netdev', 'user,id=net',
+        '-device', 'virtio-net-pci,netdev=net',
+        '-device', f'virtio-vga,xres={config.display[0]},yres={config.display[1]}',
+        '-device', 'qemu-xhci',
+        '-device', 'usb-tablet',
+        '-display', 'none',
+        '-serial', 'stdio',
+        '-no-reboot',
+        '-qmp', f'unix:{qmp_target},server=on,wait=off',
+    ]
+    if config.iso is not None:
+        args.extend(['-cdrom', str(config.iso), '-boot', 'd'])
+    if config.shared_dir is not None:
+        args.extend([
+            '-fsdev',
+            f'local,id=share0,path={config.shared_dir},security_model=none',
+            '-device',
+            f'virtio-9p-pci,fsdev=share0,mount_tag={config.shared_tag}',
+        ])
+    args.extend(config.extra_qemu_args)
+    return args
+
+
+def _connect_unix_socket(path: Path, timeout: float) -> socket.socket:
+    """Connect to an AF_UNIX socket even when the workspace path exceeds 100 bytes."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    raw = str(path)
+    if len(raw.encode('utf-8')) <= UNIX_PATH_SAFE_LIMIT:
+        try:
+            sock.connect(raw)
+        except OSError:
+            sock.close()
+            raise
+        return sock
+
+    dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        sock.connect(f'/proc/self/fd/{dir_fd}/{path.name}')
+    except OSError:
+        sock.close()
+        raise
+    finally:
+        os.close(dir_fd)
+    return sock
+
+
+class QMPClient:
+    """Minimal QEMU Machine Protocol client over a workspace-local Unix socket."""
+
+    def __init__(self, socket_path: Path, *, timeout: float = 30.0) -> None:
+        self.socket_path = Path(socket_path)
+        self.timeout = timeout
+        self._sock: socket.socket | None = None
+        self._stream: Any = None
+        self.greeting: dict[str, Any] = {}
+
+    def connect(self, *, wait_seconds: float = 15.0) -> QMPClient:
+        deadline = time.monotonic() + wait_seconds
+        last_error: OSError | None = None
+        while True:
+            try:
+                self._sock = _connect_unix_socket(self.socket_path, self.timeout)
+                break
+            except OSError as error:
+                last_error = error
+                if time.monotonic() >= deadline:
+                    raise HarnessError(
+                        f'Could not connect to QMP socket {self.socket_path}: {last_error}'
+                    ) from last_error
+                time.sleep(0.1)
+        self._stream = self._sock.makefile('rwb', buffering=0)
+        line = self._stream.readline()
+        if not line:
+            self.close()
+            raise HarnessError('QMP socket closed before greeting')
+        self.greeting = json.loads(line)
+        self.execute('qmp_capabilities')
+        return self
+
+    def execute(self, command: str, arguments: dict[str, Any] | None = None) -> Any:
+        if self._stream is None:
+            raise HarnessError('QMP client is not connected')
+        payload: dict[str, Any] = {'execute': command}
+        if arguments:
+            payload['arguments'] = arguments
+        self._stream.write((json.dumps(payload) + '\n').encode('utf-8'))
+        while True:
+            raw = self._stream.readline()
+            if not raw:
+                raise HarnessError(f'QMP connection closed during {command}')
+            message = json.loads(raw)
+            if 'event' in message:
+                continue
+            if 'error' in message:
+                raise HarnessError(f'QMP {command} failed: {message["error"]}')
+            if 'return' in message:
+                return message['return']
+
+    def send_key(self, key: str) -> None:
+        self.execute('human-monitor-command', {'command-line': f'sendkey {key}'})
+
+    def type_text(self, text: str, *, delay: float = 0.05) -> None:
+        for char in text:
+            mapped = KEY_MAP.get(char, f'shift-{char.lower()}' if char.isupper() else char)
+            self.send_key(mapped)
+            if delay > 0:
+                time.sleep(delay)
+
+    def screendump(self, output_path: Path) -> Path:
+        """Capture the VM framebuffer to `output_path` (converts PPM->PNG if `.png`)."""
+        dest = Path(output_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.suffix.lower() == '.ppm':
+            self.execute('screendump', {'filename': str(dest)})
+            return dest
+        ppm = dest.with_suffix('.ppm')
+        try:
+            self.execute('screendump', {'filename': str(ppm)})
+            try:
+                from PIL import Image
+            except ImportError:
+                return ppm
+            with Image.open(ppm) as image:
+                image.save(dest)
+            return dest
+        finally:
+            if dest.exists() and ppm.exists() and ppm != dest:
+                ppm.unlink(missing_ok=True)
+
+    def force_power_off(self) -> None:
+        """Cut power instantly via QMP `quit` (simulates sudden power loss)."""
+        try:
+            self.execute('quit')
+        except HarnessError:
+            # QEMU often closes the socket immediately on quit.
+            pass
+
+    def system_reset(self) -> None:
+        """Trigger a hard hardware reset via QMP."""
+        self.execute('system_reset')
+
+    def inject_nmi(self) -> None:
+        """Inject a non-maskable interrupt into the guest."""
+        self.execute('inject-nmi')
+
+    def close(self) -> None:
+        if self._stream is not None:
+            try:
+                self._stream.close()
+            except OSError:
+                pass
+            self._stream = None
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+
+    def __enter__(self) -> QMPClient:
+        return self.connect()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+
+def create_qcow2(
+    path: Path,
+    size: str = '40G',
+    *,
+    backing_file: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> Path:
+    """Create a disposable qcow2 disk or copy-on-write overlay."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ['qemu-img', 'create', '-f', 'qcow2']
+    if backing_file is not None:
+        cmd.extend(['-F', 'qcow2', '-b', str(backing_file.resolve()), str(path)])
+    else:
+        cmd.extend([str(path), size])
+    subprocess.run(cmd, check=True, capture_output=True, text=True, env=env)
+    return path
+
+
+def save_disk_snapshot(disk: Path, name: str, *, env: dict[str, str] | None = None) -> None:
+    """Save an internal qcow2 snapshot while the VM is stopped."""
+    subprocess.run(
+        ['qemu-img', 'snapshot', '-c', name, str(disk)],
+        check=True, capture_output=True, text=True, env=env,
+    )
+
+
+def restore_disk_snapshot(disk: Path, name: str, *, env: dict[str, str] | None = None) -> None:
+    """Restore an internal qcow2 snapshot while the VM is stopped."""
+    subprocess.run(
+        ['qemu-img', 'snapshot', '-a', name, str(disk)],
+        check=True, capture_output=True, text=True, env=env,
+    )
+
+
+def _safe_relative_subpath(root: Path, url_path: str) -> Path | None:
+    decoded = urllib.parse.unquote(url_path.lstrip('/'))
+    if not decoded or '\x00' in decoded:
+        return None
+    parts = Path(decoded).parts
+    if any(part in ('', '.', '..') for part in parts):
+        return None
+    candidate = (root / Path(*parts)).resolve()
+    root_resolved = root.resolve()
+    try:
+        candidate.relative_to(root_resolved)
+    except ValueError:
+        return None
+    return candidate
+
+
+class _RepoProxyHandler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    timeout = 120
+
+    def log_message(self, _format: str, *_args: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        self._serve()
+
+    do_HEAD = do_GET
+
+    def _refuse(self) -> None:
+        self._send(405, b'', [('Allow', 'GET, HEAD')])
+        self.server.record(self.command, self.path, 'refused', 405)
+
+    do_POST = do_PUT = do_PATCH = do_DELETE = _refuse
+
+    def _send(self, status: int, body: bytes, headers: list[tuple[str, str]] = ()) -> None:
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if self.command != 'HEAD' and body:
+            self.wfile.write(body)
+
+    def _serve_file(self, root: Path, rel_path: str, route_name: str) -> None:
+        target = _safe_relative_subpath(root, rel_path)
+        if target is None or not target.is_file():
+            self._send(404, b'Not Found\n', [('Content-Type', 'text/plain')])
+            self.server.record(self.command, self.path, route_name, 404)
+            return
+        content_type = (
+            'application/json; charset=utf-8'
+            if target.suffix == '.json' else 'application/octet-stream'
+        )
+        data = target.read_bytes()
+        self._send(200, data, [('Content-Type', content_type)])
+        self.server.record(self.command, self.path, route_name, 200)
+
+    def _proxy_mirror(self, rel_path: str) -> None:
+        mirror = self.server.mirror_url
+        if not mirror:
+            self._send(404, b'Mirror proxy not configured\n', [('Content-Type', 'text/plain')])
+            self.server.record(self.command, self.path, 'mirror', 404)
+            return
+        parsed = urllib.parse.urlsplit(mirror.rstrip('/') + '/' + rel_path.lstrip('/'))
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            self._send(502, b'Invalid upstream mirror URL\n', [('Content-Type', 'text/plain')])
+            self.server.record(self.command, self.path, 'mirror', 502)
+            return
+        conn_cls = (
+            http.client.HTTPSConnection
+            if parsed.scheme == 'https' else http.client.HTTPConnection
+        )
+        kwargs: dict[str, Any] = {'timeout': 120}
+        if parsed.scheme == 'https':
+            kwargs['context'] = ssl.create_default_context()
+        conn = conn_cls(parsed.hostname, parsed.port, **kwargs)
+        req_path = parsed.path + (f'?{parsed.query}' if parsed.query else '')
+        headers = {
+            k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS
+        }
+        try:
+            conn.request(self.command, req_path, headers=headers)
+            resp = conn.getresponse()
+            body = resp.read()
+            resp_headers = [
+                (k, v) for k, v in resp.getheaders() if k.lower() not in HOP_BY_HOP_HEADERS
+            ]
+            self._send(resp.status, body, resp_headers)
+            self.server.record(self.command, self.path, 'mirror', resp.status)
+        except (OSError, http.client.HTTPException) as error:
+            self._send(502, f'Upstream mirror error: {type(error).__name__}\n'.encode())
+            self.server.record(self.command, self.path, 'mirror', 502)
+        finally:
+            conn.close()
+
+    def _serve(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        if path == '/health':
+            self._send(200, b'ok\n', [('Content-Type', 'text/plain')])
+            self.server.record(self.command, self.path, 'health', 200)
+            return
+        if path.startswith('/channels/') and self.server.channels_dir is not None:
+            self._serve_file(self.server.channels_dir, path[len('/channels/'):], 'channel')
+            return
+        if path.startswith('/repo/') and self.server.repo_dir is not None:
+            self._serve_file(self.server.repo_dir, path[len('/repo/'):], 'repo')
+            return
+        if path.startswith('/mirror/'):
+            self._proxy_mirror(path[len('/mirror/'):])
+            return
+        if self.server.repo_dir is not None:
+            self._serve_file(self.server.repo_dir, path.lstrip('/'), 'repo')
+            return
+        self._send(404, b'Not Found\n', [('Content-Type', 'text/plain')])
+        self.server.record(self.command, self.path, 'miss', 404)
+
+
+class LocalArchRepoServer(ThreadingHTTPServer):
+    """Local HTTP server for pre-publish `[cybexos]` staging repos and Arch mirror proxying.
+
+    Listens on `127.0.0.1:0` so QEMU user-mode networking reaches it at
+    `http://10.0.2.2:<port>`.
+    """
+
+    daemon_threads = True
+
+    def __init__(
+        self,
+        *,
+        repo_dir: str | Path | None = None,
+        channels_dir: str | Path | None = None,
+        mirror_url: str | None = None,
+        bind_host: str = '127.0.0.1',
+        bind_port: int = 0,
+    ) -> None:
+        self.repo_dir = Path(repo_dir).resolve() if repo_dir is not None else None
+        self.channels_dir = Path(channels_dir).resolve() if channels_dir is not None else None
+        self.mirror_url = mirror_url.rstrip('/') if mirror_url else None
+        self.requests: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
+        super().__init__((bind_host, bind_port), _RepoProxyHandler)
+        self._thread = threading.Thread(target=self.serve_forever, daemon=True)
+
+    @property
+    def port(self) -> int:
+        return int(self.server_address[1])
+
+    @property
+    def host_url(self) -> str:
+        return f'http://127.0.0.1:{self.port}'
+
+    @property
+    def guest_url(self) -> str:
+        return f'http://10.0.2.2:{self.port}'
+
+    @property
+    def guest_repo_url(self) -> str:
+        return f'{self.guest_url}/repo'
+
+    @property
+    def guest_mirror_url(self) -> str:
+        return f'{self.guest_url}/mirror'
+
+    def record(self, method: str, path: str, route: str, status: int) -> None:
+        with self._lock:
+            self.requests.append({
+                'method': method, 'path': path, 'route': route, 'status': status,
+            })
+
+    def summary(self) -> list[dict[str, Any]]:
+        with self._lock:
+            grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
+            for entry in self.requests:
+                key = (entry['method'], entry['path'], entry['route'])
+                row = grouped.setdefault(key, {**entry, 'count': 0, 'statuses': []})
+                row['count'] += 1
+                if entry['status'] not in row['statuses']:
+                    row['statuses'].append(entry['status'])
+            return list(grouped.values())
+
+    def start(self) -> LocalArchRepoServer:
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self.shutdown()
+        self.server_close()
+
+    def __enter__(self) -> LocalArchRepoServer:
+        return self.start()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()
+
+
+class ArchVM:
+    """Lifecycle controller for a disposable UEFI Arch Linux QEMU/KVM VM."""
+
+    def __init__(
+        self,
+        workspace: VMWorkspace,
+        disk: Path,
+        *,
+        iso: Path | None = None,
+        ovmf_dir: str | Path | None = None,
+        memory_mib: int = 8192,
+        cpus: int = 4,
+        display: tuple[int, int] = (1280, 800),
+        disk_serial: str = 'CYBEXOS-ARCH-QA',
+        shared_dir: Path | None = None,
+        shared_tag: str = 'cybexos-share',
+        require_kvm: bool = False,
+        extra_qemu_args: tuple[str, ...] = (),
+        serial_timeout: int = 600,
+    ) -> None:
+        self.workspace = workspace
+        self.disk = Path(disk)
+        self.iso = Path(iso) if iso is not None else None
+        self.memory_mib = memory_mib
+        self.cpus = cpus
+        self.display = display
+        self.disk_serial = disk_serial
+        self.shared_dir = Path(shared_dir) if shared_dir is not None else None
+        self.shared_tag = shared_tag
+        self.require_kvm = require_kvm
+        self.extra_qemu_args = tuple(extra_qemu_args)
+        self.serial_timeout = serial_timeout
+
+        self.ovmf_code, template_vars = find_ovmf(ovmf_dir)
+        self.ovmf_vars = self.workspace.prepare_ovmf_vars(template_vars)
+        self.serial_log_path = self.workspace.logs_dir / 'serial.log'
+
+        self.process: Any = None
+        self._log_file: Any = None
+        self.command_ready = False
+
+    def config(self) -> VMConfig:
+        return VMConfig(
+            disk=self.disk,
+            ovmf_code=self.ovmf_code,
+            ovmf_vars=self.ovmf_vars,
+            qmp_socket=self.workspace.qmp_socket,
+            iso=self.iso,
+            memory_mib=self.memory_mib,
+            cpus=self.cpus,
+            display=self.display,
+            disk_serial=self.disk_serial,
+            shared_dir=self.shared_dir,
+            shared_tag=self.shared_tag,
+            require_kvm=self.require_kvm,
+            extra_qemu_args=self.extra_qemu_args,
+        )
+
+    def start(self) -> None:
+        if pexpect is None:
+            raise HarnessError('pexpect is required to spawn QEMU VMs (run inside nix develop)')
+        if self.process is not None:
+            raise HarnessError('VM is already running')
+        self.command_ready = False
+        self.workspace.qmp_socket.unlink(missing_ok=True)
+        qmp_raw = str(self.workspace.qmp_socket)
+        use_relative = len(qmp_raw.encode('utf-8')) > UNIX_PATH_SAFE_LIMIT
+        qmp_bind = self.workspace.qmp_socket.name if use_relative else qmp_raw
+        cmd = build_qemu_command(self.config(), qmp_bind_path=qmp_bind)
+        self._log_file = self.serial_log_path.open('a', encoding='utf-8')
+        self.process = pexpect.spawn(
+            cmd[0],
+            cmd[1:],
+            cwd=str(self.workspace.root),
+            env=self.workspace.child_env(),
+            encoding='utf-8',
+            timeout=self.serial_timeout,
+            maxread=65536,
+        )
+        self.process.delaybeforesend = 0.05
+        self.process.logfile_read = self._log_file
+
+    def qmp(self, *, timeout: float = 30.0) -> QMPClient:
+        return QMPClient(self.workspace.qmp_socket, timeout=timeout)
+
+    def login(
+        self,
+        *,
+        live: bool = False,
+        encrypted: bool = False,
+        username: str = DEFAULT_USERNAME,
+        password: str = DEFAULT_PASSWORD,
+        timeout: int = 600,
+    ) -> None:
+        if self.process is None:
+            raise HarnessError('VM is not started')
+        if encrypted and not live:
+            self.process.expect(r'(?i)(passphrase for|enter passphrase|password for)',
+                                timeout=timeout)
+            self.process.sendline(password)
+        if live:
+            self.process.expect(r'root@cybexos-installer', timeout=timeout)
+            time.sleep(3)
+        else:
+            self.process.expect(r'login:', timeout=timeout)
+            self.process.sendline(username)
+            self.process.expect(r'Password:', timeout=60)
+            self.process.sendline(password)
+            time.sleep(2)
+            self.process.sendline('sudo -i')
+            idx = self.process.expect([r'password for ' + re.escape(username) + r':', r'root@'],
+                                      timeout=60)
+            if idx == 0:
+                self.process.sendline(password)
+                self.process.expect(r'root@', timeout=60)
+        self.process.sendline('export TERM=dumb; export PS1="CYBEXOS_ARCH_ROOT> "; stty -echo')
+        self.process.expect('CYBEXOS_ARCH_ROOT> ', timeout=30)
+        self.command('true')
+
+    def command(self, script: str, *, timeout: int = 1800, check: bool = True) -> tuple[int, str]:
+        if self.process is None:
+            raise HarnessError('VM is not started')
+        marker = 'CYBEXOS_ARCH_QA_' + os.urandom(6).hex()
+        wrapped = (
+            'bash -c '
+            + shlex.quote(
+                f'printf "\\n{marker}_BEGIN\\n"\n'
+                f'(set -e\n{script}\n)\n'
+                f'qa_rc=$?\n'
+                f'printf "\\n{marker}:%s\\n" "$qa_rc"'
+            )
+        )
+        self.command_ready = False
+        self.process.sendline(wrapped)
+        self.process.expect(r'\r*\n' + marker + r'_BEGIN\r*\n', timeout=timeout)
+        self.process.expect(r'\r*\n' + marker + r':([0-9]+)\r*\n', timeout=timeout)
+        self.command_ready = True
+        output = self.process.before
+        rc = int(self.process.match.group(1))
+        if check and rc != 0:
+            raise GuestCommandError(script, rc, output)
+        return rc, output
+
+    def run_stdout(self, script: str, *, timeout: int = 1800) -> str:
+        _, out = self.command(script, timeout=timeout, check=True)
+        return out
+
+    def run_json(self, script: str, *, timeout: int = 600) -> Any:
+        raw = self.run_stdout(f'({script}) | base64 -w0', timeout=timeout).strip()
+        return json.loads(base64.b64decode(raw))
+
+    def upload_file(self, guest_path: str, content: str | bytes, *, mode: str = '0644') -> None:
+        raw = content.encode('utf-8') if isinstance(content, str) else content
+        encoded = base64.b64encode(raw).decode('ascii')
+        self.run_stdout('rm -f /run/qa-upload.b64')
+        for offset in range(0, len(encoded), 2048):
+            chunk = encoded[offset:offset + 2048]
+            self.run_stdout(f'printf %s {shlex.quote(chunk)} >> /run/qa-upload.b64')
+        self.run_stdout(
+            f'install -d "$(dirname -- {shlex.quote(guest_path)})"\n'
+            f'base64 -d /run/qa-upload.b64 > {shlex.quote(guest_path)}\n'
+            f'chmod {shlex.quote(mode)} {shlex.quote(guest_path)}\n'
+            'rm -f /run/qa-upload.b64'
+        )
+
+    def screenshot(self, output_path: Path) -> Path:
+        with self.qmp() as client:
+            return client.screendump(output_path)
+
+    def reboot(
+        self,
+        *,
+        encrypted: bool = False,
+        username: str = DEFAULT_USERNAME,
+        password: str = DEFAULT_PASSWORD,
+    ) -> None:
+        if self.process is None or pexpect is None:
+            raise HarnessError('VM is not running')
+        self.command_ready = False
+        self.process.sendline('systemctl reboot')
+        self.process.expect(pexpect.EOF, timeout=180)
+        self.stop()
+        self.iso = None
+        self.start()
+        self.login(encrypted=encrypted, username=username, password=password)
+
+    def poweroff(self, *, timeout: int = 120) -> None:
+        if self.process is None or pexpect is None:
+            return
+        self.command_ready = False
+        self.process.sendline('systemctl poweroff')
+        self.process.expect(pexpect.EOF, timeout=timeout)
+        self.stop()
+
+    def force_power_off(self) -> None:
+        """Simulate immediate power loss using QMP `quit` and wait for QEMU exit."""
+        if self.process is None:
+            return
+        self.command_ready = False
+        try:
+            with self.qmp(timeout=10.0) as client:
+                client.force_power_off()
+        except HarnessError:
+            pass
+        if pexpect is not None and self.process.isalive():
+            try:
+                self.process.expect(pexpect.EOF, timeout=15)
+            except Exception:
+                self.process.terminate(force=True)
+        self.stop(sync_guest=False)
+
+    def hard_power_cycle(
+        self,
+        *,
+        encrypted: bool = False,
+        username: str = DEFAULT_USERNAME,
+        password: str = DEFAULT_PASSWORD,
+    ) -> None:
+        """Cut power abruptly via QMP and boot fresh into the installed disk."""
+        self.force_power_off()
+        self.iso = None
+        self.start()
+        self.login(encrypted=encrypted, username=username, password=password)
+
+    def inject_panic_and_power_cycle(
+        self,
+        *,
+        encrypted: bool = False,
+        username: str = DEFAULT_USERNAME,
+        password: str = DEFAULT_PASSWORD,
+        panic_wait: float = 5.0,
+    ) -> None:
+        """Trigger a kernel panic (SysRq-c) inside the guest, then power-cycle via QMP."""
+        if self.process is None:
+            raise HarnessError('VM is not running')
+        self.command_ready = False
+        # Enable SysRq and trigger immediate kernel panic without syncing/confirming.
+        self.process.sendline('echo 1 > /proc/sys/kernel/sysrq; echo c > /proc/sysrq-trigger')
+        time.sleep(panic_wait)
+        self.hard_power_cycle(encrypted=encrypted, username=username, password=password)
+
+    def stop(self, *, sync_guest: bool = True) -> None:
+        if self.process is not None:
+            if self.process.isalive():
+                if sync_guest and self.command_ready:
+                    try:
+                        self.command('sync', timeout=30, check=False)
+                    except Exception:
+                        pass
+                self.process.terminate(force=True)
+            try:
+                self.process.close()
+            except Exception:
+                pass
+            self.process = None
+        if self._log_file is not None:
+            try:
+                self._log_file.close()
+            except OSError:
+                pass
+            self._log_file = None
+        self.command_ready = False
+        self.workspace.qmp_socket.unlink(missing_ok=True)
+
+    def __enter__(self) -> ArchVM:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop(sync_guest=False)

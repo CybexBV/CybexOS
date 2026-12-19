@@ -943,22 +943,92 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
         vm.stop()
 
 
+def arch_upgrade(harness, iso, base_dir, evidence, *, repo_dir, mirror_url, memory_gib, cpus):
+    """Install Arch from `iso` and run an Arch-to-Arch upgrade via a local HTTP staging proxy."""
+    steps = evidence.setdefault('steps', {})
+    vm_harness = harness._load_arch_module('cybexos_arch_vm_harness', ROOT / 'arch/tests/vm_harness.py')
+    transactional = harness._load_arch_module(
+        'cybexos_arch_transactional', ROOT / 'arch/tests/test_transactional_vm.py',
+    )
+    proxy = harness.start_arch_repo_proxy(repo_dir=repo_dir, mirror_url=mirror_url)
+    started = time.monotonic()
+    with vm_harness.VMWorkspace(base_dir, prefix='arch-upgrade-') as ws:
+        disk = ws.disks_dir / 'system.qcow2'
+        vm_harness.create_qcow2(disk, size='40G', env=ws.child_env())
+        if proxy is not None:
+            proxy.start()
+        try:
+            with vm_harness.ArchVM(
+                ws, disk, iso=iso, memory_mib=memory_gib * 1024, cpus=cpus,
+            ) as vm:
+                vm.start()
+                vm.login(live=True)
+                steps['archInstall'] = transactional.install_arch_from_iso(
+                    vm, encrypted=False, password=harness.PASSWORD, repo_server=proxy,
+                )
+                vm.poweroff()
+                vm.iso = None
+                vm.start()
+                vm.login(encrypted=False, password=harness.PASSWORD)
+                steps['bootLayout'] = transactional.gate_boot_layout(vm, encrypted=False)
+                steps['rollingUpgrade'] = transactional.gate_rolling_upgrade_confirm(
+                    vm, encrypted=False, password=harness.PASSWORD, repo_server=proxy,
+                )
+            evidence['result'] = 'passed'
+            evidence['scope'] = (
+                'Arch-to-Arch transactional upgrade in a disposable UEFI VM through a local '
+                'HTTP staging repo/mirror proxy: snapshot staging, trial boot, health check '
+                'and confirmation; no physical hardware'
+            )
+        except Exception as error:
+            evidence.update(result='failed', error=str(error)[-6000:])
+        finally:
+            if proxy is not None:
+                evidence['archProxyRequests'] = proxy.summary()
+                proxy.stop()
+    evidence['minutes'] = round((time.monotonic() - started) / 60, 1)
+    return evidence
+
+
 def run(args):
     harness = load_harness()
+    base_choice = getattr(args, 'base', 'nixos')
+    iso = args.iso.resolve()
+    with iso.open('rb') as handle:
+        iso_sha256 = hashlib.file_digest(handle, 'sha256').hexdigest()
+    if args.work_dir:
+        args.work_dir.mkdir(parents=True, exist_ok=True)
+
+    if base_choice == 'arch':
+        evidence = {
+            'kind': 'release-upgrade-evidence',
+            'base': 'arch',
+            'result': 'running',
+            'isoSha256': iso_sha256,
+            'steps': {},
+        }
+        with tempfile.TemporaryDirectory(prefix='cybexos-upgrade-', dir=args.work_dir) as temporary:
+            arch_upgrade(
+                harness, iso, Path(temporary), evidence,
+                repo_dir=getattr(args, 'arch_repo_dir', None),
+                mirror_url=getattr(args, 'arch_mirror_url', None),
+                memory_gib=args.memory_gib, cpus=args.cpus,
+            )
+        data = json.dumps(evidence, indent=2) + '\n'
+        if args.output:
+            args.output.write_text(data)
+        print(data)
+        return 0 if evidence['result'] == 'passed' else 1
+
     releases = listing()
     target = resolve_target(args.to, releases)
     source = resolve_source(args.source, releases, target['version'])
     # A beta machine meets the release as a prerelease, a stable one once promoted.
     target['prerelease'] = source['prerelease']
-    iso = args.iso.resolve()
-    with iso.open('rb') as handle:
-        iso_sha256 = hashlib.file_digest(handle, 'sha256').hexdigest()
-    evidence = {'kind': 'release-upgrade-evidence', 'result': 'running',
+    evidence = {'kind': 'release-upgrade-evidence', 'base': base_choice, 'result': 'running',
                 'from': {**source, 'isoSha256': iso_sha256},
                 'to': {key: target[key] for key in ('reference', 'version', 'revision')},
                 'steps': {}}
-    if args.work_dir:
-        args.work_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='cybexos-upgrade-', dir=args.work_dir) as temporary:
         base = Path(temporary)
         (base / 'stand-in').mkdir()
@@ -975,6 +1045,16 @@ def run(args):
                 evidence.update(result='failed', error=str(error)[-6000:])
             evidence['minutes'] = round((time.monotonic() - started) / 60, 1)
             evidence['standInRequests'] = standin.summary()
+        if base_choice == 'both':
+            arch_ev = evidence['arch'] = {'base': 'arch', 'result': 'running', 'steps': {}}
+            arch_upgrade(
+                harness, iso, base, arch_ev,
+                repo_dir=getattr(args, 'arch_repo_dir', None),
+                mirror_url=getattr(args, 'arch_mirror_url', None),
+                memory_gib=args.memory_gib, cpus=args.cpus,
+            )
+            if arch_ev['result'] != 'passed':
+                evidence['result'] = 'failed'
     data = json.dumps(evidence, indent=2) + '\n'
     if args.output:
         args.output.write_text(data)
@@ -982,13 +1062,19 @@ def run(args):
     return 0 if evidence['result'] == 'passed' else 1
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     previous = commands.add_parser('previous', help="Print the tag of the newest release older than VERSION")
     previous.add_argument('--version', default=None, help="Instead of this source's VERSION")
     upgrade_command = commands.add_parser('run', help='Install a release ISO and upgrade it with its own updater')
     upgrade_command.add_argument('iso', type=Path, help="The --from release's ISO")
+    upgrade_command.add_argument('--base', choices=('nixos', 'arch', 'both'), default='nixos',
+                                 help='Base operating system to upgrade (default: nixos)')
+    upgrade_command.add_argument('--arch-repo-dir', type=Path, default=None,
+                                 help='Local staging [cybexos] repository directory served over HTTP for Arch upgrade tests')
+    upgrade_command.add_argument('--arch-mirror-url', default=None,
+                                 help='Upstream Arch mirror snapshot URL proxied to the guest during Arch upgrade tests')
     upgrade_command.add_argument('--from', dest='source', default='',
                                  help='The installed release (a tag such as v1.0.25); default: the previous release')
     upgrade_command.add_argument('--to', default='HEAD', help='HEAD (this pushed commit) or a published release tag')
@@ -997,7 +1083,12 @@ def main():
     upgrade_command.add_argument('--applications', choices=('standard', 'minimal'), default='standard')
     upgrade_command.add_argument('--memory-gib', type=int, default=16)
     upgrade_command.add_argument('--cpus', type=int, default=12)
-    args = parser.parse_args()
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.command == 'previous':
         current = args.version or (ROOT / 'VERSION').read_text().strip()
         print(previous_release(listing(), current)['tag_name'])

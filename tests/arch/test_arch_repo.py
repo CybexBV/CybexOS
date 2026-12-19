@@ -134,6 +134,7 @@ class Policy(unittest.TestCase):
             path = Path(tmp) / 'cybexos-titlebars-1.0-1-x86_64.pkg.tar.zst'
             path.write_bytes(package_bytes({
                 '.PKGINFO': b'pkgname = cybexos-titlebars\npkgver = 1.0-1\narch = x86_64\n',
+                '.BUILDINFO': b'installed = python-3.14.0-1-x86_64\n',
                 'usr/share/cybexos/titlebars-build-id': b'CYBEXOS_HYPRLAND_BUILD_ID=' + b'a' * 40,
                 'usr/lib/cybexos/titlebars.so': Path('/proc/self/exe').read_bytes(),
             }))

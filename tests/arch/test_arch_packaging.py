@@ -62,7 +62,8 @@ done
 def read_pkgbuild(path):
     """The PKGBUILD's variables, as bash sees them after sourcing it."""
     out = subprocess.run(['bash', '--noprofile', '--norc', '-c', READ_PKGBUILD, 'read', str(path)],
-                         check=True, capture_output=True, env={'PATH': '/usr/bin:/bin'}).stdout
+                         check=True, capture_output=True,
+                         env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')}).stdout
     info = {'functions': set()}
     for record in out.decode().split('\0'):
         if not record:
@@ -374,7 +375,8 @@ Alias=dbus-org.freedesktop.UPower.PowerProfiles.service
         self.admin.mkdir()
 
     def generate(self, *args):
-        env = {'PATH': '/usr/bin:/bin', 'CYBEXOS_GENERATOR_UNIT_DIR': str(self.vendor),
+        env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+               'CYBEXOS_GENERATOR_UNIT_DIR': str(self.vendor),
                'CYBEXOS_GENERATOR_ETC_DIR': str(self.admin)}
         return subprocess.run(['sh', str(GENERATOR), *args], env=env, capture_output=True, text=True)
 
@@ -439,7 +441,8 @@ class Scripts(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def run_script(self, path, *args, env=None):
-        full = {'PATH': '/usr/bin:/bin', 'TMPDIR': str(self.tmp), **(env or {})}
+        full = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+                'TMPDIR': str(self.tmp), **(env or {})}
         return subprocess.run(['bash', str(path), *args], env=full, capture_output=True, text=True)
 
     def test_pacman_guard(self):

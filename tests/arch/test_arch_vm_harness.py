@@ -1,0 +1,393 @@
+"""Hermetic unit tests for arch/tests/vm_harness.py and arch/tests/test_transactional_vm.py.
+
+No KVM, QEMU, or network access required.
+"""
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'arch/tests'))
+
+import test_transactional_vm as tvm  # noqa: E402
+import vm_harness  # noqa: E402
+
+
+class WorkspaceIsolationTests(unittest.TestCase):
+    def test_workspace_uses_explicit_work_dir_and_overrides_xdg_and_tmp(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-ws-parent-') as parent:
+            parent_path = Path(parent)
+            polluted = {
+                'PATH': '/usr/bin:/bin',
+                'TMPDIR': '/tmp',
+                'XDG_RUNTIME_DIR': '/run/user/1000',
+            }
+            with vm_harness.VMWorkspace(parent_path, env=polluted) as ws:
+                root = ws.root
+                self.assertEqual(root.parent, parent_path.resolve())
+                self.assertTrue(ws.tmp_dir.is_dir())
+                self.assertTrue(ws.xdg_runtime_dir.is_dir())
+                self.assertEqual(stat.S_IMODE(ws.xdg_runtime_dir.stat().st_mode), 0o700)
+                env = ws.child_env(polluted)
+                self.assertEqual(env['TMPDIR'], str(ws.tmp_dir))
+                self.assertEqual(env['TEMP'], str(ws.tmp_dir))
+                self.assertEqual(env['TMP'], str(ws.tmp_dir))
+                self.assertEqual(env['XDG_RUNTIME_DIR'], str(ws.xdg_runtime_dir))
+                self.assertNotIn('/run/user/', env['XDG_RUNTIME_DIR'])
+            self.assertFalse(root.exists(), 'workspace was not removed on exit')
+
+    def test_workspace_uses_agent_resource_workspace_env(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-lease-ws-') as lease_dir:
+            lease_path = Path(lease_dir)
+            resolved = vm_harness.resolve_work_dir(
+                None, env={'AGENT_RESOURCE_WORKSPACE': str(lease_path)},
+            )
+            self.assertEqual(resolved, lease_path.resolve())
+            with vm_harness.VMWorkspace(
+                None, env={'AGENT_RESOURCE_WORKSPACE': str(lease_path)},
+            ) as ws:
+                self.assertEqual(ws.root.parent, lease_path.resolve())
+                self.assertEqual(ws.qmp_socket.parent, ws.root)
+
+    def test_workspace_cleans_up_on_exception(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-err-ws-') as parent:
+            captured_root: Path | None = None
+            with self.assertRaises(RuntimeError):
+                with vm_harness.VMWorkspace(parent) as ws:
+                    captured_root = ws.root
+                    (ws.disks_dir / 'dummy.qcow2').write_bytes(b'qcow2')
+                    raise RuntimeError('simulated failure')
+            self.assertIsNotNone(captured_root)
+            assert captured_root is not None
+            self.assertFalse(captured_root.exists(), 'workspace leaked after exception')
+
+    def test_ovmf_discovery_and_private_vars_copy(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-ovmf-') as tmp:
+            base = Path(tmp)
+            fw = base / 'ovmf'
+            fw.mkdir()
+            (fw / 'OVMF_CODE.fd').write_bytes(b'CODE')
+            (fw / 'OVMF_VARS.fd').write_bytes(b'VARS-ORIG')
+            code, vars_tpl = vm_harness.find_ovmf(env={'CYBEXOS_OVMF': str(fw)}, search_dirs=())
+            self.assertEqual(code, fw / 'OVMF_CODE.fd')
+            self.assertEqual(vars_tpl, fw / 'OVMF_VARS.fd')
+
+            with vm_harness.VMWorkspace(base / 'work') as ws:
+                private_vars = ws.prepare_ovmf_vars(vars_tpl)
+                self.assertEqual(private_vars.parent, ws.root)
+                self.assertEqual(private_vars.read_bytes(), b'VARS-ORIG')
+                private_vars.write_bytes(b'VARS-MUTATED')
+                self.assertEqual(vars_tpl.read_bytes(), b'VARS-ORIG')
+
+        with self.assertRaises(vm_harness.HarnessError):
+            vm_harness.find_ovmf(env={}, search_dirs=(Path('/nonexistent/cybexos-ovmf'),))
+
+
+class QemuCommandBuilderTests(unittest.TestCase):
+    def _config(self, base: Path, **overrides) -> vm_harness.VMConfig:
+        defaults = {
+            'disk': base / 'system.qcow2',
+            'ovmf_code': base / 'OVMF_CODE.fd',
+            'ovmf_vars': base / 'ovmf-vars.fd',
+            'qmp_socket': base / 'q.sock',
+        }
+        defaults.update(overrides)
+        return vm_harness.VMConfig(**defaults)
+
+    def test_kvm_and_tcg_commands_with_iso_and_shared_dir(self):
+        base = Path('/workspace/arch-run')
+        cmd_kvm = vm_harness.build_qemu_command(
+            self._config(base, use_kvm=True, iso=base / 'live.iso', shared_dir=base / 'share'),
+        )
+        self.assertEqual(cmd_kvm[0], 'qemu-system-x86_64')
+        self.assertIn('kvm', cmd_kvm)
+        self.assertIn('host', cmd_kvm)
+        self.assertIn('-cdrom', cmd_kvm)
+        self.assertIn(str(base / 'live.iso'), cmd_kvm)
+        self.assertIn('-fsdev', cmd_kvm)
+        self.assertIn(f'unix:{base / "q.sock"},server=on,wait=off', cmd_kvm)
+
+        cmd_tcg = vm_harness.build_qemu_command(self._config(base, use_kvm=False))
+        self.assertIn('tcg,thread=multi', cmd_tcg)
+        self.assertIn('max', cmd_tcg)
+        self.assertNotIn('-cdrom', cmd_tcg)
+
+    def test_require_kvm_fails_closed_without_kvm(self):
+        with self.assertRaises(vm_harness.HarnessError):
+            vm_harness.build_qemu_command(
+                self._config(Path('/workspace/run'), use_kvm=False, require_kvm=True),
+            )
+
+
+class FakeQMPServer:
+    """In-process AF_UNIX QMP responder for hermetic client testing."""
+
+    def __init__(self, socket_path: Path) -> None:
+        self.socket_path = socket_path
+        self.received: list[dict] = []
+        self._server: socket.socket | None = None
+        self._thread: threading.Thread | None = None
+
+    def __enter__(self) -> FakeQMPServer:
+        self._server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        raw = str(self.socket_path)
+        if len(raw.encode('utf-8')) <= vm_harness.UNIX_PATH_SAFE_LIMIT:
+            self._server.bind(raw)
+        else:
+            dir_fd = os.open(self.socket_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                self._server.bind(f'/proc/self/fd/{dir_fd}/{self.socket_path.name}')
+            finally:
+                os.close(dir_fd)
+        self._server.listen(4)
+        self._server.settimeout(5.0)
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+        return self
+
+    def _serve(self) -> None:
+        assert self._server is not None
+        while True:
+            try:
+                conn, _ = self._server.accept()
+            except OSError:
+                return
+            with conn:
+                stream = conn.makefile('rwb', buffering=0)
+                stream.write(b'{"QMP": {"version": {"qemu": {"major": 9}}}}\n')
+                while True:
+                    line = stream.readline()
+                    if not line:
+                        break
+                    req = json.loads(line)
+                    self.received.append(req)
+                    cmd = req.get('execute')
+                    if cmd == 'qmp_capabilities':
+                        stream.write(b'{"return": {}}\n')
+                    elif cmd == 'fail-me':
+                        stream.write(b'{"error": {"class": "GenericError", "desc": "boom"}}\n')
+                    elif cmd == 'screendump':
+                        # Emit an async event before the return payload to verify event skipping.
+                        stream.write(b'{"event": "RTC_CHANGE", "data": {}}\n')
+                        shot_path = Path(req['arguments']['filename'])
+                        shot_path.write_bytes(b'P6\n1 1\n255\n\x00\x00\x00')
+                        stream.write(b'{"return": {}}\n')
+                    elif cmd == 'quit':
+                        stream.write(b'{"return": {}}\n')
+                        return
+                    else:
+                        stream.write(b'{"return": {}}\n')
+
+    def __exit__(self, *_exc: object) -> None:
+        if self._server is not None:
+            self._server.close()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+
+class QMPAndSerialTests(unittest.TestCase):
+    def test_qmp_client_handshake_events_keys_screendump_and_power_off(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-qmp-') as tmp:
+            sock_path = Path(tmp) / 'q.sock'
+            with FakeQMPServer(sock_path) as server, vm_harness.QMPClient(sock_path) as client:
+                self.assertIn('QMP', client.greeting)
+                client.type_text('A!-', delay=0.0)
+                ppm = client.screendump(Path(tmp) / 'shot.ppm')
+                self.assertTrue(ppm.is_file())
+                with self.assertRaises(vm_harness.HarnessError):
+                    client.execute('fail-me')
+                client.system_reset()
+                client.inject_nmi()
+                client.force_power_off()
+
+            cmds = [item['execute'] for item in server.received]
+            self.assertEqual(cmds[0], 'qmp_capabilities')
+            self.assertIn('screendump', cmds)
+            self.assertIn('system_reset', cmds)
+            self.assertIn('inject-nmi', cmds)
+            self.assertIn('quit', cmds)
+            sendkeys = [
+                item['arguments']['command-line']
+                for item in server.received
+                if item['execute'] == 'human-monitor-command'
+            ]
+            self.assertEqual(sendkeys, ['sendkey shift-a', 'sendkey shift-1', 'sendkey minus'])
+
+    def test_qmp_connects_even_with_deep_workspace_path(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-deep-') as tmp:
+            deep = Path(tmp) / ('a' * 40) / ('b' * 40) / ('c' * 40)
+            deep.mkdir(parents=True)
+            sock_path = deep / 'q.sock'
+            self.assertGreater(len(str(sock_path)), vm_harness.UNIX_PATH_SAFE_LIMIT)
+            with FakeQMPServer(sock_path), vm_harness.QMPClient(sock_path) as client:
+                self.assertIn('QMP', client.greeting)
+
+    def test_serial_command_and_cleanup_on_exception(self):
+        class FakeProcess:
+            def __init__(self, responses: list[tuple[str, str]]) -> None:
+                self.responses = list(responses)
+                self.sent: list[str] = []
+                self.before = ''
+                self.match: object = None
+                self.terminated = False
+                self.closed = False
+                self._alive = True
+
+            def isalive(self) -> bool:
+                return self._alive
+
+            def sendline(self, line: str) -> None:
+                self.sent.append(line)
+
+            def expect(self, pattern: str, timeout: int = 0) -> int:
+                del timeout
+                if '_BEGIN' in pattern:
+                    self.before = ''
+                    return 0
+                body, rc = self.responses.pop(0)
+                self.before = body
+
+                class Match:
+                    def group(self_inner, idx: int) -> str:
+                        assert idx == 1
+                        return rc
+
+                self.match = Match()
+                return 0
+
+            def terminate(self, force: bool = False) -> None:
+                del force
+                self.terminated = True
+                self._alive = False
+
+            def close(self) -> None:
+                self.closed = True
+
+        with tempfile.TemporaryDirectory(prefix='cybexos-serial-') as tmp:
+            base = Path(tmp)
+            fw = base / 'ovmf'
+            fw.mkdir()
+            (fw / 'OVMF_CODE.fd').write_bytes(b'CODE')
+            (fw / 'OVMF_VARS.fd').write_bytes(b'VARS')
+            with vm_harness.VMWorkspace(base / 'work') as ws:
+                vm = vm_harness.ArchVM(ws, ws.disks_dir / 'sys.qcow2', ovmf_dir=fw)
+                fake = FakeProcess([('hello\n', '0'), ('bad\n', '42')])
+                with self.assertRaises(vm_harness.GuestCommandError):
+                    with vm:
+                        vm.process = fake
+                        vm.command_ready = True
+                        rc, out = vm.command('echo hello')
+                        self.assertEqual((rc, out), (0, 'hello\n'))
+                        vm.command('false')
+                self.assertTrue(fake.terminated)
+                self.assertTrue(fake.closed)
+                self.assertIsNone(vm.process)
+
+
+class LocalRepoServerTests(unittest.TestCase):
+    def test_serves_repo_channels_proxies_mirror_and_blocks_traversal_and_writes(self):
+        class UpstreamMirror(BaseHTTPRequestHandler):
+            def log_message(self, _fmt: str, *_args: object) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                body = f'upstream:{self.path}'.encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        upstream = HTTPServer(('127.0.0.1', 0), UpstreamMirror)
+        up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        up_thread.start()
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(upstream.shutdown)
+        mirror_url = f'http://127.0.0.1:{upstream.server_address[1]}'
+
+        with tempfile.TemporaryDirectory(prefix='cybexos-repo-http-') as tmp:
+            base = Path(tmp)
+            repo = base / 'repo'
+            channels = base / 'channels'
+            repo.mkdir()
+            channels.mkdir()
+            (base / 'secret.txt').write_text('top-secret', encoding='utf-8')
+            (repo / 'cybexos.db').write_bytes(b'DB-BYTES')
+            (channels / 'beta.json').write_text('{"channel":"beta"}\n', encoding='utf-8')
+
+            with vm_harness.LocalArchRepoServer(
+                repo_dir=repo, channels_dir=channels, mirror_url=mirror_url,
+            ) as srv:
+                self.assertTrue(srv.guest_repo_url.startswith('http://10.0.2.2:'))
+                with urllib.request.urlopen(srv.host_url + '/health', timeout=5) as resp:
+                    self.assertEqual(resp.read(), b'ok\n')
+                with urllib.request.urlopen(srv.host_url + '/repo/cybexos.db', timeout=5) as resp:
+                    self.assertEqual(resp.read(), b'DB-BYTES')
+                with urllib.request.urlopen(
+                    srv.host_url + '/channels/beta.json', timeout=5,
+                ) as resp:
+                    self.assertEqual(json.loads(resp.read()), {'channel': 'beta'})
+                with urllib.request.urlopen(
+                    srv.host_url + '/mirror/core/os/x86_64/core.db', timeout=5,
+                ) as resp:
+                    self.assertEqual(resp.read(), b'upstream:/core/os/x86_64/core.db')
+                with self.assertRaises(urllib.error.HTTPError) as traversal:
+                    urllib.request.urlopen(srv.host_url + '/repo/%2e%2e/secret.txt', timeout=5)
+                self.assertEqual(traversal.exception.code, 404)
+                traversal.exception.close()
+
+                post_req = urllib.request.Request(
+                    srv.host_url + '/repo/cybexos.db', data=b'x', method='POST',
+                )
+                with self.assertRaises(urllib.error.HTTPError) as write_err:
+                    urllib.request.urlopen(post_req, timeout=5)
+                self.assertEqual(write_err.exception.code, 405)
+                write_err.exception.close()
+                self.assertTrue(any(row['route'] == 'repo' for row in srv.summary()))
+
+
+class TransactionalCLIAndGatesTests(unittest.TestCase):
+    def test_gate_order_canary_subset_and_cli_parsing(self):
+        self.assertEqual(len(tvm.GATE_ORDER), 7)
+        self.assertEqual(tvm.arch_entry_id('1'), 'cybexos-generations>cybexos-arch-1')
+        parser = tvm.build_parser()
+        full_args = parser.parse_args(['--disk', '/tmp/arch.qcow2', '--case', 'encrypted'])
+        self.assertEqual(tvm.resolve_gates(full_args), list(tvm.GATE_ORDER))
+
+        canary_args = parser.parse_args(['--disk', '/tmp/arch.qcow2', '--mode', 'canary'])
+        self.assertEqual(tvm.resolve_gates(canary_args), list(tvm.CANARY_GATES))
+
+        custom_args = parser.parse_args([
+            '--disk', '/tmp/arch.qcow2',
+            '--gates', 'boot-layout,dkms-fail-closed,space-exhaustion-guard',
+        ])
+        self.assertEqual(
+            tvm.resolve_gates(custom_args),
+            ['boot-layout', 'dkms-fail-closed', 'space-exhaustion-guard'],
+        )
+
+        bad_args = parser.parse_args(['--disk', '/tmp/arch.qcow2', '--gates', 'nonexistent'])
+        with self.assertRaises(ValueError):
+            tvm.resolve_gates(bad_args)
+
+        with patch('builtins.print') as mock_print:
+            rc = tvm.main(['--list-gates'])
+        self.assertEqual(rc, 0)
+        listed = json.loads(mock_print.call_args.args[0])
+        self.assertEqual(listed['full'], list(tvm.GATE_ORDER))
+        self.assertEqual(listed['canary'], list(tvm.CANARY_GATES))
+
+
+if __name__ == '__main__':
+    unittest.main()

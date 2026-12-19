@@ -1,0 +1,181 @@
+name: Arch qualification
+# Runs independently of nixos.yml on The Beast's disposable isolated runners
+# (never blocks NixOS, never pushes main, and carries zero signing credentials).
+# A run using a custom mirror snapshot says so in its title; release/publish
+# --require-arch counts only runs with the plain title for the exact commit.
+run-name: ${{ inputs.mirror_url && format('Arch qualification (mirror {0})', inputs.mirror_url) || 'Arch qualification' }}
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Space-separated [cybexos] package names to build (empty for all allowed packages)'
+        required: false
+        default: ''
+      mirror_url:
+        description: 'Optional Arch mirror snapshot URL (empty uses default mirror)'
+        required: false
+        default: ''
+      case:
+        description: 'Arch VM qualification case(s)'
+        type: choice
+        options:
+          - both
+          - encrypted
+          - plain
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arch-packages-and-checks:
+    runs-on: [self-hosted, linux, x64, cybexos-isolated]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+      - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+      - run: python3 -B scripts/ci-nix-cache prepare
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            max-jobs = 4
+            cores = 0
+            extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
+            fallback = true
+
+      - name: Run source, linter and Arch unit regression tests
+        run: scripts/once-more nix develop -c tests/run
+
+      - name: Build unsigned [cybexos] PKGBUILDs in isolated clean Arch container
+        env:
+          REQUESTED_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          # Builder isolation: ensure zero signing or upload credentials exist.
+          unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY \
+            CYBEXOS_R2_ENDPOINT CYBEXOS_R2_ACCESS_KEY_ID CYBEXOS_R2_SECRET_ACCESS_KEY \
+            CYBEXOS_SIGNING_KEY GPG_AGENT_INFO GNUPGHOME
+          staging=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cybexos-arch-pkg-XXXXXX")
+          trap 'rm -rf "$staging"' EXIT
+          mkdir -p "$staging/out" "$staging/tmp"
+          export TMPDIR="$staging/tmp"
+
+          if [ -n "$REQUESTED_PACKAGES" ]; then
+            read -ra pkgs <<< "$REQUESTED_PACKAGES"
+          else
+            mapfile -t pkgs < <(python3 -I -c 'import json; print("\n".join(json.load(open("arch/repo/allowlist.json"))["allowedPackages"]))')
+          fi
+          recipes=()
+          for pkg in "${pkgs[@]}"; do
+            if [ -d "arch/packages/$pkg" ]; then
+              recipes+=("/src/arch/packages/$pkg")
+            fi
+          done
+          test "${#recipes[@]}" -gt 0
+
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$staging/out:/out" \
+            -w /src \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              pacman-key --init
+              pacman -Sy --noconfirm --needed base-devel python git zstd binutils
+              useradd -m builder
+              chown -R builder:builder /out
+              su - builder -c "$(printf "%q " python3 -B /src/arch/repo/build-repo --makepkg --output /out/bundle "$@")"
+            ' _ "${recipes[@]}"
+
+          test -f "$staging/out/bundle/build-manifest.json"
+          {
+            echo "### Arch unsigned package build"
+            echo "Built ${#recipes[@]} recipe(s) without signing credentials."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run shared QML/Quickshell checks against rolling Arch Qt6
+        run: |
+          set -euo pipefail
+          staging=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cybexos-arch-shell-XXXXXX")
+          trap 'rm -rf "$staging"' EXIT
+          mkdir -p "$staging/tmp" "$staging/xdg"
+          chmod 700 "$staging/xdg"
+
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$staging/tmp:/tmp" \
+            -v "$staging/xdg:/xdg" \
+            -e TMPDIR=/tmp \
+            -e XDG_RUNTIME_DIR=/xdg \
+            -e CYBEXOS_TEST_FONTS_ETC=/etc/fonts \
+            -w /src \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              pacman -Sy --noconfirm --needed python fontconfig noto-fonts ttf-jetbrains-mono \
+                qt6-base qt6-declarative sway wlroots nodejs
+              tests/shell-checks
+            '
+
+      - name: Keep what this runner built
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: python3 -B scripts/ci-nix-cache save
+
+  arch-vm-qualification:
+    runs-on: [self-hosted, linux, x64, cybexos-isolated]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+      - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+      - run: python3 -B scripts/ci-nix-cache prepare
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            max-jobs = 4
+            cores = 0
+            extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
+            fallback = true
+      - run: python3 -B scripts/check-ci-capacity --vm --memory-gib 20
+
+      - name: Run Arch transactional VM qualification with KVM
+        env:
+          VM_CASE: ${{ inputs.case || 'both' }}
+          MIRROR_URL: ${{ inputs.mirror_url }}
+        run: |
+          set -euo pipefail
+          staging=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cybexos-arch-vm-XXXXXX")
+          trap 'rm -rf "$staging"' EXIT
+          mkdir -p "$staging/vm" "$staging/tmp" "$staging/xdg"
+          chmod 700 "$staging/xdg"
+          export TMPDIR="$staging/tmp"
+          export XDG_RUNTIME_DIR="$staging/xdg"
+          export AGENT_RESOURCE_WORKSPACE="$staging/vm"
+
+          nix build .#iso -L --out-link "$staging/iso-result"
+          image=$(echo "$staging"/iso-result/iso/*.iso)
+          test -f "$image"
+
+          vm_args=(
+            --iso "$image"
+            --case "$VM_CASE"
+            --mode full
+            --work-dir "$staging/vm"
+            --require-kvm
+            --output "$staging/arch-vm-evidence.json"
+          )
+          if [ -n "$MIRROR_URL" ]; then
+            vm_args+=(--mirror-url "$MIRROR_URL")
+          fi
+          nix develop -c python3 -B arch/tests/test_transactional_vm.py "${vm_args[@]}"
+
+      - name: Keep what this runner built
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: python3 -B scripts/ci-nix-cache save
