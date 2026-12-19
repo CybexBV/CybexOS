@@ -199,12 +199,13 @@ def build_arch_manifest(*, channel, serial, db_sha256, packages, db_sig_sha256=N
 
 
 def sign_arch_manifest(manifest, *, key_id=DEFAULT_KEY_ID, private_key_path=DEFAULT_KEY_PATH,
-                       keys=TRUSTED_KEYS, now=None):
+                       keys=TRUSTED_KEYS, now=None, require_db_sig=True):
     """Verify the exact signed envelope with the updater before publication."""
     if key_id == ARCH_CANARY_KEY_ID:
         raise Failure('A canary key cannot sign Arch generations')
     data = sign_manifest(manifest, key_id, private_key_path)
-    verify_arch_manifest(data, channel=manifest['channel'], keys=keys, now=now)
+    verify_arch_manifest(data, channel=manifest['channel'], keys=keys, now=now,
+                         require_db_sig=require_db_sig)
     return data
 
 

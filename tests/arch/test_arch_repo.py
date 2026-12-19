@@ -267,6 +267,7 @@ class Signing(unittest.TestCase):
             script.chmod(0o755)
             env['PATH'] = f'{self.root}:{env["PATH"]}'
         proc = subprocess.run([REPO / 'publish-repo', '--channel', 'beta', '--dry-run',
+                               '--allow-unsigned-db',
                                '--key', self.key, '--key-id', 'arch-2', '--keys',
                                self.root / 'keys', *args], env=env, capture_output=True)
         if error:
@@ -276,7 +277,8 @@ class Signing(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         path = self.root / 'previous'
         path.write_bytes(proc.stdout)
-        return trust.verify_arch_manifest(proc.stdout, channel='beta', keys=self.keys)
+        return trust.verify_arch_manifest(proc.stdout, channel='beta', keys=self.keys,
+                                          require_db_sig=False)
 
     def desc(self):
         sha = hashlib.sha256(self.package.read_bytes()).hexdigest()
@@ -291,19 +293,55 @@ class Signing(unittest.TestCase):
         self.assertEqual(initial['serial'], 1)
         self.assertEqual(initial['packages'][FILENAME]['sha256'], BUILD['digest'](self.package))
         self.assertNotIn('testedSnapshotUrl', initial)
+        self.assertIsNone(initial['dbSigSha256'])
+        with self.assertRaises(Failure):
+            trust.verify_arch_manifest((self.root / 'previous').read_bytes(), channel='beta',
+                                       keys=self.keys)
+        previous = self.root / 'previous'
+        opts = ['--bundle', self.input, '--previous', previous]
+        self.dry_run(*opts, '--offline-hold', error='--hold-reason')
+        self.dry_run(*opts, '--hold-reason', 'alone', error='--offline-hold')
+        held = self.dry_run(*opts, '--offline-hold', '--hold-reason', 'emergency')
+        self.assertEqual((held['hold'], held['holdReason']), (True, 'emergency'))
+        preserved = self.dry_run(*opts)
+        self.assertEqual((preserved['hold'], preserved['holdReason']), (True, 'emergency'))
+        cleared = self.dry_run(*opts, '--clear-offline-hold')
+        self.assertEqual((cleared['hold'], cleared['holdReason']), (False, None))
+
+    def test_live_bundle_requires_gpg_before_accessing_r2(self):
+        for extra in ([], ['--allow-unsigned-db']):
+            cmd = [REPO / 'publish-repo', '--channel', 'stable', '--approve-signing',
+                   '--bundle', self.root, *extra]
+            with self.subTest(extra=extra):
+                result = subprocess.run(cmd, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--gpg-key', result.stderr)
+
+    def test_signing_requires_database_signature_by_default(self):
+        with self.assertRaises(Failure):
+            r2_manifest.sign_arch_manifest(self.manifest | {'dbSigSha256': None}, key_id='arch-2',
+                                           private_key_path=self.key, keys=self.keys, now=NOW)
 
     def test_canary_dry_run_and_scope(self):
         keys = self.root / 'canary.keys'
         keys.write_text(json.dumps(self.canary_keys))
         cmd = [REPO / 'publish-repo', '--channel', 'beta', '--dry-run', '--key', self.canary,
-               '--key-id', 'arch-canary-1', '--keys', keys, '--tested-snapshot-url', SNAPSHOT]
+               '--key-id', 'arch-canary-1', '--keys', keys, '--hold-only']
         previous = self.root / 'previous-hold'
-        previous.write_bytes(subprocess.check_output([*cmd, '--write-hold', 'canary failed']))
+        hold = ['--mode', 'set', '--hold-reason', 'canary failed']
+        snapshot = ['--tested-snapshot-url', SNAPSHOT]
+        for invalid in ([*hold, *snapshot], ['--mode', 'clear'], ['--mode', 'set'],
+                        [*hold, '--offline-hold'], [*hold, '--clear-offline-hold']):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(subprocess.run([*cmd, *invalid], capture_output=True).returncode, 2)
+        previous.write_bytes(subprocess.check_output([*cmd, *hold]))
         held = trust.verify_arch_hold(previous.read_bytes(), channel='beta', keys=self.canary_keys)
         self.assertEqual((held['serial'], held['hold'], held['reason']), (1, True, 'canary failed'))
-        data = subprocess.check_output([*cmd, '--previous', previous, '--clear-hold'])
+        self.assertIsNone(held['testedSnapshotUrl'])
+        data = subprocess.check_output([*cmd, '--previous', previous, '--mode', 'clear', *snapshot])
         clear = trust.verify_arch_hold(data, channel='beta', keys=self.canary_keys)
         self.assertEqual((clear['serial'], clear['hold'], clear['reason']), (2, False, None))
+        self.assertEqual(clear['testedSnapshotUrl'], SNAPSHOT)
         self.assertEqual(set(clear), trust.ARCH_HOLD_FIELDS)
         merged = trust.merge_arch_hold(self.manifest, clear)
         self.assertTrue(merged['hold'], 'canary cannot lift an offline hold')
@@ -351,7 +389,8 @@ class Signing(unittest.TestCase):
             r2_manifest.sign_arch_hold(record, key_id='arch-2', private_key_path=self.key, keys=keys)
         for change in (dict(kind='repo'), dict(packages={}), dict(repoUrl='https://invalid'),
                        dict(dbSha256='a' * 64), dict(hold=1), dict(serial=True), dict(hold=True),
-                       dict(reason='bad'), dict(testedSnapshotUrl='https://other.invalid/$repo/os/$arch'),
+                       dict(reason='bad'), dict(testedSnapshotUrl=None), dict(hold=True, reason='bad'),
+                       dict(testedSnapshotUrl='https://other.invalid/$repo/os/$arch'),
                        dict(testedSnapshotUrl=SNAPSHOT.replace('/12/', '/13/'))):
             with self.subTest(change=change):
                 envelope = json.loads(trust.sign_manifest(record | change, 'other', self.canary))
@@ -364,12 +403,13 @@ class Signing(unittest.TestCase):
     def test_canary_only_writes_one_object_even_after_expiry(self):
         publish, client = PUBLISH['publish'], Mock()
         old = r2_manifest.build_arch_hold(channel='beta', serial=9, hold=False,
+                                         tested_snapshot_url=SNAPSHOT,
                                          issued_at='2020-01-01T00:00:00Z')
         previous = trust.sign_manifest(old, 'arch-canary-1', self.canary)
         client.read_channel.side_effect = lambda _: (
             (client.put_object.call_args.args[1], 'new') if client.put_object.called else (previous, 'old'))
         args = SimpleNamespace(channel='beta', bundle=None, key=self.canary, key_id='arch-canary-1',
-                               dry_run=False, clear_hold=False, write_hold='failed', tested_snapshot_url=SNAPSHOT)
+                               dry_run=False, mode='set', hold_reason='failed', tested_snapshot_url=None)
         with patch.dict(publish.__globals__, ARCH_CANARY_KEYS=self.canary_keys, load_r2_config=dict,
                         R2Client=lambda _: client, prepare=Mock(side_effect=AssertionError)):
             data = publish(args, self.root)
@@ -434,7 +474,9 @@ class Signing(unittest.TestCase):
             self.assertEqual(set(repo['packages']), {FILENAME, keyring.name})
             self.assertEqual(repo['dbSigSha256'], BUILD['digest'](output / 'repo/cybexos.db.sig'))
             hold_data = (output / 'channels' / f'{channel}-hold.json').read_bytes()
-            self.assertFalse(trust.verify_arch_hold(hold_data, keys=keys, channel=channel)['hold'])
+            record = trust.verify_arch_hold(hold_data, keys=keys, channel=channel)
+            self.assertFalse(record['hold'])
+            self.assertTrue(record['testedSnapshotUrl'].endswith('/$repo/os/$arch'))
 
     def test_canary_credentials_use_the_explicit_bucket_endpoint(self):
         env = {'CYBEXOS_R2_ENDPOINT': 'https://storage.invalid', 'R2_ACCESS_KEY_ID': 'fixture',
@@ -445,8 +487,11 @@ class Signing(unittest.TestCase):
 
     def test_trial_replaces_only_the_hold_in_the_disposable_guest(self):
         from arch.tests import vm_harness
-        vm_harness.create_canary_trial(self.root, 'beta')
+        vm_harness.create_canary_trial(self.root, 'beta', SNAPSHOT.removesuffix('/$repo/os/$arch'))
         keys = json.loads((self.root / 'trust-keys.json').read_bytes())
+        data = (self.root / 'channels/beta-hold.json').read_bytes()
+        self.assertEqual(trust.verify_arch_hold(data, keys=keys, channel='beta')['testedSnapshotUrl'],
+                         SNAPSHOT)
         self.assertTrue(keys.pop('arch-canary-1').startswith('-----BEGIN PUBLIC KEY-----'))
         self.assertEqual(keys, trust.TRUSTED_KEYS)
         self.assertFalse((self.root / 'trial.key').exists())
@@ -466,14 +511,20 @@ class Signing(unittest.TestCase):
         previous = trust.sign_manifest(self.manifest, 'arch-2', self.key)
         client.read_channel.return_value = previous, '"v5"'
         args = SimpleNamespace(channel='beta', bundle=self.root, key=self.key, key_id='arch-2',
-                               dry_run=False, gpg_key=None)
-        metadata = {'packages': self.manifest['packages'], 'db_sha256': 'd' * 64}
+                               dry_run=False, gpg_key='fixture', offline_hold=False,
+                               clear_offline_hold=False, allow_unsigned_db=False)
+        metadata = {'packages': self.manifest['packages'], 'db_sha256': 'd' * 64,
+                    'db_sig_sha256': None}
         db = self.root / 'db'
         db.write_bytes(b'fixture')
-        objects = {'cybexos.db': db, FILENAME: db, 'build-manifest.json': db}
+        objects = {'cybexos.db': db, 'cybexos.db.sig': db, FILENAME: db, 'build-manifest.json': db}
         with patch.dict(publish.__globals__, TRUSTED_KEYS=self.keys, load_r2_config=dict,
                         R2Client=lambda _: client, prepare=lambda *_: (metadata, objects)):
             client.head_object.return_value = (False, 0, '')
+            with self.assertRaisesRegex(Failure, 'signed pacman database'):
+                publish(args, self.root)
+            client.put_object.assert_not_called()
+            metadata['db_sig_sha256'] = BUILD['digest'](db)
             client.put_object.side_effect = [None, Failure('interrupted')]
             with self.assertRaisesRegex(Failure, 'interrupted'):
                 publish(args, self.root)

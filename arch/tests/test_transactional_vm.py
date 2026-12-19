@@ -27,6 +27,7 @@ if str(HERE) not in sys.path:
 from vm_harness import (  # noqa: E402
     DEFAULT_PASSWORD,
     DEFAULT_USERNAME,
+    MIRROR_SUFFIX,
     ArchVM,
     HarnessError,
     LocalArchRepoServer,
@@ -51,6 +52,7 @@ CANARY_GATES: tuple[str, ...] = (
 )
 
 ENTRY_PREFIX = 'cybexos-generations>cybexos-arch-'
+SERIAL_CONSOLE = 'console=ttyS0,115200n8'
 
 
 def arch_entry_id(root_id: str) -> str:
@@ -178,10 +180,9 @@ def configure_guest_staging_sources(
     if repo_server is None:
         return {'configured': False}
     configured: dict[str, Any] = {'configured': True}
-    if repo_server.mirror_url:
-        mirror_line = f'Server = {repo_server.guest_mirror_url}\n'
-        vm.upload_file('/etc/pacman.d/mirrorlist', mirror_line, mode='0644')
-        configured['mirrorUrl'] = repo_server.guest_mirror_url
+    mirror = repo_server.guest_mirror_url if repo_server.mirror_url else 'https://geo.mirror.pkgbuild.com/$repo/os/$arch'
+    vm.upload_file('/etc/pacman.d/mirrorlist', f'Server = {mirror}\n', mode='0644')
+    configured['mirrorUrl'] = mirror
     if repo_server.repo_dir is not None:
         script = (
             "python3 - <<'PY'\n"
@@ -219,6 +220,7 @@ def install_arch_from_iso(
     username: str = DEFAULT_USERNAME,
     password: str = DEFAULT_PASSWORD,
     repo_server: LocalArchRepoServer | None = None,
+    rolling: bool = False,
 ) -> dict[str, Any]:
     """Perform an unattended fresh Arch Linux installation from the shared live ISO."""
     plan: dict[str, Any] = {
@@ -244,11 +246,12 @@ def install_arch_from_iso(
     }
     vm.upload_file('/run/qa-arch-plan.json', json.dumps(plan) + '\n', mode='0600')
     secrets = json.dumps({'password': password})
-    env_parts: list[str] = []
+    env_parts = [f'CYBEXOS_EXTRA_KERNEL_PARAMS={SERIAL_CONSOLE}']
     if repo_server is not None and repo_server.repo_dir is not None:
         env_parts.append(f'CYBEXOS_ARCH_REPO_URL={shlex.quote(repo_server.guest_repo_url)}')
-    if repo_server is not None and repo_server.mirror_url:
-        env_parts.append(f'CYBEXOS_ARCH_MIRROR={shlex.quote(repo_server.guest_mirror_url)}')
+    if repo_server is not None and (rolling or repo_server.mirror_url):
+        mirror = repo_server.guest_baseline_url if rolling else repo_server.guest_mirror_url
+        env_parts.append(f'CYBEXOS_ARCH_MIRROR={shlex.quote(mirror)}')
     bootstrap_ca = ''
     if repo_server is not None and repo_server.ca_path:
         # The bootstrap has its own CA store and clears SSL_CERT_FILE. Install
@@ -263,7 +266,7 @@ def install_arch_from_iso(
             ca_pid=$!
             trap 'kill "$ca_pid" 2>/dev/null || true' EXIT
         """
-    env_prefix = ('env ' + ' '.join(env_parts) + ' ') if env_parts else ''
+    env_prefix = 'env ' + ' '.join(env_parts) + ' '
     vm.run_stdout(
         'systemctl stop cybexos-installer-ui.service cybexos-installerd.service || true\n'
         f'{bootstrap_ca}'
@@ -273,7 +276,10 @@ def install_arch_from_iso(
         + ('\nwait "$ca_pid"\ntrap - EXIT' if bootstrap_ca else ''),
         timeout=10800,
     )
-    return {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
+    result = {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
+    if rolling and repo_server is not None:
+        result['baselineUrl'] = repo_server.baseline_url
+    return result
 
 
 # ---- Council Phase 1 Acceptance Gates ---------------------------------------
@@ -316,12 +322,15 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
         '    "localDbExists": Path("/usr/lib/sysimage/pacman/local").is_dir(),\n'
         '    "repoOrder": sections,\n'
         '    "cmdline": cmdline,\n'
+        '    "params": json.loads(Path("/etc/cybexos/machine.json").read_text()).get("extraKernelParams", []),\n'
         '    "hasSdEncrypt": "sd-encrypt" in mkinitcpio,\n'
         '    "efiboot": efiboot,\n'
         '}))\n'
         'PY'
     )
     info = vm.run_json(check_script, timeout=120)
+    if SERIAL_CONSOLE not in info['params'] or SERIAL_CONSOLE not in info['cmdline'].split():
+        raise HarnessError('Missing persistent Arch VM serial console')
     for key in ('grubEfi', 'fallbackEfi', 'grubCfg', 'grubenv'):
         if not info[key]:
             raise HarnessError(f'Missing required standalone GRUB artifact: {key}')
@@ -365,6 +374,32 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
     }
 
 
+def installed_packages(vm: ArchVM) -> dict[str, str]:
+    return vm.run_json("""python3 - <<'PY'
+import json, subprocess
+lines = subprocess.check_output(['pacman', '-Q'], text=True).splitlines()
+print(json.dumps(dict(line.split() for line in lines)))
+PY""", timeout=120)
+
+
+def upgraded_package(vm: ArchVM, before: dict[str, str]) -> dict[str, str]:
+    """Prove a package present in the old root actually advanced in the trial."""
+    after = installed_packages(vm)
+    for name in sorted(before.keys() & after.keys()):
+        old, new = before[name], after[name]
+        if old != new and int(vm.run_stdout(shlex.join(['vercmp', new, old]), timeout=30)) > 0:
+            return {'name': name, 'before': old, 'after': new}
+    raise HarnessError('No installed package version increased in the trial root')
+
+
+def confirm_trial(vm: ArchVM, *, encrypted: bool, password: str) -> None:
+    wait_update_state(vm, ('awaiting-login',), timeout=300)
+    vm.run_stdout('cybexos-health system', timeout=180)
+    vm.login_desktop(encrypted=encrypted, password=password)
+    vm.run_stdout('cybex update confirm --json', timeout=300)
+    wait_update_state(vm, ('done',), timeout=300)
+
+
 def gate_rolling_upgrade_confirm(
     vm: ArchVM,
     *,
@@ -375,11 +410,12 @@ def gate_rolling_upgrade_confirm(
 ) -> dict[str, Any]:
     """Gate 2: Stage & apply a rolling upgrade, trial-boot into new root, confirm saved_entry."""
     configure_guest_staging_sources(vm, repo_server)
-    vm.run_stdout('cybex update automatic prepare off --json || true', timeout=60)
-    vm.run_stdout('cybex update automatic confirm off --json || true', timeout=60)
+    vm.run_stdout('cybex update automatic prepare off --json', timeout=60)
+    vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
 
     before_root = active_root_id(vm)
     before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
+    before_packages = installed_packages(vm)
 
     scope = 'both' if repo_server is not None else 'upstream'
     previous_tx = request_stage(vm, scope)
@@ -394,6 +430,13 @@ def gate_rolling_upgrade_confirm(
     applied = wait_update_state(vm, ('awaiting-boot',), timeout=300)
     pending = vm.run_json('cat /var/lib/cybexos/pending.json', timeout=60)
     candidate_root = pending['snapshotId']
+    if SERIAL_CONSOLE not in pending['kernelParams']:
+        raise HarnessError('Trial GRUB entry lost the serial console')
+    if repo_server is not None and repo_server.canary_channel:
+        expected = repo_server.mirror_url + MIRROR_SUFFIX
+        if (pending['channel'] != repo_server.canary_channel or pending['mirror'] != expected
+                or pending.get('testedSnapshotUrl') != expected):
+            raise HarnessError('Staged channel or snapshot differs from the requested canary')
     if candidate_root == before_root:
         raise HarnessError(f'Staged update did not allocate a new root snapshot ({before_root})')
 
@@ -415,10 +458,8 @@ def gate_rolling_upgrade_confirm(
     if after_boot_env.get('next_entry'):
         raise HarnessError(f'GRUB did not consume one-shot next_entry: {after_boot_env}')
 
-    wait_update_state(vm, ('awaiting-login', 'done'), timeout=300)
-    vm.run_stdout('cybexos-health system', timeout=180)
-    vm.run_stdout('cybex update confirm --json', timeout=300)
-    wait_update_state(vm, ('done',), timeout=300)
+    upgrade = upgraded_package(vm, before_packages)
+    confirm_trial(vm, encrypted=encrypted, password=password)
 
     confirmed_env = read_grubenv(vm)
     if confirmed_env.get('saved_entry') != arch_entry_id(candidate_root):
@@ -432,6 +473,9 @@ def gate_rolling_upgrade_confirm(
         'afterRoot': candidate_root,
         'beforeKernel': before_kernel,
         'afterKernel': vm.run_stdout('uname -r', timeout=30).strip(),
+        'upgradedPackage': upgrade,
+        'channel': pending['channel'],
+        'mirror': pending['mirror'],
         'appliedState': applied.get('state'),
     }
 
@@ -443,7 +487,7 @@ def gate_unconfirmed_trial_fallback(
     password: str,
 ) -> dict[str, Any]:
     """Gate 3: Forced panic/power-cycle in an unconfirmed trial falls back automatically."""
-    vm.run_stdout('cybex update automatic confirm off --json || true', timeout=60)
+    vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
     good_root = active_root_id(vm)
 
     previous_tx = request_stage(vm, 'local')
@@ -505,7 +549,7 @@ def gate_rollback_password_continuity(
 ) -> dict[str, Any]:
     """Gate 4: Password change refused during awaiting-boot, survives explicit rollback."""
     rotated = 'Cybexos9!Rotated'
-    vm.run_stdout('cybex update automatic confirm off --json || true', timeout=60)
+    vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
     before_root = active_root_id(vm)
 
     # Stage and apply a candidate so state becomes awaiting-boot.
@@ -528,9 +572,7 @@ def gate_rollback_password_continuity(
 
     # Reboot into candidate and confirm it.
     vm.reboot(encrypted=encrypted, password=password)
-    wait_update_state(vm, ('awaiting-login', 'done'), timeout=300)
-    vm.run_stdout('cybex update confirm --json', timeout=300)
-    wait_update_state(vm, ('done',), timeout=300)
+    confirm_trial(vm, encrypted=encrypted, password=password)
     confirmed_root = active_root_id(vm)
 
     # Password change MUST succeed after confirmation.
@@ -845,19 +887,21 @@ def run_case(
                 vm.login(live=True)
                 evidence['install'] = install_arch_from_iso(
                     vm, encrypted=encrypted, repo_server=repo_server,
+                    rolling='rolling-upgrade-confirm' in gates,
                 )
                 vm.poweroff()
                 vm.iso = None
             vm.start()
             vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
-            evidence['gates'] = run_gates(
-                vm,
-                gates,
-                encrypted=encrypted,
-                password=DEFAULT_PASSWORD,
-                repo_server=repo_server,
-                screenshots=screenshots,
-            )
+            for gate in gates:
+                try:
+                    evidence['gates'].update(run_gates(
+                        vm, [gate], encrypted=encrypted, password=DEFAULT_PASSWORD,
+                        repo_server=repo_server, screenshots=screenshots,
+                    ))
+                except Exception as error:
+                    evidence.update(result='failed', failedGate=gate, error=str(error)[-6000:])
+                    return evidence
             evidence['result'] = 'passed'
     return evidence
 
@@ -894,11 +938,12 @@ def main(argv: list[str] | None = None) -> int:
             args.work_dir.mkdir(parents=True, exist_ok=True)
         if args.canary_channel:
             trial = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.work_dir)))
-            create_canary_trial(trial, args.canary_channel)
+            create_canary_trial(trial, args.canary_channel, args.mirror_url)
             args.test_keys = trial / 'trust-keys.json'
             args.channels_dir = trial / 'channels'
         repo_server: LocalArchRepoServer | None = None
-        if args.repo_dir is not None or args.channels_dir is not None or args.mirror_url:
+        if (args.repo_dir is not None or args.channels_dir is not None or args.mirror_url
+                or (args.iso and 'rolling-upgrade-confirm' in gates)):
             repo_server = stack.enter_context(
                 LocalArchRepoServer(
                     repo_dir=args.repo_dir,
@@ -930,6 +975,13 @@ def main(argv: list[str] | None = None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding='utf-8')
     print(rendered)
+    # A missing runner dependency, failed baseline install or boot-layout
+    # error says nothing about the snapshot. Only the rolling trial can hold it.
+    if args.canary_channel and any(
+        case['result'] == 'failed' and case.get('failedGate') != 'rolling-upgrade-confirm'
+        for case in report['cases'].values()
+    ):
+        return 2
     return 0 if report['result'] == 'passed' else 1
 
 

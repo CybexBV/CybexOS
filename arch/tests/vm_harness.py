@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -34,6 +35,8 @@ except ImportError:  # pragma: no cover - optional for unit tests without VM exe
 
 DEFAULT_PASSWORD = 'Cybexos8!'
 DEFAULT_USERNAME = 'cybexqa'
+ARCHIVE = 'https://archive.archlinux.org/repos/'
+MIRROR_SUFFIX = '/$repo/os/$arch'
 UNIX_PATH_SAFE_LIMIT = 100
 
 OVMF_SEARCH_DIRS = (
@@ -571,6 +574,9 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         if path.startswith('/repo/') and self.server.repo_dir is not None:
             self._serve_file(self.server.repo_dir, path[len('/repo/'):], 'repo')
             return
+        if path.startswith('/baseline/'):
+            self._proxy_mirror(path[len('/baseline/'):], self.server.baseline_url)
+            return
         if path.startswith('/mirror/'):
             self._proxy_mirror(path[len('/mirror/'):])
             return
@@ -581,21 +587,33 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         self.server.record(self.command, self.path, 'miss', 404)
 
 
-def create_canary_trial(output: Path, channel: str) -> None:
-    """Let an isolated trial test today's mirror even when yesterday's is held.
+def archive_snapshot(mirror_url: str | None = None) -> str:
+    """Return a dated archive root for the VM-only signed snapshot pin."""
+    if not mirror_url:
+        return ARCHIVE + datetime.now(UTC).strftime('%Y/%m/%d')
+    root = mirror_url.rstrip('/').removesuffix(MIRROR_SUFFIX)
+    if not re.fullmatch(re.escape(ARCHIVE) + r'[0-9]{4}/[0-9]{2}/[0-9]{2}', root):
+        raise ValueError('A canary needs a dated Arch Linux Archive snapshot')
+    datetime.strptime(root.removeprefix(ARCHIVE), '%Y/%m/%d')
+    return root
+
+
+def create_canary_trial(output: Path, channel: str, mirror_url: str) -> None:
+    """Let an isolated trial test the requested mirror even when yesterday's is held.
 
     The guest still authenticates the real offline generation. Only its daily
-    hold is local, with no snapshot pin that could supersede the mirror under test.
+    hold is local, pinned to the exact snapshot the workflow will advertise.
     """
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'release'))
     from r2_manifest import TRUSTED_KEYS, build_arch_hold, sign_arch_hold
 
+    snapshot = archive_snapshot(mirror_url) + MIRROR_SUFFIX
     key = output / 'trial.key'
     subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
     public = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
     keys = TRUSTED_KEYS | {'arch-canary-1': public}
-    record = build_arch_hold(channel=channel, serial=1, hold=False)
+    record = build_arch_hold(channel=channel, serial=1, hold=False, tested_snapshot_url=snapshot)
     signed = sign_arch_hold(record, keys=keys, private_key_path=key)
     key.unlink()
     (output / 'trust-keys.json').write_text(json.dumps(keys))
@@ -631,12 +649,13 @@ def create_test_repo(bundle: Path, keyring: Path, output: Path, gpg_key: str) ->
             subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
             keys[name] = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
         (output / 'trust-keys.json').write_text(json.dumps(keys))
+        snapshot = archive_snapshot() + MIRROR_SUFFIX
         for channel in ('stable', 'beta'):
             manifest = build_arch_manifest(channel=channel, serial=1, **metadata)
             data = sign_arch_manifest(manifest, key_id='arch-vm-test', keys=keys,
                                       private_key_path=work / 'arch-vm-test')
             (channels / f'{channel}.json').write_bytes(data)
-            hold = build_arch_hold(channel=channel, serial=1, hold=False)
+            hold = build_arch_hold(channel=channel, serial=1, hold=False, tested_snapshot_url=snapshot)
             data = sign_arch_hold(hold, keys=keys, private_key_path=work / 'arch-canary-1')
             (channels / f'{channel}-hold.json').write_bytes(data)
 
@@ -664,7 +683,12 @@ class LocalArchRepoServer(ThreadingHTTPServer):
     ) -> None:
         self.repo_dir = Path(repo_dir).resolve() if repo_dir is not None else None
         self.channels_dir = Path(channels_dir).resolve() if channels_dir is not None else None
-        self.mirror_url = mirror_url.rstrip('/').removesuffix('/$repo/os/$arch') if mirror_url else None
+        self.mirror_url = mirror_url.rstrip('/').removesuffix(MIRROR_SUFFIX) if mirror_url else None
+        # Install last week's packages for rolling trials. The updater then
+        # synchronizes against the dated target in the signed canary record.
+        target = self.mirror_url if self.mirror_url and self.mirror_url.startswith(ARCHIVE) else None
+        date = datetime.strptime(archive_snapshot(target).removeprefix(ARCHIVE), '%Y/%m/%d')
+        self.baseline_url = ARCHIVE + (date - timedelta(days=7)).strftime('%Y/%m/%d')
         self.canary_channel = canary_channel
         self.ca_path = None
         self._cert_dir = None
@@ -721,6 +745,10 @@ class LocalArchRepoServer(ThreadingHTTPServer):
     @property
     def guest_mirror_url(self) -> str:
         return f'{self.guest_url}/mirror/$repo/os/$arch'
+
+    @property
+    def guest_baseline_url(self) -> str:
+        return f'{self.guest_url}/baseline/$repo/os/$arch'
 
     def record(self, method: str, path: str, route: str, status: int) -> None:
         with self._lock:
@@ -897,11 +925,12 @@ class ArchVM:
         if live and server.canary_channel:
             self.upload_file('/run/qa-channel.json', json.dumps({'channel': server.canary_channel}))
             self.run_stdout('mount --bind /run/qa-channel.json "$(realpath /etc/cybexos/update.json)"')
-        if self.test_keys is None:
+        if self.test_keys is None and server.channels_dir is None:
             return
         forwarder = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/qualify-upgrade'))
         self.upload_file('/run/qa-forward.py', forwarder['FORWARDER'])
-        self.upload_file('/run/cybexos/trust-keys.json', self.test_keys.read_bytes())
+        if self.test_keys is not None:
+            self.upload_file('/run/cybexos/trust-keys.json', self.test_keys.read_bytes())
         self.run_stdout(f"""
             {{ grep -v 'download[.]cybex[.]net' /etc/hosts || true
                echo '127.0.0.1 download.cybex.net'
@@ -911,6 +940,30 @@ class ArchVM:
             systemd-run --unit=qa-arch-forward --collect "$(command -v python3)" -I /run/qa-forward.py 10.0.2.2 {server.port}
             curl -fsS --retry 10 --retry-all-errors --retry-delay 1 https://download.cybex.net/health
         """)
+
+    def login_desktop(self, *, encrypted: bool, password: str) -> None:
+        """Use encrypted autologin, or sign into the single-user SDDM greeter."""
+        if not encrypted:
+            self.run_stdout("""
+                for n in {1..60}; do
+                    if pgrep -u sddm -f '/sddm-greeter' >/dev/null; then
+                        sleep 2
+                        exit 0
+                    fi
+                    sleep 1
+                done
+                exit 1
+            """, timeout=75)
+            with self.qmp() as client:
+                client.type_text(password, delay=0.1)
+                client.send_key('ret')
+        self.run_stdout("""
+            for n in {1..90}; do
+                cybexos-health desktop-required && exit 0
+                sleep 2
+            done
+            exit 1
+        """, timeout=300)
 
     def command(self, script: str, *, timeout: int = 1800, check: bool = True) -> tuple[int, str]:
         if self.process is None:
