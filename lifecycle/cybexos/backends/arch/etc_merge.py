@@ -1,8 +1,10 @@
 """3-way `/etc` reconciliation and human-account merge for Arch Linux root snapshots."""
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
+import shutil
 import stat
 import time
 from typing import Any
@@ -38,11 +40,24 @@ LIVE_STATE_PREFIXES = ('NetworkManager/system-connections/',)
 DEFAULT_CANDIDATE_WINS = frozenset({
     'cybexos/components.json',
     'cybexos/software.json',
+    'cybexos/software-selected.json',
     'cybexos/release.json',
 })
+CYBEX_MANAGED_PREFIXES = ('cybexos/',)
 SKIP_PREFIXES = ('pacman.d/gnupg/',)
 
 CONFLICT_SUFFIX = '.cybexos-conflict'
+BACKUP_SUFFIX = '.cybexos-backup'
+
+
+@contextlib.contextmanager
+def _public_umask(mask: int = 0o022):
+    """Temporarily apply a public umask (0022) while writing candidate root files/dirs."""
+    previous = os.umask(mask)
+    try:
+        yield
+    finally:
+        os.umask(previous)
 
 
 def _is_human_id(value: int, name: str, minimum: int, maximum: int) -> bool:
@@ -267,6 +282,11 @@ def _read_text_with_mode(path: Path, default_mode: int) -> tuple[str | None, int
 
 def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str, Any]:
     """Reconcile human accounts (`UID >= 1000`) from `live_etc` into `target_etc`."""
+    with _public_umask(0o022):
+        return _reconcile_accounts_inner(live_etc, target_etc)
+
+
+def _reconcile_accounts_inner(live_etc: str | Path, target_etc: str | Path) -> dict[str, Any]:
     live = Path(live_etc)
     target = Path(target_etc)
     live_passwd, passwd_mode = _read_text_with_mode(
@@ -362,6 +382,8 @@ def _write_entry(
     root: Path,
     rel: str,
     entry: tuple[str, Any, int] | tuple[str, Any, int, int, int] | None,
+    *,
+    source_root: Path | None = None,
 ) -> None:
     path = root / rel
     if entry is None:
@@ -374,7 +396,7 @@ def _write_entry(
     else:
         kind, payload, mode = entry
         owner = None
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_parent_dirs(root, path.parent, source_root=source_root)
     if kind == 'symlink':
         tmp = path.with_name(f'.cybexos-link-{path.name}')
         tmp.unlink(missing_ok=True)
@@ -386,6 +408,62 @@ def _write_entry(
             path.unlink()
         atomic(path, payload, mode)
         _preserve_owner(path, owner)
+
+
+def _ensure_parent_dirs(root: Path, parent: Path, *, source_root: Path | None = None) -> None:
+    """Create missing parent directories under `root`, preserving sensitive source dir modes."""
+    if parent.exists():
+        return
+    try:
+        rel_parent = parent.relative_to(root)
+    except ValueError:
+        parent.mkdir(parents=True, exist_ok=True)
+        return
+    current = root
+    for part in rel_parent.parts:
+        current = current / part
+        if current.exists():
+            continue
+        dir_mode = 0o755
+        src_owner: tuple[int, int] | None = None
+        if source_root is not None:
+            src_dir = source_root / current.relative_to(root)
+            try:
+                st = os.lstat(src_dir)
+                if stat.S_ISDIR(st.st_mode):
+                    dir_mode = stat.S_IMODE(st.st_mode)
+                    src_owner = (st.st_uid, st.st_gid)
+            except OSError:
+                pass
+        current.mkdir(mode=dir_mode)
+        os.chmod(current, dir_mode)
+        _preserve_owner(current, src_owner)
+
+
+def _stage_conflict_proposal(staging_dir: Path, rel: str, cand_entry: tuple | None) -> Path | None:
+    """Write candidate's proposed file under `staging_dir / rel` (root-readable 0o700/0o600)."""
+    if cand_entry is None:
+        return None
+    rel_path = Path(rel)
+    if rel_path.is_absolute() or '..' in rel_path.parts:
+        raise Failure(f'Unsafe relative conflict path: {rel!r}')
+    staging_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(staging_dir, 0o700)
+    target = staging_dir / rel_path
+    current = staging_dir
+    for part in rel_path.parts[:-1]:
+        current = current / part
+        if not current.exists():
+            current.mkdir(mode=0o700)
+            os.chmod(current, 0o700)
+    kind = cand_entry[0]
+    payload = cand_entry[1]
+    if kind == 'symlink':
+        content = f'SYMLINK -> {payload}\n'.encode()
+        atomic(target, content, 0o600)
+    elif kind == 'file':
+        atomic(target, payload, 0o600)
+    return target
 
 
 def _walk_rel_files(root: Path) -> set[str]:
@@ -421,9 +499,22 @@ def _is_live_state(rel: str, candidate_wins: set[str]) -> bool:
 def _is_skipped(rel: str, candidate_wins: set[str]) -> bool:
     if rel in ACCOUNT_FILES or rel in candidate_wins:
         return True
-    if rel.endswith(CONFLICT_SUFFIX):
+    if rel.endswith(CONFLICT_SUFFIX) or rel.endswith(BACKUP_SUFFIX):
         return True
     return any(rel.startswith(prefix) for prefix in SKIP_PREFIXES)
+
+
+def _is_cybex_managed(rel: str, cand_entry: tuple | None) -> bool:
+    """True for files owned/generated by Cybex OS where candidate updates win cleanly."""
+    if rel in LIVE_STATE_FILES:
+        return False
+    if any(rel.startswith(prefix) for prefix in CYBEX_MANAGED_PREFIXES):
+        return True
+    if cand_entry is not None and cand_entry[0] == 'file':
+        head = cand_entry[1][:256]
+        if b'Managed by Cybex OS' in head:
+            return True
+    return False
 
 
 def reconcile(
@@ -433,7 +524,9 @@ def reconcile(
     *,
     policy: str = 'keep-live',
     conflict_report_path: str | Path | None = None,
+    conflict_staging_dir: str | Path | None = None,
     candidate_wins: set[str] | frozenset[str] = DEFAULT_CANDIDATE_WINS,
+    fail_on_conflict: bool = False,
 ) -> dict[str, Any]:
     """Perform full 3-way `/etc` reconciliation from `(base, live)` into `candidate`.
 
@@ -441,77 +534,165 @@ def reconcile(
       system accounts follow candidate.
     - Live machine-state files (timezone, locale, vconsole, hostname,
       NetworkManager connections, machine.json) survive from live.
+    - Cybex-managed config files let candidate win cleanly (saving live edits
+      to `<file>.cybexos-backup`).
     - Other modified `/etc` files undergo exact 3-way merge; true conflicts
-      write `<file>.cybexos-conflict` and are recorded in the conflict report.
+      write `<file>.cybexos-conflict`, stage candidate proposals under
+      `conflict_staging_dir` when given, and are recorded in the conflict report.
+    - When `fail_on_conflict=True`, conflicts are detected and staged BEFORE
+      mutating `candidate`, keeping the candidate clean for a later retry with
+      an explicit resolution policy.
     """
-    if policy not in ('keep-live', 'keep-candidate'):
+    policy_aliases = {
+        'keep-live': 'keep-live',
+        'keep-mine': 'keep-live',
+        'keep-candidate': 'keep-candidate',
+        'take-new': 'keep-candidate',
+    }
+    resolved_policy = policy_aliases.get(policy)
+    if resolved_policy is None:
         raise Failure(f'Unsupported /etc conflict policy: {policy!r}')
 
     base = Path(base_etc)
     live = Path(live_etc)
     candidate = Path(candidate_etc)
     wins = set(DEFAULT_CANDIDATE_WINS) | set(candidate_wins)
+    staging_dir = Path(conflict_staging_dir) if conflict_staging_dir is not None else None
+    if staging_dir is not None and staging_dir.exists() and not staging_dir.is_symlink():
+        shutil.rmtree(staging_dir)
 
-    accounts = reconcile_accounts(live, candidate)
-    all_paths = sorted(_walk_rel_files(base) | _walk_rel_files(live) | _walk_rel_files(candidate))
+    all_paths = sorted(
+        _walk_rel_files(base) | _walk_rel_files(live) | _walk_rel_files(candidate)
+    )
 
-    preserved_live_state: list[str] = []
-    kept_live: list[str] = []
-    took_candidate: list[str] = []
-    conflicts: list[dict[str, Any]] = []
+    if fail_on_conflict:
+        pre_conflicts: list[dict[str, Any]] = []
+        for rel in all_paths:
+            if _is_skipped(rel, wins) or _is_live_state(rel, wins):
+                continue
+            base_entry = _snapshot_entry(base, rel)
+            live_entry = _snapshot_entry(live, rel)
+            cand_entry = _snapshot_entry(candidate, rel)
+            if (live_entry == base_entry or cand_entry == base_entry
+                    or live_entry == cand_entry or _is_cybex_managed(rel, cand_entry)):
+                continue
+            conflict_rel = rel + CONFLICT_SUFFIX
+            proposed_path = (
+                _stage_conflict_proposal(staging_dir, rel, cand_entry)
+                if staging_dir is not None else None
+            )
+            pre_conflicts.append({
+                'path': '/etc/' + rel,
+                'livePath': '/etc/' + rel,
+                'relativePath': rel,
+                'proposedPath': str(proposed_path) if proposed_path is not None else None,
+                'conflictFile': '/etc/' + conflict_rel,
+                'kept': 'live' if resolved_policy == 'keep-live' else 'candidate',
+                'reason': 'Modified both locally and by the system update.',
+            })
+        if pre_conflicts:
+            if conflict_report_path is not None:
+                atomic(
+                    Path(conflict_report_path),
+                    {
+                        'schema': 1,
+                        'conflicts': pre_conflicts,
+                        'conflictsDir': str(staging_dir) if staging_dir is not None else None,
+                        'updatedAt': int(time.time()),
+                    },
+                    0o644,
+                )
+            return {
+                'accounts': {'humanUsers': [], 'files': []},
+                'preservedLiveState': [],
+                'keptLive': [],
+                'tookCandidate': [],
+                'managedBackups': [],
+                'conflicts': pre_conflicts,
+            }
 
-    for rel in all_paths:
-        if _is_skipped(rel, wins):
-            continue
-        base_entry = _snapshot_entry(base, rel)
-        live_entry = _snapshot_entry(live, rel)
-        cand_entry = _snapshot_entry(candidate, rel)
+    with _public_umask(0o022):
+        accounts = reconcile_accounts(live, candidate)
 
-        if _is_live_state(rel, wins):
-            if live_entry != cand_entry:
-                _write_entry(candidate, rel, live_entry)
-                preserved_live_state.append('/etc/' + rel)
-            continue
+        preserved_live_state: list[str] = []
+        kept_live: list[str] = []
+        took_candidate: list[str] = []
+        managed_backups: list[str] = []
+        conflicts: list[dict[str, Any]] = []
 
-        if live_entry == base_entry:
-            # No local edit on live: keep candidate's version (including updates/removals).
-            if cand_entry != base_entry:
+        for rel in all_paths:
+            if _is_skipped(rel, wins):
+                continue
+            base_entry = _snapshot_entry(base, rel)
+            live_entry = _snapshot_entry(live, rel)
+            cand_entry = _snapshot_entry(candidate, rel)
+
+            if _is_live_state(rel, wins):
+                if live_entry != cand_entry:
+                    _write_entry(candidate, rel, live_entry, source_root=live)
+                    preserved_live_state.append('/etc/' + rel)
+                continue
+
+            if live_entry == base_entry:
+                # No local edit on live: keep candidate's version (including updates/removals).
+                if cand_entry != base_entry:
+                    took_candidate.append('/etc/' + rel)
+                continue
+
+            if cand_entry == base_entry:
+                # Package did not change the file: preserve live's edit/addition/removal.
+                _write_entry(candidate, rel, live_entry, source_root=live)
+                kept_live.append('/etc/' + rel)
+                continue
+
+            if live_entry == cand_entry:
+                # Both changed identically.
+                continue
+
+            # Cybex-managed configs let candidate win cleanly and preserve user edit as backup.
+            if _is_cybex_managed(rel, cand_entry):
+                if live_entry is not None:
+                    backup_rel = rel + BACKUP_SUFFIX
+                    _write_entry(candidate, backup_rel, live_entry, source_root=live)
+                    managed_backups.append('/etc/' + backup_rel)
                 took_candidate.append('/etc/' + rel)
-            continue
+                continue
 
-        if cand_entry == base_entry:
-            # Package did not change the file: preserve live's edit/addition/removal.
-            _write_entry(candidate, rel, live_entry)
-            kept_live.append('/etc/' + rel)
-            continue
+            # True 3-way conflict: both live and candidate diverged from base.
+            conflict_rel = rel + CONFLICT_SUFFIX
+            if resolved_policy == 'keep-live':
+                _write_entry(candidate, rel, live_entry, source_root=live)
+                if cand_entry is not None:
+                    _write_entry(candidate, conflict_rel, cand_entry, source_root=candidate)
+                kept = 'live'
+            else:
+                if live_entry is not None:
+                    _write_entry(candidate, conflict_rel, live_entry, source_root=live)
+                kept = 'candidate'
 
-        if live_entry == cand_entry:
-            # Both changed identically.
-            continue
-
-        # True 3-way conflict: both live and candidate diverged from base.
-        conflict_rel = rel + CONFLICT_SUFFIX
-        if policy == 'keep-live':
-            _write_entry(candidate, rel, live_entry)
-            if cand_entry is not None:
-                _write_entry(candidate, conflict_rel, cand_entry)
-            kept = 'live'
-        else:
-            if live_entry is not None:
-                _write_entry(candidate, conflict_rel, live_entry)
-            kept = 'candidate'
-
-        conflicts.append({
-            'path': '/etc/' + rel,
-            'conflictFile': '/etc/' + conflict_rel,
-            'kept': kept,
-            'reason': 'Modified both locally and by the system update.',
-        })
+            proposed_path = (
+                _stage_conflict_proposal(staging_dir, rel, cand_entry)
+                if staging_dir is not None else None
+            )
+            conflicts.append({
+                'path': '/etc/' + rel,
+                'livePath': '/etc/' + rel,
+                'relativePath': rel,
+                'proposedPath': str(proposed_path) if proposed_path is not None else None,
+                'conflictFile': '/etc/' + conflict_rel,
+                'kept': kept,
+                'reason': 'Modified both locally and by the system update.',
+            })
 
     if conflict_report_path is not None:
         atomic(
             Path(conflict_report_path),
-            {'schema': 1, 'conflicts': conflicts, 'updatedAt': int(time.time())},
+            {
+                'schema': 1,
+                'conflicts': conflicts,
+                'conflictsDir': str(staging_dir) if staging_dir is not None else None,
+                'updatedAt': int(time.time()),
+            },
             0o644,
         )
 
@@ -520,5 +701,6 @@ def reconcile(
         'preservedLiveState': preserved_live_state,
         'keptLive': kept_live,
         'tookCandidate': took_candidate,
+        'managedBackups': managed_backups,
         'conflicts': conflicts,
     }

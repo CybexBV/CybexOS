@@ -285,6 +285,11 @@ def list_snapshots(roots_dir: str | Path) -> list[str]:
     )
 
 
+def list_roots(roots_dir: str | Path) -> list[str]:
+    """Alias for `list_snapshots` returning all managed `@roots/*` subvolume names."""
+    return list_snapshots(roots_dir)
+
+
 def snapshot(
     source: str | Path,
     dest: str | Path,
@@ -347,6 +352,34 @@ def _is_protected_name(name: str, protected_ids: set[str], active_id: str | None
     return name in protected_ids or canonical in protected_ids
 
 
+def _resolve_nested_subvol(target: Path, item: str) -> Path:
+    """Resolve a `btrfs subvolume list -o` path strictly inside `target`.
+
+    `btrfs subvolume list -o <path>` reports paths relative to `subvolid=5`
+    (e.g. `@roots/<snap>/var/lib/machines`), so resolve against the top-level
+    mountpoint (`roots_dir.parent`) first, while still supporting relative
+    paths returned by mocks and refusing anything outside `target`.
+    """
+    clean = item.strip().lstrip('/')
+    if not clean or '..' in Path(clean).parts:
+        raise Failure(f'Unsafe nested subvolume path {item!r} under "{target.name}".')
+    toplevel = target.parent.parent
+    roots_prefix = f'{target.parent.name}/{target.name}/'
+    if clean.startswith(roots_prefix):
+        candidate = toplevel / clean
+    elif clean.startswith(f'{target.name}/'):
+        candidate = target.parent / clean
+    else:
+        candidate = target / clean
+    resolved_target = target.resolve()
+    resolved_cand = candidate.resolve()
+    if not resolved_cand.is_relative_to(resolved_target) or resolved_cand == resolved_target:
+        raise Failure(
+            f'Refused to delete nested subvolume "{item}" outside "{target.name}".'
+        )
+    return candidate
+
+
 def delete_snapshot(
     path: str | Path,
     *,
@@ -386,7 +419,7 @@ def delete_snapshot(
             )
         # Delete deepest nested subvolumes first.
         for item in sorted(nested, key=lambda p: p.count('/'), reverse=True):
-            sub_target = target / item
+            sub_target = _resolve_nested_subvol(target, item)
             if sub_target.exists():
                 try:
                     runner('btrfs', 'subvolume', 'delete', str(sub_target), timeout=180)
@@ -420,12 +453,45 @@ def root_device(live_root: str | Path = '/', *, run: Any = None) -> str:
     return source
 
 
+def _mountinfo_entry(
+    mountpoint: Path,
+    mountinfo_path: str | Path = '/proc/self/mountinfo',
+) -> tuple[str, str, str] | None:
+    """Return `(fstype, super_opts, mount_root)` for `mountpoint` in mountinfo, or None."""
+    info = Path(mountinfo_path)
+    if not info.is_file():
+        return None
+    try:
+        text = info.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    targets = {str(mountpoint)}
+    with contextlib.suppress(OSError):
+        targets.add(str(mountpoint.resolve()))
+    found: tuple[str, str, str] | None = None
+    for line in text.splitlines():
+        if ' - ' not in line:
+            continue
+        left, right = line.split(' - ', 1)
+        left_parts = left.split()
+        right_parts = right.split()
+        if len(left_parts) < 6 or len(right_parts) < 3:
+            continue
+        mp = _unescape_mountinfo(left_parts[4])
+        if mp not in targets:
+            continue
+        mount_root = _unescape_mountinfo(left_parts[3])
+        found = (right_parts[0], right_parts[2], mount_root)
+    return found
+
+
 @contextlib.contextmanager
 def mount_toplevel(
     source: str,
     mountpoint: str | Path = DEFAULT_TOPLEVEL_MOUNT,
     *,
     run: Any = None,
+    mountinfo_path: str | Path = '/proc/self/mountinfo',
 ):
     """Mount the top-level Btrfs subvolume (`subvolid=5`) temporarily for `@roots` management."""
     if not isinstance(source, str) or not source.strip():
@@ -433,17 +499,38 @@ def mount_toplevel(
     runner = run or Runner()
     target = Path(mountpoint)
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    try:
-        runner('mount', '-t', 'btrfs', '-o', 'subvolid=5', source, str(target), timeout=60)
-    except (CommandFailure, Failure, OSError) as error:
-        raise Failure(
-            f'Could not mount the Btrfs top-level subvolume (subvolid=5) at {target}.'
-        ) from error
+    existing = _mountinfo_entry(target, mountinfo_path=mountinfo_path)
+    if existing is not None:
+        fstype, super_opts, mount_root = existing
+        opts = super_opts.split(',')
+        if fstype != 'btrfs' or ('subvolid=5' not in opts and mount_root != '/'):
+            raise Failure(
+                f'Mountpoint {target} is already mounted with unexpected filesystem ({fstype}).'
+            )
+    else:
+        try:
+            runner(
+                'mount', '-t', 'btrfs', '-o', 'nosuid,nodev,noexec,subvolid=5',
+                source, str(target), timeout=60,
+            )
+        except (CommandFailure, Failure, OSError) as error:
+            raise Failure(
+                f'Could not mount the Btrfs top-level subvolume (subvolid=5) at {target}.'
+            ) from error
+    body_failed = False
     try:
         yield target
+    except BaseException:
+        body_failed = True
+        raise
     finally:
-        with contextlib.suppress(CommandFailure, Failure, OSError):
+        try:
             runner('umount', str(target), timeout=60)
+        except (CommandFailure, Failure, OSError) as error:
+            if not body_failed:
+                raise Failure(
+                    f'Could not unmount the Btrfs top-level subvolume at {target}.'
+                ) from error
 
 
 @contextlib.contextmanager
@@ -453,6 +540,7 @@ def toplevel_roots(
     live_root: str | Path = '/',
     mountpoint: str | Path = DEFAULT_TOPLEVEL_MOUNT,
     run: Any = None,
+    mountinfo_path: str | Path = '/proc/self/mountinfo',
 ):
     """Yield the mounted `@roots` directory, mounting `subvolid=5` privately unless overridden.
 
@@ -469,7 +557,7 @@ def toplevel_roots(
             yield custom
             return
     source = root_device(live_root, run=run)
-    with mount_toplevel(source, mountpoint, run=run) as top:
+    with mount_toplevel(source, mountpoint, run=run, mountinfo_path=mountinfo_path) as top:
         roots = top / ROOTS_PREFIX
         if not roots.is_dir():
             raise Failure(

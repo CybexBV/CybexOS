@@ -274,6 +274,46 @@ class Automation(unittest.TestCase):
         with self.assertRaises(Failure):
             self.engine.discard('a' * 32)
 
+    def test_cadence_jitter_tolerance_prevents_skipping_weekly_runs_and_preserves_short_cadence(self):
+        # Weekly cadence (7d) subtracts 3h jitter so RandomizedDelaySec=2h firing 2h early still runs!
+        start = 10_000_000.0
+        atomic(self.engine.state / automatic.LAST_RUN, {'target': 'old', 'at': start}, 0o644)
+        # 6d 20h (< 7d - 3h = 6d 21h) -> still skipped!
+        early = automatic.prepare(
+            self.engine, self.enqueue, self.status, config_digest,
+            discover=lambda: self.discovery(), is_metered=lambda: False,
+            now=lambda: start + automatic.ARCH_CADENCE_SECONDS - 4 * 3600,
+            cadence=automatic.ARCH_CADENCE_SECONDS,
+        )
+        self.assertEqual(early, {'skipped': 'cadence'})
+        # 6d 22h (>= 7d - 3h) -> runs cleanly without skipping a week!
+        on_time = automatic.prepare(
+            self.engine, self.enqueue, self.status, config_digest,
+            discover=lambda: self.discovery(), is_metered=lambda: False,
+            now=lambda: start + automatic.ARCH_CADENCE_SECONDS - 2 * 3600,
+            cadence=automatic.ARCH_CADENCE_SECONDS,
+        )
+        self.assertEqual(on_time['scope'], 'upstream')
+        self.finish(on_time)
+
+        # Short NixOS 6h cadence (< 24h) has ZERO jitter subtraction (5h59m still skipped).
+        short_start = 20_000_000.0
+        atomic(self.engine.state / automatic.LAST_RUN, {'target': 'old2', 'at': short_start}, 0o644)
+        short_early = automatic.prepare(
+            self.engine, self.enqueue, self.status, config_digest,
+            discover=lambda: self.discovery(), is_metered=lambda: False,
+            now=lambda: short_start + automatic.NIXOS_CADENCE_SECONDS - 60,
+            cadence=automatic.NIXOS_CADENCE_SECONDS,
+        )
+        self.assertEqual(short_early, {'skipped': 'cadence'})
+        short_due = automatic.prepare(
+            self.engine, self.enqueue, self.status, config_digest,
+            discover=lambda: self.discovery(), is_metered=lambda: False,
+            now=lambda: short_start + automatic.NIXOS_CADENCE_SECONDS,
+            cadence=automatic.NIXOS_CADENCE_SECONDS,
+        )
+        self.assertEqual(short_due['scope'], 'upstream')
+
 
 if __name__ == '__main__':
     unittest.main()

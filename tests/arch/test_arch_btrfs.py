@@ -197,12 +197,17 @@ class ArchBtrfsTests(unittest.TestCase):
         roots = self.root / '@roots'
         target = roots / 'old-nested'
         (target / 'var/lib/machines').mkdir(parents=True)
+        (target / 'var/lib/machines/deep').mkdir(parents=True)
         calls = []
 
         def fake_run(*args, **kwargs):
             calls.append(args)
             if args[:3] == ('btrfs', 'subvolume', 'list'):
-                return 'ID 301 gen 44 top level 257 path var/lib/machines\n'
+                # Real Btrfs returns paths relative to subvolid=5 (`@roots/<snap>/...`).
+                return (
+                    'ID 301 gen 44 top level 257 path @roots/old-nested/var/lib/machines\n'
+                    'ID 302 gen 45 top level 301 path @roots/old-nested/var/lib/machines/deep\n'
+                )
             if args[:3] == ('btrfs', 'subvolume', 'delete'):
                 p = Path(args[-1])
                 if p.exists():
@@ -214,18 +219,26 @@ class ArchBtrfsTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, 'nested Btrfs subvolumes'):
             btrfs.delete_snapshot(target, active_id='cur01', run=fake_run)
 
-        # With allow_nested=True, nested subvolume is deleted before parent.
+        # With allow_nested=True, subvolid=5-relative paths resolve via roots_dir.parent
+        # and delete deepest nested subvolume first before parent.
         deleted = btrfs.delete_snapshot(
             target, active_id='cur01', run=fake_run, allow_nested=True,
         )
         self.assertTrue(deleted)
         delete_calls = [c[-1] for c in calls if c[:3] == ('btrfs', 'subvolume', 'delete')]
-        self.assertEqual(len(delete_calls), 2)
-        self.assertTrue(delete_calls[0].endswith('var/lib/machines'))
-        self.assertEqual(delete_calls[1], str(target))
+        self.assertEqual(
+            delete_calls,
+            [
+                str(target / 'var/lib/machines/deep'),
+                str(target / 'var/lib/machines'),
+                str(target),
+            ],
+        )
 
     def test_toplevel_roots_mounts_subvolid5_privately_and_unmounts_on_error(self):
         mountpoint = self.root / 'run-btrfs'
+        empty_mountinfo = self.root / 'mountinfo-empty'
+        empty_mountinfo.write_text('')
         calls = []
 
         def fake_run(*args, **kwargs):
@@ -237,18 +250,59 @@ class ArchBtrfsTests(unittest.TestCase):
                 return ''
             return ''
 
-        # Default path mounts subvolid=5 and unmounts even when body raises.
+        # Default path mounts subvolid=5 with nosuid,nodev,noexec and unmounts on error.
         with self.assertRaisesRegex(RuntimeError, 'boom'):
-            with btrfs.toplevel_roots(None, mountpoint=mountpoint, run=fake_run) as roots:
+            with btrfs.toplevel_roots(
+                None, mountpoint=mountpoint, run=fake_run, mountinfo_path=empty_mountinfo,
+            ) as roots:
                 self.assertEqual(roots, mountpoint / '@roots')
                 raise RuntimeError('boom')
 
         self.assertEqual(calls[0][:4], ('findmnt', '-n', '-o', 'SOURCE'))
         self.assertEqual(
             calls[1],
-            ('mount', '-t', 'btrfs', '-o', 'subvolid=5', '/dev/mapper/cryptroot', str(mountpoint)),
+            (
+                'mount', '-t', 'btrfs', '-o', 'nosuid,nodev,noexec,subvolid=5',
+                '/dev/mapper/cryptroot', str(mountpoint),
+            ),
         )
         self.assertEqual(calls[2], ('umount', str(mountpoint)))
+
+        # Lingering subvolid=5 mount in mountinfo avoids stacking a duplicate mount!
+        lingering = self.root / 'run-btrfs-lingering'
+        (lingering / '@roots').mkdir(parents=True)
+        lingering_info = self.root / 'mountinfo-lingering'
+        lingering_info.write_text(
+            f'45 1 0:25 / {lingering} rw,nosuid,nodev,noexec - btrfs '
+            '/dev/mapper/cryptroot rw,subvolid=5,subvol=/\n'
+        )
+        calls.clear()
+        with btrfs.toplevel_roots(
+            None, mountpoint=lingering, run=fake_run, mountinfo_path=lingering_info,
+        ) as roots:
+            self.assertEqual(roots, lingering / '@roots')
+        self.assertFalse(any(c[0] == 'mount' for c in calls))
+        self.assertEqual(calls[-1], ('umount', str(lingering)))
+
+        # umount failure surfaces cleanly instead of being silently suppressed.
+        def fake_run_umount_fail(*args, **kwargs):
+            if args[0] == 'findmnt':
+                return '/dev/mapper/cryptroot\n'
+            if args[0] == 'mount':
+                (Path(args[-1]) / '@roots').mkdir(parents=True, exist_ok=True)
+                return ''
+            if args[0] == 'umount':
+                raise Failure('target is busy')
+            return ''
+
+        with self.assertRaisesRegex(Failure, 'Could not unmount'):
+            with btrfs.toplevel_roots(
+                None,
+                mountpoint=self.root / 'run-btrfs-busy',
+                run=fake_run_umount_fail,
+                mountinfo_path=empty_mountinfo,
+            ):
+                pass
 
         # Missing @roots inside mounted top-level fails closed and still unmounts.
         calls.clear()
@@ -261,7 +315,9 @@ class ArchBtrfsTests(unittest.TestCase):
             return ''
 
         with self.assertRaisesRegex(Failure, '@roots'):
-            with btrfs.toplevel_roots(None, mountpoint=empty_mount, run=fake_run_empty):
+            with btrfs.toplevel_roots(
+                None, mountpoint=empty_mount, run=fake_run_empty, mountinfo_path=empty_mountinfo,
+            ):
                 pass
         self.assertEqual(calls[-1], ('umount', str(empty_mount)))
 

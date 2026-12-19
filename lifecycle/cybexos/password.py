@@ -169,6 +169,10 @@ def _require_not_awaiting_arch_boot(pending_path=None):
             'A system update is waiting for a restart. Restart your computer first, '
             'then change your password so your login and disk encryption stay in sync.'
         )
+    raise Failure(
+        'A pending or unrecovered system update state is present. '
+        'Restart your computer or recover the pending update before changing your password.'
+    )
 
 
 def change(user, current, new, *, metadata=None, pending_path=None, operation_lock=None):

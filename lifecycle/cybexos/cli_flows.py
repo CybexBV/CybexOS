@@ -372,7 +372,8 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
         if has_vendor:
             print(f'{style.ok("Update available:")} Cybex OS {vendor.get("installed", "")} → {style.ok(vendor.get("available", ""))}')
         elif has_upstream:
-            print(style.ok('NixOS package updates available.'))
+            print(style.ok('Arch package updates available.' if paths.is_arch()
+                           else 'NixOS package updates available.'))
         elif has_apps:
             names = ', '.join(f'{u.get("title", u.get("name", ""))} {u.get("available", "")}'.strip()
                               for u in (apps.get('updates') or [])[:4])
@@ -552,11 +553,21 @@ def collect_status():
 
 # ---- `cybex apps` -----------------------------------------------------------
 
+def _catalogue_path():
+    """Base-aware path to the shipped software catalogue."""
+    return paths.share_dir() / 'software' / 'catalogue.json'
+
+
+def _native_source_name():
+    """Display source label for native packages on the active OS base."""
+    return 'arch' if paths.is_arch() else 'nix'
+
+
 def _resolve_catalogue_app(query):
     """Match a curated catalogue app by ID, attribute, or case-insensitive name."""
     from . import software
     try:
-        _, apps = software.shipped_catalogue(software.SHIPPED)
+        _, apps = software.shipped_catalogue(_catalogue_path().parent)
     except (Failure, OSError):
         return None
     needle = query.casefold()
@@ -671,7 +682,7 @@ def handle_apps(args, *, json_mode=False, style=None):
                 for p in inv.get('packages') or []
             )
             info = {
-                'source': 'nix',
+                'source': _native_source_name(),
                 'name': matched.get('name') or label,
                 'attribute': target_id,
                 'version': pkg.get('version', ''),
@@ -744,7 +755,8 @@ def handle_apps(args, *, json_mode=False, style=None):
                     if reason == 'unfree':
                         problems.append(f'{attr}: proprietary package (enable cybexos.features.proprietary first)')
                     elif reason == 'missing':
-                        problems.append(f"{attr}: not found in this machine's NixOS packages")
+                        pkg_label = 'Arch' if paths.is_arch() else 'NixOS'
+                        problems.append(f"{attr}: not found in this machine's {pkg_label} packages")
                     else:
                         problems.append(f'{attr}: {reason}')
                 elif pkg.get('state') == 'compiles':

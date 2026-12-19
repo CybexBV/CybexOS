@@ -408,6 +408,61 @@ class GuidedFlowTests(unittest.TestCase):
             with patch.object(sys, 'argv', ['cybex', 'apps', 'install', 'foo', '--yes']):
                 cli.main()
 
+    def test_arch_catalogue_path_resolution_and_native_source_label(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            share = Path(tmp) / 'share'
+            sw_dir = share / 'software'
+            sw_dir.mkdir(parents=True)
+            (sw_dir / 'catalogue.json').write_text(json.dumps({
+                'schema': 1,
+                'categories': ['utilities'],
+                'profiles': [],
+                'featured': ['ripgrep'],
+                'apps': [{
+                    'id': 'ripgrep',
+                    'attribute': 'ripgrep',
+                    'name': 'Ripgrep',
+                    'summary': 'Fast recursive search tool',
+                    'category': 'utilities',
+                }],
+            }))
+            arch_rel = Path(tmp) / 'arch-release.json'
+            arch_rel.write_text(json.dumps({'schema': 1, 'base': 'arch', 'version': '2.0.0'}))
+            nix_rel = Path(tmp) / 'nix-release.json'
+            nix_rel.write_text(json.dumps({'schema': 1, 'base': 'nixos', 'version': '1.0.70'}))
+
+            inv = {'schema': 1, 'selected': ['ripgrep'], 'desired': ['ripgrep'], 'packages': []}
+            checked = {
+                'prebuilt': True, 'downloadBytes': 2048, 'compiles': [],
+                'packages': {'ripgrep': {'state': 'prebuilt', 'version': '14.1.1-1'}},
+            }
+            with patch.dict(os.environ, {
+                'CYBEXOS_RELEASE_FILE': str(arch_rel),
+                'CYBEXOS_SHARE_DIR': str(share),
+            }):
+                matched = cli_flows._resolve_catalogue_app('Ripgrep')
+                self.assertIsNotNone(matched)
+                self.assertEqual(matched['attribute'], 'ripgrep')
+                with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                     patch.object(cli_flows, '_native_inventory', return_value=inv), \
+                     patch.object(cli_flows, '_native_check', return_value=checked):
+                    code, out_json, _ = run_cli('apps', 'info', 'ripgrep', '--json')
+                self.assertEqual(code, 0)
+                info = json.loads(out_json)
+                self.assertEqual(info['source'], 'arch')
+                self.assertEqual(info['summary'], 'Fast recursive search tool')
+
+            # On NixOS, source remains 'nix'.
+            with patch.dict(os.environ, {
+                'CYBEXOS_RELEASE_FILE': str(nix_rel),
+                'CYBEXOS_SHARE_DIR': str(share),
+            }), patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+                    patch.object(cli_flows, '_native_inventory', return_value=inv), \
+                    patch.object(cli_flows, '_native_check', return_value=checked):
+                code, out_json, _ = run_cli('apps', 'info', 'ripgrep', '--json')
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out_json)['source'], 'nix')
+
     def test_apps_remove_takes_only_this_accounts_flathub_apps(self):
         inv = {'schema': 1, 'selected': [], 'desired': [], 'packages': []}
         flathub_state = {'installed': [

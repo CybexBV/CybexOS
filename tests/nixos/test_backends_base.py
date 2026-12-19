@@ -259,7 +259,14 @@ class PasswordArchGuardTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_arch_allows_password_change_when_idle_and_uses_usr_bin_passwd(self):
+        # Any existing pending.json on Arch fails closed; idle means the file is absent.
         atomic(self.pending, {'state': 'done'})
+        with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(self.arch_release)}):
+            with self.assertRaises(Failure):
+                password.change(
+                    'tester', 'old-password', 'new-password', metadata=self.metadata
+                )
+        self.pending.unlink()
         with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(self.arch_release)}):
             result = password.change(
                 'tester', 'old-password', 'new-password', metadata=self.metadata

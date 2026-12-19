@@ -146,6 +146,18 @@ class PasswordTests(unittest.TestCase):
             with self.assertRaisesRegex(Failure, 'Restart your computer first'):
                 password.change('tester', self.current, 'new-pass', metadata=self.metadata)
 
+            # Empty {} or unknown keys/phases or recovery-failed in pending.json MUST also be rejected!
+            for unsafe_doc in (
+                {},
+                {'state': 'recovery-failed', 'guard': 'locked'},
+                {'phase': 'unknown-phase'},
+                {'unrelated': True},
+            ):
+                with self.subTest(unsafe_doc=unsafe_doc):
+                    pending.write_text(json.dumps(unsafe_doc))
+                    with self.assertRaisesRegex(Failure, 'pending or unrecovered'):
+                        password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+
             pending.unlink()
 
             # Held operation.lock refuses password change until update/rollback finishes!

@@ -74,6 +74,10 @@ class EndpointNotFound(Failure):
     """An HTTP 404, distinguished from network failures."""
 
 
+class ArchHoldStaleFailure(Failure):
+    """A required Arch canary hold record is missing/404 or has expired."""
+
+
 class NoPublishedRelease(Failure):
     """No release has been published for this channel yet."""
 
@@ -158,6 +162,28 @@ def trusted_keys(override=None):
     return dict(TRUSTED_KEYS)
 
 
+def active_arch_canary_keys(keys=None):
+    """Return the active Arch canary public key mapping (`{ARCH_CANARY_KEY_ID: pem}` or `{}`)."""
+    if keys is not None:
+        if isinstance(keys, dict) and not keys:
+            return {}
+        resolved = trusted_keys(keys)
+        return ({ARCH_CANARY_KEY_ID: resolved[ARCH_CANARY_KEY_ID]}
+                if ARCH_CANARY_KEY_ID in resolved else {})
+    if _root_owned_safe(RUNTIME_KEYS_PATH):
+        runtime = _load_key_map(RUNTIME_KEYS_PATH)
+        if ARCH_CANARY_KEY_ID in runtime:
+            return {ARCH_CANARY_KEY_ID: runtime[ARCH_CANARY_KEY_ID]}
+    env_path = os.environ.get('CYBEXOS_TRUST_KEYS')
+    if env_path:
+        env_keys = _load_key_map(env_path)
+        if ARCH_CANARY_KEY_ID in env_keys:
+            return {ARCH_CANARY_KEY_ID: env_keys[ARCH_CANARY_KEY_ID]}
+    if ARCH_CANARY_KEY_ID in ARCH_CANARY_KEYS:
+        return {ARCH_CANARY_KEY_ID: ARCH_CANARY_KEYS[ARCH_CANARY_KEY_ID]}
+    return {}
+
+
 def sign_payload(payload_bytes, private_key_path):
     """Sign raw bytes with an Ed25519 private key PEM using openssl pkeyutl."""
     with tempfile.TemporaryDirectory(prefix='cybexos-sign-') as directory:
@@ -221,9 +247,9 @@ def _verified_payload(data, keys, *, canary=False):
     key_id = envelope['keyId']
     if (key_id == ARCH_CANARY_KEY_ID) != canary:
         raise Failure('Signing key is not authorized for this record')
-    if canary and not keys:
+    key_map = trusted_keys(None if (canary and not keys) else keys)
+    if canary and ARCH_CANARY_KEY_ID not in key_map:
         raise Failure('The Arch canary public key has not been provisioned')
-    key_map = trusted_keys(keys)
     if not isinstance(key_id, str) or key_id not in key_map:
         raise Failure('Release manifest was signed with an unknown key')
     payload_text = envelope['payload']
@@ -262,23 +288,50 @@ def _arch_hash(value):
     return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value)
 
 
-def verify_arch_manifest(data, *, channel, now=None, min_serial=0, keys=TRUSTED_KEYS):
+ARCH_SNAPSHOT_URL_RE = re.compile(
+    r'https://archive\.archlinux\.org/repos/([0-9]{4})/([0-9]{2})/([0-9]{2})/\$repo/os/\$arch'
+)
+
+
+def arch_snapshot_date(url):
+    """Extract 'YYYY-MM-DD' from a verified Arch Linux Archive snapshot URL, else None."""
+    if not isinstance(url, str):
+        return None
+    match = ARCH_SNAPSHOT_URL_RE.fullmatch(url)
+    if not match:
+        return None
+    date_str = f'{match[1]}-{match[2]}-{match[3]}'
+    try:
+        _arch_timestamp(date_str + 'T00:00:00Z')
+    except Failure:
+        return None
+    return date_str
+
+
+def verify_arch_manifest(data, *, channel, now=None, min_serial=0, keys=TRUSTED_KEYS,
+                         require_db_sig=True):
     """Authenticate the channel before trusting its hold flag, generation or hashes."""
-    if (keys is TRUSTED_KEYS or keys is None) and _root_owned_safe(RUNTIME_KEYS_PATH):
-        keys = _load_key_map(RUNTIME_KEYS_PATH)
-    manifest = _arch_publication(data, channel=channel, keys=keys)
+    if keys is TRUSTED_KEYS or keys is None:
+        if _root_owned_safe(RUNTIME_KEYS_PATH):
+            keys = _load_key_map(RUNTIME_KEYS_PATH)
+        elif os.environ.get('CYBEXOS_TRUST_KEYS'):
+            keys = None
+    manifest = _arch_publication(data, channel=channel, keys=keys, require_db_sig=require_db_sig)
     _arch_freshness(manifest, 'publishedAt', now, min_serial)
     return manifest
 
 
-def _arch_freshness(manifest, timestamp, now, min_serial):
+def _arch_freshness(manifest, timestamp, now, min_serial, *, hold=False):
     if type(min_serial) is not int or min_serial < 0 or manifest['serial'] < min_serial:
         raise Failure('Invalid Arch manifest serial or rollback')
     when = time.time() if now is None else now
     if hasattr(when, 'timestamp'):
         when = when.timestamp()
     published = _arch_timestamp(manifest[timestamp])
-    if not published <= when < _arch_timestamp(manifest['expiresAt']):
+    expires = _arch_timestamp(manifest['expiresAt'])
+    if hold and when >= expires:
+        raise ArchHoldStaleFailure('Arch canary safety check record has expired')
+    if not published <= when < expires:
         raise Failure('Arch manifest has expired or is not current yet')
 
 
@@ -300,13 +353,11 @@ def _validate_arch_hold(record, channel):
             or (not record['hold'] and reason is not None)):
         raise Failure('Invalid Arch canary hold reason')
     snapshot = record['testedSnapshotUrl']
-    if snapshot is not None:
-        match = isinstance(snapshot, str) and re.fullmatch(
-            r'https://archive\.archlinux\.org/repos/([0-9]{4}/[0-9]{2}/[0-9]{2})/\$repo/os/\$arch',
-            snapshot)
-        if not match:
+    if record['hold']:
+        if snapshot is not None:
             raise Failure('Invalid Arch canary snapshot URL')
-        _arch_timestamp(match[1].replace('/', '-') + 'T00:00:00Z')
+    elif arch_snapshot_date(snapshot) is None:
+        raise Failure('Invalid Arch canary snapshot URL')
     if _arch_timestamp(record['issuedAt']) >= _arch_timestamp(record['expiresAt']):
         raise Failure('Invalid Arch canary freshness window')
 
@@ -315,16 +366,17 @@ def _arch_hold_publication(data, *, channel, keys):
     # The publisher must be able to advance the serial even after an outage.
     if not isinstance(data, (bytes, str)) or len(data) > MANIFEST_LIMIT:
         raise Failure('Invalid Arch canary record size')
-    record = _verified_payload(data, ARCH_CANARY_KEYS if keys is None else keys, canary=True)
+    resolved_keys = active_arch_canary_keys() if (keys is ARCH_CANARY_KEYS or keys is None) else keys
+    record = _verified_payload(data, resolved_keys, canary=True)
     _validate_arch_hold(record, channel)
     return record
 
 
 def verify_arch_hold(data, *, channel, now=None, min_serial=0, keys=ARCH_CANARY_KEYS):
-    if (keys is ARCH_CANARY_KEYS or keys is None) and _root_owned_safe(RUNTIME_KEYS_PATH):
-        keys = _load_key_map(RUNTIME_KEYS_PATH)
+    if keys is ARCH_CANARY_KEYS or keys is None:
+        keys = active_arch_canary_keys()
     record = _arch_hold_publication(data, channel=channel, keys=keys)
-    _arch_freshness(record, 'issuedAt', now, min_serial)
+    _arch_freshness(record, 'issuedAt', now, min_serial, hold=True)
     return record
 
 
@@ -336,10 +388,78 @@ def merge_arch_hold(manifest, hold_record):
         'holdReason': manifest['holdReason'] or hold_record['reason'],
         'holdSerial': hold_record['serial'],
         'testedSnapshotUrl': hold_record['testedSnapshotUrl'],
+        'testedSnapshotDate': arch_snapshot_date(hold_record['testedSnapshotUrl']),
     }
 
 
-def _arch_publication(data, *, channel, keys):
+def fetch_arch_channel_state(
+    fetcher,
+    *,
+    channel,
+    now=None,
+    min_serial=0,
+    min_hold_serial=0,
+    min_snapshot_date=None,
+    manifest_url=None,
+    hold_url=None,
+    keys=None,
+    hold_keys=None,
+    max_age=0,
+    require_db_sig=True,
+    allow_missing_snapshot_pin=False,
+):
+    """Fetch, verify and merge an Arch channel manifest and its canary hold record."""
+    if channel not in ('stable', 'beta'):
+        raise Failure('Unknown release channel')
+    m_url = manifest_url or f'{ARCH_BASE}/channels/{channel}.json'
+    try:
+        raw = fetcher.get(m_url, limit=MANIFEST_LIMIT, max_age=max_age)
+    except EndpointNotFound as error:
+        raise Failure(
+            f'Signed Arch {channel} channel manifest is unavailable (HTTP 404).'
+        ) from error
+    manifest = verify_arch_manifest(
+        raw,
+        channel=channel,
+        now=now,
+        min_serial=min_serial,
+        keys=keys,
+        require_db_sig=require_db_sig,
+    )
+    if hold_keys is not None:
+        effective_hold_keys = active_arch_canary_keys(hold_keys)
+    elif keys is None:
+        effective_hold_keys = active_arch_canary_keys(None)
+    elif hold_url:
+        effective_hold_keys = active_arch_canary_keys(keys)
+    else:
+        effective_hold_keys = {}
+    if effective_hold_keys or hold_url:
+        h_url = hold_url or f'{ARCH_BASE}/channels/{channel}-hold.json'
+        try:
+            hold_raw = fetcher.get(h_url, limit=MANIFEST_LIMIT, max_age=max_age)
+        except EndpointNotFound as error:
+            raise ArchHoldStaleFailure(
+                f'Signed Arch {channel} canary hold record is unavailable (HTTP 404).'
+            ) from error
+        hold_record = verify_arch_hold(
+            hold_raw,
+            channel=channel,
+            now=now,
+            min_serial=min_hold_serial,
+            keys=effective_hold_keys or hold_keys,
+        )
+        new_date = arch_snapshot_date(hold_record['testedSnapshotUrl'])
+        if min_snapshot_date and new_date and new_date < min_snapshot_date:
+            raise Failure('Arch canary tested snapshot date moved backwards')
+        manifest = merge_arch_hold(manifest, hold_record)
+        if (not manifest['hold'] and not manifest.get('testedSnapshotUrl')
+                and not allow_missing_snapshot_pin):
+            raise Failure('Signed Arch canary hold record is missing a tested snapshot URL.')
+    return manifest
+
+
+def _arch_publication(data, *, channel, keys, require_db_sig=True):
     """Authenticate publisher history even after an outage longer than the expiry window."""
     if not isinstance(data, (bytes, str)) or len(data) > MANIFEST_LIMIT:
         raise Failure('Invalid Arch manifest size')
@@ -366,7 +486,9 @@ def _arch_publication(data, *, channel, keys):
     if not match or int(match[1]) > serial:
         raise Failure('Invalid Arch repository generation URL')
     if not _arch_hash(manifest['dbSha256']) or (
-            manifest['dbSigSha256'] is not None and not _arch_hash(manifest['dbSigSha256'])):
+            not _arch_hash(manifest['dbSigSha256'])
+            if require_db_sig
+            else (manifest['dbSigSha256'] is not None and not _arch_hash(manifest['dbSigSha256']))):
         raise Failure('Invalid Arch database digest')
     packages = manifest['packages']
     if not isinstance(packages, dict) or not packages:

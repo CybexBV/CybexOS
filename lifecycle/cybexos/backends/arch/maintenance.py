@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import time
 from typing import Any
 import uuid
@@ -153,23 +154,44 @@ class ArchMaintenance:
         cutoff = now_ts - chosen['keepDays'] * 86400
 
         records: list[dict[str, Any]] = []
+        aborted_intents: list[dict[str, Any]] = []
         tx_root = self.state / 'transactions'
         for tx_dir in sorted(tx_root.iterdir()):
             if not tx_dir.is_dir() or tx_dir.is_symlink():
                 continue
             record = read(tx_dir / 'deployment.json')
-            if not isinstance(record, dict) or record.get('scope') == 'firmware':
+            if isinstance(record, dict):
+                if record.get('scope') == 'firmware':
+                    continue
+                snap_id = record.get('snapshotId')
+                if not isinstance(snap_id, str):
+                    continue
+                ended = shared_maintenance.Maintenance.ended(tx_dir)
+                records.append(record | {
+                    'good': (tx_dir / 'good.json').exists(),
+                    'failed': (tx_dir / 'failed.json').exists(),
+                    'retired': (tx_dir / 'retired.json').exists(),
+                    'ended': ended,
+                })
                 continue
-            snap_id = record.get('snapshotId')
-            if not isinstance(snap_id, str):
-                continue
-            ended = shared_maintenance.Maintenance.ended(tx_dir)
-            records.append(record | {
-                'good': (tx_dir / 'good.json').exists(),
-                'failed': (tx_dir / 'failed.json').exists(),
-                'retired': (tx_dir / 'retired.json').exists(),
-                'ended': ended,
-            })
+            intent = read(tx_dir / 'intent.json')
+            if isinstance(intent, dict) and not (tx_dir / 'retired.json').exists():
+                snap_id = intent.get('snapshotId')
+                if isinstance(snap_id, str):
+                    ended = shared_maintenance.Maintenance.ended(tx_dir)
+                    if ended is None:
+                        created = intent.get('createdAt')
+                        ended = (
+                            int(created)
+                            if isinstance(created, (int, float)) and not isinstance(created, bool)
+                            else int(tx_dir.stat().st_mtime)
+                        )
+                    aborted_intents.append({
+                        'id': tx_dir.name,
+                        'snapshotId': snap_id,
+                        'createdAt': int(intent.get('createdAt') or ended),
+                        'ended': int(ended),
+                    })
 
         confirmed = sorted(
             (r for r in records if r['good'] and not r['retired']),
@@ -185,7 +207,7 @@ class ArchMaintenance:
         pending_deploy = read(self.pending_deploy_path, {}) or {}
         protected_snapshots: set[str] = {active_id}
         if isinstance(pending_deploy, dict):
-            for key in ('snapshotId', 'previousSnapshotId'):
+            for key in ('snapshotId', 'previousSnapshotId', 'targetSnapshotId'):
                 if isinstance(pending_deploy.get(key), str):
                     protected_snapshots.add(pending_deploy[key])
         if active_record is not None and isinstance(active_record.get('previousSnapshotId'), str):
@@ -193,6 +215,7 @@ class ArchMaintenance:
 
         deployments: list[dict[str, Any]] = []
         eligible_tx_ids: list[str] = []
+        aborted_tx_ids: list[str] = []
         eligible_snapshots: set[str] = set()
 
         for record in records:
@@ -234,12 +257,80 @@ class ArchMaintenance:
                 'reasons': reasons,
             })
 
+        # Evaluate aborted staging candidates recorded in intent.json (no deployment.json).
+        aborted_by_snap: dict[str, dict[str, Any]] = {}
+        for item in aborted_intents:
+            snap_id = item['snapshotId']
+            aborted_by_snap[snap_id] = item
+            abandoned = (
+                item['id'] != live_tx
+                and item['ended'] <= now_ts - shared_maintenance.ABANDONED
+            )
+            if abandoned and snap_id not in protected_snapshots:
+                aborted_tx_ids.append(item['id'])
+                eligible_snapshots.add(snap_id)
+            else:
+                protected_snapshots.add(snap_id)
+
+        # Enumerate actual @roots/* subvolumes to catch initial root `1` and untracked orphans.
+        actual_roots: list[str] = []
+        root_mtimes: dict[str, int] = {}
+        with self._roots_context() as roots_dir:
+            actual_roots = btrfs.list_roots(roots_dir)
+            for name in actual_roots:
+                try:
+                    root_mtimes[name] = int((roots_dir / name).stat().st_mtime)
+                except OSError:
+                    root_mtimes[name] = now_ts
+
+        all_efi_manifests = arch_boot.load_snapshots(self.efi_dir)
+        efi_by_id = {m['id']: m for m in all_efi_manifests}
+        known_tx_snapshots = {r['snapshotId'] for r in records} | set(aborted_by_snap)
+        orphan_snapshots: list[str] = []
+        actual_root_set = set(actual_roots)
+
+        for name in actual_roots:
+            if name.endswith('-base'):
+                continue
+            if name in known_tx_snapshots or name in protected_snapshots:
+                continue
+            if name in efi_by_id:
+                created_at = int(efi_by_id[name].get('createdAt') or root_mtimes.get(name, now_ts))
+                if created_at < cutoff and len(confirmed) >= chosen['keepConfirmed']:
+                    eligible_snapshots.add(name)
+                    orphan_snapshots.append(name)
+                else:
+                    protected_snapshots.add(name)
+            else:
+                mtime = root_mtimes.get(name, now_ts)
+                if mtime <= now_ts - shared_maintenance.ABANDONED:
+                    eligible_snapshots.add(name)
+                    orphan_snapshots.append(name)
+                else:
+                    protected_snapshots.add(name)
+
+        # Reclaim dangling `<id>-base` snapshots whose main snapshot is already gone and unprotected.
+        for name in actual_roots:
+            if not name.endswith('-base'):
+                continue
+            canonical = name[:-len('-base')]
+            if canonical in protected_snapshots or canonical in eligible_snapshots:
+                continue
+            if canonical not in actual_root_set:
+                mtime = root_mtimes.get(name, now_ts)
+                if mtime <= now_ts - shared_maintenance.ABANDONED:
+                    eligible_snapshots.add(name)
+                    orphan_snapshots.append(name)
+
         # Never delete any snapshot still referenced as protected!
-        snapshots_to_delete = sorted(eligible_snapshots - protected_snapshots)
+        snapshots_to_delete = sorted(
+            snap for snap in eligible_snapshots
+            if not btrfs._is_protected_name(snap, protected_snapshots, active_id)
+        )
 
         # Estimate reclaimable ESP blob bytes from manifests no longer kept.
         kept_manifests = [
-            m for m in arch_boot.load_snapshots(self.efi_dir)
+            m for m in all_efi_manifests
             if m['id'] not in snapshots_to_delete
         ]
         kept_blobs = {
@@ -258,6 +349,7 @@ class ArchMaintenance:
             'pins': sorted(pin_set),
             'active': active_id,
             'candidates': sorted(eligible_tx_ids),
+            'abortedTransactions': sorted(aborted_tx_ids),
             'snapshots': snapshots_to_delete,
         }
         identity = hashlib.sha256(json.dumps(material, sort_keys=True).encode('utf-8')).hexdigest()
@@ -269,6 +361,8 @@ class ArchMaintenance:
             'keptManifestIds': sorted({m['id'] for m in kept_manifests} | {active_id}),
             'deployments': deployments,
             'candidates': sorted(eligible_tx_ids),
+            'abortedTransactions': sorted(aborted_tx_ids),
+            'orphanSnapshots': sorted(orphan_snapshots),
             'snapshots': snapshots_to_delete,
             'estimatedBytes': est_blob_bytes,
         }
@@ -355,6 +449,14 @@ class ArchMaintenance:
             if job.get('phase') == 'snapshots':
                 with self._roots_context() as roots_dir:
                     for snap_id in job.get('snapshots') or []:
+                        if snap_id.endswith('-base'):
+                            target = roots_dir / snap_id
+                            if target.exists():
+                                btrfs.delete_snapshot(
+                                    target, protected_ids=protected, active_id=active_id,
+                                    run=self.run,
+                                )
+                            continue
                         for target_name in (snap_id, f'{snap_id}-base'):
                             target = roots_dir / target_name
                             if target.exists():
@@ -363,7 +465,9 @@ class ArchMaintenance:
                                     run=self.run,
                                 )
                         arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
-                for tx_id in job.get('candidates') or []:
+                for tx_id in list(job.get('candidates') or []) + list(
+                    job.get('abortedTransactions') or []
+                ):
                     tx_dir = self.state / 'transactions' / tx_id
                     if tx_dir.is_dir():
                         atomic(
@@ -380,6 +484,12 @@ class ArchMaintenance:
                     kept_ids = {m['id'] for m in remaining_manifests}
                     gc_result = arch_boot.gc_blobs(self.efi_dir, kept_ids)
                     reclaimed += gc_result['reclaimedBytes']
+                    grub_runner = (
+                        self.run
+                        if (self.check_grub_script and self.grub_script_check is None
+                            and shutil.which('grub-script-check') is None)
+                        else None
+                    )
                     with contextlib.suppress(Failure):
                         arch_boot.generate_grub_cfg(
                             self.efi_dir,
@@ -387,6 +497,7 @@ class ArchMaintenance:
                             default_id=active_id,
                             check_script=self.check_grub_script,
                             grub_script_check=self.grub_script_check,
+                            run=grub_runner,
                         )
 
                 result = self._publish(

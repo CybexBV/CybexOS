@@ -146,8 +146,14 @@ class ArchBackend(OSBackend):
         review_token: str,
         *,
         request_id: str | None = None,
+        conflict_resolution: str | None = None,
     ) -> Any:
-        return self._staging.apply_update(transaction, review_token, request_id=request_id)
+        return self._staging.apply_update(
+            transaction,
+            review_token,
+            request_id=request_id,
+            conflict_resolution=conflict_resolution,
+        )
 
     def confirm_update(self, *, request_id: str | None = None) -> Any:
         return self._staging.confirm_update(request_id=request_id)
@@ -225,6 +231,7 @@ class ArchBackend(OSBackend):
         return self._staging.stage_update(
             'local',
             request_id=request_id,
+            worker_unit=f'cybexos-software@{request_id}.service' if request_id else None,
             software={'packages': plan['packages'], 'previous': plan['previous']},
             add_packages=plan['add'],
             add_vendor=plan['addVendor'],

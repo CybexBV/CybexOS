@@ -458,6 +458,98 @@ class ArchMachineTests(unittest.TestCase):
         self.assertFalse((self.root / 'etc/cybexos/proprietary-enabled').exists())
         self.assertFalse((self.root / 'etc/cybexos/developer-enabled').exists())
 
+    def test_boot_lock_flathub_splash_handoff_extra_kernel_params_and_umask(self):
+        cfg = sample_machine_json(
+            autoLogin=True,
+            encrypted=True,
+            extraKernelParams=['console=ttyS0,115200n8', 'loglevel=4'],
+        )
+        old_umask = os.umask(0o077)
+        try:
+            res = machine.apply_machine_config(self.root, cfg)
+            restored = os.umask(0o077)
+            os.umask(restored)
+            self.assertEqual(restored, 0o077)
+        finally:
+            os.umask(old_umask)
+
+        # Boot lock unification in /etc/cybexos/boot.json.
+        boot_doc = json.loads((self.root / 'etc/cybexos/boot.json').read_text())
+        self.assertEqual(boot_doc['lock'], '/var/lib/cybexos/boot.lock')
+
+        # Flathub enabled by default & splash-handoff created when autoLogin && encrypted.
+        self.assertTrue((self.root / 'etc/cybexos/flathub-enabled').is_file())
+        self.assertTrue((self.root / 'etc/cybexos/splash-handoff').is_file())
+
+        # extraKernelParams included in kernelParams.
+        self.assertIn('console=ttyS0,115200n8', res['kernelParams'])
+        self.assertIn('loglevel=4', res['kernelParams'])
+
+        # Worker UMask=0077 did NOT leak into newly created candidate dirs/files, while
+        # sensitive files kept explicit strict modes!
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/sddm.conf.d').st_mode), 0o755)
+        self.assertEqual(
+            stat.S_IMODE(os.lstat(self.root / 'etc/sddm.conf.d/cybexos.conf').st_mode), 0o644,
+        )
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/nftables.conf').st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/sudoers.d/50-cybexos').st_mode), 0o440)
+
+        # Disabling flathub and autoLogin unlinks both marker files.
+        cfg_off = sample_machine_json(
+            autoLogin=False,
+            encrypted=True,
+            features={'flathub': False, 'assistant': True},
+        )
+        machine.apply_machine_config(self.root, cfg_off)
+        self.assertFalse((self.root / 'etc/cybexos/flathub-enabled').exists())
+        self.assertFalse((self.root / 'etc/cybexos/splash-handoff').exists())
+
+        # extraKernelParams strictly rejects security and root overrides + invalid syntax.
+        for bad_param in (
+            'root=/dev/sda1',
+            'rootflags=subvol=@evil',
+            'init=/bin/sh',
+            'rdinit=/bin/sh',
+            'lsm=none',
+            'apparmor=0',
+            'lockdown=none',
+            'mitigations=off',
+            'enforcing=0',
+            'rd.luks=0',
+            'rd.luks.name=bad=cryptroot',
+            'cryptdevice=/dev/sda2:root',
+            'module.sig_enforce=0',
+            'LSM=none',
+            'console=ttyS0 badarg',
+            'foo;bar',
+        ):
+            with self.subTest(bad_param=bad_param), self.assertRaises(Failure):
+                machine.validate_machine_config(sample_machine_json(extraKernelParams=[bad_param]))
+
+        # machine_package_delta computes feature & hardware package additions/removals cleanly.
+        base_cfg = machine.validate_machine_config(sample_machine_json(
+            features={'docker': False, 'tailscale': False, 'assistant': True, 'developer': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['amd']},
+        ))
+        next_cfg = machine.validate_machine_config(sample_machine_json(
+            features={'docker': True, 'tailscale': True, 'assistant': False, 'developer': True},
+            hardware={'profile': 'framework-13-amd-7040', 'nvidia': True, 'nvidiaOpen': True, 'gpuVendors': ['amd', 'nvidia']},
+        ))
+        add_pkgs, rem_pkgs = machine.machine_package_delta(
+            base_cfg, next_cfg, installed={'cybexos-assistant', 'cybexos-system'},
+        )
+        self.assertEqual(
+            add_pkgs,
+            [
+                'cybexos-feature-developer',
+                'cybexos-feature-docker',
+                'cybexos-feature-tailscale',
+                'cybexos-hardware-framework-13-amd-7040',
+                'cybexos-hardware-nvidia-open',
+            ],
+        )
+        self.assertEqual(rem_pkgs, ['cybexos-assistant'])
+
 
 if __name__ == '__main__':
     unittest.main()

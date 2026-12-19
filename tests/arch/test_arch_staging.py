@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -17,13 +18,15 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
 
-from cybexos import cli, trust
+from cybexos import cli, password, trust
 from cybexos.backends.arch import ArchBackend
 from cybexos.backends.arch import boot as arch_boot
+from cybexos.backends.arch import software as arch_software
 from cybexos.backends.arch import staging
 from cybexos.common import CommandFailure, Failure, atomic
 
 FIXED_NOW = datetime(2026, 12, 19, 12, 0, 0, tzinfo=UTC)
+_UNSET = object()
 
 
 def build_minimal_elf64_with_build_id(build_id_hex: str) -> bytes:
@@ -166,12 +169,15 @@ class ArchStagingTests(unittest.TestCase):
 
         (root / 'boot/vmlinuz-linux').write_bytes(b'KERNEL-6.13.5')
         (root / 'boot/initramfs-linux.img').write_bytes(b'INITRD-6.13.5')
+        (root / 'usr/lib/modules/6.13.5-arch1-1/pkgbase').write_text('linux\n')
+        (root / 'usr/lib/modules/6.13.5-arch1-1/vmlinuz').write_bytes(b'KERNEL-6.13.5')
         (root / 'usr/bin/Hyprland').write_bytes(build_minimal_elf64_with_build_id(build_id))
         p_id = plugin_build_id if plugin_build_id is not None else build_id
         (root / 'etc/cybexos/titlebars.so').write_bytes(
             b'\x7fELF...CYBEXOS_HYPRLAND_BUILD_ID=' + p_id.encode('ascii') + b'\x00'
         )
         (root / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'CYBEXOS-REPO-DB')
+        (root / 'usr/lib/sysimage/pacman/sync/cybexos.db.sig').write_bytes(b'CYBEXOS-REPO-SIG')
 
         write_pacman_pkg(root, 'linux', '6.13.5.arch1-1')
         write_pacman_pkg(root, 'mesa', '24.3.4-1')
@@ -188,6 +194,7 @@ class ArchStagingTests(unittest.TestCase):
         hold: bool = False,
         hold_reason: str | None = None,
         db_bytes: bytes = b'CYBEXOS-REPO-DB',
+        db_sig_bytes: bytes | None = b'CYBEXOS-REPO-SIG',
         version: str = '2.0.1',
         published_at: datetime = FIXED_NOW - timedelta(hours=1),
         expires_at: datetime = FIXED_NOW + timedelta(days=6),
@@ -205,7 +212,9 @@ class ArchStagingTests(unittest.TestCase):
             ),
             'repoUrl': f'{trust.ARCH_BASE}/{channel}/gen/{serial}/x86_64/',
             'dbSha256': hashlib.sha256(db_bytes).hexdigest(),
-            'dbSigSha256': None,
+            'dbSigSha256': (
+                hashlib.sha256(db_sig_bytes).hexdigest() if db_sig_bytes is not None else None
+            ),
             'packages': {
                 pkg_filename: {
                     'pkgname': 'cybexos-system',
@@ -224,12 +233,17 @@ class ArchStagingTests(unittest.TestCase):
         serial: int = 1,
         hold: bool = False,
         reason: str | None = None,
-        tested_snapshot_url: str | None = (
-            'https://archive.archlinux.org/repos/2026/12/19/$repo/os/$arch'
-        ),
+        tested_snapshot_url: object = _UNSET,
         issued_at: datetime = FIXED_NOW - timedelta(hours=1),
         expires_at: datetime = FIXED_NOW + timedelta(hours=24),
     ) -> bytes:
+        if tested_snapshot_url is _UNSET:
+            snapshot_url = (
+                None if hold
+                else 'https://archive.archlinux.org/repos/2026/12/19/$repo/os/$arch'
+            )
+        else:
+            snapshot_url = tested_snapshot_url
         record = {
             'schema': 1,
             'kind': 'arch-hold',
@@ -239,7 +253,7 @@ class ArchStagingTests(unittest.TestCase):
             'expiresAt': expires_at.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'hold': hold,
             'reason': (reason or 'Canary failed.') if hold else None,
-            'testedSnapshotUrl': tested_snapshot_url,
+            'testedSnapshotUrl': snapshot_url,
         }
         return trust.sign_manifest(record, trust.ARCH_CANARY_KEY_ID, canary_priv_key)
 
@@ -276,7 +290,7 @@ class ArchStagingTests(unittest.TestCase):
             recorded.append(args)
             if args[0] == 'cybexos-firmware-update':
                 return json.dumps({'devices': []})
-            if args[0] == 'pacman' and '-Sy' in args:
+            if 'pacman' in args and '-Sy' in args:
                 # Assert --dbpath is NOT live /usr/lib/sysimage/pacman!
                 db_idx = args.index('--dbpath') + 1
                 self.assertNotEqual(Path(args[db_idx]), self.live_root / 'usr/lib/sysimage/pacman')
@@ -413,7 +427,7 @@ class ArchStagingTests(unittest.TestCase):
                         raise CommandFailure('cybexos-dkms-check', 1, 'module missing')
                     if 'dkms status' in script:
                         return dkms_status
-                    if '-Sy' in script and 'pacman' in script:
+                    if '-Syy' in script and 'pacman' in script:
                         seen_repo_url.append(script)
                     if '-Su' in script and 'pacman' in script:
                         # Simulate upgraded linux & cybexos-system in candidate root.
@@ -834,13 +848,45 @@ class ArchStagingTests(unittest.TestCase):
         self.assertTrue(any('mkinitcpio -p linux' in s for s in local_scripts))
 
     def test_kernel_numeric_sort_titlebars_binary_required_dkms_autoinstall_and_provider_pins(self):
-        # 1. verify_stock_kernel sorts 6.10 > 6.9 numerically!
+        # 1. verify_arch_kernel_tree strictly verifies pacman linux version, pkgbase, and vmlinuz!
         kroot = self.root / 'kroot'
         self._populate_root(kroot, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
         shutil.rmtree(kroot / 'usr/lib/modules/6.13.5-arch1-1')
-        (kroot / 'usr/lib/modules/6.9.12-arch1-1').mkdir(parents=True)
-        (kroot / 'usr/lib/modules/6.10.1-arch1-1').mkdir(parents=True)
+        shutil.rmtree(kroot / 'usr/lib/sysimage/pacman/local/linux-6.13.5.arch1-1')
+        write_pacman_pkg(kroot, 'linux', '6.10.1.arch1-1')
+        mod_dir = kroot / 'usr/lib/modules/6.10.1-arch1-1'
+        mod_dir.mkdir(parents=True)
+        (mod_dir / 'pkgbase').write_text('linux\n')
+        (mod_dir / 'vmlinuz').write_bytes(b'KERNEL-6.10.1')
+        self.assertEqual(staging.verify_arch_kernel_tree(kroot), '6.10.1-arch1-1')
         self.assertEqual(staging.verify_stock_kernel(kroot), '6.10.1-arch1-1')
+
+        # Reject missing vmlinuz, wrong pkgbase, missing pkgbase, mismatched version, and extra tree.
+        (mod_dir / 'vmlinuz').unlink()
+        with self.assertRaisesRegex(Failure, 'vmlinuz is missing'):
+            staging.verify_arch_kernel_tree(kroot)
+        (mod_dir / 'vmlinuz').write_bytes(b'KERNEL-6.10.1')
+
+        (mod_dir / 'pkgbase').write_text('linux-zen\n')
+        with self.assertRaisesRegex(Failure, 'pkgbase'):
+            staging.verify_arch_kernel_tree(kroot)
+        (mod_dir / 'pkgbase').unlink()
+        with self.assertRaisesRegex(Failure, 'missing pkgbase'):
+            staging.verify_arch_kernel_tree(kroot)
+        (mod_dir / 'pkgbase').write_text('linux\n')
+
+        extra_mod = kroot / 'usr/lib/modules/6.9.12-arch1-1'
+        extra_mod.mkdir(parents=True)
+        (extra_mod / 'pkgbase').write_text('linux\n')
+        (extra_mod / 'vmlinuz').write_bytes(b'KERNEL-OLD')
+        with self.assertRaisesRegex(Failure, 'multiple kernel module trees'):
+            staging.verify_arch_kernel_tree(kroot)
+        shutil.rmtree(extra_mod)
+
+        write_pacman_pkg(kroot, 'linux-zen', '6.10.1.zen1-1')
+        with self.assertRaisesRegex(Failure, 'unsupported custom/alternate kernel'):
+            staging.verify_arch_kernel_tree(kroot)
+        shutil.rmtree(kroot / 'usr/lib/sysimage/pacman/local/linux-zen-6.10.1.zen1-1')
 
         # 2. read_titlebars_hyprland_build_id refuses bare sidecar without titlebars.so!
         (kroot / 'etc/cybexos/titlebars.so').unlink()
@@ -1197,6 +1243,613 @@ class ArchStagingTests(unittest.TestCase):
         # Verify ArchBackend exposes channel_changed().
         backend = ArchBackend(state=admin_state, roots_dir=self.roots_dir, live_root=self.live_root)
         self.assertFalse(backend.channel_changed())
+
+    def test_trust_shared_api_contract_canary_keys_db_sig_hold_rules_and_monotonic_snapshot(self):
+        canary_dir = self.root / 'trust-canary'
+        canary_dir.mkdir()
+        canary_priv, canary_pub = make_ed25519_keypair(canary_dir)
+        canary_map = {trust.ARCH_CANARY_KEY_ID: canary_pub}
+
+        # 1. active_arch_canary_keys filtering, env var, runtime keys, and baked-in fallback.
+        self.assertEqual(
+            trust.active_arch_canary_keys(self.keys | canary_map),
+            canary_map,
+        )
+        self.assertEqual(trust.active_arch_canary_keys(self.keys), {})
+        self.assertEqual(trust.active_arch_canary_keys({}), {})
+
+        env_keys_file = self.root / 'env-trust-keys.json'
+        env_keys_file.write_text(json.dumps(self.keys | canary_map))
+        with patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_keys_file)}), \
+                patch.object(trust, '_root_owned_safe', return_value=False):
+            self.assertEqual(trust.active_arch_canary_keys(), canary_map)
+            # _verified_payload resolves CYBEXOS_TRUST_KEYS even when keys={} or None!
+            hold_bytes = self._signed_hold(canary_priv_key=canary_priv, serial=1, hold=False)
+            verified = trust.verify_arch_hold(
+                hold_bytes, channel='stable', now=FIXED_NOW.timestamp(), keys=None,
+            )
+            self.assertEqual(verified['serial'], 1)
+            payload_empty = trust._verified_payload(hold_bytes, {}, canary=True)
+            self.assertEqual(payload_empty['serial'], 1)
+
+        # Runtime root-owned keys take priority over CYBEXOS_TRUST_KEYS.
+        rt_dir = self.root / 'rt-keys'
+        rt_dir.mkdir()
+        rt_priv, rt_pub = make_ed25519_keypair(rt_dir)
+        rt_file = rt_dir / 'trust-keys.json'
+        rt_file.write_text(json.dumps({trust.ARCH_CANARY_KEY_ID: rt_pub}))
+        with patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(env_keys_file)}), \
+                patch.object(trust, 'RUNTIME_KEYS_PATH', rt_file), \
+                patch.object(trust, '_root_owned_safe', return_value=True):
+            self.assertEqual(
+                trust.active_arch_canary_keys(),
+                {trust.ARCH_CANARY_KEY_ID: rt_pub},
+            )
+            rt_hold = self._signed_hold(canary_priv_key=rt_priv, serial=2, hold=False)
+            self.assertEqual(
+                trust.verify_arch_hold(rt_hold, channel='stable', now=FIXED_NOW.timestamp())['serial'],
+                2,
+            )
+
+        # 2. verify_arch_manifest require_db_sig=True rejects dbSigSha256=None; False allows it.
+        unsigned_db = self._signed_manifest(serial=5, db_sig_bytes=None)
+        with self.assertRaisesRegex(Failure, 'database digest'):
+            trust.verify_arch_manifest(
+                unsigned_db, channel='stable', now=FIXED_NOW.timestamp(), keys=self.keys,
+            )
+        ok_unsigned = trust.verify_arch_manifest(
+            unsigned_db,
+            channel='stable',
+            now=FIXED_NOW.timestamp(),
+            keys=self.keys,
+            require_db_sig=False,
+        )
+        self.assertIsNone(ok_unsigned['dbSigSha256'])
+
+        # 3. _validate_arch_hold enforces testedSnapshotUrl rules for hold=False vs hold=True.
+        with self.assertRaisesRegex(Failure, 'snapshot URL'):
+            self._signed_hold(
+                canary_priv_key=canary_priv, serial=1, hold=False, tested_snapshot_url=None,
+            )
+        with self.assertRaisesRegex(Failure, 'snapshot URL'):
+            self._signed_hold(
+                canary_priv_key=canary_priv,
+                serial=1,
+                hold=True,
+                reason='broken',
+                tested_snapshot_url='https://archive.archlinux.org/repos/2026/12/19/$repo/os/$arch',
+            )
+
+        # 4. arch_snapshot_date & merge_arch_hold include testedSnapshotDate.
+        url_19 = 'https://archive.archlinux.org/repos/2026/12/19/$repo/os/$arch'
+        url_18 = 'https://archive.archlinux.org/repos/2026/12/18/$repo/os/$arch'
+        self.assertEqual(trust.arch_snapshot_date(url_19), '2026-12-19')
+        self.assertIsNone(trust.arch_snapshot_date('https://example.org/repos/2026/12/19/$repo/os/$arch'))
+        self.assertIsNone(trust.arch_snapshot_date(None))
+
+        # 5. fetch_arch_channel_state: 404 hold -> ArchHoldStaleFailure, expired -> ArchHoldStaleFailure,
+        #    backwards snapshot date -> Failure!
+        stable_url = 'https://download.cybex.net/arch/channels/stable.json'
+        hold_url = 'https://download.cybex.net/arch/channels/stable-hold.json'
+        good_manifest = self._signed_manifest(serial=5)
+        with self.assertRaises(trust.ArchHoldStaleFailure):
+            trust.fetch_arch_channel_state(
+                FakeFetcher({stable_url: good_manifest}),
+                channel='stable',
+                now=FIXED_NOW.timestamp(),
+                keys=self.keys,
+                hold_keys=canary_map,
+            )
+        expired_hold = self._signed_hold(
+            canary_priv_key=canary_priv,
+            serial=2,
+            hold=False,
+            issued_at=FIXED_NOW - timedelta(days=3),
+            expires_at=FIXED_NOW - timedelta(hours=1),
+        )
+        with self.assertRaises(trust.ArchHoldStaleFailure):
+            trust.fetch_arch_channel_state(
+                FakeFetcher({stable_url: good_manifest, hold_url: expired_hold}),
+                channel='stable',
+                now=FIXED_NOW.timestamp(),
+                keys=self.keys,
+                hold_keys=canary_map,
+            )
+        older_snap_hold = self._signed_hold(
+            canary_priv_key=canary_priv, serial=3, hold=False, tested_snapshot_url=url_18,
+        )
+        with self.assertRaisesRegex(Failure, 'moved backwards'):
+            trust.fetch_arch_channel_state(
+                FakeFetcher({stable_url: good_manifest, hold_url: older_snap_hold}),
+                channel='stable',
+                now=FIXED_NOW.timestamp(),
+                min_snapshot_date='2026-12-19',
+                keys=self.keys,
+                hold_keys=canary_map,
+            )
+        fresh_hold = self._signed_hold(
+            canary_priv_key=canary_priv, serial=3, hold=False, tested_snapshot_url=url_19,
+        )
+        merged = trust.fetch_arch_channel_state(
+            FakeFetcher({stable_url: good_manifest, hold_url: fresh_hold}),
+            channel='stable',
+            now=FIXED_NOW.timestamp(),
+            min_snapshot_date='2026-12-18',
+            keys=self.keys,
+            hold_keys=canary_map,
+        )
+        self.assertEqual(merged['testedSnapshotDate'], '2026-12-19')
+
+    def test_unprivileged_and_root_check_updates_cached_db_verification_and_stale_hold(self):
+        # Write pacman.conf with DownloadUser = alpm in live_root.
+        (self.live_root / 'etc/pacman.conf').write_text(
+            '[options]\nDownloadUser = alpm\nDBPath = /usr/lib/sysimage/pacman\n'
+            '[core]\nInclude = /etc/pacman.d/mirrorlist\n'
+            '[cybexos]\nServer = https://download.cybex.net/arch/stable/x86_64\n'
+        )
+        manifest_bytes = self._signed_manifest(serial=5)
+        seen_cmds: list[tuple] = []
+        seen_confs: list[str] = []
+        seen_modes: list[tuple[int, int, int]] = []
+
+        def recording_run(*args, **kwargs):
+            seen_cmds.append(args)
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if '-Sy' in args:
+                if '--config' in args:
+                    conf_path = Path(args[args.index('--config') + 1])
+                    seen_confs.append(conf_path.read_text())
+                db_path = Path(args[args.index('--dbpath') + 1])
+                seen_modes.append((
+                    stat.S_IMODE(os.lstat(db_path.parent).st_mode),
+                    stat.S_IMODE(os.lstat(db_path).st_mode),
+                    stat.S_IMODE(os.lstat(db_path / 'sync').st_mode),
+                ))
+                (db_path / 'sync/cybexos.db').write_bytes(b'CYBEXOS-REPO-DB')
+                (db_path / 'sync/cybexos.db.sig').write_bytes(b'CYBEXOS-REPO-SIG')
+                return ''
+            if '-Qu' in args:
+                return 'mesa 24.3.4-1 -> 24.3.5-1\n'
+            return ''
+
+        engine = staging.ArchStagingEngine(
+            state=self.root / 'state-check-modes',
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            fetcher=FakeFetcher(manifest_bytes),
+            run=recording_run,
+            active_root_fn=lambda: self.active_id,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # 1. Unprivileged: invokes fakeroot -- pacman --disable-sandbox --logfile /dev/null and strips DownloadUser!
+        with patch.object(staging.os, 'geteuid', return_value=1000):
+            res_unpriv = engine.check_updates(cached=False)
+        self.assertEqual(res_unpriv['arch']['state'], 'available')
+        sy_cmd = next(c for c in seen_cmds if '-Sy' in c)
+        self.assertEqual(sy_cmd[:5], ('fakeroot', '--', 'pacman', '--disable-sandbox', '--logfile'))
+        self.assertIn('/dev/null', sy_cmd)
+        self.assertNotIn('DownloadUser', seen_confs[-1])
+
+        # 2. Root: NO fakeroot, keeps DownloadUser = alpm, and sets 0o755 on tmpdir/tmp_db/sync!
+        seen_cmds.clear()
+        seen_confs.clear()
+        seen_modes.clear()
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            res_root = engine.check_updates(cached=False)
+        self.assertEqual(res_root['arch']['state'], 'available')
+        sy_root = next(c for c in seen_cmds if '-Sy' in c)
+        self.assertEqual(sy_root[0], 'pacman')
+        self.assertIn('DownloadUser = alpm', seen_confs[-1])
+        self.assertEqual(seen_modes[-1], (0o755, 0o755, 0o755))
+
+        # 3. cached=True verifies cybexos.db + cybexos.db.sig digest before -Qu!
+        #    When live sync DB matches manifest, -Sy is skipped!
+        seen_cmds.clear()
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            res_cached_ok = engine.check_updates(cached=True)
+        self.assertEqual(res_cached_ok['arch']['state'], 'available')
+        self.assertFalse(any('-Sy' in c for c in seen_cmds))
+
+        #    When live sync DB (and cache sync DB) fails digest check, refuses stale DB and re-syncs!
+        shutil.rmtree(engine.state / 'cache/sync', ignore_errors=True)
+        (self.live_root / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'TAMPERED-DB')
+        seen_cmds.clear()
+        with patch.object(staging.os, 'geteuid', return_value=0):
+            res_cached_refresh = engine.check_updates(cached=True)
+        self.assertEqual(res_cached_refresh['arch']['state'], 'available')
+        self.assertTrue(any('-Sy' in c for c in seen_cmds))
+        # Restore valid live DB.
+        (self.live_root / 'usr/lib/sysimage/pacman/sync/cybexos.db').write_bytes(b'CYBEXOS-REPO-DB')
+
+        # 4. ArchHoldStaleFailure surfaces as calm 'held' state in check_updates and stage_update!
+        canary_dir = self.root / 'stale-hold-keys'
+        canary_dir.mkdir()
+        canary_priv, canary_pub = make_ed25519_keypair(canary_dir)
+        hold_keys = {trust.ARCH_CANARY_KEY_ID: canary_pub}
+        stable_url = 'https://download.cybex.net/arch/channels/stable.json'
+        hold_url = 'https://download.cybex.net/arch/channels/stable-hold.json'
+        expired_hold = self._signed_hold(
+            canary_priv_key=canary_priv,
+            serial=1,
+            hold=False,
+            issued_at=FIXED_NOW - timedelta(days=3),
+            expires_at=FIXED_NOW - timedelta(hours=1),
+        )
+        stale_engine = staging.ArchStagingEngine(
+            state=self.root / 'state-stale-hold',
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=hold_keys,
+            fetcher=FakeFetcher({stable_url: manifest_bytes, hold_url: expired_hold}),
+            run=recording_run,
+            active_root_fn=lambda: self.active_id,
+            space_check_fn=lambda *a: self.fail('should not run space check on stale hold'),
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        chk_stale = stale_engine.check_updates()
+        self.assertEqual(chk_stale['upstream']['state'], 'held')
+        self.assertEqual(chk_stale['arch']['state'], 'held')
+        self.assertTrue(chk_stale['hold']['active'])
+        self.assertIn('expired', chk_stale['hold']['reason'])
+
+        with self.assertRaises(staging.ManifestHold):
+            stale_engine.stage_update('both')
+        self.assertEqual(stale_engine.update_status()['state'], 'held')
+
+    def test_apply_arm_failure_rollback_failure_and_recover_unknown_root_lock_pending(self):
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            return ''
+
+        boot_state = {'id': 'boot-1'}
+        active_state = {'id': self.active_id}
+        state = self.root / 'state-recovery-guards'
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            run=fake_run,
+            active_root_fn=lambda: active_state['id'],
+            boot_id_fn=lambda: boot_state['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # 1. apply_update: arm_trial fails AND restore_default fails -> pending.json STAYS LOCKED!
+        rec = engine.stage_update('both')
+        with patch.object(arch_boot, 'arm_trial', side_effect=Failure('arm failed')), \
+                patch.object(arch_boot, 'restore_default', side_effect=Failure('efi readonly')):
+            with self.assertRaisesRegex(Failure, 'arm failed'):
+                engine.apply_update(rec['id'], rec['reviewToken'])
+        self.assertTrue(engine.pending_path.is_file())
+        locked_doc = json.loads(engine.pending_path.read_text())
+        self.assertEqual(locked_doc['state'], 'recovery-failed')
+        self.assertEqual(locked_doc['guard'], 'locked')
+        self.assertEqual(engine.update_status()['state'], 'recovery-failed')
+
+        # Password guard rejects password change while pending.json is recovery-failed!
+        arch_rel = self.root / 'arch-rel-pw.json'
+        arch_rel.write_text(json.dumps({'schema': 1, 'base': 'arch', 'version': '2.0.0'}))
+        with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(arch_rel)}):
+            with self.assertRaises(Failure):
+                password._require_not_awaiting_arch_boot(engine.pending_path)
+
+        # Clear manually and verify: when arm_trial fails AND restore_default succeeds cleanly,
+        # pending.json IS unlinked!
+        engine.pending_path.unlink()
+        engine.status(state='ready', transaction=rec['id'], reviewToken=rec['reviewToken'])
+        with patch.object(arch_boot, 'arm_trial', side_effect=Failure('arm failed')):
+            with self.assertRaisesRegex(Failure, 'arm failed'):
+                engine.apply_update(rec['id'], rec['reviewToken'])
+        self.assertFalse(engine.pending_path.exists())
+        self.assertEqual(engine.update_status()['state'], 'failed')
+
+        # 2. recover(): unknown active root does NOT delete pending.json -> stays recovery-failed!
+        engine.status(state='ready', transaction=rec['id'], reviewToken=rec['reviewToken'])
+        engine.apply_update(rec['id'], rec['reviewToken'])
+        boot_state['id'] = 'boot-2'
+        active_state['id'] = 'unexpected-third-root'
+        rec_unknown = engine.recover()
+        self.assertEqual(rec_unknown['state'], 'recovery-failed')
+        self.assertTrue(engine.pending_path.is_file())
+        self.assertEqual(json.loads(engine.pending_path.read_text())['state'], 'recovery-failed')
+
+        # 3. _rollback_locked(): failure BEFORE GRUB changes removes pending.json;
+        #    failure AFTER GRUB modified keeps pending.json locked (state='recovery-failed')!
+        engine.pending_path.unlink()
+        active_state['id'] = rec['snapshotId']
+        # First fail before GRUB changes:
+        with patch.object(arch_boot, 'restore_default', side_effect=Failure('pre-grub failure')):
+            with self.assertRaisesRegex(Failure, 'pre-grub failure'):
+                engine.rollback_update(rec['id'])
+        self.assertFalse(engine.pending_path.exists())
+        self.assertEqual(engine.update_status()['state'], 'failed')
+
+        # Now let restore_default modify grubenv, then fail in generate_grub_cfg:
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('grub cfg broken')):
+            with self.assertRaisesRegex(Failure, 'grub cfg broken'):
+                engine.rollback_update(rec['id'])
+        self.assertTrue(engine.pending_path.is_file())
+        self.assertEqual(json.loads(engine.pending_path.read_text())['state'], 'recovery-failed')
+        self.assertEqual(engine.update_status()['state'], 'recovery-failed')
+
+    def test_resolvable_etc_conflicts_and_conflict_resolution_modes(self):
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            return ''
+
+        state = self.root / 'state-conflicts'
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            run=fake_run,
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        (self.live_root / 'etc/user-app.conf').write_text('val=base\n')
+        base_snap = self.roots_dir / f'{self.active_id}-base'
+        if base_snap.exists():
+            shutil.rmtree(base_snap)
+        rec = engine.stage_update('both')
+        cand_dir = self.roots_dir / rec['snapshotId']
+        (self.live_root / 'etc/user-app.conf').write_text('val=mine\n')
+        (cand_dir / 'etc/user-app.conf').write_text('val=upstream\n')
+
+        # Default fails closed and points to live path + etc-conflicts.json (NOT .cybexos-conflict).
+        with self.assertRaises(Failure) as ctx:
+            engine.apply_update(rec['id'], rec['reviewToken'])
+        msg = str(ctx.exception)
+        self.assertIn('/etc/user-app.conf', msg)
+        self.assertIn(str(state / 'etc-conflicts.json'), msg)
+        self.assertNotIn('.cybexos-conflict', msg)
+        self.assertEqual((state / 'etc-conflicts/user-app.conf').read_text(), 'val=upstream\n')
+
+        # Explicit conflict_resolution='take-new' unblocks and keeps candidate's proposed file!
+        engine.status(state='ready', transaction=rec['id'], reviewToken=rec['reviewToken'])
+        engine.apply_update(rec['id'], rec['reviewToken'], conflict_resolution='take-new')
+        self.assertEqual((cand_dir / 'etc/user-app.conf').read_text(), 'val=upstream\n')
+        engine.pending_path.unlink()
+
+        # Explicit conflict_resolution='keep-mine' via stage_update keeps user's live file!
+        rec2 = engine.stage_update('both', conflict_resolution='keep-mine')
+        cand_dir2 = self.roots_dir / rec2['snapshotId']
+        (cand_dir2 / 'etc/user-app.conf').write_text('val=upstream-v2\n')
+        engine.apply_update(rec2['id'], rec2['reviewToken'])
+        self.assertEqual((cand_dir2 / 'etc/user-app.conf').read_text(), 'val=mine\n')
+
+    def test_discard_surfaces_errors_intent_before_snapshot_titlebar_symlink_worker_unit_and_umask(self):
+        # 1. read_titlebars_hyprland_build_id NEVER follows absolute symlinks onto the live host!
+        host_evil = self.root / 'host-outside-titlebars.so'
+        host_evil.write_bytes(b'\x7fELF CYBEXOS_HYPRLAND_BUILD_ID=' + b'd' * 32 + b'\x00')
+        cand_root = self.root / 'cand-symlink-test'
+        (cand_root / 'etc/cybexos').mkdir(parents=True)
+        (cand_root / 'usr/lib/cybexos').mkdir(parents=True)
+        # Symlink inside candidate pointing to /usr/lib/cybexos/titlebars.so resolves INSIDE candidate!
+        (cand_root / 'usr/lib/cybexos/titlebars.so').write_bytes(
+            b'\x7fELF CYBEXOS_HYPRLAND_BUILD_ID=' + b'1' * 32 + b'\x00'
+        )
+        (cand_root / 'etc/cybexos/titlebars.so').symlink_to('/usr/lib/cybexos/titlebars.so')
+        self.assertEqual(staging.read_titlebars_hyprland_build_id(cand_root), '1' * 32)
+        # Symlink pointing to an outside host path must NOT read the host file!
+        (cand_root / 'usr/lib/cybexos/titlebars.so').unlink()
+        (cand_root / 'etc/cybexos/titlebars.so').unlink()
+        (cand_root / 'etc/cybexos/titlebars.so').symlink_to(str(host_evil))
+        self.assertIsNone(staging.read_titlebars_hyprland_build_id(cand_root))
+
+        # 2. intent.json written BEFORE btrfs.snapshot, umask 022 in candidate, workerUnit preserved,
+        #    and discard_update surfaces deletion failures cleanly!
+        intent_existed_before_snap: list[bool] = []
+        observed_umasks: list[int] = []
+        fail_delete = {'flag': False}
+        state = self.root / 'state-intent-discard'
+
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                dst = Path(args[-1])
+                if not dst.name.endswith('-base'):
+                    intent_existed_before_snap.append(
+                        (state / 'transactions' / dst.name / 'intent.json').is_file()
+                    )
+                shutil.copytree(args[-2], dst, symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                if fail_delete['flag']:
+                    raise CommandFailure('btrfs', 1, 'busy')
+                shutil.rmtree(args[-1])
+                return ''
+            if args[0] == 'unshare':
+                cur = os.umask(0o022)
+                os.umask(cur)
+                observed_umasks.append(cur)
+                self.assertIn('umask 022', args[-1])
+            return ''
+
+        req_id = 'c' * 32
+        atomic(
+            state / 'request-status' / f'{req_id}.json',
+            {'id': req_id, 'state': 'running', 'unit': f'cybexos-software@{req_id}.service', 'createdAt': 100.0},
+            0o644,
+        )
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            run=fake_run,
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        old_umask = os.umask(0o077)
+        try:
+            rec = engine.stage_update(
+                'local',
+                request_id=req_id,
+                software={'packages': ['ripgrep'], 'previous': []},
+                add_packages=['ripgrep'],
+            )
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(intent_existed_before_snap, [True])
+        self.assertTrue(observed_umasks)
+        self.assertTrue(all(m == 0o022 for m in observed_umasks))
+
+        # workerUnit preserved as cybexos-software@<req_id>.service (NOT cybexos-update@)!
+        st = engine.update_status()
+        self.assertEqual(st['workerUnit'], f'cybexos-software@{req_id}.service')
+
+        # discard_update must surface snapshot deletion errors instead of returning idle!
+        fail_delete['flag'] = True
+        with self.assertRaisesRegex(Failure, 'Could not delete Btrfs snapshot'):
+            engine.discard_update(rec['id'])
+        self.assertEqual(engine.update_status()['state'], 'ready')
+        fail_delete['flag'] = False
+        engine.discard_update(rec['id'])
+        self.assertEqual(engine.update_status()['state'], 'idle')
+
+    def test_feature_reconciliation_and_rollback_software_selected_sync(self):
+        unshare_scripts: list[str] = []
+
+        def fake_run(*args, **kwargs):
+            if args[0] == 'cybexos-firmware-update':
+                return json.dumps({'devices': []})
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(args[-2], args[-1], symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(args[-1])
+                return ''
+            if args[0] == 'unshare':
+                unshare_scripts.append(args[-1])
+            return ''
+
+        # 1. machine_override toggling features triggers pacman sync & installs/removes feature pkgs!
+        write_pacman_pkg(self.live_root, 'cybexos-assistant', '2.0.0-1')
+        cfg_override = json.loads((self.live_root / 'etc/cybexos/machine.json').read_text())
+        cfg_override['features']['docker'] = True
+        cfg_override['features']['tailscale'] = True
+        cfg_override['features']['steam'] = True
+        cfg_override['features']['assistant'] = False
+        cfg_override['hardware']['nvidia'] = True
+        cfg_override['hardware']['nvidiaOpen'] = True
+
+        boot_state = {'id': 'boot-1'}
+        active_state = {'id': self.active_id}
+        state = self.root / 'state-features-sw'
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            fetcher=FakeFetcher(self._signed_manifest(serial=5)),
+            run=fake_run,
+            active_root_fn=lambda: active_state['id'],
+            boot_id_fn=lambda: boot_state['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        feat_rec = engine.stage_update('local', machine_override=cfg_override)
+        su_script = next(s for s in unshare_scripts if ' -Su ' in s and 'pacman' in s)
+        self.assertIn('cybexos-feature-docker', su_script)
+        self.assertIn('cybexos-feature-tailscale', su_script)
+        self.assertIn('cybexos-feature-steam', su_script)
+        self.assertIn('cybexos-hardware-nvidia-open', su_script)
+        self.assertIn('[multilib]', su_script)
+        self.assertTrue(any('-Rs --noconfirm cybexos-assistant' in s for s in unshare_scripts))
+        engine.discard_update(feat_rec['id'])
+
+        # 2. software-selected.json written inside candidate root, synced on confirm, and
+        #    restored from active root after rollback!
+        arch_software.write_selected(['gimp'], state / 'software-selected.json')
+        arch_software.write_selected(['gimp'], self.live_root / arch_software.ROOT_SELECTED_REL)
+
+        sw_rec = engine.stage_update(
+            'local',
+            software={'packages': ['gimp', 'ripgrep'], 'previous': ['gimp']},
+            add_packages=['ripgrep'],
+        )
+        cand_root = self.roots_dir / sw_rec['snapshotId']
+        self.assertEqual(
+            arch_software.read_selected(cand_root / arch_software.ROOT_SELECTED_REL),
+            ['gimp', 'ripgrep'],
+        )
+        engine.apply_update(sw_rec['id'], sw_rec['reviewToken'])
+        boot_state['id'] = 'boot-2'
+        active_state['id'] = sw_rec['snapshotId']
+        engine.recover()
+        engine.confirm_update()
+        self.assertEqual(
+            arch_software.read_selected(state / 'software-selected.json'),
+            ['gimp', 'ripgrep'],
+        )
+
+        # Roll back to initial root (which had ['gimp']) and reboot into it:
+        engine.rollback_update(sw_rec['id'])
+        boot_state['id'] = 'boot-3'
+        active_state['id'] = self.active_id
+        engine.recover()
+        self.assertEqual(
+            arch_software.read_selected(state / 'software-selected.json'),
+            ['gimp'],
+        )
 
 
 if __name__ == '__main__':

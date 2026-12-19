@@ -11,6 +11,7 @@ from ... import flathub, paths, software as nix_software
 from ...common import CommandFailure, Failure, Runner, atomic, parse, read
 
 PACMAN_LOCAL_REL = Path('usr/lib/sysimage/pacman/local')
+ROOT_SELECTED_REL = Path('etc/cybexos/software-selected.json')
 DEFAULT_SELECTED_PATH = Path('/var/lib/cybexos/software-selected.json')
 REPO_SOFTWARE_DIR = Path(__file__).resolve().parents[4] / 'desktop/software'
 DEFAULT_VENDOR_DIRS = (
@@ -256,6 +257,28 @@ def write_selected(
     clean = validate_package_names(packages)
     atomic(Path(selected_path), {'schema': 1, 'packages': clean}, 0o644)
     return clean
+
+
+def sync_selected_from_root(
+    root: str | Path,
+    selected_path: str | Path = DEFAULT_SELECTED_PATH,
+) -> list[str] | None:
+    """Restore `/var/lib/cybexos/software-selected.json` from `<root>/etc/cybexos/software-selected.json`."""
+    src = Path(root) / ROOT_SELECTED_REL
+    if not src.is_file() or src.is_symlink():
+        return None
+    try:
+        data = read(src)
+    except (Failure, OSError):
+        return None
+    if (not isinstance(data, dict) or data.get('schema') != 1
+            or not isinstance(data.get('packages'), list)):
+        return None
+    clean = sorted({
+        pkg for pkg in data['packages']
+        if isinstance(pkg, str) and PKG_NAME_RE.fullmatch(pkg)
+    })
+    return write_selected(clean, selected_path)
 
 
 def validate_package_names(values: Any) -> list[str]:

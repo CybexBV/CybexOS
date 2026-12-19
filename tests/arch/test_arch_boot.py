@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
@@ -98,7 +99,9 @@ class ArchBootTests(unittest.TestCase):
             check_script=has_checker,
         )
         self.assertIn('set cybexos_boot=pending', cfg)
-        self.assertIn('save_env -f $prefix/grubenv cybexos_boot', cfg)
+        self.assertIn('save_env -f $cybexos_dir/grubenv cybexos_boot', cfg)
+        self.assertIn('load_env -f $cybexos_dir/grubenv', cfg)
+        self.assertNotIn('$prefix/grubenv', cfg)
         self.assertIn('rd.luks.name=aaaa-bbbb-cccc=cryptroot', cfg)
         self.assertIn('rootflags=subvol=@roots/snap2', cfg)
         self.assertIn('rootflags=subvol=@roots/snap1', cfg)
@@ -110,6 +113,24 @@ class ArchBootTests(unittest.TestCase):
         # Verify parser reads the generated menu cleanly.
         parsed = arch_boot.boot_entries(efi_dir=self.efi)
         self.assertGreaterEqual(len(parsed['children']), 3)
+
+        # Embedded standalone cfg must NOT overwrite $prefix, and efifwsetup must be bundled.
+        self.assertIn('efifwsetup', arch_boot.GRUB_STANDALONE_MODULES)
+        self.assertNotIn('set prefix=', arch_boot._EMBEDDED_STANDALONE_CFG)
+        self.assertIn('set cybexos_dir=($root)/EFI/CybexOS', arch_boot._EMBEDDED_STANDALONE_CFG)
+        self.assertIn('configfile $cybexos_dir/grub.cfg', arch_boot._EMBEDDED_STANDALONE_CFG)
+
+        # validate_grub_cfg respects injected runner even when grub-script-check is off PATH!
+        runner_calls = []
+        with patch.object(arch_boot.shutil, 'which', return_value=None):
+            arch_boot.generate_grub_cfg(
+                self.efi, [m2, m1],
+                default_id='snap2',
+                check_script=True,
+                run=lambda *a, **kw: runner_calls.append(a),
+            )
+        self.assertEqual(len(runner_calls), 1)
+        self.assertEqual(runner_calls[0][0], 'grub-script-check')
 
     def test_standalone_grub_only_allowed_at_install_or_post_confirm(self):
         calls = []
@@ -218,6 +239,30 @@ class ArchBootTests(unittest.TestCase):
         self.assertTrue(arch_boot.confirm_entry(self.efi, None, lock_path=self.lock))
         self.assertEqual(arch_boot.read_boot_state(self.efi)['pending'], '')
         self.assertFalse(arch_boot.confirm_entry(self.efi, None, lock_path=self.lock))
+
+        # arm_trial writes durable journal BEFORE writing grubenv and never masks journal errors!
+        events = []
+        orig_atomic = arch_boot.atomic
+        orig_write_env = arch_boot._write_grubenv
+
+        def track_atomic(path, value, *a, **kw):
+            events.append(('journal', value.get('phase')))
+            if value.get('phase') == 'armed':
+                raise OSError('disk full on post-arm journal')
+            return orig_atomic(path, value, *a, **kw)
+
+        def track_env(*a, **kw):
+            events.append(('grubenv', None))
+            return orig_write_env(*a, **kw)
+
+        with patch.object(arch_boot, 'atomic', side_effect=track_atomic), \
+                patch.object(arch_boot, '_write_grubenv', side_effect=track_env):
+            with self.assertRaises(OSError):
+                arch_boot.arm_trial(
+                    self.efi, 'snap2', 'snap1',
+                    journal_path=self.journal, lock_path=self.lock, boot_id='boot-3',
+                )
+        self.assertEqual(events, [('journal', 'arming'), ('grubenv', None), ('journal', 'armed')])
 
 
 if __name__ == '__main__':
