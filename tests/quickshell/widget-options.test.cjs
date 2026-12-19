@@ -17,7 +17,7 @@ function settingsHarness() {
         resetSnapshot: null, resetLabel: '', migrationPending: false,
         explicitOverrides: [], resetOverrides: [], scheduleSave() {}, markExplicit() {},
         resetTimer: { restart() {}, stop() {} },
-        sectionKeys: { drawer: ['drawerTabs', 'drawerOverview', 'drawerHover', 'drawerWidth'] }
+        sectionKeys: { drawer: ['drawerTabs', 'drawerOverview', 'drawerHover', 'drawerWidth', 'compactControls'] }
     });
     context.root = context;
     for (const name of ['resetName', 'resetKeys', 'resetModule', 'moduleDirty', 'undoReset', 'modulePresetIds']) {
@@ -37,6 +37,8 @@ test('every widget preset keeps the Control Center entry available on the bar', 
 test('Control Center widget reset and Undo preserve layout and other widget settings', () => {
     const s = settingsHarness();
     assert.equal(s.moduleDirty('control'), false);
+    s.compactControls = true;
+    assert.equal(s.moduleDirty('control'), true);
     s.drawerWidth = 480;
     s.drawerHover = 'always';
     s.drawerOverview.media = false;

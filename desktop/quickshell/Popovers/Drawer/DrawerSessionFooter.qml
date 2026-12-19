@@ -129,12 +129,27 @@ Item {
         powerMenu.toggle();
     }
 
+    // Hiding cards or sliders must not strand their detail pages
+    // when there is no tab strip or corresponding bar widget.
+    readonly property var extraDetails: {
+        const entries = [];
+        if (root.compact && !Settings.drawerOverview.tiles) {
+            entries.push({ id: "wifi", glyph: "wifi", label: I18n.tr("Network") });
+            entries.push({ id: "bluetooth", glyph: "bluetooth", label: I18n.tr("Bluetooth") });
+        }
+        if (root.compact && !Settings.drawerOverview.sliders)
+            entries.push({ id: "audio", glyph: "volume_up", label: I18n.tr("Sound") });
+        return entries;
+    }
+
     function run(action) {
         if (action === "sleep") {
             Popouts.close();
             Session.suspend();
         } else if (action === "reboot" || action === "shutdown" || action === "logout") {
             ask(action, powerMenu.opener);
+        } else if (action === "wifi" || action === "bluetooth" || action === "audio") {
+            Popouts.openPanel(action, Popouts.island);
         } else if (action === "settings") {
             Settings.showPanel(undefined, Popouts.hostScreenName);
         } else if (action === "shortcuts") {
@@ -256,11 +271,11 @@ Item {
         opener: root.compact ? compactMoreButton : moreButton
         alignEnd: true
         accessibleName: I18n.tr("More")
-        entries: [
+        entries: root.extraDetails.concat([
             { id: "settings", glyph: "settings", label: I18n.tr("Settings") },
             { id: "shortcuts", glyph: "keyboard", label: I18n.tr("Keyboard shortcuts") },
             { id: "screenshot", glyph: "photo_camera", label: I18n.tr("Screenshot") }
-        ]
+        ])
         onChosen: id => root.run(id)
     }
 

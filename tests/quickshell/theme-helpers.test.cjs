@@ -323,12 +323,15 @@ test("settings, IPC and search know the theme keys", () => {
     assert.ok(JSON.stringify(rows).includes('"key":"theme"'), "the Theme row is searchable");
 });
 
-test("Appearance leads with the theme gallery and keeps saving out of sight", () => {
+test("Appearance leads with the scenes, keeps mode handy and saves from the colour gallery", () => {
     const page = read("Settings/AppearancePage.qml");
     const gallery = page.indexOf("ThemeGallery {");
     const theme = page.indexOf('label: "Theme"');
     const mode = page.indexOf('label: "Mode"');
-    assert.ok(gallery > 0 && gallery < theme && theme < mode, "the gallery, then the Theme row, then Mode");
+    const scenes = page.indexOf("AlpineGallery {");
+    const access = page.indexOf('title: "Accessibility"');
+    assert.ok(scenes > 0 && scenes < mode && mode < access && access < gallery && gallery < theme,
+        "scenes, mode and accessibility precede the colour gallery and its Theme row");
     assert.equal(page.indexOf('title: "Theme"') < gallery, true);
     assert.match(page, /ThemeGallery \{[\s\S]{0,120}references: page\.themeReferences/);
     assert.match(page, /resetKeys: ThemeHelpers\.RESET_KEYS/);

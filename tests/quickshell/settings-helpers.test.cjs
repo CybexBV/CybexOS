@@ -4,6 +4,15 @@ const { load } = require("./shell.cjs");
 
 const H = load("SettingsHelpers.js");
 
+test("compact controls are opt-in and round-trip through sparse settings", () => {
+    const defaults = H.defaults();
+    assert.equal(defaults.compactControls, false);
+    assert.equal(H.merge({ v: H.VERSION, compactControls: "true" }).compactControls, false);
+    assert.equal("compactControls" in JSON.parse(H.serializeDocument(defaults, {}, [])), false);
+    const saved = H.serializeDocument({ ...defaults, compactControls: true }, {}, ["compactControls"]);
+    assert.equal(H.merge(JSON.parse(saved)).compactControls, true);
+});
+
 test("defaults carry the design values", () => {
     const d = H.defaults();
     assert.equal(H.VERSION, 36);

@@ -493,6 +493,25 @@ class ApplyAndPersist(Scratch):
         self.assertIn('newer Cybex OS', self.cli('apply', 'gruvbox', status=1).stderr)
         self.assertEqual(newer.read_text(), before)
 
+    def test_alpine_uses_bundled_art_and_keeps_personal_files(self):
+        walls = self.base / 'new walls'
+        for scene, mode in [('lake', 'light'), ('aurora', 'dark')]:
+            args = ('alpine', scene, '--wall-dir', walls)
+            payload = json.loads(self.cli(*args).stdout)
+            name = f'theme-alpine-{scene}.jpg'
+            self.assertEqual(payload['patch']['wall'], name)
+            self.assertEqual(payload['patch']['themeMode'], mode)
+            self.assertNotIn('compactControls', payload['patch'])
+            original = (SCRIPTS.parent / 'assets/alpine' / (scene + '.jpg')).read_bytes()
+            self.assertEqual((walls / name).read_bytes(), original)
+            (walls / name).write_bytes(JPEG)
+            numbered = f'theme-alpine-{scene}-2.jpg'
+            for _ in range(2):
+                self.assertEqual(json.loads(self.cli(*args).stdout)['patch']['wall'], numbered)
+            self.assertEqual((walls / numbered).read_bytes(), original)
+            self.assertEqual((walls / name).read_bytes(), JPEG)
+        self.cli('alpine', '../lake', '--wall-dir', walls, status=2)
+
     def test_a_theme_wallpaper_is_copied_without_replacing_files(self):
         self.runtime_stub(status=1)
         source = self.folder(files={'theme.json': theme_json(wallpaper='w.png'), 'w.png': PNG})

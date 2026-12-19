@@ -120,6 +120,7 @@ Singleton {
     property var drawerTabs: defaults.drawerTabs
     property var drawerOverview: defaults.drawerOverview
     property string drawerHover: defaults.drawerHover
+    property bool compactControls: defaults.compactControls
     property int drawerWidth: defaults.drawerWidth
     property string controlIcon: defaults.controlIcon
     property bool controlIconPrompt: defaults.controlIconPrompt
@@ -169,6 +170,7 @@ Singleton {
     readonly property bool persistenceError: loadError || saveError
     property var resetSnapshot: null
     property string resetLabel: ""
+    property bool appliedValues: false
     property string announcement: ""
     // The settings row the nav search jumped to. Rows watch it, flash, and
     // the view clears it after the highlight has had its moment.
@@ -384,7 +386,7 @@ Singleton {
         // The dock moved to Workspaces & dock with its switches (2026-10).
         workspaces: ["dock", "dockAutoHide", "dockPinned"],
         plugins: [],
-        drawer: ["drawerTabs", "drawerOverview", "drawerHover", "drawerWidth",
+        drawer: ["drawerTabs", "drawerOverview", "drawerHover", "drawerWidth", "compactControls",
             "controlIcon", "controlIconPrompt"],
         notifications: ["notifDnd", "notifDndUntilMs", "notifQuiet", "notifQuietStart", "notifQuietEnd",
             "notifDuration", "notifPosition", "notifDensity", "notifIcons",
@@ -587,6 +589,7 @@ Singleton {
         resetTimer.stop();
         resetSnapshot = null;
         resetLabel = "";
+        appliedValues = false;
     }
 
     function markExplicit(key) {
@@ -743,6 +746,7 @@ Singleton {
         }
         resetSnapshot = previous;
         resetLabel = label;
+        appliedValues = true;
         announcement = message;
         resetTimer.restart();
     }
@@ -775,6 +779,7 @@ Singleton {
         for (const key of keys)
             previous[key] = SettingsHelpers.clone(root[key]);
         resetSnapshot = previous;
+        appliedValues = false;
         resetLabel = label || (keys.length === 1 ? "Setting" : "Settings");
         for (const key of keys)
             root[key] = key === "mods" ? SettingsHelpers.clone(defaults.mods)
@@ -799,6 +804,7 @@ Singleton {
         markExplicit("mods");
         markExplicit("modOpts");
         resetSnapshot = { mods: SettingsHelpers.clone(mods), modOpts: SettingsHelpers.clone(modOpts) };
+        appliedValues = false;
         resetLabel = label || "Widget";
         const next = { left: [], center: [], right: [] };
         for (const col of ["left", "center", "right"])
@@ -1275,6 +1281,7 @@ Singleton {
     onDrawerTabsChanged: scheduleSave()
     onDrawerOverviewChanged: scheduleSave()
     onDrawerHoverChanged: scheduleSave()
+    onCompactControlsChanged: scheduleSave()
     onDrawerWidthChanged: scheduleSave()
     onControlIconChanged: {
         scheduleSave();

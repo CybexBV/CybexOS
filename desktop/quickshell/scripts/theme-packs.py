@@ -131,6 +131,17 @@ def command_remove(args):
     return 0
 
 
+def command_alpine(args):
+    """Copy only the requested bundled scene, using the theme collision policy."""
+    theme = theme_packs.load_dir(theme_packs.builtin_root() / ('alpine-' + args.scene), True)
+    image = {'id': theme['id'], 'path': Path(__file__).resolve().parent.parent / 'assets/alpine',
+             'wallpaper': args.scene + '.jpg'}
+    wall = theme_packs.place_wallpaper(image, args.wall_dir)
+    print(json.dumps({'id': theme['id'], 'name': theme['name'],
+                      'patch': theme_packs.settings_patch(theme, wall)}))
+    return 0
+
+
 def command_save(args):
     raw = sys.stdin.buffer.readline(MAX_STDIN + 1)
     if len(raw) > MAX_STDIN:
@@ -171,6 +182,10 @@ def parser():
     resolve.add_argument('id')
     resolve.add_argument('--wall-dir', type=Path)
     resolve.set_defaults(run=command_resolve)
+    alpine = commands.add_parser('alpine')
+    alpine.add_argument('scene', choices=('lake', 'aurora'))
+    alpine.add_argument('--wall-dir', type=Path, required=True)
+    alpine.set_defaults(run=command_alpine)
     save = commands.add_parser('save')
     save.add_argument('--name', required=True)
     save.set_defaults(run=command_save)
@@ -183,7 +198,7 @@ def main(argv):
         return args.run(args)
     except (ThemeError, OSError) as error:
         message = str(error) if isinstance(error, ThemeError) else (error.strerror or str(error))
-        if args.command in ('resolve', 'save'):
+        if args.command in ('resolve', 'save', 'alpine'):
             print(json.dumps({'error': message}))
         print(f'cybex theme: {message}', file=sys.stderr)
         return 1

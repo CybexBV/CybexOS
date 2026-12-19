@@ -10,7 +10,7 @@ AppWindow {
     title: "Cybex OS Settings" // i18n: untranslated (compositor identity)
     open: Settings.panelOpen
     openScreen: Screens.byName(Settings.panelScreenName) ?? Screens.focused
-    color: Theme.panelSurface
+    color: Theme.background
     // 960 by 700 (2026-10 redesign): room for the rail's nineteen entries
     // without scrolling; smaller screens get a scrolling rail.
     implicitWidth: Math.min(Theme.scaled(960, Theme.contentScale),

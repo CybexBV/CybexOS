@@ -64,6 +64,10 @@ test("every tab stays reachable without the strip", () => {
     assert.match(cards, /I18n\.format\("%1 details", \[card\.title\]\)/);
     assert.match(cards, /tabName: "wifi"/);
     assert.match(cards, /tabName: "bluetooth"/);
+    // A hidden group moves its detail links into More.
+    assert.match(footer, /root\.compact && !Settings\.drawerOverview\.tiles[^]*?id: "wifi"[^]*?id: "bluetooth"/);
+    assert.match(footer, /root\.compact && !Settings\.drawerOverview\.sliders[^]*?id: "audio"/);
+    assert.match(footer, /entries: root\.extraDetails\.concat/);
     // Sound from the volume row, Power and Notifications from the foot.
     assert.match(overview, /detailsName: root\.compact \? "Sound details" : ""/);
     assert.match(overview, /onDetails: Popouts\.openPanel\("audio", Popouts\.island\)/);

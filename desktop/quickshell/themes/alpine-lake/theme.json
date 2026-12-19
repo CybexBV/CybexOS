@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "alpine-lake",
+  "name": "Alpine Lake",
+  "mode": "light",
+  "accent": "#2864c7",
+  "bar": "#e9eff9",
+  "palette": {
+    "background": "#edf1f8",
+    "surface": "#f6f8fc",
+    "surfaceRaised": "#ffffff",
+    "text": "#192338",
+    "textMuted": "#404e66",
+    "textDim": "#58657d"
+  },
+  "author": "Cybex OS",
+  "license": "MIT",
+  "source": "https://github.com/CybexBV/CybexOS"
+}

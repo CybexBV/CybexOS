@@ -25,7 +25,7 @@ Singleton {
     // A completed save, for the same hint.
     property string message: ""
     readonly property bool busy: listRequest.running || resolveRequest.running
-        || saveRequest.running
+        || saveRequest.running || alpineRequest.running
 
     // What the current settings show: { value, label, modified }.
     readonly property var current: {
@@ -60,13 +60,53 @@ Singleton {
     // Copies the theme's wallpaper into the wallpaper folder if it has one,
     // then applies it.
     function apply(id) {
-        if (resolveRequest.running || typeof id !== "string" || id === "")
+        if (resolveRequest.running || alpineRequest.running || typeof id !== "string" || id === "")
             return;
         error = "";
         message = "";
         resolveRequest.command = ["python3", "-B", root.script, "resolve", id,
             "--wall-dir", Wallpaper.dir];
         resolveRequest.running = true;
+    }
+
+    // A desktop preset is an explicit local choice. Installed packs and
+    // theme IPC can still set only the keys allowed by ThemeHelpers.patchIn.
+    function applyAlpine(scene, wallpaperOnly) {
+        if (root.busy || !Settings.loaded || Settings.loadError
+                || (scene !== "lake" && scene !== "aurora"))
+            return;
+        root.error = "";
+        root.message = "";
+        alpineRequest.directory = Wallpaper.dir;
+        alpineRequest.scene = scene;
+        alpineRequest.wallpaperOnly = wallpaperOnly;
+        alpineRequest.command = ["python3", "-B", root.script, "alpine", scene,
+            "--wall-dir", alpineRequest.directory];
+        alpineRequest.running = true;
+    }
+
+    CommandRequest {
+        id: alpineRequest
+        property string directory
+        property string scene
+        property bool wallpaperOnly
+        timeoutMs: 15000
+        onCompleted: (code, body, stderr) => {
+            const payload = code === 0
+                ? ThemeHelpers.payloadIn(root.parseReply(body), SettingsHelpers.normalizeKey) : null;
+            if (!payload || payload.id !== "alpine-" + scene || !payload.patch.wall
+                    || directory !== Wallpaper.dir || !Settings.loaded || Settings.loadError) {
+                root.error = I18n.tr("Could not apply Alpine. Check your wallpaper folder and try again.");
+                return;
+            }
+            const values = wallpaperOnly ? { wall: payload.patch.wall }
+                : Object.assign({}, payload.patch, {
+                    compactControls: true, glassEnabled: true, iconStyle: "system", barStyle: "attached"
+                });
+            Settings.applyValues(values, wallpaperOnly ? "Wallpaper" : "Theme",
+                I18n.format("Applied %1. Undo available for eight seconds.", [payload.name]));
+            Wallpaper.reloadDirectory();
+        }
     }
 
     // `theme use` IPC: a payload `cybex theme apply` resolved. The shell checks

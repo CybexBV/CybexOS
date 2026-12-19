@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "alpine-aurora",
+  "name": "Alpine Aurora",
+  "mode": "dark",
+  "accent": "#70afff",
+  "bar": "#191f30",
+  "palette": {
+    "background": "#1a2030",
+    "surface": "#242c40",
+    "surfaceRaised": "#30394f",
+    "text": "#f8faff",
+    "textMuted": "#c5cde0",
+    "textDim": "#a0adc6"
+  },
+  "author": "Cybex OS",
+  "license": "MIT",
+  "source": "https://github.com/CybexBV/CybexOS"
+}
