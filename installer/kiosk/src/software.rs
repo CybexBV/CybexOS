@@ -101,7 +101,15 @@ pub fn gigabytes(bytes: u64) -> String {
 
 /// The size tag and its tone: on the medium, the download, or needs internet.
 pub fn size_tag(profile: &Profile, online: bool) -> (String, &'static str) {
-    if profile.on_medium {
+    size_tag_for(profile, online, false)
+}
+
+/// The size tag on a base system. Arch Linux takes nothing from the medium,
+/// and the medium's sizes are NixOS's, so its apps simply download.
+pub fn size_tag_for(profile: &Profile, online: bool, arch: bool) -> (String, &'static str) {
+    if arch {
+        if online { ("Downloads".into(), "") } else { ("Needs internet".into(), "amber") }
+    } else if profile.on_medium {
         ("On this USB stick".into(), "")
     } else if !online {
         ("Needs internet".into(), "amber")
@@ -111,8 +119,12 @@ pub fn size_tag(profile: &Profile, online: bool) -> (String, &'static str) {
 }
 
 pub fn vendor_tag(profile: &Profile, online: bool, proprietary: bool) -> String {
+    vendor_tag_for(profile, online, proprietary, false)
+}
+
+pub fn vendor_tag_for(profile: &Profile, online: bool, proprietary: bool, arch: bool) -> String {
     match profile.vendor {
-        _ if !online && !profile.on_medium => String::new(),
+        _ if !online && (arch || !profile.on_medium) => String::new(),
         0 => "All open source".into(),
         _ if !proprietary => "Vendor apps off".into(),
         n => format!("{n} from vendor"),
@@ -125,12 +137,20 @@ fn names(profiles: &[&Profile], full: bool) -> String {
 
 /// The footer note: a bold part and the rest, plus a Tabler icon name.
 pub fn footer(software: &Software, summary: &SoftwareSummary) -> (String, String, &'static str) {
+    footer_for(software, summary, false)
+}
+
+/// The footer note on a base system; Arch Linux downloads everything.
+pub fn footer_for(software: &Software, summary: &SoftwareSummary, arch: bool) -> (String, String, &'static str) {
     let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
     if !summary.online {
         return ("Offline:".into(), "Connect to the internet to continue. Your choices are kept.".into(), "wifi-off");
     }
     if chosen.is_empty() {
         return ("Essentials only.".into(), "You can add apps any time in Software.".into(), "cloud-download");
+    }
+    if arch {
+        return (names(&chosen, false), "· download from Arch Linux and Cybex OS during installation".into(), "cloud-download");
     }
     if chosen.iter().all(|p| p.on_medium) {
         let verb = if chosen.len() == 1 { "is" } else { "are" };
@@ -143,12 +163,19 @@ pub fn footer(software: &Software, summary: &SoftwareSummary) -> (String, String
 
 /// The review page's Software row: its value and detail.
 pub fn review(software: &Software, summary: &SoftwareSummary, proprietary: bool) -> (String, String) {
+    review_for(software, summary, proprietary, false)
+}
+
+/// The Software row on a base system; Arch Linux downloads everything.
+pub fn review_for(software: &Software, summary: &SoftwareSummary, proprietary: bool, arch: bool) -> (String, String) {
     let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
     if chosen.is_empty() {
         return ("Essentials only".into(), "add apps any time in Software".into());
     }
     let mut value = names(&chosen, false);
-    let mut detail = if chosen.iter().all(|p| p.on_medium) {
+    let mut detail = if arch {
+        "downloads while installing".to_string()
+    } else if chosen.iter().all(|p| p.on_medium) {
         "on this USB stick · no download".to_string()
     } else {
         format!("{} download", gigabytes(summary.download_bytes))
@@ -251,6 +278,12 @@ mod tests {
         assert_eq!(review(&long, &two_off, false),
                    ("Development, Graphics, Audio & Video".into(), "2 apps off · ≈ 1.6 GB download · no proprietary apps".into()));
         assert_eq!(review(&software, &summary(&[], 0, true), false).0, "Essentials only");
+        // Arch Linux takes nothing from the medium: every profile downloads.
+        assert_eq!(size_tag_for(development, true, true), ("Downloads".into(), ""));
+        assert_eq!(size_tag_for(development, false, true), ("Needs internet".into(), "amber"));
+        assert_eq!(footer_for(&software, &summary(&["development"], 0, true), true).1,
+                   "· download from Arch Linux and Cybex OS during installation");
+        assert_eq!(review_for(&software, &summary(&["development"], 0, true), true, true).1, "downloads while installing");
     }
 
     #[test]

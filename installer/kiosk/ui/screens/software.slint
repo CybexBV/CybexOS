@@ -219,7 +219,8 @@ export component SoftwareScreen inherits Rectangle {
             x: 64px;
             y: 166px;
             width: 820px;
-            text: "Pick as many as you like. Every app is prebuilt, so nothing compiles on this computer. You can add or remove any app later in Software.";
+            text: Store.arch ? "Pick as many as you like. Arch Linux downloads every app while it installs. You can add or remove any app later in Software."
+                : "Pick as many as you like. Every app is prebuilt, so nothing compiles on this computer. You can add or remove any app later in Software.";
             font-size: 17px;
             color: Theme.fog;
             wrap: word-wrap;

@@ -84,7 +84,7 @@ fn close_is_reachable_and_tab_stays_in_every_sheet() {
     let count = background.clone();
     store.on_navigate(move |_| count.set(count.get() + 1));
     for sheet in [
-        "log", "wifi", "keyboard", "language", "apps", "gpu", "timezone",
+        "log", "wifi", "keyboard", "language", "base", "apps", "gpu", "timezone",
     ] {
         store.invoke_open_sheet(sheet.into());
         draw(&surface);
@@ -395,7 +395,7 @@ fn an_accepted_test_build_never_reads_as_a_verified_release() {
         draw(&surface);
         let check = store.get_checks().iter().find(|c| c.label == "Release").unwrap();
         let rows = store.get_summary_right();
-        let row = (0..rows.row_count()).map(|i| rows.row_data(i).unwrap()).find(|r| r.label == "Release").unwrap();
+        let row = (0..rows.row_count()).map(|i| rows.row_data(i).unwrap()).find(|r| r.label == "System").unwrap();
         (check, row)
     };
     // The medium's own release: verified, and green.
@@ -409,7 +409,7 @@ fn an_accepted_test_build_never_reads_as_a_verified_release() {
     assert!(check.value.starts_with("Test build"));
     assert_eq!(check.state, 3);
     assert_eq!(store.get_check_pose(), "happy");
-    assert!(row.warn && row.value.starts_with("Test build") && row.detail.contains("unreleased"));
+    assert!(row.warn && row.value.starts_with("NixOS · Test build") && row.detail.contains("unreleased"));
     let (_, row) = release(true, "review");
     assert!(row.warn);
 }
@@ -940,4 +940,121 @@ fn reduced_motion_holds_wiz_still_and_keeps_progress_readable() {
     store.invoke_toggle_reduced_motion();
     draw(&surface);
     assert!(frames_over(&surface, 1000) >= 20, "brewing should loop again");
+}
+
+// ── the base system: NixOS or Arch Linux (2026-12-19) ───────────────────────
+
+/// The rows of one review column.
+fn summary(rows: slint::ModelRc<cybexos_installer::SummaryRow>) -> Vec<cybexos_installer::SummaryRow> {
+    (0..rows.row_count()).map(|i| rows.row_data(i).unwrap()).collect()
+}
+
+#[test]
+fn the_base_system_is_a_welcome_choice_screen_readers_hear() {
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "welcome"}), true);
+    let store = ui.global::<Store>();
+    assert_eq!(store.get_screen(), "welcome");
+    // A named combobox with its value, like Language and Keyboard.
+    let pick = node(&ui, AccessibleRole::Combobox, "Base system");
+    assert_eq!(pick.said(Said::Value), "NixOS", "NixOS is the default");
+    pick.activate();
+    assert_eq!(store.get_sheet(), "base");
+    draw(&surface);
+    // Two exclusive choices, each with its description.
+    let bases = nodes(&ui, AccessibleRole::RadioButton);
+    assert_eq!(bases.iter().map(Node::label).collect::<Vec<_>>(), ["NixOS", "Arch Linux"]);
+    assert_eq!(bases.iter().map(Node::checked).collect::<Vec<_>>(), [true, false]);
+    assert_eq!(bases[0].said(Said::Description), "Declarative system with pinned releases and preloaded packages.");
+    assert_eq!(bases[1].said(Said::Description),
+               "Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.");
+    // Choosing the current base sends nothing; Arch Linux changes the draft.
+    bases[0].activate();
+    assert_eq!(sent.take(), Vec::<serde_json::Value>::new());
+    store.invoke_open_sheet("base".into());
+    draw(&surface);
+    nodes(&ui, AccessibleRole::RadioButton)[1].activate();
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "arch"}})]);
+    assert!(store.get_sheet().is_empty(), "a choice closes the sheet");
+    // The daemon's next snapshot carries the new base.
+    app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
+        "phase": "setup", "network": {"connected": true}, "draft": {"screen": "welcome", "base": "arch", "profiles": ["development"]},
+        "software": {"profiles": ["development"], "online": true}})));
+    draw(&surface);
+    assert!(store.get_arch());
+    assert_eq!(node(&ui, AccessibleRole::Combobox, "Base system").said(Said::Value), "Arch Linux");
+    store.invoke_open_sheet("base".into());
+    draw(&surface);
+    assert_eq!(nodes(&ui, AccessibleRole::RadioButton).iter().map(Node::checked).collect::<Vec<_>>(), [false, true]);
+    // From the keyboard: Tab past Close to the choices, Return picks one.
+    key(&ui, &surface, Key::Tab); // Close
+    key(&ui, &surface, Key::Tab); // NixOS
+    key(&ui, &surface, Key::Return);
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "nixos"}})]);
+}
+
+#[test]
+fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
+    // Offline on Arch Linux, even the medium's own profile needs the internet.
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({"base": "arch", "profiles": []}), false);
+    let store = ui.global::<Store>();
+    let cards = store.get_profiles();
+    let development = (0..cards.row_count()).map(|i| cards.row_data(i).unwrap()).find(|c| c.id == "development").unwrap();
+    assert!(!development.available, "Arch takes nothing from the medium");
+    assert_eq!(development.size.as_str(), "Needs internet");
+    store.invoke_toggle_profile("development".into());
+    assert_eq!(sent.take(), Vec::<serde_json::Value>::new());
+
+    let review = |base: &str| serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "review",
+        "network": {"connected": true}, "draft": {"screen": "software", "base": base, "profiles": ["development"], "disk": "/dev/vda"},
+        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA"}],
+        "software": {"profiles": ["development"], "online": true}});
+    app.borrow_mut().apply_state(state_from(review("arch")));
+    draw(&surface);
+    assert_eq!(store.get_screen(), "review");
+    let right = summary(store.get_summary_right());
+    let system = &right[0];
+    assert_eq!((system.label.as_str(), system.value.as_str()), ("System", "Arch Linux · rolling"));
+    assert_eq!((system.action.as_str(), system.action_label.as_str()), ("base", "Change"));
+    assert!(system.detail.contains("Btrfs snapshots") && !system.warn);
+    // Four rows a side: the base replaces the release row instead of adding one.
+    assert_eq!((summary(store.get_summary_left()).len(), right.len()), (3, 4));
+    assert!(right.iter().all(|r| r.label != "Release"));
+    let software = right.iter().find(|r| r.label == "Software").unwrap();
+    assert_eq!(software.detail.as_str(), "downloads while installing");
+    // Change opens the base sheet over the review; the review stays.
+    store.invoke_change("base".into());
+    assert_eq!(store.get_sheet(), "base");
+    assert_eq!(sent.take(), Vec::<serde_json::Value>::new());
+    draw(&surface);
+    nodes(&ui, AccessibleRole::RadioButton)[0].activate();
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "nixos"}})]);
+    app.borrow_mut().apply_state(state_from(review("nixos")));
+    draw(&surface);
+    let system = summary(store.get_summary_right()).remove(0);
+    assert_eq!(system.label.as_str(), "System");
+    assert!(system.value.starts_with("NixOS · Cybex OS") && system.detail == "bundled installation source, verified");
+    assert_eq!(system.action.as_str(), "base");
+    assert_eq!(summary(store.get_summary_right()).iter().find(|r| r.label == "Software").unwrap().detail.as_str(),
+               "on this USB stick · no download");
+}
+
+#[test]
+fn arch_installations_show_their_own_stages() {
+    let (ui, app, surface, _sent) = software_setup(serde_json::json!({}), true);
+    let store = ui.global::<Store>();
+    let titles = |store: &Store| {
+        let rows = store.get_stages();
+        (0..rows.row_count()).map(|i| rows.row_data(i).unwrap().title.to_string()).collect::<Vec<_>>()
+    };
+    let installing = |base: &str| serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "installing",
+        "stage": 3, "network": {"connected": true}, "diskTouched": true, "draft": {"base": base}});
+    app.borrow_mut().apply_state(state_from(installing("arch")));
+    draw(&surface);
+    let arch = titles(&store);
+    assert_eq!(arch.len(), 6);
+    assert_eq!(arch[2], "Downloading and installing Arch Linux");
+    assert_eq!(arch[5], "Installing the boot loader and first snapshot");
+    app.borrow_mut().apply_state(state_from(installing("nixos")));
+    draw(&surface);
+    assert_eq!(titles(&store)[3], "Building and installing your desktop");
 }

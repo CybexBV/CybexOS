@@ -116,12 +116,16 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
     vec![
         ("01-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), none),
         ("02-welcome", json!({}), none),
+        // The base system: Arch Linux chosen, and its sheet.
+        ("02a-welcome-arch", json!({"draft": {"base": "arch"}}), none),
+        ("02b-base-sheet", json!({}), |store| store.invoke_open_sheet(SharedString::from("base"))),
         ("03-welcome-development", json!({"phase": "development", "message": "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk.", "disks": []}), none),
         // After consenting to an unreleased build: still marked as a test build.
         ("03a-welcome-test-build", json!({"unreleased": true}), none),
         ("04-welcome-offline", json!({"phase": "preflight", "error": "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.",
             "network": {"connected": false, "ethernetCable": false, "kind": "", "address": ""}, "disks": []}), none),
         ("05-disk", json!({"draft": {"screen": "disk"}}), none),
+        ("05a-disk-arch", json!({"draft": {"screen": "disk", "base": "arch"}}), none),
         ("06-disk-details", json!({"draft": {"screen": "disk", "encrypted": false}}), |store| store.invoke_toggle_all_disks()),
         ("07-account", json!({"draft": {"screen": "account"}}), |store| {
             store.set_password(SharedString::from("correct horse battery"));
@@ -160,13 +164,17 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             "withheld": 3}}), |store| {
             store.invoke_open_sheet(SharedString::from("apps"));
         }),
+        ("10g-software-arch", json!({"draft": {"screen": "software", "base": "arch"}}), none),
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
+        ("11d-review-arch", json!({"phase": "review", "draft": {"screen": "software", "base": "arch"}}), none),
         ("11a-review-software", several(json!({"phase": "review", "draft": {"screen": "software"}})), none),
         ("11b-review-test-build", json!({"phase": "review", "unreleased": true, "draft": {"screen": "software"}}), none),
         ("11c-review-offline", json!({"phase": "review", "draft": {"screen": "software"},
             "network": {"connected": false, "kind": "", "address": ""}, "software": {"online": false}}), none),
         ("12-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Building and downloading packages"}), none),
+        ("12a-installing-arch", json!({"phase": "installing", "stage": 3, "elapsed": 754, "diskTouched": true,
+            "draft": {"base": "arch"}, "message": "Downloading and installing Arch Linux and Cybex OS…"}), none),
         ("13-done", json!({"phase": "complete", "stage": 6, "diskTouched": true,
             "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": true}}), none),
         ("13a-done-unencrypted", json!({"phase": "complete", "stage": 6, "diskTouched": true,

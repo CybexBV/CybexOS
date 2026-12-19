@@ -860,6 +860,25 @@ export component GpuSheet inherits Panel {
     }
 }
 
+// The base system under the same desktop. One choice per installation:
+// Cybex OS never moves an installed computer from one base to the other.
+export component BaseSheet inherits Panel {
+    VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+        SheetTitle {
+            title: "Base system";
+            subtitle: "The same Cybex OS desktop on either. You choose once: changing it later means a fresh installation.";
+        }
+        for base in Store.bases: Option {
+            title: base.label;
+            body: base.detail;
+            chosen: base.selected;
+            clicked => { Store.choose-base(base.key); }
+        }
+    }
+}
+
 // ── time zone ────────────────────────────────────────────────────────────────
 
 export component TimezoneSheet inherits Panel {

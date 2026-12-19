@@ -28,7 +28,7 @@ export global Store {
     // Connection and routing.
     in-out property <bool> connected;
     in-out property <string> screen: "welcome";   // welcome disk account software review installing done stopped failed
-    in-out property <string> sheet;              // "", wifi, keyboard, language, tools, log, apps, gpu, timezone
+    in-out property <string> sheet;              // "", wifi, keyboard, language, base, tools, log, apps, gpu, timezone
     in-out property <string> toast;
     in-out property <bool> power-busy;
     in-out property <string> power-message;
@@ -59,6 +59,10 @@ export global Store {
     in-out property <string> layout-code;
     in-out property <[Choice]> languages;
     in-out property <[Choice]> layouts;
+    // The base system: NixOS (the default) or Arch Linux.
+    in-out property <string> base-name: "NixOS";
+    in-out property <[Choice]> bases;
+    in-out property <bool> arch;
 
     // Disk.
     in-out property <[DiskRow]> disks;
@@ -197,6 +201,7 @@ export global Store {
     callback retry();
     callback choose-language(string);
     callback choose-layout(string);
+    callback choose-base(string);
     callback choose-disk(string);
     callback toggle-encrypted();
     callback toggle-all-disks();

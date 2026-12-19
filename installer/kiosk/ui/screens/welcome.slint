@@ -55,6 +55,13 @@ export component WelcomeScreen inherits Rectangle {
                 clicked => { Store.open-sheet("keyboard"); }
             }
             Rectangle { height: 10px; }
+            Pick {
+                label: "SYSTEM";
+                name: "Base system";
+                value: Store.base-name;
+                clicked => { Store.open-sheet("base"); }
+            }
+            Rectangle { height: 10px; }
             Field {
                 label: "Keyboard test";
                 placeholder: "Type here to test your keyboard";

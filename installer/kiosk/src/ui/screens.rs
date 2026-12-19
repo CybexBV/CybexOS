@@ -22,6 +22,16 @@ const STAGES: [(&str, &str); 6] = [
     ("Keeping the tested sources and finishing", "Unmounting and closing encryption before reporting success"),
 ];
 
+// The worker's Arch Linux stages (installer/cybexos-install, install_arch).
+const ARCH_STAGES: [(&str, &str); 6] = [
+    ("Preparing the selected disk", "A GPT layout with the EFI system partition and the Cybex OS root"),
+    ("Creating Btrfs snapshots and encryption", "Your password becomes the disk key"),
+    ("Downloading and installing Arch Linux", "The stock kernel and Cybex OS, signed and verified"),
+    ("Recording hardware and your configuration", "Your settings go into /etc/cybexos/machine.json"),
+    ("Setting up your account and keyboard", ""),
+    ("Installing the boot loader and first snapshot", "Unmounting and closing encryption before reporting success"),
+];
+
 const TIPS: [(&[&str], &str); 6] = [
     (&["Super", "Space"], "opens the launcher: apps, files, calculator and web apps in one place."),
     (&["Super", "Return"], "opens a terminal. Fish is already set up."),
@@ -282,12 +292,13 @@ impl App {
         let software = &self.statics.software;
         let online = state.network.connected;
         let proprietary = draft.feature("proprietary");
+        let arch = draft.arch();
         let cards: Vec<ProfileCard> = software
             .profiles
             .iter()
             .map(|profile| {
-                let available = profile.on_medium || online;
-                let (size, tone) = software::size_tag(profile, online);
+                let available = (profile.on_medium && !arch) || online;
+                let (size, tone) = software::size_tag_for(profile, online, arch);
                 ProfileCard {
                     id: s(&profile.id),
                     name: s(&profile.name),
@@ -298,14 +309,14 @@ impl App {
                     recommended: profile.default,
                     size: s(size),
                     size_tone: s(tone),
-                    vendor: s(software::vendor_tag(profile, online, proprietary)),
+                    vendor: s(software::vendor_tag_for(profile, online, proprietary, arch)),
                     apps: self.tiles.get(&profile.id).cloned().unwrap_or_default(),
                 }
             })
             .collect();
         store.set_profiles(model(store.get_profiles(), cards));
         store.set_always_included(s(software::always_included(proprietary)));
-        let (strong, note, icon) = software::footer(software, &state.software);
+        let (strong, note, icon) = software::footer_for(software, &state.software, arch);
         store.set_software_note_strong(s(strong));
         store.set_software_note(s(note));
         store.set_software_note_icon(s(icon));
@@ -333,6 +344,7 @@ impl App {
                 let Some(app) = software.apps.get(id) else { continue };
                 let allowed = app.free || proprietary;
                 let detail = match (app.free, proprietary) {
+                    (true, _) if arch => "Downloaded while installing",
                     (true, _) => "Prebuilt by NixOS",
                     (false, true) => "Downloaded from the vendor · proprietary license",
                     (false, false) => "Proprietary license · needs proprietary applications",
@@ -444,17 +456,22 @@ impl App {
                 false,
             ));
         }
+        // The base system and where it comes from share one row, so the
+        // review keeps four rows a side and needs no scrolling.
+        let system = if draft.arch() {
+            row("System", "Arch Linux · rolling".into(), "Btrfs snapshots · verified while installing".into(), "base", "Change", false, false)
+        } else if state.unreleased {
+            row("System", format!("NixOS · Test build {}", self.statics.version), "unreleased, not a published release".into(), "base", "Change", true, false)
+        } else {
+            row("System", format!("NixOS · Cybex OS {}", self.statics.version), "bundled installation source, verified".into(), "base", "Change", false, false)
+        };
         let right = vec![
+            system,
             row("Computer", hostname, String::new(), "account", "Change", false, true),
             row("Language", format!("{language} · keyboard {}", layout.map_or(draft.layout.as_str(), |l| l.1.as_str())), format!("locale {} · disk unlock keymap {console}", draft.locale), "language", "Change", false, false),
             {
-                let (value, detail) = software::review(&self.statics.software, &state.software, draft.feature("proprietary"));
+                let (value, detail) = software::review_for(&self.statics.software, &state.software, draft.feature("proprietary"), draft.arch());
                 row("Software", value, detail, "software", "Change", false, false)
-            },
-            if state.unreleased {
-                row("Release", format!("Test build {}", self.statics.version), "unreleased, not a published release".into(), "", "", true, false)
-            } else {
-                row("Release", format!("Cybex OS {}", self.statics.version), "bundled installation source, verified".into(), "", "", false, false)
             },
         ];
         store.set_summary_left(model(store.get_summary_left(), left));
@@ -465,7 +482,8 @@ impl App {
     pub(super) fn apply_progress(&mut self, store: &Store, state: &State) {
         let stage = state.stage.clamp(0, 6) as i32;
         store.set_stage(stage);
-        let rows: Vec<StageRow> = STAGES
+        let stages = if state.draft.arch() { &ARCH_STAGES } else { &STAGES };
+        let rows: Vec<StageRow> = stages
             .iter()
             .enumerate()
             .map(|(i, (title, detail))| {

@@ -54,6 +54,27 @@ class FeatureListTests(unittest.TestCase):
         # Flathub follows its module default; neither installer sets it.
         self.assertNotIn('flathub', features)
 
+    def test_bases_are_nixos_by_default_and_arch_by_choice(self):
+        self.assertEqual(install_features.BASE_KEYS, ('nixos', 'arch'))
+        self.assertEqual(install_features.DEFAULT_BASE, 'nixos')
+        self.assertIs(installer.BASE_KEYS, install_features.BASE_KEYS)
+        self.assertIs(daemon.BASES, install_features.BASES)
+        self.assertEqual(dict((key, text) for key, _, text in install_features.BASES), {
+            'nixos': 'Declarative system with pinned releases and preloaded packages.',
+            'arch': 'Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.'})
+        self.assertEqual(install_features.base(None), 'nixos')
+        self.assertEqual(install_features.base('arch'), 'arch')
+        for value in ('Arch', 'debian', '', 1, ['arch']):
+            with self.subTest(value=value), self.assertRaisesRegex(Failure, 'NixOS or Arch Linux'):
+                install_features.base(value)
+
+    def test_arch_software_is_a_list_of_distinct_stable_app_ids(self):
+        self.assertEqual(install_features.app_ids(['zed', 'bruno']), ['bruno', 'zed'])
+        self.assertEqual(install_features.app_ids([]), [])
+        for value in (None, 'zed', ['zed', 'zed'], ['Zed'], ['../zed'], [1], ['zed'] + [f'app-{n}' for n in range(512)]):
+            with self.subTest(value=value), self.assertRaisesRegex(Failure, 'up to 512 distinct apps'):
+                install_features.app_ids(value)
+
 
 class CatalogueTests(unittest.TestCase):
     def setUp(self):
@@ -97,6 +118,27 @@ class CatalogueTests(unittest.TestCase):
                 self.assertEqual(install_features.software_catalogue(self.root, strict=False)['profiles'], [GOOD_PROFILE])
                 with self.assertRaisesRegex(Failure, 'software catalogue'):
                     install_features.software_catalogue(self.root, strict=True)
+
+    def test_arch_needs_only_an_id_and_a_valid_package_name(self):
+        for app in ({'id': 'zed'}, {'id': 'zed', 'arch': 'zed'}, {'id': 'gimp', 'attribute': 'gimp', 'arch': 'gimp'},
+                    {'id': 'ghostty', 'arch': 'lib32-vulkan-radeon'}, {'id': 'docker', 'arch': 'docker-compose@2'}):
+            with self.subTest(app=app):
+                self.assertTrue(install_features.valid_app(app, base='arch'))
+        for app in ({'id': 'Zed'}, {'id': 'zed', 'arch': 'Zed'}, {'id': 'zed', 'arch': '-zed'}, {'id': 'zed', 'arch': 'zed; rm'},
+                    {'id': 'zed', 'arch': ''}, {'id': 'zed', 'arch': 'a' * 129}, {'id': 'zed', 'arch': ['zed']}, {'arch': 'zed'}):
+            with self.subTest(app=app):
+                self.assertFalse(install_features.valid_app(app, base='arch'))
+        # NixOS still needs the attribute path; an Arch name alone is not enough.
+        self.assertFalse(install_features.valid_app({'id': 'zed', 'arch': 'zed'}))
+        self.write({'apps': [{'id': 'zed', 'arch': 'zed'}, GOOD_APP], 'profiles': [GOOD_PROFILE]})
+        self.assertEqual(len(install_features.software_catalogue(self.root, base='arch')['apps']), 2)
+        with self.assertRaisesRegex(Failure, 'software catalogue'):
+            install_features.software_catalogue(self.root)
+        self.assertEqual(install_features.software_catalogue(self.root, strict=False)['apps'], [GOOD_APP])
+
+    def test_the_release_catalogue_is_well_formed_for_arch_too(self):
+        catalogue = install_features.software_catalogue(ROOT / 'desktop/software', strict=True, base='arch')
+        self.assertEqual(catalogue, json.loads((ROOT / 'desktop/software/catalogue.json').read_text()))
 
     def test_well_formed_entries_keep_their_fields(self):
         app = {**GOOD_APP, 'name': 'Good', 'free': False, 'downloadBytes': 5}

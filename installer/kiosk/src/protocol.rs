@@ -25,11 +25,30 @@ pub struct Static {
     pub languages: Vec<(String, String)>,
     /// `[id, name, description]` of the system features on the Customize sheet.
     pub features: Vec<(String, String, String)>,
+    /// `[key, name, description]` of the base operating systems, NixOS first.
+    pub bases: Vec<(String, String, String)>,
     pub defaults: HashMap<String, bool>,
     pub software: Software,
     pub reserved: Vec<String>,
     pub version: String,
     pub layout: HashMap<String, Value>,
+}
+
+/// The base systems a daemon without its own list offers (lifecycle/cybexos/install_features.py).
+const BASES: [(&str, &str, &str); 2] = [
+    ("nixos", "NixOS", "Declarative system with pinned releases and preloaded packages."),
+    ("arch", "Arch Linux", "Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation."),
+];
+
+impl Static {
+    /// The base systems to offer: the daemon's, else the two this screen knows.
+    pub fn base_choices(&self) -> Vec<(String, String, String)> {
+        if self.bases.is_empty() {
+            BASES.iter().map(|(k, n, d)| (k.to_string(), n.to_string(), d.to_string())).collect()
+        } else {
+            self.bases.clone()
+        }
+    }
 }
 
 /// The release's software profiles, from its catalogue (desktop/software).
@@ -166,6 +185,8 @@ pub struct Firmware {
 #[serde(default)]
 pub struct Draft {
     pub screen: String,
+    /// The base operating system: `nixos` (the default) or `arch`.
+    pub base: String,
     pub disk: String,
     pub encrypted: bool,
     #[serde(rename = "fullName")]
@@ -191,6 +212,11 @@ pub struct Draft {
 }
 
 impl Draft {
+    /// Arch Linux: everything downloads while installing, onto Btrfs snapshots.
+    pub fn arch(&self) -> bool {
+        self.base == "arch"
+    }
+
     /// A system feature switch; absent ones keep the medium's default, on.
     pub fn feature(&self, key: &str) -> bool {
         self.features.get(key).copied().unwrap_or(true)
@@ -201,6 +227,7 @@ impl Default for Draft {
     fn default() -> Self {
         Draft {
             screen: "welcome".into(),
+            base: "nixos".into(),
             disk: String::new(),
             encrypted: true,
             full_name: String::new(),
@@ -365,6 +392,8 @@ mod tests {
         assert_eq!(state.phase, "setup");
         assert_eq!(state.draft.username, "ada");
         assert!(state.draft.encrypted, "absent fields keep safe defaults");
+        assert_eq!(state.draft.base, "nixos", "a daemon without bases installs NixOS");
+        assert!(!state.draft.arch());
         assert!(state.nvidia());
         assert!(parse(r#"{"type":"state","schema":"other","phase":"setup"}"#).is_none());
         assert!(parse("not json").is_none());
@@ -394,6 +423,19 @@ mod tests {
         assert!(!state.draft.feature("docker"));
         assert!(state.draft.feature("tailscale"), "absent switches keep the default");
         assert_eq!(state.software.apps_off, 1);
+    }
+
+    #[test]
+    fn base_systems_parse_and_default_to_the_built_in_pair() {
+        let line = r#"{"type":"static","schema":"cybexos.installer-state.v1",
+            "bases":[["nixos","NixOS","Pinned"],["arch","Arch Linux","Rolling"]]}"#;
+        let Some(Message::Static(statics)) = parse(line) else { panic!("static") };
+        assert_eq!(statics.base_choices()[1], ("arch".into(), "Arch Linux".into(), "Rolling".into()));
+        let older = Static::default().base_choices();
+        assert_eq!(older.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(), ["nixos", "arch"]);
+        let line = r#"{"type":"state","schema":"cybexos.installer-state.v1","phase":"setup","draft":{"base":"arch"}}"#;
+        let Some(Message::State(state)) = parse(line) else { panic!("state") };
+        assert!(state.draft.arch());
     }
 
     #[test]

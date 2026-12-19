@@ -17,7 +17,7 @@ import { Icons } from "icons.slint";
 import { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, StageRow, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered, WizArt } from "store.slint";
 import { Icon, SlotIcon, Chip, Kicker, PressArea } from "widgets.slint";
 import { WelcomeScreen, DiskScreen, AccountScreen, SoftwareScreen, ReviewScreen, InstallingScreen, DoneScreen, StoppedScreen, FailedScreen } from "screens.slint";
-import { WifiSheet, KeyboardSheet, LanguageSheet, ToolsMenu, LogSheet, AppsSheet, GpuSheet, TimezoneSheet } from "sheets.slint";
+import { WifiSheet, KeyboardSheet, LanguageSheet, BaseSheet, ToolsMenu, LogSheet, AppsSheet, GpuSheet, TimezoneSheet } from "sheets.slint";
 
 export { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, StageRow, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered, WizArt }
 
@@ -184,6 +184,7 @@ export component InstallerWindow inherits Window {
             if Store.sheet == "wifi": WifiSheet { }
             if Store.sheet == "keyboard": KeyboardSheet { }
             if Store.sheet == "language": LanguageSheet { }
+            if Store.sheet == "base": BaseSheet { }
             if Store.sheet == "tools": ToolsMenu { }
             if Store.sheet == "log": LogSheet { }
             if Store.sheet == "apps": AppsSheet { }

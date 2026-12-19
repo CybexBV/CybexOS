@@ -68,6 +68,32 @@ class ConnectivityTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, 'did not complete.*No disk has been erased'):
             ensure_internet(timeout)
 
+    def test_arch_checks_its_mirror_and_cybex_downloads_over_https_only(self):
+        run, calls = self.run_fixture()
+        notes = []
+        ensure_internet(run, note=notes.append, base='arch', mirror='https://mirror.example/archlinux/$repo/os/$arch')
+        curls = [call for call in calls if call[0][0] == 'curl']
+        self.assertEqual([curl[-1] for curl, _ in curls], ['https://mirror.example/archlinux/core/os/x86_64/core.db',
+                                                           'https://download.cybex.net/arch/channels/stable.json'])
+        for curl, options in curls:
+            self.assertNotIn('--insecure', curl)
+            self.assertEqual(curl[curl.index('--proto') + 1], '=https')
+            self.assertEqual(curl[curl.index('--proto-redir') + 1], '=https')
+            self.assertEqual(options['timeout'], 25)
+        self.assertNotIn('https://cache.nixos.org/nix-cache-info', [curl[-1] for curl, _ in curls])
+        self.assertIn('Verified HTTPS access to https://download.cybex.net/arch/channels/stable.json.', notes)
+        self.assertNotIn('secret.example', '\n'.join(notes))
+
+    def test_arch_check_failures_name_the_host_and_keep_the_disk_promise(self):
+        run, calls = self.run_fixture(6)
+        with self.assertRaisesRegex(Failure, 'DNS could not resolve geo.mirror.pkgbuild.com.*No disk has been erased'):
+            ensure_internet(run, base='arch')
+        self.assertEqual([call[0][0] for call in calls], ['resolvectl', 'resolvectl', 'tailscale', 'curl'])
+        run, _ = self.run_fixture(7)
+        with self.assertRaisesRegex(Failure, r'geo.mirror.pkgbuild.com could not be reached\. Arch Linux downloads') as raised:
+            ensure_internet(run, base='arch', disk_touched=True)
+        self.assertNotIn('No disk has been erased', str(raised.exception))
+
     def test_malformed_tailscale_output_is_not_logged(self):
         for output in ('not json', '[]', '{"BackendState":"https://secret.example"}'):
             notes = []
