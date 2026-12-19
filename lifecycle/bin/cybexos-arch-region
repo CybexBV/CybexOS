@@ -5,15 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 
-from cybexos.backends.arch.region import (
-    DEFAULT_LOCALE_GEN,
-    DEFAULT_MACHINE_JSON,
-    DEFAULT_SUPPORTED,
-    DEFAULT_ZONEINFO,
-    apply_region,
-)
+from cybexos.backends.arch.region import apply_region
 from cybexos.cli import entry
 from cybexos.common import Failure, parse
 
@@ -27,15 +20,10 @@ def main() -> None:
     parser.add_argument('--locale', help='UTF-8 locale (e.g. en_US.UTF-8)')
     parser.add_argument('--keymap', help='Console keymap (e.g. us, de-latin1)')
     parser.add_argument('--payload', help='JSON region request payload')
-    parser.add_argument('--zoneinfo', type=Path, default=DEFAULT_ZONEINFO)
-    parser.add_argument('--supported', type=Path, default=DEFAULT_SUPPORTED)
-    parser.add_argument('--locale-gen', type=Path, default=DEFAULT_LOCALE_GEN)
-    parser.add_argument('--machine', type=Path, default=DEFAULT_MACHINE_JSON)
-    parser.add_argument('--no-check-previous', action='store_true')
     parser.add_argument('--json', action='store_true', help='Print structured JSON result')
     args = parser.parse_args()
 
-    if os.geteuid() != 0 and not os.environ.get('CYBEXOS_ALLOW_UNPRIVILEGED_TEST'):
+    if os.geteuid() != 0:
         raise Failure('Administrator authentication is required.')
 
     payload = parse(args.payload) if args.payload else None
@@ -44,11 +32,6 @@ def main() -> None:
         timezone=args.timezone,
         locale=args.locale,
         keymap=args.keymap,
-        zoneinfo_dir=args.zoneinfo,
-        supported_path=args.supported,
-        locale_gen_path=args.locale_gen,
-        machine_path=args.machine,
-        check_previous=not args.no_check_previous,
     )
     if args.json or payload is not None:
         print(json.dumps(result, sort_keys=True))

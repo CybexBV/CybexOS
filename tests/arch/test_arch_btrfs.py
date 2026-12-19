@@ -224,6 +224,59 @@ class ArchBtrfsTests(unittest.TestCase):
         self.assertTrue(delete_calls[0].endswith('var/lib/machines'))
         self.assertEqual(delete_calls[1], str(target))
 
+    def test_toplevel_roots_mounts_subvolid5_privately_and_unmounts_on_error(self):
+        mountpoint = self.root / 'run-btrfs'
+        calls = []
+
+        def fake_run(*args, **kwargs):
+            calls.append(args)
+            if args[0] == 'findmnt':
+                return '/dev/mapper/cryptroot[/@roots/snap1]\n'
+            if args[0] == 'mount':
+                (Path(args[-1]) / '@roots').mkdir(parents=True, exist_ok=True)
+                return ''
+            return ''
+
+        # Default path mounts subvolid=5 and unmounts even when body raises.
+        with self.assertRaisesRegex(RuntimeError, 'boom'):
+            with btrfs.toplevel_roots(None, mountpoint=mountpoint, run=fake_run) as roots:
+                self.assertEqual(roots, mountpoint / '@roots')
+                raise RuntimeError('boom')
+
+        self.assertEqual(calls[0][:4], ('findmnt', '-n', '-o', 'SOURCE'))
+        self.assertEqual(
+            calls[1],
+            ('mount', '-t', 'btrfs', '-o', 'subvolid=5', '/dev/mapper/cryptroot', str(mountpoint)),
+        )
+        self.assertEqual(calls[2], ('umount', str(mountpoint)))
+
+        # Missing @roots inside mounted top-level fails closed and still unmounts.
+        calls.clear()
+        empty_mount = self.root / 'run-btrfs-empty'
+
+        def fake_run_empty(*args, **kwargs):
+            calls.append(args)
+            if args[0] == 'findmnt':
+                return '/dev/mapper/cryptroot\n'
+            return ''
+
+        with self.assertRaisesRegex(Failure, '@roots'):
+            with btrfs.toplevel_roots(None, mountpoint=empty_mount, run=fake_run_empty):
+                pass
+        self.assertEqual(calls[-1], ('umount', str(empty_mount)))
+
+        # Custom test roots_dir yields directly without mounting; '/' is refused.
+        custom = self.root / 'custom-roots'
+        custom.mkdir()
+        calls.clear()
+        with btrfs.toplevel_roots(custom, run=fake_run) as yielded:
+            self.assertEqual(yielded, custom)
+        self.assertEqual(calls, [])
+
+        with self.assertRaisesRegex(Failure, 'Refusing to use /'):
+            with btrfs.toplevel_roots('/', run=fake_run):
+                pass
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -574,6 +574,15 @@ def boot_entries(
     return menu(text)
 
 
+def _current_boot_id(boot_id: str | None = None) -> str:
+    if isinstance(boot_id, str) and boot_id.strip():
+        return boot_id.strip()
+    try:
+        return Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
+
+
 def arm_trial(
     efi_dir: str | Path,
     candidate_id: str,
@@ -581,6 +590,7 @@ def arm_trial(
     *,
     journal_path: str | Path = BOOT_JOURNAL_DEFAULT,
     lock_path: str | Path | None = None,
+    boot_id: str | None = None,
 ) -> dict[str, Any]:
     """Arm one-shot trial boot for `candidate_id` with `previous_id` as persistent default."""
     efi = Path(efi_dir)
@@ -589,6 +599,7 @@ def arm_trial(
     prev = valid_root_id(previous_id)
     verify_snapshot_blobs(efi, cand)
     verify_snapshot_blobs(efi, prev)
+    armed_boot_id = _current_boot_id(boot_id)
 
     with _boot_lock(lock_path):
         record = {
@@ -596,6 +607,7 @@ def arm_trial(
             'phase': 'arming',
             'candidate': cand,
             'previous': prev,
+            'bootId': armed_boot_id,
             'at': int(time.time()),
         }
         atomic(journal, record)
@@ -608,6 +620,7 @@ def arm_trial(
     return {
         'savedEntry': values['saved_entry'],
         'nextEntry': values['next_entry'],
+        'bootId': armed_boot_id,
     }
 
 
@@ -689,6 +702,7 @@ def recover_boot_journal(
     journal_path: str | Path = BOOT_JOURNAL_DEFAULT,
     active_id: str | None = None,
     lock_path: str | Path | None = None,
+    boot_id: str | None = None,
 ) -> dict[str, Any]:
     """Finish or roll back an interrupted boot update recorded in `arch-boot-journal.json`."""
     efi = Path(efi_dir)
@@ -713,6 +727,11 @@ def recover_boot_journal(
     if phase == 'armed':
         if active_id is not None and active_id == candidate:
             return {'recovered': False, 'action': 'awaiting-confirm'}
+        armed_boot_id = record.get('bootId')
+        current_boot_id = _current_boot_id(boot_id)
+        if (isinstance(armed_boot_id, str) and armed_boot_id
+                and current_boot_id and current_boot_id == armed_boot_id):
+            return {'recovered': False, 'action': 'awaiting-reboot'}
         if active_id is not None and isinstance(previous, str) and active_id == previous:
             restore_default(efi, previous, journal_path=journal, lock_path=lock_path)
             return {'recovered': True, 'action': 'cleaned-fallback'}

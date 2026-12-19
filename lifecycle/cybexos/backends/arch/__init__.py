@@ -12,6 +12,7 @@ from ...common import Failure, Runner
 from ..base import OSBackend
 from . import automatic as arch_automatic
 from . import boot as arch_boot
+from . import btrfs as arch_btrfs
 from . import health as arch_health
 from . import maintenance as arch_maintenance
 from . import pointers as arch_pointers
@@ -29,7 +30,7 @@ class ArchBackend(OSBackend):
         self,
         *,
         state: str | Path = Path('/var/lib/cybexos'),
-        roots_dir: str | Path = Path('/mnt/cybexos-btrfs/@roots'),
+        roots_dir: str | Path | None = None,
         live_root: str | Path = Path('/'),
         efi_dir: str | Path = Path('/efi'),
         release: str | Path | None = None,
@@ -41,6 +42,8 @@ class ArchBackend(OSBackend):
         pacman_cache: str | Path = Path('/var/cache/pacman/pkg'),
         manifest_url: str | None = None,
         manifest_keys: dict[str, str] | None = None,
+        hold_url: str | None = None,
+        hold_keys: dict[str, str] | None = None,
         run: Any = None,
         fetcher: Any = None,
         active_root_fn: Any = None,
@@ -55,7 +58,8 @@ class ArchBackend(OSBackend):
         now: Any = time.time,
     ) -> None:
         self.state = Path(state)
-        self.roots_dir = Path(roots_dir)
+        self._roots_dir_arg = Path(roots_dir) if roots_dir is not None else None
+        self.roots_dir = self._roots_dir_arg or arch_btrfs.DEFAULT_ROOTS_DIR
         self.live_root = Path(live_root)
         self.efi_dir = Path(efi_dir)
         self.release = (
@@ -77,6 +81,7 @@ class ArchBackend(OSBackend):
         )
         self.run = run or Runner()
         self._active_root_fn = active_root_fn
+        self._boot_id_fn = boot_id_fn
         self._now = now
         self._check_grub_script = check_grub_script
         self._grub_script_check = grub_script_check
@@ -84,7 +89,7 @@ class ArchBackend(OSBackend):
         effective_health = health_check_fn or (lambda mode: self.health_check(mode))
         staging_kwargs: dict[str, Any] = {
             'state': self.state,
-            'roots_dir': self.roots_dir,
+            'roots_dir': self._roots_dir_arg,
             'live_root': self.live_root,
             'efi_dir': self.efi_dir,
             'release': self.release,
@@ -92,6 +97,7 @@ class ArchBackend(OSBackend):
             'mirrorlist': mirrorlist,
             'pacman_cache': pacman_cache,
             'manifest_keys': manifest_keys,
+            'hold_keys': hold_keys,
             'run': self.run,
             'fetcher': fetcher,
             'active_root_fn': active_root_fn,
@@ -107,6 +113,8 @@ class ArchBackend(OSBackend):
         }
         if manifest_url is not None:
             staging_kwargs['manifest_url'] = manifest_url
+        if hold_url is not None:
+            staging_kwargs['hold_url'] = hold_url
         self._staging = ArchStagingEngine(**staging_kwargs)
 
     @property
@@ -132,17 +140,31 @@ class ArchBackend(OSBackend):
     ) -> Any:
         return self._staging.stage_update(scope, request_id=request_id, **kwargs)
 
-    def apply_update(self, transaction: str, review_token: str) -> Any:
-        return self._staging.apply_update(transaction, review_token)
+    def apply_update(
+        self,
+        transaction: str,
+        review_token: str,
+        *,
+        request_id: str | None = None,
+    ) -> Any:
+        return self._staging.apply_update(transaction, review_token, request_id=request_id)
 
-    def confirm_update(self) -> Any:
-        return self._staging.confirm_update()
+    def confirm_update(self, *, request_id: str | None = None) -> Any:
+        return self._staging.confirm_update(request_id=request_id)
 
-    def rollback_update(self, transaction: str | None = None) -> Any:
-        return self._staging.rollback_update(transaction)
+    def rollback_update(
+        self,
+        transaction: str | None = None,
+        *,
+        request_id: str | None = None,
+    ) -> Any:
+        return self._staging.rollback_update(transaction, request_id=request_id)
 
-    def discard_update(self, transaction: str) -> Any:
-        return self._staging.discard_update(transaction)
+    def discard_update(self, transaction: str, *, request_id: str | None = None) -> Any:
+        return self._staging.discard_update(transaction, request_id=request_id)
+
+    def channel_changed(self) -> bool:
+        return self._staging.channel_changed()
 
     def update_status(self) -> dict[str, Any]:
         return self._staging.update_status()
@@ -197,12 +219,15 @@ class ArchBackend(OSBackend):
             payload,
             root=self.live_root,
             selected_path=self.state / 'software-selected.json',
+            source=self.software_source,
+            vendor_dirs=self.vendor_dirs,
         )
         return self._staging.stage_update(
             'local',
             request_id=request_id,
             software={'packages': plan['packages'], 'previous': plan['previous']},
             add_packages=plan['add'],
+            add_vendor=plan['addVendor'],
             remove_packages=plan['remove'],
         )
 
@@ -211,7 +236,7 @@ class ArchBackend(OSBackend):
     def _maintenance(self, request_id: str | None = None) -> arch_maintenance.ArchMaintenance:
         return arch_maintenance.ArchMaintenance(
             state=self.state,
-            roots_dir=self.roots_dir,
+            roots_dir=self._roots_dir_arg,
             live_root=self.live_root,
             efi_dir=self.efi_dir,
             run=self.run,
@@ -318,6 +343,7 @@ class ArchBackend(OSBackend):
             previous,
             journal_path=self.state / 'arch-boot-journal.json',
             lock_path=self.state / 'boot.lock',
+            boot_id=self._boot_id_fn() if self._boot_id_fn is not None else None,
         )
 
     def boot_confirm(

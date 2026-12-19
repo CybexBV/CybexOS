@@ -12,6 +12,7 @@ from ...common import CommandFailure, Failure, Runner, atomic, parse, read
 
 PACMAN_LOCAL_REL = Path('usr/lib/sysimage/pacman/local')
 DEFAULT_SELECTED_PATH = Path('/var/lib/cybexos/software-selected.json')
+REPO_SOFTWARE_DIR = Path(__file__).resolve().parents[4] / 'desktop/software'
 DEFAULT_VENDOR_DIRS = (
     Path('/usr/share/cybexos/vendor'),
     Path('arch/vendor'),
@@ -19,6 +20,7 @@ DEFAULT_VENDOR_DIRS = (
 )
 
 PKG_NAME_RE = re.compile(r'^[a-z0-9@._+-]{1,128}$')
+ATTR_NAME_RE = re.compile(r'^[A-Za-z0-9@._+-]{1,128}$')
 SHA256_RE = re.compile(r'^[0-9a-f]{64}$')
 
 # System roots that mark a package (and its transitive dependencies) as owned by Cybex OS.
@@ -41,16 +43,28 @@ CYBEXOS_CORE_ROOTS = frozenset({
 })
 
 # Default Nix attribute -> Arch package name translations when no arch-packages.json overrides them.
-DEFAULT_NIX_TO_ARCH: dict[str, str] = {
+DEFAULT_NIX_TO_ARCH: dict[str, str | None] = {
     'zed-editor': 'zed',
     'dbeaver-bin': 'dbeaver',
     'fontforge-gtk': 'fontforge',
+    'bitwarden-desktop': 'bitwarden',
+    'rustdesk-flutter': 'rustdesk',
+    'wireshark': 'wireshark-qt',
+    'zeroad': '0ad',
+    'proton-vpn': 'proton-vpn-gtk-app',
+    'gcompris': 'gcompris-qt',
     'google-chrome': None,  # proprietary vendor/Flathub
+    'brave-origin': None,
+    '1password': None,
+    '1password-gui': None,
+    '_1password-gui': None,
+    'claude-code': None,
+    'chatgpt': None,
     'vscode': None,
     'slack': None,
     'zoom': None,
-    'spotify': None,
-    '1password-gui': None,
+    'zoom-us': None,
+    'spotify': 'spotify-launcher',
     'discord': 'discord',
     'signal-desktop': 'signal-desktop',
     'telegram-desktop': 'telegram-desktop',
@@ -62,12 +76,12 @@ DEFAULT_NIX_TO_ARCH: dict[str, str] = {
     'insomnia': None,
     'bruno': None,
     'penpot-desktop': None,
-    'super-productivity': None,
+    'super-productivity': 'super-productivity',
     'joplin-desktop': None,
     'logseq': None,
     'heroic': None,
-    'prismlauncher': None,
-    'podman-desktop': None,
+    'prismlauncher': 'prismlauncher',
+    'podman-desktop': 'podman-desktop',
     'upscayl': None,
     'vesktop': None,
     'warp-terminal': None,
@@ -81,6 +95,12 @@ DEFAULT_NIX_TO_ARCH: dict[str, str] = {
     'kdePackages.kdenlive': 'kdenlive',
     'kdePackages.marble': 'marble',
     'kdePackages.kalzium': 'kalzium',
+}
+
+# Known Nix attribute aliases for vendor recipes.
+VENDOR_EXTRA_ALIASES: dict[str, tuple[str, ...]] = {
+    '1password': ('1password-gui', '_1password-gui'),
+    'brave-origin': ('brave',),
 }
 
 # Component package mapping for `/etc/cybexos/components.json`.
@@ -168,6 +188,9 @@ def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
         provides = [
             _strip_dep_name(p) for p in sections.get('PROVIDES') or [] if _strip_dep_name(p)
         ]
+        conflicts = [
+            _strip_dep_name(c) for c in sections.get('CONFLICTS') or [] if _strip_dep_name(c)
+        ]
         raw_reason = sections.get('REASON')
         reason = int(raw_reason[0]) if raw_reason and raw_reason[0].isdigit() else 0
         raw_size = sections.get('SIZE')
@@ -189,6 +212,7 @@ def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
             'description': desc,
             'depends': depends,
             'provides': provides,
+            'conflicts': conflicts,
             'explicit': reason == 0,
             'size': size,
             'apps': apps,
@@ -353,6 +377,26 @@ def build_components_manifest(
     return {'schema': 1, 'components': components}
 
 
+def resolve_software_source(source: str | Path | None = None) -> Path:
+    """Resolve the directory holding `catalogue.json` and `arch-packages.json`."""
+    if source is not None:
+        return Path(source)
+    installed = paths.share_dir('arch') / 'software'
+    if (installed / 'arch-packages.json').is_file() or (installed / 'catalogue.json').is_file():
+        return installed
+    if (REPO_SOFTWARE_DIR / 'arch-packages.json').is_file():
+        return REPO_SOFTWARE_DIR
+    return installed
+
+
+def vendor_package_name(recipe: dict[str, Any]) -> str:
+    """Return the local pacman package name produced by `cybexos-vendor-install` for `recipe`."""
+    pkg_meta = recipe.get('package')
+    if isinstance(pkg_meta, dict) and isinstance(pkg_meta.get('name'), str) and pkg_meta['name']:
+        return pkg_meta['name']
+    return str(recipe['id'])
+
+
 def load_vendor_recipes(
     vendor_dirs: tuple[Path, ...] | list[Path] = DEFAULT_VENDOR_DIRS,
 ) -> dict[str, dict[str, Any]]:
@@ -375,23 +419,27 @@ def load_vendor_recipes(
             if (isinstance(app_id, str) and app_id
                     and isinstance(url, str) and url.startswith('https://')
                     and isinstance(sha, str) and SHA256_RE.fullmatch(sha)):
-                recipes.setdefault(app_id, data)
+                keys = [app_id, recipe_file.stem, vendor_package_name(data)]
                 aliases = data.get('aliases')
                 if isinstance(aliases, list):
-                    for alias in aliases:
-                        if isinstance(alias, str) and alias:
-                            recipes.setdefault(alias, data)
+                    keys.extend(a for a in aliases if isinstance(a, str) and a)
+                keys.extend(VENDOR_EXTRA_ALIASES.get(app_id, ()))
+                for key in keys:
+                    recipes.setdefault(key, data)
     return recipes
 
 
-def load_arch_mapping(source: Path) -> dict[str, str | None]:
-    """Load optional `arch-packages.json` mapping Nix attribute -> Arch package name (or null)."""
+def load_arch_mapping(source: str | Path | None = None) -> dict[str, str | None]:
+    """Load `arch-packages.json` mapping Nix attribute -> Arch package name (or null)."""
     mapping = dict(DEFAULT_NIX_TO_ARCH)
-    override_path = source / 'arch-packages.json'
+    src = resolve_software_source(source)
+    override_path = src / 'arch-packages.json'
     if override_path.is_file():
         data = read(override_path, {})
         if isinstance(data, dict):
             for key, val in data.items():
+                if key in ('schema', 'apps', 'profiles', 'roles'):
+                    continue
                 if isinstance(key, str) and (val is None or isinstance(val, str)):
                     mapping[key] = val
     return mapping
@@ -406,6 +454,35 @@ def translate_attribute(attribute: str, mapping: dict[str, str | None]) -> str |
         return tail if PKG_NAME_RE.fullmatch(tail) else None
     lowered = attribute.lower()
     return lowered if PKG_NAME_RE.fullmatch(lowered) else None
+
+
+def resolve_software_item(
+    attribute: str,
+    mapping: dict[str, str | None],
+    vendor_recipes: dict[str, dict[str, Any]],
+) -> tuple[str, str | None, dict[str, Any] | None]:
+    """Normalize a Nix attribute or Arch package name consistently across catalogue/check/stage.
+
+    Returns `(kind, arch_package, vendor_recipe)` where `kind` is `'pacman'`,
+    `'vendor'`, or `'unavailable'`.
+    """
+    if attribute in mapping:
+        mapped = mapping[attribute]
+        if mapped is not None:
+            return 'pacman', mapped, None
+        vendor = vendor_recipes.get(attribute)
+        if vendor is not None:
+            return 'vendor', vendor_package_name(vendor), vendor
+        return 'unavailable', None, None
+
+    vendor = vendor_recipes.get(attribute)
+    if vendor is not None:
+        return 'vendor', vendor_package_name(vendor), vendor
+
+    arch_pkg = translate_attribute(attribute, mapping)
+    if arch_pkg is not None:
+        return 'pacman', arch_pkg, None
+    return 'unavailable', None, None
 
 
 def _parse_pacman_search(output: str) -> list[dict[str, str]]:
@@ -443,7 +520,8 @@ def _parse_pacman_info(output: str) -> dict[str, dict[str, Any]]:
     results: dict[str, dict[str, Any]] = {}
     current: dict[str, Any] = {}
     for line in output.splitlines():
-        if not line.strip():
+        stripped = line.strip()
+        if not stripped:
             if current.get('name'):
                 results[current['name']] = current
             current = {}
@@ -452,6 +530,8 @@ def _parse_pacman_info(output: str) -> dict[str, dict[str, Any]]:
             continue
         key, val = line.split(':', 1)
         k = key.strip().lower()
+        if k in ('error', 'warning'):
+            continue
         v = val.strip()
         if k == 'name':
             current['name'] = v
@@ -465,6 +545,29 @@ def _parse_pacman_info(output: str) -> dict[str, dict[str, Any]]:
             current['description'] = v[:2048]
     if current.get('name'):
         results[current['name']] = current
+    return results
+
+
+def _query_pacman_info(runner: Any, names: list[str]) -> dict[str, dict[str, Any]]:
+    """Query `pacman -Si` gracefully so one missing package never discards all others."""
+    unique = sorted(set(names))
+    if not unique:
+        return {}
+    try:
+        return _parse_pacman_info(runner('pacman', '-Si', *unique, timeout=60))
+    except CommandFailure as error:
+        partial = _parse_pacman_info(error.output) if error.output else {}
+        if partial:
+            return partial
+    except (Failure, OSError):
+        pass
+
+    results: dict[str, dict[str, Any]] = {}
+    for pkg in unique:
+        try:
+            results.update(_parse_pacman_info(runner('pacman', '-Si', pkg, timeout=60)))
+        except (CommandFailure, Failure, OSError):
+            continue
     return results
 
 
@@ -491,7 +594,7 @@ def catalogue(
     available_versions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Merge the shipped Cybex OS catalogue with Arch state, Flathub and vendor recipes."""
-    src = Path(source) if source is not None else paths.share_dir('arch') / 'software'
+    src = resolve_software_source(source)
     data, apps = nix_software.shipped_catalogue(src)
     roles = nix_software.shipped_roles(data)
     mapping = load_arch_mapping(src)
@@ -512,24 +615,33 @@ def catalogue(
     if available_versions is None and run is not None:
         arch_names = sorted({
             pkg for app in apps
-            if (pkg := translate_attribute(app['attribute'], mapping)) is not None
+            for kind, pkg, _ in (resolve_software_item(app['attribute'], mapping, vendor_recipes),)
+            if kind == 'pacman' and pkg is not None
         })
         if arch_names:
-            try:
-                info = _parse_pacman_info(run('pacman', '-Si', *arch_names, timeout=60))
-                repo_versions = {k: v.get('version', '') for k, v in info.items()}
-            except (Failure, CommandFailure, OSError):
-                repo_versions = {}
+            info = _query_pacman_info(run, arch_names)
+            repo_versions = {k: v.get('version', '') for k, v in info.items()}
 
     selected_set = set(inv['selected'])
     desired_set = set(inv['desired'])
     merged_apps: list[dict[str, Any]] = []
     for app in apps:
-        arch_pkg = translate_attribute(app['attribute'], mapping)
-        vendor = vendor_recipes.get(app['id']) or vendor_recipes.get(app['attribute'])
+        kind, resolved_pkg, vendor = resolve_software_item(
+            app['attribute'], mapping, vendor_recipes,
+        )
+        if vendor is None:
+            vendor = vendor_recipes.get(app['id'])
+            if vendor is not None and kind == 'unavailable':
+                kind = 'vendor'
+                resolved_pkg = vendor_package_name(vendor)
+        arch_pkg = resolved_pkg if kind == 'pacman' else None
+        vendor_pkg = resolved_pkg if kind == 'vendor' else None
+
         matches: list[dict[str, Any]] = []
         if arch_pkg and arch_pkg in by_name:
             matches.append(by_name[arch_pkg])
+        if vendor_pkg and vendor_pkg in by_name:
+            matches.append(by_name[vendor_pkg])
         for desktop_id in app.get('desktopIds') or []:
             if isinstance(desktop_id, str) and desktop_id in by_desktop:
                 matches.append(by_desktop[desktop_id])
@@ -537,7 +649,7 @@ def catalogue(
             min(matches, key=lambda r: nix_software.OWNERS.index(r['owner']))
             if matches else None
         )
-        delivery = 'native' if arch_pkg else ('vendor' if vendor else 'flathub')
+        delivery = 'native' if kind == 'pacman' else ('vendor' if kind == 'vendor' else 'flathub')
         flathub_id = app.get('appstream') if delivery == 'flathub' else None
         unavailable_reason = ''
         if (delivery == 'native' and repo_versions
@@ -546,6 +658,7 @@ def catalogue(
         elif delivery == 'flathub' and not flathub_id:
             unavailable_reason = 'unsupported'
 
+        sel_keys = {k for k in (arch_pkg, vendor_pkg, vendor['id'] if vendor else None) if k}
         merged_apps.append(app | {
             'archPackage': arch_pkg,
             'delivery': delivery,
@@ -559,8 +672,8 @@ def catalogue(
                 else (vendor.get('version', '') if vendor else '')
             ),
             'unavailable': unavailable_reason,
-            'selected': bool(arch_pkg and arch_pkg in selected_set),
-            'desired': bool(arch_pkg and arch_pkg in desired_set),
+            'selected': bool(sel_keys & selected_set),
+            'desired': bool(sel_keys & desired_set),
         })
 
     choices = []
@@ -568,14 +681,24 @@ def catalogue(
         role_opts = []
         for option in role['options']:
             attr = option.get('attribute')
-            arch_pkg = translate_attribute(attr, mapping) if attr else None
+            if attr:
+                opt_kind, opt_pkg, opt_vendor = resolve_software_item(
+                    attr, mapping, vendor_recipes,
+                )
+            else:
+                opt_kind, opt_pkg, opt_vendor = 'unavailable', None, None
+            arch_pkg = opt_pkg if opt_kind == 'pacman' else None
             role_opts.append(option | {
                 'archPackage': arch_pkg,
+                'vendorRecipe': opt_vendor['id'] if opt_vendor else None,
                 'unavailable': (
                     'missing'
                     if (arch_pkg and repo_versions and arch_pkg not in repo_versions) else ''
                 ),
-                'version': repo_versions.get(arch_pkg, '') if arch_pkg else '',
+                'version': (
+                    repo_versions.get(arch_pkg, '') if arch_pkg
+                    else (opt_vendor.get('version', '') if opt_vendor else '')
+                ),
             })
         choices.append({'id': role['id'], 'options': role_opts})
 
@@ -651,71 +774,53 @@ def check(
             or len(set(attributes)) != len(attributes)):
         raise Failure(f'Check between 1 and {nix_software.CHECK_LIMIT} distinct package names.')
 
-    src = Path(source) if source is not None else paths.share_dir('arch') / 'software'
+    src = resolve_software_source(source)
     mapping = load_arch_mapping(src)
     vendor_recipes = load_vendor_recipes(vendor_dirs)
     runner = run or Runner()
 
-    translated: dict[str, str | None] = {}
+    resolved: dict[str, tuple[str, str | None, dict[str, Any] | None]] = {}
     query_names: list[str] = []
     for attr in attributes:
-        if PKG_NAME_RE.fullmatch(attr) and attr not in mapping:
-            arch_name: str | None = attr
-        else:
-            arch_name = translate_attribute(attr, mapping)
-        translated[attr] = arch_name
-        if arch_name is not None:
-            query_names.append(arch_name)
+        item = resolve_software_item(attr, mapping, vendor_recipes)
+        resolved[attr] = item
+        if item[0] == 'pacman' and item[1] is not None:
+            query_names.append(item[1])
 
-    info_map: dict[str, dict[str, Any]] = {}
-    if query_names:
-        for pkg in query_names:
-            try:
-                parsed = _parse_pacman_info(runner('pacman', '-Si', pkg, timeout=60))
-                info_map.update(parsed)
-            except (CommandFailure, Failure, OSError):
-                continue
+    info_map = _query_pacman_info(runner, query_names) if query_names else {}
 
     packages_out: dict[str, dict[str, Any]] = {}
     total_download = 0
     for attr in attributes:
-        arch_name = translated[attr]
-        if arch_name is None:
-            vendor = vendor_recipes.get(attr)
-            if vendor:
-                packages_out[attr] = {
-                    'state': 'prebuilt',
-                    'reason': '',
-                    'compiles': [],
-                    'vendor': True,
-                    'version': str(vendor.get('version', '')),
-                }
-            else:
-                packages_out[attr] = {
-                    'state': 'unavailable',
-                    'reason': 'flathub',
-                    'compiles': [],
-                    'vendor': False,
-                    'version': '',
-                }
+        kind, arch_name, vendor = resolved[attr]
+        if kind == 'vendor' and vendor is not None:
+            packages_out[attr] = {
+                'state': 'prebuilt',
+                'reason': '',
+                'compiles': [],
+                'vendor': True,
+                'vendorRecipe': vendor['id'],
+                'archPackage': arch_name,
+                'version': str(vendor.get('version', '')),
+            }
+            continue
+        if kind == 'unavailable' or arch_name is None:
+            packages_out[attr] = {
+                'state': 'unavailable',
+                'reason': 'flathub',
+                'compiles': [],
+                'vendor': False,
+                'version': '',
+            }
             continue
         meta = info_map.get(arch_name)
         if not meta:
-            vendor = vendor_recipes.get(attr)
-            if vendor:
-                packages_out[attr] = {
-                    'state': 'prebuilt',
-                    'reason': '',
-                    'compiles': [],
-                    'vendor': True,
-                    'version': str(vendor.get('version', '')),
-                }
-                continue
             packages_out[attr] = {
                 'state': 'unavailable',
                 'reason': 'missing',
                 'compiles': [],
                 'vendor': False,
+                'archPackage': arch_name,
                 'version': '',
             }
             continue
@@ -725,6 +830,7 @@ def check(
             'reason': '',
             'compiles': [],
             'vendor': False,
+            'archPackage': arch_name,
             'version': meta.get('version', ''),
         }
 
@@ -736,24 +842,63 @@ def check(
     }
 
 
+def _validate_raw_attributes(values: Any) -> list[str]:
+    if (not isinstance(values, list) or len(values) > 512
+            or any(
+                not isinstance(p, str) or not ATTR_NAME_RE.fullmatch(p)
+                or p.startswith('-') or '..' in p
+                for p in values
+            )
+            or len(set(values)) != len(values)):
+        raise Failure('Choose up to 512 distinct package names.')
+    return list(values)
+
+
 def plan_software_change(
     payload: dict[str, Any],
     *,
     root: str | Path = '/',
     selected_path: str | Path = DEFAULT_SELECTED_PATH,
+    source: str | Path | None = None,
+    vendor_dirs: tuple[Path, ...] | list[Path] = DEFAULT_VENDOR_DIRS,
 ) -> dict[str, Any]:
-    """Validate a `software_stage` payload and compute transactional add/remove sets."""
+    """Validate a `software_stage` payload, normalize attributes, and separate vendor apps."""
     if not isinstance(payload, dict) or set(payload) != {'packages', 'previous'}:
         raise Failure('Invalid software request.')
-    current_selected = read_selected(selected_path)
-    previous = validate_package_names(payload['previous'])
+    mapping = load_arch_mapping(source)
+    vendor_recipes = load_vendor_recipes(vendor_dirs)
+
+    def _normalize(raw_items: list[str], *, strict: bool) -> tuple[list[str], dict[str, str]]:
+        canonical: set[str] = set()
+        vendor_by_pkg: dict[str, str] = {}
+        for item in raw_items:
+            kind, pkg_name, vendor = resolve_software_item(item, mapping, vendor_recipes)
+            if kind == 'unavailable' or pkg_name is None:
+                if strict:
+                    raise Failure(
+                        f'"{item}" is not available as a native Arch or vendor package.'
+                    )
+                if PKG_NAME_RE.fullmatch(item):
+                    canonical.add(item)
+                continue
+            canonical.add(pkg_name)
+            if kind == 'vendor' and vendor is not None:
+                vendor_by_pkg[pkg_name] = vendor['id']
+        return sorted(canonical), vendor_by_pkg
+
+    current_selected_raw = read_selected(selected_path)
+    current_selected, _ = _normalize(current_selected_raw, strict=False)
+    previous, _ = _normalize(_validate_raw_attributes(payload['previous']), strict=False)
     if previous != current_selected:
         raise Failure('Package choices changed. Refresh Software before previewing again.')
-    wanted = validate_package_names(payload['packages'])
+
+    wanted, wanted_vendors = _normalize(_validate_raw_attributes(payload['packages']), strict=True)
     current_set = set(current_selected)
     wanted_set = set(wanted)
 
-    to_add = sorted(wanted_set - current_set)
+    to_add_all = sorted(wanted_set - current_set)
+    add_vendor = sorted(wanted_vendors[pkg] for pkg in to_add_all if pkg in wanted_vendors)
+    add_pacman = sorted(pkg for pkg in to_add_all if pkg not in wanted_vendors)
     to_remove = sorted(current_set - wanted_set)
 
     # Protect Cybex OS system packages from accidental removal.
@@ -768,7 +913,8 @@ def plan_software_change(
     return {
         'packages': wanted,
         'previous': current_selected,
-        'add': to_add,
+        'add': add_pacman,
+        'addVendor': add_vendor,
         'remove': to_remove,
     }
 

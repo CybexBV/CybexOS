@@ -35,8 +35,12 @@ def is_held(record: Any) -> bool:
     if not isinstance(record, dict):
         return False
     rebuild = record.get('rebuildHold')
-    if isinstance(rebuild, dict):
-        return bool(rebuild.get('active'))
+    if isinstance(rebuild, dict) and rebuild.get('active'):
+        return True
+    for source in ('arch', 'upstream'):
+        section = record.get(source)
+        if isinstance(section, dict) and section.get('state') == 'held':
+            return True
     return False
 
 

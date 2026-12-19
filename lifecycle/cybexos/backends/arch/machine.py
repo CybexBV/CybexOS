@@ -6,17 +6,22 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 from typing import Any
 
-from ... import paths
+from ... import paths, trust
 from ...common import Failure, atomic, parse, read
+from . import software as arch_software
 
 MANAGED_HEADER = '# Managed by Cybex OS (cybexos-system-apply). Do not edit directly.\n'
 
-DEFAULT_CYBEXOS_REPO_URL = 'https://download.cybex.net/cybexos/arch/$arch'
+DEFAULT_CYBEXOS_REPO_URL = f'{trust.ARCH_BASE}/stable/x86_64'
 DEFAULT_MIRRORLIST = '/etc/pacman.d/mirrorlist'
 PACMAN_DB_PATH = '/usr/lib/sysimage/pacman'
 PACMAN_SYMLINK_TARGET = '../../usr/lib/sysimage/pacman'
+DKMS_DB_PATH = '/usr/lib/sysimage/dkms'
+DKMS_SYMLINK_TARGET = '../../usr/lib/sysimage/dkms'
+RESOLV_SYMLINK_TARGET = '/run/systemd/resolve/stub-resolv.conf'
 SYSTEM_PROFILES_PATH = Path('/usr/share/cybexos/hardware/profiles.json')
 REPO_PROFILES_PATH = Path(__file__).resolve().parents[4] / 'arch/hardware/profiles.json'
 SYSTEM_MODPROBE_TEMPLATES_DIR = Path('/usr/share/cybexos/hardware/modprobe.d')
@@ -176,10 +181,12 @@ def resolve_hardware_profile(
                     return pid, spec
     return None, None
 
-# Always-enabled system services mapped to (target_wants_dir, unit_path_in_usr).
+# Always-enabled system services mapped to (target_wants_dir, unit_name, unit_path_in_usr).
 BASE_SERVICES: tuple[tuple[str, str, str], ...] = (
     ('multi-user.target.wants', 'NetworkManager.service',
      '/usr/lib/systemd/system/NetworkManager.service'),
+    ('multi-user.target.wants', 'systemd-resolved.service',
+     '/usr/lib/systemd/system/systemd-resolved.service'),
     ('multi-user.target.wants', 'nftables.service',
      '/usr/lib/systemd/system/nftables.service'),
     ('multi-user.target.wants', 'apparmor.service',
@@ -188,6 +195,10 @@ BASE_SERVICES: tuple[tuple[str, str, str], ...] = (
      '/usr/lib/systemd/system/cybexos-recover.service'),
     ('multi-user.target.wants', 'cybexos-boot-started.service',
      '/usr/lib/systemd/system/cybexos-boot-started.service'),
+    ('multi-user.target.wants', 'cybexos-lid-guard.service',
+     '/usr/lib/systemd/system/cybexos-lid-guard.service'),
+    ('NetworkManager.service.wants', 'cybexos-network-defaults.service',
+     '/usr/lib/systemd/system/cybexos-network-defaults.service'),
     ('multi-user.target.wants', 'sshd.service',
      '/usr/lib/systemd/system/sshd.service'),
     ('multi-user.target.wants', 'systemd-timesyncd.service',
@@ -196,10 +207,27 @@ BASE_SERVICES: tuple[tuple[str, str, str], ...] = (
      '/usr/lib/systemd/system/bluetooth.service'),
     ('graphical.target.wants', 'power-profiles-daemon.service',
      '/usr/lib/systemd/system/power-profiles-daemon.service'),
-    ('timers.target.wants', 'cybexos-update-auto.timer',
-     '/usr/lib/systemd/system/cybexos-update-auto.timer'),
+    ('sockets.target.wants', 'cups.socket',
+     '/usr/lib/systemd/system/cups.socket'),
+    ('timers.target.wants', 'cybexos-maintenance-auto.timer',
+     '/usr/lib/systemd/system/cybexos-maintenance-auto.timer'),
+    ('timers.target.wants', 'fwupd-refresh.timer',
+     '/usr/lib/systemd/system/fwupd-refresh.timer'),
     ('timers.target.wants', 'fstrim.timer',
      '/usr/lib/systemd/system/fstrim.timer'),
+)
+
+UPDATE_AUTO_TIMER: tuple[str, str, str] = (
+    'timers.target.wants',
+    'cybexos-update-auto.timer',
+    '/usr/lib/systemd/system/cybexos-update-auto.timer',
+)
+
+AUTOLOGIN_SPLASH_UNITS: tuple[tuple[str, str, str], ...] = (
+    ('sockets.target.wants', 'cybexos-splash-quit.socket',
+     '/usr/lib/systemd/system/cybexos-splash-quit.socket'),
+    ('plymouth-quit.service.wants', 'cybexos-splash-quit.timer',
+     '/usr/lib/systemd/system/cybexos-splash-quit.timer'),
 )
 
 FEATURE_SERVICES: dict[str, tuple[str, str, str]] = {
@@ -368,7 +396,12 @@ def validate_machine_config(
             or any(type(p) is not int or not 1 <= p <= 65535 for p in ssh_ports)):
         raise Failure('machine.json sshPorts must be a non-empty list of TCP ports.')
 
-    repo_url = raw.get('cybexosRepoUrl', DEFAULT_CYBEXOS_REPO_URL)
+    default_repo_url = (
+        DEFAULT_CYBEXOS_REPO_URL
+        if channel == 'stable'
+        else f'{trust.ARCH_BASE}/{channel}/x86_64'
+    )
+    repo_url = raw.get('cybexosRepoUrl', default_repo_url)
     if (not isinstance(repo_url, str) or not repo_url.startswith('https://')
             or any(c in repo_url for c in ('\n', '\r', ' ', '\t'))):
         raise Failure('machine.json cybexosRepoUrl must be a valid HTTPS URL.')
@@ -452,6 +485,7 @@ def render_pacman_conf(cfg: dict[str, Any]) -> str:
         f'DBPath      = {PACMAN_DB_PATH}',
         'CheckSpace',
         'ParallelDownloads = 5',
+        'DownloadUser = alpm',
         'SigLevel    = Required DatabaseOptional',
         'LocalFileSigLevel = Optional',
         '',
@@ -756,7 +790,7 @@ def render_pam_files(cfg: dict[str, Any]) -> dict[str, str]:
         pam_header,
         u2f_rule,
         *fprint_lines,
-        'auth       include     system-auth',
+        *no_nullok_auth,
         'account    include     system-auth',
         'password   include     system-auth',
         'session    include     system-auth',
@@ -766,7 +800,9 @@ def render_pam_files(cfg: dict[str, Any]) -> dict[str, str]:
     return {
         'etc/pam.d/sddm': '\n'.join([
             pam_header,
-            'auth       include     system-login',
+            'auth       required    pam_shells.so',
+            'auth       requisite   pam_nologin.so',
+            *no_nullok_auth,
             '-auth      optional    pam_gnome_keyring.so',
             'account    include     system-login',
             'password   include     system-login',
@@ -780,7 +816,7 @@ def render_pam_files(cfg: dict[str, Any]) -> dict[str, str]:
         'etc/pam.d/sddm-autologin': sddm_autologin,
         'etc/pam.d/passwd': '\n'.join([
             pam_header,
-            'password   required    pam_unix.so try_first_pass shadow',
+            'password   required    pam_unix.so try_first_pass shadow yescrypt',
             'password   required    pam_gnome_keyring.so use_authtok',
             '',
         ]),
@@ -876,13 +912,81 @@ def _ensure_pacman_db_symlink(root: Path) -> None:
     link_path.symlink_to(PACMAN_SYMLINK_TARGET)
 
 
+def ensure_dkms_symlink(root: Path) -> None:
+    """Ensure `/usr/lib/sysimage/dkms` exists and `/var/lib/dkms` symlinks to it."""
+    sysimage_dkms = root / 'usr/lib/sysimage/dkms'
+    sysimage_dkms.mkdir(parents=True, exist_ok=True)
+    var_lib = root / 'var/lib'
+    var_lib.mkdir(parents=True, exist_ok=True)
+    link_path = var_lib / 'dkms'
+    if link_path.is_symlink():
+        if os.readlink(link_path) == DKMS_SYMLINK_TARGET:
+            return
+        link_path.unlink()
+    elif link_path.is_dir():
+        for entry in list(link_path.iterdir()):
+            dest = sysimage_dkms / entry.name
+            if dest.exists() or dest.is_symlink():
+                raise Failure(
+                    f'{link_path} contains {entry.name} which conflicts with {DKMS_DB_PATH}. '
+                    'Resolve the duplicate DKMS directory before applying machine configuration.'
+                )
+            shutil.move(str(entry), str(dest))
+        link_path.rmdir()
+    elif link_path.exists():
+        raise Failure(f'{link_path} exists as a non-directory file; cannot create DKMS link.')
+    link_path.symlink_to(DKMS_SYMLINK_TARGET)
+
+
+def _ensure_resolv_conf_symlink(root: Path) -> str:
+    """Point `/etc/resolv.conf` at systemd-resolved's stub resolver."""
+    etc_dir = root / 'etc'
+    etc_dir.mkdir(parents=True, exist_ok=True)
+    link_path = etc_dir / 'resolv.conf'
+    if link_path.is_symlink():
+        if os.readlink(link_path) == RESOLV_SYMLINK_TARGET:
+            return '/etc/resolv.conf'
+        link_path.unlink()
+    elif link_path.is_dir():
+        raise Failure(f'{link_path} is a directory; cannot link /etc/resolv.conf.')
+    elif link_path.exists():
+        link_path.unlink()
+    link_path.symlink_to(RESOLV_SYMLINK_TARGET)
+    return '/etc/resolv.conf'
+
+
+def _installed_cybexos_version(root: Path) -> str | None:
+    """Derive Cybex OS version from installed `cybexos-system` package in `root`, if present."""
+    installed = arch_software.read_local_db(root)
+    pkg = installed.get('cybexos-system')
+    if not isinstance(pkg, dict):
+        return None
+    raw_ver = str(pkg.get('version') or '').strip()
+    if not raw_ver:
+        return None
+    if ':' in raw_ver:
+        raw_ver = raw_ver.split(':', 1)[1]
+    base_ver = raw_ver.rsplit('-', 1)[0] if '-' in raw_ver else raw_ver
+    return base_ver or None
+
+
+def _natural_version_key(name: str) -> list[tuple[int, int | str]]:
+    return [
+        (0, int(tok)) if tok.isdigit() else (1, tok)
+        for tok in re.findall(r'\d+|[^\d]+', name)
+    ]
+
+
 def _detect_kernel_version(root: Path) -> str | None:
     modules_dir = root / 'usr/lib/modules'
     if not modules_dir.is_dir():
         return None
     kdirs = sorted(
-        d.name for d in modules_dir.iterdir()
-        if d.is_dir() and not d.is_symlink() and re.match(r'^\d+\.\d+', d.name)
+        (
+            d.name for d in modules_dir.iterdir()
+            if d.is_dir() and not d.is_symlink() and re.match(r'^\d+\.\d+', d.name)
+        ),
+        key=_natural_version_key,
     )
     return kdirs[-1] if kdirs else None
 
@@ -1144,6 +1248,21 @@ def _reconcile_service_symlinks(
     for subdir, name, target in BASE_SERVICES:
         _enable(systemd_etc, subdir, name, target)
 
+    # Background update timer follows updateCadence (manual disables it).
+    u_subdir, u_name, u_target = UPDATE_AUTO_TIMER
+    if cfg['updateCadence'] == 'manual':
+        _disable(systemd_etc, u_subdir, u_name, u_target)
+    else:
+        _enable(systemd_etc, u_subdir, u_name, u_target)
+
+    # Plymouth splash hand-off units are active only with encrypted autologin.
+    autologin_active = bool(cfg['autoLogin'] and cfg['encrypted'])
+    for subdir, name, target in AUTOLOGIN_SPLASH_UNITS:
+        if autologin_active:
+            _enable(systemd_etc, subdir, name, target)
+        else:
+            _disable(systemd_etc, subdir, name, target)
+
     features = cfg['features']
     for feature, (subdir, name, target) in FEATURE_SERVICES.items():
         if features.get(feature, False):
@@ -1172,6 +1291,8 @@ def _cybexos_metadata_files(
     profiles_doc: dict[str, Any],
     profile_id: str | None,
     profile_spec: dict[str, Any] | None,
+    *,
+    release_version: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     hw = cfg['hardware']
     xps = hw['xps']
@@ -1254,7 +1375,7 @@ def _cybexos_metadata_files(
         'etc/cybexos/release.json': {
             'schema': 1,
             'base': 'arch',
-            'version': cfg['version'],
+            'version': release_version or cfg['version'],
             'updaterApi': 1,
             'capabilities': paths.default_capabilities('arch'),
         },
@@ -1267,6 +1388,7 @@ def apply_machine_config(
     *,
     profiles_path: str | Path | None = None,
     kernel_version: str | None = None,
+    repo_url: str | None = None,
 ) -> dict[str, Any]:
     """Idempotently reconcile an Arch Linux target root from `/etc/cybexos/machine.json`."""
     root_path = Path(root)
@@ -1287,13 +1409,23 @@ def apply_machine_config(
         raw = machine_json
 
     cfg = validate_machine_config(raw, profiles_doc=profiles_doc)
+    if repo_url is not None:
+        if (not isinstance(repo_url, str) or not repo_url.startswith('https://')
+                or any(c in repo_url for c in ('\n', '\r', ' ', '\t'))):
+            raise Failure('Explicit cybexos repo_url must be a valid HTTPS URL.')
+        cfg['cybexosRepoUrl'] = repo_url
     profile_id, profile_spec = resolve_hardware_profile(cfg, profiles_doc)
     effective_kernel = kernel_version or _detect_kernel_version(root_path)
+    release_version = _installed_cybexos_version(root_path) or cfg['version']
     written: list[str] = []
 
-    # Pacman config + DBPath symlink.
+    # Pacman config + DBPath & DKMS root-subvolume symlinks.
     written.append(_write_managed(root_path, 'etc/pacman.conf', render_pacman_conf(cfg), 0o644))
     _ensure_pacman_db_symlink(root_path)
+    ensure_dkms_symlink(root_path)
+
+    # DNS stub resolver symlink for systemd-resolved.
+    written.append(_ensure_resolv_conf_symlink(root_path))
 
     # mkinitcpio config & preset (no fallback image).
     written.append(_write_managed(
@@ -1317,11 +1449,14 @@ def apply_machine_config(
     for rel, content in render_pam_files(cfg).items():
         written.append(_write_managed(root_path, rel, content, 0o644))
 
-    # SDDM config & KeyringMode=shared drop-in.
+    # SDDM config, KeyringMode=shared drop-in, and autologin splash-quit SocketUser drop-in.
     sddm_lines = [
         MANAGED_HEADER.rstrip('\n'),
         '[General]',
         'DisplayServer=wayland',
+        '',
+        '[Wayland]',
+        'CompositorCommand=weston --shell=kiosk',
         '',
         '[Theme]',
         'Current=cybexos',
@@ -1341,6 +1476,9 @@ def apply_machine_config(
     keyring_dropin = _safe_path(
         root_path, 'etc/systemd/system/display-manager.service.d/cybexos-keyring.conf',
     )
+    splash_dropin = _safe_path(
+        root_path, 'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf',
+    )
     if cfg['autoLogin'] and cfg['encrypted']:
         written.append(_write_managed(
             root_path,
@@ -1348,8 +1486,43 @@ def apply_machine_config(
             MANAGED_HEADER + '[Service]\nKeyringMode=shared\n',
             0o644,
         ))
-    elif keyring_dropin.is_file():
-        keyring_dropin.unlink()
+        written.append(_write_managed(
+            root_path,
+            'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf',
+            MANAGED_HEADER + f'[Socket]\nSocketUser={cfg["primaryUser"]}\n',
+            0o644,
+        ))
+    else:
+        if keyring_dropin.is_file():
+            keyring_dropin.unlink()
+        if splash_dropin.is_file():
+            splash_dropin.unlink()
+
+    # Background update cadence timer drop-in.
+    cadence_dropin = _safe_path(
+        root_path, 'etc/systemd/system/cybexos-update-auto.timer.d/cybexos-cadence.conf',
+    )
+    if cfg['updateCadence'] == 'manual':
+        if cadence_dropin.is_file():
+            cadence_dropin.unlink()
+    else:
+        written.append(_write_managed(
+            root_path,
+            'etc/systemd/system/cybexos-update-auto.timer.d/cybexos-cadence.conf',
+            MANAGED_HEADER + f'[Timer]\nOnCalendar=\nOnCalendar={cfg["updateCadence"]}\n',
+            0o644,
+        ))
+
+    # Feature marker files consumed by cybexos-personal-init.
+    for feature_key, marker_rel in (
+        ('proprietary', 'etc/cybexos/proprietary-enabled'),
+        ('developer', 'etc/cybexos/developer-enabled'),
+    ):
+        marker_path = _safe_path(root_path, marker_rel)
+        if cfg['features'].get(feature_key, False):
+            written.append(_write_managed(root_path, marker_rel, 'enabled\n', 0o644))
+        elif marker_path.is_file():
+            marker_path.unlink()
 
     # SSH config + ConditionPathExists drop-in.
     for rel, content in render_sshd_configs(cfg).items():
@@ -1421,7 +1594,10 @@ def apply_machine_config(
         hw_env_path.unlink()
 
     # Cybex OS declarative metadata JSON files.
-    for rel, data in _cybexos_metadata_files(cfg, profiles_doc, profile_id, profile_spec).items():
+    metadata_files = _cybexos_metadata_files(
+        cfg, profiles_doc, profile_id, profile_spec, release_version=release_version,
+    )
+    for rel, data in metadata_files.items():
         written.append(_write_json(root_path, rel, data, 0o644))
 
     # Systemd service enablement symlinks (base + features + hardware system & user units).

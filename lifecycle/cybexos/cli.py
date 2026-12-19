@@ -934,10 +934,16 @@ def choose_channel(state, name, policy=channels.DECLARED, engine=None):
     applies anything.
     """
     chosen = channels.choose(state, name, policy)
-    from .engine import Engine
     with locked(Path(state) / 'operation.lock', skip_busy=True) as held:
         if held:
-            (engine or Engine(state=state, policy=policy)).channel_changed()
+            if engine is not None:
+                engine.channel_changed()
+            elif paths.is_arch():
+                from . import backends
+                backends.get_backend('arch', state=state, policy=policy).channel_changed()
+            else:
+                from .engine import Engine
+                Engine(state=state, policy=policy).channel_changed()
     return chosen
 
 
@@ -1094,11 +1100,18 @@ def _admin_arch(action, values):
                 raise Failure('Invalid supervised update payload')
             op, op_args = payload['action'], payload['arguments']
             update_arguments(op, op_args)
-            if op == 'stage': backend.stage_update(op_args[0], request_id=identifier)
-            elif op == 'apply': backend.apply_update(*op_args)
-            elif op == 'rollback': backend.rollback_update(op_args[0] if op_args else None)
-            elif op == 'confirm': backend.confirm_update()
-            elif op == 'discard': backend.discard_update(op_args[0])
+            if op == 'stage':
+                backend.stage_update(op_args[0], request_id=identifier)
+            elif op == 'apply':
+                backend.apply_update(*op_args, request_id=identifier)
+            elif op == 'rollback':
+                backend.rollback_update(
+                    op_args[0] if op_args else None, request_id=identifier,
+                )
+            elif op == 'confirm':
+                backend.confirm_update(request_id=identifier)
+            elif op == 'discard':
+                backend.discard_update(op_args[0], request_id=identifier)
             atomic(status_path,
                    read(status_path) | {'state': 'done', 'finishedAt': time.time(), 'error': ''},
                    0o644)

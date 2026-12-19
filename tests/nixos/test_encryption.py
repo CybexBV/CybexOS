@@ -52,6 +52,24 @@ class EncryptionTests(unittest.TestCase):
                 guard.verify()
             self.assertNotIn(unittest.mock.call('/boot'), prove.call_args_list)
 
+    def test_arch_efi_vfat_exempt_but_non_fat_efi_refused(self):
+        for fstype in ('vfat', 'fat', 'fat32'):
+            mounts = {'filesystems': [{'target': '/efi', 'fstype': fstype}]}
+            with self.subTest(fstype=fstype), \
+                    patch.object(guard, 'output', return_value=json.dumps(mounts)), \
+                    patch.object(guard, 'encrypted', side_effect=lambda p: p != '/efi') as prove, \
+                    patch.object(
+                        Path, 'read_text', return_value='Filename Type Size Used Priority\n',
+                    ):
+                guard.verify()
+                self.assertNotIn(unittest.mock.call('/efi'), prove.call_args_list)
+
+        non_fat = {'filesystems': [{'target': '/efi', 'fstype': 'ext4'}]}
+        with patch.object(guard, 'output', return_value=json.dumps(non_fat)), \
+                patch.object(guard, 'encrypted', side_effect=lambda p: p != '/efi'):
+            with self.assertRaisesRegex(ValueError, '/efi'):
+                guard.verify()
+
     def test_swap_device_swapfile_and_zram(self):
         mounts = json.dumps({'filesystems': []})
         swaps = 'Filename Type Size Used Priority\n/dev/zram0 partition 1 0 1\n/dev/sda3 partition 1 0 1\n/swapfile file 1 0 1\n'

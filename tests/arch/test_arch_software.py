@@ -26,7 +26,7 @@ from cybexos.backends.arch import (
     region as arch_region,
     software as arch_software,
 )
-from cybexos.common import Failure, atomic
+from cybexos.common import CommandFailure, Failure, atomic
 
 
 def write_pkg(
@@ -182,6 +182,78 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
             chk['packages']['google-chrome']['version'],
         )
 
+    def test_attribute_translation_vendor_separation_and_graceful_pacman_si(self):
+        selected_path = self.state / 'software-selected.json'
+        arch_software.write_selected(['gimp'], selected_path)
+
+        # plan_software_change translates Nix attributes consistently & separates vendor recipes!
+        plan = arch_software.plan_software_change(
+            {
+                'previous': ['gimp'],
+                'packages': [
+                    'gimp', 'zed-editor', 'kdePackages.okular', 'libreoffice', 'google-chrome',
+                ],
+            },
+            root=self.live,
+            selected_path=selected_path,
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[ROOT / 'arch/vendor'],
+        )
+        self.assertEqual(plan['add'], ['libreoffice-fresh', 'okular', 'zed'])
+        self.assertEqual(plan['addVendor'], ['chrome'])
+        self.assertEqual(plan['remove'], [])
+        self.assertEqual(
+            plan['packages'],
+            ['gimp', 'google-chrome', 'libreoffice-fresh', 'okular', 'zed'],
+        )
+
+        # Graceful pacman -Si: one missing package (e.g. steam with multilib off) keeps others!
+        def fake_partial_si(*args, **kwargs):
+            if '-Si' in args:
+                pkgs = args[args.index('-Si') + 1:]
+                if len(pkgs) > 1:
+                    raise CommandFailure(
+                        'pacman',
+                        1,
+                        'Repository      : extra\n'
+                        'Name            : zed\n'
+                        'Version         : 0.175.0-1\n'
+                        'Download Size   : 45.00 MiB\n'
+                        '\n'
+                        'Repository      : extra\n'
+                        'Name            : okular\n'
+                        'Version         : 24.12.2-1\n'
+                        'Download Size   : 8.00 MiB\n'
+                        '\n'
+                        "error: package 'steam' was not found\n",
+                    )
+            return ''
+
+        chk = arch_software.check(
+            ['zed-editor', 'kdePackages.okular', 'steam', 'google-chrome'],
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[ROOT / 'arch/vendor'],
+            run=fake_partial_si,
+        )
+        self.assertEqual(chk['packages']['zed-editor']['state'], 'prebuilt')
+        self.assertEqual(chk['packages']['zed-editor']['version'], '0.175.0-1')
+        self.assertEqual(chk['packages']['kdePackages.okular']['version'], '24.12.2-1')
+        self.assertEqual(chk['packages']['steam']['state'], 'unavailable')
+        self.assertTrue(chk['packages']['google-chrome']['vendor'])
+        self.assertEqual(chk['packages']['google-chrome']['vendorRecipe'], 'chrome')
+
+        # catalogue() also preserves versions for all valid packages when one package is missing.
+        cat = arch_software.catalogue(
+            root=self.live,
+            selected_path=selected_path,
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[ROOT / 'arch/vendor'],
+            run=fake_partial_si,
+        )
+        apps_by_id = {app['id']: app for app in cat['apps']}
+        self.assertEqual(apps_by_id['zed']['version'], '0.175.0-1')
+        self.assertEqual(apps_by_id['okular']['version'], '24.12.2-1')
+
     def test_immediate_region_validation_locale_gen_and_cli(self):
         zoneinfo = self.root / 'zoneinfo'
         (zoneinfo / 'Europe').mkdir(parents=True)
@@ -245,32 +317,36 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         self.assertEqual(updated_machine['locale'], 'nl_NL.UTF-8')
         self.assertEqual(updated_machine['keyboard'], 'nl')
 
-        # Test cybexos-arch-region CLI script invocation with fake tools on PATH.
-        fake_bin = self.root / 'bin'
-        fake_bin.mkdir()
-        for tool in ('timedatectl', 'locale-gen', 'localectl'):
-            exe = fake_bin / tool
-            exe.write_text('#!/bin/sh\nexit 0\n')
-            exe.chmod(0o755)
-        cli_env = os.environ | {
-            'PATH': f'{fake_bin}:{os.environ["PATH"]}',
-            'PYTHONPATH': str(ROOT / 'lifecycle'),
-            'CYBEXOS_ALLOW_UNPRIVILEGED_TEST': '1',
-        }
-        proc = subprocess.run(
-            [
-                sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-arch-region'),
-                '--timezone', 'Europe/Amsterdam',
-                '--zoneinfo', str(zoneinfo),
-                '--supported', str(supported),
-                '--locale-gen', str(locale_gen),
-                '--machine', str(machine_json),
-                '--json',
-            ],
-            env=cli_env, capture_output=True, text=True,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertTrue(json.loads(proc.stdout)['applied'])
+        # Polkit security: cybexos-arch-region refuses arbitrary path override flags and non-root.
+        cli_env = os.environ | {'PYTHONPATH': str(ROOT / 'lifecycle')}
+        for bad_flag in (
+            ['--locale-gen', str(locale_gen)],
+            ['--zoneinfo', str(zoneinfo)],
+            ['--supported', str(supported)],
+            ['--machine', str(machine_json)],
+            ['--root', str(self.root)],
+        ):
+            with self.subTest(bad_flag=bad_flag[0]):
+                rejected = subprocess.run(
+                    [
+                        sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-arch-region'),
+                        '--timezone', 'Europe/Amsterdam', *bad_flag,
+                    ],
+                    env=cli_env, capture_output=True, text=True,
+                )
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn('unrecognized arguments', rejected.stderr)
+
+        if os.geteuid() != 0:
+            non_root = subprocess.run(
+                [
+                    sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-arch-region'),
+                    '--timezone', 'Europe/Amsterdam', '--json',
+                ],
+                env=cli_env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(non_root.returncode, 0)
+            self.assertIn('Administrator authentication is required', non_root.stderr)
 
     def test_pointers_verified_archive_install_and_remove(self):
         buf = io.BytesIO()

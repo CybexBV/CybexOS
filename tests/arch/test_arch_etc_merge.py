@@ -8,6 +8,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
@@ -246,6 +247,26 @@ class ArchEtcMergeTests(unittest.TestCase):
         )
         saved = json.loads(report_path.read_text())
         self.assertEqual(saved['conflicts'][0]['kept'], 'live')
+
+    def test_write_entry_preserves_uid_and_gid_when_root(self):
+        chown_calls = []
+        lchown_calls = []
+        def record_chown(p, u, g):
+            chown_calls.append((Path(p), u, g))
+
+        def record_lchown(p, u, g):
+            lchown_calls.append((Path(p), u, g))
+
+        with patch.object(etc_merge.os, 'geteuid', return_value=0), \
+                patch.object(etc_merge.os, 'chown', side_effect=record_chown), \
+                patch.object(etc_merge.os, 'lchown', side_effect=record_lchown):
+            etc_merge._write_entry(self.cand, 'owned.conf', ('file', b'secret\n', 0o640, 0, 42))
+            etc_merge._write_entry(self.cand, 'owned.link', ('symlink', '/etc/target', 0, 0, 42))
+
+        self.assertEqual(chown_calls, [(self.cand / 'owned.conf', 0, 42)])
+        self.assertEqual(len(lchown_calls), 1)
+        self.assertEqual(lchown_calls[0][1:], (0, 42))
+        self.assertEqual(stat.S_IMODE(os.lstat(self.cand / 'owned.conf').st_mode), 0o640)
 
 
 if __name__ == '__main__':

@@ -235,6 +235,24 @@ def _file_mode(path: Path, fallback: int) -> int:
         return fallback
 
 
+def _file_owner(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.lstat(path)
+        return st.st_uid, st.st_gid
+    except OSError:
+        return None
+
+
+def _preserve_owner(path: Path, owner: tuple[int, int] | None, *, symlink: bool = False) -> None:
+    if owner is None or os.geteuid() != 0:
+        return
+    uid, gid = owner
+    if symlink:
+        os.lchown(path, uid, gid)
+    else:
+        os.chown(path, uid, gid)
+
+
 def _read_text_with_mode(path: Path, default_mode: int) -> tuple[str | None, int]:
     if not path.exists():
         return None, default_mode
@@ -260,8 +278,10 @@ def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str
     if live_passwd is None or target_passwd is None:
         return {'humanUsers': [], 'files': []}
 
+    passwd_owner = _file_owner(live / 'passwd') or _file_owner(target / 'passwd')
     merged_passwd, live_humans, target_humans = merge_passwd(live_passwd, target_passwd)
     atomic(target / 'passwd', merged_passwd.encode('utf-8'), passwd_mode or target_passwd_mode)
+    _preserve_owner(target / 'passwd', passwd_owner)
     written = ['passwd']
 
     live_shadow, shadow_mode = _read_text_with_mode(
@@ -271,12 +291,14 @@ def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str
         target / 'shadow', ACCOUNT_DEFAULT_MODES['shadow'],
     )
     if live_shadow is not None and target_shadow is not None:
-        # Preserve exact strict mode (0o000 or 0o600/0o400) from live/target.
+        # Preserve exact strict mode (0o000 or 0o600/0o400) and ownership from live/target.
+        shadow_owner = _file_owner(live / 'shadow') or _file_owner(target / 'shadow')
         final_shadow_mode = shadow_mode if (live / 'shadow').exists() else target_shadow_mode
         if final_shadow_mode & 0o077:
             final_shadow_mode = ACCOUNT_DEFAULT_MODES['shadow']
         merged_shadow = merge_shadow(live_shadow, target_shadow, live_humans, target_humans)
         atomic(target / 'shadow', merged_shadow.encode('utf-8'), final_shadow_mode)
+        _preserve_owner(target / 'shadow', shadow_owner)
         written.append('shadow')
 
     live_group, group_mode = _read_text_with_mode(live / 'group', ACCOUNT_DEFAULT_MODES['group'])
@@ -286,10 +308,12 @@ def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str
     live_human_groups: set[str] = set()
     target_human_groups: set[str] = set()
     if live_group is not None and target_group is not None:
+        group_owner = _file_owner(live / 'group') or _file_owner(target / 'group')
         merged_group, live_human_groups, target_human_groups = merge_group(
             live_group, target_group, live_humans, target_humans,
         )
         atomic(target / 'group', merged_group.encode('utf-8'), group_mode or target_group_mode)
+        _preserve_owner(target / 'group', group_owner)
         written.append('group')
 
     live_gshadow, gshadow_mode = _read_text_with_mode(
@@ -299,6 +323,7 @@ def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str
         target / 'gshadow', ACCOUNT_DEFAULT_MODES['gshadow'],
     )
     if live_gshadow is not None and target_gshadow is not None:
+        gshadow_owner = _file_owner(live / 'gshadow') or _file_owner(target / 'gshadow')
         final_gshadow_mode = gshadow_mode if (live / 'gshadow').exists() else target_gshadow_mode
         if final_gshadow_mode & 0o077:
             final_gshadow_mode = ACCOUNT_DEFAULT_MODES['gshadow']
@@ -308,6 +333,7 @@ def reconcile_accounts(live_etc: str | Path, target_etc: str | Path) -> dict[str
             live_human_groups, target_human_groups,
         )
         atomic(target / 'gshadow', merged_gshadow.encode('utf-8'), final_gshadow_mode)
+        _preserve_owner(target / 'gshadow', gshadow_owner)
         written.append('gshadow')
 
     return {'humanUsers': sorted(live_humans), 'files': written}
@@ -318,7 +344,7 @@ def reconcile_accounts_on_rollback(from_root: str | Path, to_root: str | Path) -
     return reconcile_accounts(Path(from_root) / 'etc', Path(to_root) / 'etc')
 
 
-def _snapshot_entry(root: Path, rel: str) -> tuple[str, Any, int] | None:
+def _snapshot_entry(root: Path, rel: str) -> tuple[str, Any, int, int, int] | None:
     """Represent a file or symlink at `root / rel` for exact 3-way comparison."""
     path = root / rel
     try:
@@ -326,29 +352,40 @@ def _snapshot_entry(root: Path, rel: str) -> tuple[str, Any, int] | None:
     except FileNotFoundError:
         return None
     if stat.S_ISLNK(st.st_mode):
-        return ('symlink', os.readlink(path), 0)
+        return ('symlink', os.readlink(path), 0, st.st_uid, st.st_gid)
     if stat.S_ISREG(st.st_mode):
-        return ('file', path.read_bytes(), stat.S_IMODE(st.st_mode))
+        return ('file', path.read_bytes(), stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid)
     return None
 
 
-def _write_entry(root: Path, rel: str, entry: tuple[str, Any, int] | None) -> None:
+def _write_entry(
+    root: Path,
+    rel: str,
+    entry: tuple[str, Any, int] | tuple[str, Any, int, int, int] | None,
+) -> None:
     path = root / rel
     if entry is None:
         if path.is_symlink() or path.is_file():
             path.unlink()
         return
-    kind, payload, mode = entry
+    if len(entry) == 5:
+        kind, payload, mode, uid, gid = entry
+        owner: tuple[int, int] | None = (uid, gid)
+    else:
+        kind, payload, mode = entry
+        owner = None
     path.parent.mkdir(parents=True, exist_ok=True)
     if kind == 'symlink':
         tmp = path.with_name(f'.cybexos-link-{path.name}')
         tmp.unlink(missing_ok=True)
         tmp.symlink_to(payload)
+        _preserve_owner(tmp, owner, symlink=True)
         os.replace(tmp, path)
     elif kind == 'file':
         if path.is_symlink():
             path.unlink()
         atomic(path, payload, mode)
+        _preserve_owner(path, owner)
 
 
 def _walk_rel_files(root: Path) -> set[str]:

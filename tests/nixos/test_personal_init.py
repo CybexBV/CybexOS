@@ -1,11 +1,15 @@
 """Exercise absent-only personal seeding and private SSH permissions."""
 import importlib.machinery
 import importlib.util
+import json
+import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 loader = importlib.machinery.SourceFileLoader('personal_init_checks', str(ROOT / 'lifecycle/bin/cybexos-personal-init'))
@@ -100,6 +104,38 @@ class PersonalInitTests(unittest.TestCase):
         config.write_text('personal Neovim configuration\n')
         personal.initialize(self.home, self.defaults_fixture, Path('/vendor-share'), False, True)
         self.assertEqual(config.read_text(), 'personal Neovim configuration\n')
+
+    def test_arch_paths_use_usr_share_cybexos_for_defaults_and_skills(self):
+        arch_release = self.home.parent / 'arch-release.json'
+        arch_release.write_text(json.dumps({'schema': 1, 'base': 'arch', 'version': '2.0.0'}))
+        with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(arch_release)}):
+            self.assertEqual(personal.defaults_dir(), Path('/usr/share/cybexos/defaults'))
+            self.assertEqual(personal.skill_path(), '/usr/share/cybexos/skill')
+            personal.initialize(self.home, self.defaults_fixture, Path('/usr/share/cybexos'), False)
+            for base in ('.agents', '.claude', '.codex'):
+                self.assertEqual(
+                    str((self.home / base / 'skills/cybexos').readlink()),
+                    '/usr/share/cybexos/skill',
+                )
+
+        # Subprocess --skills mode on Arch without CYBEXOS_UPDATER_SHARE uses /usr/share/cybexos.
+        arch_home = self.home.parent / 'arch-home'
+        arch_home.mkdir()
+        res = subprocess.run(
+            [sys.executable, '-B', str(ROOT / 'lifecycle/bin/cybexos-personal-init'), '--skills'],
+            env={
+                'HOME': str(arch_home),
+                'PATH': os.environ['PATH'],
+                'CYBEXOS_RELEASE_FILE': str(arch_release),
+            },
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for base in ('.agents', '.claude', '.codex'):
+            self.assertEqual(
+                str((arch_home / base / 'skills/cybexos').readlink()),
+                '/usr/share/cybexos/skill',
+            )
 
 
 if __name__ == '__main__':

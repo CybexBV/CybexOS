@@ -148,22 +148,39 @@ class ArchBootTests(unittest.TestCase):
 
         # Arm trial boot: snap1 stays saved_entry, snap2 becomes one-shot next_entry.
         armed = arch_boot.arm_trial(
-            self.efi, 'snap2', 'snap1', journal_path=self.journal, lock_path=self.lock,
+            self.efi, 'snap2', 'snap1',
+            journal_path=self.journal, lock_path=self.lock, boot_id='boot-1',
         )
         self.assertEqual(armed['savedEntry'], arch_boot.entry_id('snap1'))
         self.assertEqual(armed['nextEntry'], arch_boot.entry_id('snap2'))
+        self.assertEqual(armed['bootId'], 'boot-1')
         state = arch_boot.read_boot_state(self.efi)
         self.assertEqual(state['nextEntry'], arch_boot.entry_id('snap2'))
 
+        # Re-running recover during the SAME boot must NOT disarm the armed trial!
+        rec_same = arch_boot.recover_boot_journal(
+            self.efi, journal_path=self.journal, active_id='snap1',
+            lock_path=self.lock, boot_id='boot-1',
+        )
+        self.assertFalse(rec_same['recovered'])
+        self.assertEqual(rec_same['action'], 'awaiting-reboot')
+        self.assertEqual(
+            arch_boot.read_boot_state(self.efi)['nextEntry'],
+            arch_boot.entry_id('snap2'),
+        )
+        self.assertTrue(self.journal.exists())
+
         # Recovery when booted on candidate leaves awaiting-confirm.
         rec = arch_boot.recover_boot_journal(
-            self.efi, journal_path=self.journal, active_id='snap2', lock_path=self.lock,
+            self.efi, journal_path=self.journal, active_id='snap2',
+            lock_path=self.lock, boot_id='boot-2',
         )
         self.assertEqual(rec['action'], 'awaiting-confirm')
 
-        # Recovery when fell back to previous cleans next_entry and clears journal.
+        # Recovery on a NEW boot when fell back to previous cleans next_entry and clears journal.
         rec_fb = arch_boot.recover_boot_journal(
-            self.efi, journal_path=self.journal, active_id='snap1', lock_path=self.lock,
+            self.efi, journal_path=self.journal, active_id='snap1',
+            lock_path=self.lock, boot_id='boot-2',
         )
         self.assertTrue(rec_fb['recovered'])
         self.assertEqual(rec_fb['action'], 'cleaned-fallback')

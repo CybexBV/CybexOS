@@ -52,7 +52,7 @@ class ArchMaintenance:
         self,
         *,
         state: str | Path = Path('/var/lib/cybexos'),
-        roots_dir: str | Path = Path('/mnt/cybexos-btrfs/@roots'),
+        roots_dir: str | Path | None = None,
         live_root: str | Path = Path('/'),
         efi_dir: str | Path = Path('/efi'),
         run: Any = None,
@@ -63,7 +63,8 @@ class ArchMaintenance:
         grub_script_check: str | None = None,
     ) -> None:
         self.state = Path(state)
-        self.roots_dir = Path(roots_dir)
+        self._roots_dir_arg = Path(roots_dir) if roots_dir is not None else None
+        self.roots_dir = self._roots_dir_arg or btrfs.DEFAULT_ROOTS_DIR
         self.live_root = Path(live_root)
         self.efi_dir = Path(efi_dir)
         self.run = run or Runner()
@@ -78,6 +79,11 @@ class ArchMaintenance:
         self.pending_path = self.state / PENDING_FILE
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / 'transactions').mkdir(exist_ok=True, mode=0o700)
+
+    def _roots_context(self):
+        return btrfs.toplevel_roots(
+            self._roots_dir_arg, live_root=self.live_root, run=self.run,
+        )
 
     def _active_root_id(self) -> str:
         if self._active_root_fn is not None:
@@ -347,14 +353,16 @@ class ArchMaintenance:
             protected = set(job.get('protectedSnapshots') or []) | {active_id}
 
             if job.get('phase') == 'snapshots':
-                for snap_id in job.get('snapshots') or []:
-                    for target_name in (snap_id, f'{snap_id}-base'):
-                        target = self.roots_dir / target_name
-                        if target.exists():
-                            btrfs.delete_snapshot(
-                                target, protected_ids=protected, active_id=active_id, run=self.run,
-                            )
-                    arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
+                with self._roots_context() as roots_dir:
+                    for snap_id in job.get('snapshots') or []:
+                        for target_name in (snap_id, f'{snap_id}-base'):
+                            target = roots_dir / target_name
+                            if target.exists():
+                                btrfs.delete_snapshot(
+                                    target, protected_ids=protected, active_id=active_id,
+                                    run=self.run,
+                                )
+                        arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
                 for tx_id in job.get('candidates') or []:
                     tx_dir = self.state / 'transactions' / tx_id
                     if tx_dir.is_dir():

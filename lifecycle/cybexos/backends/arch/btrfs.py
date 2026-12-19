@@ -11,6 +11,9 @@ from ...common import CommandFailure, Failure, Runner
 
 ROOTS_PREFIX = '@roots'
 PERSISTENT_SUBVOLS = ('@var', '@home', '@var_log', '@var_cache_pacman')
+DEFAULT_TOPLEVEL_MOUNT = Path('/run/cybexos-btrfs')
+DEFAULT_ROOTS_DIR = DEFAULT_TOPLEVEL_MOUNT / ROOTS_PREFIX
+LEGACY_ROOTS_DIR = Path('/mnt/cybexos-btrfs/@roots')
 
 DEFAULT_MIN_ROOT_BYTES = 4 * 1024**3
 DEFAULT_MIN_METADATA_BYTES = 256 * 1024**2
@@ -402,20 +405,74 @@ def delete_snapshot(
     return True
 
 
+def root_device(live_root: str | Path = '/', *, run: Any = None) -> str:
+    """Resolve the underlying block device backing the Btrfs root filesystem."""
+    runner = run or Runner()
+    try:
+        output = runner('findmnt', '-n', '-o', 'SOURCE', '--target', str(live_root), timeout=30)
+    except (CommandFailure, Failure, OSError) as error:
+        raise Failure(
+            f'Could not determine the Btrfs block device backing {live_root}.'
+        ) from error
+    source = output.strip().splitlines()[0].split('[')[0].strip() if output.strip() else ''
+    if not source:
+        raise Failure(f'Root filesystem at {live_root} has no discoverable block device.')
+    return source
+
+
 @contextlib.contextmanager
 def mount_toplevel(
     source: str,
-    mountpoint: str | Path,
+    mountpoint: str | Path = DEFAULT_TOPLEVEL_MOUNT,
     *,
     run: Any = None,
 ):
     """Mount the top-level Btrfs subvolume (`subvolid=5`) temporarily for `@roots` management."""
+    if not isinstance(source, str) or not source.strip():
+        raise Failure('Missing Btrfs block device for top-level subvolume mount.')
     runner = run or Runner()
     target = Path(mountpoint)
-    target.mkdir(parents=True, exist_ok=True)
-    runner('mount', '-t', 'btrfs', '-o', 'subvolid=5', source, str(target), timeout=60)
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        runner('mount', '-t', 'btrfs', '-o', 'subvolid=5', source, str(target), timeout=60)
+    except (CommandFailure, Failure, OSError) as error:
+        raise Failure(
+            f'Could not mount the Btrfs top-level subvolume (subvolid=5) at {target}.'
+        ) from error
     try:
         yield target
     finally:
-        with contextlib.suppress(Failure, OSError):
+        with contextlib.suppress(CommandFailure, Failure, OSError):
             runner('umount', str(target), timeout=60)
+
+
+@contextlib.contextmanager
+def toplevel_roots(
+    roots_dir: str | Path | None = None,
+    *,
+    live_root: str | Path = '/',
+    mountpoint: str | Path = DEFAULT_TOPLEVEL_MOUNT,
+    run: Any = None,
+):
+    """Yield the mounted `@roots` directory, mounting `subvolid=5` privately unless overridden.
+
+    Tests may inject an explicit temporary `roots_dir`. When using the default
+    system roots path (or `None`), the Btrfs top-level subvolume (`subvolid=5`)
+    is mounted privately under `/run/cybexos-btrfs` and unmounted in `finally`,
+    failing closed if the mount fails or `@roots` is absent.
+    """
+    if roots_dir is not None:
+        custom = Path(roots_dir)
+        if custom not in (DEFAULT_ROOTS_DIR, LEGACY_ROOTS_DIR):
+            if custom.resolve() == Path('/'):
+                raise Failure('Refusing to use / directly as the Btrfs @roots directory.')
+            yield custom
+            return
+    source = root_device(live_root, run=run)
+    with mount_toplevel(source, mountpoint, run=run) as top:
+        roots = top / ROOTS_PREFIX
+        if not roots.is_dir():
+            raise Failure(
+                f'Btrfs top-level subvolume does not contain {ROOTS_PREFIX} at {roots}.'
+            )
+        yield roots

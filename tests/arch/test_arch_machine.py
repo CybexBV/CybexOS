@@ -366,6 +366,98 @@ class ArchMachineTests(unittest.TestCase):
         payload = json.loads(ok.stdout)
         self.assertIn('/etc/pacman.conf', payload['written'])
 
+    def test_hardened_pam_sddm_services_dkms_cadence_repo_url_and_release_version(self):
+        # Install a cybexos-system package in the root so release.json derives its version.
+        pkg_dir = self.root / 'usr/lib/sysimage/pacman/local/cybexos-system-2.1.4-1'
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / 'desc').write_text('%NAME%\ncybexos-system\n\n%VERSION%\n2.1.4-1\n')
+
+        cfg = sample_machine_json(version='2.0.0', updateCadence='daily')
+        res = machine.apply_machine_config(
+            self.root, cfg, repo_url='https://download.cybex.net/arch/stable/gen/7/x86_64/',
+        )
+
+        # Default repo URL matches ARCH_BASE and explicit repo_url overrides it.
+        self.assertEqual(
+            machine.DEFAULT_CYBEXOS_REPO_URL,
+            'https://download.cybex.net/arch/stable/x86_64',
+        )
+        pacman_conf = (self.root / 'etc/pacman.conf').read_text()
+        self.assertIn('DownloadUser = alpm', pacman_conf)
+        self.assertIn('Server = https://download.cybex.net/arch/stable/gen/7/x86_64/', pacman_conf)
+
+        # release.json derives version from installed cybexos-system, not stale machine.json.
+        release_doc = json.loads((self.root / 'etc/cybexos/release.json').read_text())
+        self.assertEqual(release_doc['version'], '2.1.4')
+
+        # DKMS symlink and systemd-resolved stub symlink.
+        self.assertEqual(os.readlink(self.root / 'var/lib/dkms'), '../../usr/lib/sysimage/dkms')
+        self.assertTrue((self.root / 'usr/lib/sysimage/dkms').is_dir())
+        self.assertEqual(
+            os.readlink(self.root / 'etc/resolv.conf'),
+            '/run/systemd/resolve/stub-resolv.conf',
+        )
+
+        # PAM hardening: yescrypt in passwd, no system-auth/login auth nullok in sddm/sudo/polkit.
+        pam_passwd = (self.root / 'etc/pam.d/passwd').read_text()
+        self.assertIn('pam_unix.so try_first_pass shadow yescrypt', pam_passwd)
+        for name in ('sddm', 'sudo', 'polkit-1'):
+            pam_text = (self.root / 'etc/pam.d' / name).read_text()
+            self.assertNotIn('nullok', pam_text)
+            self.assertNotIn('auth       include     system-', pam_text)
+            self.assertIn('pam_unix.so try_first_pass', pam_text)
+
+        # SDDM kiosk Wayland compositor command.
+        sddm_conf = (self.root / 'etc/sddm.conf.d/cybexos.conf').read_text()
+        self.assertIn('[Wayland]\nCompositorCommand=weston --shell=kiosk\n', sddm_conf)
+
+        # Feature markers for cybexos-personal-init.
+        self.assertTrue((self.root / 'etc/cybexos/proprietary-enabled').is_file())
+        self.assertTrue((self.root / 'etc/cybexos/developer-enabled').is_file())
+
+        # New BASE_SERVICES + autologin splash-quit units and SocketUser drop-in.
+        for unit in (
+            'systemd-resolved.service',
+            'cybexos-lid-guard.service',
+            'cybexos-network-defaults.service',
+            'cybexos-maintenance-auto.timer',
+            'cups.socket',
+            'fwupd-refresh.timer',
+            'cybexos-splash-quit.socket',
+            'cybexos-splash-quit.timer',
+            'cybexos-update-auto.timer',
+        ):
+            self.assertIn(unit, res['enabledServices'])
+        splash_dropin = (
+            self.root / 'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf'
+        ).read_text()
+        self.assertIn('SocketUser=john', splash_dropin)
+        cadence_dropin = (
+            self.root / 'etc/systemd/system/cybexos-update-auto.timer.d/cybexos-cadence.conf'
+        ).read_text()
+        self.assertIn('OnCalendar=daily', cadence_dropin)
+
+        # Switching to manual cadence + autologin off + features off cleans up symlinks/drop-ins.
+        cfg_manual = sample_machine_json(
+            autoLogin=False,
+            updateCadence='manual',
+            features={'developer': False, 'proprietary': False},
+        )
+        res_manual = machine.apply_machine_config(self.root, cfg_manual)
+        self.assertIn('cybexos-update-auto.timer', res_manual['disabledServices'])
+        self.assertIn('cybexos-splash-quit.socket', res_manual['disabledServices'])
+        self.assertIn('cybexos-splash-quit.timer', res_manual['disabledServices'])
+        self.assertFalse(
+            (self.root / 'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf')
+            .exists()
+        )
+        self.assertFalse(
+            (self.root / 'etc/systemd/system/cybexos-update-auto.timer.d/cybexos-cadence.conf')
+            .exists()
+        )
+        self.assertFalse((self.root / 'etc/cybexos/proprietary-enabled').exists())
+        self.assertFalse((self.root / 'etc/cybexos/developer-enabled').exists())
+
 
 if __name__ == '__main__':
     unittest.main()
