@@ -90,12 +90,34 @@ sync_channels() {
     if ((stable)); then expect+=(--expect "stable=$version"); fi
     release/sync-r2 "${expect[@]}" || fail "GitHub release $tag is published, but download.cybex.net does not list it; machines won't see it. Run this command again from the same commit to finish"
 }
+require_checks() {
+    # Only a commit the full check passed reaches machines: every job of a
+    # nixos.yml run on The Beast, dispatched on the release branch (runs started by
+    # a push to main before 2026-11-26 count too; docs/releasing.md#the-full-check). Both check out exactly this commit; a
+    # pull request's run checks a merge commit instead, so it doesn't count. A
+    # run whose upgrade job started from another release (`-f from=`) has its
+    # own title and doesn't count either.
+    qualified=$(gh run list --repo "$REPO" --workflow nixos.yml --commit "$revision" --status success --limit 100 \
+        --json event,displayTitle --jq '[.[] | select((.event == "workflow_dispatch" or .event == "push") and .displayTitle == "NixOS qualification")] | length') \
+        || fail 'cannot ask GitHub whether the full check passed; nothing was published'
+    [[ $qualified =~ ^[1-9][0-9]*$ ]] || fail "the full check has not passed for $revision; run gh workflow run nixos.yml --repo $REPO --ref release-$version and publish once it passes"
+    # arch.yml reserves this exact title for the complete package build and both
+    # VM cases. Require it even when retrying just the channel upload for a tag.
+    if ((require_arch)); then
+        arch_qualified=$(gh run list --repo "$REPO" --workflow arch.yml --commit "$revision" --status success --limit 100 \
+            --json event,displayTitle --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "Arch qualification")] | length') \
+            || fail 'cannot ask GitHub whether the Arch check passed; nothing was published'
+        [[ $arch_qualified =~ ^[1-9][0-9]*$ ]] \
+            || fail "the Arch check has not passed for $revision; run gh workflow run arch.yml --repo $REPO --ref release-$version and publish once it passes"
+    fi
+}
 drafts=0
 if [[ -n $tagged ]]; then
     # Machines never see a draft; gh leaves one when an upload is interrupted.
     states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .draft") \
         || fail "cannot ask GitHub whether $tag is published"
     if grep -qx false <<<"$states"; then
+        if ((require_arch)); then require_checks; fi
         # Published at this very commit: an earlier run stopped before
         # download.cybex.net listed it (or another session published the
         # same commit). Finish that; the version is never published twice.
@@ -115,23 +137,7 @@ fi
 kind=(--prerelease --latest=false) channel=beta
 # --prerelease=false too: resuming a draft that gh left as a prerelease.
 if ((stable)); then kind=(--prerelease=false --latest) channel='stable and beta'; fi
-# Only a commit the full check passed reaches machines: every job of a
-# nixos.yml run on The Beast, dispatched on the release branch (runs started by
-# a push to main before 2026-11-26 count too; docs/releasing.md#the-full-check). Both check out exactly this commit; a
-# pull request's run checks a merge commit instead, so it doesn't count. A
-# run whose upgrade job started from another release (`-f from=`) has its
-# own title and doesn't count either.
-qualified=$(gh run list --repo "$REPO" --workflow nixos.yml --commit "$revision" --status success --limit 100 \
-    --json event,displayTitle --jq '[.[] | select((.event == "workflow_dispatch" or .event == "push") and .displayTitle == "NixOS qualification")] | length') \
-    || fail 'cannot ask GitHub whether the full check passed; nothing was published'
-[[ $qualified =~ ^[1-9][0-9]*$ ]] || fail "the full check has not passed for $revision; run gh workflow run nixos.yml --repo $REPO --ref release-$version and publish once it passes"
-if ((require_arch)); then
-    arch_qualified=$(gh run list --repo "$REPO" --workflow arch.yml --commit "$revision" --status success --limit 100 \
-        --json event,displayTitle --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "Arch qualification")] | length') \
-        || fail 'cannot ask GitHub whether the Arch check passed; nothing was published'
-    [[ $arch_qualified =~ ^[1-9][0-9]*$ ]] \
-        || fail "the Arch check has not passed for $revision; run gh workflow run arch.yml --repo $REPO --ref release-$version and publish once it passes"
-fi
+require_checks
 # A run passes only when every job of the commit's own workflow passed. After
 # 1.0.32 that workflow must run the upgrade (docs/releasing.md#the-upgrade):
 # in its own job until 1.0.37, in the image job's script since.

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -55,10 +56,33 @@ class ArchWorkflowContractTests(unittest.TestCase):
         self.assertNotIn('git push', text)
         self.assertNotIn('nixos.yml', text.split('jobs:', 1)[1])
 
-    def test_arch_rebuild_watch_yml_scheduled_unsigned_and_no_main_push(self):
+    def test_full_build_transfers_the_unsigned_bundle_to_an_ephemeral_signer(self):
+        text = (WORKFLOWS / 'arch.yml').read_text()
+        title = next(line for line in text.splitlines() if line.startswith('run-name:'))
+        for condition in ('inputs.packages', "inputs.case != 'both'", 'inputs.mirror_url'):
+            self.assertIn(condition, title)
+        self.assertIn("|| 'Arch qualification' }}", title)
+        build, vm = text.split('  arch-vm-qualification:', 1)
+        self.assertIn('NOPASSWD: /usr/bin/pacman', build)
+        self.assertIn('--makepkg --syncdeps --local-source "$PWD" --exclude cybexos-keyring', build)
+        self.assertIn('actions/upload-artifact@', build)
+        self.assertIn('needs: arch-packages-and-checks', vm)
+        self.assertIn('actions/download-artifact@', vm)
+        self.assertEqual(text.count('name: arch-unsigned-${{ github.sha }}'), 2)
+        for marker in ('--quick-generate-key', 'cybexos.gpg', 'create_test_repo', '/bundle:ro',
+                       '--test-keys', '--repo-dir', '--channels-dir', '--tls'):
+            self.assertIn(marker, vm)
+        shell = build.split('Run shared QML', 1)[1].split('tests/shell-checks', 1)[0]
+        for package in ('dbus', 'jq', 'sway', 'qt6-declarative', 'qt6-multimedia', 'qt6-websockets',
+                        'qt6-5compat', 'qt6-svg', 'qt6-shadertools', 'python-gobject', 'python-pillow',
+                        'python-dbus', 'python-websockets', 'nodejs', 'quickshell-cybexos'):
+            self.assertIn(package, shell)
+
+    def test_arch_rebuild_watch_yml_manual_unsigned_and_no_main_push(self):
         text = (WORKFLOWS / 'arch-rebuild-watch.yml').read_text(encoding='utf-8')
         self.assertIn('name: Arch rebuild watch', text)
-        self.assertRegex(text, r'cron:\s*"[^"]*\*/6[^"]*"')
+        self.assertNotIn('schedule:', text)
+        self.assertNotIn('cron:', text)
         self.assertIn('workflow_dispatch:', text)
         self.assertIn('contents: read', text)
         self.assertIn('issues: write', text)
@@ -85,7 +109,11 @@ class ArchWorkflowContractTests(unittest.TestCase):
         self.assertIn('--mode canary', text)
         self.assertIn('--require-kvm', text)
         self.assertIn('arch/repo/publish-repo', text)
-        self.assertIn('--set-hold', text)
+        self.assertIn('--write-hold', text)
+        self.assertIn('--key-id arch-canary-1', text)
+        self.assertNotIn('cybexos-release-1', text)
+        self.assertIn(r'--tested-snapshot-url "https://archive.archlinux.org/repos/${SNAPSHOT_DATE}/\$repo/os/\$arch"', text)
+        self.assertIn("github.event_name == 'schedule'", text)
         self.assertIn('--clear-hold', text)
         self.assertIn('scripts/github-issue', text)
         # Strictly decoupled from NixOS releases and main branch.
@@ -140,7 +168,8 @@ class DualBaseQualificationCLITests(unittest.TestCase):
             proxy = qi.start_arch_repo_proxy(repo_dir=repo_dir)
             self.assertIsNotNone(proxy)
             with proxy as srv:
-                with urllib.request.urlopen(srv.host_url + '/repo/cybexos.db', timeout=5) as resp:
+                context = ssl.create_default_context(cafile=str(srv.ca_path))
+                with urllib.request.urlopen(srv.host_url + '/repo/cybexos.db', timeout=5, context=context) as resp:
                     self.assertEqual(resp.read(), b'ARCH-REPO-DB')
 
     def test_qualify_upgrade_cli_defaults_and_arch_flags(self):
@@ -203,12 +232,16 @@ class ReleasePublishArchGateTests(unittest.TestCase):
             'if [ "$1 $2" = "run list" ]; then\n'
             '  printf "%s\\n" "$*" >> "$GH_RUNS"\n'
             '  case "$*" in\n'
-            '    *"--workflow arch.yml"*) echo "${GH_ARCH_PASSED-1}" ;;\n'
+            '    *"--workflow arch.yml"*)\n'
+            '      if [ -n "$GH_ARCH_RUNS" ]; then\n'
+            '        while [ "$1" != --jq ]; do shift; done\n'
+            '        echo "$GH_ARCH_RUNS" | jq "$2"\n'
+            '      else echo "${GH_ARCH_PASSED-1}"; fi ;;\n'
             '    *) echo "${GH_NIXOS_PASSED-1}" ;;\n'
             '  esac\n'
             '  exit 0\n'
             'fi\n'
-            'if [ "$1" = api ]; then echo "[]"; exit 0; fi\n'
+            'if [ "$1" = api ]; then echo "${GH_STATES:-[]}"; exit 0; fi\n'
             'printf "%s\\n" "$*" >> "$GH_LOG"\n',
             encoding='utf-8',
         )
@@ -257,12 +290,29 @@ class ReleasePublishArchGateTests(unittest.TestCase):
         self.assertIn(f'--workflow arch.yml --commit {revision}', runs_text)
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
+    def test_partial_dispatch_cannot_publish_or_resume_an_existing_tag(self):
+        partial = json.dumps([{'event': 'workflow_dispatch', 'displayTitle': f'Arch qualification ({case})'}
+                              for case in ('partial packages', 'partial VM plain', 'partial VM encrypted')])
+        for resume in (False, True):
+            if resume:
+                self.git('tag', 'v1.0.1')
+                self.git('push', '--quiet', 'origin', 'v1.0.1')
+            result = self.publish('1.0.1', '--require-arch', '--dry-run',
+                                  GH_ARCH_RUNS=partial, GH_STATES='false')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('the Arch check has not passed', result.stderr)
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
     def test_arch_qualification_jq_filter_counts_only_plain_workflow_dispatch(self):
         source = (ROOT / 'release/publish').read_text(encoding='utf-8')
         matches = re.findall(r'\[\.\[\] \| select\([^\n]+\] \| length', source)
         self.assertGreaterEqual(len(matches), 2)
         arch_query = matches[1]
         runs = [
+            {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification (partial packages)'},
+            {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification (partial VM encrypted)'},
+            {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification (partial VM plain)'},
+            {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification (custom mirror)'},
             {'event': 'pull_request', 'displayTitle': 'Arch qualification'},
             {'event': 'schedule', 'displayTitle': 'Arch qualification'},
             {'event': 'push', 'displayTitle': 'Arch qualification'},

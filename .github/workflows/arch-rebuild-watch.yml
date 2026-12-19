@@ -1,12 +1,10 @@
 name: Arch rebuild watch
-# Checks Arch [core]/[extra] every 6 hours for Qt6, Hyprland (ELF Build-ID),
+# Checks Arch [core]/[extra] on demand for Qt6, Hyprland (ELF Build-ID),
 # and SONAME bumps that affect [cybexos] packages. Builds affected unsigned
 # package artifacts in isolated clean containers and opens/updates a GitHub
 # issue with the rebuild summary. Never auto-signs with offline keys and never
 # pushes main.
 on:
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       mirror_url:
@@ -41,6 +39,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          persist-credentials: false
+          fetch-depth: 0
           ref: main
 
       - name: Detect Qt6, Hyprland and SONAME rebuilds
@@ -90,9 +90,8 @@ jobs:
           read -ra pkgs <<< "$AFFECTED"
           recipes=()
           for pkg in "${pkgs[@]}"; do
-            if [ -d "arch/packages/$pkg" ]; then
-              recipes+=("/src/arch/packages/$pkg")
-            fi
+            [[ "$pkg" =~ ^[a-z0-9][a-z0-9+._-]*$ && -f "arch/packages/$pkg/PKGBUILD" ]]
+            recipes+=("/src/arch/packages/$pkg")
           done
           test "${#recipes[@]}" -gt 0
 
@@ -103,10 +102,16 @@ jobs:
             archlinux:base-devel \
             bash -euo pipefail -c '
               pacman-key --init
-              pacman -Sy --noconfirm --needed base-devel python git zstd binutils
+              printf "\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n" >> /etc/pacman.conf
+              pacman -Syu --noconfirm --needed base-devel python git zstd binutils sudo systemd
+              echo "OPTIONS+=(!debug)" >> /etc/makepkg.conf
+              echo "builder ALL=(root) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
+              chmod 440 /etc/sudoers.d/builder
               useradd -m builder
+              owner=$(stat -c "%u:%g" /out)
               chown -R builder:builder /out
-              su - builder -c "$(printf "%q " python3 -B /src/arch/repo/build-repo --makepkg --output /out/bundle "$@")"
+              trap "chown -R $owner /out" EXIT
+              sudo -Hu builder python3 -B /src/arch/repo/build-repo --makepkg --syncdeps --local-source "$PWD" --exclude cybexos-keyring --output /out/bundle "$@"
             ' _ "${recipes[@]}"
 
           test -f "$staging/out/bundle/build-manifest.json"

@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import shutil
 import socket
@@ -506,12 +507,15 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         self._send(200, data, [('Content-Type', content_type)])
         self.server.record(self.command, self.path, route_name, 200)
 
-    def _proxy_mirror(self, rel_path: str) -> None:
-        mirror = self.server.mirror_url
+    def _proxy_mirror(self, rel_path: str, mirror: str | None = None) -> None:
+        mirror = mirror or self.server.mirror_url
         if not mirror:
             self._send(404, b'Mirror proxy not configured\n', [('Content-Type', 'text/plain')])
             self.server.record(self.command, self.path, 'mirror', 404)
             return
+        # Archive snapshots contain packages, but no live bootstrap tarball.
+        if mirror.startswith('https://archive.archlinux.org/repos/') and rel_path.startswith('iso/latest/'):
+            mirror = 'https://geo.mirror.pkgbuild.com'
         parsed = urllib.parse.urlsplit(mirror.rstrip('/') + '/' + rel_path.lstrip('/'))
         if parsed.scheme not in ('http', 'https') or not parsed.hostname:
             self._send(502, b'Invalid upstream mirror URL\n', [('Content-Type', 'text/plain')])
@@ -546,7 +550,17 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
 
     def _serve(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
-        path = parsed.path
+        path = parsed.path.removeprefix('/arch')
+        generation = re.fullmatch(r'/(?:beta|stable)/gen/1/x86_64/([^/]+)', path)
+        if generation and self.server.repo_dir is not None:
+            self._serve_file(self.server.repo_dir, generation[1], 'repo')
+            return
+        if self.server.canary_channel:
+            channel = self.server.canary_channel
+            if (path == f'/channels/{channel}.json'
+                    or re.fullmatch(rf'/{channel}/gen/[1-9][0-9]*/x86_64/[a-zA-Z0-9@_+.:%~-]+', path)):
+                self._proxy_mirror(path, 'https://download.cybex.net/arch')
+                return
         if path == '/health':
             self._send(200, b'ok\n', [('Content-Type', 'text/plain')])
             self.server.record(self.command, self.path, 'health', 200)
@@ -567,11 +581,71 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         self.server.record(self.command, self.path, 'miss', 404)
 
 
+def create_canary_trial(output: Path, channel: str) -> None:
+    """Let an isolated trial test today's mirror even when yesterday's is held.
+
+    The guest still authenticates the real offline generation. Only its daily
+    hold is local, with no snapshot pin that could supersede the mirror under test.
+    """
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'release'))
+    from r2_manifest import TRUSTED_KEYS, build_arch_hold, sign_arch_hold
+
+    key = output / 'trial.key'
+    subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
+    public = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
+    keys = TRUSTED_KEYS | {'arch-canary-1': public}
+    record = build_arch_hold(channel=channel, serial=1, hold=False)
+    signed = sign_arch_hold(record, keys=keys, private_key_path=key)
+    key.unlink()
+    (output / 'trust-keys.json').write_text(json.dumps(keys))
+    (output / 'channels').mkdir()
+    (output / 'channels' / f'{channel}-hold.json').write_bytes(signed)
+
+
+def create_test_repo(bundle: Path, keyring: Path, output: Path, gpg_key: str) -> None:
+    """Sign the exact CI artifacts with disposable keys inside the VM job's Arch container."""
+    root = Path(__file__).resolve().parents[2]
+    publisher = runpy.run_path(str(root / 'arch/repo/publish-repo'))
+    from r2_manifest import build_arch_hold, build_arch_manifest, sign_arch_hold, sign_arch_manifest
+
+    repo = output / 'repo'
+    channels = output / 'channels'
+    repo.mkdir()
+    channels.mkdir()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        # Recheck the downloaded inventory before adding the test-only public keyring.
+        publisher['snapshot'](bundle, work)
+        shutil.copyfile(keyring, work / keyring.name)
+        inventory = publisher['builder']['inspect_bundle'](work)
+        (work / 'build-manifest.json').write_text(json.dumps(inventory))
+        # Keep the signing directory outside the inventory being checked.
+        with tempfile.TemporaryDirectory() as directory:
+            metadata, objects = publisher['prepare'](work, Path(directory), gpg_key)
+            for name, path in objects.items():
+                shutil.copyfile(path, repo / name)
+        keys = {}
+        for name in ('arch-vm-test', 'arch-canary-1'):
+            key = work / name
+            subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
+            keys[name] = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
+        (output / 'trust-keys.json').write_text(json.dumps(keys))
+        for channel in ('stable', 'beta'):
+            manifest = build_arch_manifest(channel=channel, serial=1, **metadata)
+            data = sign_arch_manifest(manifest, key_id='arch-vm-test', keys=keys,
+                                      private_key_path=work / 'arch-vm-test')
+            (channels / f'{channel}.json').write_bytes(data)
+            hold = build_arch_hold(channel=channel, serial=1, hold=False)
+            data = sign_arch_hold(hold, keys=keys, private_key_path=work / 'arch-canary-1')
+            (channels / f'{channel}-hold.json').write_bytes(data)
+
+
 class LocalArchRepoServer(ThreadingHTTPServer):
-    """Local HTTP server for pre-publish `[cybexos]` staging repos and Arch mirror proxying.
+    """Local HTTPS server for pre-publish `[cybexos]` staging repos and Arch mirror proxying.
 
     Listens on `127.0.0.1:0` so QEMU user-mode networking reaches it at
-    `http://10.0.2.2:<port>`.
+    `https://10.0.2.2:<port>`. Only the disposable guest trusts the temporary CA.
     """
 
     daemon_threads = True
@@ -584,14 +658,49 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         mirror_url: str | None = None,
         bind_host: str = '127.0.0.1',
         bind_port: int = 0,
+        tls: bool = True,
+        canary_channel: str | None = None,
+        work_dir: Path | None = None,
     ) -> None:
         self.repo_dir = Path(repo_dir).resolve() if repo_dir is not None else None
         self.channels_dir = Path(channels_dir).resolve() if channels_dir is not None else None
-        self.mirror_url = mirror_url.rstrip('/') if mirror_url else None
+        self.mirror_url = mirror_url.rstrip('/').removesuffix('/$repo/os/$arch') if mirror_url else None
+        self.canary_channel = canary_channel
+        self.ca_path = None
+        self._cert_dir = None
         self.requests: list[dict[str, Any]] = []
         self._lock = threading.Lock()
         super().__init__((bind_host, bind_port), _RepoProxyHandler)
+        if tls:
+            try:
+                self._cert_dir = tempfile.TemporaryDirectory(dir=work_dir, prefix='arch-tls-')
+                directory = Path(self._cert_dir.name)
+                self.ca_path = directory / 'ca.pem'
+                key = directory / 'server.key'
+                subprocess.run([
+                    'openssl', 'req', '-new', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                    '-keyout', str(key), '-out', str(self.ca_path), '-days', '2',
+                    '-subj', '/CN=Arch VM mirror',
+                    '-addext', 'subjectAltName=IP:127.0.0.1,IP:10.0.2.2,DNS:download.cybex.net',
+                    '-addext', 'basicConstraints=critical,CA:TRUE',
+                ], capture_output=True, check=True)
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.load_cert_chain(self.ca_path, key)
+                key.unlink()
+                self.socket = context.wrap_socket(self.socket, server_side=True)
+            except BaseException:
+                self.server_close()
+                raise
         self._thread = threading.Thread(target=self.serve_forever, daemon=True)
+
+    def server_close(self) -> None:
+        super().server_close()
+        if self._cert_dir is not None:
+            self._cert_dir.cleanup()
+
+    @property
+    def scheme(self) -> str:
+        return 'https' if self.ca_path else 'http'
 
     @property
     def port(self) -> int:
@@ -599,11 +708,11 @@ class LocalArchRepoServer(ThreadingHTTPServer):
 
     @property
     def host_url(self) -> str:
-        return f'http://127.0.0.1:{self.port}'
+        return f'{self.scheme}://127.0.0.1:{self.port}'
 
     @property
     def guest_url(self) -> str:
-        return f'http://10.0.2.2:{self.port}'
+        return f'{self.scheme}://10.0.2.2:{self.port}'
 
     @property
     def guest_repo_url(self) -> str:
@@ -611,7 +720,7 @@ class LocalArchRepoServer(ThreadingHTTPServer):
 
     @property
     def guest_mirror_url(self) -> str:
-        return f'{self.guest_url}/mirror'
+        return f'{self.guest_url}/mirror/$repo/os/$arch'
 
     def record(self, method: str, path: str, route: str, status: int) -> None:
         with self._lock:
@@ -664,6 +773,8 @@ class ArchVM:
         require_kvm: bool = False,
         extra_qemu_args: tuple[str, ...] = (),
         serial_timeout: int = 600,
+        test_server: LocalArchRepoServer | None = None,
+        test_keys: Path | None = None,
     ) -> None:
         self.workspace = workspace
         self.disk = Path(disk)
@@ -677,6 +788,8 @@ class ArchVM:
         self.require_kvm = require_kvm
         self.extra_qemu_args = tuple(extra_qemu_args)
         self.serial_timeout = serial_timeout
+        self.test_server = test_server
+        self.test_keys = test_keys
 
         self.ovmf_code, template_vars = find_ovmf(ovmf_dir)
         self.ovmf_vars = self.workspace.prepare_ovmf_vars(template_vars)
@@ -763,6 +876,41 @@ class ArchVM:
         self.process.sendline('export TERM=dumb; export PS1="CYBEXOS_ARCH_ROOT> "; stty -echo')
         self.process.expect('CYBEXOS_ARCH_ROOT> ', timeout=30)
         self.command('true')
+        if self.test_server is not None:
+            self.trust_test_server(self.test_server, live=live)
+
+    def trust_test_server(self, server: LocalArchRepoServer, *, live: bool) -> None:
+        """Restore the disposable guest's trust after every boot, including rollback."""
+        if server.ca_path is None:
+            raise HarnessError('Arch installation and staging require HTTPS')
+        self.upload_file('/run/qa-ca.pem', server.ca_path.read_bytes())
+        if live:
+            self.run_stdout("""
+                cat /etc/ssl/certs/ca-certificates.crt /run/qa-ca.pem > /run/qa-bundle.pem
+                mount --bind /run/qa-bundle.pem "$(realpath /etc/ssl/certs/ca-certificates.crt)"
+            """)
+        else:
+            self.run_stdout("""
+                install -Dm644 /run/qa-ca.pem /etc/ca-certificates/trust-source/anchors/qa-ca.pem
+                update-ca-trust
+            """)
+        if live and server.canary_channel:
+            self.upload_file('/run/qa-channel.json', json.dumps({'channel': server.canary_channel}))
+            self.run_stdout('mount --bind /run/qa-channel.json "$(realpath /etc/cybexos/update.json)"')
+        if self.test_keys is None:
+            return
+        forwarder = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/qualify-upgrade'))
+        self.upload_file('/run/qa-forward.py', forwarder['FORWARDER'])
+        self.upload_file('/run/cybexos/trust-keys.json', self.test_keys.read_bytes())
+        self.run_stdout(f"""
+            {{ grep -v 'download[.]cybex[.]net' /etc/hosts || true
+               echo '127.0.0.1 download.cybex.net'
+            }} > /run/qa-hosts
+            rm -f /etc/hosts
+            install -m644 /run/qa-hosts /etc/hosts
+            systemd-run --unit=qa-arch-forward --collect "$(command -v python3)" -I /run/qa-forward.py 10.0.2.2 {server.port}
+            curl -fsS --retry 10 --retry-all-errors --retry-delay 1 https://download.cybex.net/health
+        """)
 
     def command(self, script: str, *, timeout: int = 1800, check: bool = True) -> tuple[int, str]:
         if self.process is None:
@@ -793,7 +941,7 @@ class ArchVM:
         return out
 
     def run_json(self, script: str, *, timeout: int = 600) -> Any:
-        raw = self.run_stdout(f'({script}) | base64 -w0', timeout=timeout).strip()
+        raw = self.run_stdout(f'set -o pipefail\n(\n{script}\n) | base64 -w0', timeout=timeout).strip()
         return json.loads(base64.b64decode(raw))
 
     def upload_file(self, guest_path: str, content: str | bytes, *, mode: str = '0644') -> None:

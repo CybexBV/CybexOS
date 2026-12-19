@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 import shlex
 import sys
+import tempfile
 import time
 from typing import Any
 
@@ -30,6 +31,7 @@ from vm_harness import (  # noqa: E402
     HarnessError,
     LocalArchRepoServer,
     VMWorkspace,
+    create_canary_trial,
     create_qcow2,
 )
 
@@ -177,7 +179,7 @@ def configure_guest_staging_sources(
         return {'configured': False}
     configured: dict[str, Any] = {'configured': True}
     if repo_server.mirror_url:
-        mirror_line = f'Server = {repo_server.guest_mirror_url}/$repo/os/$arch\n'
+        mirror_line = f'Server = {repo_server.guest_mirror_url}\n'
         vm.upload_file('/etc/pacman.d/mirrorlist', mirror_line, mode='0644')
         configured['mirrorUrl'] = repo_server.guest_mirror_url
     if repo_server.repo_dir is not None:
@@ -246,14 +248,30 @@ def install_arch_from_iso(
     if repo_server is not None and repo_server.repo_dir is not None:
         env_parts.append(f'CYBEXOS_ARCH_REPO_URL={shlex.quote(repo_server.guest_repo_url)}')
     if repo_server is not None and repo_server.mirror_url:
-        env_parts.append(f'CYBEXOS_ARCH_MIRROR_URL={shlex.quote(repo_server.guest_mirror_url)}')
+        env_parts.append(f'CYBEXOS_ARCH_MIRROR={shlex.quote(repo_server.guest_mirror_url)}')
+    bootstrap_ca = ''
+    if repo_server is not None and repo_server.ca_path:
+        # The bootstrap has its own CA store and clears SSL_CERT_FILE. Install
+        # our disposable CA once extraction is complete, before pacman's sync.
+        bootstrap_ca = """
+            (
+                b=/run/cybexos-arch-bootstrap/root.x86_64
+                until test -s "$b/usr/share/pacman/keyrings/cybexos.gpg"; do sleep 0.1; done
+                install -Dm644 /run/qa-ca.pem "$b/etc/ca-certificates/trust-source/anchors/qa-ca.pem"
+                chroot "$b" /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/update-ca-trust
+            ) &
+            ca_pid=$!
+            trap 'kill "$ca_pid" 2>/dev/null || true' EXIT
+        """
     env_prefix = ('env ' + ' '.join(env_parts) + ' ') if env_parts else ''
     vm.run_stdout(
         'systemctl stop cybexos-installer-ui.service cybexos-installerd.service || true\n'
+        f'{bootstrap_ca}'
         f'{env_prefix}cybexos-install --plan-file /run/qa-arch-plan.json --secrets-fd 3 '
         '--development-source "$(cat /etc/cybexos/installer-source)" '
-        f'3< <(printf %s {shlex.quote(secrets)})',
-        timeout=7200,
+        f'3< <(printf %s {shlex.quote(secrets)})'
+        + ('\nwait "$ca_pid"\ntrap - EXIT' if bootstrap_ca else ''),
+        timeout=10800,
     )
     return {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
 
@@ -287,7 +305,7 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
         'mk_path = Path("/etc/mkinitcpio.conf")\n'
         'mkinitcpio = mk_path.read_text(encoding="utf-8") if mk_path.is_file() else ""\n'
         'efiboot = subprocess.run(["efibootmgr"], text=True, capture_output=True).stdout\n'
-        'mount_keys = ("/", "/efi", "/var", "/home", "/var/log", "/var/cache/pacman")\n'
+        'mount_keys = ("/", "/efi", "/var", "/home", "/var/log", "/var/cache/pacman/pkg")\n'
         'print(json.dumps({\n'
         '    "grubEfi": Path("/efi/EFI/CybexOS/grubx64.efi").is_file(),\n'
         '    "fallbackEfi": Path("/efi/EFI/BOOT/BOOTX64.EFI").is_file(),\n'
@@ -316,7 +334,7 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
         '/var': '@var',
         '/home': '@home',
         '/var/log': '@var_log',
-        '/var/cache/pacman': '@var_cache_pacman',
+        '/var/cache/pacman/pkg': '@var_cache_pacman',
     }
     for mount_point, expected_subvol in expected_subvols.items():
         actual = mounts.get(mount_point) or {}
@@ -474,7 +492,7 @@ def gate_unconfirmed_trial_fallback(
 def _invoke_password_change(vm: ArchVM, current: str, new: str) -> tuple[int, str]:
     payload = json.dumps({'current': current, 'new': new})
     script = (
-        f'PKEXEC_UID=1000 cybexos-password <<< {shlex.quote(payload)}'
+        f'PKEXEC_UID=1000 cybexos-password-worker <<< {shlex.quote(payload)}'
     )
     return vm.command(script, timeout=180, check=False)
 
@@ -763,6 +781,9 @@ def build_parser() -> argparse.ArgumentParser:
         '--repo-dir', type=Path, help='Local staging [cybexos] repository directory',
     )
     parser.add_argument('--channels-dir', type=Path, help='Local Arch channel manifests directory')
+    parser.add_argument('--canary-channel', choices=('beta', 'stable'), help='trial the signed channel with a VM-only hold')
+    parser.add_argument('--test-keys', type=Path, help='VM-only public keys for the local signed channels')
+    parser.add_argument('--tls', action='store_true', default=True, help='use the HTTPS test mirror (default)')
     parser.add_argument('--mirror-url', help='Upstream Arch mirror snapshot URL to proxy')
     parser.add_argument('--ovmf-dir', type=Path, help='Override OVMF firmware directory')
     parser.add_argument('--screenshots', type=Path, help='Directory for QMP screen captures')
@@ -816,6 +837,8 @@ def run_case(
             memory_mib=args.memory_mib,
             cpus=args.cpus,
             require_kvm=args.require_kvm,
+            test_server=repo_server,
+            test_keys=args.test_keys,
         ) as vm:
             if iso is not None:
                 vm.start()
@@ -845,6 +868,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_gates:
         print(json.dumps({'full': list(GATE_ORDER), 'canary': list(CANARY_GATES)}, indent=2))
         return 0
+    if args.canary_channel and (args.mode != 'canary' or not args.mirror_url
+                                or args.test_keys or args.repo_dir or args.channels_dir):
+        parser.error('--canary-channel requires a canary mirror trial without a local repository')
+    if args.test_keys and not (args.channels_dir and args.repo_dir):
+        parser.error('--test-keys needs --channels-dir and --repo-dir')
     if args.iso is None and args.disk is None:
         parser.error('supply either --iso or --disk')
     try:
@@ -862,6 +890,13 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     with ExitStack() as stack:
+        if args.work_dir:
+            args.work_dir.mkdir(parents=True, exist_ok=True)
+        if args.canary_channel:
+            trial = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.work_dir)))
+            create_canary_trial(trial, args.canary_channel)
+            args.test_keys = trial / 'trust-keys.json'
+            args.channels_dir = trial / 'channels'
         repo_server: LocalArchRepoServer | None = None
         if args.repo_dir is not None or args.channels_dir is not None or args.mirror_url:
             repo_server = stack.enter_context(
@@ -869,6 +904,9 @@ def main(argv: list[str] | None = None) -> int:
                     repo_dir=args.repo_dir,
                     channels_dir=args.channels_dir,
                     mirror_url=args.mirror_url,
+                    tls=args.tls,
+                    canary_channel=args.canary_channel,
+                    work_dir=args.work_dir,
                 )
             )
         for encrypted in cases:

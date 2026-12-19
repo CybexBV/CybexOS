@@ -4,7 +4,7 @@
 Live publication requires --approve-signing. Keep this worker and its checkout
 separate from recipe execution. For offline rehearsal use --dry-run --key KEY
 [--keys PUBLIC_KEY_MAP] [--previous SIGNED_CHANNEL]. The signed envelope goes to
-stdout. Hold changes take no bundle and retain the exact previous database.
+stdout. Hold changes use only the separate canary signer and hold endpoint.
 """
 import argparse
 import os
@@ -23,10 +23,12 @@ sys.path.insert(0, str(HERE.parents[1] / 'release'))
 builder = runpy.run_path(str(HERE / 'build-repo'))
 
 from cybexos.common import Failure, parse  # noqa: E402
-from cybexos.trust import TRUSTED_KEYS, _arch_publication  # noqa: E402
+from cybexos.trust import (  # noqa: E402
+    ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, TRUSTED_KEYS, _arch_hold_publication, _arch_publication,
+)
 from r2_manifest import (  # noqa: E402
-    DEFAULT_KEY_ID, DEFAULT_KEY_PATH, R2Client, build_arch_manifest,
-    load_r2_config, sign_arch_manifest,
+    CANARY_KEY_PATH, DEFAULT_KEY_ID, DEFAULT_KEY_PATH, R2Client, build_arch_hold,
+    build_arch_manifest, load_r2_config, sign_arch_hold, sign_arch_manifest,
 )
 
 
@@ -103,7 +105,7 @@ def prepare(bundle, work, gpg_key):
     # publisher never overwrites it, and readers see only the final channel PUT.
     return {'packages': packages, 'db_sha256': builder['digest'](db),
             'db_sig_sha256': builder['digest'](sig) if sig else None}, {
-        'cybexos.db': db, **objects,
+        'cybexos.db': db, 'build-manifest.json': work / 'build-manifest.json', **objects,
     }
 
 
@@ -113,8 +115,10 @@ def generation(channel, serial):
 
 def publish(args, work):
     client, previous, etag = None, None, None
-    channel_key = f'arch/channels/{args.channel}.json'
-    keys = TRUSTED_KEYS
+    canary = args.bundle is None
+    suffix = '-hold' if canary else ''
+    channel_key = f'arch/channels/{args.channel}{suffix}.json'
+    keys = ARCH_CANARY_KEYS if canary else TRUSTED_KEYS
     if args.dry_run:
         if args.keys:
             keys = parse(args.keys.read_bytes())
@@ -123,39 +127,46 @@ def publish(args, work):
     else:
         client = R2Client(load_r2_config())
         previous, etag = client.read_channel(channel_key)
-    old = None
-    if previous is not None:
-        old = _arch_publication(previous, channel=args.channel, keys=keys)
+    verify = _arch_hold_publication if canary else _arch_publication
+    old = verify(previous, channel=args.channel, keys=keys) if previous is not None else None
     serial = old['serial'] + 1 if old else 1
-    hold_reason = old['holdReason'] if old else None
-    if args.bundle:
+    objects = {}
+    if canary:
+        record = build_arch_hold(channel=args.channel, serial=serial, hold=not args.clear_hold,
+                                 reason=args.write_hold, tested_snapshot_url=args.tested_snapshot_url)
+        data = sign_arch_hold(record, key_id=args.key_id, keys=keys,
+                              private_key_path=args.key or CANARY_KEY_PATH)
+    else:
         metadata, objects = prepare(args.bundle, work, args.gpg_key)
         while client and client.head_object(generation(args.channel, serial) + 'cybexos.db')[0]:
             serial += 1
-    else:
-        if not old:
-            raise Failure('Cannot change hold before the first publication')
-        hold_reason = args.set_hold
-        metadata = {
-            'packages': old['packages'], 'repo_url': old['repoUrl'],
-            'db_sha256': old['dbSha256'], 'db_sig_sha256': old['dbSigSha256'],
-        }
-        objects = {}
-    manifest = build_arch_manifest(channel=args.channel, serial=serial, **metadata,
-                                   hold=hold_reason is not None, hold_reason=hold_reason)
-    data = sign_arch_manifest(manifest, key_id=args.key_id, keys=keys,
-                              private_key_path=args.key or DEFAULT_KEY_PATH)
+        reason = old['holdReason'] if old else None
+        manifest = build_arch_manifest(channel=args.channel, serial=serial, **metadata,
+                                       hold=reason is not None, hold_reason=reason)
+        data = sign_arch_manifest(manifest, key_id=args.key_id, keys=keys,
+                                  private_key_path=args.key or DEFAULT_KEY_PATH)
     if client:
         for filename, path in objects.items():
             client.put_object(generation(args.channel, serial) + filename, path.read_bytes(),
                               content_type='application/octet-stream',
                               cache_control='public, max-age=31536000, immutable',
                               condition={'if-none-match': '*'})
+        if not canary:
+            # Snapshot the watcher's ETag before committing the channel. A slow
+            # publisher cannot overwrite a newer publisher's inventory.
+            inventory = f'arch/{args.channel}/build-manifest.json'
+            _, _, inventory_etag = client.head_object(inventory)
         client.put_object(channel_key, data, content_type='application/json; charset=utf-8',
                           cache_control='public, max-age=60, must-revalidate',
                           condition={'if-match': etag} if etag else {'if-none-match': '*'})
         if client.read_channel(channel_key)[0] != data:
             raise Failure('Channel readback did not match the signed manifest')
+        if not canary:
+            client.put_object(inventory, objects['build-manifest.json'].read_bytes(),
+                              content_type='application/json; charset=utf-8',
+                              cache_control='public, max-age=60, must-revalidate',
+                              condition=({'if-match': inventory_etag} if inventory_etag
+                                         else {'if-none-match': '*'}))
     return data
 
 
@@ -164,13 +175,14 @@ def main():
     parser.add_argument('--channel', choices=['beta', 'stable'], required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--bundle', type=Path, help='complete unsigned repository bundle')
-    action.add_argument('--set-hold', metavar='REASON')
+    action.add_argument('--write-hold', metavar='REASON')
+    parser.add_argument('--tested-snapshot-url')
     action.add_argument('--clear-hold', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--previous', type=Path, help='dry-run signed channel to advance')
     parser.add_argument('--keys', type=Path, help='dry-run public key map')
     parser.add_argument('--key', type=Path)
-    parser.add_argument('--key-id', default=DEFAULT_KEY_ID)
+    parser.add_argument('--key-id')
     parser.add_argument('--gpg-key', help='GPG key for pacman package and database signatures')
     parser.add_argument('--approve-signing', action='store_true')
     args = parser.parse_args()
@@ -178,7 +190,15 @@ def main():
         parser.error('Live publication uses the pinned keys and current R2 channel')
     if not args.approve_signing and not (args.dry_run and args.key):
         parser.error('Supply --approve-signing or rehearse with --dry-run --key TEST_KEY')
-    if args.set_hold is not None and not args.set_hold.strip():
+    if args.bundle:
+        args.key_id = args.key_id or DEFAULT_KEY_ID
+        if args.tested_snapshot_url or args.key_id == ARCH_CANARY_KEY_ID:
+            parser.error('A repository generation cannot use the canary signer or snapshot')
+    else:
+        args.key_id = args.key_id or ARCH_CANARY_KEY_ID
+        if args.key_id != ARCH_CANARY_KEY_ID or args.gpg_key:
+            parser.error('Hold records require the canary key alone')
+    if args.write_hold is not None and not args.write_hold.strip():
         parser.error('A hold needs a reason')
     with tempfile.TemporaryDirectory() as work:
         sys.stdout.buffer.write(publish(args, Path(work)))

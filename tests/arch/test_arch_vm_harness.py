@@ -9,12 +9,14 @@ import json
 import os
 from pathlib import Path
 import socket
+import ssl
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import urllib.error
 import urllib.request
 
@@ -234,6 +236,13 @@ class QMPAndSerialTests(unittest.TestCase):
             with FakeQMPServer(sock_path), vm_harness.QMPClient(sock_path) as client:
                 self.assertIn('QMP', client.greeting)
 
+    def test_run_json_handles_a_final_heredoc_and_propagates_errors(self):
+        vm = object.__new__(vm_harness.ArchVM)
+        vm.run_stdout = lambda script, **kwargs: subprocess.check_output(['bash', '-ec', script], text=True)
+        self.assertEqual(vm.run_json("cat <<'EOF'\n{\"ok\": true}\nEOF"), {'ok': True})
+        with self.assertRaises(subprocess.CalledProcessError):
+            vm.run_json("false")
+
     def test_serial_command_and_cleanup_on_exception(self):
         class FakeProcess:
             def __init__(self, responses: list[tuple[str, str]]) -> None:
@@ -297,6 +306,34 @@ class QMPAndSerialTests(unittest.TestCase):
 
 
 class LocalRepoServerTests(unittest.TestCase):
+    def test_https_mirror_requires_its_ephemeral_ca_and_preserves_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / 'cybexos.db').write_bytes(b'database')
+            with vm_harness.LocalArchRepoServer(
+                work_dir=repo, repo_dir=repo, mirror_url='https://upstream.invalid/$repo/os/$arch',
+            ) as srv:
+                ca = srv.ca_path
+                self.assertTrue(ca.is_file())
+                self.assertEqual(srv.mirror_url, 'https://upstream.invalid')
+                self.assertEqual(srv.guest_mirror_url, f'https://10.0.2.2:{srv.port}/mirror/$repo/os/$arch')
+                url = srv.host_url + '/arch/beta/gen/1/x86_64/cybexos.db'
+                with self.assertRaises(urllib.error.URLError):
+                    urllib.request.urlopen(url, timeout=5)
+                context = ssl.create_default_context(cafile=str(ca))
+                with urllib.request.urlopen(url, timeout=5, context=context) as resp:
+                    self.assertEqual(resp.read(), b'database')
+                vm = Mock(disk_serial='test')
+                tvm.install_arch_from_iso(vm, encrypted=True, repo_server=srv)
+                script = vm.run_stdout.call_args.args[0]
+                self.assertIn(f"CYBEXOS_ARCH_MIRROR='{srv.guest_mirror_url}'", script)
+                self.assertNotIn('CYBEXOS_ARCH_MIRROR_URL', script)
+                self.assertIn(f'CYBEXOS_ARCH_REPO_URL={srv.guest_repo_url}', script)
+                subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+                tvm.configure_guest_staging_sources(vm, srv)
+                self.assertEqual(vm.upload_file.call_args.args[1], f'Server = {srv.guest_mirror_url}\n')
+            self.assertFalse(ca.exists())
+
     def test_serves_repo_channels_proxies_mirror_and_blocks_traversal_and_writes(self):
         class UpstreamMirror(BaseHTTPRequestHandler):
             def log_message(self, _fmt: str, *_args: object) -> None:
@@ -327,7 +364,7 @@ class LocalRepoServerTests(unittest.TestCase):
             (channels / 'beta.json').write_text('{"channel":"beta"}\n', encoding='utf-8')
 
             with vm_harness.LocalArchRepoServer(
-                repo_dir=repo, channels_dir=channels, mirror_url=mirror_url,
+                repo_dir=repo, channels_dir=channels, mirror_url=mirror_url, tls=False,
             ) as srv:
                 self.assertTrue(srv.guest_repo_url.startswith('http://10.0.2.2:'))
                 with urllib.request.urlopen(srv.host_url + '/health', timeout=5) as resp:
@@ -358,6 +395,19 @@ class LocalRepoServerTests(unittest.TestCase):
 
 
 class TransactionalCLIAndGatesTests(unittest.TestCase):
+    def test_cache_mount_and_password_worker(self):
+        vm = Mock()
+        tvm._invoke_password_change(vm, 'first', 'second')
+        self.assertIn('cybexos-password-worker <<<', vm.command.call_args.args[0])
+        mounts = {name: {'fstype': 'btrfs', 'subvol': subvol} for name, subvol in (
+            ('/', '@roots/1'), ('/var', '@var'), ('/home', '@home'), ('/var/log', '@var_log'),
+            ('/var/cache/pacman/pkg', '@var_cache_pacman'))}
+        vm.run_json.return_value = dict(grubEfi=True, fallbackEfi=True, grubCfg=True, grubenv=True,
+                                        mounts=mounts, dbPathConfigured=True, localDbExists=True,
+                                        repoOrder=['core', 'extra', 'cybexos'])
+        tvm.gate_boot_layout(vm, encrypted=False)
+        self.assertIn('"/var/cache/pacman/pkg"', vm.run_json.call_args.args[0])
+
     def test_gate_order_canary_subset_and_cli_parsing(self):
         self.assertEqual(len(tvm.GATE_ORDER), 7)
         self.assertEqual(tvm.arch_entry_id('1'), 'cybexos-generations>cybexos-arch-1')

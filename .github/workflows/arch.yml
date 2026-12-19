@@ -1,14 +1,14 @@
 name: Arch qualification
 # Runs independently of nixos.yml on The Beast's disposable isolated runners
 # (never blocks NixOS, never pushes main, and carries zero signing credentials).
-# A run using a custom mirror snapshot says so in its title; release/publish
+# Partial builds, single-case VMs and custom mirrors get distinct titles. release/publish
 # --require-arch counts only runs with the plain title for the exact commit.
-run-name: ${{ inputs.mirror_url && format('Arch qualification (mirror {0})', inputs.mirror_url) || 'Arch qualification' }}
+run-name: ${{ inputs.packages && 'Arch qualification (partial packages)' || inputs.case != 'both' && format('Arch qualification (partial VM {0})', inputs.case) || inputs.mirror_url && 'Arch qualification (custom mirror)' || 'Arch qualification' }}
 on:
   workflow_dispatch:
     inputs:
       packages:
-        description: 'Space-separated [cybexos] package names to build (empty for all allowed packages)'
+        description: 'Space-separated package names for a partial build without VMs (empty for full bundle)'
         required: false
         default: ''
       mirror_url:
@@ -37,6 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          persist-credentials: false
+          fetch-depth: 0
           ref: ${{ github.sha }}
       - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
       - run: python3 -B scripts/ci-nix-cache prepare
@@ -72,9 +74,8 @@ jobs:
           fi
           recipes=()
           for pkg in "${pkgs[@]}"; do
-            if [ -d "arch/packages/$pkg" ]; then
-              recipes+=("/src/arch/packages/$pkg")
-            fi
+            [[ "$pkg" =~ ^[a-z0-9][a-z0-9+._-]*$ && -f "arch/packages/$pkg/PKGBUILD" ]]
+            recipes+=("/src/arch/packages/$pkg")
           done
           test "${#recipes[@]}" -gt 0
 
@@ -85,17 +86,32 @@ jobs:
             archlinux:base-devel \
             bash -euo pipefail -c '
               pacman-key --init
-              pacman -Sy --noconfirm --needed base-devel python git zstd binutils
+              printf "\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n" >> /etc/pacman.conf
+              pacman -Syu --noconfirm --needed base-devel python git zstd binutils sudo systemd
+              echo "OPTIONS+=(!debug)" >> /etc/makepkg.conf
+              echo "builder ALL=(root) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
+              chmod 440 /etc/sudoers.d/builder
               useradd -m builder
+              owner=$(stat -c "%u:%g" /out)
               chown -R builder:builder /out
-              su - builder -c "$(printf "%q " python3 -B /src/arch/repo/build-repo --makepkg --output /out/bundle "$@")"
+              trap "chown -R $owner /out" EXIT
+              sudo -Hu builder python3 -B /src/arch/repo/build-repo --makepkg --syncdeps --local-source "$PWD" --exclude cybexos-keyring --output /out/bundle "$@"
             ' _ "${recipes[@]}"
 
           test -f "$staging/out/bundle/build-manifest.json"
+          mv "$staging/out/bundle" "$RUNNER_TEMP/arch-bundle"
           {
             echo "### Arch unsigned package build"
             echo "Built ${#recipes[@]} recipe(s) without signing credentials."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: arch-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/arch-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
 
       - name: Run shared QML/Quickshell checks against rolling Arch Qt6
         run: |
@@ -107,6 +123,7 @@ jobs:
 
           docker run --rm \
             -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/arch-bundle:/bundle:ro" \
             -v "$staging/tmp:/tmp" \
             -v "$staging/xdg:/xdg" \
             -e TMPDIR=/tmp \
@@ -115,9 +132,19 @@ jobs:
             -w /src \
             archlinux:base-devel \
             bash -euo pipefail -c '
-              pacman -Sy --noconfirm --needed python fontconfig noto-fonts ttf-jetbrains-mono \
-                qt6-base qt6-declarative sway wlroots nodejs
-              tests/shell-checks
+              pacman -Syu --noconfirm --needed python fontconfig noto-fonts ttf-jetbrains-mono \
+                dbus jq sway qt6-base qt6-declarative qt6-multimedia qt6-websockets qt6-5compat \
+                qt6-svg qt6-shadertools qt6-wayland python-gobject python-pillow python-dbus \
+                python-websockets nodejs
+              if compgen -G "/bundle/quickshell-cybexos-*.pkg.tar.zst" >/dev/null; then
+                pacman -U --noconfirm /bundle/quickshell-cybexos-*.pkg.tar.zst
+              else
+                pacman -S --noconfirm quickshell
+              fi
+              useradd -m tester
+              chown tester:tester /xdg
+              chmod 1777 /tmp
+              runuser -u tester -- env PATH="/usr/lib/qt6/bin:$PATH" XDG_RUNTIME_DIR=/xdg tests/shell-checks
             '
 
       - name: Keep what this runner built
@@ -127,10 +154,13 @@ jobs:
         run: python3 -B scripts/ci-nix-cache save
 
   arch-vm-qualification:
+    needs: arch-packages-and-checks
+    if: inputs.packages == ''
     runs-on: [self-hosted, linux, x64, cybexos-isolated]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
       - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
       - run: python3 -B scripts/ci-nix-cache prepare
@@ -142,6 +172,11 @@ jobs:
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
       - run: python3 -B scripts/check-ci-capacity --vm --memory-gib 20
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: arch-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/arch-bundle
 
       - name: Run Arch transactional VM qualification with KVM
         env:
@@ -157,6 +192,33 @@ jobs:
           export XDG_RUNTIME_DIR="$staging/xdg"
           export AGENT_RESOURCE_WORKSPACE="$staging/vm"
 
+          # The only extra package is the VM keyring. Private keys never leave this container.
+          mkdir "$staging/test-repo"
+          docker run --rm -i -v "$PWD:/src:ro" -v "$RUNNER_TEMP/arch-bundle:/bundle:ro" \
+            -v "$staging/test-repo:/out" -w /src archlinux:base-devel bash -euo pipefail <<'SIGN'
+          pacman -Syu --needed --noconfirm python zstd gnupg openssl
+          owner=$(stat -c '%u:%g' /out)
+          trap 'chown -R "$owner" /out' EXIT
+          export GNUPGHOME=/tmp/test-gpg
+          mkdir -m700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase "" --quick-generate-key "Arch VM <vm@example.invalid>" ed25519 sign 1d
+          fingerprint=$(gpg --batch --with-colons --list-keys | awk -F: '$1=="fpr" {print $10; exit}')
+          test -n "$fingerprint"
+          useradd -m builder
+          cp -r arch/packages/cybexos-keyring /tmp/keyring
+          gpg --batch --export "$fingerprint" > /tmp/keyring/cybexos.gpg
+          printf '%s:4:\n' "$fingerprint" > /tmp/keyring/cybexos-trusted
+          : > /tmp/keyring/cybexos-revoked
+          chown -R builder:builder /tmp/keyring
+          (cd /tmp/keyring && runuser -u builder -- makepkg --nosign --noconfirm)
+          python3 -B - "$fingerprint" /tmp/keyring/*.pkg.tar.zst <<'PY'
+          from pathlib import Path
+          import sys
+          from arch.tests.vm_harness import create_test_repo
+          create_test_repo(Path('/bundle'), Path(sys.argv[2]), Path('/out'), sys.argv[1])
+          PY
+          SIGN
+
           nix build .#iso -L --out-link "$staging/iso-result"
           image=$(echo "$staging"/iso-result/iso/*.iso)
           test -f "$image"
@@ -165,6 +227,10 @@ jobs:
             --iso "$image"
             --case "$VM_CASE"
             --mode full
+            --tls
+            --repo-dir "$staging/test-repo/repo"
+            --channels-dir "$staging/test-repo/channels"
+            --test-keys "$staging/test-repo/trust-keys.json"
             --work-dir "$staging/vm"
             --require-kvm
             --output "$staging/arch-vm-evidence.json"

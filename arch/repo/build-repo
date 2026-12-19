@@ -9,6 +9,7 @@ requiring source, makepkg --allsource must include the complete build inputs.
 import argparse
 from collections import defaultdict
 from contextlib import contextmanager
+from graphlib import TopologicalSorter
 import hashlib
 import json
 import os
@@ -264,12 +265,56 @@ def check_worker():
         raise Failure('Use a clean builder without signing keys or upload credentials')
 
 
+def build_order(recipes, rules, excluded, env):
+    """Ask makepkg for expanded metadata, including multiline and versioned dependencies."""
+    allowed = rules['allowedPackages']
+    if excluded - allowed:
+        raise Failure('Unknown package exclusion')
+    selected = {}
+    for recipe in recipes:
+        if recipe.name not in allowed:
+            raise Failure(f'Unlisted recipe: {recipe.name}')
+        if recipe.name not in excluded:
+            selected[recipe.name] = recipe.resolve()
+    pending, graph = list(selected), {}
+    while pending:
+        name = pending.pop()
+        recipe = selected[name]
+        srcinfo = subprocess.check_output(['makepkg', '--printsrcinfo'], cwd=recipe,
+                                          env=env, text=True)
+        deps = re.findall(r'^\s*(?:make|check)?depends(?:_x86_64)? = ([^<>=\s]+)',
+                          srcinfo, re.MULTILINE)
+        internal = sorted(set(deps) & allowed)
+        graph[name] = [dep for dep in internal if dep not in excluded]
+        for dep in graph[name]:
+            if dep not in selected:
+                selected[dep] = recipe.parent / dep
+                pending.append(dep)
+    return [(selected[name], graph[name]) for name in TopologicalSorter(graph).static_order()]
+
+
+def provide_build_keyring(env):
+    # cybexos-system declares the keyring as a runtime dependency. Satisfy
+    # makepkg in this container only. Never put a placeholder in the bundle.
+    with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, 'PKGBUILD').write_text(
+            "pkgname=cybexos-build-only\npkgver=1\npkgrel=1\narch=(any)\n"
+            "provides=(cybexos-keyring)\npackage() { :; }\n")
+        subprocess.run(['makepkg', '--nosign', '--noconfirm', '--install'], cwd=tmp,
+                       env=env, check=True, stdout=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('recipes', type=Path, nargs='+')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--makepkg', action='store_true', help='inside a clean container/chroot')
+    parser.add_argument('--syncdeps', action='store_true', help='resolve and install build dependencies')
+    parser.add_argument('--local-source', type=Path, help='build Cybex OS from this checkout')
+    parser.add_argument('--exclude', action='append', default=[], metavar='PKG')
     args = parser.parse_args()
+    if (args.syncdeps or args.local_source) and not args.makepkg:
+        parser.error('--syncdeps and --local-source require --makepkg')
     check_worker()
     if args.makepkg and not any(
             subprocess.run(['systemd-detect-virt', '--quiet', mode]).returncode == 0
@@ -278,27 +323,52 @@ def main():
     rules = policy()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    for recipe in args.recipes:
-        if recipe.name not in rules['allowedPackages']:
-            raise Failure(f'Unlisted recipe: {recipe.name}')
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp) / recipe.name
+    env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'USER': os.environ['USER']}
+    if args.local_source:
+        source = args.local_source.resolve(strict=True)
+        if not source.is_dir():
+            raise Failure('Expected a local source directory')
+        env.update(CYBEXOS_LOCAL_SOURCE=str(source), GIT_CONFIG_COUNT='1',
+                   GIT_CONFIG_KEY_0='safe.directory', GIT_CONFIG_VALUE_0=str(source))
+    with tempfile.TemporaryDirectory() as home:
+        env['HOME'] = home
+        order = build_order(args.recipes, rules, set(args.exclude), env)
+        if (args.syncdeps and 'cybexos-keyring' in args.exclude
+                and any(recipe.name == 'cybexos-system' for recipe, _ in order)):
+            provide_build_keyring(env)
+        required = {dep for _, deps in order for dep in deps}
+        built = {}
+        for recipe, deps in order:
+            work = Path(home) / recipe.name
             shutil.copytree(recipe, work, ignore=shutil.ignore_patterns(
                 'src', 'pkg', '*.pkg.tar*', '*.src.tar*', '*.sig'))
-            env = {'HOME': tmp, 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
-                   'USER': os.environ['USER'], 'PKGDEST': str(work), 'SRCPKGDEST': str(work)}
-            cmd = (['makepkg', '--cleanbuild', '--nosign', '--noconfirm'] if args.makepkg
-                   else ['extra-x86_64-build', '--', '--', '--nosign'])
+            if args.makepkg:
+                cmd = ['makepkg', '--cleanbuild', '--nosign', '--noconfirm']
+                if args.syncdeps:
+                    cmd.append('--syncdeps')
+            else:
+                cmd = ['extra-x86_64-build', '--']
+                for dep in sorted({path for name in deps for path in built[name]}):
+                    cmd.extend(['-I', str(dep)])
+                cmd.extend(['--', '--nosign'])
             subprocess.run(cmd, cwd=work, env=env, check=True, stdout=sys.stderr)
-            if not list(work.glob(PACKAGE)):
+            packages = list(work.glob(PACKAGE))
+            if not packages:
                 raise Failure(f'No packages built for {recipe.name}')
             if recipe.name in rules['gplCorrespondingSource']:
                 subprocess.run(['makepkg', '--allsource', '--nosign'], cwd=work, env=env,
                                check=True, stdout=sys.stderr)
-            for path in [*work.glob(PACKAGE), *work.glob('*.src.tar*')]:
+            for path in [*packages, *work.glob('*.src.tar*')]:
                 if (output / path.name).exists() or not path.is_file() or path.is_symlink():
                     raise Failure(f'Invalid or repeated artifact: {path.name}')
                 shutil.copyfile(path, output / path.name)
+            built[recipe.name] = {output / path.name for path in packages}
+            for dep in deps:
+                built[recipe.name].update(built[dep])
+            if args.syncdeps and recipe.name in required:
+                subprocess.run(['sudo', 'pacman', '-U', '--asdeps', '--noconfirm', *packages],
+                               cwd=work, env=env, check=True, stdout=sys.stderr)
+            shutil.rmtree(work)
     manifest = inspect_bundle(output)
     (output / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
