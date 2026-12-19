@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import secrets as random_secrets
+import stat
 import subprocess
 import sys
 from tempfile import mkdtemp
@@ -329,14 +330,14 @@ def validate_full_name(value):
 
 def validate(plan):
     required = {'disk', 'serial', 'hostname', 'username', 'timezone', 'locale', 'keyboard', 'encrypted', 'autoLogin', 'nvidiaOpen'}
-    optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch'}
+    optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch', 'extraKernelParams'}
     if not isinstance(plan, dict) or not required.issubset(plan) or set(plan) - required - optional:
         raise Failure('Installation plan has missing or unknown fields')
     # A plan without a base installs NixOS, exactly as before Arch Linux.
     if 'base' in plan and plan['base'] not in BASE_KEYS:
         raise Failure('Choose NixOS or Arch Linux as the base system')
     arch = plan.get('base') == 'arch'
-    if 'arch' in plan and not arch:
+    if ('arch' in plan or 'extraKernelParams' in plan) and not arch:
         raise Failure('Installation plan has missing or unknown fields')
     if 'fullName' in plan:
         validate_full_name(plan['fullName'])
@@ -361,6 +362,8 @@ def validate(plan):
         install_features.app_ids(software['apps'])
         if 'arch' in plan:
             arch_binding(plan['arch'])
+        if 'extraKernelParams' in plan:
+            arch_extra_kernel_params({'extraKernelParams': plan['extraKernelParams']}, environ={})
     else:
         software = plan.get('software', {'packages': []})
         if not isinstance(software, dict) or set(software) != {'packages'}:
@@ -867,6 +870,27 @@ ARCH_PROPRIETARY_VENDOR_APPS = ('chrome', '1password', 'claude-code', 'chatgpt')
 ARCH_VENDOR_INSTALL = '/usr/lib/cybexos/cybexos-vendor-install'
 ARCH_VENDOR_RECIPES = '/usr/share/cybexos/vendor'
 ARCH_VENDOR_CACHE = '/var/cache/cybexos/vendor'
+# The canary's tested day of Arch's own archive, as the signed hold record names it.
+ARCH_SNAPSHOT_PATTERN = r'https://archive\.archlinux\.org/repos/([0-9]{4}/[0-9]{2}/[0-9]{2})/\$repo/os/\$arch'
+# The new root's public system directories. The installer runs with umask 077,
+# and pacman keeps the mode of a directory that already exists, so each one is
+# created 0755 on purpose and checked after pacstrap.
+ARCH_PUBLIC_DIRS = ('usr', 'usr/lib', 'usr/lib/sysimage', 'usr/lib/sysimage/pacman', 'etc', 'etc/cybexos')
+# Extra kernel parameters (CYBEXOS_EXTRA_KERNEL_PARAMS, a plan's extraKernelParams)
+# add to the boot entry, such as a serial console for VM qualification. They
+# never replace what Cybex OS itself decides: the root snapshot, the disk
+# unlock, init, the security modules, or the target the system boots into.
+ARCH_KERNEL_PARAM_PATTERN = r'[A-Za-z0-9_.,:=@/+~-]{1,256}'
+# Compared without case; machine.json's own check (FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES) agrees.
+ARCH_KERNEL_PARAM_RESERVED = frozenset({
+    'root', 'rootflags', 'rootfstype', 'ro', 'rw', 'init', 'rdinit', 'initrd', 'boot_image', 'resume', 'resume_offset',
+    'cryptdevice', 'cryptkey', 'lsm', 'security', 'apparmor', 'selinux', 'enforcing', 'lockdown', 'module.sig_enforce',
+    'mitigations', 'systemd.unit', 'rd.systemd.unit', 'systemd.debug_shell', 'rd.systemd.debug_shell', 'systemd.mask',
+    'rd.systemd.mask', 'systemd.wants', 'rd.systemd.wants', 'rd.shell', 'rd.break', 'rd.emergency', 'single', 'emergency',
+    'rescue', 's', '1', '2', '3', '4', '5'})
+ARCH_KERNEL_PARAM_RESERVED_PREFIXES = ('rd.luks', 'luks.', 'systemd.mount-extra', 'systemd.swap-extra')
+ARCH_EXTRA_KERNEL_PARAMS_LIMIT = 16
+ARCH_SERIAL_CONSOLE_PARAMS = ('console=tty0', 'console=ttyS0,115200n8')
 # Runs one command chrooted in the verified bootstrap, inside the private
 # mount namespace unshare made. The target, when given, appears at /mnt with
 # its submounts. Only Arch's own paths stay in the environment: the live
@@ -874,6 +898,9 @@ ARCH_VENDOR_CACHE = '/var/cache/cybexos/vendor'
 ARCH_ISOLATE = r'''set -eu
 b=$1 t=$2
 shift 2
+# What pacstrap and the new root's own tools create is public, as on any Arch
+# system: the installer's private umask (077) stays outside.
+umask 022
 mount --make-rprivate /
 mount --rbind "$b" "$b"
 mount -t proc -o nosuid,nodev,noexec proc "$b/proc"
@@ -928,14 +955,121 @@ def arch_repo_url(manifest):
 
 
 def arch_binding(value):
-    """What an Arch review binds: the channel, the manifest serial, the repository and the mirror."""
-    if (not isinstance(value, dict) or set(value) != {'channel', 'serial', 'repoUrl', 'mirror'}
+    """What an Arch review binds: the channel, the manifest serial, the repository and the mirror.
+
+    With the canary's signed hold record, also its serial (holdSerial) and the
+    day of Arch's archive it tested (testedSnapshotUrl).
+    """
+    required = {'channel', 'serial', 'repoUrl', 'mirror'}
+    if (not isinstance(value, dict) or not required <= set(value)
+            or set(value) - required - {'holdSerial', 'testedSnapshotUrl'}
             or value['channel'] not in ('stable', 'beta') or type(value['serial']) is not int or value['serial'] <= 0
             or not isinstance(value['repoUrl'], str) or not re.fullmatch(ARCH_MIRROR_PATTERN + '/', value['repoUrl'])
             or not isinstance(value['mirror'], str)
-            or not re.fullmatch(ARCH_MIRROR_PATTERN + re.escape(ARCH_MIRROR_SUFFIX), value['mirror'])):
+            or not re.fullmatch(ARCH_MIRROR_PATTERN + re.escape(ARCH_MIRROR_SUFFIX), value['mirror'])
+            or ('holdSerial' in value and (type(value['holdSerial']) is not int or value['holdSerial'] <= 0))
+            or ('testedSnapshotUrl' in value and arch_snapshot_day(value['testedSnapshotUrl']) is None)):
         raise Failure('Invalid Arch Linux repository choice')
     return value
+
+
+def arch_snapshot_day(url):
+    """The day (YYYY/MM/DD) of a tested Arch archive snapshot URL, or None."""
+    match = re.fullmatch(ARCH_SNAPSHOT_PATTERN, url) if isinstance(url, str) else None
+    return match[1] if match else None
+
+
+def arch_channel_binding(channel, manifest, mirror):
+    """The reviewed or installed repository state: the generation, both signed serials and the tested snapshot."""
+    value = {'channel': channel, 'serial': manifest['serial'], 'repoUrl': arch_repo_url(manifest), 'mirror': mirror}
+    if type(manifest.get('holdSerial')) is int:
+        value['holdSerial'] = manifest['holdSerial']
+    if isinstance(manifest.get('testedSnapshotUrl'), str):
+        value['testedSnapshotUrl'] = manifest['testedSnapshotUrl']
+    return arch_binding(value)
+
+
+def arch_same_state(earlier, current):
+    """Refuse a generation other than the one reviewed, or a hold record or tested snapshot that went missing or back."""
+    if earlier['channel'] != current['channel'] or earlier['repoUrl'] != current['repoUrl']:
+        raise Failure('The Cybex OS repository for Arch Linux moved to a newer generation since your review. '
+                      'Review the installation again. Nothing has been erased.')
+    if 'holdSerial' in earlier and current.get('holdSerial', 0) < earlier['holdSerial']:
+        raise Failure("The Arch Linux canary's signed hold record is missing or older than the reviewed one. "
+                      'Review the installation again. Nothing has been erased.')
+    if 'testedSnapshotUrl' in earlier and (arch_snapshot_day(current.get('testedSnapshotUrl')) or '') < arch_snapshot_day(
+            earlier['testedSnapshotUrl']):
+        raise Failure("The Arch Linux snapshot the canary tested is missing or older than the reviewed one. "
+                      'Review the installation again. Nothing has been erased.')
+    return current
+
+
+def arch_package_mirror(binding):
+    """Where pacstrap downloads Arch's packages: the canary's tested snapshot, unless CYBEXOS_ARCH_MIRROR chose a mirror."""
+    if binding.get('testedSnapshotUrl') and not os.environ.get('CYBEXOS_ARCH_MIRROR'):
+        return binding['testedSnapshotUrl']
+    return binding['mirror']
+
+
+def arch_extra_kernel_params(plan, environ=None):
+    """Kernel parameters this installation adds to every boot entry (machine.json's extraKernelParams).
+
+    A serial console (--serial-console), CYBEXOS_EXTRA_KERNEL_PARAMS
+    (whitespace-separated) and the plan's own list, in that order. None may
+    set what Cybex OS's boot entry decides itself (ARCH_KERNEL_PARAM_RESERVED).
+    """
+    environ = os.environ if environ is None else environ
+    params = list(ARCH_SERIAL_CONSOLE_PARAMS) if plan.get('serialConsole') else []
+    params += environ.get('CYBEXOS_EXTRA_KERNEL_PARAMS', '').split()
+    chosen = plan.get('extraKernelParams', [])
+    if not isinstance(chosen, list):
+        raise Failure('Invalid extra kernel parameters. Nothing has been erased.')
+    params += chosen
+    for param in params:
+        key = param.partition('=')[0].lower() if isinstance(param, str) else ''
+        if (not isinstance(param, str) or not re.fullmatch(ARCH_KERNEL_PARAM_PATTERN, param) or not key
+                or key in ARCH_KERNEL_PARAM_RESERVED or key.startswith(ARCH_KERNEL_PARAM_RESERVED_PREFIXES)):
+            raise Failure(f'The extra kernel parameter {str(param)[:64]!r} is not allowed: Cybex OS sets the root, '
+                          'disk unlock, init and security modules itself. Nothing has been erased.')
+    params = list(dict.fromkeys(params))
+    if len(params) > ARCH_EXTRA_KERNEL_PARAMS_LIMIT:
+        raise Failure('Too many extra kernel parameters. Nothing has been erased.')
+    return params
+
+
+@contextmanager
+def arch_public_umask():
+    """umask 022 while the new root is populated; the installer's private 077 returns afterwards."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def mkdir_public(path, root):
+    """Create `path` below `root`, each missing directory 0755 whatever the umask; existing ones keep their mode."""
+    root, path = Path(root), Path(path)
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        try:
+            current.mkdir()
+        except FileExistsError:
+            if not current.is_dir():
+                raise Failure(f'{current} is not a directory') from None
+            continue
+        current.chmod(0o755)
+    return path
+
+
+def arch_check_public_dirs(target):
+    """After pacstrap: the new root's public system directories are readable by everyone (0755)."""
+    for relative in ARCH_PUBLIC_DIRS:
+        path = mkdir_public(Path(target) / relative, target)
+        mode = path.lstat().st_mode
+        if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) & 0o755 != 0o755:
+            raise Failure(f'The new root\'s /{relative} is not readable by everyone (mode {stat.S_IMODE(mode):04o})')
 
 
 def review_binding(plan):
@@ -1049,12 +1183,13 @@ def arch_packages(plan, hardware, profiles, software=(), cpuinfo=Path('/proc/cpu
     return packages
 
 
-def arch_machine(plan, hardware, profiles, *, channel, version, repo_url=None):
+def arch_machine(plan, hardware, profiles, *, channel, version, repo_url=None, extra_kernel_params=()):
     """The machine declaration (/etc/cybexos/machine.json, schema 1) for the first root.
 
     `repo_url` is the signed generation's [cybexos] repository. Every later
     cybexos-system-apply writes /etc/pacman.conf from it, so the installed
-    machine never falls back to a placeholder address.
+    machine never falls back to a placeholder address. `extra_kernel_params`
+    (arch_extra_kernel_params) stay in every later root's boot entry too.
     """
     from cybexos.backends.arch.machine import VALID_FEATURES, validate_machine_config
     prime = hardware.get('nvidiaPrime') or {}
@@ -1076,6 +1211,8 @@ def arch_machine(plan, hardware, profiles, *, channel, version, repo_url=None):
         'version': version}
     if repo_url is not None:
         machine['cybexosRepoUrl'] = repo_url
+    if extra_kernel_params:
+        machine['extraKernelParams'] = list(extra_kernel_params)
     try:
         validate_machine_config(machine, profiles_doc=profiles)
     except Failure as error:
@@ -1153,17 +1290,27 @@ def arch_clean_workspace(workspace):
         shutil.rmtree(workspace)
 
 
-def arch_manifest(channel, workspace, *, minimum=0):
-    """The signed Cybex OS channel manifest for Arch, refused while the canary holds it."""
+def arch_manifest(channel, workspace, *, minimum=0, minimum_hold=0, minimum_snapshot_date=None):
+    """The signed Cybex OS channel manifest for Arch with the canary's signed hold record, refused while either holds.
+
+    Whenever canary keys are active (built in, /run/cybexos/trust-keys.json or
+    CYBEXOS_TRUST_KEYS), <channel>-hold.json must verify too, and an open
+    channel names the snapshot of Arch's archive the canary tested.
+    """
     from cybexos import trust
     try:
-        raw = trust.Fetcher(Path(workspace) / 'cache').get(f'{ARCH_BASE}/channels/{channel}.json')
-        manifest = trust.verify_arch_manifest(raw, channel=channel, min_serial=minimum)
+        manifest = trust.fetch_arch_channel_state(trust.Fetcher(Path(workspace) / 'cache'), channel=channel,
+                                                  min_serial=minimum, min_hold_serial=minimum_hold,
+                                                  min_snapshot_date=minimum_snapshot_date)
     except Failure as error:
         raise Failure(f'The signed Cybex OS repository for Arch Linux is not available: {str(error).rstrip(".")}. '
                       'Nothing has been erased.') from error
     if manifest['hold']:
-        raise Failure(f'Arch Linux updates are on hold: {manifest["holdReason"].strip().rstrip(".")}. '
+        reason = manifest.get('holdReason') if isinstance(manifest.get('holdReason'), str) else ''
+        raise Failure(f'Arch Linux updates are on hold: {reason.strip().rstrip(".") or "the canary holds them"}. '
+                      'Install NixOS or try again later. Nothing has been erased.')
+    if trust.active_arch_canary_keys() and type(manifest.get('holdSerial')) is not int:
+        raise Failure("The Arch Linux canary's signed hold record is missing. "
                       'Install NixOS or try again later. Nothing has been erased.')
     return manifest
 
@@ -1171,13 +1318,14 @@ def arch_manifest(channel, workspace, *, minimum=0):
 def arch_review(plan, hardware, run, *, channel, workspace=ARCH_WORKSPACE):
     """Check what an Arch installation needs and bind the repository generation into the reviewed plan."""
     arch_hardware_check(hardware, plan['nvidiaOpen'])
+    arch_extra_kernel_params(plan)
     mirror = arch_mirror()
     ensure_network(run, base='arch', mirror=mirror, channel=channel)
     workspace = Path(workspace)
     workspace.mkdir(mode=0o700, exist_ok=True)
     manifest = arch_manifest(channel, workspace)
     reviewed = dict(plan)
-    reviewed['arch'] = {'channel': channel, 'serial': manifest['serial'], 'repoUrl': arch_repo_url(manifest), 'mirror': mirror}
+    reviewed['arch'] = arch_channel_binding(channel, manifest, mirror)
     return reviewed
 
 
@@ -1371,14 +1519,27 @@ def arch_inventories(target, manifest, version, chosen):
     from cybexos.backends.arch import software
     from cybexos.backends.arch.staging import _manifest_snapshot_label
     state = target / 'var/lib/cybexos'
-    state.mkdir(parents=True, exist_ok=True)
+    mkdir_public(state, target)
     atomic(state / 'software-selected.json', {'schema': 1, 'packages': chosen}, 0o644)
+    # /var is shared by every root; root 1's own copy keeps Software's choices
+    # in step with its packages when the machine rolls back to it.
+    atomic(target / 'etc/cybexos/software-selected.json', {'schema': 1, 'packages': chosen}, 0o644)
     atomic(target / 'etc/cybexos/components.json',
            software.build_components_manifest(target, snapshot_label=_manifest_snapshot_label(manifest),
                                               cybexos_version=version), 0o644)
     atomic(target / 'etc/cybexos/software.json',
            software.build_software_inventory(target, selected_path=state / 'software-selected.json', desired=chosen),
            0o644)
+
+
+def arch_manifest_state(channel, manifest):
+    """/var/lib/cybexos/arch-manifest-state.json: the newest signed serials and tested snapshot this root came from."""
+    record = {'schema': 1, 'channels': {channel: manifest['serial']}, 'updatedAt': int(time.time())}
+    if type(manifest.get('holdSerial')) is int:
+        record['holdChannels'] = {channel: manifest['holdSerial']}
+    if isinstance(manifest.get('testedSnapshotDate'), str):
+        record['testedSnapshotDates'] = {channel: manifest['testedSnapshotDate']}
+    return record
 
 
 def arch_version(manifest):
@@ -1417,8 +1578,8 @@ def arch_boot(run, bootstrap, target, plan, machine, profiles, *, kernel, versio
     from cybexos.backends.arch.machine import kernel_params, validate_machine_config
     efi = target / 'efi'
     params = kernel_params(validate_machine_config(machine, profiles_doc=profiles), profiles_doc=profiles)
-    if plan.get('serialConsole'):
-        params += ['console=tty0', 'console=ttyS0,115200n8']
+    # A serial console and the other extra parameters, as every later root's entry has them.
+    params = list(dict.fromkeys(params + list(machine.get('extraKernelParams') or ())))
     manifest = boot.install_snapshot_blobs(efi, target, '1', cybexos_version=version, kernel_version=kernel,
                                            kernel_params=params, encrypted=plan['encrypted'],
                                            luks_uuid=luks_uuid, root_uuid=root_uuid)
@@ -1464,25 +1625,35 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
     validate_password(secrets['password'])
     workspace = Path(workspace)
     reviewed = plan.get('arch')
+    extra_params = arch_extra_kernel_params(plan)
     mirror = reviewed['mirror'] if reviewed else arch_mirror()
     ensure_network(run, base='arch', mirror=mirror, channel=channel)
     workspace.mkdir(mode=0o700, exist_ok=True)
-    manifest = arch_manifest(channel, workspace, minimum=reviewed['serial'] if reviewed else 0)
-    binding = {'channel': channel, 'serial': manifest['serial'], 'repoUrl': arch_repo_url(manifest), 'mirror': mirror}
-    if reviewed and (reviewed['channel'] != channel or reviewed['repoUrl'] != binding['repoUrl']):
-        raise Failure('The Cybex OS repository for Arch Linux moved to a newer generation since your review. '
-                      'Review the installation again. Nothing has been erased.')
+    manifest = arch_manifest(channel, workspace, minimum=reviewed['serial'] if reviewed else 0,
+                             minimum_hold=reviewed.get('holdSerial', 0) if reviewed else 0)
+    binding = arch_channel_binding(channel, manifest, mirror)
+    if reviewed:
+        arch_same_state(reviewed, binding)
     version = arch_version(manifest)
     # The signed generation's own address, even when CYBEXOS_ARCH_REPO_URL
     # mirrored it for this installation: the machine keeps using it.
     machine = arch_machine(plan, hardware, profiles, channel=channel, version=version,
-                           repo_url=manifest['repoUrl'].rstrip('/') + '/')
+                           repo_url=manifest['repoUrl'].rstrip('/') + '/', extra_kernel_params=extra_params)
     catalogue = software_catalogue('arch')
     chosen, later = arch_software(plan.get('software', {'apps': []})['apps'], catalogue, software_directory())
     packages = arch_packages(plan, hardware, profiles, chosen)
     try:
         bootstrap = arch_prepare(run, binding, manifest, workspace)
         atomic(bootstrap / ARCH_TARGET_CONF.lstrip('/'), arch_target_conf(machine, binding, profiles).encode(), 0o644)
+        # The downloads take long enough for the canary to hold the channel:
+        # both signed records again, no older than before, right before erasing.
+        manifest = arch_manifest(channel, workspace, minimum=manifest['serial'],
+                                 minimum_hold=manifest.get('holdSerial') or 0,
+                                 minimum_snapshot_date=manifest.get('testedSnapshotDate'))
+        binding = arch_same_state(binding, arch_channel_binding(channel, manifest, mirror))
+        # Arch's packages come from the snapshot the canary tested; the
+        # bootstrap and its keyring came from the ordinary mirror.
+        atomic(bootstrap / 'etc/pacman.d/mirrorlist', f'Server = {arch_package_mirror(binding)}\n'.encode(), 0o644)
         # Recheck the disk immediately before preparation: the downloads can
         # take long enough for a device to be unplugged or remounted.
         disk_guard(plan)
@@ -1506,6 +1677,9 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 shutil.rmtree(temporary)
 
             cleanup.callback(clean_target)
+            # Btrfs gives a new subvolume's root the creator's umask, and every
+            # directory created here is part of the new root: public, as Arch's own.
+            cleanup.enter_context(arch_public_umask())
             Path(temporary).chmod(0o755)
             target.mkdir(mode=0o755)
             top.mkdir(mode=0o700)
@@ -1531,16 +1705,18 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 for name in ARCH_SUBVOLUMES:
                     run('btrfs', 'subvolume', 'create', top / name)
                 run('mount', '-t', 'btrfs', '-o', f'subvol=@roots/1,{ARCH_BTRFS_OPTIONS}', root, target); state['mounted'] = True
+                target.chmod(0o755)
                 for name, path in ARCH_MOUNTS:
-                    (target / path).mkdir(parents=True, exist_ok=True)
+                    mkdir_public(target / path, target)
                     run('mount', '-t', 'btrfs', '-o', f'subvol={name},{ARCH_BTRFS_OPTIONS}', root, target / path)
+                    (target / path).chmod(0o755)
                 (target / 'efi').mkdir()
                 run('mount', '-t', 'vfat', '-o', 'umask=0077', esp, target / 'efi')
                 # pacman's database and DKMS's built modules live with the root
                 # they describe, so a rollback brings them back together (docs/arch.md).
-                (target / 'var/lib').mkdir(parents=True, exist_ok=True)
+                mkdir_public(target / 'var/lib', target)
                 for state_path, link in ((ARCH_DBPATH, 'pacman'), (ARCH_DKMS_STATE, 'dkms')):
-                    (target / state_path.lstrip('/')).mkdir(parents=True)
+                    mkdir_public(target / state_path.lstrip('/'), target)
                     (target / 'var/lib' / link).symlink_to('../..' + state_path)
                 password_hash = run('openssl', 'passwd', '-6', '-stdin', input=secrets['password'].encode(), sensitive=True).strip()
                 stage(3, 'Downloading and installing Arch Linux and Cybex OS…')
@@ -1559,6 +1735,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 # The database the new root records is that verified copy.
                 from cybexos.backends.arch.staging import verify_cybexos_repo_db
                 verify_cybexos_repo_db(target, manifest)
+                arch_check_public_dirs(target)
                 stage(4, 'Recording hardware and your machine configuration…')
                 kernel = arch_kernel(target)
                 atomic(target / 'etc/cybexos/machine.json', machine, 0o644)
@@ -1602,20 +1779,21 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 passwd = next(line.split(':') for line in (target / 'etc/passwd').read_text().splitlines()
                               if line.split(':', 1)[0] == plan['username'])
                 user_config = target / passwd[5].lstrip('/') / '.config/cybexos'
-                user_config.mkdir(parents=True, exist_ok=True)
+                user_config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                user_config.mkdir(mode=0o700, exist_ok=True)
                 input_preferences = user_config / 'input.json'
                 if not input_preferences.exists():
                     atomic(input_preferences, {'v': 1, 'keyboard': {'layouts': [{'layout': plan.get('desktopKeyboard', plan['keyboard'])}]}}, 0o600)
                 for path in (user_config.parent, user_config, input_preferences):
                     os.chown(path, int(passwd[2]), int(passwd[3]))
                 stage(6, 'Installing the boot loader and the first snapshot…')
-                (target / 'var/lib/cybexos').mkdir(parents=True, exist_ok=True)
+                mkdir_public(target / 'var/lib/cybexos', target)
                 arch_boot(run, bootstrap, target, plan, machine, profiles, kernel=kernel, version=version,
                           root_uuid=root_uuid, luks_uuid=luks_uuid, workspace=workspace)
                 state_dir = target / 'var/lib/cybexos'
-                # The updater refuses a manifest older than the one this root came from.
-                atomic(state_dir / 'arch-manifest-state.json',
-                       {'schema': 1, 'channels': {channel: manifest['serial']}, 'updatedAt': int(time.time())}, 0o644)
+                # The updater refuses a manifest, hold record or tested snapshot
+                # older than the ones this root came from.
+                atomic(state_dir / 'arch-manifest-state.json', arch_manifest_state(channel, manifest), 0o644)
                 atomic(state_dir / 'installation.json', {
                     'base': 'arch', 'channel': channel, 'hardware': hardware, 'username': plan['username'],
                     'encrypted': plan['encrypted'], 'sharedPassword': True,

@@ -77,7 +77,8 @@ function capabilities(deployment, busy, available, selectedScope) {
         confirm: !blocked && state === "awaiting-login",
         rollback: !blocked && waiting && !!deployment.transaction,
         // A finished failure is dismissed the same way; files and logs stay.
-        discard: !blocked && ["ready", "stale", "failed", "interrupted", "rolled-back"].includes(state)
+        // So is an Arch preparation a hold stopped (only Arch writes "held").
+        discard: !blocked && ["ready", "stale", "failed", "interrupted", "rolled-back", "held"].includes(state)
             && !!deployment.transaction
     };
 }
@@ -154,6 +155,10 @@ function holdTarget(deployment, sources) {
 // checks today's Arch packages (the signed manifest's hold flag), or a
 // "rebuild" hold while a Cybex OS package is rebuilt for Arch's newer
 // Hyprland. The reason is the updater's own sentence. Null otherwise.
+//
+// The snapshot hold a preparation recorded lasts until a check made after
+// it finds the channel open again (holdCleared). A rebuild hold lasts until
+// preparing again succeeds: a check cannot see the rebuilt package.
 function repoHold(deployment, sources) {
     const value = deployment || {};
     const found = sources || {};
@@ -161,7 +166,7 @@ function repoHold(deployment, sources) {
     const rebuild = value.rebuildHold;
     if (rebuild && typeof rebuild === "object" && rebuild.active === true)
         return { kind: "rebuild", reason: text(rebuild.reason) };
-    for (const hold of [value.hold, found.hold]) {
+    for (const hold of holdCleared(value, found) ? [found.hold] : [value.hold, found.hold]) {
         if (hold && typeof hold === "object" && hold.active === true)
             return { kind: "snapshot", reason: text(hold.reason) };
     }
@@ -169,6 +174,23 @@ function repoHold(deployment, sources) {
     if (upstream.state === "held")
         return { kind: "snapshot", reason: text(upstream.reason) };
     return null;
+}
+
+// Whether `sources`, a check that loaded cleanly with no hold, supersedes the
+// snapshot hold `deployment` recorded: the canary has cleared it since. An
+// answer older than that hold, such as a cached check, never does; without
+// both times a clean check wins.
+function holdCleared(deployment, sources) {
+    const value = deployment || {};
+    const found = sources || {};
+    const hold = found.hold;
+    if (!["available", "current"].includes((found.upstream || {}).state)
+            || (hold && typeof hold === "object" && hold.active === true))
+        return false;
+    const time = item => typeof item === "number" && Number.isFinite(item) ? item : null;
+    const heldAt = time(value.finishedAt) !== null ? time(value.finishedAt) : time(value.updatedAt);
+    const checkedAt = time(found.checkedAt);
+    return heldAt === null || checkedAt === null || checkedAt >= heldAt;
 }
 
 // An update that needed no restart, finished on this boot: a restart is
@@ -467,9 +489,11 @@ function targetKey(sources, installedIdentity) {
 
 // A prepared update counts too: a newer release prepares it again, so the
 // updates arrive together (lifecycle/cybexos/automatic.py decides).
+// A "held" preparation counts once its hold has cleared: while it holds,
+// repoHold keeps hasUpdates false (only Arch writes "held").
 function autoPrepare(hasUpdates, automatic, state, busy, waitingForPackages, preparedUpdate) {
     return hasUpdates && !!(automatic || {}).prepare && !busy
-        && (["idle", "done"].includes(state || "idle") || (state === "failed" && waitingForPackages === true)
+        && (["idle", "done", "held"].includes(state || "idle") || (state === "failed" && waitingForPackages === true)
             || (state === "ready" && preparedUpdate === true));
 }
 
@@ -547,7 +571,7 @@ function downloadSize(bytes) {
 
 if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
-    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, COMPONENTS, component, page, confirmFailed, problem, statusPose, keptRelease,
+    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, confirmFailed, problem, statusPose, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
     summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
 };

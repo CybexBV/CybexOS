@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # Keep the lid policy tied to connected displays, not DPMS
 # (desktop/power/lid_guard.py), as nix/packages/lid-guard.nix and the
-# cybexos-lid-guard service of nix/modules/power.nix.
+# cybexos-lid-guard service of nix/modules/power.nix. python3 -s keeps
+# per-user site-packages (~/.local/lib) out of it, as cybexos-lifecycle.
 pkgname=cybexos-lid-guard
 pkgver=1.0.71
 pkgrel=1
@@ -23,7 +24,7 @@ package() {
   cd "$srcdir/CybexOS" || return 1
   install -d "$pkgdir/usr/bin"
   install -Dm755 desktop/power/lid_guard.py "$pkgdir/usr/bin/cybexos-lid-guard"
-  sed -i '1s|^#!.*$|#!/usr/bin/python3|' "$pkgdir/usr/bin/cybexos-lid-guard"
+  sed -i '1s|^#!.*$|#!/usr/bin/python3 -s|' "$pkgdir/usr/bin/cybexos-lid-guard"
   chmod 755 "$pkgdir/usr/bin/cybexos-lid-guard"
   install -Dm644 arch/system/systemd/system/cybexos-lid-guard.service \
     "$pkgdir/usr/lib/systemd/system/cybexos-lid-guard.service"

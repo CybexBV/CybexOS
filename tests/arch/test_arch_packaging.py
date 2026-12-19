@@ -199,6 +199,38 @@ class PackageRecipes(unittest.TestCase):
         text = (PACKAGES / 'cybexos-lifecycle/PKGBUILD').read_text()
         self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/bin/$name', text)
         self.assertNotRegex(text, r'exec /usr/bin/python3 (?!-s )')
+        # Software Update's unprivileged check runs pacman through fakeroot.
+        self.assertIn('fakeroot', self.info['cybexos-lifecycle']['depends'])
+
+    def test_every_python_program_a_package_installs_ignores_user_site_packages(self):
+        # Each /usr/bin/python3 a recipe writes (a wrapper's exec, a rewritten
+        # shebang) and each Python program arch/ ships runs with -s, -I or -S.
+        isolated = r'/usr/bin/python3 -[A-Za-z]*[sIS][A-Za-z]*\b'
+        found = {}
+        for recipe in recipes():
+            text = (recipe / 'PKGBUILD').read_text()
+            for line in text.splitlines():
+                if line.lstrip().startswith('#') or not re.search(r'/usr/bin/python3\b', line):
+                    continue
+                found.setdefault(recipe.name, []).append(line)
+                with self.subTest(recipe=recipe.name, line=line.strip()):
+                    self.assertRegex(line, isolated)
+        for name in ('cybexos-lifecycle', 'cybexos-assistant', 'cybexos-password', 'cybexos-lid-guard',
+                     'cybexos-encryption-check'):
+            self.assertIn(name, found, f'{name} writes no python3 wrapper the check can see')
+        text = (PACKAGES / 'cybexos-assistant/PKGBUILD').read_text()
+        self.assertIn('exec /usr/bin/python3 -s -m cybexos_assistant "$@"', text)
+        self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/cybexos-password.py "$@"',
+                      (PACKAGES / 'cybexos-password/PKGBUILD').read_text())
+        self.assertIn("sed -i '1s|^#!.*$|#!/usr/bin/python3 -s|'", (PACKAGES / 'cybexos-lid-guard/PKGBUILD').read_text())
+        for path in python_files()[1:]:
+            if 'tests' in path.relative_to(ARCH).parts:
+                continue
+            with path.open() as stream:
+                head = stream.readline()
+            if head.startswith('#!'):
+                with self.subTest(program=str(path.relative_to(ARCH))):
+                    self.assertRegex(head, isolated)
 
     def test_sources_are_pinned(self):
         for name, info in self.info.items():

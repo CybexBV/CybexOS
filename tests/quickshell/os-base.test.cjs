@@ -155,6 +155,58 @@ test("Arch Linux's update waits are calm pages, not problems", () => {
     assert.deepEqual(H.statusPose("held", false, false, false), H.statusPose("checking", false, false, false));
 });
 
+test("a check after a snapshot hold that finds the channel open leaves the held page", () => {
+    const deployment = { state: "held", transaction: "a".repeat(32), finishedAt: 1000, updatedAt: 1002,
+        hold: { active: true, reason: "Canary failed" },
+        request: { id: "b".repeat(32), action: "stage", state: "failed", error: "Arch Linux updates are on hold: Canary failed." } };
+    const open = checkedAt => ({ upstream: { state: "available", available: "gen-8" }, cybexos: { state: "current" },
+        hold: null, checkedAt });
+    // What Updates.qml derives from status and the latest check (supportsRepoRebuildHold).
+    const software = (status, sources) => {
+        const repoHold = H.repoHold(status, sources);
+        const hasUpdates = !!sources && !repoHold && [sources.upstream, sources.cybexos].some(item => item.state === "available");
+        return { repoHold, hasUpdates, page: H.page({ statusLoaded: true, sourcesLoaded: !!sources, hasUpdates, error: "",
+            state: status.state, request: status.request, automatic: { prepare: true }, repoHold }) };
+    };
+    // A cached answer from before the hold, or no check yet, keeps the calm wait.
+    for (const sources of [null, open(900), open(999)]) {
+        const view = software(deployment, sources);
+        assert.deepEqual(view.repoHold, { kind: "snapshot", reason: "Canary failed" });
+        assert.equal(view.page, "held");
+        assert.equal(H.autoPrepare(view.hasUpdates, { prepare: true }, deployment.state, false), false);
+    }
+    // "Check again" (a check made after the hold) finds the channel open.
+    const cleared = software(deployment, open(1001));
+    assert.equal(H.holdCleared(deployment, open(1001)), true);
+    assert.equal(cleared.repoHold, null);
+    assert.equal(cleared.page, "available");
+    assert.equal(H.autoPrepare(cleared.hasUpdates, { prepare: true }, deployment.state, false), true,
+        "the held preparation's target may be prepared again");
+    assert.equal(H.autoPrepare(cleared.hasUpdates, { prepare: false }, deployment.state, false), false);
+    const actions = H.capabilities(deployment, false, true, H.scope(open(1001), ["upstream", "cybexos"]));
+    assert.equal(actions.prepare, true);
+    assert.equal(actions.discard, true, "a held preparation can be dismissed");
+    assert.equal(software(deployment, { ...open(1001), upstream: { state: "current" } }).page, "current");
+    // Without both times a clean check wins; an older status without finishedAt uses updatedAt.
+    assert.equal(H.repoHold({ ...deployment, finishedAt: undefined, updatedAt: undefined }, open(1)), null);
+    assert.equal(H.repoHold({ ...deployment, finishedAt: undefined }, { ...open(1001), checkedAt: undefined }), null);
+    assert.deepEqual(H.repoHold({ ...deployment, finishedAt: undefined }, open(1001)), { kind: "snapshot", reason: "Canary failed" });
+    // A check that still holds, or never loaded cleanly, keeps it; so does a rebuild hold.
+    for (const sources of [{ ...open(2000), hold: { active: true, reason: "Still held" } },
+        { ...open(2000), upstream: { state: "held", reason: "Still held" } },
+        { ...open(2000), upstream: { state: "unreachable" } }])
+        assert.equal(H.repoHold(deployment, sources).kind, "snapshot");
+    const rebuild = { ...deployment, hold: null, rebuildHold: { active: true, reason: "titlebars waits for Hyprland" } };
+    assert.deepEqual(H.repoHold(rebuild, open(2000)), { kind: "rebuild", reason: "titlebars waits for Hyprland" });
+    assert.equal(software(rebuild, open(2000)).page, "held");
+
+    const updates = read("Common/Updates.qml");
+    assert.match(updates, /readonly property bool heldPreparation: deployment\.state === "held"/);
+    assert.match(updates, /function retryHold\(\) \{[\s\S]*?if \(heldPreparation\) preparedTarget = "";\s*refreshStatus\(\);\s*check\(true\);/);
+    assert.match(updates, /!\(\(repoHold \|\| heldPreparation\) && deployment\.request\.action === "stage"\)/);
+    assert.match(updates, /nixosPending \|\| repoHold \|\| heldPreparation \? "" : deployment\.error/);
+});
+
 test("Arch Linux updates read as one source, with its own component", () => {
     for (const scope of ["both", "upstream", "cybexos"])
         assert.equal(H.scopeLabel(scope, "arch"), "Arch Linux and Cybex OS");
@@ -238,6 +290,50 @@ print(json.dumps({"base": region.base(), "supported": region.supported_locales($
     const region = read("scripts/system_settings_region.py");
     assert.match(region, /^ARCH_APPLY_TIMEOUT = 180$/m);
     assert.match(region, /\[ARCH_PKEXEC, ARCH_REGION, '--payload', json\.dumps\(payload\)\],\s*capture_output=True, text=True, timeout=ARCH_APPLY_TIMEOUT\)/);
+});
+
+// RegionDrafts' handler for a finished request, run against a stand-in root.
+function regionCompleted() {
+    const source = read("Settings/RegionDrafts.qml");
+    const start = source.indexOf("function onCompleted(result) {");
+    assert.ok(start >= 0);
+    let depth = 0, end = source.indexOf("{", start);
+    for (let index = end; index < source.length; index++) {
+        if (source[index] === "{") depth++;
+        else if (source[index] === "}" && --depth === 0) { end = index; break; }
+    }
+    return new Function("root", "result", source.slice(source.indexOf("{", start) + 1, end));
+}
+
+test("an immediate Arch Linux region change settles the drafts at the applied values", () => {
+    const onCompleted = regionCompleted();
+    const drafts = () => ({ timezone: "Europe/Amsterdam", originalTimezone: "Etc/UTC", locale: "nl_NL.UTF-8",
+        originalLocale: "en_US.UTF-8", prepared: { timezone: "Asia/Tokyo" },
+        service: { request: { action: "stage", changes: [{ field: "timezone", value: "Europe/Amsterdam" },
+            { field: "locale", value: "nl_NL.UTF-8" }] } } });
+    const arch = drafts();
+    onCompleted(arch, { success: true, staged: false, applied: true, reloginRequired: true });
+    assert.deepEqual([arch.timezone, arch.originalTimezone, arch.locale, arch.originalLocale],
+        ["Europe/Amsterdam", "Europe/Amsterdam", "nl_NL.UTF-8", "nl_NL.UTF-8"], "the rows keep the applied values, clean");
+    assert.deepEqual(arch.prepared, {}, "no preview holds an applied change");
+    // Only the field the request carried becomes the original.
+    const zone = drafts();
+    zone.service.request.changes = [{ field: "timezone", value: "Europe/Amsterdam" }];
+    onCompleted(zone, { success: true, staged: false, applied: true });
+    assert.deepEqual([zone.originalTimezone, zone.originalLocale, zone.locale], ["Europe/Amsterdam", "en_US.UTF-8", "nl_NL.UTF-8"]);
+    // NixOS prepares a preview: the drafts return to the running values until the restart.
+    const nixos = drafts();
+    onCompleted(nixos, { success: true, staged: true });
+    assert.deepEqual([nixos.timezone, nixos.originalTimezone, nixos.locale, nixos.originalLocale],
+        ["Etc/UTC", "Etc/UTC", "en_US.UTF-8", "en_US.UTF-8"]);
+    assert.deepEqual(nixos.prepared, { timezone: "Europe/Amsterdam", locale: "nl_NL.UTF-8" });
+    // A failure or another action leaves everything as it was.
+    for (const [request, result] of [["stage", { success: false }], ["refresh", { success: true, staged: false, applied: true }]]) {
+        const value = drafts();
+        value.service.request.action = request;
+        onCompleted(value, result);
+        assert.deepEqual(value, { ...drafts(), service: value.service });
+    }
 });
 
 test("pointer downloads on Arch Linux go through the updater's verified installer", t => {
