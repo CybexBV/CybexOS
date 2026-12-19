@@ -27,12 +27,16 @@ PageScroll {
     // NixOS can't install it here yet, for a reason Flathub doesn't share.
     // On Arch Linux an app without an Arch package (desktop/software/
     // arch-packages.json) comes from Flathub, never from the AUR.
-    readonly property bool archFlathub: OsBase.arch && (app.delivery === "flathub"
+    readonly property bool archFlathub: OsBase.arch && (Helpers.archFlathub(app)
         || (verdict !== null && verdict.state === "unavailable" && verdict.reason === "flathub"))
+    // Then the page's own action is Flathub's: Install for this account, then
+    // Open. It never joins the install queue (pacman); removing it is
+    // Flathub's too (Manage).
+    readonly property bool flathubDirect: archFlathub && app.installed !== true && Helpers.flathubId(Helpers.flathubOf(app))
     readonly property bool blocked: !app.installed && (archFlathub || (app.unavailable !== undefined && app.unavailable !== ""
         && app.unavailable !== "unfree") || (verdict !== null && (verdict.state === "compiles"
         || (verdict.state === "unavailable" && verdict.reason !== "unfree"))))
-    readonly property bool flathubOffer: Software.flathubOn && Helpers.flathubId(app.appstream || "")
+    readonly property bool flathubOffer: Software.flathubOn && Helpers.flathubId(Helpers.flathubOf(app))
         && (viaFlathub || blocked)
 
     objectName: "softwareAppPage"
@@ -51,7 +55,8 @@ PageScroll {
         if (app.unavailable === "unfree")
             return I18n.tr("Proprietary apps are turned off on this computer.");
         if (archFlathub)
-            return I18n.tr("On Arch Linux, this app comes from Flathub.");
+            return Software.flathubLoaded && !Software.flathubOn ? I18n.tr("Flathub isn't available on this computer.")
+                : I18n.tr("On Arch Linux, this app comes from Flathub.");
         if (app.unavailable === "missing")
             return OsBase.arch ? I18n.tr("This app isn't in this computer's Arch Linux repositories.")
                 : I18n.tr("This app isn't in this computer's NixOS packages.");
@@ -85,6 +90,8 @@ PageScroll {
     }
     // Where the app comes from, in words: the line under the heading.
     function sourceLine() {
+        if (archFlathub)
+            return I18n.tr("From Flathub, an app store for Linux. It installs right away for your account only, runs in a sandbox and updates separately from the system.");
         if (vendor)
             return app.developer
                 ? I18n.format("Made by %1 and downloaded from them, ready to use. It isn't open source, and it updates with Software Update.", [app.developer])
@@ -99,6 +106,8 @@ PageScroll {
         return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It arrives ready to use and updates with Software Update.");
     }
     function downloadFact() {
+        if (archFlathub && !app.installed)
+            return I18n.tr("From Flathub");
         if (vendor)
             return I18n.tr("From the maker");
         if (app.installed)
@@ -199,6 +208,7 @@ PageScroll {
                 AppAction {
                     id: primaryAction
                     objectName: "softwareAppPrimary"
+                    visible: primaryAction.mode !== "none" && !root.flathubDirect
                     app: root.app
                     big: true
                     prominent: true
@@ -208,16 +218,26 @@ PageScroll {
                     primary: (primaryAction.mode === "install" || primaryAction.mode === "open")
                         && Software.queue.length === 0 && !Software.flowActive
                 }
+                // An Arch Linux app from Flathub: Flathub's own Install and Open.
+                FlathubAction {
+                    id: flathubAction
+                    objectName: "softwareAppFlathubInstall"
+                    visible: root.flathubDirect && flathubAction.mode !== "none"
+                    entry: root.flathubDirect ? ({ id: Helpers.flathubOf(root.app), name: root.app.name || "" }) : null
+                    big: true
+                    // One primary per screen: the queue bar's Install, while it shows.
+                    prominent: Software.queue.length === 0 && !Software.flowActive
+                }
                 // NixOS can't install it yet and Flathub can: the way round
                 // stands beside the disabled action, not further down.
                 SoftwareButton {
                     objectName: "softwareAppFlathubOpen"
-                    visible: root.blocked && root.flathubOffer && !root.viaFlathub
+                    visible: root.blocked && root.flathubOffer && !root.viaFlathub && !root.flathubDirect
                     big: true
                     glyph: "shield-lock"
                     text: I18n.tr("Get it from Flathub")
                     accessibleName: I18n.format("Get %1 from Flathub, for your account only", [root.app.name || ""])
-                    onTriggered: Software.openFlathub(root.app.appstream, { name: root.app.name, summary: root.app.summary })
+                    onTriggered: Software.openFlathub(Helpers.flathubOf(root.app), { name: root.app.name, summary: root.app.summary })
                 }
             }
             Text {
@@ -225,7 +245,7 @@ PageScroll {
                 objectName: "softwareAppDownload"
                 width: parent.width
                 text: root.downloadLine()
-                color: root.blocked && !root.viaFlathub ? Theme.amber : Theme.textDim
+                color: root.blocked && !root.viaFlathub && !(root.flathubDirect && Software.flathubOn) ? Theme.amber : Theme.textDim
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
                 horizontalAlignment: Text.AlignRight
@@ -259,10 +279,11 @@ PageScroll {
         }
     }
 
+    // An Arch Linux app from Flathub says where it comes from in the line above.
     Notice {
         objectName: "softwareAppFlathub"
         width: parent.width
-        visible: root.flathubOffer
+        visible: root.flathubOffer && (root.viaFlathub || !root.flathubDirect)
         glyph: root.viaFlathub ? "shield-lock" : "download"
         // The offer's button is in the heading, beside the blocked action;
         // this explains what Flathub's version is.
@@ -272,7 +293,7 @@ PageScroll {
         action: root.viaFlathub ? I18n.tr("Manage") : ""
         actionPrimary: false
         actionName: "softwareAppFlathubOpen"
-        onTriggered: Software.openFlathub(root.app.appstream, { name: root.app.name, summary: root.app.summary })
+        onTriggered: Software.openFlathub(Helpers.flathubOf(root.app), { name: root.app.name, summary: root.app.summary })
     }
 
     // An app that can do an everyday job offers to: "Use Firefox as your web
@@ -463,9 +484,11 @@ PageScroll {
                 FactRow {
                     width: parent.width
                     label: I18n.tr("Comes from")
-                    value: root.vendor ? (OsBase.arch ? I18n.tr("Its maker, checked by Cybex OS") : I18n.tr("Its maker, via NixOS"))
+                    value: root.archFlathub ? "Flathub" // i18n: untranslated (a product name)
+                        : root.vendor ? (OsBase.arch ? I18n.tr("Its maker, checked by Cybex OS") : I18n.tr("Its maker, via NixOS"))
                         : OsBase.label // i18n: untranslated (a product name)
-                    code: (OsBase.arch ? root.app.archPackage : "") || root.app.attribute || ""
+                    code: root.archFlathub ? Helpers.flathubOf(root.app)
+                        : (OsBase.arch ? root.app.archPackage : "") || root.app.attribute || ""
                 }
                 FactRow {
                     width: parent.width

@@ -864,6 +864,9 @@ ARCH_DKMS_STATE = '/usr/lib/sysimage/dkms'
 # vouches for, checked before pacstrap runs. pacstrap's own refresh copies
 # them from here, so every package it installs is one that database names.
 ARCH_VERIFIED_REPO = '/var/lib/cybexos-install/repo'
+# Inside the bootstrap: the test certificate authority CYBEXOS_TEST_CA_FILE
+# names (VM qualification's local HTTPS mirror), trusted by the bootstrap only.
+ARCH_TEST_CA_ANCHOR = '/etc/ca-certificates/trust-source/anchors/qa-ca.pem'
 # What "Proprietary applications" brings on Arch: the vendors' own downloads,
 # pinned by recipes in cybexos-system (arch/vendor), as NixOS installs them.
 ARCH_PROPRIETARY_VENDOR_APPS = ('chrome', '1password', 'claude-code', 'chatgpt')
@@ -880,16 +883,8 @@ ARCH_PUBLIC_DIRS = ('usr', 'usr/lib', 'usr/lib/sysimage', 'usr/lib/sysimage/pacm
 # add to the boot entry, such as a serial console for VM qualification. They
 # never replace what Cybex OS itself decides: the root snapshot, the disk
 # unlock, init, the security modules, or the target the system boots into.
-ARCH_KERNEL_PARAM_PATTERN = r'[A-Za-z0-9_.,:=@/+~-]{1,256}'
-# Compared without case; machine.json's own check (FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES) agrees.
-ARCH_KERNEL_PARAM_RESERVED = frozenset({
-    'root', 'rootflags', 'rootfstype', 'ro', 'rw', 'init', 'rdinit', 'initrd', 'boot_image', 'resume', 'resume_offset',
-    'cryptdevice', 'cryptkey', 'lsm', 'security', 'apparmor', 'selinux', 'enforcing', 'lockdown', 'module.sig_enforce',
-    'mitigations', 'systemd.unit', 'rd.systemd.unit', 'systemd.debug_shell', 'rd.systemd.debug_shell', 'systemd.mask',
-    'rd.systemd.mask', 'systemd.wants', 'rd.systemd.wants', 'rd.shell', 'rd.break', 'rd.emergency', 'single', 'emergency',
-    'rescue', 's', '1', '2', '3', '4', '5'})
-ARCH_KERNEL_PARAM_RESERVED_PREFIXES = ('rd.luks', 'luks.', 'systemd.mount-extra', 'systemd.swap-extra')
-ARCH_EXTRA_KERNEL_PARAMS_LIMIT = 16
+# machine.json's own check (validate_extra_kernel_params) decides which are
+# allowed, and how many, so the installer and every later root agree.
 ARCH_SERIAL_CONSOLE_PARAMS = ('console=tty0', 'console=ttyS0,115200n8')
 # Runs one command chrooted in the verified bootstrap, inside the private
 # mount namespace unshare made. The target, when given, appears at /mnt with
@@ -990,8 +985,13 @@ def arch_channel_binding(channel, manifest, mirror):
 
 
 def arch_same_state(earlier, current):
-    """Refuse a generation other than the one reviewed, or a hold record or tested snapshot that went missing or back."""
-    if earlier['channel'] != current['channel'] or earlier['repoUrl'] != current['repoUrl']:
+    """Refuse a generation other than the one reviewed, or a hold record or tested snapshot that went missing or back.
+
+    The signed serial counts as well as the repository: under
+    CYBEXOS_ARCH_REPO_URL every generation has the same address.
+    """
+    if (earlier['channel'] != current['channel'] or earlier['repoUrl'] != current['repoUrl']
+            or earlier['serial'] != current['serial']):
         raise Failure('The Cybex OS repository for Arch Linux moved to a newer generation since your review. '
                       'Review the installation again. Nothing has been erased.')
     if 'holdSerial' in earlier and current.get('holdSerial', 0) < earlier['holdSerial']:
@@ -1016,25 +1016,25 @@ def arch_extra_kernel_params(plan, environ=None):
 
     A serial console (--serial-console), CYBEXOS_EXTRA_KERNEL_PARAMS
     (whitespace-separated) and the plan's own list, in that order. None may
-    set what Cybex OS's boot entry decides itself (ARCH_KERNEL_PARAM_RESERVED).
+    set what Cybex OS's boot entry decides itself: machine.json's own check
+    (cybexos.backends.arch.machine.validate_extra_kernel_params) refuses them,
+    the one check the installer and every later root share.
     """
+    from cybexos.backends.arch.machine import EXTRA_KERNEL_PARAMS_LIMIT, validate_extra_kernel_params
     environ = os.environ if environ is None else environ
     params = list(ARCH_SERIAL_CONSOLE_PARAMS) if plan.get('serialConsole') else []
     params += environ.get('CYBEXOS_EXTRA_KERNEL_PARAMS', '').split()
     chosen = plan.get('extraKernelParams', [])
-    if not isinstance(chosen, list):
+    if not isinstance(chosen, list) or any(not isinstance(param, str) for param in chosen):
         raise Failure('Invalid extra kernel parameters. Nothing has been erased.')
-    params += chosen
-    for param in params:
-        key = param.partition('=')[0].lower() if isinstance(param, str) else ''
-        if (not isinstance(param, str) or not re.fullmatch(ARCH_KERNEL_PARAM_PATTERN, param) or not key
-                or key in ARCH_KERNEL_PARAM_RESERVED or key.startswith(ARCH_KERNEL_PARAM_RESERVED_PREFIXES)):
-            raise Failure(f'The extra kernel parameter {str(param)[:64]!r} is not allowed: Cybex OS sets the root, '
-                          'disk unlock, init and security modules itself. Nothing has been erased.')
-    params = list(dict.fromkeys(params))
-    if len(params) > ARCH_EXTRA_KERNEL_PARAMS_LIMIT:
+    params = list(dict.fromkeys(params + chosen))
+    if len(params) > EXTRA_KERNEL_PARAMS_LIMIT:
         raise Failure('Too many extra kernel parameters. Nothing has been erased.')
-    return params
+    try:
+        return list(dict.fromkeys(validate_extra_kernel_params(params)))
+    except Failure as error:
+        raise Failure(f'An extra kernel parameter is not allowed ({str(error).rstrip(".")}): Cybex OS sets the root, '
+                      'disk unlock, init and security modules itself. Nothing has been erased.') from error
 
 
 @contextmanager
@@ -1061,6 +1061,94 @@ def mkdir_public(path, root):
             continue
         current.chmod(0o755)
     return path
+
+
+def arch_public_chain(path, root):
+    """`path` below `root`, and every directory from `root` down world-traversable.
+
+    Missing directories are created 0755 (mkdir_public); existing ones gain
+    the 0755 bits they lack and keep the rest, whatever the installer's umask.
+    """
+    root, path = Path(root), Path(path)
+    mkdir_public(path, root)
+    relative = path.relative_to(root).parts
+    for current in [root] + [root.joinpath(*relative[:count]) for count in range(1, len(relative) + 1)]:
+        if current.is_symlink() or not current.is_dir():
+            raise Failure(f'{current} is not a directory')
+        mode = stat.S_IMODE(current.stat().st_mode)
+        if mode & 0o755 != 0o755:
+            current.chmod(mode | 0o755)
+    return path
+
+
+def arch_check_repo_access(bootstrap, manifest, *, outcome='Nothing has been erased.'):
+    """pacman's download user can read the verified [cybexos] database in the bootstrap.
+
+    pacstrap's refresh reads file://ARCH_VERIFIED_REPO as pacman's unprivileged
+    DownloadUser (alpm): every directory from the bootstrap's root down must
+    be world-traversable (0755) and each database file world-readable (0644),
+    or pacstrap fails only after the disk has been erased.
+    """
+    bootstrap = Path(bootstrap)
+    relative = Path(ARCH_VERIFIED_REPO.lstrip('/'))
+    directory = bootstrap / relative
+    checks = [(bootstrap, stat.S_ISDIR, 0o755)]
+    checks += [(bootstrap.joinpath(*relative.parts[:count]), stat.S_ISDIR, 0o755)
+               for count in range(1, len(relative.parts) + 1)]
+    checks += [(directory / name, stat.S_ISREG, 0o644) for name, _ in arch_repo_files(manifest)]
+    for path, kind, wanted in checks:
+        shown = '/' + ('' if path == bootstrap else str(path.relative_to(bootstrap)))
+        try:
+            mode = path.lstat().st_mode
+        except OSError:
+            mode = 0
+        if not kind(mode) or stat.S_IMODE(mode) & wanted != wanted:
+            raise Failure(f"pacman's download user cannot read the verified Cybex OS repository: the bootstrap's "
+                          f'{shown} has mode {stat.S_IMODE(mode):04o}, not {wanted:04o}. {outcome}')
+    return directory
+
+
+def arch_test_ca(run, bootstrap, environ=None):
+    """CYBEXOS_TEST_CA_FILE: a test certificate authority the bootstrap trusts before pacman downloads.
+
+    VM qualification serves Arch's packages from a local HTTPS mirror. Its CA
+    goes into the bootstrap's trust anchors (ARCH_TEST_CA_ANCHOR) and becomes
+    active (update-ca-trust) right before pacman's first download. Only the
+    bootstrap trusts it: the new root gets Arch's own ca-certificates.
+    """
+    environ = os.environ if environ is None else environ
+    source = environ.get('CYBEXOS_TEST_CA_FILE')
+    if not source:
+        return None
+    try:
+        data = Path(source).read_bytes() if Path(source).is_file() else b''
+    except OSError:
+        data = b''
+    if not data or len(data) > 1024 * 1024 or b'-----BEGIN CERTIFICATE-----' not in data:
+        raise Failure('CYBEXOS_TEST_CA_FILE must name a PEM certificate file. Nothing has been erased.')
+    anchor = Path(bootstrap) / ARCH_TEST_CA_ANCHOR.lstrip('/')
+    mkdir_public(anchor.parent, bootstrap)
+    atomic(anchor, data, 0o644)
+    arch_isolated(run, bootstrap, None, 'update-ca-trust', timeout=300)
+    return anchor
+
+
+def arch_locale_name(name):
+    """A locale as `locale -a` spells it: en_US.UTF-8 is en_US.utf8, sr_RS.UTF-8@latin is sr_RS.utf8@latin."""
+    base, at, modifier = str(name).strip().partition('@')
+    language, dot, codeset = base.partition('.')
+    if dot:
+        base = language + '.' + re.sub('[^0-9a-z]', '', codeset.lower())
+    return base + at + modifier
+
+
+def arch_check_locale(run, bootstrap, target, locale):
+    """After locale-gen: the new root lists the chosen locale (`locale -a`), or the installation stops."""
+    listed = arch_target(run, bootstrap, target, 'locale', '-a', timeout=60)
+    available = {arch_locale_name(line) for line in str(listed or '').splitlines() if line.strip()}
+    if arch_locale_name(locale) not in available:
+        raise Failure(f'The new root did not generate the locale {locale}')
+    return locale
 
 
 def arch_check_public_dirs(target):
@@ -1295,7 +1383,10 @@ def arch_manifest(channel, workspace, *, minimum=0, minimum_hold=0, minimum_snap
 
     Whenever canary keys are active (built in, /run/cybexos/trust-keys.json or
     CYBEXOS_TRUST_KEYS), <channel>-hold.json must verify too, and an open
-    channel names the snapshot of Arch's archive the canary tested.
+    channel names the snapshot of Arch's archive the canary tested. Without an
+    active canary key fetch_arch_channel_state refuses the channel itself; only
+    CYBEXOS_ALLOW_UNPROVISIONED_CANARY=1, which the installer never sets, lets
+    a test medium install from the channel alone.
     """
     from cybexos import trust
     try:
@@ -1366,13 +1457,14 @@ def arch_prepare(run, binding, manifest, workspace=ARCH_WORKSPACE):
     repo = binding['repoUrl']
     # The [cybexos] database must be the signed generation's, wherever it comes
     # from. The checked copy stays in the bootstrap: pacstrap reads it there
-    # (arch_target_conf) instead of downloading the database again.
-    verified = bootstrap / ARCH_VERIFIED_REPO.lstrip('/')
-    verified.mkdir(mode=0o755, parents=True)
+    # (arch_target_conf) instead of downloading the database again, as
+    # pacman's unprivileged download user: public, whatever the installer's umask.
+    verified = arch_public_chain(bootstrap / ARCH_VERIFIED_REPO.lstrip('/'), bootstrap)
     for name, _ in arch_repo_files(manifest):
         arch_fetch(run, repo + name, verified / name, timeout=300)
         (verified / name).chmod(0o644)
     arch_verified_repo(bootstrap, manifest)
+    arch_check_repo_access(bootstrap, manifest)
     # pacman trusts [cybexos] through its keyring package, whose hash the signed manifest holds.
     keyring = next(((name, item) for name, item in manifest['packages'].items() if item['pkgname'] == 'cybexos-keyring'), None)
     if keyring is None:
@@ -1389,6 +1481,8 @@ def arch_prepare(run, binding, manifest, workspace=ARCH_WORKSPACE):
     event('activity', message="Refreshing Arch Linux's signing keys…")
     arch_isolated(run, bootstrap, None, 'pacman-key', '--init', timeout=600)
     arch_isolated(run, bootstrap, None, 'pacman-key', '--populate', timeout=600)
+    # A VM test's local HTTPS mirror is trusted before pacman's first download.
+    arch_test_ca(run, bootstrap)
     arch_isolated(run, bootstrap, None, 'pacman', '-Sy', '--noconfirm', 'archlinux-keyring', timeout=1800)
     return bootstrap
 
@@ -1415,9 +1509,11 @@ def arch_kernel_release(version):
     """The kernel release of Arch's linux package version.
 
     6.18.2.arch1-1 boots as 6.18.2-arch1-1; a new series, 6.19.arch1-1, as
-    6.19.0-arch1-1 (the kernel always names its sublevel).
+    6.19.0-arch1-1 (the kernel always names its sublevel); a point rebuild,
+    6.18.2.arch1-1.1, as 6.18.2-arch1-1.1. An epoch never reaches the kernel.
+    The updater reads the version the same way (staging.STOCK_KERNEL_VER_RE).
     """
-    match = re.fullmatch(r'([0-9]+\.[0-9]+)(\.[0-9]+)?\.(arch[0-9]+)-([0-9]+)', version or '')
+    match = re.fullmatch(r'(?:[0-9]+:)?([0-9]+\.[0-9]+)(\.[0-9]+)?\.(arch[0-9]+)-([0-9]+(?:\.[0-9]+)*)', version or '')
     return f'{match[1]}{match[2] or ".0"}-{match[3]}-{match[4]}' if match else None
 
 
@@ -1654,6 +1750,9 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
         # Arch's packages come from the snapshot the canary tested; the
         # bootstrap and its keyring came from the ordinary mirror.
         atomic(bootstrap / 'etc/pacman.d/mirrorlist', f'Server = {arch_package_mirror(binding)}\n'.encode(), 0o644)
+        # pacstrap reads the verified [cybexos] database as pacman's download
+        # user: a copy it cannot read would stop it after the disk is erased.
+        arch_check_repo_access(bootstrap, manifest)
         # Recheck the disk immediately before preparation: the downloads can
         # take long enough for a device to be unplugged or remounted.
         disk_guard(plan)
@@ -1755,6 +1854,10 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 apply_machine_config(target, profiles_path=target / 'usr/share/cybexos/hardware/profiles.json'
                                      if (target / 'usr/share/cybexos/hardware/profiles.json').is_file() else None,
                                      kernel_version=kernel)
+                # locale.gen names the chosen locale and apply_machine_config
+                # wrote locale.conf's LANG: generate it, or the first boot has none.
+                arch_target(run, bootstrap, target, 'locale-gen', timeout=600)
+                arch_check_locale(run, bootstrap, target, plan['locale'])
                 vendor, later = arch_vendor_apps(plan, later, arch_vendor_recipes(target))
                 vendor_installed, vendor_pending = arch_install_vendor_apps(run, bootstrap, target, vendor, network=network)
                 later = list(dict.fromkeys(later + vendor_pending))

@@ -157,14 +157,15 @@ Singleton {
             // Desired packages and versions changed: earlier checks are stale.
             if (root.catalogue.identity !== value.identity)
                 root.checks = ({});
-            let nextCatalogue = value;
+            // Arch Linux apps that come from Flathub never join the install queue.
+            let nextCatalogue = Helpers.deliveries(value);
             if (root.previewed && root.catalogue) {
                 const sameCats = JSON.stringify(root.catalogue.categories || [])
                     === JSON.stringify(value.categories || []);
                 const sameProfs = JSON.stringify(root.catalogue.profiles || [])
                     === JSON.stringify(value.profiles || []);
                 if (sameCats || sameProfs) {
-                    nextCatalogue = Object.assign({}, value,
+                    nextCatalogue = Object.assign({}, nextCatalogue,
                         sameCats ? { categories: root.catalogue.categories } : {},
                         sameProfs ? { profiles: root.catalogue.profiles } : {});
                 }
@@ -384,9 +385,12 @@ Singleton {
     }
 
     // ---- the install queue -------------------------------------------------
-    // Items: {attribute, action: "install" | "remove", id, name}. Installing
-    // checks the whole queue, stages one change, follows it, then asks to
-    // apply it. Removals need no check.
+    // Items: {attribute, action: "install" | "remove", id, name}, plus the
+    // package on Arch Linux when it differs (Helpers.packageKey: zed for
+    // zed-editor). Views and checks name the attribute; the staged change and
+    // the machine's choices name the package. Installing checks the whole
+    // queue, stages one change, follows it, then asks to apply it. Removals
+    // need no check.
     property var queue: []
     property var flowItems: []
     property string localPhase: "idle"
@@ -413,21 +417,39 @@ Singleton {
         if (flowItems.length > 0)
             return { installs: Helpers.installs(flowItems).map(row => row.attribute),
                 removals: Helpers.removals(flowItems).map(row => row.attribute) };
-        return Helpers.changed(deployment);
+        return Helpers.changed(deployment, apps);
     }
     readonly property var preparation: Helpers.progress(deployment)
     readonly property string failure: flowError || (phase === "failed"
         ? (owned ? deployment.error || "" : requestStatus.error || "") : "")
 
-    function queued(attribute) { return Helpers.queued(queue, attribute); }
+    // The package an attribute installs: its app's or job option's Arch
+    // package, else the attribute itself (NixOS, and Arch search results).
+    function packageOf(attribute) {
+        return Helpers.packageKey(appsByAttribute[attribute] || roleOptionsByAttribute[attribute] || { attribute: attribute });
+    }
+    function queued(attribute) { return Helpers.queued(queue, attribute, packageOf(attribute)); }
     function item(attribute, action) {
         const app = appsByAttribute[attribute];
         const option = roleOptionsByAttribute[attribute];
-        return { attribute: attribute, action: action, id: app ? app.id : "",
-            name: app ? app.name : option ? option.name : attribute };
+        const key = packageOf(attribute);
+        return Object.assign({ attribute: attribute, action: action, id: app ? app.id : "",
+            name: app ? app.name : option ? option.name : attribute }, key !== attribute ? { package: key } : {});
+    }
+    // An Arch Linux app from Flathub installs and goes through Flathub, for
+    // this account, never through pacman: true when `attribute` is one.
+    function viaFlathubOnly(attribute, action) {
+        const app = appsByAttribute[attribute];
+        if (!app || !Helpers.archFlathub(app))
+            return false;
+        if (action === "install" && !app.installed && flathubOn && flathubMode({ id: Helpers.flathubOf(app) }) === "install")
+            installFlathub(Helpers.flathubOf(app), app.name);
+        else if (action === "remove" && viaFlathub(app))
+            removeFlathub(Helpers.flathubOf(app), app.name);
+        return true;
     }
     function toggleInstall(attribute) {
-        if (!attribute || queueFrozen)
+        if (!attribute || queueFrozen || viaFlathubOnly(attribute, "install"))
             return;
         queue = Helpers.toggle(queue, item(attribute, "install"));
         flowError = "";
@@ -437,14 +459,15 @@ Singleton {
             localPhase = "idle";
     }
     function toggleRemove(attribute) {
-        if (!attribute || queueFrozen)
+        if (!attribute || queueFrozen || viaFlathubOnly(attribute, "remove"))
             return;
         queue = Helpers.toggle(queue, item(attribute, "remove"));
         flowError = "";
     }
     function installAll(profileId) {
         const profile = profiles.find(entry => entry.id === profileId);
-        const missing = Helpers.collection(profile, appsById).missing.filter(app => !queued(app.attribute));
+        const missing = Helpers.collection(profile, appsById).missing.filter(
+            app => !queued(app.attribute) && !(OsBase.arch && Helpers.archFlathub(app)));
         queue = Helpers.withAll(queue, missing.map(app => item(app.attribute, "install")));
         for (const app of missing)
             requestCheck(app.attribute);
@@ -658,10 +681,11 @@ Singleton {
         if (launch(appEntryIds(app), app.name))
             return true;
         // Installed from Flathub instead: its own launcher.
-        return !!flathubApp(app.appstream || "") && launchFlathub(app.appstream, app.name);
+        return !!flathubApp(Helpers.flathubOf(app)) && launchFlathub(Helpers.flathubOf(app), app.name);
     }
-    // A catalogue app installed from Flathub rather than NixOS.
-    function viaFlathub(app) { return !!app && !app.installed && !!flathubApp(app.appstream || ""); }
+    // A catalogue app installed from Flathub rather than NixOS (or, on Arch
+    // Linux, from the Flathub app it comes from).
+    function viaFlathub(app) { return !!app && !app.installed && !!flathubApp(Helpers.flathubOf(app)); }
 
     // ---- Flathub -----------------------------------------------------------
     // Status reads only this computer. Search, app pages and update checks

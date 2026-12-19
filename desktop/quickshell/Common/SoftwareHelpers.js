@@ -21,6 +21,50 @@ function index(rows, key) {
     return result;
 }
 
+// ---- the package an app installs -------------------------------------------
+// Views and checks name an app by its catalogue attribute (Nixpkgs). On Arch
+// Linux the catalogue also names the pacman package it maps to (archPackage:
+// zed-editor is zed, libreoffice is libreoffice-fresh), and that is what the
+// machine's choices (catalogue.desired) and a staged change hold. Without an
+// archPackage, as on NixOS, the attribute is the package.
+function packageKey(entry) {
+    const value = entry || {};
+    return typeof value.archPackage === "string" && value.archPackage !== "" ? value.archPackage
+        : typeof value.attribute === "string" ? value.attribute : "";
+}
+
+// On Arch Linux an app without an Arch package or vendor recipe comes from
+// Flathub (software.py's delivery "flathub"; a job's option says so with no
+// archPackage and no vendorRecipe). It is never a pacman install or removal.
+// NixOS entries carry neither field.
+function archFlathub(entry) {
+    const value = entry || {};
+    if (value.delivery !== undefined)
+        return value.delivery === "flathub";
+    return value.archPackage === null && !value.vendorRecipe;
+}
+
+// The Flathub app an Arch Linux app comes from: its own Flathub ID, else its AppStream ID.
+function flathubOf(app) {
+    const value = app || {};
+    return typeof value.flathub === "string" && value.flathub !== "" ? value.flathub : value.appstream || "";
+}
+
+// The machine's catalogue as Software shows it. An Arch Linux app that comes
+// from Flathub and is not installed reads as unavailable to the install
+// queue (reason "flathub"): its page installs it from Flathub instead. A
+// catalogue without such apps (NixOS) is returned as it is.
+function deliveries(catalogue) {
+    const value = catalogue || {};
+    const apps = list(value.apps);
+    const pending = app => !!app && archFlathub(app) && !app.installed && !app.unavailable;
+    if (!apps.some(pending))
+        return value;
+    return Object.assign({}, value, {
+        apps: apps.map(app => pending(app) ? Object.assign({}, app, { unavailable: "flathub" }) : app)
+    });
+}
+
 function byPopularity(a, b) {
     return (Number(b.installs) || 0) - (Number(a.installs) || 0)
         || String(a.name || "").localeCompare(String(b.name || ""));
@@ -99,7 +143,7 @@ function searchApps(apps, categories, query, limit) {
     for (const app of apps || []) {
         const name = String(app.name || "").toLocaleLowerCase();
         const text = [app.name, app.summary, app.developer, names[app.category] || "", app.attribute]
-            .join(" ").toLocaleLowerCase();
+            .concat(app.archPackage ? [app.archPackage] : []).join(" ").toLocaleLowerCase();
         if (!wanted.every(term => text.includes(term)))
             continue;
         const score = name === phrase ? 0 : name.startsWith(phrase) ? 1
@@ -110,9 +154,13 @@ function searchApps(apps, categories, query, limit) {
     return scored.slice(0, limit || 60).map(row => row.app);
 }
 
-// Full-Nixpkgs results that are not already shown as catalogue apps.
+// Full-Nixpkgs (or Arch repository) results that are not already shown as
+// catalogue apps, by attribute or by the Arch package an app maps to.
 function morePackages(results, apps) {
     const shown = index(apps, "attribute");
+    for (const app of apps || [])
+        if (app && packageKey(app) !== "" && !(packageKey(app) in shown))
+            shown[packageKey(app)] = app;
     return (results || []).filter(row => row && !(row.attribute in shown));
 }
 
@@ -163,22 +211,37 @@ function selectedPackage(catalogue, attribute) {
 }
 
 // ---- the install queue -----------------------------------------------------
+// Items: {attribute, action, id, name} and, on Arch Linux when it differs
+// from the attribute, the package it changes ({package: "zed"} for
+// zed-editor). One request per package, whichever name asked for it.
 
-function queued(queue, attribute) {
-    const item = (queue || []).find(row => row.attribute === attribute);
+function queueKey(row) {
+    const value = row || {};
+    return value.package || value.attribute || "";
+}
+
+function sameRequest(row, item) {
+    return !!row && !!item && (row.attribute === item.attribute || queueKey(row) === queueKey(item));
+}
+
+// The request for an attribute, or for the package `key` it maps to.
+function queued(queue, attribute, key) {
+    const wanted = { attribute: attribute, package: key || "" };
+    const item = (queue || []).find(row => sameRequest(row, wanted));
     return item ? item.action : "";
 }
 
 // Adds an install or removal, or takes the same request back off the list.
 function toggle(queue, item) {
-    const rows = (queue || []).filter(row => row.attribute !== item.attribute);
-    return queued(queue, item.attribute) === item.action ? rows : rows.concat([item]);
+    const current = (queue || []).find(row => sameRequest(row, item));
+    const rows = (queue || []).filter(row => !sameRequest(row, item));
+    return current && current.action === item.action ? rows : rows.concat([item]);
 }
 
 function withAll(queue, items) {
     let rows = (queue || []).slice();
     for (const item of items || [])
-        if (!queued(rows, item.attribute))
+        if (!rows.some(row => sameRequest(row, item)))
             rows = rows.concat([item]);
     return rows;
 }
@@ -193,23 +256,30 @@ function removals(queue) {
 
 // After a refresh: drop requests the machine already satisfies, such as an
 // install another session made or a removal of something no longer chosen.
+// The machine's choices name packages (zed on Arch Linux, for zed-editor);
+// an Arch Linux app from Flathub never stays on the install queue.
 function prune(queue, catalogue) {
-    const desired = new Set((catalogue || {}).desired || []);
+    const desired = new Set(list((catalogue || {}).desired));
     const byAttribute = index((catalogue || {}).apps, "attribute");
-    return (queue || []).filter(row => row.action === "install"
-        ? !desired.has(row.attribute) && !((byAttribute[row.attribute] || {}).installed)
-        : desired.has(row.attribute));
+    return (queue || []).filter(row => {
+        const app = byAttribute[row.attribute] || null;
+        const chosen = desired.has(row.package || packageKey(app || row)) || desired.has(row.attribute);
+        return row.action === "install" ? !chosen && !(app || {}).installed && !(app && archFlathub(app)) : chosen;
+    });
 }
 
-// The declaration Software stages: today's choices plus installs, minus removals.
+// The declaration Software stages: today's choices plus installs, minus
+// removals, by package (an Arch Linux removal of zed-editor takes zed out).
 function change(desired, queue) {
     const previous = (desired || []).slice().sort();
     const wanted = new Set(previous);
     for (const row of queue || []) {
-        if (row.action === "install")
-            wanted.add(row.attribute);
-        else if (row.action === "remove")
+        if (row.action === "install") {
+            wanted.add(queueKey(row));
+        } else if (row.action === "remove") {
+            wanted.delete(queueKey(row));
             wanted.delete(row.attribute);
+        }
     }
     return { packages: Array.from(wanted).sort(), previous: previous };
 }
@@ -305,14 +375,23 @@ function blocked(m) {
     return "";
 }
 
-// Installs and removals a staged software change makes.
-function changed(deployment) {
+// Installs and removals a staged software change makes. With the catalogue's
+// apps, an Arch Linux package the change names also names its app's
+// attribute, as views ask (zed brings zed-editor).
+function changed(deployment, apps) {
     const software = (deployment || {}).software || {};
     const before = new Set(list(software.previous));
     const after = new Set(list(software.packages));
+    const named = names => {
+        const result = new Set(names);
+        for (const app of list(apps))
+            if (app && packageKey(app) !== app.attribute && result.has(packageKey(app)))
+                result.add(app.attribute);
+        return Array.from(result).sort();
+    };
     return {
-        installs: Array.from(after).filter(name => !before.has(name)).sort(),
-        removals: Array.from(before).filter(name => !after.has(name)).sort()
+        installs: named(Array.from(after).filter(name => !before.has(name))),
+        removals: named(Array.from(before).filter(name => !after.has(name)))
     };
 }
 
@@ -491,7 +570,7 @@ function roleOption(option, present, context) {
         source = "installed";
     else if (option.included)
         source = "missing";
-    else if (option.attribute && !option.unavailable)
+    else if (option.attribute && !option.unavailable && !archFlathub(option))
         source = option.free === false ? "vendor" : "nixos";
     else if (option.flathub && value.flathubOn)
         source = "flathub";
@@ -658,7 +737,7 @@ function entryIds(ids) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-    list, index, byPopularity, popular, inCategory, featured, editorsChoice, similar, profileApps, collection,
+    list, index, packageKey, archFlathub, flathubOf, deliveries, queueKey, byPopularity, popular, inCategory, featured, editorsChoice, similar, profileApps, collection,
     terms, searchApps, morePackages, installedGroups, selectedPackage, queued, toggle, withAll, installs, removals, prune,
     change, queueState, verdict, PREPARING, FINISHED, FAILED, owns, phase, blocked, changed, progress, failureKind, appUpdates,
     size, parseHex, luminance, darkInk, mix, brand, paragraphs, license, host, screenshots, GLYPH_FALLBACKS, glyph,

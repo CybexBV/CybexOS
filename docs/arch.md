@@ -21,7 +21,7 @@ One ESP and one Btrfs filesystem (inside LUKS when the disk is encrypted):
 | `/` = `@roots/<id>` | `/usr`, `/etc`, `/boot`, and pacman's database in `/usr/lib/sysimage/pacman` | No: one snapshot per update |
 | `/var` = `@var` | `/var/lib`, service state, `/var/lib/cybexos` | Yes |
 | `/var/log` = `@var_log` | Logs | Yes |
-| `/var/cache/pacman` = `@var_cache_pacman` | Downloaded packages | Yes |
+| `/var/cache/pacman/pkg` = `@var_cache_pacman` | pacman's package cache (downloaded packages) | Yes |
 | `/home` = `@home` | People's files | Yes |
 
 pacman's database normally lives in `/var/lib/pacman`. Cybex OS sets
@@ -42,11 +42,14 @@ root.
 1. **Snapshot.** Make `@roots/<new-id>` as a writable Btrfs snapshot of the
    running root, and mark it `staging`.
 2. **Private namespace.** Mount the new root in a private mount namespace,
-   with `@var_cache_pacman` for downloads. Nothing it does is visible to the
-   running system, and the running root is never written.
-3. **One pinned mirror.** All packages for this update come from one mirror
-   at one snapshot, recorded in the transaction. A stage never mixes two
-   mirror states, so a half-synced mirror can't produce a broken upgrade.
+   with `@var_cache_pacman` at `/var/cache/pacman/pkg` for downloads. Nothing
+   it does is visible to the running system, and the running root is never
+   written.
+3. **One pinned mirror.** All of Arch's packages for this update come from
+   the day of Arch's archive the canary tested (`testedSnapshotUrl`, see
+   [Canary and hold](#canary-and-hold)), recorded in the transaction. A stage
+   never mixes two mirror states, so a half-synced mirror can't produce a
+   broken upgrade.
 4. **Keyring first.** Upgrade `archlinux-keyring` in the new root before
    anything else, so packages signed by new keys verify.
 5. **Upgrade.** `pacman -Syu` against the pinned mirror, with Arch's
@@ -61,8 +64,8 @@ root.
    fails the stage rather than leave a desktop that won't load the plugin.
 8. **Reconcile `/etc`.** For each file, merge three versions: the packaged
    default the running root started from, the running root's file, and the
-   new package's default. Local edits are kept. A real conflict stops the
-   stage and names the file.
+   new package's default. Local edits are kept. This runs when the staged
+   root is applied (see [`/etc` conflicts](#etc-conflicts)).
 9. **Accounts.** Copy human accounts (`UID >= 1000`) in `passwd`, `shadow`,
    `group` and `gshadow` from the running root. System accounts follow the
    packages.
@@ -75,6 +78,25 @@ While a root is `awaiting-boot`, `cybexos-password` refuses password changes
 until the machine restarts so LUKS2 and `/etc/shadow` cannot fall out of sync.
 Human-account entries (`UID >= 1000`) are reconciled at apply and on rollback
 so newer passwords survive both.
+
+### `/etc` conflicts
+
+A real conflict (the person and the new package both changed the same lines)
+stops the apply and names the files. Nothing is guessed:
+
+- `/var/lib/cybexos/etc-conflicts.json` lists each conflict, and the new
+  package's proposed files wait under `/var/lib/cybexos/etc-conflicts/`.
+- The staged root stays ready, with the same review token. The person
+  chooses once for all conflicting files:
+  - `cybex update apply <id> <token> --etc-conflict keep-mine` keeps the
+    running root's files;
+  - `cybex update apply <id> <token> --etc-conflict take-new` takes the new
+    packages' files.
+- `cybex update stage <scope> --etc-conflict keep-mine|take-new` stages again
+  with that choice made in advance.
+
+`--etc-conflict` exists only on Arch Linux. `cybex doctor` reports open
+conflicts from the same file.
 
 ### Trial boot and rollback
 
@@ -122,21 +144,55 @@ takes effect at the next reboot, which the person chooses.
 
 ### Manifest anchoring
 
-Each `[cybexos]` publication is listed in a manifest signed offline with the
-project's Ed25519 key. The manifest names the repository database's hash and
-the package files' hashes. The updater refuses `[cybexos]` data the manifest
-does not vouch for, in addition to pacman's own package signatures.
+Each `[cybexos]` publication is an immutable generation
+(`arch/<channel>/gen/<n>/x86_64/`), listed in the channel manifest
+`channels/<channel>.json`. That manifest is signed offline with the project's
+Ed25519 release key (`cybexos-release-1`). It names:
+
+- the generation's repository address and a serial that only grows,
+- the SHA-256 of the repository database (`dbSha256`) and of its GPG
+  signature (`dbSigSha256`),
+- the SHA-256 of every package file.
+
+The database signature is mandatory. `arch/repo/publish-repo` refuses to
+publish a live generation without one (an unsigned database is allowed only
+in a dry-run test bundle), and machines refuse a manifest without
+`dbSigSha256`. pacman checks the signature too
+(`SigLevel = Required DatabaseRequired` for `[cybexos]`), against the
+`cybexos-keyring` package whose hash the manifest holds. The updater refuses
+`[cybexos]` data the manifest does not vouch for, in addition to pacman's own
+package signatures, and never accepts a serial older than one it has seen
+(`/var/lib/cybexos/arch-manifest-state.json`).
 
 ### Canary and hold
 
 `arch-canary.yml` runs daily (owner's decision, 2026-12-19). It stages an
-update from that day's mirror snapshot in a disposable VM, trial-boots it and
-checks the desktop.
+update from that day's snapshot of Arch's archive
+(`https://archive.archlinux.org/repos/YYYY/MM/DD/`) in a disposable VM,
+trial-boots it and checks the desktop. It publishes its verdict as a second,
+separate record, `channels/<channel>-hold.json`, signed with the canary's own
+key (`arch-canary-1`). That key can only sign hold records: it can never sign
+a channel manifest, and the release key never signs a hold record.
 
-- On failure it sets the `hold` flag in the signed manifest for that snapshot.
-  Machines that see `hold` skip staging until the flag clears, and the
-  updater says why.
-- On a pass it clears the flag.
+- **Pass:** the record is open (`hold: false`) and names the snapshot it
+  tested (`testedSnapshotUrl`). Machines then stage from exactly that day of
+  the archive, not from a live mirror, so they get what the canary booted.
+- **Failure:** the record holds (`hold: true`, with a reason). Machines skip
+  staging until the next pass, and the updater says why. The offline manifest
+  can hold a channel too; a canary pass never lifts that.
+- **Order only moves forward.** The hold record has its own growing serial,
+  and its tested snapshot date may not go back. Each machine records the
+  newest of both it has seen (`holdChannels`, `testedSnapshotDates` in
+  `arch-manifest-state.json`) and refuses anything older.
+- **Fail closed.** While a canary key is active (built in, or provided for a
+  test), the hold record must be there and verify. Without an active canary
+  key the updater and installer refuse the channel outright, unless a test
+  medium sets `CYBEXOS_ALLOW_UNPROVISIONED_CANARY=1`.
+- **Calm pause when it goes quiet.** A hold record is valid for 48 hours from
+  when it was issued; the daily canary renews it. A missing (HTTP 404) or
+  expired record pauses updates the same way a hold does: Software Update
+  shows a calm "Updates paused while today's Arch snapshot is checked", not an
+  error, and staging resumes once a fresh record arrives.
 - It publishes no release and pushes nothing to `main`. NixOS release checks
   stay manual (dispatched `nixos.yml`, see [releasing.md](releasing.md)).
 
@@ -157,17 +213,59 @@ touches files Cybex OS does not manage.
 
 The shared live ISO installs both bases. When the person picks Arch Linux:
 
-1. The installer partitions and formats the disk (ESP, optional LUKS, Btrfs
+1. **Review.** The installer fetches and verifies the channel manifest and
+   the canary's hold record, and refuses a held channel. The review binds the
+   generation it showed: the manifest serial, the repository, the mirror, the
+   hold record's serial and the tested snapshot. The confirmation token
+   carries that binding.
+2. **Downloads, nothing erased yet.** It downloads Arch's
+   `archlinux-bootstrap` tarball from an ordinary Arch mirror and verifies it
+   against Arch's release signing key before unpacking it. The ISO doesn't
+   carry an Arch system, so it never installs a stale one. It then downloads
+   the `[cybexos]` database (and its signature) and checks both against the
+   manifest's hashes. The checked copy stays in the bootstrap, at
+   `/var/lib/cybexos-install/repo`, for pacstrap to read. pacman reads it as
+   its unprivileged download user (`alpm`), so every directory down to it is
+   `0755` and each file `0644`, whatever the installer's own private umask.
+3. **Recheck before erasing.** Both signed records are fetched again: none
+   may be older than before, the manifest serial must be the reviewed one
+   (a mirrored `[cybexos]` has one address for every generation), and a new
+   hold stops the installation. The installer also checks that pacman's
+   download user can read the verified database. Any failure stops here with
+   "Nothing has been erased".
+4. **Disk.** It partitions and formats the disk (ESP, optional LUKS, Btrfs
    with the subvolumes above).
-2. It downloads the `archlinux-bootstrap` tarball from an Arch mirror and
-   verifies it against Arch's release signing key before unpacking it. The
-   ISO doesn't carry an Arch system, so it never installs a stale one.
-3. Inside the bootstrap environment, pacman installs the base system, the
-   `linux` kernel and Cybex OS from the pinned mirror into `@roots/<first-id>`,
-   with the same steps as an update (keyring first, DKMS, `/etc` and
-   `machine.json`).
-4. It writes the standalone GRUB and the blob store to `/efi` and marks the
-   first root confirmed.
+5. **Packages.** Inside the bootstrap, pacstrap installs the base system, the
+   `linux` kernel and Cybex OS into `@roots/<first-id>`. Arch's packages come
+   from the canary's tested snapshot; `[cybexos]`'s database comes only from
+   the verified copy, and its packages are checked against it. The installed
+   machine's own `/etc/pacman.d/mirrorlist` names the ordinary mirror; later
+   updates pin each stage to the snapshot of the day.
+6. **Settings.** The same steps as an update follow: `machine.json`, DKMS,
+   `/etc`. The chosen locale is enabled in `/etc/locale.gen`, `locale.conf`
+   names it, and `locale-gen` builds it in the new root; the installation
+   stops if `locale -a` does not then list it.
+7. **Boot.** It writes the standalone GRUB and the blob store to `/efi` and
+   marks the first root confirmed.
+
+Installer settings for testing and special set-ups:
+
+- `CYBEXOS_EXTRA_KERNEL_PARAMS` (whitespace-separated), `--serial-console`
+  and a plan's `extraKernelParams` add kernel parameters to every boot entry,
+  for example a serial console in VM qualification. They are saved in
+  `machine.json`, so later roots keep them. They are checked by
+  `machine.json`'s own validator, so the installer and the updater accept the
+  same ones: at most 16, and never one that sets what Cybex OS decides itself
+  (the root, `init`, disk unlock, security modules, lockdown, mitigations, or
+  a rescue or emergency target).
+- `CYBEXOS_ARCH_MIRROR` chooses the Arch mirror; it then also serves
+  pacstrap instead of the tested snapshot.
+- `CYBEXOS_ARCH_REPO_URL` downloads `[cybexos]` from a mirror. Its database
+  must still match the signed manifest, and the machine keeps the signed
+  address.
+- `CYBEXOS_TEST_CA_FILE` names a PEM certificate authority that only the
+  bootstrap trusts, for a VM test's local HTTPS mirror. It is installed
+  right before pacman's first download; the new root never gets it.
 
 Secure Boot stays unsupported on Arch as on NixOS: people turn it off
 themselves before installing.

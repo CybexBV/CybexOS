@@ -231,6 +231,32 @@ test("Software Update gates the NixOS-only choices on the base's capabilities", 
         assert.match(read(file), /separateSources/, file);
 });
 
+test("Software installs Arch Linux apps by their pacman package, and Flathub's through Flathub", () => {
+    // Software.qml: the queue carries each app's package; the change stages packages.
+    const software = read("Common/Software.qml");
+    assert.match(software, /let nextCatalogue = Helpers\.deliveries\(value\);/);
+    assert.match(software, /nextCatalogue = Object\.assign\(\{\}, nextCatalogue,/, "a preview merge keeps the deliveries");
+    assert.match(software, /root\.queue = Helpers\.prune\(root\.queue, nextCatalogue\);/);
+    assert.match(software, /function queued\(attribute\) \{ return Helpers\.queued\(queue, attribute, packageOf\(attribute\)\); \}/);
+    assert.match(software, /key !== attribute \? \{ package: key \} : \{\}/, "NixOS items keep their old shape");
+    assert.match(software, /function toggleInstall\(attribute\) \{\s*if \(!attribute \|\| queueFrozen \|\| viaFlathubOnly\(attribute, "install"\)\)/);
+    assert.match(software, /function toggleRemove\(attribute\) \{\s*if \(!attribute \|\| queueFrozen \|\| viaFlathubOnly\(attribute, "remove"\)\)/);
+    assert.match(software, /const request = Helpers\.change\(catalogue\.desired, queue\);/);
+    assert.match(software, /return Helpers\.changed\(deployment, apps\);/);
+    assert.match(software, /function viaFlathub\(app\) \{ return !!app && !app\.installed && !!flathubApp\(Helpers\.flathubOf\(app\)\); \}/);
+    // AppPage: an Arch app from Flathub gets Flathub's own Install and Open instead of the queue's action.
+    const page = read("Software/AppPage.qml");
+    assert.match(page, /readonly property bool archFlathub: OsBase\.arch && \(Helpers\.archFlathub\(app\)/);
+    assert.match(page, /readonly property bool flathubDirect: archFlathub && app\.installed !== true && Helpers\.flathubId\(Helpers\.flathubOf\(app\)\)/);
+    assert.match(page, /AppAction \{\s*id: primaryAction\s*objectName: "softwareAppPrimary"\s*visible: primaryAction\.mode !== "none" && !root\.flathubDirect/);
+    assert.match(page, /FlathubAction \{\s*id: flathubAction\s*objectName: "softwareAppFlathubInstall"\s*visible: root\.flathubDirect && flathubAction\.mode !== "none"\s*entry: root\.flathubDirect \? \(\{ id: Helpers\.flathubOf\(root\.app\), name: root\.app\.name \|\| "" \}\) : null/);
+    assert.match(page, /onTriggered: Software\.toggleRemove\(root\.app\.attribute\)/, "Remove asks by attribute; Software stages the package");
+    assert.match(page, /code: root\.archFlathub \? Helpers\.flathubOf\(root\.app\)\s*: \(OsBase\.arch \? root\.app\.archPackage : ""\) \|\| root\.app\.attribute/);
+    const words = untranslated(page);
+    assert.match(words, /if \(archFlathub\)\s*return "From Flathub, an app store for Linux\./);
+    assert.match(words, /"Flathub isn't available on this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
+});
+
 test("Settings speak Arch Linux's words where they differ", () => {
     const storage = untranslated(read("Settings/StoragePage.qml"));
     assert.match(storage, /immediateMaintenancePolicy/);
