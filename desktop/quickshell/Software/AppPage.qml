@@ -498,7 +498,9 @@ PageScroll {
                 FactRow {
                     width: parent.width
                     label: I18n.tr("Updates")
-                    value: I18n.tr("With Software Update")
+                    // A Flathub app updates in Software's Updates tab, never with the system.
+                    value: root.archFlathub || root.viaFlathub ? I18n.tr("In Software's Updates tab")
+                        : I18n.tr("With Software Update")
                 }
                 FactRow {
                     width: parent.width

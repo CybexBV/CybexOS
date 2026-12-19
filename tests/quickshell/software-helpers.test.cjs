@@ -123,9 +123,16 @@ test("on Arch Linux a mapped app is queued, pruned and staged by its pacman pack
     assert.deepEqual(H.toggle(queue, { attribute: "libreoffice-fresh", action: "remove" }).map(row => [row.attribute, row.action]),
         [["libreoffice-fresh", "remove"]], "a different request replaces it");
     assert.deepEqual(H.withAll(queue, [{ attribute: "libreoffice-fresh", action: "install" }]), queue);
-    // After a shell restart the change reads back by package, and names each app's attribute too.
+    // After a shell restart the change reads back by package, and names each mapped app once, by its
+    // attribute (QueueBar's chips, AppAction's Installing…), never by its pacman name as well.
     assert.deepEqual(H.changed({ software: { packages: ["dbeaver", "libreoffice-fresh"], previous: ["dbeaver", "zed"] } }, [zed, office]),
-        { installs: ["libreoffice", "libreoffice-fresh"], removals: ["zed", "zed-editor"] });
+        { installs: ["libreoffice"], removals: ["zed-editor"] });
+    assert.deepEqual(H.changed({ software: { packages: ["libreoffice-fresh", "meld", "zed"], previous: [] } }, [zed, office, vscode]),
+        { installs: ["libreoffice", "meld", "zed-editor"], removals: [] }, "a package no app maps to keeps its own name");
+    assert.deepEqual(H.changed({ software: { packages: ["zed"], previous: [] } }, [zed, { ...zed, id: "zed-2", attribute: "zed-2" }]),
+        { installs: ["zed-2", "zed-editor"], removals: [] }, "two apps with one package both read as in flight");
+    assert.deepEqual(H.changed({ software: { packages: ["constructor", "toString"], previous: [] } }, [zed]),
+        { installs: ["constructor", "toString"], removals: [] });
     assert.deepEqual(H.changed({ software: { packages: ["gimp", "git"], previous: ["git", "hello"] } }, apps),
         { installs: ["gimp"], removals: ["hello"] }, "NixOS reads exactly as before");
     // Search: a repository result an app already shows by its pacman name is not listed again.

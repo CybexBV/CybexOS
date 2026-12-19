@@ -375,18 +375,29 @@ function blocked(m) {
     return "";
 }
 
-// Installs and removals a staged software change makes. With the catalogue's
-// apps, an Arch Linux package the change names also names its app's
-// attribute, as views ask (zed brings zed-editor).
+// Installs and removals a staged software change makes, by catalogue
+// attribute, as views and the queue bar name apps. A staged change on Arch
+// Linux holds pacman packages: one a catalogue app maps to reads as that
+// app's attribute instead (zed is zed-editor), never as both, so a change
+// adopted after a shell restart lists each app once.
 function changed(deployment, apps) {
     const software = (deployment || {}).software || {};
     const before = new Set(list(software.previous));
     const after = new Set(list(software.packages));
+    const attributes = new Map();
+    for (const app of list(apps)) {
+        const key = packageKey(app);
+        if (!app || typeof app.attribute !== "string" || app.attribute === "" || key === app.attribute)
+            continue;
+        if (!attributes.has(key))
+            attributes.set(key, []);
+        attributes.get(key).push(app.attribute);
+    }
     const named = names => {
-        const result = new Set(names);
-        for (const app of list(apps))
-            if (app && packageKey(app) !== app.attribute && result.has(packageKey(app)))
-                result.add(app.attribute);
+        const result = new Set();
+        for (const name of names)
+            for (const attribute of attributes.get(name) || [name])
+                result.add(attribute);
         return Array.from(result).sort();
     };
     return {

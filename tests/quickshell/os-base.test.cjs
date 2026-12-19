@@ -254,6 +254,14 @@ test("Software installs Arch Linux apps by their pacman package, and Flathub's t
     assert.match(page, /code: root\.archFlathub \? Helpers\.flathubOf\(root\.app\)\s*: \(OsBase\.arch \? root\.app\.archPackage : ""\) \|\| root\.app\.attribute/);
     const words = untranslated(page);
     assert.match(words, /if \(archFlathub\)\s*return "From Flathub, an app store for Linux\./);
+    // Updates: a Flathub app updates in Software's Updates tab; a system app with Software Update.
+    assert.match(words, /label: "Updates"\s*(?:\/\/[^\n]*\s*)?value: root\.archFlathub \|\| root\.viaFlathub \? "In Software's Updates tab"\s*: "With Software Update"/);
+    // AppAction: in flight by attribute (flowChange is in attribute space), and a Flathub app that
+    // cannot install here (Flathub off, proprietary apps off, no build) is Unavailable.
+    const action = read("Software/AppAction.qml");
+    assert.match(action, /&& Software\.flowChange\.installs\.includes\(attribute\)/);
+    assert.doesNotMatch(action, /flowChange\.installs\.includes\(Helpers\.packageKey/);
+    assert.match(action, /readonly property string flathubMode: \["off", "unfree", "unsupported", "unavailable"\]\.includes\(flathubState\)\s*\? "unavailable" : flathubState/);
     assert.match(words, /"Flathub isn't available on this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
 });
 

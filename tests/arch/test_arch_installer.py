@@ -89,6 +89,17 @@ def hardware(**changes):
     return value
 
 
+def declaration(candidate, facts):
+    """The machine.json the installer writes for this plan and hardware."""
+    return installer.arch_machine(candidate, facts, PROFILES, channel='stable', version='2.0.3')
+
+
+def desired(candidate, facts):
+    """What the updater reconciles the same machine.json to (machine.desired_system_packages)."""
+    return arch_machine.desired_system_packages(
+        arch_machine.validate_machine_config(declaration(candidate, facts), profiles_doc=PROFILES), profiles_doc=PROFILES)
+
+
 def gpg_status(primary=FINGERPRINT, kind='GOODSIG'):
     return ('[GNUPG:] NEWSIG\n'
             f'[GNUPG:] KEY_CONSIDERED {primary} 0\n'
@@ -767,7 +778,7 @@ class GeneratedFileTests(unittest.TestCase):
                           nvidiaPrime={'enable': True, 'nvidiaBusId': 'PCI:1:0:0', 'amdgpuBusId': 'PCI:6:0:0', 'intelBusId': ''},
                           support={'profileId': 'hp-zbook-ultra-g1a', 'status': 'experimental'})
         steam = plan(features={**plan()['features'], 'steam': True})
-        packages = installer.arch_packages(steam, nvidia, PROFILES, ['zed'], cpuinfo=cpu)
+        packages = installer.arch_packages(declaration(steam, nvidia), PROFILES, ['zed'], cpuinfo=cpu)
         for name in ('base', 'linux', 'linux-firmware', 'btrfs-progs', 'cybexos-system', 'cybexos-desktop',
                      'cybexos-lifecycle', 'amd-ucode', 'cybexos-feature-developer', 'cybexos-feature-docker',
                      'cybexos-feature-steam', 'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control',
@@ -776,9 +787,47 @@ class GeneratedFileTests(unittest.TestCase):
         for name in ('intel-ucode', 'cybexos-feature-podman', 'linux-firmware-nvidia', 'linux-lts'):
             self.assertNotIn(name, packages)
         self.assertEqual(len(packages), len(set(packages)))
-        plain = installer.arch_packages(plan(), hardware(gpuVendors=None), PROFILES, cpuinfo=cpu)
+        plain = installer.arch_packages(declaration(plan(), hardware(gpuVendors=None)), PROFILES, cpuinfo=cpu)
         self.assertIn('intel-media-driver', plain, 'unknown graphics get the Intel media driver, as on NixOS')
         self.assertNotIn('cybexos-feature-steam', plain)
+
+    def test_installed_packages_are_the_ones_every_update_reconciles_to(self):
+        """pacstrap installs exactly machine.desired_system_packages for features, graphics and hardware."""
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-cpu-')
+        self.addCleanup(directory.cleanup)
+        cpu = Path(directory.name) / 'cpuinfo'
+        cpu.write_text('processor\t: 0\nvendor_id\t: GenuineIntel\n')
+        base = set(installer.ARCH_BASE_PACKAGES) | {'intel-ucode'}
+        prime = {'enable': True, 'nvidiaBusId': 'PCI:1:0:0', 'amdgpuBusId': 'PCI:6:0:0', 'intelBusId': ''}
+        machines = {
+            'amd': hardware(gpuVendors=['amd']),
+            'intel': hardware(gpuVendors=['intel']),
+            'unknown graphics': hardware(gpuVendors=None),
+            'nvidia with prime': hardware(nvidia=True, gpuVendors=['amd', 'nvidia'], nvidiaPrime=prime),
+            'nvidia alone': hardware(nvidia=True, gpuVendors=['nvidia']),
+            # The updater resolves a profile from the SKU or the ZBook flag whatever the support status says.
+            'xps by sku, not qualified': hardware(xps=True, sku='0E54', support={'profileId': None, 'status': 'generic'}),
+            'zbook, not qualified': hardware(zbookUltraG1a=True, gpuVendors=['amd'],
+                                             support={'profileId': 'hp-zbook-ultra-g1a', 'status': 'detected'}),
+        }
+        for profile in PROFILES['profiles']:
+            machines[profile] = hardware(support={'profileId': profile, 'status': 'experimental'})
+        for steam in (False, True):
+            features = plan(features={**plan()['features'], 'steam': steam, 'podman': True, 'tailscale': True})
+            for name, facts in machines.items():
+                with self.subTest(machine=name, steam=steam):
+                    wanted = desired(features, facts)
+                    packages = installer.arch_packages(declaration(features, facts), PROFILES, ['zed'], cpuinfo=cpu)
+                    self.assertEqual(set(packages) - base - {'zed'}, set(wanted))
+                    self.assertEqual(installer.arch_system_packages(declaration(features, facts), PROFILES), list(wanted))
+                    self.assertEqual(len(packages), len(set(packages)))
+        # The cases the installer used to get wrong: a profile option's packages and an unqualified XPS.
+        self.assertIn('intel-lpmd', desired(plan(), machines['dell-xps-13-dx13260-ptl']))
+        self.assertIn('cybexos-hardware-dell-xps-2026',
+                      installer.arch_packages(declaration(plan(), machines['xps by sku, not qualified']), PROFILES, cpuinfo=cpu))
+        steam = plan(features={**plan()['features'], 'steam': True})
+        for name in ('lib32-vulkan-radeon', 'lib32-nvidia-utils', 'cybexos-hardware-nvidia-open', 'switcheroo-control'):
+            self.assertIn(name, desired(steam, machines['nvidia with prime']), name)
 
     def test_proprietary_applications_and_vendor_only_apps_come_from_vendor_recipes(self):
         recipes = {'chrome': 'chrome', 'google-chrome': 'chrome', '1password': '1password',
@@ -1011,6 +1060,15 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(installation['arch']['appsLater'], ['bruno'])
         self.assertEqual(installation['arch']['vendorApps'], ['chrome', '1password', 'claude-code', 'chatgpt'])
         self.assertEqual(json.loads((state / 'software-selected.json').read_text()), {'schema': 1, 'packages': ['dbeaver', 'meld', 'zed']})
+        # Cybex OS's own feature and hardware packages, recorded for the root (a rollback to root 1) and in /var.
+        managed = sorted(desired(plan(arch=binding()), hardware()))
+        self.assertIn('cybexos-feature-docker', managed)
+        self.assertNotIn('zed', managed, 'apps are Software\'s, not managed features')
+        for path in (kept / 'etc/cybexos/managed-features.json', state / 'managed-features.json'):
+            self.assertEqual(json.loads(path.read_text()), {'schema': 1, 'packages': managed}, path)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644, path)
+            self.assertEqual(arch_machine.read_managed_features(path), set(managed), path)
+        self.assertTrue(set(managed) <= set(pacstrap), 'every managed package was installed')
         self.assertEqual(json.loads((state / 'arch-manifest-state.json').read_text())['channels'], {'stable': 7})
         self.assertFalse((state / 'arch-boot-journal.json').exists())
         self.assertFalse(self.temporary.exists(), 'the unmounted workspace is removed')

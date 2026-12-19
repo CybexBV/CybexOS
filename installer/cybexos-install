@@ -848,11 +848,6 @@ ARCH_MIRROR_PATTERN = r'https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%
 # The stock kernel from [core], firmware, Btrfs tools and Cybex OS itself.
 ARCH_BASE_PACKAGES = ('base', 'linux', 'linux-firmware', 'btrfs-progs', 'cybexos-system', 'cybexos-desktop',
                       'cybexos-lifecycle', 'cybexos-boot-theme')
-ARCH_FEATURE_PACKAGES = (('developer', 'cybexos-feature-developer'), ('docker', 'cybexos-feature-docker'),
-                         ('podman', 'cybexos-feature-podman'), ('steam', 'cybexos-feature-steam'),
-                         ('tailscale', 'cybexos-feature-tailscale'),
-                         ('connectedWidgets', 'cybexos-feature-connected-widgets'),
-                         ('localNetworkServices', 'cybexos-feature-lan-discovery'), ('assistant', 'cybexos-assistant'))
 ARCH_SUBVOLUMES = ('@roots', '@roots/1', '@var', '@home', '@var_log', '@var_cache_pacman')
 ARCH_MOUNTS = (('@var', 'var'), ('@home', 'home'), ('@var_log', 'var/log'), ('@var_cache_pacman', 'var/cache/pacman/pkg'))
 ARCH_BTRFS_OPTIONS = 'compress=zstd:3'
@@ -1237,33 +1232,30 @@ def arch_software(apps, catalogue, directory):
     return sorted(packages), later
 
 
-def arch_packages(plan, hardware, profiles, software=(), cpuinfo=Path('/proc/cpuinfo')):
-    """Everything pacstrap installs: the base, features, graphics, hardware profile and chosen apps."""
-    features = plan.get('features', {})
+def arch_system_packages(machine, profiles):
+    """The machine's feature, graphics and hardware profile packages, as the updater reconciles them.
+
+    Both come from machine.desired_system_packages on the same declaration, so
+    a fresh root and every later update agree on them, whatever the hardware's
+    support status. They are also what managed-features.json records.
+    """
+    from cybexos.backends.arch.machine import desired_system_packages, validate_machine_config
+    try:
+        return list(desired_system_packages(validate_machine_config(machine, profiles_doc=profiles),
+                                            profiles_doc=profiles))
+    except Failure as error:
+        raise Failure(f'{str(error).rstrip(".")}. Nothing has been erased.') from error
+
+
+def arch_packages(machine, profiles, software=(), cpuinfo=Path('/proc/cpuinfo')):
+    """Everything pacstrap installs: the base, microcode, the machine's own packages (arch_system_packages) and chosen apps."""
     packages = list(ARCH_BASE_PACKAGES)
     vendor = ''
     with contextlib.suppress(OSError):
         vendor = next((line.split(':', 1)[1].strip() for line in Path(cpuinfo).read_text().splitlines()
                        if line.startswith('vendor_id')), '')
     packages += {'GenuineIntel': ['intel-ucode'], 'AuthenticAMD': ['amd-ucode']}.get(vendor, [])
-    packages += [name for key, name in ARCH_FEATURE_PACKAGES if features.get(key)]
-    vendors = hardware.get('gpuVendors')
-    for key in (vendors if isinstance(vendors, list) else ['unknown']):
-        spec = profiles.get('gpuVendors', {}).get(key) or {}
-        if key == 'nvidia':
-            if hardware.get('nvidia') and plan['nvidiaOpen']:
-                spec = profiles['drivers']['nvidia-open']
-                packages.append(spec['package'])
-                if (hardware.get('nvidiaPrime') or {}).get('enable'):
-                    packages += (spec.get('prime') or {}).get('packages', [])
-            else:
-                spec = spec.get('withoutDriver') or {}
-        packages += spec.get('packages', [])
-        if features.get('steam'):
-            packages += spec.get('steamPackages', [])
-    profile = arch_profile_id(hardware, profiles)
-    if profile and profiles['profiles'][profile].get('package'):
-        packages.append(profiles['profiles'][profile]['package'])
+    packages += arch_system_packages(machine, profiles)
     packages += list(software)
     packages = list(dict.fromkeys(packages))
     if any(not isinstance(name, str) or not install_features.PACKAGE.fullmatch(name) for name in packages):
@@ -1610,9 +1602,15 @@ def arch_install_vendor_apps(run, bootstrap, target, names, *, network):
     return installed, pending
 
 
-def arch_inventories(target, manifest, version, chosen):
-    """/etc/cybexos/components.json and software.json, as the updater writes them for each root."""
+def arch_inventories(target, manifest, version, chosen, managed):
+    """/etc/cybexos/components.json and software.json, as the updater writes them for each root.
+
+    `managed` (arch_system_packages) is what managed-features.json records:
+    the packages Cybex OS installed for features and hardware, which a later
+    update may remove when they are switched off.
+    """
     from cybexos.backends.arch import software
+    from cybexos.backends.arch.machine import DEFAULT_MANAGED_FEATURES_PATH, MANAGED_FEATURES_REL, write_managed_features
     from cybexos.backends.arch.staging import _manifest_snapshot_label
     state = target / 'var/lib/cybexos'
     mkdir_public(state, target)
@@ -1620,6 +1618,8 @@ def arch_inventories(target, manifest, version, chosen):
     # /var is shared by every root; root 1's own copy keeps Software's choices
     # in step with its packages when the machine rolls back to it.
     atomic(target / 'etc/cybexos/software-selected.json', {'schema': 1, 'packages': chosen}, 0o644)
+    for path in (target / MANAGED_FEATURES_REL, target / DEFAULT_MANAGED_FEATURES_PATH.relative_to('/')):
+        write_managed_features(packages=managed, path=path)
     atomic(target / 'etc/cybexos/components.json',
            software.build_components_manifest(target, snapshot_label=_manifest_snapshot_label(manifest),
                                               cybexos_version=version), 0o644)
@@ -1737,7 +1737,8 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                            repo_url=manifest['repoUrl'].rstrip('/') + '/', extra_kernel_params=extra_params)
     catalogue = software_catalogue('arch')
     chosen, later = arch_software(plan.get('software', {'apps': []})['apps'], catalogue, software_directory())
-    packages = arch_packages(plan, hardware, profiles, chosen)
+    managed = arch_system_packages(machine, profiles)
+    packages = arch_packages(machine, profiles, chosen)
     try:
         bootstrap = arch_prepare(run, binding, manifest, workspace)
         atomic(bootstrap / ARCH_TARGET_CONF.lstrip('/'), arch_target_conf(machine, binding, profiles).encode(), 0o644)
@@ -1872,7 +1873,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 # Every out-of-tree module must be built for the kernel it boots.
                 arch_target(run, bootstrap, target, '/usr/lib/cybexos/cybexos-dkms-check', '--kernel', kernel, timeout=600)
                 arch_verify_root(target, kernel)
-                arch_inventories(target, manifest, version, chosen)
+                arch_inventories(target, manifest, version, chosen, managed)
                 stage(5, 'Setting up your account and keyboard preferences…')
                 arch_target(run, bootstrap, target, 'groupadd', '-r', '-f', 'networkmanager')
                 arch_target(run, bootstrap, target, 'useradd', '-m', '-G', 'wheel,networkmanager,video', '-s', '/usr/bin/fish',

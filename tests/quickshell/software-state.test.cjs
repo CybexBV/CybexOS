@@ -111,6 +111,68 @@ test('on NixOS Software queues exactly as before: the attribute is the package',
     assert.deepEqual(software.flathub, []);
 });
 
+// AppAction.qml's own bindings (its readonly properties, text and enabled),
+// evaluated in order against a stand-in Software.
+function appAction(app, software = {}, extra = {}) {
+    const source = read('Software/AppAction.qml');
+    const Helpers = require(path.join(shellDir, 'Common/SoftwareHelpers.js'));
+    const context = Object.assign({
+        Helpers, app, direct: false, prominent: false, OsBase: {arch: true},
+        I18n: {tr: text => text, format: (text, args) => text.replace(/%(\d)/g, (_, n) => args[n - 1])},
+        Software: Object.assign({
+            previewed: false, loaded: true, checks: {}, queue: [], queueFrozen: false, phase: 'idle', blockReason: '',
+            flowChange: {installs: [], removals: []}, flathubBusy: false,
+            queued: () => '', flathubMode: () => 'install', viaFlathub: () => false, canOpenApp: () => true
+        }, software)
+    }, extra);
+    vm.createContext(context);
+    const bindings = [...source.matchAll(/^    (?:readonly property \w+ (\w+)|(text|enabled)): ([^]*?)(?=\n    \S)/gm)];
+    assert.ok(bindings.some(binding => binding[1] === 'inFlight') && bindings.some(binding => binding[2] === 'text'));
+    for (const [, name, plain, expression] of bindings)
+        context[name || plain] = vm.runInContext('(' + expression + ')', context);
+    return context;
+}
+
+test('an Arch app in flight reads as installing by its attribute, live and after a shell restart', () => {
+    const Helpers = require(path.join(shellDir, 'Common/SoftwareHelpers.js'));
+    const office = {id: 'libreoffice', attribute: 'libreoffice', archPackage: 'libreoffice-fresh', delivery: 'native',
+        name: 'LibreOffice', installed: false, unavailable: ''};
+    // Live: Software.flowChange comes from the queue's items, by attribute.
+    const live = {installs: ['libreoffice'], removals: []};
+    assert.equal(appAction(office, {phase: 'preparing', flowChange: live}).text, 'Installing…');
+    assert.equal(appAction(office, {phase: 'ready', flowChange: live}).text, 'Ready to install');
+    // After a shell restart: read back from the deployment's pacman packages.
+    const adopted = Helpers.changed({software: {packages: ['dbeaver', 'libreoffice-fresh'], previous: ['dbeaver']}}, [office]);
+    const action = appAction(office, {phase: 'installing', flowChange: adopted});
+    assert.equal(action.inFlight, true);
+    assert.equal(action.text, 'Installing…');
+    assert.equal(appAction(office, {phase: 'preparing', flowChange: {installs: ['libreoffice-fresh'], removals: []}}).inFlight,
+        false, 'flowChange names attributes, never pacman packages');
+    assert.equal(appAction(office).text, 'Add to queue', 'nothing in flight');
+    // NixOS: the attribute is the package, as before.
+    const gimp = {id: 'gimp', attribute: 'gimp', name: 'GIMP', installed: false, unavailable: ''};
+    const nixos = {OsBase: {arch: false}};
+    assert.equal(appAction(gimp, {phase: 'preparing', flowChange: {installs: ['gimp'], removals: []}}, nixos).text,
+        'Installing…');
+    assert.equal(appAction(gimp, {}, nixos).text, 'Add to queue');
+});
+
+test('an Arch app from Flathub that cannot install here reads Unavailable, never Add to queue', () => {
+    const vscode = {id: 'vscode', attribute: 'vscode', archPackage: null, delivery: 'flathub', name: 'Visual Studio Code',
+        appstream: 'com.visualstudio.code', flathub: 'com.visualstudio.code', installed: false, unavailable: 'flathub'};
+    for (const state of ['off', 'unfree', 'unsupported']) {
+        const action = appAction(vscode, {flathubMode: () => state});
+        assert.equal(action.archFlathub, true, state);
+        assert.deepEqual([action.mode, action.text, action.enabled, action.adds, action.installsNow],
+            ['unavailable', 'Unavailable', false, false, false], state);
+    }
+    const install = appAction(vscode);
+    assert.deepEqual([install.mode, install.text, install.enabled], ['install', 'Install', true]);
+    assert.deepEqual([appAction(vscode, {flathubMode: () => 'open'}).text, appAction(vscode, {flathubMode: () => 'installing'}).text],
+        ['Open', 'Installing…']);
+    assert.equal(appAction(vscode, {flathubBusy: true}).enabled, false, 'another Flathub change is running');
+});
+
 test('an Arch catalogue refresh keeps Flathub apps off the queue and prunes by pacman package', () => {
     const source = read('Common/Software.qml');
     const handler = source.match(/id: loader\s+onCompleted: (\(\) => \{[\s\S]*?)\n        }\n/)[1] + '\n}';

@@ -32,10 +32,17 @@ SoftwareButton {
         && (Helpers.archFlathub(app) || (verdict !== null && verdict.state === "unavailable" && verdict.reason === "flathub"))
         && Helpers.flathubId(flathubId)
     readonly property var flathubEntry: archFlathub ? ({ id: flathubId, name: app.name || "" }) : null
-    readonly property string flathubMode: flathubEntry ? Software.flathubMode(flathubEntry) : "none"
+    // Flathub turned off or unreachable ("off"), proprietary apps turned off
+    // ("unfree") or no build for this computer ("unsupported"): Unavailable,
+    // never an action that does nothing.
+    readonly property string flathubState: flathubEntry ? Software.flathubMode(flathubEntry) : "none"
+    readonly property string flathubMode: ["off", "unfree", "unsupported", "unavailable"].includes(flathubState)
+        ? "unavailable" : flathubState
+    // flowChange names apps by attribute, live and after a shell restart
+    // (Helpers.changed), also when the Arch package differs.
     readonly property bool inFlight: attribute !== "" && !app.installed && !archFlathub
         && ["checking", "authorizing", "preparing", "ready", "installing"].includes(Software.phase)
-        && Software.flowChange.installs.includes(Helpers.packageKey(app))
+        && Software.flowChange.installs.includes(attribute)
     // The shipped catalogue shown before the machine's (Software.previewed)
     // doesn't know what is installed: no action until it does.
     readonly property string mode: !app || Software.previewed ? "none"

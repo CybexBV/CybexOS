@@ -62,10 +62,24 @@ root.
    exact Hyprland build in the new root. The updater compares the plugin's
    recorded Hyprland ELF Build-ID with the installed Hyprland's; a mismatch
    fails the stage rather than leave a desktop that won't load the plugin.
-8. **Reconcile `/etc`.** For each file, merge three versions: the packaged
-   default the running root started from, the running root's file, and the
-   new package's default. Local edits are kept. This runs when the staged
-   root is applied (see [`/etc` conflicts](#etc-conflicts)).
+8. **Reconcile `/etc`.** When the stage starts, the updater also takes a
+   read-only snapshot of the running root, `@roots/<id>-base`, beside the new
+   root `@roots/<id>`. Both start from the same files, so what the person
+   changed in `/etc` before staging is already in the new root (pacman leaves
+   its own `.pacnew` beside a config file it would have replaced). When the
+   staged root is applied, each `/etc` file is compared whole (its contents,
+   mode, owner or link target) in three versions: that base snapshot, the
+   running root now, and the new root. Nothing is merged line by line:
+   - changed only by the update: the new root's version;
+   - changed only on the running root since staging: the running root's;
+   - files Cybex OS manages (under `/etc/cybexos/`, or marked "Managed by
+     Cybex OS"): the new root's, with the running root's copy kept as
+     `<file>.cybexos-backup`;
+   - machine state (time zone, locale, keyboard, hostname, network
+     connections, `machine.json`): always the running root's.
+
+   Anything else changed on both sides, differently, is a conflict (see
+   [`/etc` conflicts](#etc-conflicts)).
 9. **Accounts.** Copy human accounts (`UID >= 1000`) in `passwd`, `shadow`,
    `group` and `gshadow` from the running root. System accounts follow the
    packages.
@@ -81,8 +95,9 @@ so newer passwords survive both.
 
 ### `/etc` conflicts
 
-A real conflict (the person and the new package both changed the same lines)
-stops the apply and names the files. Nothing is guessed:
+A real conflict is a file changed on the running root after the update was
+staged and also changed by the update, to something else. It stops the apply
+and names the files. Nothing is guessed:
 
 - `/var/lib/cybexos/etc-conflicts.json` lists each conflict, and the new
   package's proposed files wait under `/var/lib/cybexos/etc-conflicts/`.
@@ -96,7 +111,7 @@ stops the apply and names the files. Nothing is guessed:
   with that choice made in advance.
 
 `--etc-conflict` exists only on Arch Linux. `cybex doctor` reports open
-conflicts from the same file.
+conflicts from the same file, and `cybex report` lists them.
 
 ### Trial boot and rollback
 
@@ -114,6 +129,23 @@ with its configuration built in. It reads `grubenv` next to it.
 A manual rollback works the same way: the previous root becomes the default,
 and human-account credentials are carried over from the root being left, so
 newer passwords survive it.
+
+`/var/lib/cybexos/pending.json` records an applied update until its trial
+boot is settled. If it is damaged or can't be read, the updater fails closed:
+the update shows `recovery-failed`, and password changes and new updates stay
+locked, because it can't tell which root's `/etc/shadow` is current. To
+recover by hand:
+
+1. Check that the running root is the one you want: `findmnt -no OPTIONS /`
+   names `subvol=/@roots/<id>`.
+2. Check that GRUB starts it by default: `saved_entry` in
+   `/efi/EFI/CybexOS/grubenv` names `cybexos-arch-<id>`. Otherwise pick the
+   wanted root in the boot menu and start again from step 1.
+3. Move the record aside, never delete it:
+   `sudo mv /var/lib/cybexos/pending.json /var/lib/cybexos/pending.json.corrupt`.
+   Keep `pending.json.corrupt` for a bug report.
+4. Password changes work again at once, and `cybex update stage both`
+   prepares a fresh update.
 
 ### When updates run
 
