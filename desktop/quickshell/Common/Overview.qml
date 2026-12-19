@@ -13,11 +13,36 @@ import Quickshell.Hyprland
 // and Quickshell refreshes it on its own only at start. Opening asks for a
 // fresh read; the view asks again as windows open, close or move while it is
 // up, and never otherwise.
+//
+// Choosing a window closes the overview at once — the keyboard and pointer
+// go straight back to the desktop — while its preview glides onto the
+// window's real place for Theme.overviewDuration. `gliding` keeps the
+// surface mapped (and click-through) for that moment; the timer is a
+// backstop so a lost view can never hold the surface up.
 Singleton {
     id: root
 
     property bool open: false
     property var screen: null
+    property bool gliding: false
+
+    function beginGlide(duration) {
+        gliding = duration > 0;
+        if (gliding) {
+            glideGuard.interval = duration + 150;
+            glideGuard.restart();
+        }
+    }
+
+    function endGlide() {
+        gliding = false;
+        glideGuard.stop();
+    }
+
+    Timer {
+        id: glideGuard
+        onTriggered: root.gliding = false
+    }
 
     function show(targetScreen) {
         if (open)
@@ -28,6 +53,7 @@ Singleton {
         screen = targetScreen ?? Screens.focused;
         Hyprland.refreshToplevels();
         Hyprland.refreshWorkspaces();
+        endGlide();
         open = true;
     }
 

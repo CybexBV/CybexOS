@@ -9,7 +9,7 @@ const P = load("LauncherProviders.js");
 test("provider registry preserves every launcher mode and adds palette providers", () => {
     assert.deepEqual(P.PROVIDERS.map(provider => provider.id), [
         "files", "command", "calculator", "web", "windows",
-        "clipboard", "emoji", "actions", "apps"
+        "clipboard", "emoji", "actions", "applications", "apps"
     ]);
     assert.equal(P.providerFor("firefox").id, "apps");
     assert.equal(P.providerFor("/notes").id, "files");
@@ -18,11 +18,17 @@ test("provider registry preserves every launcher mode and adds palette providers
     assert.equal(P.providerFor("!wallpaper").id, "actions");
     assert.equal(P.prefixedProviderFor("firefox"), null);
     assert.equal(P.prefixedProviderFor(":rocket").id, "emoji");
-    assert.deepEqual(P.TAB_IDS, ["apps", "emoji", "clipboard", "actions"]);
+    assert.deepEqual(P.TAB_IDS, ["apps", "applications", "files", "actions", "emoji", "clipboard"]);
+    assert.equal(P.providerById("apps").label, "ALL", "the default tab is All");
+    assert.equal(P.providerById("bogus").id, "apps");
     assert.equal(P.providerById("emoji").enter, "paste");
     assert.equal(P.termFor(";  deploy token  "), "deploy token");
-    assert.equal(new Set(P.PROVIDERS.map(provider => provider.prefix)).size,
-        P.PROVIDERS.length, "prefixes must be unique, including the default");
+    const prefixed = P.PROVIDERS.filter(provider => provider.prefix !== "");
+    assert.equal(new Set(prefixed.map(provider => provider.prefix)).size,
+        prefixed.length, "prefixes must be unique");
+    // Only the All and Apps tabs go without a prefix; neither can be typed.
+    assert.deepEqual(P.PROVIDERS.filter(provider => provider.prefix === "")
+        .map(provider => provider.id), ["applications", "apps"]);
 });
 
 test("app scoring keeps an empty directory alphabetical and adds usage later", () => {
@@ -482,7 +488,8 @@ test("one shared web-app list feeds the dock, the launcher and the shortcut edit
 test("launcher open targets a tab, or a prefix provider through its prefix", () => {
     assert.deepEqual(P.openTarget("clipboard"), { tab: "clipboard", query: "" });
     assert.deepEqual(P.openTarget("actions"), { tab: "actions", query: "" });
-    assert.deepEqual(P.openTarget("files"), { tab: "apps", query: "/" });
+    assert.deepEqual(P.openTarget("files"), { tab: "files", query: "" });
+    assert.deepEqual(P.openTarget("applications"), { tab: "applications", query: "" });
     assert.deepEqual(P.openTarget("windows"), { tab: "apps", query: "$" });
     assert.deepEqual(P.openTarget("bogus"), { tab: "apps", query: "" });
     assert.deepEqual(P.openTarget(""), { tab: "apps", query: "" });
@@ -540,4 +547,63 @@ test("image previews are requested for the newest image entries only", () => {
         "4\t[[ binary data 1 KiB png 2x2 ]]", "2\t[[ binary data 9 KiB jpeg 30x30 ]]"
     ]);
     assert.deepEqual(P.clipboardPreviewTargets(["1\tplain"], 24), []);
+});
+
+test("the All tab ranks apps and clearly matching actions together", () => {
+    const apps = [
+        { providerId: "apps", kind: "app", title: "Wallpaper Studio", score: 6000 },
+        { providerId: "apps", kind: "app", title: "Swallow", score: 4000 }
+    ];
+    const rows = P.rankedBlendRows(apps, P.BUILTIN_ACTIONS, "shuffle");
+    assert.equal(rows[0].kind, "action", "the best match is first, whatever its kind");
+    assert.equal(rows[0].action.id, "wallpaper-shuffle");
+    assert.deepEqual(rows.filter(row => row.kind === "app"), apps, "apps keep their own order");
+    assert.ok(rows.filter(row => row.kind === "action").length <= P.BLEND_LIMIT);
+    // Ties go to apps; one character never offers actions.
+    const tie = [{ providerId: "apps", kind: "app", title: "Lock", score: 10000 }];
+    assert.equal(P.rankedBlendRows(tie, P.BUILTIN_ACTIONS, "lock")[0], tie[0]);
+    assert.deepEqual(P.rankedBlendRows(apps, P.BUILTIN_ACTIONS, "w"), apps);
+});
+
+test("an empty All tab suggests used apps, then default apps, then everyday actions", () => {
+    const apps = [
+        { kind: "app", appId: "org.gnome.nautilus", title: "Files", usage: 0 },
+        { kind: "app", appId: "com.mitchellh.ghostty", title: "Ghostty", usage: 0 },
+        { kind: "app", appId: "spotify", title: "Spotify", usage: 900 },
+        { kind: "app", appId: "gimp", title: "GIMP", usage: 1200 },
+        { kind: "app", appId: "calc", title: "Calculator", usage: 0 }
+    ];
+    const rows = P.suggestedRows(apps, P.BUILTIN_ACTIONS,
+        ["org.gnome.Nautilus.desktop", "com.mitchellh.ghostty", "missing-browser"]);
+    assert.deepEqual(rows.filter(row => row.kind === "app").map(row => row.title),
+        ["GIMP", "Spotify", "Files", "Ghostty"]);
+    assert.deepEqual(rows.filter(row => row.kind === "action").map(row => row.action.id),
+        P.SUGGESTED_ACTION_IDS);
+    for (const id of P.SUGGESTED_ACTION_IDS)
+        assert.ok(P.BUILTIN_ACTIONS.some(action => action.id === id), id);
+    // A default app that is not installed is left out, never invented.
+    assert.equal(P.suggestedRows([], [], ["missing"]).length, 0);
+    assert.equal(P.suggestedRows(apps, [], [], { apps: 1 }).length, 1);
+});
+
+test("the file search row needs two characters and carries the words", () => {
+    assert.equal(P.fileSearchRow("a"), null);
+    assert.equal(P.fileSearchRow("  "), null);
+    const row = P.fileSearchRow(" budget ");
+    assert.equal(row.kind, "file-search");
+    assert.equal(row.value, "budget");
+    assert.deepEqual(row.titleArgs, ["budget"]);
+    assert.equal(row.highlight, false);
+});
+
+test("built-in action shortcuts name real Hyprland bindings", () => {
+    const bindings = fs.readFileSync(path.resolve(shellDir, "../hypr/bindings.lua"), "utf8");
+    const ids = new Set([...bindings.matchAll(/\}, "([a-z0-9.-]+)"\)/g)].map(match => match[1]));
+    const withShortcut = P.BUILTIN_ACTIONS.filter(action => action.shortcut);
+    assert.ok(withShortcut.length >= 10);
+    for (const action of withShortcut)
+        assert.ok(ids.has(action.shortcut), `${action.id}: ${action.shortcut}`);
+    assert.equal(P.enterLabel("clipboard"), "Paste");
+    assert.equal(P.enterLabel("actions"), "Run");
+    assert.equal(P.enterLabel("bogus"), "Open");
 });

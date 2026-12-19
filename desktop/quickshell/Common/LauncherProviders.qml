@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import "KeybindEditor.js" as KeybindEditor
 import "LauncherProviders.js" as ProviderHelpers
 import "ProcHelpers.js" as ProcHelpers
 import "WindowCommands.js" as WindowCommands
@@ -93,6 +94,7 @@ Singleton {
                 ? app.keywords.join(" ") : "";
             return {
                 app: app,
+                appId: String(app.id || "").replace(/\.desktop$/i, "").toLowerCase(),
                 title: name || I18n.tr("Application"),
                 subtitle: genericName && genericName !== name
                     ? genericName : (app.comment || I18n.tr("Application")),
@@ -107,10 +109,12 @@ Singleton {
         })
 
     readonly property var appRows: {
-        if (root.activeProviderId !== "apps")
+        if (root.activeProviderId !== "apps" && root.activeProviderId !== "applications")
             return [];
         const term = root.term;
-        const glyph = root.activeProvider.glyph;
+        const glyph = "apps";
+        // Only the empty All tab ranks by use alone (its suggestions).
+        const suggesting = term === "" && root.activeProviderId === "apps";
         const found = [];
         for (const entry of root.appIndex) {
             const score = ProviderHelpers.appScore(entry.search, term,
@@ -120,11 +124,13 @@ Singleton {
             found.push({
                 providerId: "apps",
                 kind: "app",
+                appId: entry.appId,
                 title: entry.title,
                 subtitle: entry.subtitle,
                 glyph: glyph,
                 icon: entry.icon,
                 app: entry.app,
+                usage: suggesting ? Launcher.usageBoost(entry.app) : 0,
                 score: score
             });
         }
@@ -246,21 +252,66 @@ Singleton {
         case "actions":
             return ProviderHelpers.actionRows(root.actions,
                 root.term, root.actions.length);
+        case "applications":
+            return root.appRows;
         default: {
-            // A typed query also offers up to three matching actions after
-            // the apps, so Super+Space is the one palette. One that matches
-            // nothing is offered to Whiz as a question; the assistant's state
-            // is read only then, so it never rebuilds a list of matches.
-            const matches = ProviderHelpers.blendRows(root.appRows, root.actions, root.term);
-            return matches.length > 0 ? matches
-                : ProviderHelpers.askRows(root.term, root.assistantState());
+            // The All tab. Empty, it suggests the apps people use most, their
+            // default apps and a few everyday actions. A typed query ranks
+            // apps and up to three clearly matching actions together, so the
+            // best match is first. One that matches nothing is offered to
+            // Whiz as a question; the assistant's state is read only then, so
+            // it never rebuilds a list of matches. A last row offers the same
+            // words to the Files tab, which searches only when chosen.
+            if (root.term === "")
+                return ProviderHelpers.suggestedRows(root.appRows, root.actions, root.defaultAppIds);
+            const matches = ProviderHelpers.rankedBlendRows(root.appRows, root.actions, root.term);
+            const fileRow = ProviderHelpers.fileSearchRow(root.term);
+            const files = fileRow ? [Object.assign({}, fileRow, {
+                title: I18n.format("Search files for “%1”", fileRow.titleArgs),
+                subtitle: I18n.tr("Look by name in your home folder"),
+                tag: I18n.tr("Files")
+            })] : [];
+            return (matches.length > 0 ? matches
+                : ProviderHelpers.askRows(root.term, root.assistantState())).concat(files);
         }
         }
     }
 
-    // "Apps" and "Actions" over the first row of each, while a typed Apps
-    // query lists both (ProviderHelpers.groupLabels); otherwise all "".
-    readonly property var groupLabels: ProviderHelpers.groupLabels(rows)
+    // The desktop entries of the person's default file manager, terminal and
+    // browser (DefaultApplications, read while the launcher is open), and the
+    // binding that opens each (desktop/hypr/bindings.lua).
+    readonly property var defaultRoles: [
+        { role: "files", binding: "apps.files" },
+        { role: "terminal", binding: "apps.terminal" },
+        { role: "browser", binding: "apps.browser" }
+    ]
+    readonly property var defaultAppIds: defaultRoles.map(item =>
+        String((DefaultApplications.roles[item.role] || {}).effective || "")
+            .replace(/\.desktop$/i, "").toLowerCase()).filter(id => id !== "")
+    readonly property var appBindings: {
+        const map = {};
+        for (const item of root.defaultRoles) {
+            const id = String((DefaultApplications.roles[item.role] || {}).effective || "")
+                .replace(/\.desktop$/i, "").toLowerCase();
+            if (id !== "" && !map[id])
+                map[id] = item.binding;
+        }
+        return map;
+    }
+
+    // The keys that run a row's app or action right now, as key-cap labels
+    // (["Super", "E"]), or [] when it has no binding or the bindings are not
+    // read yet. Keys come from the person's live keybindings, never a copy.
+    function shortcutKeys(row) {
+        if (!row || !Keybindings.loaded)
+            return [];
+        const binding = row.kind === "action" && row.action ? String(row.action.shortcut || "")
+            : row.kind === "app" ? (root.appBindings[row.appId] || "") : "";
+        if (binding === "")
+            return [];
+        const keys = Keybindings.keysFor(binding);
+        return keys.length > 0 ? KeybindEditor.display(keys[0]) : [];
+    }
 
     readonly property bool busy: argumentMode
         ? pendingAction.choices === "webapps" && webAppsLoading
@@ -306,6 +357,8 @@ Singleton {
             return I18n.tr("No matching emoji");
         if (root.activeProviderId === "actions")
             return I18n.tr("No matching actions");
+        if (root.activeProviderId === "applications")
+            return I18n.tr("No matching apps");
         return I18n.tr("No matching results");
     }
 
@@ -431,6 +484,10 @@ Singleton {
             break;
         case "assistant":
             root.askAssistant(row.question);
+            break;
+        case "file-search":
+            // Typed as "/" would be: the Files tab lights and fd runs now.
+            root.inputReplaced(ProviderHelpers.providerById("files").prefix + row.value);
             break;
         }
     }

@@ -130,9 +130,9 @@ test("quick toggles say what they do and show on as a filled switch", () => {
     assert.match(drawerTile, /wrapMode: Text\.Wrap\s*maximumLineCount: 2\s*elide: Text\.ElideRight/);
     // On is a switch's accent fill with accentFg ink; off is the chip with
     // light mode's card edge.
-    assert.match(drawerTile, /color:\s*on \? Theme\.accent : Theme\.chip/);
+    assert.match(drawerTile, /color:\s*round \? "transparent" : on \? Theme\.accent : Theme\.chip/);
     assert.match(drawerTile, /readonly property color ink:\s*on \? Theme\.accentFg : Theme\.textMid/);
-    assert.match(drawerTile, /border\.width:\s*on \? 0 : Theme\.cardEdgeWidth\s*border\.color:\s*Theme\.cardEdge/);
+    assert.match(drawerTile, /border\.width:\s*on \|\| round \? 0 : Theme\.cardEdgeWidth\s*border\.color:\s*Theme\.cardEdge/);
     assert.doesNotMatch(drawerTile, /Theme\.selectedMark|Theme\.selectedFill/, "an outline never means on");
     // An outline is keyboard focus alone: accentFg a step inside an on tile,
     // with a concentric corner.
@@ -163,10 +163,11 @@ test("quick toggles show the actual state, a pending change and a failure", () =
     assert.match(drawerTile, /name: root\.pending \? "progress_activity"\s*: root\.failing \? "error" : root\.glyph/);
     assert.match(drawerTile, /RotationAnimator on rotation \{\s*running: root\.pending && root\.visible && !Theme\.reducedMotion/);
     // The word takes the name's place and room: the row never grows for it.
-    assert.match(drawerTile, /text: root\.label[\s\S]{0,240}?color: root\.failing \? "transparent" : root\.ink/);
+    assert.match(drawerTile, /text: root\.label[\s\S]{0,240}?color: root\.failing \? "transparent" : root\.labelInk/);
     assert.match(drawerTile,
         /visible: root\.failing[\s\S]{0,200}?maximumLineCount: Math\.max\(1, tileLabel\.lineCount\)[\s\S]{0,80}?text: "Failed"\s*font: tileLabel\.font/);
-    assert.equal((drawerTile.match(/color: root\.failing && !root\.on \? Theme\.redText : root\.ink/g) || []).length, 2);
+    assert.match(drawerTile, /color: root\.failing && !root\.on \? Theme\.redText : root\.ink/);
+    assert.match(drawerTile, /color: root\.failing && \(!root\.on \|\| root\.round\) \? Theme\.redText : root\.labelInk/);
     for (const text of ["Turning on…", "Turning off…", "Didn't turn on: %1", "Didn't turn off: %1"])
         assert.ok(drawerTile.includes(`"${text}"`), text);
     // A failure shows for a few seconds after it arrives, then the actual
@@ -196,7 +197,7 @@ test("drawer scrolls only its body between pinned tabs and a pinned session row"
     assert.ok(tabs >= 0 && arrival > tabs && viewport > arrival && session > viewport,
         "tabs, then the scrolling body, then the session row: layout and Tab order");
     assert.match(drawer,
-        /bodyHeightLimit:[\s\S]{0,180}?availableHeight[\s\S]{0,180}?drawerTabs\.height/);
+        /bodyHeightLimit:[\s\S]{0,180}?availableHeight[\s\S]{0,180}?root\.headerItem\.height/);
     assert.match(drawer, /drawerArrival\.visible \? drawerArrival\.height \+ spacing : 0/);
     assert.match(drawer, /bodyHeightLimit:[\s\S]{0,320}?- sessionFooter\.height - spacing\)/,
         "the pinned row comes out of the body's height");
@@ -236,7 +237,7 @@ test("the session row labels Lock, groups the rest, and confirms what ends the s
         ["shortcuts", "keyboard", "Keyboard shortcuts"], ["screenshot", "photo_camera", "Screenshot"]]);
     const run = footer.slice(footer.indexOf("function run(action)"), footer.indexOf("component SessionButton"));
     assert.match(run, /"sleep"\) \{\s*Popouts\.close\(\);\s*Session\.suspend\(\);/, "Sleep acts at once");
-    assert.match(run, /action === "reboot" \|\| action === "shutdown" \|\| action === "logout"\) \{\s*ask\(action, powerButton\);/,
+    assert.match(run, /action === "reboot" \|\| action === "shutdown" \|\| action === "logout"\) \{\s*ask\(action, powerMenu\.opener\);/,
         "ending the session asks first, and Cancel returns to Power");
     assert.match(run, /Session\.toggleKeys\(\)/);
     assert.match(run, /Settings\.showPanel\(undefined, Popouts\.hostScreenName\)/);

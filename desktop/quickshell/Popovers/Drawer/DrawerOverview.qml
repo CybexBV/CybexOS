@@ -23,6 +23,11 @@ Column {
     property var updateService: Updates
     // DrawerPopover's body height while the host gives one, otherwise 0.
     property real bodyHeightBudget: 0
+    // The compact Control Center (Settings.compactControls, the approved
+    // 2026-12 design): Wi-Fi and Bluetooth cards, four round toggles, plain
+    // sliders and the player lead; the system summary waits behind one
+    // "System details" row. Off keeps the layout below exactly as it was.
+    property bool compact: false
     // A question for the pinned session row: Overview's update restart.
     signal sessionConfirmRequested(string action, Item origin, string version)
 
@@ -66,7 +71,7 @@ Column {
     }
 
     width: parent ? parent.width : 0
-    spacing: Theme.scaled(12)
+    spacing: compact ? Theme.scaled(14) : Theme.scaled(12)
 
     // The summary's live metrics and brightness share one watcher claim.
     // Keyed on visibility, not construction: the drawer's `control` instance
@@ -82,6 +87,7 @@ Column {
     // toggle tiles under the same visibility flag.
     DrawerConnectivityRow {
         visible: Settings.drawerOverview.tiles === true
+        compact: root.compact
     }
 
     // Named in full (2026-11-24 review): "Dark mode", "Night light" and "Stay
@@ -92,7 +98,7 @@ Column {
         visible: Settings.drawerOverview.tiles === true
         width: parent.width
         columns: 4
-        columnSpacing: Theme.scaled(6)
+        columnSpacing: root.compact ? Theme.scaled(4) : Theme.scaled(6)
         rowSpacing: Theme.scaled(6)
 
         readonly property real tileWidth: (width - columnSpacing * 3) / 4
@@ -101,6 +107,7 @@ Column {
 
         DrawerTile {
             id: darkTile
+            round: root.compact
             width: parent.tileWidth
             height: parent.tileHeight
             glyph: "dark_mode"
@@ -112,6 +119,7 @@ Column {
 
         DrawerTile {
             id: focusTile
+            round: root.compact
             width: parent.tileWidth
             height: parent.tileHeight
             glyph: "do_not_disturb_on"
@@ -123,6 +131,7 @@ Column {
 
         DrawerTile {
             id: nightTile
+            round: root.compact
             width: parent.tileWidth
             height: parent.tileHeight
             glyph: "nightlight"
@@ -138,6 +147,7 @@ Column {
 
         DrawerTile {
             id: awakeTile
+            round: root.compact
             width: parent.tileWidth
             height: parent.tileHeight
             glyph: "coffee"
@@ -153,6 +163,15 @@ Column {
     }
 
     // ---- sliders --------------------------------------------------------
+    // The compact layout rules the toggles off from the sliders.
+    Rectangle {
+        visible: root.compact && Settings.drawerOverview.tiles === true
+            && Settings.drawerOverview.sliders === true
+        width: parent.width
+        height: 1
+        color: Theme.hairlineSoft
+    }
+
     Column {
         visible: Settings.drawerOverview.sliders === true
         width: parent.width
@@ -166,6 +185,7 @@ Column {
             visible: SysInfo.brightness >= 0
             value: Math.max(0, SysInfo.brightness) / 100
             showValue: true
+            plain: root.compact
             accessibleName: I18n.tr("Screen brightness")
             onMoved: v => SysInfo.setBrightness(v * 100)
         }
@@ -177,6 +197,9 @@ Column {
             ready: Audio.ready
             showValue: true
             iconClickable: true
+            plain: root.compact
+            // The compact layout has no tab strip; this opens Sound.
+            detailsName: root.compact ? I18n.tr("Sound details") : ""
             detail: Audio.outputName
             reason: I18n.tr("No output device")
             recoveryText: I18n.tr("Sound settings")
@@ -184,6 +207,7 @@ Column {
             onMoved: v => Audio.setVolume(v)
             onIconClicked: Audio.toggleMuted()
             onRecovery: Settings.showPanel("sound", Popouts.hostScreenName)
+            onDetails: Popouts.openPanel("audio", Popouts.island)
         }
     }
 
@@ -192,7 +216,7 @@ Column {
         visible: Media.hasTrack && Settings.drawerOverview.media === true
         width: parent.width
         height: Math.max(Theme.scaled(64), mediaText.implicitHeight + Theme.scaled(20))
-        radius: Theme.rowRadius + 2
+        radius: root.compact ? Theme.scaled(16) : Theme.rowRadius + 2
         color: Theme.chip
         // Light mode's card edge; dark mode draws none (docs/shell-states.md).
         border.width: Theme.cardEdgeWidth
@@ -491,7 +515,95 @@ Column {
     }
 
     // ---- system summary --------------------------------------------------
+    // Compact: one quiet row opens the summary, kept for the session
+    // (DrawerViewState.compactSystem), so stats stay a click away.
+    Rectangle {
+        id: systemToggle
+        objectName: "compactSystemToggle"
+        visible: root.compact
+        width: parent.width
+        height: Math.max(Theme.inlineActionHeight + Theme.scaled(8),
+            systemRow.implicitHeight + Theme.scaled(12))
+        radius: Theme.chipRadius
+        color: "transparent"
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: Theme.focusRing
+        activeFocusOnTab: visible
+        Accessible.role: Accessible.Button
+        Accessible.name: systemLabel.text
+        Accessible.description: I18n.tr("Usage meters, system facts and top processes")
+        Accessible.onPressAction: root.toggleCompactSystem()
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space) {
+                root.toggleCompactSystem();
+                event.accepted = true;
+            }
+        }
+
+        StateLayer {
+            anchors.fill: parent
+            radius: parent.radius
+            hovered: systemMouse.containsMouse
+            pressed: systemMouse.pressed
+            pressPoint: Qt.point(systemMouse.mouseX, systemMouse.mouseY)
+        }
+
+        Row {
+            id: systemRow
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.scaled(6)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.iconTextSpacing
+
+            Sym {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "monitoring"
+                size: Theme.iconMedium
+                color: Theme.textMid
+            }
+
+            Text {
+                id: systemLabel
+                anchors.verticalCenter: parent.verticalCenter
+                text: DrawerViewState.compactSystem
+                    ? I18n.tr("Hide system details") : I18n.tr("System details")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.control
+                font.weight: Theme.weightMedium
+                color: Theme.textHi
+                Accessible.ignored: true
+            }
+        }
+
+        Sym {
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(6)
+            anchors.verticalCenter: parent.verticalCenter
+            name: DrawerViewState.compactSystem ? "expand_less" : "expand_more"
+            size: Theme.iconSmall
+            color: Theme.textMid
+        }
+
+        MouseArea {
+            id: systemMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                systemToggle.forceActiveFocus();
+                root.toggleCompactSystem();
+            }
+        }
+    }
+
+    function toggleCompactSystem() {
+        DrawerViewState.compactSystem = !DrawerViewState.compactSystem;
+    }
+
     DrawerSystemHero {
+        visible: !root.compact || DrawerViewState.compactSystem
         width: parent.width
     }
 
@@ -501,6 +613,7 @@ Column {
     DrawerProcesses {
         visible: Settings.drawerOverview.processes === true
             && DrawerViewState.overviewDetails
+            && (!root.compact || DrawerViewState.compactSystem)
         width: parent.width
         maxRows: DrawerFormat.processRows(root.bodyHeightBudget, Theme.scaled(640))
     }

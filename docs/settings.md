@@ -192,6 +192,23 @@ Displays and Network edits stay on their own page and do not join Changes.
 Applying either starts a keep-or-revert trial. Leaving the page reverts a
 running trial and drops edits that were not applied.
 
+## Alpine desktop
+
+Open **Appearance** and choose **Lake · Light** or **Aurora · Dark**. **Full look**
+pairs the picture with its colours, a full-width glass bar, system icons and the
+compact Control Center. It leaves your dock, widgets, custom shortcuts, fonts,
+rotation schedule and accessibility preferences alone. High contrast keeps panels
+solid. **Undo** restores the whole change for eight seconds.
+
+Choose **Wallpaper only** first to keep the current layout and colours.
+For the colours alone, choose **Alpine Lake** or **Alpine Aurora** under
+**Colour themes**. Switching light or dark mode later leaves the picture alone.
+
+To use the quick controls with any theme, open **Bar & Control Center**, choose
+the **Control Center** widget and turn on **Compact Control Center** under
+**Behaviour**. Open a card for details. Escape returns to the quick controls.
+If you hide the cards or sliders, **More** keeps their detail pages available.
+
 ## Optical effects
 
 **Appearance → Theme → Optical effects** (`opticalEffects`, off by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper and theme transitions, a living media aura, atmospheric weather skies, caustic dock lighting, voice silk waves, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.

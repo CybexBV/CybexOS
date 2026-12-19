@@ -91,7 +91,8 @@ var ROWS = [
     { page: "displays", pageLabel: "Displays", group: "Selected display", label: "Adaptive sync", key: "", terms: "monitor vrr freesync gsync variable refresh" },
     { page: "accounts", pageLabel: "Online accounts", group: "Online accounts", label: "Add account", key: "", terms: "google calendar login sign in reconnect remove credentials" },
     { page: "accounts", pageLabel: "Online accounts", group: "Online accounts", label: "Use calendars", key: "", terms: "calendar events account sync" },
-    { page: "appearance", pageLabel: "Appearance", group: "Theme", label: "Theme", key: "theme", terms: "color colour scheme palette preset save share nord gruvbox catppuccin tokyo night rose pine everforest kanagawa" },
+    { page: "appearance", pageLabel: "Appearance", group: "Alpine desktop", label: "Alpine desktop", key: "", anchor: "alpine-desktop", terms: "preset lake aurora wallpaper light dark" },
+    { page: "appearance", pageLabel: "Appearance", group: "Colour themes", label: "Theme", key: "theme", terms: "color colour scheme palette preset save share nord gruvbox catppuccin tokyo night rose pine everforest kanagawa" },
     // Security (Settings -> Security): system authentication outside shell.json.
     { page: "security", pageLabel: "Security", group: "Sudo", label: "Sudo without password", key: "", terms: "sudo nopasswd passwordless administrator admin root terminal password prompt" },
     { page: "security", pageLabel: "Security", group: "SSH Server", label: "Enable SSH Server", key: "", terms: "ssh remote login server openssh access password key" },
@@ -165,6 +166,7 @@ var ROWS = [
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Tabs", label: "Tab order", key: "", terms: "drawer reorder overview sound network bluetooth power notifications usage" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Overview", label: "Overview contents", key: "", terms: "drawer now playing sliders tiles updates cpu ram temperature system stats top processes end task manager" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Behaviour", label: "Open on hover", key: "drawerHover", terms: "drawer hover switch glyph menu" },
+    { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Behaviour", label: "Compact Control Center", key: "compactControls", terms: "drawer small quick controls alpine" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Behaviour", label: "Width", key: "drawerWidth", terms: "drawer size wide" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Button icon", label: "Button icon", key: "controlIcon", terms: "control center logo icon cybexos x nixos snowflake os nerd font glyph menu button prompt terminal" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Button icon", label: "Use in terminal prompt", key: "controlIconPrompt", terms: "fish prompt terminal shell icon logo oh-my-posh" },

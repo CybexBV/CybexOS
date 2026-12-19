@@ -232,3 +232,98 @@ test("the selection survives churn and follows the filter", () => {
     assert.equal(H.reselect([{ address: "x", enabled: false }], "x", {}, "x", "q"), "",
         "no match, no selection");
 });
+
+// ---- strip, previews and motion -----------------------------------------
+
+test("previews keep screen order: left stays left, then top to bottom", () => {
+    const windows = [
+        { address: "term", workspaceId: 1, at: [960, 0], size: [960, 1080], focusHistoryID: 0 },
+        { address: "files", workspaceId: 1, at: [0, 0], size: [960, 1080], focusHistoryID: 1 },
+        { address: "low", workspaceId: 1, at: [0, 600], size: [400, 400], focusHistoryID: 2 },
+        { address: "new", workspaceId: 1, focusHistoryID: 3 },
+        { address: "min", workspaceId: 1, minimized: true, at: [0, 0], size: [10, 10] },
+        { address: "other", workspaceId: 2, at: [0, 0], size: [10, 10] }
+    ];
+    assert.deepEqual(H.previewWindows(windows, 1, null, "", [1, 2]).map(w => w.address),
+        ["files", "low", "term", "new", "min"]);
+    // Searching spans every workspace, in the strip's order.
+    const scores = { other: 5, term: 1, files: 2 };
+    assert.deepEqual(H.previewWindows(windows, 1, scores, "x", [2, 1]).map(w => w.address),
+        ["other", "files", "term"]);
+    assert.deepEqual(H.previewWindows(windows, 1, {}, "x", [1, 2]), []);
+});
+
+test("the strip is one centred row that shrinks to fit", () => {
+    const strip = H.stripLayout(3, 1000, 16 / 9, { spacing: 20, labelHeight: 30, maxTileWidth: 200 });
+    assert.equal(strip.tileWidth, 200);
+    assert.equal(strip.tileHeight, 112);
+    assert.equal(strip.height, 142);
+    assert.deepEqual(strip.cells.map(c => c.x), [180, 400, 620]);
+    assert.ok(strip.cells.every(c => c.y === 0 && c.tileY === 0 && c.height === 142));
+    const many = H.stripLayout(12, 600, 16 / 9, { spacing: 20, maxTileWidth: 200, minTileWidth: 40 });
+    const last = many.cells[11];
+    assert.ok(last.x + last.width <= 600, "a long strip still fits");
+    assert.equal(H.cellAt(strip.cells, 410, 130), 1, "a drop on a label lands on its workspace");
+    assert.deepEqual(H.stripLayout(0, 1000, 1).cells, []);
+});
+
+test("previews share one scale, keep their shapes and wrap only when it helps", () => {
+    const one = H.previewLayout([[960, 1080], [960, 1080]], 1600, 600, { spacing: 20, labelHeight: 40, maxScale: 0.6 });
+    assert.equal(one.rows, 1);
+    assert.equal(one.cards.length, 2);
+    assert.ok(Math.abs(one.cards[0].width / one.cards[0].height - 960 / 1080) < 0.02, "shape kept");
+    assert.ok(one.cards[0].x < one.cards[1].x, "order kept");
+    assert.equal(one.cards[0].y + one.cards[0].height, one.cards[1].y + one.cards[1].height, "bottoms line up");
+    const capped = H.previewLayout([[400, 300]], 2000, 2000, { maxScale: 0.5 });
+    assert.equal(capped.cards[0].width, 200, "a lone small window is not blown up");
+    const wide = H.previewLayout(Array(6).fill([1920, 1080]), 1200, 900, { spacing: 20, labelHeight: 40 });
+    assert.ok(wide.rows > 1, "six wide windows take more than one row");
+    for (const card of wide.cards) {
+        assert.ok(card.x >= 0 && card.x + card.width <= 1200);
+        assert.ok(card.y >= 0 && card.y + card.height <= 900);
+    }
+    const fallback = H.previewLayout([undefined], 1000, 1000, { fallback: [800, 400], maxScale: 1 });
+    assert.equal(fallback.cards[0].width / fallback.cards[0].height, 2, "no geometry yet: the fallback shape");
+    assert.deepEqual(H.previewLayout([], 100, 100).cards, []);
+});
+
+test("a window's real place is relative to the output, or unknown", () => {
+    const output = { x: 1920, y: 0, width: 2560, height: 1440 };
+    assert.deepEqual(H.screenRect({ at: [1930, 40], size: [800, 600] }, output),
+        { x: 10, y: 40, width: 800, height: 600 });
+    assert.deepEqual(H.screenRect({ fullscreen: true, at: [1920, 0] }, output),
+        { x: 0, y: 0, width: 2560, height: 1440 });
+    assert.equal(H.screenRect({ at: [10, 40], size: [800, 600] }, output), null, "another output");
+    assert.equal(H.screenRect({ minimized: true, at: [1930, 40], size: [800, 600] }, output), null);
+    assert.equal(H.screenRect({ at: [1930, 40] }, output), null);
+    assert.equal(H.screenRect(null, output), null);
+});
+
+test("the glide starts on the card and ends exactly on the window", () => {
+    const card = { x: 100, y: 200, width: 400, height: 300 };
+    const target = { x: 0, y: 0, width: 800, height: 600 };
+    assert.deepEqual(H.glide(card, target, 0), { x: 0, y: 0, xScale: 1, yScale: 1 });
+    const end = H.glide(card, target, 1);
+    assert.deepEqual(end, { x: -100, y: -200, xScale: 2, yScale: 2 });
+    // Scale about the top-left, then translate: the card's corners land on
+    // the target's.
+    assert.equal(card.x + 0 * end.xScale + end.x, target.x);
+    assert.equal(card.x + card.width * end.xScale + end.x, target.x + target.width);
+    assert.deepEqual(H.glide(card, target, 0.5), { x: -50, y: -100, xScale: 1.5, yScale: 1.5 });
+    assert.deepEqual(H.glide(card, null, 1), { x: 0, y: 0, xScale: 1, yScale: 1 }, "no target, no movement");
+    assert.deepEqual(H.glide(card, target, 7), end, "progress is clamped");
+});
+
+test("preview keys walk the row; the strip shows the apps in order", () => {
+    const items = H.previewItems(["a", "b"], [{ x: 0, y: 0, width: 10, height: 10 }, { x: 20, y: 0, width: 10, height: 10 }]);
+    assert.deepEqual(items.map(i => [i.address, i.cx, i.cy, i.enabled]), [["a", 5, 5, true], ["b", 25, 5, true]]);
+    assert.equal(H.navigate(items, 0, "right"), 1);
+    assert.equal(H.navigate(items, 0, "up"), 0, "nothing above: the view moves to the strip");
+    const marks = H.stripMarks([
+        { address: "r", workspaceId: 1, appClass: "term", at: [900, 0], size: [1, 1] },
+        { address: "l", workspaceId: 1, appClass: "files", at: [0, 0], size: [1, 1] },
+        { address: "x", workspaceId: 2, appClass: "music" },
+        { address: "m", workspaceId: 1, appClass: "notes" }
+    ], 1, 2);
+    assert.deepEqual(marks, { shown: [{ address: "l", appClass: "files" }, { address: "r", appClass: "term" }], more: 1 });
+});

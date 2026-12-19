@@ -30,11 +30,25 @@ Item {
     // The surface's own bottom padding, counted as part of this row so the
     // 52 px it occupies reaches the drawer's edge.
     property real bottomInset: 0
+    // The compact Control Center's foot (Settings.compactControls): the
+    // power summary, which opens Power, then Notifications, Lock and More as
+    // round glyph buttons. The Power menu hangs from the header's session
+    // button instead (headerPowerOpener) and opens downward. Questions and
+    // menus behave exactly as in the full row.
+    property bool compact: false
+    property Item headerPowerOpener: null
+    readonly property Item powerOpener: compact && headerPowerOpener !== null
+        ? headerPowerOpener : powerButton
+    readonly property string profileLabel: !PowerProfileState.ready ? ""
+        : PowerProfileState.powerSaver ? I18n.tr("Saver")
+        : PowerProfileState.profile === PowerProfileState.performanceValue
+            ? I18n.tr("Performance") : I18n.tr("Balanced")
 
     readonly property bool confirming: pending !== ""
     readonly property bool menuOpen: powerMenu.opened || moreMenu.opened
     readonly property real zoneHeight: Math.max(Theme.scaled(52),
-        (confirming ? confirmRow.implicitHeight : lockButton.height)
+        (confirming ? confirmRow.implicitHeight
+            : compact ? compactRow.implicitHeight : lockButton.height)
             + Theme.scaled(20))
     readonly property string question: pending === "logout"
         ? I18n.tr("Log out? Unsaved work may be lost.")
@@ -104,9 +118,28 @@ Item {
     // Escape with a menu open closes the menu, not the drawer
     // (DrawerPopover.handleEscape).
     function dismissMenu() {
-        const opener = powerMenu.opened ? powerButton : moreButton;
+        const opener = powerMenu.opened ? powerMenu.opener : moreMenu.opener;
         closeMenus();
         opener.forceActiveFocus();
+    }
+
+    // The compact header's session button.
+    function togglePowerMenu() {
+        moreMenu.close();
+        powerMenu.toggle();
+    }
+
+    // Hiding cards or sliders must not strand their detail pages
+    // when there is no tab strip or corresponding bar widget.
+    readonly property var extraDetails: {
+        const entries = [];
+        if (root.compact && !Settings.drawerOverview.tiles) {
+            entries.push({ id: "wifi", glyph: "wifi", label: I18n.tr("Network") });
+            entries.push({ id: "bluetooth", glyph: "bluetooth", label: I18n.tr("Bluetooth") });
+        }
+        if (root.compact && !Settings.drawerOverview.sliders)
+            entries.push({ id: "audio", glyph: "volume_up", label: I18n.tr("Sound") });
+        return entries;
     }
 
     function run(action) {
@@ -114,7 +147,9 @@ Item {
             Popouts.close();
             Session.suspend();
         } else if (action === "reboot" || action === "shutdown" || action === "logout") {
-            ask(action, powerButton);
+            ask(action, powerMenu.opener);
+        } else if (action === "wifi" || action === "bluetooth" || action === "audio") {
+            Popouts.openPanel(action, Popouts.island);
         } else if (action === "settings") {
             Settings.showPanel(undefined, Popouts.hostScreenName);
         } else if (action === "shortcuts") {
@@ -218,7 +253,9 @@ Item {
 
     DrawerMenu {
         id: powerMenu
-        opener: powerButton
+        opener: root.powerOpener
+        below: root.powerOpener !== powerButton
+        alignEnd: below
         accessibleName: I18n.tr("Power")
         entries: [
             { id: "sleep", glyph: "sleep", label: I18n.tr("Sleep") },
@@ -231,14 +268,14 @@ Item {
 
     DrawerMenu {
         id: moreMenu
-        opener: moreButton
+        opener: root.compact ? compactMoreButton : moreButton
         alignEnd: true
         accessibleName: I18n.tr("More")
-        entries: [
+        entries: root.extraDetails.concat([
             { id: "settings", glyph: "settings", label: I18n.tr("Settings") },
             { id: "shortcuts", glyph: "keyboard", label: I18n.tr("Keyboard shortcuts") },
             { id: "screenshot", glyph: "photo_camera", label: I18n.tr("Screenshot") }
-        ]
+        ])
         onChosen: id => root.run(id)
     }
 
@@ -275,7 +312,7 @@ Item {
         // itself on screen (2026-11 UI council).
         Row {
             id: sessionActions
-            visible: !root.confirming
+            visible: !root.confirming && !root.compact
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.controlSpacing
@@ -298,7 +335,7 @@ Item {
         }
 
         Row {
-            visible: !root.confirming
+            visible: !root.confirming && !root.compact
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.controlSpacing
@@ -309,6 +346,166 @@ Item {
                 menu: moreMenu
                 accessibleDescription: I18n.tr("Settings, keyboard shortcuts and screenshot")
                 onClicked: moreMenu.toggle()
+            }
+        }
+
+        // ---- compact foot ------------------------------------------------
+        Item {
+            id: compactRow
+            visible: !root.confirming && root.compact
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: implicitHeight
+            implicitHeight: Math.max(powerSummary.height, Theme.inlineActionHeight)
+
+            // Battery level and power profile; opens the Power tab.
+            Rectangle {
+                id: powerSummary
+                objectName: "compactPowerSummary"
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: summaryRow.implicitWidth + Theme.scaled(8) * 2
+                height: Math.max(Theme.inlineActionHeight, summaryRow.implicitHeight + Theme.scaled(8))
+                radius: Theme.chipRadius
+                color: "transparent"
+                border.width: Theme.focusWidth(activeFocus)
+                border.color: Theme.focusRing
+                activeFocusOnTab: visible
+                Accessible.role: Accessible.Button
+                Accessible.name: I18n.tr("Power details")
+                Accessible.description: [percentText.visible ? percentText.text : "",
+                    root.profileLabel].filter(Boolean).join(", ")
+                Accessible.onPressAction: Popouts.openPanel("battery", Popouts.island)
+
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Space) {
+                        Popouts.openPanel("battery", Popouts.island);
+                        event.accepted = true;
+                    }
+                }
+
+                StateLayer {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    hovered: summaryMouse.containsMouse
+                    pressed: summaryMouse.pressed
+                    tint: Theme.textHi
+                    pressPoint: Qt.point(summaryMouse.mouseX, summaryMouse.mouseY)
+                }
+
+                Row {
+                    id: summaryRow
+                    anchors.centerIn: parent
+                    spacing: Theme.iconTextSpacing
+
+                    Sym {
+                        readonly property int level: Math.round(Battery.percent)
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: !Battery.isLaptop ? "bolt"
+                            : Battery.charging ? "battery_charging_full"
+                            : level >= 95 ? "battery_full"
+                            : level >= 80 ? "battery_6_bar"
+                            : level >= 65 ? "battery_5_bar"
+                            : level >= 50 ? "battery_4_bar"
+                            : level >= 35 ? "battery_3_bar"
+                            : level >= 20 ? "battery_2_bar"
+                            : level >= 10 ? "battery_1_bar"
+                            : "battery_alert"
+                        size: Theme.iconLarge
+                        color: Theme.textHi
+                    }
+
+                    Text {
+                        id: percentText
+                        visible: Battery.isLaptop
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Math.round(Battery.percent) + "%"
+                        font.family: Theme.fontNumeric
+                        font.pixelSize: Theme.typography.control
+                        font.weight: Theme.weightSemibold
+                        font.features: Theme.tabularNumberFeatures
+                        color: Theme.textHi
+                        Accessible.ignored: true
+                    }
+
+                    Rectangle {
+                        visible: percentText.visible && profileText.visible
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: Theme.scaled(16)
+                        color: Theme.hairlineSoft
+                    }
+
+                    Text {
+                        id: profileText
+                        visible: text !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.profileLabel !== "" ? root.profileLabel
+                            : percentText.visible ? "" : I18n.tr("Power")
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.control
+                        color: Theme.textMid
+                        Accessible.ignored: true
+                    }
+                }
+
+                MouseArea {
+                    id: summaryMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Popouts.openPanel("battery", Popouts.island)
+                }
+            }
+
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.scaled(2)
+
+                DrawerIconButton {
+                    id: compactNotifications
+                    objectName: "compactNotifications"
+                    glyph: Notifs.dnd ? "notifications_off" : "notifications"
+                    accessibleName: Notifs.unread.length > 0
+                        ? I18n.format("Notifications, %1 new", [Notifs.unread.length])
+                        : I18n.tr("Notifications")
+                    onClicked: Popouts.openPanel("notifications", Popouts.island)
+
+                    // Arrivals the drawer took instead of a toast.
+                    Rectangle {
+                        visible: Notifs.unread.length > 0
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: Theme.scaled(5)
+                        width: Theme.scaled(7)
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                    }
+                }
+
+                DrawerIconButton {
+                    objectName: "compactLock"
+                    glyph: "lock"
+                    accessibleName: I18n.tr("Lock")
+                    onClicked: { Popouts.close(); Session.lock(); }
+                }
+
+                DrawerIconButton {
+                    id: compactMoreButton
+                    objectName: "compactMore"
+                    glyph: "more_horiz"
+                    accessibleName: I18n.tr("More")
+                    Accessible.role: Accessible.ButtonMenu
+                    Accessible.description: I18n.tr("Settings, keyboard shortcuts and screenshot")
+                    onClicked: {
+                        powerMenu.close();
+                        moreMenu.toggle();
+                    }
+                }
             }
         }
 

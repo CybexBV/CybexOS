@@ -30,6 +30,13 @@ Surface {
     // Qt actually builds the tab behind the hidden window instead of stalling
     // an async incubator until Super+N opens.
     property bool notificationsWarm: false
+    // The compact Control Center (Settings.compactControls, the approved
+    // 2026-12 design): a header with Settings and the session button, or a
+    // back button on a detail tab, in place of the tab strip; Overview's
+    // compact layout; and the compact session row. Off keeps the drawer as
+    // it was.
+    readonly property bool compact: Settings.compactControls === true
+    readonly property Item headerItem: compact ? compactHeader : drawerTabs
 
     padding: Theme.panelPadding
     spacing: Theme.scaled(14)
@@ -37,7 +44,7 @@ Surface {
 
     readonly property real bodyHeightLimit: availableHeight > 0
         ? Math.max(1, availableHeight - padding * 2
-            - drawerTabs.height - spacing
+            - root.headerItem.height - spacing
             - (drawerArrival.visible ? drawerArrival.height + spacing : 0)
             - sessionFooter.height - spacing)
         : Math.max(1, bodyLoader.implicitHeight)
@@ -66,7 +73,8 @@ Surface {
     }
 
     // Escape answers a pending session question, or closes the session row's
-    // open menu, first; only then does it close the drawer
+    // open menu, first; in the compact layout it then leaves a detail tab
+    // for Overview; only then does it close the drawer
     // (PopoutPanel.handleEscape).
     function handleEscape(): bool {
         if (sessionFooter.confirming) {
@@ -75,6 +83,12 @@ Surface {
         }
         if (sessionFooter.menuOpen) {
             sessionFooter.dismissMenu();
+            return true;
+        }
+        // The compact layout's detail tabs step back to Overview first, as
+        // their back button does.
+        if (root.compact && root.tab !== "overview") {
+            compactHeader.goBack();
             return true;
         }
         return false;
@@ -139,8 +153,17 @@ Surface {
 
     DrawerTabs {
         id: drawerTabs
+        visible: !root.compact
         width: parent.width
         current: root.tab
+    }
+
+    DrawerCompactHeader {
+        id: compactHeader
+        visible: root.compact
+        width: parent.width
+        tab: root.tab
+        onPowerMenuRequested: sessionFooter.togglePowerMenu()
     }
 
     // New notifications that arrive while the drawer covers their corner
@@ -301,6 +324,8 @@ Surface {
 
     DrawerSessionFooter {
         id: sessionFooter
+        compact: root.compact
+        headerPowerOpener: compactHeader.powerButton
         width: parent.width
         bottomInset: root.padding
     }
@@ -319,6 +344,7 @@ Surface {
     Component {
         id: overviewTab
         DrawerOverview {
+            compact: root.compact
             bodyHeightBudget: root.bodyHeightBudget
             onSessionConfirmRequested: (action, origin, version) =>
                 sessionFooter.ask(action, origin, version)

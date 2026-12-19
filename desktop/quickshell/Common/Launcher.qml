@@ -14,7 +14,7 @@ Singleton {
     property var screen: null
     property var usage: ({})
     // Where the next open lands: a tab and the text typed into it. Super+Space
-    // always opens plain Apps; `open(providerId)` asks for another tab.
+    // always opens All; `open(providerId)` asks for another tab.
     property var openRequest: ({ tab: "apps", query: "" })
 
     readonly property string usageFile: Quickshell.statePath("launcher-usage.json")
