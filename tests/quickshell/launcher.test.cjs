@@ -61,11 +61,13 @@ test("the app directory keeps every match in a fixed scrolling viewport", () => 
 
     assert.doesNotMatch(appRows, /slice\(0, root\.maxResults\)/,
         "the provider must not discard apps below the first viewport");
-    // At most eight rows tall; a selected clipboard image adds its preview
-    // inside that viewport rather than growing the card, as Whiz's taller
-    // row and the Apps/Actions group labels do.
+    // At most six two-line rows tall; a selected clipboard image adds its
+    // preview inside that viewport rather than growing the card, as Whiz's
+    // taller row does.
     assert.match(results,
-        /height:\s*Math\.min\(Math\.min\(root\.maxResults \* root\.rowHeight, root\.rows\.length \* root\.rowHeight\s*\+ \(root\.selectedPreview \? root\.previewRowHeight - root\.rowHeight : 0\)\s*\+ \(root\.asking \? root\.askRowHeight - root\.rowHeight : 0\)\s*\+ root\.groupLabelSpace\),/);
+        /height:\s*Math\.min\(Math\.min\(root\.visibleRows \* root\.rowHeight, root\.rows\.length \* root\.rowHeight\s*\+ \(root\.selectedPreview \? root\.previewRowHeight - root\.rowHeight : 0\)\s*\+ \(root\.asking \? root\.askRowHeight - root\.rowHeight : 0\)\),/);
+    assert.match(view, /fullHeight: padding \* 2 \+ tabHeight \+ searchHeight\s*\+ visibleRows \* rowHeight \+ listPad \* 2 \+ footHeight/,
+        "the window's fixed envelope must hold the whole card");
     assert.match(results, /interactive:\s*contentHeight > height/);
     assert.match(results, /boundsBehavior:\s*Flickable\.StopAtBounds/);
     assert.match(results, /ScrollChrome\s*\{[\s\S]*target:\s*resultList/);
@@ -101,7 +103,7 @@ test("the launcher defaults to Apps and exposes the discoverable provider tabs",
         /activeProvider:\s*prefixActive\s*\?\s*prefixedProvider\s*:\s*ProviderHelpers\.providerById\(selectedProviderId\)/s);
     assert.match(view, /readonly property var tabs:\s*LauncherProviders\.tabProviders/);
     assert.match(view,
-        /apps:\s*"Apps",\s*emoji:\s*"Emoji",\s*clipboard:\s*"History",\s*actions:\s*"Actions"/s);
+        /apps:\s*"All",\s*applications:\s*"Apps",\s*files:\s*"Files",\s*actions:\s*"Actions",\s*emoji:\s*"Emoji",\s*clipboard:\s*"History"/s);
     // Super+Space always opens plain Apps; only `launcher open <id>` asks
     // for another tab.
     assert.match(view,
@@ -290,7 +292,7 @@ test("typed arguments run as argv without a shell; fixed commands report failure
         "captures start once the launcher has left the screen");
     assert.match(run, /Settings\.showSetting\(page, key\)/);
     assert.match(providers, /ProviderHelpers\.availableActions\(\s*ProviderHelpers\.BUILTIN_ACTIONS, \{\s*developerTools: Settings\.developerToolsConfigured\s*\}/);
-    assert.match(providers, /const matches = ProviderHelpers\.blendRows\(root\.appRows, root\.actions, root\.term\);/);
+    assert.match(providers, /const matches = ProviderHelpers\.rankedBlendRows\(root\.appRows, root\.actions, root\.term\);/);
 });
 
 test("clipboard entries paste on Enter, copy on Shift+Enter, and pin on Ctrl+P", () => {
@@ -334,7 +336,7 @@ test("a plain query nothing matches offers Ask Whiz, reading the assistant only 
     assert.ok(rows.indexOf("if (root.argumentMode)") < rows.indexOf("askRows"));
     assert.equal((rows.match(/askRows/g) || []).length, 1);
     assert.match(plain,
-        /return matches\.length > 0 \? matches\s*: ProviderHelpers\.askRows\(root\.term, root\.assistantState\(\)\);/,
+        /return \(matches\.length > 0 \? matches\s*: ProviderHelpers\.askRows\(root\.term, root\.assistantState\(\)\)\)\.concat\(files\);/,
         "a list of matches must not depend on the assistant's state");
     const state = providers.match(/function assistantState\(\) \{[\s\S]*?\n    \}/)?.[0] ?? "";
     for (const name of ["available", "connected", "busy", "screenAttached", "capturing"])
@@ -380,15 +382,15 @@ test("the Ask Whiz row shows a listening Whiz, the quoted query and the Enter ke
     const askRow = view.slice(view.indexOf("component AskWiz: Item"));
 
     assert.match(view, /import "Assistant"/);
-    assert.match(view, /readonly property bool asking: rows\.length === 1 && rows\[0\]\.kind === "ask"/);
+    assert.match(view, /readonly property bool asking: rows\.length > 0 && rows\[0\]\.kind === "ask"/);
     assert.match(view, /askRowHeight: Theme\.scaled\(58\)/);
     assert.match(view, /askWizSize: Theme\.scaled\(52\)/);
     // The ordinary row stays single-line. Whiz exists only while his row is
     // listed, drawn over it rather than in the delegate: every key rebuilds
     // the delegates, and must not rebuild him.
     assert.match(results, /height: asking \? root\.askRowHeight\s*: previewing \? root\.previewRowHeight : root\.rowHeight/);
-    assert.equal((view.match(/visible: !resultRow\.asking/g) || []).length, 2,
-        "the icon and the one-line title step aside for Whiz's row");
+    assert.equal((view.match(/visible: !resultRow\.asking/g) || []).length, 3,
+        "the icon, the title lines and the trailing keys step aside for Whiz's row");
     const delegate = results.slice(results.indexOf("delegate:"), results.indexOf("// Whiz over the list"));
     assert.ok(delegate.length > 0);
     assert.doesNotMatch(delegate, /AskWiz|\bWiz \{/);
@@ -422,4 +424,30 @@ test("Enter during pending file or calculator search waits for the new result in
     assert.match(providers, /case "files":\s*if \(root\.fileLoading\) \{\s*root\.fileOpenPending = true;\s*break;\s*\}/);
     assert.match(providers, /if \(root\.fileOpenPending\) \{\s*root\.fileOpenPending = false;\s*if \(Launcher\.open && root\.fileResults\.length > 0\)/);
     assert.match(providers, /function resetPending\(\): void \{[\s\S]*?root\.calcCopyPending = false;\s*root\.fileOpenPending = false;/);
+});
+
+test("the All tab suggests, blends, and offers Files without reading folders unasked", () => {
+    const providers = read("Common/LauncherProviders.qml");
+    const view = read("LauncherView.qml");
+    const rows = providers.slice(providers.indexOf("readonly property var rows:"),
+        providers.indexOf("readonly property bool busy:"));
+    const plain = rows.slice(rows.indexOf("default:"));
+    assert.match(plain, /if \(root\.term === ""\)\s*return ProviderHelpers\.suggestedRows\(root\.appRows, root\.actions, root\.defaultAppIds\);/);
+    assert.match(plain, /ProviderHelpers\.fileSearchRow\(root\.term\)/);
+    assert.match(rows, /case "applications":\s*return root\.appRows;/);
+    // fd starts only from the Files provider ("/" or the row that types it).
+    const fd = providers.slice(providers.indexOf("id: fileDebounce"), providers.indexOf("id: fileProc"));
+    assert.match(fd, /"fd"/);
+    assert.match(providers, /if \(search\.providerId === "files" && search\.term\.length >= 2\) \{/);
+    assert.match(providers, /case "file-search":\s*\/\/[^\n]*\n\s*root\.inputReplaced\(ProviderHelpers\.providerById\("files"\)\.prefix \+ row\.value\);/);
+    // Shortcuts come from the live keybindings, read while the launcher is open.
+    assert.match(providers, /function shortcutKeys\(row\) \{[\s\S]*?Keybindings\.keysFor\(binding\)/);
+    assert.match(view, /Claim \{\s*active: Launcher\.open && !Keybindings\.loaded\s*onClaimed: Keybindings\.refresh\(\)/);
+    assert.match(view, /Claim \{\s*active: Launcher\.open && !DefaultApplications\.loaded\s*onClaimed: DefaultApplications\.refresh\(\)/);
+    // The query row, tabs, two-line rows and the footer's key hints.
+    assert.ok(view.indexOf("// ---- Query") < view.indexOf("// ---- Provider tabs"));
+    assert.match(view, /label: "Esc" \/\/ i18n: untranslated \(key name\)/);
+    assert.match(view, /text: "Navigate"/);
+    assert.match(view, /text: root\.enterHint/);
+    assert.match(view, /model: resultRow\.keys/);
 });

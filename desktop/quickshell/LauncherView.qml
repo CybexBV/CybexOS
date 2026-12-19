@@ -2,41 +2,52 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Common"
 import "Common/LauncherNavigation.js" as Navigation
+import "Common/LauncherProviders.js" as ProviderHelpers
 import "Common/Monogram.js" as Monogram
 import "Common/WandArcHelpers.js" as WandArcHelpers
 import "Assistant"
 import "Popovers"
 
-// Compact eight-row tabbed command palette. LauncherProviders owns routing,
-// asynchronous work and activation; this permanently warm view renders each
-// normalized row on one line and scrolls longer result sets in-place.
+// The command palette: a large query field, the All · Apps · Files ·
+// Actions · Emoji · History tabs under it, two-line result rows with the
+// app's own icon and its live shortcut, and a key-hint footer. The first
+// row is selected as you type, so Enter takes the best match at once.
+// LauncherProviders owns routing, asynchronous work and activation; this
+// permanently warm view renders the normalized rows and scrolls longer
+// result sets in place.
 Surface {
     id: root
 
-    readonly property real baseWidth: Theme.fitWidth(Theme.scaled(460, Theme.contentScale), availableWidth > 0 ? availableWidth : Theme.scaled(460, Theme.contentScale))
+    readonly property real baseWidth: Theme.fitWidth(Theme.scaled(560, Theme.contentScale), availableWidth > 0 ? availableWidth : Theme.scaled(560, Theme.contentScale))
     readonly property bool selectedHasRichPreview: selectedRow !== null && !asking
         && (selectedRow.kind === "window" || selectedRow.kind === "clipboard"
             || selectedRow.kind === "calc" || selectedRow.kind === "file")
     readonly property bool splitPreviewActive: Launcher.open && selectedHasRichPreview
-        && (availableWidth <= 0 || availableWidth >= Theme.scaled(740, Theme.contentScale))
+        && (availableWidth <= 0 || availableWidth >= Theme.scaled(840, Theme.contentScale))
     readonly property real splitExtraWidth: splitPreviewActive ? Theme.scaled(280, Theme.contentScale) : 0
     readonly property real listColumnWidth: baseWidth - padding * 2
 
     implicitWidth: Theme.fitWidth(baseWidth + splitExtraWidth,
         availableWidth > 0 ? availableWidth : baseWidth + splitExtraWidth)
+    // Hairlines and gaps are drawn by the sections themselves.
+    spacing: 0
 
     readonly property int maxResults: LauncherProviders.maxResults
-    readonly property int tabHeight: Theme.scaled(34)
-    readonly property int searchHeight: Theme.scaled(44)
-    readonly property int rowHeight: Theme.scaled(42)
-    readonly property int resultIconSize: Theme.scaled(28)
+    // Rows shown before the list scrolls: six two-line rows.
+    readonly property int visibleRows: 6
+    readonly property int tabHeight: Theme.scaled(36)
+    readonly property int searchHeight: Theme.scaled(52)
+    readonly property int footHeight: Theme.scaled(38)
+    readonly property int listPad: Theme.scaled(6)
+    readonly property int rowHeight: Theme.scaled(52)
+    readonly property int resultIconSize: Theme.scaled(34)
     // A selected clipboard image grows its row to show the picture under it.
     readonly property int previewRowHeight: rowHeight * 4
     // Whiz's row, when nothing matched, has room for him and two lines.
     readonly property int askRowHeight: Theme.scaled(58)
     readonly property int askWizSize: Theme.scaled(52)
     readonly property int fullHeight: padding * 2 + tabHeight + searchHeight
-        + maxResults * rowHeight + spacing * 2
+        + visibleRows * rowHeight + listPad * 2 + footHeight
     property int selected: 0
     readonly property string query: search.text
     readonly property bool inputActiveFocus: search.activeFocus
@@ -49,24 +60,46 @@ Surface {
     readonly property bool argumentMode: LauncherProviders.argumentMode
     readonly property var selectedRow: rows[selected] || null
     readonly property bool selectedPreview: !!(selectedRow && selectedRow.thumbnail)
-    readonly property bool asking: rows.length === 1 && rows[0].kind === "ask"
+    // Nothing matched: Whiz's row comes first, and the All tab may still
+    // offer the words to Files under him.
+    readonly property bool asking: rows.length > 0 && rows[0].kind === "ask"
     readonly property string askQuote: asking ? rows[0].subtitle : ""
-    // "Apps" and "Actions" over the first row of each while a typed query
-    // lists both (LauncherProviders.groupLabels). A label takes its own
-    // strip above its row, inside the same scrolling viewport.
-    readonly property var groupLabels: LauncherProviders.groupLabels
-    readonly property bool grouped: groupLabels.some(label => label !== "")
-    readonly property int groupLabelHeight: Theme.scaled(26)
-    readonly property int groupLabelSpace: groupLabels.filter(label => label !== "").length
-        * groupLabelHeight
     readonly property string searchPlaceholder: argumentMode
         ? (pendingAction.argument ? I18n.tr(pendingAction.argument.placeholder) : I18n.tr("Search web apps"))
         : ({
-            apps: I18n.tr("Search applications"),
+            applications: I18n.tr("Search applications"),
+            files: I18n.tr("Search files by name"),
             emoji: I18n.tr("Search emoji by name"),
             clipboard: I18n.tr("Search clipboard history"),
             actions: I18n.tr("Search actions")
-        })[provider.id] || I18n.tr("Search apps, commands and more")
+        })[provider.id] || I18n.tr("Search apps, files and actions")
+    // What Enter does to the selected row, for the footer's key hint.
+    readonly property string enterHint: {
+        const row = root.selectedRow;
+        if (root.argumentMode)
+            return I18n.tr("Confirm");
+        if (row && row.kind === "ask")
+            return I18n.tr("Ask");
+        if (row && row.kind === "file-search")
+            return I18n.tr("Search");
+        const verb = ProviderHelpers.enterLabel(row ? (row.kind === "app" ? "apps" : row.providerId) : root.provider.id);
+        return ({
+            Open: I18n.tr("Open"), Run: I18n.tr("Run"), Copy: I18n.tr("Copy"),
+            Search: I18n.tr("Search"), Switch: I18n.tr("Switch"), Paste: I18n.tr("Paste")
+        })[verb] || I18n.tr("Open");
+    }
+
+    // The live shortcut keys and the default apps are read once while the
+    // launcher is open, the way the welcome guide reads its keycaps.
+    Claim {
+        active: Launcher.open && !Keybindings.loaded
+        onClaimed: Keybindings.refresh()
+    }
+
+    Claim {
+        active: Launcher.open && !DefaultApplications.loaded
+        onClaimed: DefaultApplications.refresh()
+    }
 
     // The view is permanently warm. Reset synchronously on open and ask for
     // focus both now and on the next event-loop turn: the second request
@@ -280,133 +313,49 @@ Surface {
         return row.highlight === false ? esc(row.title) : highlight(row.title);
     }
 
-    // ---- Provider tabs ---------------------------------------------------
-    Rectangle {
-        width: parent.width
-        height: root.tabHeight
-        radius: Theme.chipRadius
-        color: "transparent"
-
-        Row {
-            id: tabRow
-            x: 4
-            y: 4
-            width: parent.width - 8
-            height: parent.height - 8
-            spacing: 4
-
-            Repeater {
-                model: root.tabs
-
-                delegate: Rectangle {
-                    id: providerTab
-
-                    required property var modelData
-                    required property int index
-                    readonly property bool active:
-                        root.provider.id === modelData.id
-                    readonly property string label: ({
-                        apps: "Apps",
-                        emoji: "Emoji",
-                        clipboard: "History",
-                        actions: "Actions"
-                    })[modelData.id] || modelData.label
-
-                    width: (tabRow.width - tabRow.spacing
-                        * (root.tabs.length - 1)) / root.tabs.length
-                    height: tabRow.height
-                    radius: Theme.chipRadius
-                    color: active ? Theme.chipHover
-                        : providerTabMouse.containsMouse
-                            ? Theme.chip : "transparent"
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.chipFadeDuration }
-                    }
-
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 7
-
-                        Sym {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: providerTab.modelData.glyph
-                            size: Theme.iconMedium
-                            color: providerTab.active
-                                ? Theme.accentText : Theme.textDim
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr(providerTab.label)
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.title
-                            font.weight: Theme.weightMedium
-                            color: providerTab.active
-                                ? Theme.textHi : Theme.textDim
-                        }
-                    }
-
-                    Accessible.role: Accessible.PageTab
-                    Accessible.name: label
-                    Accessible.selected: active
-                    Accessible.onPressAction:
-                        root.selectTab(providerTab.modelData.id)
-
-                    MouseArea {
-                        id: providerTabMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.selectTab(providerTab.modelData.id)
-                    }
-                }
-            }
-        }
-    }
-
-    // ---- Search tile -----------------------------------------------------
-    Rectangle {
+    // ---- Query -----------------------------------------------------------
+    // The field leads: the magnifier, a large query and the Esc key cap
+    // that closes. A typed prefix (/ > = @) or a prompt shows what the field
+    // now does instead of the magnifier, and names it in a chip.
+    Item {
         width: parent.width
         height: root.searchHeight
-        radius: Theme.chipRadius
-        color: Theme.chip
 
-        Behavior on color {
-            ColorAnimation { duration: Theme.surfaceDuration }
-        }
-
-        // A magnifier says "type here" on every tab. A typed prefix (/ > = @)
-        // or a prompt shows what the field now does instead.
         Sym {
             id: searchGlyph
-            x: 16
+            x: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
             name: root.argumentMode ? root.pendingAction.glyph
                 : root.mode !== "" ? root.provider.glyph : "search"
-            size: 18
+            size: Theme.scaled(22)
             color: Theme.textDim
         }
 
         TextInput {
             id: search
             anchors.verticalCenter: parent.verticalCenter
-            x: 44
-            width: parent.width - x - (modeChip.visible ? modeChip.width + 24 : 16)
-                - (clipboardHint.visible ? clipboardHint.implicitWidth + 12 : 0)
+            x: searchGlyph.x + searchGlyph.width + Theme.scaled(12)
+            width: parent.width - x - Theme.scaled(8)
+                - (modeChip.visible ? modeChip.width + Theme.scaled(8) : 0)
+                - (clipboardHint.visible ? clipboardHint.implicitWidth + Theme.scaled(12) : 0)
+                - (escKey.visible ? escKey.width + Theme.scaled(8) : 0)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.heading
             font.weight: Theme.weightRegular
             color: Theme.textHi
+            selectionColor: Theme.accentSoft
+            selectedTextColor: Theme.textHi
             clip: true
             focus: Launcher.open
 
             Text {
                 visible: search.text === ""
                 anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
                 text: root.searchPlaceholder
                 font: search.font
                 color: Theme.textDim
+                elide: Text.ElideRight
             }
 
             Keys.onPressed: event => event.accepted = root.handleCommandKey(event)
@@ -418,8 +367,8 @@ Surface {
             id: clipboardHint
             visible: root.provider.id === "clipboard" && !root.argumentMode
                 && root.rows.length > 0
-            anchors.right: modeChip.visible ? modeChip.left : parent.right
-            anchors.rightMargin: modeChip.visible ? 8 : 14
+            anchors.right: modeChip.visible ? modeChip.left : escKey.left
+            anchors.rightMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
             text: root.selectedRow && root.selectedRow.pinned ? I18n.tr("Ctrl+P unpin") : I18n.tr("Ctrl+P pin")
             font.family: Theme.fontMenu
@@ -435,7 +384,7 @@ Surface {
             id: modeChip
             visible: root.mode !== "" || root.argumentMode
             anchors.right: parent.right
-            anchors.rightMargin: 8
+            anchors.rightMargin: Theme.scaled(4)
             anchors.verticalCenter: parent.verticalCenter
             width: modeLabel.implicitWidth + 20
             height: 22
@@ -466,25 +415,145 @@ Surface {
                 }
             }
         }
+
+        // Esc closes; a chip in its place says Esc first leaves the prefix.
+        Keycap {
+            id: escKey
+            visible: !modeChip.visible
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(4)
+            anchors.verticalCenter: parent.verticalCenter
+            label: "Esc" // i18n: untranslated (key name)
+            Accessible.role: Accessible.Button
+            Accessible.name: I18n.tr("Close search")
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Launcher.close()
+            }
+        }
+
+        // The focused field's accent rule, as the mockup's query row draws it.
+        Rectangle {
+            anchors.bottom: parent.bottom
+            x: -root.padding
+            width: parent.width + root.padding * 2
+            height: Theme.scaled(2)
+            color: Theme.accent
+            opacity: search.activeFocus ? 1 : 0
+
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.chipFadeDuration }
+            }
+        }
+    }
+
+    // ---- Provider tabs ---------------------------------------------------
+    // Text tabs on one rule, the chosen one underlined in the accent. A typed
+    // prefix lights the tab it belongs to.
+    Item {
+        width: parent.width
+        height: root.tabHeight
+
+        Row {
+            id: tabRow
+            x: Theme.scaled(8)
+            height: parent.height
+            spacing: Theme.scaled(20)
+
+            Repeater {
+                model: root.tabs
+
+                delegate: Item {
+                    id: providerTab
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool active:
+                        root.provider.id === modelData.id
+                    readonly property string label: ({
+                        apps: "All",
+                        applications: "Apps",
+                        files: "Files",
+                        actions: "Actions",
+                        emoji: "Emoji",
+                        clipboard: "History"
+                    })[modelData.id] || modelData.label
+
+                    width: tabLabel.implicitWidth
+                    height: tabRow.height
+
+                    Text {
+                        id: tabLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: -Theme.scaled(1)
+                        text: I18n.tr(providerTab.label)
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.body
+                        font.weight: providerTab.active ? Theme.weightMedium : Theme.weightRegular
+                        color: providerTab.active ? Theme.textHi
+                            : providerTabMouse.containsMouse ? Theme.textMid : Theme.textDim
+
+                        Behavior on color {
+                            ColorAnimation { duration: Theme.chipFadeDuration }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: Theme.scaled(3)
+                        radius: height / 2
+                        color: Theme.accent
+                        visible: providerTab.active
+                    }
+
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: label
+                    Accessible.selected: active
+                    Accessible.onPressAction:
+                        root.selectTab(providerTab.modelData.id)
+
+                    MouseArea {
+                        id: providerTabMouse
+                        anchors.fill: parent
+                        anchors.margins: -Theme.scaled(6)
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.selectTab(providerTab.modelData.id)
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            x: -root.padding
+            width: parent.width + root.padding * 2
+            height: 1
+            color: Theme.hairline
+        }
     }
 
     // ---- Results ---------------------------------------------------------
     Item {
         id: resultsSplit
         width: parent.width
-        height: Math.max(listViewport.height, root.splitPreviewActive ? Theme.scaled(236) : 0)
+        height: (root.rows.length > 0 ? root.listPad * 2 : 0)
+            + Math.max(listViewport.height, root.splitPreviewActive ? Theme.scaled(236) : 0)
         clip: true
 
         Item {
             id: listViewport
             anchors.left: parent.left
             anchors.top: parent.top
+            anchors.topMargin: root.rows.length > 0 ? root.listPad : 0
             width: root.splitPreviewActive ? root.listColumnWidth : parent.width
-            height: Math.min(Math.min(root.maxResults * root.rowHeight, root.rows.length * root.rowHeight
+            height: Math.min(Math.min(root.visibleRows * root.rowHeight, root.rows.length * root.rowHeight
                     + (root.selectedPreview ? root.previewRowHeight - root.rowHeight : 0)
-                    + (root.asking ? root.askRowHeight - root.rowHeight : 0)
-                    + root.groupLabelSpace),
-                root.availableHeight > 0 ? Math.max(0, root.availableHeight - root.padding * 2 - root.tabHeight - root.searchHeight - root.spacing * 2) : root.maxResults * root.rowHeight)
+                    + (root.asking ? root.askRowHeight - root.rowHeight : 0)),
+                root.availableHeight > 0 ? Math.max(0, root.availableHeight - root.padding * 2 - root.tabHeight - root.searchHeight - root.footHeight - root.listPad * 2) : root.visibleRows * root.rowHeight)
             clip: true
 
         // Spring-gliding frosted glass lens behind the selected result row when
@@ -492,18 +561,15 @@ Surface {
         Rectangle {
             id: glassLens
 
-            readonly property int selectedLabelSpace: (root.groupLabels[root.selected] || "") !== ""
-                ? root.groupLabelHeight : 0
             readonly property Item currentRow: resultList.currentItem
 
             visible: Theme.opticalEffects && root.rows.length > 0 && currentRow !== null
             z: -1
             width: resultList.width
-            y: (currentRow ? currentRow.y : 0) + selectedLabelSpace - resultList.contentY
-            height: currentRow
-                ? Math.max(0, currentRow.height - selectedLabelSpace) : root.rowHeight
+            y: (currentRow ? currentRow.y : 0) - resultList.contentY
+            height: currentRow ? currentRow.height : root.rowHeight
             radius: Theme.rowRadius
-            color: Theme.chipHover
+            color: Theme.accentBgSoft
             border.width: 1
             border.color: Theme.dark
                 ? Qt.rgba(1, 1, 1, 0.10)
@@ -559,10 +625,6 @@ Surface {
                 // Nothing matched, and this row offers the query to Whiz, who
                 // is drawn over it (below).
                 readonly property bool asking: modelData.kind === "ask"
-                // The group this row starts, if any; its label sits above the
-                // row's own box and is not part of what a click selects.
-                readonly property string groupLabel: root.groupLabels[index] || ""
-                readonly property int labelSpace: groupLabel !== "" ? root.groupLabelHeight : 0
                 readonly property string iconUrl: modelData.thumbnail
                     ? modelData.thumbnail : LauncherProviders.iconSource(modelData.icon)
                 // An app whose icon does not resolve shows its monogram tile
@@ -571,44 +633,44 @@ Surface {
                 readonly property var monogram: modelData.kind === "app"
                     ? Monogram.tile(modelData.title, Theme.dark) : null
                 readonly property bool showsMonogram: monogram !== null && monogram.letter !== ""
+                // A second line says where a row leads: an app's kind, an
+                // action's effect, a file's folder. Clipboard entries and
+                // emoji are their own content and stay on one line.
+                readonly property string detail: modelData.kind === "clipboard" || modelData.kind === "emoji"
+                    || modelData.subtitle === modelData.title
+                    ? "" : String(modelData.subtitle || "")
+                readonly property var keys: LauncherProviders.shortcutKeys(modelData)
                 width: resultList.width
                 height: asking ? root.askRowHeight
-                    : previewing ? root.previewRowHeight : root.rowHeight + labelSpace
+                    : previewing ? root.previewRowHeight : root.rowHeight
 
-                Text {
-                    visible: resultRow.groupLabel !== ""
-                    x: Theme.scaled(10)
-                    width: Math.max(0, parent.width - x * 2)
-                    height: resultRow.labelSpace
-                    verticalAlignment: Text.AlignVCenter
-                    text: resultRow.groupLabel === "Actions" ? I18n.tr("Actions") : I18n.tr("Apps")
-                    elide: Text.ElideRight
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.section
-                    font.weight: Theme.weightSemibold
-                    font.letterSpacing: 1
-                    font.capitalization: Font.AllUppercase
-                    color: Theme.textDim
-                }
-
-                // The selected result lights the bar's held chip. A full-accent
-                // slab across a 460px row was the loudest thing in the shell, and
-                // the value jump from mid copy to white already says which row it
-                // is — the same way a taken segment says it everywhere else.
+                // The selected result lies on a soft accent wash with an accent
+                // rule at its leading edge, so it reads at a glance without a
+                // full-accent slab across the list.
                 Rectangle {
                     id: rowBox
-                    y: resultRow.labelSpace
                     width: parent.width
-                    height: Math.max(0, parent.height - y)
+                    height: parent.height
                     radius: Theme.rowRadius
-                    color: resultRow.isSelected && !Theme.opticalEffects ? Theme.chipHover : "transparent"
+                    color: resultRow.isSelected && !Theme.opticalEffects ? Theme.accentBgSoft
+                        : rowMouse.containsMouse && !resultRow.isSelected ? Theme.chip : "transparent"
+                }
+
+                Rectangle {
+                    visible: resultRow.isSelected && !resultRow.asking
+                    x: 0
+                    y: Math.round((Math.min(parent.height, root.rowHeight) - height) / 2)
+                    width: Theme.scaled(3)
+                    height: Math.round(root.rowHeight * 0.53)
+                    radius: width / 2
+                    color: Theme.accent
                 }
 
                 Item {
                     id: resultIcon
                     visible: !resultRow.asking
-                    x: Theme.scaled(10)
-                    y: resultRow.labelSpace + Math.round((root.rowHeight - height) / 2)
+                    x: Theme.scaled(14)
+                    y: Math.round((root.rowHeight - height) / 2)
                     width: root.resultIconSize
                     height: root.resultIconSize
 
@@ -617,7 +679,7 @@ Surface {
                         anchors.fill: parent
                         visible: source !== "" && status !== Image.Error
                         source: resultRow.iconUrl
-                        sourceSize: Qt.size(64, 64)
+                        sourceSize: Qt.size(96, 96)
                         fillMode: resultRow.modelData.thumbnail
                             ? Image.PreserveAspectCrop : Image.PreserveAspectFit
                         asynchronous: true
@@ -626,7 +688,7 @@ Surface {
                     Rectangle {
                         visible: resultRow.iconUrl === "" || iconImage.status === Image.Error
                         anchors.fill: parent
-                        radius: 9
+                        radius: Theme.scaled(9)
                         color: resultRow.showsMonogram ? resultRow.monogram.fill : Theme.chip
 
                         Sym {
@@ -643,7 +705,7 @@ Surface {
                             visible: !!resultRow.modelData.iconText
                             text: resultRow.modelData.iconText || ""
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.title
+                            font.pixelSize: Theme.typography.heading
                         }
 
                         Text {
@@ -659,36 +721,61 @@ Surface {
                     }
                 }
 
-                Text {
+                Column {
                     visible: !resultRow.asking
-                    x: resultIcon.x + resultIcon.width + Theme.scaled(10)
-                    y: resultRow.labelSpace
-                    width: Math.max(0, parent.width - x - Theme.scaled(12)
+                    x: resultIcon.x + resultIcon.width + Theme.scaled(12)
+                    y: Math.round((root.rowHeight - height) / 2)
+                    width: Math.max(0, parent.width - x - Theme.scaled(14)
                         - (trailing.width > 0 ? trailing.width + Theme.scaled(10) : 0))
-                    height: root.rowHeight
-                    verticalAlignment: Text.AlignVCenter
-                    textFormat: Text.StyledText
-                    text: root.titleFor(resultRow.modelData)
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.heading
-                    font.weight: Theme.weightMedium
-                    color: Theme.textHi
-                    elide: Text.ElideRight
-                }
-
-                // An action's group ("Capture"), or "Action" where one joins
-                // the app results without an Actions label above it; a pin
-                // glyph on a pinned clipboard entry.
-                Row {
-                    id: trailing
-                    anchors.right: parent.right
-                    anchors.rightMargin: Theme.scaled(12)
-                    y: resultRow.labelSpace + Math.round((root.rowHeight - height) / 2)
-                    spacing: Theme.scaled(6)
+                    spacing: Theme.scaled(1)
 
                     Text {
-                        visible: !!resultRow.modelData.tag
-                            && !(root.grouped && resultRow.modelData.blended)
+                        width: parent.width
+                        textFormat: Text.StyledText
+                        text: root.titleFor(resultRow.modelData)
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.primary
+                        font.weight: Theme.weightMedium
+                        color: Theme.textHi
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        visible: resultRow.detail !== ""
+                        width: parent.width
+                        text: resultRow.detail
+                        textFormat: Text.PlainText
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
+                        color: Theme.textDim
+                        elide: Text.ElideMiddle
+                    }
+                }
+
+                // The keys that open this row today (read from the live
+                // keybindings), else an action's group ("Capture"), or
+                // "Action" where one joins the All results; a pin glyph on a
+                // pinned clipboard entry.
+                Row {
+                    id: trailing
+                    visible: !resultRow.asking
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.scaled(14)
+                    y: Math.round((root.rowHeight - height) / 2)
+                    spacing: Theme.scaled(4)
+
+                    Repeater {
+                        model: resultRow.keys
+
+                        delegate: Keycap {
+                            required property string modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: modelData
+                        }
+                    }
+
+                    Text {
+                        visible: !!resultRow.modelData.tag && resultRow.keys.length === 0
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr(resultRow.modelData.tag || "")
                         font.family: Theme.fontMenu
@@ -710,7 +797,7 @@ Surface {
                 Image {
                     visible: resultRow.previewing
                     x: resultIcon.x
-                    y: resultRow.labelSpace + root.rowHeight
+                    y: root.rowHeight
                     width: parent.width - x * 2
                     height: Math.max(0, parent.height - y - Theme.scaled(8))
                     source: resultRow.previewing ? resultRow.modelData.thumbnail : ""
@@ -721,6 +808,7 @@ Surface {
                 }
 
                 MouseArea {
+                    id: rowMouse
                     anchors.fill: rowBox
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     hoverEnabled: true
@@ -766,7 +854,7 @@ Surface {
             anchors.left: listViewport.right
             anchors.leftMargin: Theme.scaled(10)
             anchors.right: parent.right
-            anchors.top: parent.top
+            anchors.top: listViewport.top
             anchors.bottom: parent.bottom
         }
     }
@@ -796,6 +884,84 @@ Surface {
             font.weight: Theme.weightBold
             color: LauncherProviders.error !== "" ? Theme.redText : Theme.textDim
             elide: Text.ElideRight
+        }
+    }
+
+    // ---- Key hints -------------------------------------------------------
+    // How to move and what Enter does to the selected row, on a rule of its
+    // own at the foot of the card.
+    Item {
+        width: parent.width
+        height: root.footHeight
+
+        Rectangle {
+            x: -root.padding
+            width: parent.width + root.padding * 2
+            height: 1
+            color: Theme.hairline
+        }
+
+        Row {
+            x: Theme.scaled(8)
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: Theme.scaled(3)
+            spacing: Theme.scaled(4)
+
+            Keycap { anchors.verticalCenter: parent.verticalCenter; label: "↑" } // i18n: untranslated (key name)
+            Keycap { anchors.verticalCenter: parent.verticalCenter; label: "↓" } // i18n: untranslated (key name)
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: Theme.scaled(4)
+                text: I18n.tr("Navigate")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                color: Theme.textDim
+            }
+        }
+
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(8)
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: Theme.scaled(3)
+            spacing: Theme.scaled(4)
+            visible: root.rows.length > 0
+
+            Keycap { anchors.verticalCenter: parent.verticalCenter; label: "Enter" } // i18n: untranslated (key name)
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: Theme.scaled(4)
+                text: root.enterHint
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                color: Theme.textDim
+            }
+        }
+    }
+
+    // A key as a small outlined cap: the query row's Esc, a row's shortcut
+    // and the footer's hints.
+    component Keycap: Rectangle {
+        property string label: ""
+
+        width: Math.max(height, keycapText.implicitWidth + Theme.scaled(10))
+        height: Theme.scaled(20)
+        radius: Theme.scaled(5)
+        color: Theme.chip
+        border.width: 1
+        border.color: Theme.hairline
+
+        Text {
+            id: keycapText
+            anchors.centerIn: parent
+            text: parent.label
+            textFormat: Text.PlainText
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
+            font.weight: Theme.weightMedium
+            color: Theme.textDim
         }
     }
 
