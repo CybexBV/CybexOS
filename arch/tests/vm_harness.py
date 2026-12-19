@@ -11,6 +11,7 @@ import base64
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -28,6 +29,7 @@ import threading
 import time
 from typing import Any
 import urllib.parse
+import urllib.request
 
 try:
     import pexpect
@@ -562,7 +564,10 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
             return
         if self.server.canary_channel:
             channel = self.server.canary_channel
-            if (path == f'/channels/{channel}.json'
+            # Serve the pinned offline manifest during install and staging.
+            # A manual trial without a local pin still reads the live channel.
+            local = self.server.channels_dir and (self.server.channels_dir / f'{channel}.json').is_file()
+            if ((path == f'/channels/{channel}.json' and not local)
                     or re.fullmatch(rf'/{channel}/gen/[1-9][0-9]*/x86_64/[a-zA-Z0-9@_+.:%~-]+', path)):
                 self._proxy_mirror(path, 'https://download.cybex.net/arch')
                 return
@@ -603,7 +608,64 @@ def archive_snapshot(mirror_url: str | None = None) -> str:
     return root
 
 
-def create_canary_trial(output: Path, channel: str, mirror_url: str) -> None:
+def prepare_canary_baseline(staging: Path, channel: str, mirror_url: str, cache: Path) -> str:
+    """Pin the candidate and materialize the last passing pair, if available."""
+    from cybexos import trust
+
+    target = archive_snapshot(mirror_url)
+    fetcher = trust.Fetcher(staging / 'fetch')
+    prefix = f'{trust.ARCH_BASE}/channels/{channel}'
+    raw = fetcher.get(prefix + '.json')
+    candidate = trust.verify_arch_manifest(raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
+    if candidate['hold']:
+        raise HarnessError('Offline repository hold is active')
+    (staging / 'candidate.json').write_bytes(raw)
+    try:
+        history = fetcher.get(prefix + '-hold.json')
+    except trust.EndpointNotFound:
+        return ''
+    # Even after a prolonged outage the signature authenticates history.
+    # Never present an expired or held record to the installer as a clearance.
+    hold = trust._arch_hold_publication(history, channel=channel, keys=dict(trust.ARCH_CANARY_KEYS))
+    previous = hold['testedSnapshotUrl'] or hold.get('lastTestedSnapshotUrl')
+    if not previous or archive_snapshot(previous) == target:
+        return ''
+    if archive_snapshot(previous) > target:
+        raise HarnessError('Requested snapshot predates the last passing canary')
+
+    # Hold and generation serials are independent. Keep the offline envelope
+    # from the matching pass across generation changes and consecutive holds.
+    cached = cache / f'{trust.arch_snapshot_date(previous)}.json'
+    manifest = candidate
+    if cached.is_file():
+        raw = cached.read_bytes()
+        manifest = trust.verify_arch_manifest(raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
+        if (manifest['hold'] or manifest['serial'] > candidate['serial']
+                or manifest['publishedAt'] > hold['issuedAt']):
+            raise HarnessError('Invalid baseline repository generation')
+    elif candidate['publishedAt'] > hold['issuedAt']:
+        # A newer publication cannot be the generation that passed.
+        return ''
+    baseline = staging / 'baseline'
+    repo = baseline / 'repo'
+    repo.mkdir(parents=True)
+    hashes = {'cybexos.db': manifest['dbSha256'], 'cybexos.db.sig': manifest['dbSigSha256']}
+    hashes.update({name: item['sha256'] for name, item in manifest['packages'].items()})
+    for name, expected in hashes.items():
+        url = manifest['repoUrl'].rstrip('/') + '/' + name
+        path = repo / name
+        with urllib.request.urlopen(url, timeout=120) as response, path.open('xb') as dest:
+            trust.https(response.url, trust.HOSTS)
+            shutil.copyfileobj(response, dest)
+        with path.open('rb') as src:
+            if hashlib.file_digest(src, 'sha256').hexdigest() != expected:
+                raise HarnessError(f'Baseline digest mismatch for {name}')
+    create_canary_trial(baseline, channel, previous)
+    (baseline / 'channels' / f'{channel}.json').write_bytes(raw)
+    return archive_snapshot(previous)
+
+
+def create_canary_trial(output: Path, channel: str, mirror_url: str, *, serial: int = 1) -> None:
     """Let an isolated trial test the requested mirror even when yesterday's is held.
 
     The guest still authenticates the real offline generation. Only its daily
@@ -618,7 +680,7 @@ def create_canary_trial(output: Path, channel: str, mirror_url: str) -> None:
     subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
     public = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
     keys = TRUSTED_KEYS | {'arch-canary-1': public}
-    record = build_arch_hold(channel=channel, serial=1, hold=False, tested_snapshot_url=snapshot)
+    record = build_arch_hold(channel=channel, serial=serial, hold=False, tested_snapshot_url=snapshot)
     signed = sign_arch_hold(record, keys=keys, private_key_path=key)
     key.unlink()
     (output / 'trust-keys.json').write_text(json.dumps(keys))
@@ -692,7 +754,7 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         self.repo_dir = Path(repo_dir).resolve() if repo_dir is not None else None
         if (baseline_repo_dir is None) != (baseline_snapshot_url is None):
             raise ValueError('Supply --baseline-repo-dir and --baseline-snapshot-url together')
-        if baseline_repo_dir is not None and self.repo_dir is None:
+        if baseline_repo_dir is not None and self.repo_dir is None and not canary_channel:
             raise ValueError('A baseline repository requires a candidate --repo-dir')
         self.baseline_repo_dir = Path(baseline_repo_dir).resolve() if baseline_repo_dir else None
         self.channels_dir = Path(channels_dir).resolve() if channels_dir is not None else None

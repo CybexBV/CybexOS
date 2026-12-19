@@ -33,6 +33,7 @@ from vm_harness import (  # noqa: E402
     HarnessError,
     LocalArchRepoServer,
     VMWorkspace,
+    archive_snapshot,
     create_canary_trial,
     create_qcow2,
 )
@@ -214,6 +215,10 @@ def configure_guest_staging_sources(
     return configured
 
 
+class InstallError(HarnessError):
+    """The live ISO reached the installer, which failed on the requested pair."""
+
+
 def install_arch_from_iso(
     vm: ArchVM,
     *,
@@ -248,7 +253,7 @@ def install_arch_from_iso(
     vm.upload_file('/run/qa-arch-plan.json', json.dumps(plan) + '\n', mode='0600')
     secrets = json.dumps({'password': password})
     env_parts = [f'CYBEXOS_EXTRA_KERNEL_PARAMS={SERIAL_CONSOLE}']
-    if repo_server is not None and repo_server.repo_dir is not None:
+    if repo_server is not None and (repo_server.repo_dir or (rolling and repo_server.baseline_repo_dir)):
         repo = repo_server.guest_baseline_repo_url if rolling else repo_server.guest_repo_url
         env_parts.append(f'CYBEXOS_ARCH_REPO_URL={shlex.quote(repo)}')
     if repo_server is not None and (rolling or repo_server.mirror_url):
@@ -264,13 +269,16 @@ def install_arch_from_iso(
             keys = repo_server.baseline_repo_dir.parent / 'trust-keys.json'
             if keys.is_file():
                 vm.upload_file('/run/cybexos/trust-keys.json', keys.read_bytes())
-        vm.run_stdout(
-            'systemctl stop cybexos-installer-ui.service cybexos-installerd.service || true\n'
-            f'{env_prefix}cybexos-install --plan-file /run/qa-arch-plan.json --secrets-fd 3 '
-            '--development-source "$(cat /etc/cybexos/installer-source)" '
-            f'3< <(printf %s {shlex.quote(secrets)})',
-            timeout=10800,
-        )
+        try:
+            vm.run_stdout(
+                'systemctl stop cybexos-installer-ui.service cybexos-installerd.service || true\n'
+                f'{env_prefix}cybexos-install --plan-file /run/qa-arch-plan.json --secrets-fd 3 '
+                '--development-source "$(cat /etc/cybexos/installer-source)" '
+                f'3< <(printf %s {shlex.quote(secrets)})',
+                timeout=10800,
+            )
+        except Exception as error:
+            raise InstallError(str(error)) from error
     result = {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
     if rolling and repo_server is not None:
         result['baselineUrl'] = repo_server.baseline_url
@@ -425,9 +433,30 @@ print(json.dumps(dict(line.split() for line in lines)))
 PY""", timeout=120)
 
 
-def upgraded_package(vm: ArchVM, before: dict[str, str], *, fixture: bool = False) -> dict[str, str]:
+def synced_arch_packages(vm: ArchVM, mirror_url: str) -> dict[str, str]:
+    """Compare pacman's actual sync databases with the requested dated archive."""
+    target = archive_snapshot(mirror_url)
+    return vm.run_json(f"""python3 - <<'PY'
+import hashlib, json, pathlib, subprocess, urllib.request
+for repo in ('core', 'extra'):
+    path = pathlib.Path('/usr/lib/sysimage/pacman/sync') / (repo + '.db')
+    url = {target!r} + '/' + repo + '/os/x86_64/' + path.name
+    with urllib.request.urlopen(url, timeout=120) as response, path.open('rb') as db:
+        if hashlib.file_digest(response, 'sha256').digest() != hashlib.file_digest(db, 'sha256').digest():
+            raise SystemExit('Pacman sync database differs from ' + url)
+lines = subprocess.check_output(['pacman', '-Sl', 'core', 'extra'], text=True).splitlines()
+print(json.dumps({{name: version for _, name, version, *status in map(str.split, lines) if status}}))
+PY""", timeout=300)
+
+
+def upgraded_package(vm: ArchVM, before: dict[str, str], *, fixture: bool = False,
+                     archive_url: str | None = None) -> dict[str, str]:
     """Prove a package present in the old root actually advanced in the trial."""
     after = installed_packages(vm)
+    if archive_url:
+        synced = synced_arch_packages(vm, archive_url)
+        after = {name: version for name, version in after.items()
+                 if name != TRIAL_PACKAGE and synced.get(name) == version}
     if fixture:
         if before.get(TRIAL_PACKAGE) != '0-1' or after.get(TRIAL_PACKAGE) in (None, '0-1'):
             raise HarnessError('The VM baseline boot theme did not upgrade')
@@ -450,6 +479,33 @@ def confirm_trial(vm: ArchVM, *, encrypted: bool, password: str) -> None:
     wait_update_state(vm, ('done',), timeout=300)
 
 
+def generation_identity(path: Path) -> tuple[int, str]:
+    """Read the identity from the same signed envelope the guest authenticated."""
+    envelope = json.loads(path.read_bytes())
+    payload = json.loads(envelope['payload'])
+    return payload['serial'], payload['repoUrl'].rstrip('/')
+
+
+def check_baseline(vm: ArchVM, server: LocalArchRepoServer) -> None:
+    try:
+        machine = vm.run_json('cat /etc/cybexos/machine.json', timeout=30)
+        state = vm.run_json('cat /var/lib/cybexos/arch-manifest-state.json', timeout=30)
+        channel = machine['channel']
+        serial = state['channels'][channel]
+        url = machine['cybexosRepoUrl'].rstrip('/')
+        date = server.baseline_url.removeprefix(ARCHIVE).replace('/', '-')
+        if server.canary_channel:
+            path = server.baseline_repo_dir.parent / 'channels' / f'{server.canary_channel}.json'
+            matches = channel == server.canary_channel and (serial, url) == generation_identity(path)
+        else:
+            matches = serial == 1 and url.endswith('/gen/1/x86_64')
+        matches = matches and state['testedSnapshotDates'][channel] == date
+    except Exception as error:
+        raise BaselineError(f'Cannot verify the installed baseline: {error}') from error
+    if not matches:
+        raise BaselineError('Installed generation or snapshot differs from the baseline pair')
+
+
 def gate_rolling_upgrade_confirm(
     vm: ArchVM,
     *,
@@ -469,14 +525,11 @@ def gate_rolling_upgrade_confirm(
             install_upgrade_fixture(vm)
         except Exception as error:
             raise BaselineError(f'Cannot install the baseline upgrade probe: {error}') from error
+    archive_url = None
     if repo_server is not None and repo_server.baseline_repo_dir is not None:
-        machine = vm.run_json('cat /etc/cybexos/machine.json', timeout=30)
-        state = vm.run_json('cat /var/lib/cybexos/arch-manifest-state.json', timeout=30)
-        date = repo_server.baseline_url.removeprefix(ARCHIVE).replace('/', '-')
-        if (not machine['cybexosRepoUrl'].rstrip('/').endswith('/gen/1/x86_64')
-                or state['channels'][machine['channel']] != 1
-                or state['testedSnapshotDates'][machine['channel']] != date):
-            raise BaselineError('Installed generation or snapshot differs from the baseline pair')
+        if repo_server.baseline_url < repo_server.mirror_url:
+            archive_url = repo_server.mirror_url
+        check_baseline(vm, repo_server)
     before_root = active_root_id(vm)
     before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
     before_packages = installed_packages(vm)
@@ -502,8 +555,13 @@ def gate_rolling_upgrade_confirm(
                 or pending['mirror'] != expected
                 or pending.get('testedSnapshotUrl') != expected):
             raise HarnessError('Staged channel or snapshot differs from the requested target')
-        if repo_server.baseline_repo_dir and (pending.get('manifestSerial') != 2
-                or not pending.get('manifestRepoUrl', '').rstrip('/').endswith('/gen/2/x86_64')):
+        serial = pending.get('manifestSerial')
+        url = pending.get('manifestRepoUrl', '').rstrip('/')
+        if repo_server.canary_channel:
+            pin = repo_server.channels_dir / f'{repo_server.canary_channel}.json'
+            if pin.is_file() and (serial, url) != generation_identity(pin):
+                raise HarnessError('Staged generation differs from the signed canary target')
+        elif repo_server.baseline_repo_dir and (serial != 2 or not url.endswith('/gen/2/x86_64')):
             raise HarnessError('Staged generation differs from the candidate pair')
     if candidate_root == before_root:
         raise HarnessError(f'Staged update did not allocate a new root snapshot ({before_root})')
@@ -526,7 +584,7 @@ def gate_rolling_upgrade_confirm(
     if after_boot_env.get('next_entry'):
         raise HarnessError(f'GRUB did not consume one-shot next_entry: {after_boot_env}')
 
-    upgrade = upgraded_package(vm, before_packages, fixture=fixture)
+    upgrade = upgraded_package(vm, before_packages, fixture=fixture, archive_url=archive_url)
     confirm_trial(vm, encrypted=encrypted, password=password)
 
     confirmed_env = read_grubenv(vm)
@@ -891,10 +949,11 @@ def build_parser() -> argparse.ArgumentParser:
         '--repo-dir', type=Path, help='Local staging [cybexos] repository directory',
     )
     parser.add_argument('--baseline-repo-dir', type=Path,
-                        help='Verified gen/1 repo with signed manifests in sibling channels/ (candidate gen/2)')
+                        help='Verified baseline repo with signed manifests in sibling channels/')
     parser.add_argument('--baseline-snapshot-url', help='Dated Arch archive matching --baseline-repo-dir')
     parser.add_argument('--channels-dir', type=Path, help='Local Arch channel manifests directory')
     parser.add_argument('--canary-channel', choices=('beta', 'stable'), help='trial the signed channel with a VM-only hold')
+    parser.add_argument('--canary-manifest', type=Path, help='Pin the offline-signed candidate channel')
     parser.add_argument('--test-keys', type=Path, help='VM-only public keys for the local signed channels')
     parser.add_argument('--tls', action='store_true', default=True, help='use the HTTPS test mirror (default)')
     parser.add_argument('--mirror-url', help='Upstream Arch mirror snapshot URL to proxy')
@@ -958,64 +1017,41 @@ def run_case(
                 vm.login(live=True)
                 evidence['install'] = install_arch_from_iso(
                     vm, encrypted=encrypted, repo_server=repo_server,
-                    rolling='rolling-upgrade-confirm' in gates,
+                    rolling=bool(args.baseline_repo_dir) or 'rolling-upgrade-confirm' in gates,
                 )
                 vm.poweroff()
                 vm.iso = None
-            vm.start()
-            vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
+            try:
+                vm.start()
+                vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
+            except Exception as error:
+                evidence.update(result='failed', failedGate='first-boot', error=str(error)[-6000:])
+                return evidence
             for gate in gates:
                 try:
                     evidence['gates'].update(run_gates(
                         vm, [gate], encrypted=encrypted, password=DEFAULT_PASSWORD,
                         repo_server=repo_server, screenshots=screenshots,
                     ))
-                except BaselineError:
-                    raise
                 except Exception as error:
+                    if isinstance(error, BaselineError) and args.baseline_repo_dir:
+                        raise
                     evidence.update(result='failed', failedGate=gate, error=str(error)[-6000:])
                     return evidence
             evidence['result'] = 'passed'
     return evidence
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.list_gates:
-        print(json.dumps({'full': list(GATE_ORDER), 'canary': list(CANARY_GATES)}, indent=2))
-        return 0
-    if args.canary_channel and (args.mode != 'canary' or not args.mirror_url
-                                or args.test_keys or args.repo_dir or args.channels_dir):
-        parser.error('--canary-channel requires a canary mirror trial without a local repository')
-    if args.test_keys and not (args.channels_dir and args.repo_dir):
-        parser.error('--test-keys needs --channels-dir and --repo-dir')
-    if (args.baseline_repo_dir is None) != (args.baseline_snapshot_url is None):
-        parser.error('Supply --baseline-repo-dir and --baseline-snapshot-url together')
-    if args.baseline_repo_dir and not (args.iso and args.repo_dir and args.channels_dir):
-        parser.error('A baseline pair needs --iso, --repo-dir and --channels-dir')
-    if args.iso is None and args.disk is None:
-        parser.error('supply either --iso or --disk')
-    try:
-        gates = resolve_gates(args)
-    except ValueError as error:
-        parser.error(str(error))
-
-    cases = (False, True) if args.case == 'both' else (args.case == 'encrypted',)
-    report: dict[str, Any] = {
-        'kind': 'arch-transactional-vm-evidence',
-        'mode': args.mode,
-        'mirrorUrl': args.mirror_url,
-        'gates': gates,
-        'cases': {},
-    }
-
+def run_trials(args: argparse.Namespace, cases: tuple[bool, ...], gates: list[str], report: dict) -> None:
     with ExitStack() as stack:
         if args.work_dir:
             args.work_dir.mkdir(parents=True, exist_ok=True)
         if args.canary_channel:
             trial = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.work_dir)))
-            create_canary_trial(trial, args.canary_channel, args.mirror_url)
+            create_canary_trial(trial, args.canary_channel, args.mirror_url,
+                                serial=2 if args.baseline_repo_dir else 1)
+            if args.canary_manifest:
+                (trial / 'channels' / f'{args.canary_channel}.json').write_bytes(args.canary_manifest.read_bytes())
             args.test_keys = trial / 'trust-keys.json'
             args.channels_dir = trial / 'channels'
         repo_server: LocalArchRepoServer | None = None
@@ -1039,10 +1075,54 @@ def main(argv: list[str] | None = None) -> int:
                 report['cases'][label] = run_case(
                     args, encrypted=encrypted, gates=gates, repo_server=repo_server,
                 )
+            except InstallError as error:
+                report['cases'][label] = {'result': 'failed', 'failedGate': 'install', 'error': str(error)[-6000:]}
             except Exception as error:
                 report['cases'][label] = {'result': 'failed', 'error': str(error)[-6000:]}
         if repo_server is not None:
             report['repoProxyRequests'] = repo_server.summary()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.list_gates:
+        print(json.dumps({'full': list(GATE_ORDER), 'canary': list(CANARY_GATES)}, indent=2))
+        return 0
+    if args.canary_channel and (args.mode != 'canary' or not args.mirror_url
+                                or args.test_keys or args.repo_dir or args.channels_dir):
+        parser.error('--canary-channel requires a canary mirror trial without a local repository')
+    if args.canary_manifest and not args.canary_channel:
+        parser.error('--canary-manifest requires --canary-channel')
+    if args.test_keys and not (args.channels_dir and args.repo_dir):
+        parser.error('--test-keys needs --channels-dir and --repo-dir')
+    if (args.baseline_repo_dir is None) != (args.baseline_snapshot_url is None):
+        parser.error('Supply --baseline-repo-dir and --baseline-snapshot-url together')
+    if args.baseline_repo_dir and not (args.iso and (args.canary_channel or (args.repo_dir and args.channels_dir))):
+        parser.error('A baseline pair needs --iso and either --canary-channel or a local candidate repository')
+    if args.iso is None and args.disk is None:
+        parser.error('supply either --iso or --disk')
+    try:
+        gates = resolve_gates(args)
+    except ValueError as error:
+        parser.error(str(error))
+
+    cases = (False, True) if args.case == 'both' else (args.case == 'encrypted',)
+    report: dict[str, Any] = {
+        'kind': 'arch-transactional-vm-evidence',
+        'mode': args.mode,
+        'mirrorUrl': args.mirror_url,
+        'gates': gates,
+        'cases': {},
+    }
+
+    try:
+        run_trials(args, cases, gates, report)
+    except Exception as error:
+        if args.mode != 'canary':
+            raise
+        print(f'Canary runner failed: {error}', file=sys.stderr)
+        return 2
 
     report['result'] = (
         'passed'
@@ -1054,13 +1134,15 @@ def main(argv: list[str] | None = None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding='utf-8')
     print(rendered)
-    # A missing runner dependency, failed baseline install or boot-layout
-    # error says nothing about the snapshot. Only the rolling trial can hold it.
-    if args.canary_channel and any(
-        case['result'] == 'failed' and case.get('failedGate') != 'rolling-upgrade-confirm'
-        for case in report['cases'].values()
-    ):
-        return 2
+    # With no separate baseline, installation and the first boot already
+    # exercise the candidate. Failures before the installer have no gate.
+    if args.mode == 'canary':
+        candidate_gates = {'rolling-upgrade-confirm'}
+        if args.iso and not args.baseline_repo_dir:
+            candidate_gates.update({'install', 'first-boot', 'boot-layout'})
+        if any(case['result'] == 'failed' and case.get('failedGate') not in candidate_gates
+               for case in report['cases'].values()):
+            return 2
     return 0 if report['result'] == 'passed' else 1
 
 

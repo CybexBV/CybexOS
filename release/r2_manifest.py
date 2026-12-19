@@ -210,7 +210,7 @@ def sign_arch_manifest(manifest, *, key_id=DEFAULT_KEY_ID, private_key_path=DEFA
 
 
 def build_arch_hold(*, channel, serial, hold, reason=None, tested_snapshot_url=None,
-                    issued_at=None, expires_at=None):
+                    last_tested_snapshot_url=None, issued_at=None, expires_at=None):
     if issued_at is None:
         issued_at = datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
     if expires_at is None:
@@ -221,6 +221,8 @@ def build_arch_hold(*, channel, serial, hold, reason=None, tested_snapshot_url=N
         'issuedAt': issued_at, 'expiresAt': expires_at, 'hold': hold, 'reason': reason,
         'testedSnapshotUrl': tested_snapshot_url,
     }
+    if hold and last_tested_snapshot_url is not None:
+        record['lastTestedSnapshotUrl'] = last_tested_snapshot_url
     _validate_arch_hold(record, channel)
     return record
 

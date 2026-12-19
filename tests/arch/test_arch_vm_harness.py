@@ -5,6 +5,7 @@ No KVM, QEMU, or network access required.
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -520,21 +521,146 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
             with patch('sys.stderr'), self.assertRaises(SystemExit):
                 tvm.main(argv[:-2])
 
-    def test_canary_distinguishes_runner_and_baseline_failures_from_trial_failures(self):
+    def test_canary_exit_codes_follow_the_pair_under_test(self):
+        target = vm_harness.ARCHIVE + '2026/12/19'
+        baseline = vm_harness.ARCHIVE + '2026/12/18'
         argv = ['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'stable',
-                '--mirror-url', 'https://archive.archlinux.org/repos/2026/12/19']
-        with (patch.object(tvm, 'create_canary_trial'), patch.object(tvm, 'LocalArchRepoServer') as server,
-              patch.object(tvm, 'run_case') as run_case, patch('builtins.print')):
-            server.return_value.__enter__.return_value.summary.return_value = []
-            run_case.side_effect = tvm.HarnessError('No KVM')
+                '--mirror-url', target]
+        with patch.object(tvm, 'create_canary_trial', side_effect=OSError('no openssl')), patch('sys.stderr'):
             self.assertEqual(tvm.main(argv), 2)
-            run_case.side_effect = None
-            run_case.return_value = {'result': 'failed', 'failedGate': 'boot-layout'}
-            self.assertEqual(tvm.main(argv), 2)
-            run_case.return_value = {'result': 'failed', 'failedGate': 'rolling-upgrade-confirm'}
-            self.assertEqual(tvm.main(argv), 1)
-            run_case.return_value = {'result': 'passed'}
-            self.assertEqual(tvm.main(argv), 0)
+        for paired in (False, True):
+            extra = (['--baseline-repo-dir', 'old/repo', '--baseline-snapshot-url', baseline]
+                     if paired else [])
+            for phase in ('ovmf', 'kvm', 'iso', 'plan', 'install', 'first-boot', 'boot-layout',
+                          'baseline', 'rolling-upgrade-confirm', 'pass'):
+                with (self.subTest(phase=phase, paired=paired),
+                      patch.object(tvm, 'create_canary_trial'),
+                      patch.object(tvm, 'LocalArchRepoServer') as server,
+                      patch.object(tvm, 'create_qcow2'), patch.object(tvm, 'ArchVM') as arch_vm,
+                      patch.object(tvm, 'gate_boot_layout') as boot,
+                      patch.object(tvm, 'gate_rolling_upgrade_confirm') as rolling,
+                      patch('builtins.print') as output):
+                    proxy = server.return_value.__enter__.return_value
+                    proxy.summary.return_value = []
+                    proxy.repo_dir = None
+                    proxy.baseline_repo_dir = Path('old/repo') if paired else None
+                    proxy.baseline_url = baseline if paired else target
+                    proxy.guest_baseline_repo_url = 'https://10.0.2.2/baseline-repo'
+                    proxy.guest_baseline_url = 'https://10.0.2.2/baseline' + tvm.MIRROR_SUFFIX
+                    vm = arch_vm.return_value.__enter__.return_value
+                    vm.disk_serial = 'test'
+                    boot.return_value = rolling.return_value = {'result': 'passed'}
+                    error = tvm.HarnessError(phase)
+                    if phase == 'ovmf':
+                        arch_vm.side_effect = error
+                    elif phase == 'kvm':
+                        vm.start.side_effect = error
+                    elif phase == 'iso':
+                        vm.login.side_effect = error
+                    elif phase == 'plan':
+                        vm.upload_file.side_effect = error
+                    elif phase == 'install':
+                        vm.run_stdout.side_effect = error
+                    elif phase == 'first-boot':
+                        vm.login.side_effect = [None, error]
+                    elif phase == 'boot-layout':
+                        boot.side_effect = error
+                    elif phase == 'baseline':
+                        rolling.side_effect = tvm.BaselineError('bad baseline')
+                    elif phase == 'rolling-upgrade-confirm':
+                        rolling.side_effect = error
+                    result = tvm.main(argv + extra)
+                    self.assertEqual(server.call_args.kwargs['canary_channel'], 'stable')
+                    self.assertEqual(server.call_args.kwargs['baseline_snapshot_url'], baseline if paired else None)
+                    self.assertIsNone(server.call_args.kwargs['repo_dir'])
+                    if phase == 'install':
+                        self.assertIn('cybexos-install --plan-file', vm.run_stdout.call_args.args[0])
+                    if phase == 'pass':
+                        self.assertEqual(result, 0)
+                    elif phase in ('ovmf', 'kvm', 'iso', 'plan') or (paired and phase != 'rolling-upgrade-confirm'):
+                        self.assertEqual(result, 2)
+                    else:
+                        self.assertEqual(result, 1)
+                        case = json.loads(output.call_args.args[0])['cases']['encrypted']
+                        self.assertEqual(case['failedGate'], 'rolling-upgrade-confirm' if phase == 'baseline' else phase)
+
+    def test_canary_installs_pinned_baseline_then_stages_the_real_channel_generation(self):
+        target = vm_harness.ARCHIVE + '2026/12/19'
+        old = vm_harness.ARCHIVE + '2026/12/18'
+        repo = 'https://download.cybex.net/arch/beta/gen/'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'old/channels').mkdir(parents=True)
+            (root / 'old/repo').mkdir()
+            (root / 'old/repo/cybexos.db').write_bytes(b'old')
+            for path, serial in (('old/channels/beta.json', 17), ('candidate.json', 23)):
+                payload = dict(serial=serial, repoUrl=repo + str(serial) + '/x86_64/')
+                (root / path).write_text(json.dumps({'payload': json.dumps(payload)}))
+
+            def exercise(args, *, repo_server, **kwargs):
+                ctx = ssl.create_default_context(cafile=str(repo_server.ca_path))
+                def read(path):
+                    with urllib.request.urlopen(repo_server.host_url + path, context=ctx, timeout=5) as response:
+                        return response.read()
+
+                vm = Mock(fresh_install=True, disk_serial='test')
+                def install(command, **kwargs):
+                    self.assertIn(repo_server.guest_baseline_repo_url, command)
+                    self.assertIn(repo_server.guest_baseline_url, command)
+                    self.assertEqual(read('/baseline-repo/cybexos.db'), b'old')
+                    self.assertEqual(read('/arch/channels/beta.json'), (root / 'old/channels/beta.json').read_bytes())
+
+                vm.run_stdout.side_effect = install
+                tvm.install_arch_from_iso(vm, encrypted=True, rolling=True, repo_server=repo_server)
+                self.assertEqual(read('/arch/channels/beta.json'), (root / 'candidate.json').read_bytes())
+                vm.run_stdout.side_effect = None
+                vm.run_stdout.return_value = '1'
+                machine = dict(channel='beta', cybexosRepoUrl=repo + '17/x86_64/')
+                state = dict(channels={'beta': 17}, testedSnapshotDates={'beta': '2026-12-18'})
+                pending = dict(snapshotId='2', kernelParams=[tvm.SERIAL_CONSOLE], channel='beta',
+                               mirror=target + tvm.MIRROR_SUFFIX, testedSnapshotUrl=target + tvm.MIRROR_SUFFIX,
+                               manifestSerial=23, manifestRepoUrl=repo + '23/x86_64/')
+                vm.run_json.side_effect = [machine, state, {'linux': '1-1'}, pending,
+                                           {'linux': '2-1'}, {'linux': '2-1'}]
+                with (patch.object(tvm, 'request_stage'), patch.object(tvm, 'install_upgrade_fixture') as fixture,
+                      patch.object(tvm, 'wait_update_state', return_value=dict(transaction='2', reviewToken='token')),
+                      patch.object(tvm, 'active_root_id', side_effect=['1', '2']),
+                      patch.object(tvm, 'read_grubenv', side_effect=[
+                          dict(saved_entry=tvm.arch_entry_id('1'), next_entry=tvm.arch_entry_id('2')),
+                          {}, dict(saved_entry=tvm.arch_entry_id('2'))])):
+                    result = tvm.gate_rolling_upgrade_confirm(vm, encrypted=True, password='qa', repo_server=repo_server)
+                    self.assertEqual(result['upgradedPackage'], dict(name='linux', before='1-1', after='2-1'))
+                    fixture.assert_not_called()
+                    return result
+
+            with patch.object(tvm, 'run_case', side_effect=exercise), patch('builtins.print') as output:
+                result = tvm.main(['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'beta',
+                                   '--mirror-url', target, '--canary-manifest', str(root / 'candidate.json'),
+                                   '--baseline-repo-dir', str(root / 'old/repo'), '--baseline-snapshot-url', old])
+                self.assertEqual(result, 0, output.call_args.args[0])
+
+    def test_archive_upgrade_rejects_stale_databases_and_fixture_only_changes(self):
+        vm = Mock()
+        target = vm_harness.ARCHIVE + '2026/12/19'
+        tvm.synced_arch_packages(vm, target)
+        script = vm.run_json.call_args.args[0].split("\n", 1)[1].removesuffix('\nPY')
+        with (patch('urllib.request.urlopen', side_effect=lambda *a, **k: io.BytesIO(b'target')) as fetch,
+              patch.object(Path, 'open', side_effect=lambda *a: io.BytesIO(b'old')) as db,
+              patch('subprocess.check_output', return_value='core linux 2-1 [installed]\n') as pacman,
+              patch('builtins.print') as output):
+            with self.assertRaisesRegex(SystemExit, 'sync database differs'):
+                exec(script, {})
+            pacman.assert_not_called()
+            db.side_effect = lambda *a: io.BytesIO(b'target')
+            exec(script, {})
+            self.assertEqual(json.loads(output.call_args.args[0]), {'linux': '2-1'})
+            self.assertEqual([c.args[0] for c in fetch.call_args_list[-2:]],
+                             [target + f'/{repo}/os/x86_64/{repo}.db' for repo in ('core', 'extra')])
+        before = {tvm.TRIAL_PACKAGE: '0-1', 'linux': '1-1'}
+        for after in ({tvm.TRIAL_PACKAGE: '2-1'}, {'linux': '3-1'}, {'linux': '1-1'}):
+            vm.run_json.side_effect = [after, {'linux': '2-1'}]
+            with self.assertRaisesRegex(tvm.HarnessError, 'version increased'):
+                tvm.upgraded_package(vm, before, archive_url=target)
 
     def test_trial_requires_an_upgrade_of_an_existing_package(self):
         vm = Mock()
@@ -602,8 +728,8 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                        manifestSerial=2, manifestRepoUrl=repo + '2/x86_64/')
         for serial, version in ((1, '2-1'), (2, '1-1'), (2, '2-1')):
             vm = Mock(fresh_install=True)
-            vm.run_json.side_effect = [machine, state, {'cybexos-system': '1-1'},
-                                       pending | {'manifestSerial': serial}, {'cybexos-system': version}]
+            vm.run_json.side_effect = [machine, state, {'linux': '1-1'},
+                                       pending | {'manifestSerial': serial}, {'linux': version}, {'linux': '2-1'}]
             vm.run_stdout.return_value = '1'
             with (self.subTest(serial=serial, version=version),
                   patch.object(tvm, 'install_upgrade_fixture') as fixture,
@@ -620,13 +746,15 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                     vm.login_desktop.assert_not_called()
                 else:
                     result = tvm.gate_rolling_upgrade_confirm(vm, **args)
-                    self.assertEqual(result['upgradedPackage']['name'], 'cybexos-system')
+                    self.assertEqual(result['upgradedPackage']['name'], 'linux')
+                    self.assertIn(target, vm.run_json.call_args.args[0])
                 fixture.assert_not_called()
 
     def test_rolling_trial_checks_the_channel_snapshot_and_package_before_confirmation(self):
         mirror = 'https://archive.archlinux.org/repos/2026/12/19'
         target = mirror + '/$repo/os/$arch'
         server = Mock(canary_channel='stable', mirror_url=mirror, repo_dir=None, baseline_repo_dir=None)
+        server.channels_dir = Path('no-local-channel')
         pending = dict(snapshotId='2', kernelParams=[tvm.SERIAL_CONSOLE], channel='stable',
                        mirror=target, testedSnapshotUrl=target)
         for change in ({'kernelParams': []}, {'channel': 'beta'}, {'mirror': 'wrong'},

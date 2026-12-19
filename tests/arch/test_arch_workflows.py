@@ -16,6 +16,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import MagicMock, patch
 import urllib.request
@@ -95,6 +96,46 @@ class ArchWorkflowContractTests(unittest.TestCase):
         self.assertNotIn('secrets.', text)
         self.assertNotIn('git push', text)
         self.assertNotIn('gh workflow run', text)
+
+    def test_daily_canary_passes_verified_baseline_and_only_reports_candidate_outcomes(self):
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        setup, trial = text.split('id: canary_test', 1)
+        self.assertIn('actions/cache/restore@', setup)
+        self.assertIn('url = prepare_canary_baseline(', setup)
+        self.assertIn("channel = os.environ['CANARY_CHANNEL']", setup)
+        self.assertIn('BASELINE_URL: ${{ steps.baseline.outputs.url }}', trial)
+        self.assertIn('if: steps.publish.outputs.cleared ==', trial)
+        self.assertIn('actions/cache/save@', trial)
+        script = textwrap.dedent(trial.split('run: |', 1)[1].split('      - name:', 1)[0])
+        self.assertNotIn('secrets.', script)
+        fake_nix = """
+        nix() {
+            printf '%s\n' "$@"
+            echo '{}' > "$STAGING/canary-evidence.json"
+            return "$CODE"
+        }
+        """
+        for baseline in ('', 'https://archive.archlinux.org/repos/2026/12/18'):
+            for code in (0, 1, 2):
+                with self.subTest(baseline=baseline, code=code), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / 'outputs'
+                    output.touch()
+                    env = dict(os.environ, STAGING=tmp, IMAGE='test.iso', BASELINE_URL=baseline,
+                               SNAPSHOT_URL='https://archive.archlinux.org/repos/2026/12/19',
+                               CANARY_CHANNEL='beta', CODE=str(code), GITHUB_OUTPUT=str(output))
+                    result = subprocess.run(['bash', '-c', fake_nix + script], env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(output.read_text().strip(), 'reported=true' if code < 2 else '')
+                    args = result.stdout.splitlines()
+                    self.assertEqual(args[args.index('--canary-channel') + 1], 'beta')
+                    self.assertEqual(args[args.index('--canary-manifest') + 1], tmp + '/candidate.json')
+                    for flag, value in (('--baseline-repo-dir', tmp + '/baseline/repo'),
+                                        ('--baseline-snapshot-url', baseline)):
+                        if baseline:
+                            self.assertEqual(args[args.index(flag) + 1], value)
+                        else:
+                            self.assertNotIn(flag, args)
 
     def test_arch_canary_yml_never_triggers_nixos_publishes_release_or_pushes_main(self):
         text = (WORKFLOWS / 'arch-canary.yml').read_text(encoding='utf-8')

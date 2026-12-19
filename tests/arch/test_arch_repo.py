@@ -373,22 +373,33 @@ class Signing(unittest.TestCase):
         keys = self.root / 'canary.keys'
         keys.write_text(json.dumps(self.canary_keys))
         cmd = [REPO / 'publish-repo', '--channel', 'beta', '--dry-run', '--key', self.canary,
-               '--keys', keys, '--hold-only', '--mode', 'clear', '--tested-snapshot-url']
+               '--keys', keys, '--hold-only']
+        clear = [*cmd, '--mode', 'clear', '--tested-snapshot-url']
         previous = self.root / 'previous-hold'
-        previous.write_bytes(subprocess.check_output([*cmd, SNAPSHOT]))
-        for day in (18, 19, 20):
-            url = SNAPSHOT.replace('/19/', f'/{day}/')
-            result = subprocess.run([*cmd, url, '--previous', previous], capture_output=True)
-            with self.subTest(day=day):
-                if day == 18:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(b'Cannot publish a tested snapshot older than the previous hold record',
-                                  result.stderr)
-                    self.assertEqual(result.stdout, b'')
-                else:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    record = trust.verify_arch_hold(result.stdout, channel='beta', keys=self.canary_keys)
-                    self.assertEqual((record['serial'], record['testedSnapshotUrl']), (2, url))
+        previous.write_bytes(subprocess.check_output([*clear, SNAPSHOT]))
+        for holds in range(3):
+            if holds:
+                previous.write_bytes(subprocess.check_output([
+                    *cmd, '--mode', 'set', '--hold-reason', 'failed', '--previous', previous,
+                ]))
+                held = trust.verify_arch_hold(previous.read_bytes(), channel='beta', keys=self.canary_keys)
+                self.assertTrue(held['hold'])
+                self.assertIsNone(held['testedSnapshotUrl'])
+                self.assertEqual(held['lastTestedSnapshotUrl'], SNAPSHOT)
+            for day in (18, 19, 20):
+                url = SNAPSHOT.replace('/19/', f'/{day}/')
+                result = subprocess.run([*clear, url, '--previous', previous], capture_output=True)
+                with self.subTest(holds=holds, day=day):
+                    if day == 18:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(b'Cannot publish a tested snapshot older than the previous hold record',
+                                      result.stderr)
+                        self.assertEqual(result.stdout, b'')
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        record = trust.verify_arch_hold(result.stdout, channel='beta', keys=self.canary_keys)
+                        self.assertEqual((record['serial'], record['testedSnapshotUrl']), (2 + holds, url))
+                        self.assertNotIn('lastTestedSnapshotUrl', record)
 
     def test_canary_key_cannot_sign_repositories_or_releases_even_in_combined_key_map(self):
         combined = self.keys | self.canary_keys
@@ -521,6 +532,66 @@ class Signing(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             config = r2_manifest.load_r2_config(credentials_path=self.root / 'absent')
         self.assertEqual(config['endpoint'], 'https://storage.invalid')
+
+    def test_canary_baseline_verifies_history_and_the_exact_offline_generation(self):
+        from arch.tests import vm_harness
+        blobs = {'cybexos.db': b'database', 'cybexos.db.sig': b'signature', FILENAME: b'package'}
+        digest = lambda name: hashlib.sha256(blobs[name]).hexdigest()
+        manifest = r2_manifest.build_arch_manifest(
+            channel='beta', serial=17, db_sha256=digest('cybexos.db'),
+            db_sig_sha256=digest('cybexos.db.sig'),
+            packages={FILENAME: {'pkgname': 'omawrite', 'pkgver': '1.0-1', 'sha256': digest(FILENAME)}},
+        )
+        signed = trust.sign_manifest(manifest, 'arch-2', self.key)
+        newer = trust.sign_manifest(manifest | {
+            'serial': 18, 'repoUrl': manifest['repoUrl'].replace('/17/', '/18/'),
+        }, 'arch-2', self.key)
+        clear = r2_manifest.build_arch_hold(channel='beta', serial=90, hold=False, tested_snapshot_url=SNAPSHOT)
+        held = r2_manifest.build_arch_hold(channel='beta', serial=91, hold=True, reason='failed',
+                                           last_tested_snapshot_url=SNAPSHOT)
+        previous = trust.sign_manifest(clear, 'arch-canary-1', self.canary)
+        history = trust.sign_manifest(held, 'arch-canary-1', self.canary)
+        target = SNAPSHOT.replace('/19/', '/20/')
+        cache = self.root / 'cache'
+        cache.mkdir()
+
+        def download(url, **kwargs):
+            self.assertTrue(url.startswith(manifest['repoUrl']))
+            response = io.BytesIO(blobs[url.rsplit('/', 1)[1]])
+            response.url = url
+            return response
+
+        with (patch.dict(trust.TRUSTED_KEYS, self.keys), patch.dict(trust.ARCH_CANARY_KEYS, self.canary_keys),
+              patch.object(trust.Fetcher, 'get') as fetch,
+              patch('urllib.request.urlopen', side_effect=download) as get):
+            def prepare(name, channel_data, hold_data, url=target):
+                fetch.side_effect = [channel_data, hold_data]
+                return vm_harness.prepare_canary_baseline(self.root / name, 'beta', url, cache)
+
+            self.assertEqual(prepare('day-zero', signed, trust.EndpointNotFound('404')), '')
+            self.assertEqual(prepare('same', signed, previous, SNAPSHOT), '')
+            with self.assertRaises(Failure):
+                prepare('invalid-hold', signed, signed)
+            with self.assertRaises(Failure):
+                prepare('invalid-repo', history, previous)
+            get.assert_not_called()
+            self.assertEqual(prepare('fallback', signed, previous), SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX))
+            (cache / '2026-12-19.json').write_bytes(signed)
+            self.assertEqual(prepare('held', newer, history), SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX))
+            baseline = self.root / 'held/baseline'
+            self.assertEqual((self.root / 'held/candidate.json').read_bytes(), newer)
+            self.assertEqual((baseline / 'channels/beta.json').read_bytes(), signed)
+            keys = json.loads((baseline / 'trust-keys.json').read_bytes())
+            trial = trust.verify_arch_hold((baseline / 'channels/beta-hold.json').read_bytes(),
+                                           keys=keys, channel='beta')
+            self.assertEqual(trial['testedSnapshotUrl'], SNAPSHOT)
+            self.assertEqual({p.name: p.read_bytes() for p in (baseline / 'repo').iterdir()}, blobs)
+            blobs[FILENAME] = b'changed'
+            with self.assertRaisesRegex(vm_harness.HarnessError, 'digest mismatch'):
+                prepare('corrupt', newer, history)
+            (cache / '2026-12-19.json').write_bytes(history)
+            with self.assertRaises(Failure):
+                prepare('bad-cache', newer, history)
 
     def test_trial_replaces_only_the_hold_in_the_disposable_guest(self):
         from arch.tests import vm_harness

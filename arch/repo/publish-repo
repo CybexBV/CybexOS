@@ -143,11 +143,13 @@ def publish(args, work):
     serial = old['serial'] + 1 if old else 1
     objects = {}
     if canary:
+        prev_url = (old.get('testedSnapshotUrl') or old.get('lastTestedSnapshotUrl')) if old else None
         record = build_arch_hold(channel=args.channel, serial=serial, hold=args.mode == 'set',
-                                 reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url)
-        if args.mode == 'clear' and old and old['testedSnapshotUrl']:
-            if arch_snapshot_date(args.tested_snapshot_url) < arch_snapshot_date(old['testedSnapshotUrl']):
-                raise Failure('Cannot publish a tested snapshot older than the previous hold record')
+                                 reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url,
+                                 last_tested_snapshot_url=prev_url)
+        if (args.mode == 'clear' and prev_url
+                and arch_snapshot_date(args.tested_snapshot_url) < arch_snapshot_date(prev_url)):
+            raise Failure('Cannot publish a tested snapshot older than the previous hold record')
         data = sign_arch_hold(record, key_id=args.key_id, keys=keys,
                               private_key_path=args.key or CANARY_KEY_PATH)
     else:
