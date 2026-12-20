@@ -101,10 +101,11 @@ class ArchMaintenance:
 
     def _guard(self) -> None:
         deploy_status = read(self.status_path, {}) or {}
-        if self.pending_deploy_path.exists() or deploy_status.get('state') in (
+        if (self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink()
+                or deploy_status.get('state') in (
             'discovering', 'building', 'validating', 'activating', 'recovering', 'firmware',
             'awaiting-boot', 'awaiting-login', 'recovery-failed',
-        ):
+        )):
             raise Failure('Finish or recover the current deployment before storage cleanup.')
         if self.pending_path.exists():
             raise Failure('An interrupted storage cleanup awaits recovery.')
@@ -625,7 +626,7 @@ class ArchMaintenance:
         self._publish(state='cleaning', error='', reviewToken=None)
         try:
             active_id = self._active_root_id()
-            if self.pending_deploy_path.exists():
+            if self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink():
                 raise Failure(
                     'Finish or recover the current deployment before storage cleanup.'
                 )
@@ -650,7 +651,7 @@ class ArchMaintenance:
 
                 with self._roots_context() as roots_dir:
                     for snap_id in job.get('snapshots') or []:
-                        if self.pending_deploy_path.exists():
+                        if self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink():
                             raise Failure(
                                 'Finish or recover the current deployment before storage cleanup.'
                             )

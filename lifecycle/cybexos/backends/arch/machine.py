@@ -1823,6 +1823,32 @@ def apply_machine_config(
         )
 
 
+def _ensure_localtime_symlink(root_path: Path, timezone: str) -> str:
+    """Point `<root>/etc/localtime` at the validated zoneinfo file for `timezone`."""
+    tz = timezone.strip()
+    if (not tz or tz.startswith('/') or '..' in tz.split('/')
+            or not re.fullmatch(r'[A-Za-z0-9._+/:-]+', tz)):
+        raise Failure(f'Invalid timezone "{timezone}".')
+    zoneinfo_root = root_path / 'usr/share/zoneinfo'
+    if zoneinfo_root.is_dir() and not (zoneinfo_root / tz).is_file():
+        raise Failure(f'Unknown timezone "{tz}" in target root.')
+    etc_dir = _safe_path(root_path, 'etc')
+    etc_dir.mkdir(parents=True, exist_ok=True)
+    dest = etc_dir / 'localtime'
+    target = f'../usr/share/zoneinfo/{tz}'
+    if dest.is_symlink():
+        if os.readlink(dest) != target:
+            dest.unlink()
+            os.symlink(target, dest)
+    elif dest.is_dir():
+        raise Failure(f'{dest} is a directory; cannot link /etc/localtime.')
+    else:
+        if dest.exists():
+            dest.unlink()
+        os.symlink(target, dest)
+    return '/etc/localtime'
+
+
 def _ensure_locale_gen(root_path: Path, locale: str) -> str:
     """Uncomment/enable `locale` (and `en_US.UTF-8` fallback) in `<root>/etc/locale.gen`."""
     target = _safe_path(root_path, 'etc/locale.gen')
@@ -1895,8 +1921,9 @@ def _apply_machine_config_inner(
         root_path, 'etc/mkinitcpio.d/linux.preset', render_mkinitcpio_preset(), 0o644,
     ))
 
-    # Hostname / locale / vconsole baseline.
+    # Hostname / timezone / locale / vconsole baseline.
     written.append(_write_managed(root_path, 'etc/hostname', cfg['hostname'] + '\n', 0o644))
+    written.append(_ensure_localtime_symlink(root_path, cfg['timezone']))
     written.append(_write_managed(root_path, 'etc/locale.conf', f'LANG={cfg["locale"]}\n', 0o644))
     written.append(_ensure_locale_gen(root_path, cfg['locale']))
     written.append(

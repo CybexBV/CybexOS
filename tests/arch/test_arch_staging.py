@@ -3326,18 +3326,29 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(corrupt3.read_bytes(), raw3)
         self.assertEqual(corrupt2.read_bytes(), raw2)
 
-        # 4. Manual recovery quarantines BOTH pending.json and arch-boot-journal.json ->
-        #    next boot recover() leaves GRUB untouched and unlocks cleanly!
+        # 4. If user quarantines pending.json first while leaving arch-boot-journal.json
+        #    behind in recovery-failed, recover() MUST NOT replay the boot journal!
         ts = clock['t'] + 100
         os.replace(state / 'pending.json', state / f'pending.json.lock-stub.{ts}')
+        with patch.object(arch_boot, 'recover_boot_journal') as mock_no_replay:
+            res_still_journal = engine.recover()
+        mock_no_replay.assert_not_called()
+        self.assertEqual(res_still_journal['state'], 'recovery-failed')
+        self.assertTrue(journal_path.is_file())
+        self.assertEqual(grubenv_path.read_bytes(), grubenv_before)
+
+        # Once BOTH pending.json AND arch-boot-journal.json are quarantined, recover()
+        # verifies grubenv matches active_id, transitions to idle and clears bootArmed!
         os.replace(journal_path, state / f'arch-boot-journal.json.manual.{ts}')
         res_after_manual = engine.recover()
         self.assertEqual(grubenv_path.read_bytes(), grubenv_before)
-        self.assertNotEqual(res_after_manual['state'], 'recovery-failed')
+        self.assertEqual(res_after_manual['state'], 'idle')
+        self.assertFalse(res_after_manual.get('bootArmed', False))
         self.assertFalse((state / 'pending.json').exists())
 
-        # 5. Unreadable pending.json (OSError on read_bytes) renames original to .corrupt.<ts>
-        #    instead of overwriting it, and if rename also fails leaves the file untouched!
+        # 5. Unreadable pending.json (OSError on read_bytes) hard-links original to .corrupt.<ts>
+        #    before atomically replacing pending.json (zero lockless window!), and if os.link
+        #    fails leaves pending.json completely untouched!
         orig_read_bytes = Path.read_bytes
 
         def _deny_pending_read(path_self):
@@ -3354,18 +3365,16 @@ class ArchStagingTests(unittest.TestCase):
         preserved_unreadable = state / f'pending.json.corrupt.{clock["t"]}'
         self.assertTrue(preserved_unreadable.is_file())
         self.assertEqual(preserved_unreadable.read_bytes(), unreadable_bytes)
+        # Subsequent boot preserves the detailed guidance including the journal instruction.
+        res_second_boot = engine.recover()
+        self.assertEqual(res_second_boot['state'], 'recovery-failed')
+        self.assertIn(str(preserved_unreadable), res_second_boot['recovery'])
+        self.assertIn('arch-boot-journal.json', res_second_boot['recovery'])
 
         clock['t'] += 10
         (state / 'pending.json').write_bytes(unreadable_bytes)
-        orig_replace = os.replace
-
-        def _deny_pending_replace(src, dst):
-            if Path(src) == state / 'pending.json':
-                raise OSError('EROFS')
-            return orig_replace(src, dst)
-
         with (patch.object(Path, 'read_bytes', autospec=True, side_effect=_deny_pending_read),
-              patch.object(staging.os, 'replace', side_effect=_deny_pending_replace)):
+              patch.object(staging.os, 'link', side_effect=OSError('EROFS'))):
             res_rofs = engine.recover()
         self.assertEqual(res_rofs['state'], 'recovery-failed')
         self.assertEqual((state / 'pending.json').read_bytes(), unreadable_bytes)
@@ -3737,19 +3746,24 @@ class ArchStagingTests(unittest.TestCase):
         self.assertFalse(any('locale-gen' in s for s in unshare_cmds))
         engine.discard_update(rec_same['id'])
 
-        # 2. Changing machine.json locale modifies /etc/locale.gen -> runs locale-gen + locale -a
-        #    and survives apply_update with LANG=de_DE.UTF-8!
+        # 2. Changing machine.json locale, keyboard, hostname & timezone survives apply_update!
         unshare_cmds.clear()
         cfg_de = json.loads((live / 'etc/cybexos/machine.json').read_text())
         cfg_de['locale'] = 'de_DE.UTF-8'
+        cfg_de['keyboard'] = 'de'
+        cfg_de['hostname'] = 'cybex-de'
+        cfg_de['timezone'] = 'Europe/Berlin'
         rec_de = engine.stage_update('local', machine_override=cfg_de)
         self.assertTrue(any('locale-gen' in s for s in unshare_cmds))
         self.assertTrue(any('locale -a' in s for s in unshare_cmds))
-        cand_locale_gen = (roots / rec_de['snapshotId'] / 'etc/locale.gen').read_text().splitlines()
+        cand_dir = roots / rec_de['snapshotId']
+        cand_locale_gen = (cand_dir / 'etc/locale.gen').read_text().splitlines()
         self.assertIn('de_DE.UTF-8 UTF-8', cand_locale_gen)
         engine.apply_update(rec_de['id'], rec_de['reviewToken'])
-        applied_locale_conf = (roots / rec_de['snapshotId'] / 'etc/locale.conf').read_text()
-        self.assertIn('LANG=de_DE.UTF-8', applied_locale_conf)
+        self.assertIn('LANG=de_DE.UTF-8', (cand_dir / 'etc/locale.conf').read_text())
+        self.assertIn('KEYMAP=de', (cand_dir / 'etc/vconsole.conf').read_text())
+        self.assertEqual((cand_dir / 'etc/hostname').read_text().strip(), 'cybex-de')
+        self.assertEqual(os.readlink(cand_dir / 'etc/localtime'), '../usr/share/zoneinfo/Europe/Berlin')
         (state / 'pending.json').unlink(missing_ok=True)
         (state / 'arch-boot-journal.json').unlink(missing_ok=True)
         engine.status(state='idle', reviewToken=None)
@@ -3763,6 +3777,20 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(engine.update_status()['state'], 'failed')
 
     def test_versioned_provider_constraint_cleanup_retry_and_reconcile_error(self):
+        # 0. Official libalpm vercmp separator-length & pre-release vectors.
+        for lhs, rhs, expected in (
+            ('1.0rc1', '1.0.rc1', -1),
+            ('2.0a', '2.0.a', -1),
+            ('2___a', '2_a', 1),
+            ('1.0b', '1.0.a', -1),
+            ('1.0', '1.0a', 1),
+            ('1.0', '1.0.1', -1),
+            ('1:1.0', '2.0', 1),
+            ('1.0-1', '1.0-2', -1),
+        ):
+            with self.subTest(lhs=lhs, rhs=rhs):
+                self.assertEqual(staging._arch_vercmp(lhs, rhs), expected)
+
         # 1. Versioned provider: remaining foo-old provides foo=1, candidate foo-new provides
         #    foo=2, consumer requires foo>=2 -> foo-new MUST be kept!
         cand = self.root / 'cand-ver-prov'
@@ -3821,6 +3849,18 @@ class ArchStagingTests(unittest.TestCase):
             now=lambda: FIXED_NOW.timestamp(),
         )
         manifest_other = efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{other_snap}.json'
+        grub_cfg_path = efi_dir / arch_boot.GRUB_CFG_REL
+        orig_read_text = Path.read_text
+
+        def _deny_grub_read(path_self, *args, **kwargs):
+            if path_self == grub_cfg_path:
+                raise PermissionError('grub unreadable')
+            return orig_read_text(path_self, *args, **kwargs)
+
+        with patch.object(Path, 'read_text', autospec=True, side_effect=_deny_grub_read):
+            with self.assertRaises(PermissionError):
+                engine._cleanup_efi_snapshot(other_snap, self.active_id)
+        self.assertTrue(manifest_other.is_file(), 'manifest must remain on grub.cfg read error')
         with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('grub disk full')):
             with self.assertRaisesRegex(Failure, 'grub disk full'):
                 engine._cleanup_efi_snapshot(other_snap, self.active_id)

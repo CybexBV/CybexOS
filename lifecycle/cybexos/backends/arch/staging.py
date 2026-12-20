@@ -686,12 +686,15 @@ def _rpmvercmp(a: str, b: str) -> int:
     ia, ib = 0, 0
     la, lb = len(a), len(b)
     while ia < la and ib < lb:
+        pa, pb = ia, ib
         while ia < la and not a[ia].isalnum():
             ia += 1
         while ib < lb and not b[ib].isalnum():
             ib += 1
         if ia == la or ib == lb:
             break
+        if (ia - pa) != (ib - pb):
+            return -1 if (ia - pa) < (ib - pb) else 1
         sa, sb = ia, ib
         if a[ia].isdigit():
             while ia < la and a[ia].isdigit():
@@ -1996,7 +1999,7 @@ class ArchStagingEngine:
             ),
             locked(self.state / 'operation.lock'),
         ):
-            if self.pending_path.exists():
+            if self.pending_path.exists() or self.pending_path.is_symlink():
                 raise Failure(
                     'A deployment awaits boot confirmation or recovery. '
                     'Confirm it or roll it back before staging another.'
@@ -2836,11 +2839,13 @@ class ArchStagingEngine:
         has_manifest = manifest_path.exists() or manifest_path.is_symlink()
         grub_cfg_path = self.efi_dir / arch_boot.GRUB_CFG_REL
         grub_refs_snap = False
-        if grub_cfg_path.is_file():
-            with contextlib.suppress(OSError):
-                grub_refs_snap = f'{arch_boot.ENTRY_PREFIX}{snap_id}' in grub_cfg_path.read_text(
-                    encoding='utf-8', errors='replace',
-                )
+        if grub_cfg_path.exists() or grub_cfg_path.is_symlink():
+            # Propagate read errors rather than assuming no GRUB reference exists.
+            grub_text = grub_cfg_path.read_text(encoding='utf-8', errors='replace')
+            grub_refs_snap = bool(re.search(
+                rf'--id\s+{re.escape(arch_boot.ENTRY_PREFIX + snap_id)}(?:\s|\{{|$)',
+                grub_text,
+            ))
         if not has_manifest and not grub_refs_snap:
             return
         # When grub.cfg already references `snap_id`, regenerate grub.cfg excluding `snap_id`
@@ -2940,15 +2945,27 @@ class ArchStagingEngine:
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         base = dict(pending) if isinstance(pending, dict) else {'schema': 1}
-        guidance = recovery or (
+        existing_guidance = ''
+        if isinstance(pending, dict) and isinstance(pending.get('recovery'), str):
+            existing_guidance = pending['recovery'].strip()
+        if not existing_guidance:
+            prev_status = read(self.status_path, {}) or {}
+            if isinstance(prev_status, dict) and isinstance(prev_status.get('recovery'), str):
+                existing_guidance = prev_status['recovery'].strip()
+        guidance = recovery or existing_guidance or (
             'Password changes remain locked until GRUB and active root are verified. '
-            'Check the running root (`findmnt /`) and `/efi/EFI/CybexOS/grubenv`, '
-            f'then clear {self.pending_path} only after confirming the default boot entry.'
+            'Inspect `findmnt -n -o SOURCE /` and '
+            '`grub-editenv /efi/EFI/CybexOS/grubenv list`, verify `saved_entry` matches '
+            'the running root and `next_entry` is empty, keep any '
+            '`/var/lib/cybexos/pending.json.corrupt*` copy, then move '
+            f'{self.pending_path} (and {self.boot_journal_path} if present) aside under '
+            'unique timestamped backup names.'
         )
         locked_pending = base | (extra or {}) | {
             'state': 'recovery-failed',
             'guard': 'locked',
             'error': error,
+            'recovery': guidance,
         }
         atomic(self.pending_path, locked_pending)
         syncdir(self.state)
@@ -3060,7 +3077,7 @@ class ArchStagingEngine:
             raise Failure("Invalid /etc conflict resolution; choose 'keep-mine' or 'take-new'.")
         self._ensure_state_dirs()
         with self._with_request_context(request_id), locked(self.state / 'operation.lock'):
-            if self.pending_path.exists():
+            if self.pending_path.exists() or self.pending_path.is_symlink():
                 raise Failure(
                     'Another deployment is already awaiting boot confirmation or recovery.'
                 )
@@ -3147,22 +3164,27 @@ class ArchStagingEngine:
 
                 self.status(state='activating', phase='Reconciling /etc and preparing boot entry')
 
-                # 3-way /etc reconciliation (base = <cur>-base, live = /, cand = <txn>).
-                cand_wins = set(etc_merge.DEFAULT_CANDIDATE_WINS)
-                if record.get('machineOverride'):
-                    cand_wins.add('cybexos/machine.json')
-                    cand_machine = read(candidate_path / 'etc/cybexos/machine.json', {}) or {}
-                    live_machine = read(self.live_root / 'etc/cybexos/machine.json', {}) or {}
-                    if isinstance(cand_machine, dict) and isinstance(live_machine, dict):
-                        if cand_machine.get('locale') != live_machine.get('locale'):
-                            cand_wins.update({'locale.conf', 'locale.gen'})
-                        if cand_machine.get('timezone') != live_machine.get('timezone'):
-                            cand_wins.add('localtime')
-                        if cand_machine.get('keymap') != live_machine.get('keymap'):
-                            cand_wins.add('vconsole.conf')
                 conflicts_dir = self.state / 'etc-conflicts'
 
                 try:
+                    # 3-way /etc reconciliation (base = <cur>-base, live = /, cand = <txn>).
+                    # Compare machineOverride fields against `base_machine` (not live) so
+                    # explicit override changes win without overwriting unrelated live Settings
+                    # edits made after staging!
+                    cand_wins = set(etc_merge.DEFAULT_CANDIDATE_WINS)
+                    if record.get('machineOverride'):
+                        cand_wins.add('cybexos/machine.json')
+                        cand_machine = read(candidate_path / 'etc/cybexos/machine.json', {}) or {}
+                        base_machine = read(base_path / 'etc/cybexos/machine.json', {}) or {}
+                        if isinstance(cand_machine, dict) and isinstance(base_machine, dict):
+                            if cand_machine.get('locale') != base_machine.get('locale'):
+                                cand_wins.update({'locale.conf', 'locale.gen'})
+                            if cand_machine.get('timezone') != base_machine.get('timezone'):
+                                cand_wins.add('localtime')
+                            if cand_machine.get('keyboard') != base_machine.get('keyboard'):
+                                cand_wins.add('vconsole.conf')
+                            if cand_machine.get('hostname') != base_machine.get('hostname'):
+                                cand_wins.add('hostname')
                     with _public_umask(0o022):
                         merge_report = etc_merge.reconcile(
                             base_path / 'etc',
@@ -3504,7 +3526,7 @@ class ArchStagingEngine:
             return self._confirm_locked()
 
     def _confirm_locked(self) -> dict[str, Any]:
-        if not self.pending_path.exists():
+        if not self.pending_path.exists() and not self.pending_path.is_symlink():
             raise Failure('No running trial deployment to confirm.')
         pending = read(self.pending_path)
         if not isinstance(pending, dict):
@@ -3752,7 +3774,7 @@ class ArchStagingEngine:
         with self._with_request_context(request_id), locked(self.state / 'operation.lock'):
             tx_dir = self.tx(transaction)
             current = read(self.status_path, {}) or {}
-            if (self.pending_path.exists()
+            if (self.pending_path.exists() or self.pending_path.is_symlink()
                     or current.get('transaction') != transaction
                     or current.get('state') not in (
                         'ready', 'stale', 'failed', 'interrupted', 'rolled-back', 'held',
@@ -3808,6 +3830,33 @@ class ArchStagingEngine:
 
             current_boot_id = self.boot_id()
             if not self.pending_path.exists() and not self.pending_path.is_symlink():
+                current = read(self.status_path, {}) or {}
+                if current.get('state') == 'recovery-failed':
+                    # Never replay a leftover boot journal after a manual recovery-failed
+                    # quarantine! Wait until BOTH pending.json and arch-boot-journal.json
+                    # are quarantined and grubenv positively matches active_id.
+                    journal_present = (
+                        self.boot_journal_path.exists() or self.boot_journal_path.is_symlink()
+                    )
+                    if not journal_present and active_id is not None:
+                        try:
+                            boot_state = arch_boot.read_boot_state(self.efi_dir)
+                        except (Failure, OSError):
+                            boot_state = {}
+                        if (boot_state.get('savedEntry') == arch_boot.entry_id(active_id)
+                                and not boot_state.get('nextEntry')):
+                            self.status(
+                                state='idle',
+                                bootArmed=False,
+                                phase='Manual recovery verified; running system is ready.',
+                                error='',
+                                recovery='',
+                                reviewToken=None,
+                            )
+                    return {
+                        'state': read(self.status_path, {}).get('state', 'recovery-failed'),
+                        'journal': {'skipped': 'recovery-failed'},
+                    }
                 journal_res = arch_boot.recover_boot_journal(
                     self.efi_dir,
                     journal_path=self.boot_journal_path,
@@ -3815,7 +3864,6 @@ class ArchStagingEngine:
                     lock_path=self.state / 'boot.lock',
                     boot_id=current_boot_id,
                 )
-                current = read(self.status_path, {}) or {}
                 if current.get('state') in BUSY:
                     self._conclude(current.get('transaction'), 'interrupted')
                     self.status(
@@ -3823,22 +3871,6 @@ class ArchStagingEngine:
                         phase='Interrupted before applying; running system retained. Stage again.',
                         reviewToken=None,
                     )
-                elif (current.get('state') == 'recovery-failed'
-                      and active_id is not None
-                      and not self.boot_journal_path.exists()):
-                    try:
-                        boot_state = arch_boot.read_boot_state(self.efi_dir)
-                    except (Failure, OSError):
-                        boot_state = {}
-                    if (boot_state.get('savedEntry') == arch_boot.entry_id(active_id)
-                            and not boot_state.get('nextEntry')):
-                        self.status(
-                            state='idle',
-                            phase='Manual recovery verified; running system is ready.',
-                            error='',
-                            recovery='',
-                            reviewToken=None,
-                        )
                 return {
                     'state': read(self.status_path, {}).get('state', 'idle'),
                     'journal': journal_res,
@@ -3869,12 +3901,15 @@ class ArchStagingEngine:
                     corrupt_path = self.state / f'pending.json.corrupt.{ts}.{seq}'
                     seq += 1
                 try:
-                    os.replace(self.pending_path, corrupt_path)
+                    # Hard-link original evidence BEFORE atomically replacing pending.json
+                    # so pending.json is NEVER absent even across a crash or disk-full error!
+                    os.link(self.pending_path, corrupt_path)
                     syncdir(self.state)
                 except OSError:
-                    # Leave the unreadable file untouched rather than destroying evidence!
+                    # Leave the unreadable file in place so password changes stay locked!
                     self.status(
                         state='recovery-failed',
+                        bootArmed=False,
                         phase='Pending deployment record is unreadable; password changes remain locked.',
                         error=str(error),
                         recovery=_manual_recovery_guidance(None),

@@ -134,7 +134,7 @@ newer passwords survive it.
 boot is settled. If it is damaged or can't be read, the updater fails closed:
 the update shows `recovery-failed`, and password changes and new updates stay
 locked, because it can't tell which root's `/etc/shadow` is current. The
-updater keeps the damaged original as `/var/lib/cybexos/pending.json.corrupt`
+updater keeps the damaged original as `/var/lib/cybexos/pending.json.corrupt*`
 and never overwrites a copy it kept before. `pending.json` itself is now only
 a lock it wrote. To recover by hand:
 
