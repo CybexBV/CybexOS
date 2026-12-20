@@ -360,6 +360,12 @@ class PackageRecipes(unittest.TestCase):
             self.assertIn(flag + '\n', environment)
         self.assertIn('CYBEXOS_DEVELOPER_TOOLS=1', (PACKAGES / 'cybexos-feature-developer/PKGBUILD').read_text())
         self.assertIn('CYBEXOS_ASSISTANT=1', (PACKAGES / 'cybexos-assistant/PKGBUILD').read_text())
+        # Upstream hypridle.service orders After=graphical-session.target while
+        # hyprland-session.target orders Before=graphical-session.target; the
+        # drop-in must set After=hyprland-session.target to avoid a cycle.
+        hypridle_dropin = (SYSTEM / 'systemd/user/hypridle.service.d/90-cybexos.conf').read_text()
+        self.assertIn('PartOf=hyprland-session.target\n', hypridle_dropin)
+        self.assertIn('After=hyprland-session.target\n', hypridle_dropin)
 
 
 class Pacman(unittest.TestCase):

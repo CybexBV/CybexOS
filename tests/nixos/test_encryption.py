@@ -43,6 +43,20 @@ class EncryptionTests(unittest.TestCase):
         with patch.object(guard, 'output', side_effect=[mount, 'missing devices']):
             self.assertFalse(guard.encrypted('/'))
 
+    def test_btrfs_subdirectory_queries_mountpoint_target(self):
+        mount = json.dumps({
+            'filesystems': [{'target': '/var', 'fstype': 'btrfs', 'source': '/dev/mapper/cryptroot[/@var]'}],
+        })
+        members = 'devid 1 size 100 used 20 path /dev/mapper/cryptroot'
+        with patch.object(guard, 'output', side_effect=[mount, members]) as out, \
+                patch.object(guard, 'encrypted_device', return_value=True) as prove:
+            self.assertTrue(guard.encrypted('/var/lib/cybexos/secrets'))
+            self.assertEqual(
+                out.call_args_list[1],
+                unittest.mock.call('btrfs', 'filesystem', 'show', '--raw', '/var'),
+            )
+            prove.assert_called_once_with('/dev/mapper/cryptroot')
+
     def test_extra_persistent_mount_refused_but_esp_exempt(self):
         mounts = {'filesystems': [{'target': '/boot', 'fstype': 'vfat'},
                                   {'target': '/srv/private', 'fstype': 'ext4'}]}

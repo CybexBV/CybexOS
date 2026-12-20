@@ -610,6 +610,16 @@ class HealthTests(unittest.TestCase):
                 desktop([], lambda *args: output if args[0] == 'bash' else self.command(*args), '/guard')
             self.assertEqual(self.calls, [])
 
+    def test_probes_accept_trailing_newline_from_raw_runner(self):
+        # Runner() returns raw command stdout ("ok\n"), unlike cybexos-health's stripped helper.
+        def raw_run(*args):
+            if args[0] == 'bash' and LIVE_BEGIN in args[2]:
+                return f'qs-live-identity 101 {INVOCATION}\n'
+            if args[0] == 'bash' and LIVE_END in args[2]:
+                return ''
+            return self.command(*args) + '\n'
+        desktop([], raw_run, '/guard')
+
 
 class ConfigurationSandboxTests(unittest.TestCase):
     def test_candidate_absolute_paths_are_bound_without_host_configuration(self):

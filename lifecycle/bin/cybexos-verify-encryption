@@ -21,11 +21,14 @@ def encrypted_device(source):
 
 
 def encrypted(path):
-    mount = json.loads(output('findmnt', '--json', '--output', 'SOURCE,FSTYPE', '--target', path))['filesystems'][0]
+    mount = json.loads(output('findmnt', '--json', '--output', 'TARGET,SOURCE,FSTYPE', '--target', path))['filesystems'][0]
     if mount['fstype'] == 'btrfs':
         # findmnt reports only one member. Prove every Btrfs device rather
         # than allowing an encrypted member to conceal a plaintext member.
-        devices = re.findall(r'\bdevid\s+\d+.*?\bpath\s+(/\S+)', output('btrfs', 'filesystem', 'show', '--raw', path))
+        # btrfs-progs 7.3+ rejects non-mountpoint subdirectories (such as
+        # /var/lib/cybexos/secrets), so query the containing mountpoint.
+        target = mount.get('target') or path
+        devices = re.findall(r'\bdevid\s+\d+.*?\bpath\s+(/\S+)', output('btrfs', 'filesystem', 'show', '--raw', target))
         return bool(devices) and all(encrypted_device(device) for device in devices)
     return encrypted_device(mount['source'])
 

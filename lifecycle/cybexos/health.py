@@ -193,7 +193,7 @@ def probes(prefix, run, pid, expected):
         raise Failure('Hyprland configuration errors; inspect hyprctl configerrors')
     # Contained Lua failures and native plugin ABI failures are intentionally
     # absent from configerrors. They must still prevent a healthy deployment.
-    if run(*hypr, 'eval', LUA_HEALTH) != 'ok':
+    if run(*hypr, 'eval', LUA_HEALTH).strip() != 'ok':
         raise Failure('Hyprland workspace, titlebar, display or input health failed; inspect compositor diagnostics')
     for attempt in range(26):
         plugins = parse(run(*prefix, 'qs', 'ipc', '--pid', pid, 'call', 'shell', 'listPlugins'))
