@@ -146,6 +146,22 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         self.assertEqual(chk['packages']['ripgrep']['version'], '14.1.1-1')
         self.assertGreater(chk['downloadBytes'], 1024 * 1024)
 
+    def test_onepassword_search_and_install_use_the_native_vendor_recipe(self):
+        selected = self.state / 'software-selected.json'
+        options = dict(root=self.live, selected_path=selected, vendor_dirs=[ROOT / 'arch/vendor'])
+        def search():
+            return arch_software.search('1Password', **options, run=lambda *a, **kw: '')['results']
+        self.assertEqual(search(), [])
+        marker = self.live / 'etc/cybexos/proprietary-enabled'
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        row, = search()
+        self.assertEqual((row['attribute'], row['repo'], row['installed']), ('1password', 'vendor', False))
+        plan = arch_software.plan_software_change({'previous': [], 'packages': [row['attribute']]}, **options)
+        self.assertEqual((plan['add'], plan['addVendor']), ([], ['1password']))
+        write_pkg(self.live, '1password', '8.12.50-2', desktop='com.onepassword.OnePassword.desktop')
+        self.assertTrue(search()[0]['installed'])
+
     def test_vendor_recipes_indexed_by_id_and_aliases(self):
         recipes = arch_software.load_vendor_recipes([ROOT / 'arch/vendor'])
         self.assertIn('chrome', recipes)

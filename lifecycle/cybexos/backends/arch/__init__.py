@@ -203,6 +203,7 @@ class ArchBackend(OSBackend):
             query,
             root=self.live_root,
             selected_path=self.state / 'software-selected.json',
+            vendor_dirs=self.vendor_dirs,
             run=self.run,
         )
 

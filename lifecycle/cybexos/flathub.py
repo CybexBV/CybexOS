@@ -23,6 +23,7 @@ import subprocess
 import threading
 import time
 
+from . import paths
 from .common import CommandFailure, Failure, Runner, atomic, locked, read
 
 API = 'https://flathub.org/api/v2/'
@@ -39,6 +40,7 @@ COLOUR = re.compile(r'#[0-9a-fA-F]{6}')
 UNREACHABLE = "Flathub couldn't be reached. Check your internet connection and try again."
 ACTIONS = ('install', 'remove', 'update')
 SEARCH_LIMIT = 48
+ONEPASSWORD = 'com.onepassword.OnePassword'
 # Exported icon sizes, largest useful first.
 ICON_SIZES = ('128x128', 'scalable', '256x256', '512x512', '64x64', '48x48')
 
@@ -310,12 +312,18 @@ def search(query, *, run=None, get=None, allowed=None):
         raise Failure('Flathub returned an invalid answer. Try again later.')
     mine = {row['id'] for row in installed(run or Runner())}
     results = []
+    omitted = 0
     for row in data['hits']:
         value = hit(row, allowed)
         if value:
+            # The sandbox cannot talk to the native browser helper. Existing Flatpaks
+            # remain visible for their owners to open, update or remove.
+            if value['id'] == ONEPASSWORD and ONEPASSWORD not in mine and paths.is_arch():
+                omitted += 1
+                continue
             results.append(value | {'installed': value['id'] in mine})
     total = data.get('totalHits')
-    return {'query': wanted, 'total': total if isinstance(total, int) and total >= 0 else len(results),
+    return {'query': wanted, 'total': total - omitted if isinstance(total, int) and total >= omitted else len(results),
             'results': results[:SEARCH_LIMIT], 'proprietary': allowed}
 
 
@@ -462,6 +470,8 @@ def start(action, ids, *, names=None, run=None, state=None, get=None, allowed=No
     if action != 'remove' and not (enabled() if on is None else on):
         raise Failure('Flathub is turned off on this computer.')
     ids = app_ids(ids, allow_empty=action == 'update')
+    if action == 'install' and ONEPASSWORD in ids and paths.is_arch():
+        raise Failure('Use native 1Password for browser integration. Search for 1Password in Software.')
     names = names if isinstance(names, dict) else {}
     allowed = proprietary_allowed() if allowed is None else allowed
     if action == 'install' and not allowed:

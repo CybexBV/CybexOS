@@ -131,6 +131,24 @@ class FlathubTests(unittest.TestCase):
         with self.assertRaises(Failure):
             flathub.search('mail', run=self.flatpak, get=api({'search': {'hits': 'nope'}}))
 
+    def test_arch_offers_native_onepassword_and_keeps_existing_flatpaks_manageable(self):
+        app = 'com.onepassword.OnePassword'
+        get = api({'search': {'hits': [HITS[1] | {'app_id': app, 'name': '1Password'}], 'totalHits': 1}})
+        def search():
+            return flathub.search('1password', run=self.flatpak, get=get, allowed=True)
+        with mock.patch.object(flathub.paths, 'is_arch', return_value=False):
+            self.assertEqual(search()['results'][0]['id'], app)
+        with mock.patch.object(flathub.paths, 'is_arch', return_value=True):
+            self.assertEqual(search()['results'], [])
+            self.assertEqual(search()['total'], 0)
+            options = dict(run=self.flatpak, state=self.state, allowed=True, on=True, spawn=self.spawned())
+            with self.assertRaisesRegex(Failure, 'native 1Password'):
+                flathub.start('install', [app], **options)
+            self.flatpak.apps.append((app, '1Password', '8', 'user'))
+            self.assertTrue(search()['results'][0]['installed'])
+            task = flathub.start('remove', [app], **options)
+            self.assertEqual(flathub.work(task['task'], run=self.flatpak, state=self.state)['state'], 'done')
+
     def test_details_reduce_markup_and_summarize_the_sandbox(self):
         get = api({'appstream/org.mozilla.thunderbird': APPSTREAM, 'summary/org.mozilla.thunderbird': SUMMARY,
                    'verification/org.mozilla.thunderbird/status': {'verified': True}})

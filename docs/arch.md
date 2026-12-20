@@ -278,6 +278,9 @@ The shared live ISO installs both bases. When the person picks Arch Linux:
    `/var/lib/cybexos-install/repo`, for pacstrap to read. pacman reads it as
    its unprivileged download user (`alpm`), so every directory down to it is
    `0755` and each file `0644`, whatever the installer's own private umask.
+   With proprietary applications enabled (the default), the installer also
+   downloads native 1Password directly from its maker and checks its hash
+   against the recipe in the verified `cybexos-system` package before erasing.
 3. **Recheck before erasing.** Both signed records are fetched again: none
    may be older than before, the manifest serial must be the reviewed one
    (a mirrored `[cybexos]` has one address for every generation), and a new
@@ -292,6 +295,11 @@ The shared live ISO installs both bases. When the person picks Arch Linux:
    the verified copy, and its packages are checked against it. The installed
    machine's own `/etc/pacman.d/mirrorlist` names the ordinary mirror; later
    updates pin each stage to the snapshot of the day.
+   With proprietary applications enabled, the installer checks that Welcome
+   can find the native 1Password launcher and that the browser helper has the
+   required permissions. Software offers the same native package because the
+   Flatpak cannot connect to Chrome.
+   Existing Flatpaks remain available to update or remove.
 6. **Settings.** The same steps as an update follow: `machine.json`, DKMS,
    `/etc`. The chosen locale is enabled in `/etc/locale.gen`, `locale.conf`
    names it, and `locale-gen` builds it in the new root; the installation

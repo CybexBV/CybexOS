@@ -805,6 +805,7 @@ def search(
     *,
     root: str | Path = '/',
     selected_path: str | Path = DEFAULT_SELECTED_PATH,
+    vendor_dirs: tuple[Path, ...] | list[Path] = DEFAULT_VENDOR_DIRS,
     run: Any = None,
 ) -> dict[str, Any]:
     """Search native Arch repositories (`pacman -Ss`) merged with local inventory."""
@@ -827,6 +828,15 @@ def search(
 
     rows = _parse_pacman_search(output)
     folded = trimmed.casefold()
+    # The native password manager comes directly from its maker, so pacman -Ss
+    # cannot find it. Offer the same recipe on machines that need it installed.
+    if folded in '1password' and (Path(root) / 'etc/cybexos/proprietary-enabled').is_file():
+        recipe = load_vendor_recipes(vendor_dirs).get('1password')
+        if recipe:
+            installed = any(p['name'] == '1password' and p['apps'] for p in inv['packages'])
+            rows.append({'attribute': '1password', 'name': '1Password', 'repo': 'vendor',
+                         'version': recipe['version'], 'description': recipe['package']['description'],
+                         'installed': installed})
     rows.sort(key=lambda p: (
         p['attribute'].casefold() != folded,
         not p['name'].casefold().startswith(folded),
