@@ -22,8 +22,7 @@ and reaches the agent as an image. With --screenshots DIR (grim, and the install
 desktop's fonts from tests/shell_fonts.py), that row and the empty
 notification centre, with Do Not Disturb off and on, are saved there. Those
 runs draw with OpenGL on Mesa's llvmpipe (CYBEXOS_TEST_MESA, or the flake's
-nixpkgs#mesa): the software scene graph cannot draw the launcher's
-ClippingRectangle, so its card would be missing from the picture.
+nixpkgs#mesa) to exercise the desktop's accelerated effects.
 """
 
 from __future__ import annotations
@@ -352,6 +351,7 @@ class Session:
             '\n        function launcher(): string { const rows = LauncherProviders.rows;'
             ' return JSON.stringify({open: Launcher.open, query: LauncherProviders.query,'
             ' kinds: rows.slice(0, 3).map(row => row.kind),'
+            ' fileQuery: rows.length > 1 ? rows[1].value || "" : "",'
             ' question: rows.length > 0 ? rows[0].question || "" : ""}); }'))
         fake = base / "claude"
         fake.write_text(f"#!{sys.executable}\n" + FAKE_CLAUDE)
@@ -482,14 +482,15 @@ class Session:
         return pictures if len(pictures) == count and all(item.get("status") == "" for item in pictures) else None
 
     def ask_from_launcher(self, query, screenshot=None):
-        """Super+Space, a query nothing matches, and its one row: Ask Whiz."""
+        """An unmatched query offers Ask Whiz first, then an explicit file search."""
         subprocess.run(["qs", "ipc", "-p", str(self.shell), "call", "launcher", "toggle"],
                        env=self.env, capture_output=True, timeout=10, check=True)
         self.wait(lambda: self.launcher_state().get("open"), "the launcher")
         self.press(query)
-        row = self.wait(lambda: (lambda s: s if s.get("kinds") == ["ask"] else None)(self.launcher_state()),
-                        f"the Ask Whiz row for {query!r}")
-        assert row["question"] == query.strip(), row
+        row = self.wait(lambda: (s := self.launcher_state()).get("query") == query and s,
+                        f"the launcher query {query!r}")
+        assert row["kinds"] == ["ask", "file-search"], row
+        assert row["question"] == row["fileQuery"] == query.strip(), row
         if screenshot:
             self.screenshot(screenshot)
         self.press("-k", "Return")
