@@ -665,6 +665,12 @@ class Signing(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'sign boom'):
                     prepare('failed-resign-baseline', newer, history, archive=old_signed)
             self.assertFalse((self.root / 'failed-resign-baseline/baseline/baseline-rel.key').exists())
+            trial_fail_dir = self.root / 'failed-trial-key'
+            trial_fail_dir.mkdir()
+            with patch.object(r2_manifest, 'sign_arch_hold', side_effect=RuntimeError('hold boom')):
+                with self.assertRaisesRegex(RuntimeError, 'hold boom'):
+                    vm_harness.create_canary_trial(trial_fail_dir, 'beta', SNAPSHOT)
+            self.assertFalse((trial_fail_dir / 'trial.key').exists())
             with self.assertRaises(Failure):
                 prepare('invalid-hold', signed, signed)
             with self.assertRaises(Failure):

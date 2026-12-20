@@ -755,12 +755,14 @@ def create_canary_trial(output: Path, channel: str, mirror_url: str, *, serial: 
 
     snapshot = archive_snapshot(mirror_url) + MIRROR_SUFFIX
     key = output / 'trial.key'
-    subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
-    public = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
-    keys = TRUSTED_KEYS | {'arch-canary-1': public}
-    record = build_arch_hold(channel=channel, serial=serial, hold=False, tested_snapshot_url=snapshot)
-    signed = sign_arch_hold(record, keys=keys, private_key_path=key)
-    key.unlink()
+    try:
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
+        public = subprocess.check_output(['openssl', 'pkey', '-in', key, '-pubout'], text=True)
+        keys = TRUSTED_KEYS | {'arch-canary-1': public}
+        record = build_arch_hold(channel=channel, serial=serial, hold=False, tested_snapshot_url=snapshot)
+        signed = sign_arch_hold(record, keys=keys, private_key_path=key)
+    finally:
+        key.unlink(missing_ok=True)
     (output / 'trust-keys.json').write_text(json.dumps(keys))
     (output / 'channels').mkdir()
     (output / 'channels' / f'{channel}-hold.json').write_bytes(signed)
