@@ -2,7 +2,7 @@
 # Wayland through the product's executable wrapper, even without NIXOS_OZONE_WL.
 #
 # Both runs start after Settings has chosen Bibata Modern Ice, a white arrow,
-# in place of the installation's black Bibata Modern Classic. Each must show
+# in place of the installation's black Adwaita. Each must show
 # the chosen arrow over Spotify's window: through XWayland because GTK, which
 # Chromium asks for the theme, reads it from XSETTINGS
 # (cybexos-xsettings.service); natively because Hyprland draws it.

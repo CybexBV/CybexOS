@@ -38,6 +38,8 @@ FINGERPRINT = '3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C'
 SUBKEY = 'F3E1A3C2D4B5A6978899AABBCCDDEEFF00112233'
 DB = b'cybexos repository database'
 KEYRING = b'cybexos keyring package'
+SYSTEM = b'cybexos system package'
+ONEPASSWORD = b'native 1Password download'
 PASSWORD = 'private-arch-password'
 KERNEL = '6.18.2-arch1-1'
 HYPRLAND_BUILD_ID = '0123456789abcdef0123456789abcdef01234567'
@@ -57,7 +59,7 @@ def manifest(serial=7, **changes):
              'packages': {'cybexos-keyring-20261219-1-any.pkg.tar.zst':
                           {'sha256': sha(KEYRING), 'pkgname': 'cybexos-keyring', 'pkgver': '20261219-1'},
                           'cybexos-system-2.0.3-1-any.pkg.tar.zst':
-                          {'sha256': 'a' * 64, 'pkgname': 'cybexos-system', 'pkgver': '2.0.3-1'}}}
+                          {'sha256': sha(SYSTEM), 'pkgname': 'cybexos-system', 'pkgver': '2.0.3-1'}}}
     value.update(changes)
     return value
 
@@ -146,8 +148,9 @@ class Runner:
     """Records every command; fakes what the installation reads back."""
 
     def __init__(self, workspace=None, target=None, *, status=None, db=DB, keyring=KEYRING, keep=None, vendor_fails=(),
-                 locales=True):
+                 locales=True, onepassword_recipe=None):
         self.calls, self.workspace, self.target, self.keep = [], workspace, target, keep
+        self.onepassword_recipe = onepassword_recipe
         self.locales = locales
         self.status = gpg_status() if status is None else status
         self.db, self.keyring, self.vendor_fails = db, keyring, set(vendor_fails)
@@ -166,7 +169,8 @@ class Runner:
         name = command[0]
         if name == 'curl':
             path, url = Path(command[command.index('--output') + 1]), command[-1]
-            path.write_bytes(self.db if url.endswith('/cybexos.db') else self.keyring if url.endswith('.pkg.tar.zst')
+            path.write_bytes(SYSTEM if path.name.startswith('cybexos-system-') else ONEPASSWORD if url.endswith('.deb')
+                             else self.db if url.endswith('/cybexos.db') else self.keyring if url.endswith('.pkg.tar.zst')
                              else b'signature' if url.endswith('.sig') else b'bootstrap')
         elif name == 'gpg' and '--verify' in command:
             if 'BADSIG' in self.status:
@@ -178,6 +182,11 @@ class Runner:
                 (bootstrap / relative).parent.mkdir(parents=True, exist_ok=True)
                 (bootstrap / relative).write_text('')
             (bootstrap / 'etc/pacman.d').mkdir(parents=True)
+        elif name == 'tar' and '--to-stdout' in command:
+            assert command[-1] == 'usr/share/cybexos/vendor/1password.json'
+            if self.onepassword_recipe is not None:
+                return json.dumps(self.onepassword_recipe)
+            return json.dumps(json.loads((ROOT / 'arch/vendor/1password.json').read_text()) | {'sha256': sha(ONEPASSWORD)})
         elif name == 'tar':
             keyrings = Path(command[command.index('--directory') + 1]) / 'usr/share/pacman/keyrings'
             keyrings.mkdir(parents=True, exist_ok=True)
@@ -202,6 +211,15 @@ class Runner:
             if command[4] in self.vendor_fails:
                 raise CommandFailure(command[2], 1, 'download has SHA-256 0000, expected 1111')
             pacman_package(self.target, {'chrome': 'google-chrome'}.get(command[4], command[4]), '1.0-1')
+            if command[4] == '1password':
+                launcher = self.target / installer.ARCH_ONEPASSWORD_ENTRY
+                launcher.parent.mkdir(parents=True, exist_ok=True)
+                launcher.write_text('[Desktop Entry]\nType=Application\nName=1Password\nExec=/opt/1Password/1password %U\n')
+                binary = self.target / 'opt/1Password/1password'
+                binary.parent.mkdir(parents=True)
+                binary.touch(mode=0o755)
+        elif name == 'stat' and command[-1] == '/opt/1Password/1Password-BrowserSupport':
+            return 'root:onepassword:2755\n'
         elif name == 'locale-gen':
             listed = self.target / 'etc/locale.gen'
             self.generated = [line.split()[0] for line in (listed.read_text() if listed.is_file() else '').splitlines()
@@ -960,7 +978,11 @@ class InstallTests(unittest.TestCase):
         commands = self.run.commands()
         names = [command[0] for command in commands]
         # Disk: GPT with a 16 GiB ESP, LUKS2 from stdin, Btrfs and its subvolumes.
-        self.assertEqual(commands[0], ['sgdisk', '--zap-all', '/dev/vda'])
+        self.assertEqual(names[:3], ['curl', 'tar', 'curl'])
+        self.assertTrue(commands[2][-1].startswith('https://downloads.1password.com/'))
+        self.assertEqual(commands[3], ['sgdisk', '--zap-all', '/dev/vda'])
+        cached = self.keep / installer.ARCH_VENDOR_CACHE.lstrip('/') / Path(commands[2][-2]).name
+        self.assertEqual(cached.read_bytes(), ONEPASSWORD)
         self.assertIn(['mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', '/dev/vda1'], commands)
         self.assertIn(['mkfs.btrfs', '-f', '-L', 'cybexos-root', '/dev/mapper/cybexos-install-root'], commands)
         luks = next(options for args, options in self.run.calls if args[:2] == ['cryptsetup', 'luksFormat'])
@@ -1133,6 +1155,32 @@ class InstallTests(unittest.TestCase):
     def test_without_proprietary_applications_no_vendor_download_runs(self):
         self.install(plan(features={**plan()['features'], 'proprietary': False}))
         self.assertFalse(any(command[:1] == ['env'] for command in self.run.commands()))
+        self.assertFalse(any(command[0] == 'curl' for command in self.run.commands()))
+
+    def test_old_onepassword_recipe_stops_before_downloading_or_erasing(self):
+        recipe = json.loads((ROOT / 'arch/vendor/1password.json').read_text())
+        recipe['install']['keep'] = ['opt/1Password', 'usr/share/applications/1password.desktop']
+        with self.assertRaisesRegex(Failure, '1Password.*Nothing has been erased'):
+            self.install(plan(), onepassword_recipe=recipe)
+        self.assertEqual([cmd[0] for cmd in self.run.commands()], ['curl', 'tar'])
+
+    def test_native_onepassword_is_required_and_checked_before_erasing(self):
+        with patch.object(installer, 'sha256_file', side_effect=[sha(SYSTEM), sha(b'wrong')]), \
+                self.assertRaisesRegex(Failure, '1Password.*Nothing has been erased'):
+            self.install(plan())
+        self.assertEqual([cmd[0] for cmd in self.run.commands()], ['curl', 'tar', 'curl'])
+        with self.assertRaisesRegex(Failure, 'Could not install native 1Password'):
+            self.install(plan(), vendor_fails={'1password'})
+        self.assertFalse((self.keep / 'var/lib/cybexos/installation.json').exists())
+
+    def test_onepassword_verification_rejects_a_hidden_launcher_or_broken_browser_helper(self):
+        self.install(plan())
+        with self.assertRaisesRegex(Failure, 'browser helper'):
+            installer.arch_verify_onepassword(Mock(return_value='root:root:755'), self.root, self.keep)
+        with (self.keep / installer.ARCH_ONEPASSWORD_ENTRY).open('a') as launcher:
+            launcher.write('Hidden=true\n')
+        with self.assertRaisesRegex(Failure, 'visible launcher'):
+            installer.arch_verify_onepassword(self.run, self.root, self.keep)
 
     def test_a_kernel_that_is_not_arch_s_stock_linux_is_refused(self):
         def damage(change):

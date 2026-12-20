@@ -8,7 +8,7 @@ set -euo pipefail
 if [[ -p /run/cybexos-splash-quit ]]; then
   dd of=/run/cybexos-splash-quit oflag=nonblock conv=nocreat,notrunc status=none <<<desktop 2>/dev/null || true
 fi
-hyprctl setcursor "${XCURSOR_THEME:-Bibata-Modern-Classic}" "${XCURSOR_SIZE:-24}" >/dev/null 2>&1 &
+hyprctl setcursor "${XCURSOR_THEME:-Adwaita}" "${XCURSOR_SIZE:-24}" >/dev/null 2>&1 &
 # --systemd updates both D-Bus and systemd --user in one round-trip.
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH
 # PAM starts a waiting --login daemon with the disk/login passphrase.

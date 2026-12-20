@@ -12,7 +12,7 @@ Rectangle {
     readonly property string attribute: result.attribute || ""
     readonly property var verdict: Software.checks[attribute] || null
     readonly property string queuedAction: Software.queued(attribute)
-    readonly property bool installed: (Software.catalogue.desired || []).includes(attribute)
+    readonly property bool installed: result.installed === true || (Software.catalogue.desired || []).includes(attribute)
         || (Software.catalogue.selected || []).includes(attribute)
     readonly property string phase: installed ? "installed"
         : queuedAction === "install" ? "added"

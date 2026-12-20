@@ -692,6 +692,32 @@ class Vendor(unittest.TestCase):
     def setUpClass(cls):
         cls.tool = runpy.run_path(str(VENDOR / 'cybexos-vendor-install'))
 
+    def test_native_onepassword_keeps_the_visible_launcher_and_browser_helper(self):
+        recipe = self.tool['load_recipes']((VENDOR,))['1password']
+        self.assertEqual(self.tool['package_version'](recipe), recipe['version'] + '-2')
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tree = work / 'tree'
+        visible = 'usr/share/applications/com.onepassword.OnePassword.desktop'
+        hidden = 'usr/share/applications/1password.desktop'
+        write(tree / hidden, '[Desktop Entry]\nHidden=true\n')
+        write(tree / visible, '[Desktop Entry]\nType=Application\nName=1Password\nExec=/opt/1Password/1password %U\n')
+        for binary in ('1password', '1Password-BrowserSupport', 'chrome-sandbox'):
+            write(tree / 'opt/1Password' / binary, 'binary')
+        write(tree / 'opt/1Password/com.1password.1Password.policy.tpl', '${POLICY_OWNERS}')
+        layout = self.tool['lay_out']
+        with mock.patch.dict(layout.__globals__, unpack_deb=lambda *_: tree):
+            pkg = layout(recipe, None, work)
+            self.assertEqual((pkg / visible).read_text(), (tree / visible).read_text())
+            self.assertFalse((pkg / hidden).exists())
+            host = json.loads((SYSTEM / 'browser/native-messaging/com.1password.1password.json').read_text())
+            self.assertEqual(stat.S_IMODE((pkg / host['path'].lstrip('/')).stat().st_mode), 0o2755)
+            self.assertIn('chgrp onepassword ' + host['path'], self.tool['install_script'](recipe))
+            (tree / visible).unlink()
+            missing = work / 'missing'
+            missing.mkdir()
+            with self.assertRaisesRegex(self.tool['Failure'], 'OnePassword.desktop is missing'):
+                layout(recipe, None, missing)
+
     def test_recipes_are_pinned_and_never_built_into_the_repository(self):
         allowed = set(ALLOWLIST['allowedPackages'])
         forbidden = set(ALLOWLIST['forbiddenPackages'])

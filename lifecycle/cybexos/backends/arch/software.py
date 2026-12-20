@@ -136,7 +136,8 @@ def _strip_dep_name(dep: str) -> str:
     return re.split(r'[<>=:]', dep, maxsplit=1)[0].strip()
 
 
-def _parse_desktop_file(path: Path) -> dict[str, str] | None:
+def parse_desktop_file(path: Path) -> dict[str, str] | None:
+    """Return a visible application for the launcher, or None for a hidden or invalid entry."""
     if not nix_software.DESKTOP_ID.fullmatch(path.name):
         return None
     try:
@@ -203,7 +204,7 @@ def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
             files_sec = parse_pacman_desc(files_path.read_text(encoding='utf-8', errors='replace'))
             for rel_file in files_sec.get('FILES') or []:
                 if rel_file.startswith('usr/share/applications/') and rel_file.endswith('.desktop'):
-                    parsed = _parse_desktop_file(root_path / rel_file)
+                    parsed = parse_desktop_file(root_path / rel_file)
                     if parsed is not None:
                         apps.append(parsed)
 
@@ -804,6 +805,7 @@ def search(
     *,
     root: str | Path = '/',
     selected_path: str | Path = DEFAULT_SELECTED_PATH,
+    vendor_dirs: tuple[Path, ...] | list[Path] = DEFAULT_VENDOR_DIRS,
     run: Any = None,
 ) -> dict[str, Any]:
     """Search native Arch repositories (`pacman -Ss`) merged with local inventory."""
@@ -826,6 +828,15 @@ def search(
 
     rows = _parse_pacman_search(output)
     folded = trimmed.casefold()
+    # The native password manager comes directly from its maker, so pacman -Ss
+    # cannot find it. Offer the same recipe on machines that need it installed.
+    if folded in '1password' and (Path(root) / 'etc/cybexos/proprietary-enabled').is_file():
+        recipe = load_vendor_recipes(vendor_dirs).get('1password')
+        if recipe:
+            installed = any(p['name'] == '1password' and p['apps'] for p in inv['packages'])
+            rows.append({'attribute': '1password', 'name': '1Password', 'repo': 'vendor',
+                         'version': recipe['version'], 'description': recipe['package']['description'],
+                         'installed': installed})
     rows.sort(key=lambda p: (
         p['attribute'].casefold() != folded,
         not p['name'].casefold().startswith(folded),

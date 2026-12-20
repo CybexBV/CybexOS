@@ -66,7 +66,7 @@ import pointer_xcursor
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(os.path.dirname(HERE), 'assets', 'pointers')
 MACHINE = os.environ.get('CYBEXOS_POINTER_MACHINE', '/etc/cybexos/pointers.json')
-FALLBACK_DEFAULT = {'theme': 'Bibata-Modern-Classic', 'size': 24}
+FALLBACK_DEFAULT = {'theme': 'Adwaita', 'size': 24}
 STORE_PATH = re.compile(r'^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$')
 PACKAGE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$')
 MIN_SIZE, MAX_SIZE = 16, 128

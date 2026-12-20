@@ -1955,6 +1955,8 @@ def _apply_machine_config_inner(
         '',
         '[Theme]',
         'Current=cybexos',
+        'CursorTheme=Adwaita',
+        'CursorSize=24',
         '',
     ]
     if cfg['autoLogin'] and cfg['encrypted']:

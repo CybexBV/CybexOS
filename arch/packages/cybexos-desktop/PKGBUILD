@@ -11,7 +11,7 @@
 # Qt's portable format and are baked here, as on NixOS.
 pkgname=cybexos-desktop
 pkgver=1.0.71
-pkgrel=1
+pkgrel=2
 _lazyvim_commit=803bc181d7c0d6d5eeba9274d9be49b287294d99
 pkgdesc='Cybex OS desktop: Quickshell shell, Hyprland configuration, helpers and apps'
 arch=('x86_64')

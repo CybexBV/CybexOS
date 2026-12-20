@@ -266,7 +266,11 @@ def install_script(recipe):
 
 
 def package_version(recipe):
-    return recipe['version'].replace('-', '_') + '-1'
+    # A packaging fix can change the installed files without a new vendor release.
+    release = recipe['package'].get('pkgrel', 1)
+    if type(release) is not int or release < 1:
+        raise Failure('Invalid vendor package release')
+    return recipe['version'].replace('-', '_') + f'-{release}'
 
 
 def pkginfo(recipe, pkg):

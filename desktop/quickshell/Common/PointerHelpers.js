@@ -8,7 +8,7 @@ var SIZES = { large: 32, larger: 48, largest: 64 };
 var PACKAGE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 var SOURCES = ["bundled", "download", "yours", "system"];
 var SHAPES = ["arrow", "hand", "text", "busy", "resize", "forbidden"];
-var FALLBACK_DEFAULT = { theme: "Bibata-Modern-Classic", size: 24 };
+var FALLBACK_DEFAULT = { theme: "Adwaita", size: 24 };
 
 function name(value) {
     return typeof value === "string" && THEME.test(value) ? value : "";

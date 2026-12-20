@@ -409,6 +409,7 @@ class ArchMachineTests(unittest.TestCase):
 
         # SDDM kiosk Wayland compositor command.
         sddm_conf = (self.root / 'etc/sddm.conf.d/cybexos.conf').read_text()
+        self.assertIn('[Theme]\nCurrent=cybexos\nCursorTheme=Adwaita\nCursorSize=24\n', sddm_conf)
         self.assertIn('[Wayland]\nCompositorCommand=weston --shell=kiosk\n', sddm_conf)
 
         # Feature markers for cybexos-personal-init.

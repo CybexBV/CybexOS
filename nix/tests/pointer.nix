@@ -18,8 +18,8 @@
 # frees the path for Nix to collect.
 #
 # What Hyprland draws is checked in its own screen copy with the pointer
-# composited (grim -c): most of Hackneyed's arrow is white, most of Bibata
-# Modern Classic's black.
+# composited (grim -c): most of Hackneyed's arrow is white, Adwaita and Bibata
+# Modern Classic both have dark arrows.
 #
 # Test-only settings: SDDM signs the user in directly and again after a
 # sign-out, the display is fixed at 1280×800, Hyprland draws the pointer in
@@ -252,17 +252,23 @@ in pkgs.testers.runNixOSTest {
 
     # ---- the installation's pointer ----------------------------------------
     first = session_ready()
-    assert first["resolved"]["chosen"] == "Bibata-Modern-Classic" and not first["resolved"]["explicit"], first
-    assert first["applied"] == "Bibata-Modern-Classic 24", "the session started with it; nothing to apply"
+    assert first["resolved"]["chosen"] == "Adwaita" and not first["resolved"]["explicit"], first
+    assert first["applied"] == "Adwaita 24", "the session started with it; nothing to apply"
     themes = {t["id"]: t for t in first["themes"]}
     assert first["downloadsAvailable"] and themes["Hackneyed"]["downloadable"] and not themes["Hackneyed"]["installed"], themes
     assert themes["Bibata-Modern-Ice"]["installed"] and themes["Adwaita"]["installed"], themes
-    assert hyprland_environment()[1] == {"XCURSOR_THEME": "Bibata-Modern-Classic", "XCURSOR_SIZE": "24"}
-    assert gsetting("cursor-theme") == "'Bibata-Modern-Classic'"
-    assert x11_pointer() == {"xsettings": ["Bibata-Modern-Classic", "24"], "resources": ["Bibata-Modern-Classic", "24"]}, x11_pointer()
+    assert hyprland_environment()[1] == {"XCURSOR_THEME": "Adwaita", "XCURSOR_SIZE": "24"}
+    assert gsetting("cursor-theme") == "'Adwaita'"
+    assert x11_pointer() == {"xsettings": ["Adwaita", "24"], "resources": ["Adwaita", "24"]}, x11_pointer()
     # Chromium- and Electron-based applications run natively on Wayland.
     pid = hyprland_pid()
     assert "NIXOS_OZONE_WL=1" in machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ").splitlines()
+    assert drawn("adwaita") < 0.45, results
+    machine.screenshot("adwaita")
+
+    # Capture the previous default at the same size for comparison.
+    assert user("cybexos-runtime ipc pointer use Bibata-Modern-Classic").strip() == "ok"
+    assert wait(lambda: pointer().get("applied") == "Bibata-Modern-Classic 24 explicit", 60), pointer()
     assert drawn("bibata") < 0.45, results
     machine.screenshot("bibata")
 
@@ -279,7 +285,7 @@ in pkgs.testers.runNixOSTest {
     assert "XCURSOR_THEME=Hackneyed" in user("systemctl --user show-environment")
     assert machine.succeed(f"cat {RECORD}") == "XCURSOR_THEME=Hackneyed\nXCURSOR_SIZE=24\n"
     # X11 applications, and what the shell and Hyprland start from now on,
-    # although both inherited Bibata at login.
+    # although both inherited Adwaita at login.
     assert x11_pointer() == {"xsettings": ["Hackneyed", "24"], "resources": ["Hackneyed", "24"]}, x11_pointer()
     assert launched("launcher") == ["Hackneyed", "24"]
     assert launched("hyprland") == ["Hackneyed", "24"]

@@ -16,7 +16,7 @@ const repo = path.resolve(shellDir, "../..");
 const read = relative => untranslated(fs.readFileSync(path.join(shellDir, relative), "utf8"));
 
 const installed = (id, extra = {}) => ({ id, name: id, installed: true, left: "", leftInstalled: false, ...extra });
-const FALLBACK = { theme: "Bibata-Modern-Classic", size: 24 };
+const FALLBACK = { theme: "Adwaita", size: 24 };
 const settings = (values = {}) => ({ pointerTheme: "", pointerSize: "default", pointerLeftHanded: false, ...values });
 
 test("the helpers validate exactly what the settings schema stores", () => {
@@ -44,19 +44,19 @@ test("schema 31 stores the pointer with safe fallbacks", () => {
 });
 
 test("the settings ask for the installation's pointer until something else is picked", () => {
-    const themes = [installed("Bibata-Modern-Classic", { left: "Bibata-Modern-Classic-Right", leftInstalled: true }),
+    const themes = [installed("Adwaita"), installed("Bibata-Modern-Classic", { left: "Bibata-Modern-Classic-Right", leftInstalled: true }),
         installed("WhiteSur-cursors"), { id: "Hackneyed", installed: false, left: "", leftInstalled: false }];
     assert.deepEqual(P.resolve(settings(), themes, FALLBACK), {
-        chosen: "Bibata-Modern-Classic", entry: themes[0], missing: false, leftAvailable: true,
-        theme: "Bibata-Modern-Classic", size: 24, explicit: false });
-    const left = P.resolve(settings({ pointerLeftHanded: true, pointerSize: "larger" }), themes, FALLBACK);
+        chosen: "Adwaita", entry: themes[0], missing: false, leftAvailable: false,
+        theme: "Adwaita", size: 24, explicit: false });
+    const left = P.resolve(settings({ pointerTheme: "Bibata-Modern-Classic", pointerLeftHanded: true, pointerSize: "larger" }), themes, FALLBACK);
     assert.deepEqual([left.theme, left.size, left.explicit], ["Bibata-Modern-Classic-Right", 48, true]);
     const whitesur = P.resolve(settings({ pointerTheme: "WhiteSur-cursors", pointerLeftHanded: true }), themes, FALLBACK);
     assert.deepEqual([whitesur.theme, whitesur.leftAvailable], ["WhiteSur-cursors", false],
         "a theme without a left-handed version keeps its own");
     // Not on this computer (yet, or any more): the installation's pointer, said so.
     const missing = P.resolve(settings({ pointerTheme: "Hackneyed" }), themes, FALLBACK);
-    assert.deepEqual([missing.chosen, missing.missing, missing.explicit], ["Bibata-Modern-Classic", true, true]);
+    assert.deepEqual([missing.chosen, missing.missing, missing.explicit], ["Adwaita", true, true]);
     assert.equal(P.resolve(settings({ pointerSize: "large" }), [], { theme: "Adwaita", size: 30 }).size, 32);
     assert.equal(P.resolve(settings(), [], { theme: "Adwaita", size: 30 }).size, 30, "a personal default size");
 });
@@ -110,7 +110,7 @@ test("every catalogue theme ships its previews, and the machine records its down
         for (const shape of P.SHAPES)
             assert.ok(fs.statSync(path.join(pointers, "previews", theme.id, shape + ".png")).size > 0, theme.id + " " + shape);
     }
-    assert.ok(catalogue.themes.some(t => t.id === "Bibata-Modern-Classic" && t.bundled), "the default is bundled");
+    assert.ok(catalogue.themes.some(t => t.id === FALLBACK.theme && t.bundled), "the default is bundled");
     const desktop = fs.readFileSync(path.join(repo, "nix/modules/desktop.nix"), "utf8");
     assert.match(desktop, /builtins\.readFile \.\.\/\.\.\/desktop\/quickshell\/assets\/pointers\/catalogue\.json/);
     assert.match(desktop, /builtins\.unsafeDiscardStringContext path\.value/,
