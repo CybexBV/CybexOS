@@ -46,10 +46,13 @@ fi
 # Ask Qt where its QML modules live rather than hardcoding a lib64 path.
 qml_import_path=$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null \
   || qtpaths --query QT_INSTALL_QML 2>/dev/null || true)
-import_args=()
-[[ -d ${qml_import_path:-} ]] && import_args+=(-I "$qml_import_path")
+raw_imports=()
+[[ -d ${qml_import_path:-} ]] && raw_imports+=("$qml_import_path")
 IFS=: read -ra nix_imports <<<"${CYBEXOS_QML_IMPORT_PATH:-}"
-if ((${#import_args[@]} == 0 && ${#nix_imports[@]} == 0)); then
+for module_path in "${nix_imports[@]}"; do
+  [[ -d $module_path ]] && raw_imports+=("$module_path")
+done
+if ((${#raw_imports[@]} == 0)); then
   printf 'No Qt QML import paths; enter nix develop.\n' >&2
   exit 1
 fi
@@ -81,16 +84,61 @@ mkdir -- "$work/imports" && ln -s "$shell_dir" "$work/imports/qs" || exit 1
 # each module's qmltypes for a type it only references (Quickshell's _Window
 # module declares QuickshellScreenInfo, PopupAnchor, ...). qmllint resolves
 # window.screen to that placeholder and reports every member missing, though
-# the defining module lists them and the runtime has them. Lint against a copy
-# without the placeholders, so references resolve to the real declarations.
-for index in "${!nix_imports[@]}"; do
-  module_path=${nix_imports[index]}
-  [[ -d $module_path ]] || continue
-  if grep -rqs --include='*.qmltypes' 'isTypeOpaque: true' "$module_path"; then
+# the defining module lists them and the runtime has them. Qt 6.12.1's qmllint
+# also rejects a re-export-only module whose qmltypes is an empty `Module {}`
+# (Quickshell.Hyprland) before following its `qmldir` `import` lines. Lint
+# against a scratch copy with both fixed so references resolve to the real
+# declarations.
+patch_qmltypes() {
+  local dir=$1 qmltypes qmldir mod
+  while IFS= read -r -d '' qmltypes; do
+    if grep -qs 'isTypeOpaque: true' "$qmltypes"; then
+      sed -i '/^[[:space:]]*Component {[[:space:]]*isTypeOpaque: true;[^}]*}[[:space:]]*$/d' "$qmltypes" || return 1
+    fi
+    qmldir="${qmltypes%/*}/qmldir"
+    if grep -qs '^[[:space:]]*Module {}[[:space:]]*$' "$qmltypes" \
+        && [[ -f $qmldir ]] && grep -qs '^import ' "$qmldir"; then
+      mod=$(awk '$1 == "module" { print $2; exit }' "$qmldir")
+      if [[ -n $mod ]]; then
+        cat >"$qmltypes" <<EOF
+import QtQuick.tooling 1.2
+Module {
+    Component {
+        name: "CybexQmlLintReexport"
+        accessSemantics: "reference"
+        exports: ["${mod}/_Reexport 0.0"]
+        isCreatable: false
+        exportMetaObjectRevisions: [0]
+    }
+}
+EOF
+      fi
+    fi
+  done < <(find "$dir" -name '*.qmltypes' -print0)
+}
+
+needs_qmltypes_patch() {
+  grep -rqs --include='*.qmltypes' -e 'isTypeOpaque: true' -e '^[[:space:]]*Module {}[[:space:]]*$' "$1"
+}
+
+import_args=()
+for index in "${!raw_imports[@]}"; do
+  module_path=${raw_imports[index]}
+  if needs_qmltypes_patch "$module_path"; then
     copy=$work/qt-imports.$index
-    cp -rL -- "$module_path" "$copy" && chmod -R u+w -- "$copy" || exit 1
-    find "$copy" -name '*.qmltypes' -exec \
-      sed -i '/^[[:space:]]*Component {[[:space:]]*isTypeOpaque: true;[^}]*}[[:space:]]*$/d' {} + || exit 1
+    mkdir -- "$copy" || exit 1
+    for entry in "$module_path"/*; do
+      [[ -e $entry ]] || continue
+      name=${entry##*/}
+      if [[ -d $entry ]] && needs_qmltypes_patch "$entry"; then
+        cp -rL -- "$entry" "$copy/$name" && chmod -R u+w -- "$copy/$name" && patch_qmltypes "$copy/$name" || exit 1
+      elif [[ -f $entry && $name == *.qmltypes ]] && grep -qs 'isTypeOpaque: true' "$entry"; then
+        cp -L -- "$entry" "$copy/$name" && chmod u+w -- "$copy/$name" || exit 1
+        sed -i '/^[[:space:]]*Component {[[:space:]]*isTypeOpaque: true;[^}]*}[[:space:]]*$/d' "$copy/$name" || exit 1
+      else
+        ln -s -- "$entry" "$copy/$name" || exit 1
+      fi
+    done
     module_path=$copy
   fi
   import_args+=(-I "$module_path")
@@ -126,7 +174,7 @@ per=$(( (${#files[@]} + shards - 1) / shards ))
 # and the combined output keeps the tree's file order.
 reports=()
 for ((first = 0; first < ${#files[@]}; first += per)); do
-  "$qmllint" -I "$native_build/qml" "${import_args[@]}" -I "$work/imports" -I . "${files[@]:first:per}" \
+  "$qmllint" --bare -I "$native_build/qml" "${import_args[@]}" -I "$work/imports" -I . "${files[@]:first:per}" \
     >"$work/tree.$first.out" 2>&1 &
   lint_pids+=("$!")
   reports+=("$work/tree.$first.out")
@@ -141,7 +189,7 @@ for index in "${!harnesses[@]}"; do
       ln -s "$harness/tree" "$harness/imports/qs" &&
       cd -- "$harness/tree" || exit 1
     # Findings name the tracked harness, not the throwaway copy.
-    "$qmllint" -I "$native_build/qml" "${import_args[@]}" -I "$harness/imports" -I . ./shell.qml 2>&1 \
+    "$qmllint" --bare -I "$native_build/qml" "${import_args[@]}" -I "$harness/imports" -I . ./shell.qml 2>&1 \
       | sed "s#\\./shell\\.qml:#${harnesses[index]}:#g"
   ) >"$harness.out" 2>&1 &
   lint_pids+=("$!")
