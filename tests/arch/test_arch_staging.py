@@ -4065,6 +4065,308 @@ class ArchStagingTests(unittest.TestCase):
         self.assertNotIn('Human account credentials carried forward', rb_unknown['recovery'])
         self.assertIn('grub-editenv', rb_unknown['recovery'])
 
+    def test_wave11_override_deletions_conflict_retry_status_recovery_orphan_journal_and_rollback_retry(self):
+        # 1. _merge_machine_override handles live deletions, override deletions, nested deletions,
+        #    and concurrent additions under a previously absent nested mapping (JSON-serializable!).
+        merged_live_del = staging._merge_machine_override(
+            {'hostname': 'a', 'extraKernelParams': ['quiet'], 'nested': {'keep': 1, 'drop': 2}},
+            {'hostname': 'a', 'nested': {'keep': 1}},
+            {'hostname': 'b', 'extraKernelParams': ['quiet'], 'nested': {'keep': 9, 'drop': 2}},
+        )
+        self.assertEqual(merged_live_del, {'hostname': 'b', 'nested': {'keep': 9}})
+        json.dumps(merged_live_del)
+
+        merged_override_del = staging._merge_machine_override(
+            {'hostname': 'a', 'extraKernelParams': ['quiet']},
+            {'hostname': 'a', 'extraKernelParams': ['quiet']},
+            {'hostname': 'b'},
+        )
+        self.assertEqual(merged_override_del, {'hostname': 'b'})
+        json.dumps(merged_override_del)
+
+        merged_concurrent_nested = staging._merge_machine_override(
+            {'hostname': 'a'},
+            {'hostname': 'a', 'meta': {'liveKey': 1}},
+            {'hostname': 'b', 'meta': {'candKey': 2}},
+        )
+        self.assertEqual(
+            merged_concurrent_nested,
+            {'hostname': 'b', 'meta': {'candKey': 2, 'liveKey': 1}},
+        )
+        json.dumps(merged_concurrent_nested)
+
+        state = self.root / 'state-wave11'
+        efi_dir = self.root / 'efi-wave11'
+        efi_dir.mkdir(parents=True)
+        roots = self.root / 'btrfs-wave11/@roots'
+        live = roots / self.active_id
+        self._populate_root(live, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
+        (live / 'usr/share/zoneinfo/Europe').mkdir(parents=True, exist_ok=True)
+        (live / 'usr/share/zoneinfo/Europe/Amsterdam').write_bytes(b'TZif2')
+        (live / 'usr/share/zoneinfo/UTC').write_bytes(b'TZif2')
+        (live / 'etc/user-app.conf').write_text('val=base\n')
+
+        active_state = {'id': self.active_id}
+        boot_state = {'id': 'boot-1'}
+        clock = {'t': FIXED_NOW.timestamp()}
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                src_idx = 4 if args[3] == '-r' else 3
+                shutil.copytree(Path(args[src_idx]), Path(args[src_idx + 1]), symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(Path(args[3]), ignore_errors=True)
+                return ''
+            if args and args[0] == 'unshare':
+                script = args[-1]
+                if 'locale -a' in script:
+                    return 'C\nPOSIX\nen_US.utf8\n'
+                return ''
+            return ''
+
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=roots,
+            live_root=live,
+            efi_dir=efi_dir,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: active_state['id'],
+            boot_id_fn=lambda: boot_state['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: clock['t'],
+        )
+        arch_boot.install_snapshot_blobs(
+            efi_dir, live, self.active_id, cybexos_version='2.0.0',
+            kernel_version='6.13.5-arch1-1', root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678', created_at=int(clock['t']),
+        )
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+
+        # 2. machineOverride + /etc conflict pause does NOT pre-mutate candidate machine.json,
+        #    so retrying with --etc-conflict re-applies live extraKernelParams into ESP manifest!
+        base_cfg = json.loads((live / 'etc/cybexos/machine.json').read_text())
+        base_cfg['extraKernelParams'] = ['quiet']
+        (live / 'etc/cybexos/machine.json').write_text(json.dumps(base_cfg, indent=2) + '\n')
+        override_cfg = dict(base_cfg)
+        override_cfg['hostname'] = 'cybex-override-retry'
+        rec = engine.stage_update('local', machine_override=override_cfg)
+        cand_dir = roots / rec['snapshotId']
+        cand_before_conflict = (cand_dir / 'etc/cybexos/machine.json').read_bytes()
+
+        (live / 'etc/user-app.conf').write_text('val=mine\n')
+        (cand_dir / 'etc/user-app.conf').write_text('val=upstream\n')
+        live_cfg = json.loads((live / 'etc/cybexos/machine.json').read_text())
+        live_cfg['extraKernelParams'] = ['loglevel=3']
+        (live / 'etc/cybexos/machine.json').write_text(json.dumps(live_cfg, indent=2) + '\n')
+
+        with self.assertRaisesRegex(Failure, '/etc/user-app.conf'):
+            engine.apply_update(rec['id'], rec['reviewToken'])
+        # Candidate machine.json MUST stay untouched while paused on /etc conflict!
+        self.assertEqual((cand_dir / 'etc/cybexos/machine.json').read_bytes(), cand_before_conflict)
+
+        # Live edit between conflict pause and retry is picked up cleanly!
+        live_cfg['extraKernelParams'] = ['loglevel=4']
+        (live / 'etc/cybexos/machine.json').write_text(json.dumps(live_cfg, indent=2) + '\n')
+        engine.apply_update(rec['id'], rec['reviewToken'], conflict_resolution='keep-mine')
+        esp_manifest = json.loads(
+            (efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{rec["snapshotId"]}.json').read_text()
+        )
+        self.assertIn('loglevel=4', esp_manifest['kernelParams'])
+        merged_cand = json.loads((cand_dir / 'etc/cybexos/machine.json').read_text())
+        self.assertEqual(merged_cand['hostname'], 'cybex-override-retry')
+        self.assertEqual(merged_cand['extraKernelParams'], ['loglevel=4'])
+
+        # 3. Boot trial, confirm, then fail rollback mid-GRUB:
+        #    - status.json & pending.json MUST have real manual recovery guidance (NOT stale text!)
+        #    - Next boot back into origin_id retries rollback cleanly via recover() (NO crash!)
+        #    - If retry ALSO fails GRUB, recover() returns recovery-failed cleanly (NO exception!)
+        #    - If target boot fails restore_default, manual guidance stays intact (NO stale text!)
+        boot_state['id'] = 'boot-2'
+        active_state['id'] = rec['snapshotId']
+        engine.recover()
+        engine.confirm_update()
+        self.assertIn('Confirmed snapshot', engine.update_status()['recovery'])
+
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('grub boom')):
+            with self.assertRaisesRegex(Failure, 'grub boom'):
+                engine.rollback_update(rec['id'])
+        rb_fail_status = engine.update_status()
+        rb_fail_pending = json.loads((state / 'pending.json').read_text())
+        self.assertEqual(rb_fail_status['state'], 'recovery-failed')
+        self.assertEqual(rb_fail_pending['state'], 'recovery-failed')
+        self.assertNotIn('Confirmed snapshot', rb_fail_status['recovery'])
+        self.assertNotIn('Confirmed snapshot', rb_fail_pending['recovery'])
+        self.assertIn('grub-editenv', rb_fail_status['recovery'])
+        self.assertIn('sudo cybexos-admin recover', rb_fail_pending['recovery'])
+
+        # Boot back into origin_id (rec['snapshotId']) while GRUB STILL fails -> clean recovery-failed!
+        boot_state['id'] = 'boot-3'
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('still broken')):
+            res_still_broken = engine.recover()
+        self.assertEqual(res_still_broken['state'], 'recovery-failed')
+        self.assertIn('grub-editenv', res_still_broken['recovery'])
+
+        # Boot back into origin_id with GRUB working -> recover() retries rollback cleanly!
+        boot_state['id'] = 'boot-4'
+        res_retry_ok = engine.recover()
+        self.assertEqual(res_retry_ok['state'], 'rolled-back')
+        retried_pending = json.loads((state / 'pending.json').read_text())
+        self.assertEqual(retried_pending['state'], 'awaiting-boot')
+        self.assertNotIn('guard', retried_pending)
+
+        # Now boot target_id with restore_default failing -> keeps real manual recovery guidance!
+        boot_state['id'] = 'boot-5'
+        active_state['id'] = self.active_id
+        with patch.object(arch_boot, 'restore_default', side_effect=Failure('restore boom')):
+            res_target_fail = engine.recover()
+        self.assertEqual(res_target_fail['state'], 'recovery-failed')
+        self.assertNotIn('Human account credentials carried forward', res_target_fail['recovery'])
+        self.assertIn('grub-editenv', res_target_fail['recovery'])
+
+        # Clean up rollback via real recover() on target_id.
+        (state / 'pending.json').unlink(missing_ok=True)
+        (state / 'arch-boot-journal.json').unlink(missing_ok=True)
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+        self.assertEqual(engine.recover()['state'], 'idle')
+
+        # 4. Explicit rollback_update(tx_id) rejects malformed pending object ({'id': tx_id})
+        #    AND rejects an unrelated 'armed' boot journal BEFORE touching accounts or GRUB!
+        atomic(state / 'pending.json', {'id': rec['id']})
+        atomic(state / 'arch-boot-journal.json', {
+            'schema': 1, 'phase': 'armed', 'candidate': 'other-snap', 'previous': self.active_id,
+        })
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_acc, \
+                patch.object(arch_boot, 'restore_default') as mock_grub:
+            with self.assertRaisesRegex(Failure, 'Malformed pending.json'):
+                engine.rollback_update(rec['id'])
+        mock_acc.assert_not_called()
+        mock_grub.assert_not_called()
+
+        # Valid complete pending.json with mismatched 'armed' journal ALSO fails closed!
+        atomic(state / 'pending.json', {
+            'schema': 1,
+            'id': rec['id'],
+            'phase': 'boot',
+            'snapshotId': rec['snapshotId'],
+            'previousSnapshotId': self.active_id,
+            'bootId': 'boot-5',
+        })
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_acc2, \
+                patch.object(arch_boot, 'restore_default') as mock_grub2:
+            with self.assertRaisesRegex(Failure, 'mismatched boot journal'):
+                engine.rollback_update(rec['id'])
+        mock_acc2.assert_not_called()
+        mock_grub2.assert_not_called()
+        (state / 'pending.json').unlink()
+        (state / 'arch-boot-journal.json').unlink()
+
+        # 5. Orphan 'committing' boot journal (pending.json absent) targeting ANOTHER root MUST
+        #    lock into recovery-failed rather than unlocking passwords against the wrong root!
+        atomic(state / 'arch-boot-journal.json', {
+            'schema': 1, 'phase': 'committing', 'candidate': rec['snapshotId'],
+        })
+        res_orphan_wrong = engine.recover()
+        self.assertEqual(res_orphan_wrong['state'], 'recovery-failed')
+        self.assertTrue((state / 'pending.json').is_file())
+        self.assertEqual(json.loads((state / 'pending.json').read_text())['guard'], 'locked')
+        # Clean up and test when running ON the committed root -> unlocks cleanly to idle!
+        (state / 'pending.json').unlink()
+        engine.status(state='idle', bootArmed=False, error='', recovery='')
+        active_state['id'] = rec['snapshotId']
+        atomic(state / 'arch-boot-journal.json', {
+            'schema': 1, 'phase': 'committing', 'candidate': rec['snapshotId'],
+        })
+        res_orphan_match = engine.recover()
+        self.assertEqual(res_orphan_match['state'], 'idle')
+        self.assertFalse((state / 'pending.json').exists())
+        self.assertFalse((state / 'arch-boot-journal.json').exists())
+
+        # Restore active_id and grubenv to self.active_id for corrupt status.json recovery tests.
+        active_state['id'] = self.active_id
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+
+        # 6. Corrupt JSON, non-dict JSON ([]), and dangling symlink status.json all recover cleanly
+        #    via recover() (archiving damaged files, never replaying stray journals, never crashing
+        #    apply_update/discard_update/update_status/ArchMaintenance with AttributeError)!
+        maint = arch_maintenance.ArchMaintenance(
+            state=state, roots_dir=roots, live_root=live, efi_dir=efi_dir,
+            run=fake_run, active_root_fn=lambda: active_state['id'],
+            now=lambda: clock['t'],
+        )
+        # 6a. Corrupt status.json + stray journal -> preserves corrupt copy, does NOT replay journal!
+        clock['t'] += 10
+        (state / 'status.json').write_text('{corrupt')
+        atomic(state / 'arch-boot-journal.json', {
+            'schema': 1, 'phase': 'committing', 'candidate': rec['snapshotId'],
+        })
+        with self.assertRaisesRegex(Failure, 'storage cleanup'):
+            maint.preview()
+        with patch.object(arch_boot, 'recover_boot_journal') as mock_no_replay:
+            res_bad_status = engine.recover()
+        mock_no_replay.assert_not_called()
+        self.assertEqual(res_bad_status['state'], 'recovery-failed')
+        self.assertTrue((state / f'status.json.corrupt.{int(clock["t"])}').is_file())
+        self.assertTrue((state / 'arch-boot-journal.json').is_file())
+        (state / 'arch-boot-journal.json').unlink()
+        self.assertEqual(engine.recover()['state'], 'idle')
+
+        # 6b. Non-dict JSON ([]) status.json -> clean Failure in apply/discard/maintenance,
+        #     recovery-failed in update_status, and recover() restores idle cleanly!
+        clock['t'] += 10
+        (state / 'status.json').write_text('[]')
+        self.assertEqual(engine.update_status()['state'], 'recovery-failed')
+        with self.assertRaisesRegex(Failure, 'unreadable'):
+            engine.apply_update(rec['id'], rec['reviewToken'])
+        with self.assertRaisesRegex(Failure, 'unreadable'):
+            engine.discard_update(rec['id'])
+        with self.assertRaisesRegex(Failure, 'storage cleanup'):
+            maint.preview()
+        self.assertEqual(engine.recover()['state'], 'idle')
+        self.assertEqual(engine.update_status()['state'], 'idle')
+
+        # 6c. Dangling symlink status.json -> archived and atomically replaced with clean idle!
+        clock['t'] += 10
+        (state / 'status.json').unlink()
+        os.symlink(self.root / 'missing-status-target', state / 'status.json')
+        with self.assertRaisesRegex(Failure, 'storage cleanup'):
+            maint.preview()
+        self.assertEqual(engine.recover()['state'], 'idle')
+        self.assertFalse((state / 'status.json').is_symlink())
+        self.assertEqual(engine.update_status()['state'], 'idle')
+
+        # 6d. Stray arch-boot-journal.json blocks ArchMaintenance.preview() and resume()!
+        atomic(state / 'arch-boot-journal.json', {'schema': 1, 'phase': 'arming'})
+        with self.assertRaisesRegex(Failure, 'storage cleanup'):
+            maint.preview()
+        atomic(state / arch_maintenance.PENDING_FILE, {
+            'schema': 1, 'phase': 'snapshots', 'snapshots': [], 'deployments': [],
+        })
+        with self.assertRaisesRegex(Failure, 'storage cleanup'):
+            maint.resume()
+        (state / 'arch-boot-journal.json').unlink()
+        (state / arch_maintenance.PENDING_FILE).unlink()
+
 
 if __name__ == '__main__':
     unittest.main()

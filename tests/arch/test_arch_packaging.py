@@ -422,6 +422,21 @@ class Pacman(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(res_allow.returncode, 0)
+            (state / 'pending.json').unlink()
+
+            # Stray or dangling arch-boot-journal.json fails closed!
+            os.symlink(state / 'nonexistent-journal', state / 'arch-boot-journal.json')
+            res_journal = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_journal.returncode, 1)
+            (state / 'arch-boot-journal.json').unlink()
+
+            # recovery-failed status.json fails closed until verified!
+            (state / 'status.json').write_text('{"state": "recovery-failed"}\n')
+            res_rec = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_rec.returncode, 1)
+            (state / 'status.json').write_text('{"state": "idle"}\n')
+            res_idle = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_idle.returncode, 0)
 
 
 class Generator(unittest.TestCase):

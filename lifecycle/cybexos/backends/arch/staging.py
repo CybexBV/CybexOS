@@ -337,30 +337,35 @@ def _validate_pending_record(
         raise Failure('Malformed pending.json: expected a JSON object.')
     tx_id = record.get('id')
     if not isinstance(tx_id, str) or not TX_ID_RE.fullmatch(tx_id):
-        raise Failure(f'Malformed pending.json: missing or invalid transaction id ({tx_id!r}).')
+        raise Failure(f'Malformed pending.json: invalid id (Invalid deployment identifier: {tx_id!r}).')
     phase = record.get('phase')
     if phase not in expected_phases:
-        raise Failure(f'Malformed pending.json: unrecognized phase ({phase!r}).')
+        raise Failure(f'Malformed pending.json: invalid phase ({phase!r}).')
     snap_id = record.get('snapshotId')
     if not isinstance(snap_id, str) or not btrfs.ROOT_ID_RE.fullmatch(snap_id):
-        raise Failure(f'Malformed pending.json: missing or invalid snapshotId ({snap_id!r}).')
+        raise Failure(
+            f'Malformed pending.json: invalid snapshotId (Invalid root snapshot identifier: {snap_id!r}).'
+        )
     prev_id = record.get('previousSnapshotId')
     if phase == 'boot':
         if not isinstance(prev_id, str) or not btrfs.ROOT_ID_RE.fullmatch(prev_id):
             raise Failure(
-                f'Malformed pending.json: missing or invalid previousSnapshotId ({prev_id!r}).'
+                f'Malformed pending.json: invalid previousSnapshotId '
+                f'(Invalid root snapshot identifier: {prev_id!r}).'
             )
     elif phase == 'rollback':
         target_id = record.get('targetSnapshotId') or prev_id
         if not isinstance(target_id, str) or not btrfs.ROOT_ID_RE.fullmatch(target_id):
             raise Failure(
-                f'Malformed pending.json: missing or invalid targetSnapshotId ({target_id!r}).'
+                f'Malformed pending.json: invalid targetSnapshotId '
+                f'(Invalid root snapshot identifier: {target_id!r}).'
             )
         if prev_id is not None and (
             not isinstance(prev_id, str) or not btrfs.ROOT_ID_RE.fullmatch(prev_id)
         ):
             raise Failure(
-                f'Malformed pending.json: invalid previousSnapshotId ({prev_id!r}).'
+                f'Malformed pending.json: invalid previousSnapshotId '
+                f'(Invalid root snapshot identifier: {prev_id!r}).'
             )
     return record
 
@@ -1241,24 +1246,30 @@ def verify_cybexos_repo_db(candidate_root: str | Path, manifest: dict[str, Any] 
 _MISSING = object()
 
 
+def _clone_override_value(val: Any) -> Any:
+    return _MISSING if val is _MISSING else copy.deepcopy(val)
+
+
 def _merge_machine_override(base_val: Any, live_val: Any, cand_val: Any) -> Any:
     """3-way merge live edits into a `machineOverride` candidate mapping."""
     if cand_val == base_val:
-        return copy.deepcopy(live_val)
+        return _clone_override_value(live_val)
     if live_val == base_val:
-        return copy.deepcopy(cand_val)
-    if isinstance(base_val, dict) and isinstance(live_val, dict) and isinstance(cand_val, dict):
+        return _clone_override_value(cand_val)
+    if (isinstance(live_val, dict) and isinstance(cand_val, dict)
+            and (base_val is _MISSING or isinstance(base_val, dict))):
+        base_dict = {} if base_val is _MISSING else base_val
         merged: dict[str, Any] = {}
-        for key in sorted(set(base_val) | set(live_val) | set(cand_val)):
+        for key in sorted(set(base_dict) | set(live_val) | set(cand_val)):
             val = _merge_machine_override(
-                base_val.get(key, _MISSING),
+                base_dict.get(key, _MISSING),
                 live_val.get(key, _MISSING),
                 cand_val.get(key, _MISSING),
             )
             if val is not _MISSING:
                 merged[key] = val
         return merged
-    return copy.deepcopy(cand_val)
+    return _clone_override_value(cand_val)
 
 
 class ArchStagingEngine:
@@ -1395,9 +1406,46 @@ class ArchStagingEngine:
             raise Failure('Invalid deployment identifier.')
         return self.state / 'transactions' / identifier
 
+    def _inspect_status_file(self) -> tuple[dict[str, Any] | None, bool]:
+        """Return `(doc, corrupt)` for `status.json` without crashing on damage or symlinks."""
+        if not self.status_path.exists() and not self.status_path.is_symlink():
+            return {}, False
+        try:
+            doc = read(self.status_path)
+        except (Failure, OSError):
+            return None, True
+        if not isinstance(doc, dict):
+            return None, True
+        return doc, False
+
+    def _preserve_corrupt_status(self) -> Path | None:
+        """Archive a corrupt, non-dict, unreadable, or dangling `status.json`."""
+        ts = int(self.now())
+        corrupt_path = self.state / f'status.json.corrupt.{ts}'
+        seq = 1
+        while corrupt_path.exists() or corrupt_path.is_symlink():
+            corrupt_path = self.state / f'status.json.corrupt.{ts}.{seq}'
+            seq += 1
+        try:
+            if self.status_path.is_symlink():
+                target = os.readlink(self.status_path)
+                atomic(corrupt_path, f'symlink -> {target}\n'.encode(), 0o600)
+                return corrupt_path
+            raw = self.status_path.read_bytes()
+            atomic(corrupt_path, raw, 0o600)
+            return corrupt_path
+        except OSError:
+            try:
+                os.link(self.status_path, corrupt_path)
+                syncdir(self.state)
+                return corrupt_path
+            except OSError:
+                return None
+
     def status(self, **values: Any) -> dict[str, Any]:
         self._ensure_state_dirs()
-        previous = read(self.status_path, {}) or {}
+        loaded_prev, _ = self._inspect_status_file()
+        previous = dict(loaded_prev) if isinstance(loaded_prev, dict) else {}
         now = float(self.now())
         if 'transaction' in values and values['transaction'] != previous.get('transaction'):
             previous = {
@@ -2982,28 +3030,8 @@ class ArchStagingEngine:
             return doc['locale'].strip()
         return ''
 
-    def _lock_pending_recovery_failed(
-        self,
-        pending: Any,
-        *,
-        phase: str,
-        error: str,
-        recovery: str | None = None,
-        extra: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        base = dict(pending) if isinstance(pending, dict) else {'schema': 1}
-        existing_guidance = ''
-        if (isinstance(pending, dict)
-                and (pending.get('guard') == 'locked' or pending.get('state') == 'recovery-failed')
-                and isinstance(pending.get('recovery'), str)):
-            existing_guidance = pending['recovery'].strip()
-        if not existing_guidance:
-            prev_status = read(self.status_path, {}) or {}
-            if (isinstance(prev_status, dict)
-                    and prev_status.get('state') == 'recovery-failed'
-                    and isinstance(prev_status.get('recovery'), str)):
-                existing_guidance = prev_status['recovery'].strip()
-        guidance = recovery or existing_guidance or (
+    def _default_manual_recovery_guidance(self) -> str:
+        return (
             'Password changes remain locked until GRUB and active root are verified. '
             'Inspect `findmnt -n -o SOURCE /` and '
             '`grub-editenv /efi/EFI/CybexOS/grubenv list`, verify `saved_entry` matches '
@@ -3013,6 +3041,30 @@ class ArchStagingEngine:
             'unique timestamped backup names, then run `sudo cybexos-admin recover` to verify '
             'GRUB and clear recovery-failed.'
         )
+
+    def _lock_pending_recovery_failed(
+        self,
+        pending: Any,
+        *,
+        phase: str,
+        error: str,
+        recovery: str | None = None,
+        extra: dict[str, Any] | None = None,
+        boot_armed: bool = False,
+    ) -> dict[str, Any]:
+        base = dict(pending) if isinstance(pending, dict) else {'schema': 1}
+        existing_guidance = ''
+        if (isinstance(pending, dict)
+                and (pending.get('guard') == 'locked' or pending.get('state') == 'recovery-failed')
+                and isinstance(pending.get('recovery'), str)):
+            existing_guidance = pending['recovery'].strip()
+        if not existing_guidance:
+            prev_status, _ = self._inspect_status_file()
+            if (isinstance(prev_status, dict)
+                    and prev_status.get('state') == 'recovery-failed'
+                    and isinstance(prev_status.get('recovery'), str)):
+                existing_guidance = prev_status['recovery'].strip()
+        guidance = recovery or existing_guidance or self._default_manual_recovery_guidance()
         locked_pending = base | (extra or {}) | {
             'state': 'recovery-failed',
             'guard': 'locked',
@@ -3023,7 +3075,7 @@ class ArchStagingEngine:
         syncdir(self.state)
         return self.status(
             state='recovery-failed',
-            bootArmed=False,
+            bootArmed=boot_armed,
             phase=phase,
             error=error,
             recovery=guidance,
@@ -3140,7 +3192,12 @@ class ArchStagingEngine:
                 )
             tx_dir = self.tx(transaction)
             record = read(tx_dir / 'deployment.json')
-            current_status = read(self.status_path, {}) or {}
+            current_status, status_corrupt = self._inspect_status_file()
+            if status_corrupt or not isinstance(current_status, dict):
+                raise Failure(
+                    'Update status record is unreadable; complete recovery '
+                    '(`sudo cybexos-admin recover`) before applying a deployment.'
+                )
             if (not isinstance(record, dict)
                     or current_status.get('state') != 'ready'
                     or current_status.get('transaction') != transaction):
@@ -3229,6 +3286,7 @@ class ArchStagingEngine:
                     # explicit override changes win without overwriting unrelated live Settings
                     # edits made after staging!
                     cand_wins = set(etc_merge.DEFAULT_CANDIDATE_WINS)
+                    merged_override: dict[str, Any] | None = None
                     merged_override_changed = False
                     if record.get('machineOverride'):
                         cand_wins.add('cybexos/machine.json')
@@ -3244,21 +3302,17 @@ class ArchStagingEngine:
                                 cand_wins.add('vconsole.conf')
                             if cand_machine.get('hostname') != base_machine.get('hostname'):
                                 cand_wins.add('hostname')
-                            # Preserve unrelated live machine.json edits (fields unchanged by
-                            # machineOverride, including nested keys and deletions) so post-staging
-                            # live Settings changes stay in sync with /etc.
+                            # Compute the 3-way merge in memory only; defer writing candidate
+                            # machine.json until AFTER /etc conflict pause checks so retries
+                            # after --etc-conflict see the original candidate baseline cleanly.
                             if isinstance(live_machine, dict):
-                                merged_override = _merge_machine_override(
+                                candidate_merged = _merge_machine_override(
                                     base_machine, live_machine, cand_machine,
                                 )
-                                if isinstance(merged_override, dict) and merged_override != cand_machine:
+                                if (isinstance(candidate_merged, dict)
+                                        and candidate_merged != cand_machine):
+                                    merged_override = candidate_merged
                                     merged_override_changed = True
-                                    with _public_umask(0o022):
-                                        atomic(
-                                            candidate_path / 'etc/cybexos/machine.json',
-                                            merged_override,
-                                            0o644,
-                                        )
                     with _public_umask(0o022):
                         merge_report = etc_merge.reconcile(
                             base_path / 'etc',
@@ -3316,6 +3370,16 @@ class ArchStagingEngine:
                             },
                             0o644,
                         )
+
+                    # Write deferred machineOverride + live 3-way merge now that /etc conflicts
+                    # have been resolved (before manifest_repo_url pinning and apply_machine_config).
+                    if merged_override_changed and isinstance(merged_override, dict):
+                        with _public_umask(0o022):
+                            atomic(
+                                candidate_path / 'etc/cybexos/machine.json',
+                                merged_override,
+                                0o644,
+                            )
 
                     # Persist verified manifest repoUrl into candidate machine.json after /etc merge.
                     manifest_repo_url = str(record.get('manifestRepoUrl') or '')
@@ -3547,21 +3611,8 @@ class ArchStagingEngine:
                             reviewToken=None,
                         )
                     else:
-                        locked_pending = pending_record | {
-                            'state': 'recovery-failed',
-                            'phase': 'awaiting-boot',
-                            'guard': 'locked',
-                            'error': (
-                                str(arm_error)
-                                if isinstance(arm_error, Failure)
-                                else 'Failed to arm or verify GRUB boot state.'
-                            ),
-                        }
-                        atomic(self.pending_path, locked_pending)
-                        syncdir(self.state)
-                        self.status(
-                            state='recovery-failed',
-                            bootArmed=True,
+                        self._lock_pending_recovery_failed(
+                            pending_record,
                             phase=(
                                 'Failed to arm trial boot and could not verify GRUB restored '
                                 'cleanly. Password changes stay locked until recovered.'
@@ -3569,9 +3620,11 @@ class ArchStagingEngine:
                             error=(
                                 str(arm_error)
                                 if isinstance(arm_error, Failure)
-                                else 'GRUB recovery failed.'
+                                else 'Failed to arm or verify GRUB boot state.'
                             ),
-                            reviewToken=None,
+                            recovery=self._default_manual_recovery_guidance(),
+                            extra={'phase': 'awaiting-boot'},
+                            boot_armed=True,
                         )
                     raise
 
@@ -3698,7 +3751,12 @@ class ArchStagingEngine:
         with self._with_request_context(request_id), locked(self.state / 'operation.lock'):
             return self._rollback_locked(transaction)
 
-    def _rollback_locked(self, transaction: str | None = None) -> dict[str, Any]:
+    def _rollback_locked(
+        self,
+        transaction: str | None = None,
+        *,
+        allow_locked_rollback: bool = False,
+    ) -> dict[str, Any]:
         pending_present = self.pending_path.exists() or self.pending_path.is_symlink()
         pending: Any = None
         if pending_present:
@@ -3714,11 +3772,15 @@ class ArchStagingEngine:
                     'Pending deployment record is unreadable or malformed; '
                     'recover it before rolling back.'
                 )
-            if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
+            is_locked = (
+                pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked'
+            )
+            if is_locked and not (allow_locked_rollback and pending.get('phase') == 'rollback'):
                 raise Failure(
                     'Pending deployment is locked in recovery-failed; '
                     'complete recovery before rolling back.'
                 )
+            _validate_pending_record(pending, expected_phases=('boot', 'rollback'))
         if self.boot_journal_path.exists() or self.boot_journal_path.is_symlink():
             if not pending_present:
                 raise Failure(
@@ -3732,25 +3794,23 @@ class ArchStagingEngine:
                     'Boot journal is unreadable; run recovery before rolling back.'
                 ) from error
             if (not isinstance(journal_doc, dict)
-                    or journal_doc.get('phase') not in ('armed', 'arming')):
+                    or pending.get('phase') != 'boot'
+                    or journal_doc.get('phase') not in ('armed', 'arming')
+                    or journal_doc.get('candidate') != pending.get('snapshotId')
+                    or journal_doc.get('previous') != pending.get('previousSnapshotId')):
                 raise Failure(
-                    'An unrecovered boot journal is present. '
+                    'An unrecovered or mismatched boot journal is present. '
                     'Run recovery before rolling back.'
                 )
-        if not pending_present and (self.status_path.exists() or self.status_path.is_symlink()):
-            try:
-                current_status_doc = read(self.status_path)
-            except (Failure, OSError) as error:
-                raise Failure(
-                    'Update status record is unreadable; complete recovery '
-                    '(`sudo cybexos-admin recover`) before rolling back.'
-                ) from error
-            if not isinstance(current_status_doc, dict):
+        if not pending_present:
+            current_status_doc, status_corrupt = self._inspect_status_file()
+            if status_corrupt:
                 raise Failure(
                     'Update status record is unreadable; complete recovery '
                     '(`sudo cybexos-admin recover`) before rolling back.'
                 )
-            if current_status_doc.get('state') == 'recovery-failed':
+            if (isinstance(current_status_doc, dict)
+                    and current_status_doc.get('state') == 'recovery-failed'):
                 raise Failure(
                     'System update recovery has not been verified yet. '
                     'Complete recovery (`sudo cybexos-admin recover`) before rolling back.'
@@ -3802,7 +3862,11 @@ class ArchStagingEngine:
             # so password changes cannot desync LUKS2 from the rollback snapshot's /etc/shadow.
             had_prior_pending = isinstance(pending, dict)
             needs_reboot = active_id != target_id
-            rollback_pending = record | {
+            clean_record = {
+                k: v for k, v in record.items()
+                if k not in ('guard', 'error', 'recovery')
+            }
+            rollback_pending = clean_record | {
                 'phase': 'rollback',
                 'state': 'awaiting-boot',
                 'targetSnapshotId': target_id,
@@ -3852,21 +3916,8 @@ class ArchStagingEngine:
                         reviewToken=None,
                     )
                 else:
-                    locked_pending = rollback_pending | {
-                        'state': 'recovery-failed',
-                        'phase': 'rollback',
-                        'guard': 'locked',
-                        'error': (
-                            str(rb_error)
-                            if isinstance(rb_error, Failure)
-                            else 'Rollback failed while updating GRUB.'
-                        ),
-                    }
-                    atomic(self.pending_path, locked_pending)
-                    syncdir(self.state)
-                    self.status(
-                        state='recovery-failed',
-                        bootArmed=False,
+                    self._lock_pending_recovery_failed(
+                        rollback_pending,
                         phase=(
                             'Rollback failed while updating GRUB; password changes remain '
                             'locked until recovered.'
@@ -3874,9 +3925,10 @@ class ArchStagingEngine:
                         error=(
                             str(rb_error)
                             if isinstance(rb_error, Failure)
-                            else 'Rollback boot update failed.'
+                            else 'Rollback failed while updating GRUB.'
                         ),
-                        reviewToken=None,
+                        recovery=self._default_manual_recovery_guidance(),
+                        extra={'phase': 'rollback'},
                     )
                 raise
 
@@ -3913,7 +3965,12 @@ class ArchStagingEngine:
         self._ensure_state_dirs()
         with self._with_request_context(request_id), locked(self.state / 'operation.lock'):
             tx_dir = self.tx(transaction)
-            current = read(self.status_path, {}) or {}
+            current, status_corrupt = self._inspect_status_file()
+            if status_corrupt or not isinstance(current, dict):
+                raise Failure(
+                    'Update status record is unreadable; complete recovery '
+                    '(`sudo cybexos-admin recover`) before discarding.'
+                )
             if (self.pending_path.exists() or self.pending_path.is_symlink()
                     or current.get('transaction') != transaction
                     or current.get('state') not in (
@@ -3970,11 +4027,14 @@ class ArchStagingEngine:
 
             current_boot_id = self.boot_id()
             if not self.pending_path.exists() and not self.pending_path.is_symlink():
-                current = read(self.status_path, {}) or {}
-                if current.get('state') == 'recovery-failed':
+                current, status_corrupt = self._inspect_status_file()
+                if status_corrupt or (
+                    isinstance(current, dict) and current.get('state') == 'recovery-failed'
+                ):
+                    preserved_status = self._preserve_corrupt_status() if status_corrupt else None
                     # Never replay a leftover boot journal after a manual recovery-failed
-                    # quarantine! Wait until BOTH pending.json and arch-boot-journal.json
-                    # are quarantined and grubenv positively matches active_id.
+                    # quarantine or corrupt status.json! Wait until BOTH pending.json and
+                    # arch-boot-journal.json are absent and grubenv positively matches active_id.
                     journal_present = (
                         self.boot_journal_path.exists() or self.boot_journal_path.is_symlink()
                     )
@@ -3988,31 +4048,101 @@ class ArchStagingEngine:
                             self.status(
                                 state='idle',
                                 bootArmed=False,
-                                phase='Manual recovery verified; running system is ready.',
+                                phase=(
+                                    'Manual recovery verified; corrupt status.json archived and '
+                                    'running system is ready.'
+                                    if status_corrupt
+                                    else 'Manual recovery verified; running system is ready.'
+                                ),
                                 error='',
                                 recovery='',
                                 reviewToken=None,
                             )
+                            return {
+                                'state': 'idle',
+                                'journal': {'skipped': 'recovery-failed'},
+                            }
+                    if status_corrupt:
+                        prefix = (
+                            f'Damaged status.json preserved at {preserved_status}. '
+                            if preserved_status is not None
+                            else ''
+                        )
+                        self.status(
+                            state='recovery-failed',
+                            bootArmed=False,
+                            phase=(
+                                'Update status record was unreadable; verify GRUB and active '
+                                'root before continuing.'
+                            ),
+                            error='Update status record was corrupt, non-object, or a dangling symlink.',
+                            recovery=prefix + self._default_manual_recovery_guidance(),
+                            reviewToken=None,
+                        )
                     return {
-                        'state': read(self.status_path, {}).get('state', 'recovery-failed'),
+                        'state': 'recovery-failed',
                         'journal': {'skipped': 'recovery-failed'},
                     }
-                journal_res = arch_boot.recover_boot_journal(
-                    self.efi_dir,
-                    journal_path=self.boot_journal_path,
-                    active_id=active_id,
-                    lock_path=self.state / 'boot.lock',
-                    boot_id=current_boot_id,
+
+                had_orphan_journal = (
+                    self.boot_journal_path.exists() or self.boot_journal_path.is_symlink()
                 )
-                if current.get('state') in BUSY:
+                journal_err = ''
+                try:
+                    journal_res = arch_boot.recover_boot_journal(
+                        self.efi_dir,
+                        journal_path=self.boot_journal_path,
+                        active_id=active_id,
+                        lock_path=self.state / 'boot.lock',
+                        boot_id=current_boot_id,
+                    )
+                except (Failure, OSError) as error:
+                    journal_res = {'recovered': False, 'action': 'error', 'error': str(error)}
+                    journal_err = str(error)
+
+                if had_orphan_journal:
+                    # Positive verification: an orphan boot journal with missing pending.json
+                    # must never silently unlock passwords or staging if GRUB points to a
+                    # different root than the running one (e.g. a committing journal for
+                    # another snapshot) or if the journal could not be cleared cleanly.
+                    grub_matches_active = False
+                    if (not journal_err
+                            and active_id is not None
+                            and not self.boot_journal_path.exists()
+                            and not self.boot_journal_path.is_symlink()):
+                        try:
+                            boot_state = arch_boot.read_boot_state(self.efi_dir)
+                            grub_matches_active = (
+                                boot_state.get('savedEntry') == arch_boot.entry_id(active_id)
+                                and not boot_state.get('nextEntry')
+                            )
+                        except (Failure, OSError) as error:
+                            journal_err = str(error)
+                    if not grub_matches_active:
+                        return self._lock_pending_recovery_failed(
+                            None,
+                            phase=(
+                                'Recovered orphan boot journal, but GRUB does not match the '
+                                'running root. Password changes remain locked until verified.'
+                            ),
+                            error=journal_err or (
+                                f'GRUB default entry does not match running root '
+                                f'"{active_id or "unknown"}" after orphan boot journal recovery.'
+                            ),
+                            recovery=self._default_manual_recovery_guidance(),
+                            extra={'phase': 'recovery', 'activeSnapshotId': active_id},
+                        )
+
+                if isinstance(current, dict) and current.get('state') in BUSY:
                     self._conclude(current.get('transaction'), 'interrupted')
                     self.status(
                         state='interrupted',
                         phase='Interrupted before applying; running system retained. Stage again.',
                         reviewToken=None,
                     )
+                final_status, _ = self._inspect_status_file()
                 return {
-                    'state': read(self.status_path, {}).get('state', 'idle'),
+                    'state': (final_status or {}).get('state', 'idle'),
                     'journal': journal_res,
                 }
 
@@ -4196,7 +4326,19 @@ class ArchStagingEngine:
                         ),
                         extra={'activeSnapshotId': active_id},
                     )
-                return self._rollback_locked(tx_id)
+                try:
+                    return self._rollback_locked(tx_id, allow_locked_rollback=True)
+                except (Failure, OSError) as error:
+                    return self._lock_pending_recovery_failed(
+                        pending,
+                        phase=(
+                            'Rollback retry failed during boot recovery; password changes '
+                            'remain locked until recovered.'
+                        ),
+                        error=str(error),
+                        recovery=self._default_manual_recovery_guidance(),
+                        extra={'phase': 'rollback'},
+                    )
 
             if current_boot_id == pending.get('bootId'):
                 return {'state': 'awaiting-boot', 'journal': journal_res}
@@ -4285,7 +4427,18 @@ class ArchStagingEngine:
         from ... import automatic
         from ... import cli as shared_cli
         default_status = {'state': 'idle', 'base': 'arch'}
-        status = read(self.status_path, default_status) or dict(default_status)
+        loaded_status, status_corrupt = self._inspect_status_file()
+        if status_corrupt:
+            status = {
+                'state': 'recovery-failed',
+                'base': 'arch',
+                'error': (
+                    'Update status record is unreadable or malformed; '
+                    'run `sudo cybexos-admin recover`.'
+                ),
+            }
+        else:
+            status = dict(loaded_status) if loaded_status else dict(default_status)
         now = float(self.now())
         status['base'] = 'arch'
         status['installedIdentity'] = arch_software.pacman_local_digest(self.live_root)

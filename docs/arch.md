@@ -154,7 +154,7 @@ a lock it wrote. To recover by hand:
    ```bash
    ts=$(date +%s)
    sudo mv -n /var/lib/cybexos/pending.json "/var/lib/cybexos/pending.json.lock-stub.$ts"
-   if [ -e /var/lib/cybexos/arch-boot-journal.json ]; then
+   if [ -e /var/lib/cybexos/arch-boot-journal.json ] || [ -L /var/lib/cybexos/arch-boot-journal.json ]; then
      sudo mv -n /var/lib/cybexos/arch-boot-journal.json "/var/lib/cybexos/arch-boot-journal.json.manual.$ts"
    fi
    ```
@@ -162,9 +162,9 @@ a lock it wrote. To recover by hand:
    the original with the lock. Quarantining `arch-boot-journal.json` keeps the
    next boot from replaying an interrupted boot change after you have verified
    GRUB by hand.
-4. Run `sudo cybexos-admin recover` to verify GRUB and clear `recovery-failed`.
-   Password changes work again at once, and `cybex update stage both` prepares
-   a fresh update.
+4. Run `sudo cybexos-admin recover` to verify GRUB and clear `recovery-failed`,
+   then confirm `cybex update status` shows `idle`. Password changes work again
+   at once, and `cybex update stage both` prepares a fresh update.
 
 ### When updates run
 

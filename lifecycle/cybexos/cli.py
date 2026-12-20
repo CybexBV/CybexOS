@@ -1204,7 +1204,9 @@ def _admin_arch(action, values):
     elif action == 'region' and not values:
         backend.region_apply(read(state / 'region-request.json'))
     elif action == 'recover' and not values:
-        backend.recover()
+        result = backend.recover()
+        if isinstance(result, dict):
+            print(json.dumps(result))
     else:
         raise Failure('Invalid worker action')
 

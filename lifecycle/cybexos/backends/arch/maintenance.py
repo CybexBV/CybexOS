@@ -99,14 +99,29 @@ class ArchMaintenance:
         atomic(self.state / STATUS_FILE, record, 0o644)
         return record
 
-    def _guard(self) -> None:
-        deploy_status = read(self.status_path, {}) or {}
-        if (self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink()
-                or deploy_status.get('state') in (
-            'discovering', 'building', 'validating', 'activating', 'recovering', 'firmware',
-            'awaiting-boot', 'awaiting-login', 'recovery-failed',
-        )):
+    def _guard_deploy_state(self) -> None:
+        if self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink():
             raise Failure('Finish or recover the current deployment before storage cleanup.')
+        journal_path = self.state / 'arch-boot-journal.json'
+        if journal_path.exists() or journal_path.is_symlink():
+            raise Failure('Finish or recover the current deployment before storage cleanup.')
+        if self.status_path.exists() or self.status_path.is_symlink():
+            try:
+                deploy_status = read(self.status_path)
+            except (Failure, OSError) as error:
+                raise Failure(
+                    'Finish or recover the current deployment before storage cleanup.'
+                ) from error
+            if not isinstance(deploy_status, dict):
+                raise Failure('Finish or recover the current deployment before storage cleanup.')
+            if deploy_status.get('state') in (
+                'discovering', 'building', 'validating', 'activating', 'recovering', 'firmware',
+                'awaiting-boot', 'awaiting-login', 'recovery-failed',
+            ):
+                raise Failure('Finish or recover the current deployment before storage cleanup.')
+
+    def _guard(self) -> None:
+        self._guard_deploy_state()
         if self.pending_path.exists():
             raise Failure('An interrupted storage cleanup awaits recovery.')
 
@@ -626,10 +641,7 @@ class ArchMaintenance:
         self._publish(state='cleaning', error='', reviewToken=None)
         try:
             active_id = self._active_root_id()
-            if self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink():
-                raise Failure(
-                    'Finish or recover the current deployment before storage cleanup.'
-                )
+            self._guard_deploy_state()
             live_state = self._collect_protection_state(
                 active_id=active_id,
                 now_ts=int(self.now()),
@@ -651,10 +663,7 @@ class ArchMaintenance:
 
                 with self._roots_context() as roots_dir:
                     for snap_id in job.get('snapshots') or []:
-                        if self.pending_deploy_path.exists() or self.pending_deploy_path.is_symlink():
-                            raise Failure(
-                                'Finish or recover the current deployment before storage cleanup.'
-                            )
+                        self._guard_deploy_state()
                         live_protected = protected | self._live_boot_protected_ids()
                         if btrfs._is_protected_name(snap_id, live_protected, active_id):
                             if snap_id not in skipped_set:

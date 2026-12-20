@@ -722,10 +722,11 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         )
 
         # 1. Snapshot referenced by live grubenv saved_entry/next_entry is protected in preview!
-        arch_boot.arm_trial(efi, tx_ids[0], active_id, journal_path=self.state / 'arch-boot-journal.json', lock_path=self.state / 'boot.lock', boot_id='b1')
+        scratch_journal = self.root / 'grubenv-setup-journal.json'
+        arch_boot.arm_trial(efi, tx_ids[0], active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock', boot_id='b1')
         preview_guarded = maint.preview()
         self.assertNotIn(tx_ids[0], preview_guarded['snapshots'])
-        arch_boot.restore_default(efi, active_id, journal_path=self.state / 'arch-boot-journal.json', lock_path=self.state / 'boot.lock')
+        arch_boot.restore_default(efi, active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock')
 
         # 2. Live pending.json recheck inside _resume_locked fails closed before deleting any root!
         preview = maint.preview()
@@ -738,7 +739,7 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         maint.pending_deploy_path.unlink()
 
         # 3. Live grubenv change before resume skips the now-protected root without wedging!
-        arch_boot.arm_trial(efi, tx_ids[0], active_id, journal_path=self.state / 'arch-boot-journal.json', lock_path=self.state / 'boot.lock', boot_id='b2')
+        arch_boot.arm_trial(efi, tx_ids[0], active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock', boot_id='b2')
         skipped_res = maint.resume()
         self.assertEqual(skipped_res['state'], 'done')
         self.assertIn(tx_ids[0], skipped_res.get('skippedSnapshots') or [])
@@ -746,7 +747,7 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         self.assertTrue((efi / arch_boot.SNAPSHOTS_SUBDIR / f'{tx_ids[0]}.json').is_file())
         self.assertFalse((self.state / 'transactions' / tx_ids[0] / 'retired.json').exists())
         self.assertFalse(maint.pending_path.exists())
-        arch_boot.restore_default(efi, active_id, journal_path=self.state / 'arch-boot-journal.json', lock_path=self.state / 'boot.lock')
+        arch_boot.restore_default(efi, active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock')
 
         # Re-plan now that tx_ids[0] is unprotected again so step 4 exercises phase='efi' recovery.
         preview2 = maint.preview()
@@ -917,7 +918,7 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         atomic(tx_rel / 'outcome.json', {'outcome': 'discarded', 'at': old_ts})
         arch_boot.arm_trial(
             efi, releasable_grub_id, retained_newest_id,
-            journal_path=self.state / 'arch-boot-journal.json',
+            journal_path=self.root / 'grubenv-setup-journal-2.json',
             lock_path=self.state / 'boot.lock',
             boot_id='boot-rel',
         )

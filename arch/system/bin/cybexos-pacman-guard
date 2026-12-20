@@ -24,16 +24,26 @@ state=${CYBEXOS_STATE_DIR:-/var/lib/cybexos}
 [[ -d $state ]] || exit 0
 
 pending=$state/pending.json
+journal=$state/arch-boot-journal.json
 status=$state/status.json
 stale=$state/staged-stale.json
 
+blocked_reason=''
 if [[ -e $pending || -L $pending ]]; then
-  echo "==> Cybex OS has an update waiting for a restart ($pending)." >&2
-  echo "    Changes pacman makes now would be left behind when the computer restarts into it." >&2
+  blocked_reason="Cybex OS has an update waiting for a restart ($pending)."
+elif [[ -e $journal || -L $journal ]]; then
+  blocked_reason="Cybex OS has an unrecovered boot journal ($journal)."
+elif [[ -s $status ]] && grep -Eq '"state"[[:space:]]*:[[:space:]]*"recovery-failed"' "$status"; then
+  blocked_reason="Cybex OS update recovery has not been verified yet ($status)."
+fi
+
+if [[ -n $blocked_reason ]]; then
+  echo "==> $blocked_reason" >&2
+  echo "    Changes pacman makes now would be left behind when the computer restarts or recovers." >&2
   if [[ ${CYBEXOS_ALLOW_PACMAN:-} == 1 ]]; then
     echo "    CYBEXOS_ALLOW_PACMAN=1: continuing anyway." >&2
   else
-    echo "    Restart first, or discard the update (cybex update discard), then run pacman again." >&2
+    echo "    Restart first, run 'sudo cybexos-admin recover', or discard with 'cybex update discard'." >&2
     echo "    To continue anyway: sudo CYBEXOS_ALLOW_PACMAN=1 pacman ..." >&2
     exit 1
   fi

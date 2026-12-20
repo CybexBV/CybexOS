@@ -562,10 +562,13 @@ class ArchNeutralModuleTests(unittest.TestCase):
                 '/usr/bin/cybexos-request',
             )
 
+            fake_backend.recover.return_value = {'state': 'idle', 'journal': {'skipped': 'recovery-failed'}}
             with patch.object(os, 'geteuid', return_value=0), \
-                 patch.object(sys, 'argv', ['cybexos-admin', 'recover']):
+                 patch.object(sys, 'argv', ['cybexos-admin', 'recover']), \
+                 patch('builtins.print') as mock_print:
                 cli.admin()
             fake_backend.recover.assert_called_once_with()
+            self.assertEqual(json.loads(mock_print.call_args.args[0])['state'], 'idle')
 
             # NixOS run_update rejects Arch-only --etc-conflict arguments cleanly without TypeError.
             nix_state = self.root / 'nix-run-update'
