@@ -37,7 +37,7 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // Control Panel took the shell's one name, Control Center (2026-11-10),
         // and Exit Hyprland the Control Center's Log out (2026-11-24). The
         // Nix, Arch and Debian shells and the Portal launcher, commands no
-        // Cybex OS release installs, are gone, and Spotify, like 1Password,
+        // Cybex OS release installs, are gone, and Spotify
         // comes with the proprietary applications (2026-11-29). Log out goes
         // through the session helper, which lets apps quit first (2026-12-03).
         // Apps, web apps and the calculator start through cybexos-launch, in
@@ -57,7 +57,13 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         const proprietary = features.includes('proprietary_apps=true');
         const expected = old.flatMap(row => {
             if (removed.has(row.options.description)) return [];
-            if (row.options.description === 'Apps: Spotify' && !proprietary) return [];
+            if (row.options.description === 'Apps: 1Password') return [];
+            if (row.options.description === 'Apps: Spotify')
+                return [...(proprietary ? [row] : []), {
+                    keys: 'SUPER + SHIFT + SLASH',
+                    dispatcher: {name: 'exec_cmd', args: ['cybexos-apps password']},
+                    options: {description: 'Apps: Password manager'}
+                }];
             if (row.options.description === 'Shell: Exit Hyprland')
                 return [{...row, dispatcher: {name: 'exec_cmd', args: ['cybexos-session-action logout']},
                     options: {...row.options, description: 'Shell: Log out'}}];
@@ -114,6 +120,13 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         assert.equal(current.state.error, null);
         assert.deepEqual(current.leftovers, []);
     }
+});
+test('personal 1Password shortcuts follow the password manager without proprietary apps', () => {
+    const {output} = run(`require('bindings'); require('keybinding_preferences')
+print(json.encode(registered()))`, '', {v:1, actions:{'apps.1password':{keys:['SUPER + ALT + Y']}}});
+    const rows = output[0].filter(row => row.options.description === 'Apps: Password manager');
+    assert.deepEqual(rows.map(row => row.keys), ['SUPER + ALT + Y']);
+    assert.equal(rows[0].dispatcher.args[0], 'cybexos-launch cybexos-apps password');
 });
 test('reloading removes prior handles and never stacks bindings', () => {
     const {output} = run(`local first=require('bindings')\nrequire('keybinding_preferences')

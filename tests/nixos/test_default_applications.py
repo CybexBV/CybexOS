@@ -95,6 +95,42 @@ class DefaultApplicationTests(unittest.TestCase):
         self.run_apps('browser', '--private')
         self.assertEqual(self.captured(), ['--private'])
 
+    def test_password_default_opt_out_and_reset(self):
+        manager = 'com.onepassword.OnePassword.desktop'
+        initial = self.run_apps('status')['roles']['password']
+        self.assertEqual((initial['system'], initial['effective'], initial['personal']), ('none.desktop', 'none.desktop', False))
+        self.assertEqual(initial['choices'], [{'value': 'none.desktop', 'label': 'None'}])
+        self.run_apps('set', 'password', 'none.desktop')
+        self.desktop(manager, '1Password', '')
+        opted_out = self.run_apps('status')['roles']['password']
+        self.assertEqual((opted_out['system'], opted_out['effective'], opted_out['personal']), (manager, 'none.desktop', True))
+        self.run_apps('password')
+        reset = self.run_apps('reset', 'password')['roles']['password']
+        self.assertFalse(self.log.exists())
+        self.assertEqual((reset['effective'], reset['personal']), (manager, False))
+        self.run_apps('password')
+        self.assertEqual(self.captured(), [])
+
+    def test_password_install_launch_and_removal_keep_the_account_choice(self):
+        for identifier in ('1password.desktop', 'bitwarden.desktop', 'com.bitwarden.desktop.desktop',
+                           'org.keepassxc.KeePassXC.desktop', 'proton-pass.desktop'):
+            self.desktop(identifier, identifier, '')
+        manager = 'me.proton.Pass.desktop'
+        pending = self.run_apps('set', 'password', manager, '--when-installed')['roles']['password']
+        self.assertEqual((pending['pending'], pending['effective']), (manager, '1password.desktop'))
+        self.desktop(manager, 'Proton Pass', '')
+        entry = self.data / 'applications' / manager
+        entry.write_text(entry.read_text().replace(' %F', ' --proton %F'))
+        result = self.run_apps('status')
+        self.assertEqual(result['settled'], ['password'])
+        self.assertEqual({row['value'] for row in result['roles']['password']['choices']},
+                         apps.PASSWORD_MANAGERS - {'com.onepassword.OnePassword.desktop'} | {'none.desktop'})
+        self.run_apps('password')
+        self.assertEqual(self.captured(), ['--proton'])
+        entry.unlink()
+        removed = self.run_apps('status')['roles']['password']
+        self.assertEqual((removed['selected'], removed['effective'], removed['unavailable']), (manager, 'none.desktop', True))
+
     def test_terminal_preferences_and_arguments_with_spaces(self):
         self.run_apps('set', 'terminal', 'terminal.desktop')
         self.run_apps('terminal', '--title=Two words', '--', 'printf', 'literal $(touch no-file)')

@@ -147,6 +147,13 @@ main shortcuts with **Edit**, with its own Apply bar, and links here.
 | `$XDG_RUNTIME_DIR/cybexos/keybindings-state.json` | Hyprland's config load | The resolved keys, conflicts and displaced keys, read by the shell |
 | `~/.config/cybexos/hypr/user.lua` | You | Personal Lua, loaded last; never written by Settings |
 
+## Browser and password manager
+
+Super+B opens your browser and Super+Shift+B opens a private window.
+Super+Shift+/ opens the password manager you picked. Choose them in
+Welcome or Settings → Applications. The password manager action keeps
+its original ID `apps.1password` so your custom keys still work.
+
 ## Web apps
 
 The Web apps group opens the web apps Cybex OS installs for every account:
@@ -154,7 +161,7 @@ The Web apps group opens the web apps Cybex OS installs for every account:
 Photos and `Super+Shift+X` X. Each binding runs `cybexos-webapp launch ID`,
 which opens the site in your browser: in a window of its own in Google Chrome,
 the default with proprietary applications, or another Chromium-family browser
-you chose, such as Brave Origin, and as an ordinary page in Firefox. Remove one with **Remove web app…** in the launcher
+you chose, such as Brave Origin, and as an ordinary page in Firefox or Ardia. Remove one with **Remove web app…** in the launcher
 or `cybexos-webapp remove ID`; it is not added back by later updates, and its
 shortcut then shows how to reinstall it. Add other sites with **Install web
 app…** in the launcher or `cybexos-webapp install --url ADDRESS`. Installed web

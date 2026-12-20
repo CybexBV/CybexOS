@@ -72,11 +72,11 @@ bind(mainMod .. " + E", hl.dsp.exec_cmd(app("cybexos-apps files")), { descriptio
 bind(mainMod .. " + B", hl.dsp.exec_cmd(browser), { description = "Apps: Browser" }, "apps.browser")
 bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(privateBrowser), { description = "Apps: Private browser window" }, "apps.private-browser-window")
 bind(mainMod .. " + M", hl.dsp.exec_cmd(web_app("slack")), { description = "Web apps: Slack" }, "webapps.slack")
--- Spotify and 1Password come with the proprietary applications.
 if features.proprietary_apps then
   bind(mainMod .. " + S", hl.dsp.exec_cmd(app("spotify")), { description = "Apps: Spotify" }, "apps.spotify")
-  bind(mainMod .. " + SHIFT + SLASH", hl.dsp.exec_cmd(app("1password")), { description = "Apps: 1Password" }, "apps.1password")
 end
+-- Keep the original action ID so personal shortcuts still work.
+bind(mainMod .. " + SHIFT + SLASH", hl.dsp.exec_cmd(app("cybexos-apps password")), { description = "Apps: Password manager" }, "apps.1password")
 if features.developer_tools then
   -- Docker group membership is root-equivalent and opt-in, so without it the
   -- socket is reachable only through sudo. The binary is resolved before
