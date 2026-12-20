@@ -1028,7 +1028,7 @@ AssistantSurface {
                 // As Enter: while the assistant works, a question still goes alongside
                 // or waits Up next, until one already waits beside a second.
                 enabled: Assistant.draft.trim() !== "" && Assistant.connected && Assistant.attachmentsReady
-                    && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
+                    && !Assistant.appOnly && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
                 onTriggered: Assistant.send()
             }
         }

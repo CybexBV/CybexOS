@@ -198,11 +198,11 @@ test("one suggestion fits the moment: a failure, then a kept update, then a repe
 test("Send is offered exactly when Enter would send, and while the assistant works too", () => {
     const assistant = read("Common/Assistant.qml");
     const composer = read("Assistant/AssistantComposer.qml");
-    // Enter calls Assistant.send(), which refuses only when a question already
+    // Send and Enter both wait for a retry or Undo, or when a question already
     // waits Up next beside one asked alongside.
-    assert.match(assistant, /function startTurn\(prompt, how\) \{[\s\S]*?if \(prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
+    assert.match(assistant, /function startTurn\(prompt, how\) \{[\s\S]*?if \(appOnly \|\| prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
     const send = /objectName: "assistantComposerSend"[\s\S]*?onTriggered: Assistant\.send\(\)/.exec(composer)[0];
-    assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
+    assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !Assistant\.appOnly && !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
     assert.doesNotMatch(send, /&& !Assistant\.busy\b/, "being busy alone does not disable it");
     assert.match(composer, /Assistant\.send\(\);\s*event\.accepted = true;/, "Enter sends through the same function");
 });
