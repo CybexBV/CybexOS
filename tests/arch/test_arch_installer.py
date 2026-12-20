@@ -781,10 +781,11 @@ class GeneratedFileTests(unittest.TestCase):
         packages = installer.arch_packages(declaration(steam, nvidia), PROFILES, ['zed'], cpuinfo=cpu)
         for name in ('base', 'linux', 'linux-firmware', 'btrfs-progs', 'cybexos-system', 'cybexos-desktop',
                      'cybexos-lifecycle', 'amd-ucode', 'cybexos-feature-developer', 'cybexos-feature-docker',
-                     'cybexos-feature-steam', 'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control',
-                     'vulkan-radeon', 'lib32-vulkan-radeon', 'lib32-nvidia-utils', 'cybexos-hardware-hp-zbook-ultra-g1a', 'zed'):
+                     'cybexos-feature-steam', 'cybexos-assistant', 'cybexos-hardware-nvidia-open',
+                     'linux-firmware-nvidia', 'switcheroo-control', 'vulkan-radeon', 'lib32-vulkan-radeon',
+                     'lib32-nvidia-utils', 'cybexos-hardware-hp-zbook-ultra-g1a', 'zed'):
             self.assertIn(name, packages)
-        for name in ('intel-ucode', 'cybexos-feature-podman', 'linux-firmware-nvidia', 'linux-lts'):
+        for name in ('intel-ucode', 'cybexos-feature-podman', 'linux-lts'):
             self.assertNotIn(name, packages)
         self.assertEqual(len(packages), len(set(packages)))
         plain = installer.arch_packages(declaration(plan(), hardware(gpuVendors=None)), PROFILES, cpuinfo=cpu)

@@ -21,7 +21,9 @@ sys.path.insert(0, str(ROOT / 'lifecycle'))
 from cybexos import cli, password, trust
 from cybexos.backends.arch import ArchBackend
 from cybexos.backends.arch import boot as arch_boot
+from cybexos.backends.arch import etc_merge as arch_etc_merge
 from cybexos.backends.arch import machine as arch_machine
+from cybexos.backends.arch import maintenance as arch_maintenance
 from cybexos.backends.arch import software as arch_software
 from cybexos.backends.arch import staging
 from cybexos.common import CommandFailure, Failure, atomic
@@ -60,6 +62,7 @@ def write_pacman_pkg(
     explicit: bool = True,
     provides: tuple[str, ...] = (),
     conflicts: tuple[str, ...] = (),
+    depends: tuple[str, ...] = (),
 ) -> None:
     pkg_dir = root / 'usr/lib/sysimage/pacman/local' / f'{name}-{version}'
     pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -68,6 +71,8 @@ def write_pacman_pkg(
         '%VERSION%', version, '',
         '%DESC%', desc, '',
     ]
+    if depends:
+        lines.extend(['%DEPENDS%', *depends, ''])
     if provides:
         lines.extend(['%PROVIDES%', *provides, ''])
     if conflicts:
@@ -159,6 +164,7 @@ class ArchStagingTests(unittest.TestCase):
             },
             'version': '2.0.0',
         }))
+        (root / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\n')
         (root / 'etc/pacman.d/mirrorlist').write_text(
             '# Mirrorlist\nServer = https://mirror.example.org/archlinux/$repo/os/$arch\n'
             'Server = https://mirror2.example.org/archlinux/$repo/os/$arch\n'
@@ -3039,6 +3045,665 @@ class ArchStagingTests(unittest.TestCase):
         self.assertIn('sr_RS.UTF-8@latin UTF-8', cand_locale_gen)
         self.assertIn('en_US.UTF-8 UTF-8', cand_locale_gen)
         self.assertTrue(locale_gen_calls)
+
+    def test_nvidia_transitions_and_dependency_guarded_feature_removal(self):
+        # 1. Direct unit tests for _filter_removable_packages: versioned deps, providers, fixed-point!
+        dep_root = self.root / 'dep-filter-root'
+        write_pacman_pkg(
+            dep_root, 'linux-firmware', '20250211-1',
+            depends=('linux-firmware-nvidia>=20250211', 'linux-firmware-amdgpu'),
+        )
+        write_pacman_pkg(dep_root, 'linux-firmware-nvidia', '20250211-1')
+        write_pacman_pkg(dep_root, 'linux-firmware-amdgpu', '20250211-1')
+        write_pacman_pkg(
+            dep_root, 'cybexos-hardware-nvidia-open', '1.0-1',
+            depends=('linux-firmware-nvidia',),
+        )
+        write_pacman_pkg(dep_root, 'vulkan-app', '1.0-1', depends=('vulkan-driver',))
+        write_pacman_pkg(dep_root, 'vulkan-radeon', '24.3.4-1', provides=('vulkan-driver',))
+        write_pacman_pkg(dep_root, 'vulkan-intel', '24.3.4-1', provides=('vulkan-driver',))
+        write_pacman_pkg(dep_root, 'chain-mid', '1.0-1', depends=('chain-leaf',))
+        write_pacman_pkg(dep_root, 'chain-leaf', '1.0-1')
+        write_pacman_pkg(dep_root, 'chain-top', '1.0-1', depends=('chain-mid',))
+
+        safe, kept = staging._filter_removable_packages(
+            dep_root,
+            [
+                'cybexos-hardware-nvidia-open',
+                'linux-firmware-nvidia',
+                'vulkan-radeon',
+                'chain-mid',
+                'chain-leaf',
+                'already-gone',
+            ],
+        )
+        # cybexos-hardware-nvidia-open has no dependents -> safe to remove.
+        # vulkan-radeon provides vulkan-driver, but remaining vulkan-intel satisfies it -> safe!
+        # linux-firmware-nvidia is required by linux-firmware>=20250211 -> kept!
+        # chain-mid is required by chain-top, and transitively requires chain-leaf -> both kept!
+        self.assertEqual(safe, ['cybexos-hardware-nvidia-open', 'vulkan-radeon'])
+        self.assertEqual(set(kept), {'linux-firmware-nvidia', 'chain-mid', 'chain-leaf'})
+
+        # Removing sole remaining provider of vulkan-driver is refused (kept)!
+        shutil.rmtree(dep_root / 'usr/lib/sysimage/pacman/local/vulkan-intel-24.3.4-1')
+        safe2, kept2 = staging._filter_removable_packages(dep_root, ['vulkan-radeon'])
+        self.assertEqual(safe2, [])
+        self.assertEqual(kept2, ['vulkan-radeon'])
+
+        # 2. Full staging transitions: withoutDriver -> nvidia-open AND nvidia-open -> withoutDriver
+        #    AND GPU vendor switch (nvidia -> amd) with realistic linux-firmware + nvidia-open deps!
+        nv_roots = self.root / 'btrfs-nvidia-trans/@roots'
+        nv_live = nv_roots / 'rootnv1'
+        self._populate_root(nv_live, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
+        write_pacman_pkg(
+            nv_live, 'linux-firmware', '20250211-1',
+            depends=('linux-firmware-nvidia>=20250211', 'linux-firmware-amdgpu'),
+        )
+        write_pacman_pkg(nv_live, 'linux-firmware-nvidia', '20250211-1')
+        cfg_nv_off = json.loads((nv_live / 'etc/cybexos/machine.json').read_text())
+        cfg_nv_off['hardware'] = {
+            'profile': None, 'nvidia': False, 'nvidiaOpen': True, 'gpuVendors': ['nvidia'],
+        }
+        (nv_live / 'etc/cybexos/machine.json').write_text(json.dumps(cfg_nv_off))
+        state_nv = self.root / 'state-nvidia-trans'
+        arch_machine.write_managed_features(
+            ['cybexos-assistant', 'linux-firmware-nvidia'], state_nv / 'managed-features.json',
+        )
+        arch_machine.write_managed_features(
+            ['cybexos-assistant', 'linux-firmware-nvidia'],
+            nv_live / arch_machine.MANAGED_FEATURES_REL,
+        )
+
+        unshare_scripts: list[str] = []
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(Path(args[-2]), Path(args[-1]), symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                if p.exists():
+                    shutil.rmtree(p)
+                return ''
+            if args and args[0] == 'unshare':
+                script = args[-1]
+                unshare_scripts.append(script)
+                for cand in nv_roots.iterdir():
+                    if cand.name != active_holder['id'] and not cand.name.endswith('-base'):
+                        if ' -Su ' in script and 'cybexos-hardware-nvidia-open' in script:
+                            write_pacman_pkg(
+                                cand, 'cybexos-hardware-nvidia-open', '1.0.71-1',
+                                depends=('linux-firmware-nvidia',),
+                            )
+                        if '-Rs --noconfirm' in script:
+                            # Enforce realistic pacman dependency check on -Rs targets!
+                            db = arch_software.read_local_db(cand)
+                            marker = '-Rs --noconfirm '
+                            targets = script.split(marker, 1)[1].splitlines()[0].split()
+                            remaining = set(db) - set(targets)
+                            for rem_pkg in remaining:
+                                for dep in db[rem_pkg]['depends']:
+                                    if dep in targets:
+                                        raise CommandFailure(
+                                            'pacman', 1,
+                                            f'breaking dependency {dep} required by {rem_pkg}',
+                                        )
+                            for t in targets:
+                                for d in (cand / 'usr/lib/sysimage/pacman/local').glob(f'{t}-*'):
+                                    shutil.rmtree(d)
+            return ''
+
+        active_holder = {'id': 'rootnv1'}
+        boot_holder = {'id': 'boot-1'}
+        engine = staging.ArchStagingEngine(
+            state=state_nv,
+            roots_dir=nv_roots,
+            live_root=nv_live,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: active_holder['id'],
+            boot_id_fn=lambda: boot_holder['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # (a) withoutDriver -> nvidia-open: installs cybexos-hardware-nvidia-open, NEVER removes firmware!
+        cfg_nv_on = json.loads(json.dumps(cfg_nv_off))
+        cfg_nv_on['hardware']['nvidia'] = True
+        rec_on = engine.stage_update('local', machine_override=cfg_nv_on)
+        self.assertTrue(any('cybexos-hardware-nvidia-open' in s and ' -Su ' in s for s in unshare_scripts))
+        self.assertFalse(any('-Rs --noconfirm' in s for s in unshare_scripts))
+        cand_on = nv_roots / rec_on['snapshotId']
+        self.assertEqual(
+            arch_machine.read_managed_features(cand_on / arch_machine.MANAGED_FEATURES_REL),
+            {'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'},
+        )
+        engine.apply_update(rec_on['id'], rec_on['reviewToken'])
+        boot_holder['id'] = 'boot-2'
+        active_holder['id'] = rec_on['snapshotId']
+        engine.live_root = cand_on
+        engine.recover()
+        engine.confirm_update()
+
+        # (b) nvidia-open -> withoutDriver: removes ONLY cybexos-hardware-nvidia-open, keeps firmware!
+        unshare_scripts.clear()
+        rec_off = engine.stage_update('local', machine_override=cfg_nv_off)
+        rs_cmds = [s for s in unshare_scripts if '-Rs --noconfirm' in s]
+        self.assertEqual(len(rs_cmds), 1)
+        self.assertIn('cybexos-hardware-nvidia-open', rs_cmds[0])
+        self.assertNotIn('linux-firmware-nvidia', rs_cmds[0])
+        cand_off = nv_roots / rec_off['snapshotId']
+        self.assertEqual(
+            arch_machine.read_managed_features(cand_off / arch_machine.MANAGED_FEATURES_REL),
+            {'cybexos-assistant', 'linux-firmware-nvidia'},
+        )
+        engine.discard_update(rec_off['id'])
+
+        # (c) Switching GPU vendor completely away from NVIDIA (['nvidia'] -> ['amd'], nvidia=False)
+        #     schedules BOTH cybexos-hardware-nvidia-open and linux-firmware-nvidia for removal,
+        #     but linux-firmware still depends on linux-firmware-nvidia -> staging skips removing
+        #     linux-firmware-nvidia, succeeds cleanly, and drops it from managed-features.json!
+        unshare_scripts.clear()
+        cfg_amd_only = json.loads(json.dumps(cfg_nv_off))
+        cfg_amd_only['hardware'] = {
+            'profile': None, 'nvidia': False, 'nvidiaOpen': True, 'gpuVendors': ['amd'],
+        }
+        rec_amd = engine.stage_update('local', machine_override=cfg_amd_only)
+        rs_amd = [s for s in unshare_scripts if '-Rs --noconfirm' in s]
+        self.assertEqual(len(rs_amd), 1)
+        self.assertIn('cybexos-hardware-nvidia-open', rs_amd[0])
+        self.assertNotIn('linux-firmware-nvidia', rs_amd[0])
+        cand_amd = nv_roots / rec_amd['snapshotId']
+        self.assertNotIn(
+            'linux-firmware-nvidia',
+            arch_machine.read_managed_features(cand_amd / arch_machine.MANAGED_FEATURES_REL),
+        )
+
+    def test_recover_validates_pending_before_boot_journal_and_timestamped_corrupt_files(self):
+        state = self.root / 'state-recover-journal-order'
+        state.mkdir(parents=True)
+        efi_dir = self.root / 'efi-recover-journal-order'
+        efi_dir.mkdir(parents=True)
+        other_snap = 'b' * 32
+        shutil.copytree(self.live_root, self.roots_dir / other_snap, symlinks=True)
+        for snap_id, ts_off in ((self.active_id, 0), (other_snap, 10)):
+            arch_boot.install_snapshot_blobs(
+                efi_dir,
+                self.roots_dir / snap_id,
+                snap_id,
+                cybexos_version='2.0.0',
+                kernel_version='6.13.5-arch1-1',
+                root_uuid='root-uuid-1234',
+                luks_uuid='luks-uuid-5678',
+                created_at=int(FIXED_NOW.timestamp()) + ts_off,
+            )
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+        grubenv_path = efi_dir / arch_boot.GRUBENV_REL
+        grubenv_before = grubenv_path.read_bytes()
+
+        # Plant an interrupted 'committing' boot journal that WOULD commit other_snap into GRUB
+        # if recover_boot_journal ran before pending.json validation!
+        journal_path = state / 'arch-boot-journal.json'
+        atomic(journal_path, {
+            'schema': 1,
+            'phase': 'committing',
+            'candidate': other_snap,
+            'at': int(FIXED_NOW.timestamp()),
+        })
+
+        clock = {'t': int(FIXED_NOW.timestamp())}
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=efi_dir,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=lambda *a, **kw: '',
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-2',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: clock['t'],
+        )
+
+        # 1. Corrupt pending.json + committing boot journal -> recover_boot_journal MUST NOT run!
+        raw1 = b'{first-corrupt-pending\n'
+        (state / 'pending.json').write_bytes(raw1)
+        with patch.object(arch_boot, 'recover_boot_journal') as mock_recover_journal:
+            res1 = engine.recover()
+        mock_recover_journal.assert_not_called()
+        self.assertEqual(res1['state'], 'recovery-failed')
+        self.assertEqual(grubenv_path.read_bytes(), grubenv_before)
+        self.assertTrue(journal_path.is_file())
+        corrupt1 = state / f'pending.json.corrupt.{clock["t"]}'
+        self.assertTrue(corrupt1.is_file())
+        self.assertEqual(corrupt1.read_bytes(), raw1)
+        self.assertEqual((state / 'pending.json.corrupt').read_bytes(), raw1)
+        self.assertIn(str(corrupt1), res1['recovery'])
+
+        # 2. Second corrupt incident at a later timestamp preserves a distinct .corrupt.<ts2>
+        #    WITHOUT clobbering either the first timestamped file or pending.json.corrupt!
+        clock['t'] += 42
+        raw2 = b'{second-corrupt-pending\n'
+        (state / 'pending.json').write_bytes(raw2)
+        with patch.object(arch_boot, 'recover_boot_journal') as mock_recover_journal2:
+            res2 = engine.recover()
+        mock_recover_journal2.assert_not_called()
+        self.assertEqual(res2['state'], 'recovery-failed')
+        corrupt2 = state / f'pending.json.corrupt.{clock["t"]}'
+        self.assertTrue(corrupt2.is_file())
+        self.assertEqual(corrupt2.read_bytes(), raw2)
+        self.assertEqual(corrupt1.read_bytes(), raw1)
+        self.assertEqual((state / 'pending.json.corrupt').read_bytes(), raw1)
+        self.assertIn(str(corrupt2), res2['recovery'])
+
+        # 3. Third corrupt incident within the exact SAME second uses a unique suffix (.1)
+        #    and still never clobbers corrupt2!
+        raw3 = b'{same-second-corrupt-pending\n'
+        (state / 'pending.json').write_bytes(raw3)
+        res3 = engine.recover()
+        self.assertEqual(res3['state'], 'recovery-failed')
+        corrupt3 = state / f'pending.json.corrupt.{clock["t"]}.1'
+        self.assertTrue(corrupt3.is_file())
+        self.assertEqual(corrupt3.read_bytes(), raw3)
+        self.assertEqual(corrupt2.read_bytes(), raw2)
+
+    def test_confirm_rollback_and_locked_awaiting_boot_messages_and_rollback_id_validation(self):
+        state = self.root / 'state-confirm-rollback-valid'
+        state.mkdir(parents=True)
+        efi_dir = self.root / 'efi-confirm-rollback-valid'
+        efi_dir.mkdir(parents=True)
+        arch_boot.install_snapshot_blobs(
+            efi_dir,
+            self.live_root,
+            self.active_id,
+            cybexos_version='2.0.0',
+            kernel_version='6.13.5-arch1-1',
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            created_at=int(FIXED_NOW.timestamp()),
+        )
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+        grubenv_before = (efi_dir / arch_boot.GRUBENV_REL).read_bytes()
+
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=self.roots_dir,
+            live_root=self.live_root,
+            efi_dir=efi_dir,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=lambda *a, **kw: '',
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-2',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # 1. Valid 'rollback' pending record reports 'No running trial deployment to confirm.'!
+        valid_rollback_pending = {
+            'schema': 1,
+            'id': 'a' * 32,
+            'snapshotId': 'b' * 32,
+            'previousSnapshotId': self.active_id,
+            'targetSnapshotId': self.active_id,
+            'phase': 'rollback',
+            'state': 'awaiting-boot',
+            'bootId': 'boot-1',
+        }
+        atomic(state / 'pending.json', valid_rollback_pending)
+        with self.assertRaisesRegex(Failure, r'^No running trial deployment to confirm\.$'):
+            engine.confirm_update()
+
+        # 2. Locked 'awaiting-boot' pending record (from failed arm) also reports clean message!
+        locked_awaiting = {
+            'schema': 1,
+            'id': 'a' * 32,
+            'snapshotId': 'b' * 32,
+            'previousSnapshotId': self.active_id,
+            'phase': 'awaiting-boot',
+            'state': 'recovery-failed',
+            'guard': 'locked',
+            'bootId': 'boot-1',
+        }
+        atomic(state / 'pending.json', locked_awaiting)
+        with self.assertRaisesRegex(Failure, r'^No running trial deployment to confirm\.$'):
+            engine.confirm_update()
+
+        # 3. _rollback_locked rejects invalid target_id (e.g. path traversal) BEFORE touching
+        #    reconcile_accounts_on_rollback or GRUB!
+        bad_target_pending = {
+            'schema': 1,
+            'id': 'a' * 32,
+            'snapshotId': 'b' * 32,
+            'previousSnapshotId': '../escape',
+            'phase': 'boot',
+            'bootId': 'boot-1',
+        }
+        atomic(state / 'pending.json', bad_target_pending)
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_reconcile, \
+                patch.object(arch_boot, 'restore_default') as mock_restore:
+            with self.assertRaisesRegex(Failure, 'Invalid root snapshot identifier'):
+                engine.rollback_update()
+        mock_reconcile.assert_not_called()
+        mock_restore.assert_not_called()
+        self.assertEqual((efi_dir / arch_boot.GRUBENV_REL).read_bytes(), grubenv_before)
+
+        # 4. _rollback_locked rejects malformed record['id'] BEFORE touching accounts or GRUB!
+        bad_id_pending = {
+            'schema': 1,
+            'id': 'not-a-valid-32-hex-tx',
+            'snapshotId': 'b' * 32,
+            'previousSnapshotId': self.active_id,
+            'phase': 'boot',
+            'bootId': 'boot-1',
+        }
+        atomic(state / 'pending.json', bad_id_pending)
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_reconcile2, \
+                patch.object(arch_boot, 'restore_default') as mock_restore2:
+            with self.assertRaisesRegex(Failure, 'Invalid deployment identifier'):
+                engine.rollback_update()
+        mock_reconcile2.assert_not_called()
+        mock_restore2.assert_not_called()
+        self.assertEqual((efi_dir / arch_boot.GRUBENV_REL).read_bytes(), grubenv_before)
+
+    def test_failed_apply_concludes_for_maintenance_and_discard_cleans_efi_manifest_and_grub(self):
+        state = self.root / 'state-failed-apply-cleanup'
+        efi_dir = self.root / 'efi-failed-apply-cleanup'
+        efi_dir.mkdir(parents=True)
+        roots = self.root / 'btrfs-failed-apply/@roots'
+        live = roots / self.active_id
+        self._populate_root(live, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(Path(args[-2]), Path(args[-1]), symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                if p.exists():
+                    shutil.rmtree(p)
+                return ''
+            return ''
+
+        clock = {'t': int(FIXED_NOW.timestamp())}
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=roots,
+            live_root=live,
+            efi_dir=efi_dir,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: clock['t'],
+        )
+
+        # 1. Pre-arm failed apply (generate_grub_cfg fails after install_snapshot_blobs):
+        #    - writes outcome.json ('failed')
+        #    - cleans up candidate EFI manifest immediately
+        #    - when user stages a new update WITHOUT discarding, maintenance reclaims both
+        #      @roots/<tx> and @roots/<tx>-base once ABANDONED passes!
+        rec1 = engine.stage_update('local')
+        snap1 = rec1['snapshotId']
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('grub syntax fail')):
+            with self.assertRaisesRegex(Failure, 'grub syntax fail'):
+                engine.apply_update(rec1['id'], rec1['reviewToken'])
+        out1 = json.loads((state / 'transactions' / rec1['id'] / 'outcome.json').read_text())
+        self.assertEqual(out1['outcome'], 'failed')
+        self.assertFalse((efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{snap1}.json').exists())
+
+        # User stages a second preview WITHOUT discarding rec1, and fails arm_trial (restored_clean=True):
+        #    - writes outcome.json ('failed') too!
+        rec2 = engine.stage_update('local')
+        snap2 = rec2['snapshotId']
+        with patch.object(arch_boot, 'arm_trial', side_effect=Failure('arm write failed')):
+            with self.assertRaisesRegex(Failure, 'arm write failed'):
+                engine.apply_update(rec2['id'], rec2['reviewToken'])
+        out2 = json.loads((state / 'transactions' / rec2['id'] / 'outcome.json').read_text())
+        self.assertEqual(out2['outcome'], 'failed')
+        self.assertFalse((efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{snap2}.json').exists())
+        self.assertNotIn(snap2, (efi_dir / arch_boot.GRUB_CFG_REL).read_text())
+
+        # Stage a 3rd preview so neither rec1 nor rec2 is live_tx, advance past ABANDONED (3d),
+        # and verify ArchMaintenance reclaims rec1 and rec2 + their -base snapshots!
+        rec3 = engine.stage_update('local')
+        clock['t'] += 4 * 86400
+        maint = arch_maintenance.ArchMaintenance(
+            state=state, roots_dir=roots, live_root=live, efi_dir=efi_dir,
+            run=fake_run, active_root_fn=lambda: self.active_id, now=lambda: clock['t'],
+            check_grub_script=False,
+        )
+        preview = maint.preview()
+        for failed_id in (rec1['id'], rec2['id']):
+            self.assertIn(failed_id, preview['candidates'])
+            self.assertIn(failed_id, preview['snapshots'])
+            self.assertIn(f'{failed_id}-base', preview['snapshots'])
+        cleaned = maint.clean(preview['id'], preview['token'])
+        self.assertEqual(cleaned['state'], 'done')
+        for failed_id in (rec1['id'], rec2['id']):
+            self.assertFalse((roots / failed_id).exists())
+            self.assertFalse((roots / f'{failed_id}-base').exists())
+
+        # 2. discard_update after a failed post-blob apply_update where <snap>.json and grub.cfg
+        #    entry still remain (e.g. EFI manifest cleanup transiently failed during apply) removes
+        #    /efi/cybexos/snapshots/<snap>.json AND regenerates grub.cfg with default_id=active_id!
+        snap3 = rec3['snapshotId']
+        with patch.object(arch_boot, 'arm_trial', side_effect=Failure('arm transient')), \
+                patch.object(
+                    arch_boot, 'remove_snapshot_manifest', side_effect=OSError('efi busy'),
+                ):
+            with self.assertRaisesRegex(Failure, 'arm transient'):
+                engine.apply_update(rec3['id'], rec3['reviewToken'])
+        manifest3 = efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{snap3}.json'
+        grub_cfg = efi_dir / arch_boot.GRUB_CFG_REL
+        self.assertTrue(manifest3.is_file())
+        self.assertIn(snap3, grub_cfg.read_text())
+
+        engine.discard_update(rec3['id'])
+        self.assertFalse(manifest3.exists())
+        self.assertFalse((roots / snap3).exists())
+        self.assertFalse((roots / f'{snap3}-base').exists())
+        grub_after = grub_cfg.read_text()
+        self.assertNotIn(snap3, grub_after)
+        self.assertIn(self.active_id, grub_after)
+
+    def test_maintenance_resume_recomputes_live_protection_for_rebooted_older_root_fallback(self):
+        state = self.root / 'state-maint-resume-live'
+        roots = self.root / 'btrfs-maint-resume/@roots'
+        efi_dir = self.root / 'efi-maint-resume'
+        efi_dir.mkdir(parents=True)
+        now_ts = int(FIXED_NOW.timestamp())
+        old_base = now_ts - 60 * 86400
+
+        # Create a chain of 8 confirmed roots: tx[0] -> tx[1] -> ... -> tx[7] (all > 30d old).
+        # With keepConfirmed=5 and active=tx[7]:
+        #   retained confirmed: tx[7], tx[6], tx[5], tx[4], tx[3]
+        #   tx[3]'s previousSnapshotId = tx[2] (protected as fallback)
+        #   tx[1] and tx[0] (and tx[0]'s previousSnapshotId = 'root000') are eligible for deletion!
+        tx_ids = [f'{i + 1:032x}' for i in range(8)]
+        all_snaps = ['root000'] + tx_ids
+        for idx, snap_id in enumerate(all_snaps):
+            snap_dir = roots / snap_id
+            (snap_dir / 'boot').mkdir(parents=True, exist_ok=True)
+            (snap_dir / 'boot/vmlinuz-linux').write_bytes(f'K-{snap_id}'.encode())
+            (snap_dir / 'boot/initramfs-linux.img').write_bytes(f'I-{snap_id}'.encode())
+            arch_boot.install_snapshot_blobs(
+                efi_dir, snap_dir, snap_id,
+                cybexos_version=f'2.0.{idx}',
+                kernel_version='6.13.5-arch1-1',
+                root_uuid='root-uuid-1234',
+                created_at=old_base + idx * 3600,
+            )
+
+        for idx, tid in enumerate(tx_ids):
+            tx_dir = state / 'transactions' / tid
+            tx_dir.mkdir(parents=True, exist_ok=True)
+            atomic(tx_dir / 'deployment.json', {
+                'id': tid,
+                'snapshotId': tid,
+                'previousSnapshotId': 'root000' if idx == 0 else tx_ids[idx - 1],
+                'createdAt': old_base + (idx + 1) * 3600,
+            })
+            atomic(tx_dir / 'good.json', {'at': old_base + (idx + 1) * 3600 + 60})
+
+        arch_boot.restore_default(
+            efi_dir, tx_ids[7],
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                if p.exists():
+                    shutil.rmtree(p)
+                return ''
+            return ''
+
+        active_holder = {'id': tx_ids[7]}
+        maint = arch_maintenance.ArchMaintenance(
+            state=state,
+            roots_dir=roots,
+            live_root=roots / tx_ids[7],
+            efi_dir=efi_dir,
+            run=fake_run,
+            active_root_fn=lambda: active_holder['id'],
+            now=lambda: now_ts,
+            check_grub_script=False,
+        )
+
+        # Plan cleanup while booted on tx[7]: tx[1], tx[0], and root000 are planned for deletion!
+        plan = maint.preview()
+        self.assertIn(tx_ids[1], plan['snapshots'])
+        self.assertIn(tx_ids[0], plan['snapshots'])
+        self.assertIn('root000', plan['snapshots'])
+
+        # Simulate crash right after persisting maintenance-pending.json (phase='snapshots').
+        atomic(maint.pending_path, plan | {'phase': 'snapshots'})
+
+        # Between planning and resume, user boots into older confirmed root tx[1]
+        # (whose previousSnapshotId is tx[0]!) and resume() runs on the new boot!
+        active_holder['id'] = tx_ids[1]
+        res = maint.resume()
+        self.assertEqual(res['state'], 'done')
+
+        # BOTH newly active tx[1] AND its previousSnapshotId fallback tx[0] MUST be protected & skipped!
+        self.assertIn(tx_ids[1], res['skippedSnapshots'])
+        self.assertIn(tx_ids[0], res['skippedSnapshots'])
+        self.assertTrue((roots / tx_ids[1]).is_dir())
+        self.assertTrue((roots / tx_ids[0]).is_dir())
+        self.assertTrue((efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{tx_ids[1]}.json').is_file())
+        self.assertTrue((efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{tx_ids[0]}.json').is_file())
+        self.assertFalse((state / 'transactions' / tx_ids[1] / 'retired.json').exists())
+        self.assertFalse((state / 'transactions' / tx_ids[0] / 'retired.json').exists())
+        # Unprotected older root000 (not tx[1]'s fallback) WAS reclaimed cleanly!
+        self.assertFalse((roots / 'root000').exists())
+
+    def test_stage_update_runs_locale_gen_when_machine_locale_changes(self):
+        state = self.root / 'state-stage-locale-gen'
+        roots = self.root / 'btrfs-stage-locale/@roots'
+        live = roots / self.active_id
+        self._populate_root(live, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
+        (live / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\n#de_DE.UTF-8 UTF-8\n')
+
+        unshare_cmds: list[str] = []
+        locale_a_out = {'text': 'C\nPOSIX\nen_US.utf8\nde_DE.utf8\n'}
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                shutil.copytree(Path(args[-2]), Path(args[-1]), symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                if p.exists():
+                    shutil.rmtree(p)
+                return ''
+            if args and args[0] == 'unshare':
+                script = args[-1]
+                unshare_cmds.append(script)
+                if 'locale -a' in script:
+                    return locale_a_out['text']
+            return ''
+
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=roots,
+            live_root=live,
+            efi_dir=self.efi,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: self.active_id,
+            boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+
+        # 1. Unchanged locale (already enabled in /etc/locale.gen) skips locale-gen.
+        rec_same = engine.stage_update('local')
+        self.assertFalse(any('locale-gen' in s for s in unshare_cmds))
+        engine.discard_update(rec_same['id'])
+
+        # 2. Changing machine.json locale modifies /etc/locale.gen -> runs locale-gen + locale -a!
+        unshare_cmds.clear()
+        cfg_de = json.loads((live / 'etc/cybexos/machine.json').read_text())
+        cfg_de['locale'] = 'de_DE.UTF-8'
+        rec_de = engine.stage_update('local', machine_override=cfg_de)
+        self.assertTrue(any('locale-gen' in s for s in unshare_cmds))
+        self.assertTrue(any('locale -a' in s for s in unshare_cmds))
+        cand_locale_gen = (roots / rec_de['snapshotId'] / 'etc/locale.gen').read_text().splitlines()
+        self.assertIn('de_DE.UTF-8 UTF-8', cand_locale_gen)
+        engine.discard_update(rec_de['id'])
+
+        # 3. Missing compiled locale from `locale -a` fails stage_update closed!
+        unshare_cmds.clear()
+        locale_a_out['text'] = 'C\nPOSIX\nen_US.utf8\n'
+        with self.assertRaisesRegex(Failure, 'missing after locale-gen'):
+            engine.stage_update('local', machine_override=cfg_de)
+        self.assertTrue(any('locale-gen' in s for s in unshare_cmds))
+        self.assertEqual(engine.update_status()['state'], 'failed')
 
 
 if __name__ == '__main__':

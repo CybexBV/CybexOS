@@ -546,6 +546,7 @@ class ArchMachineTests(unittest.TestCase):
                 'cybexos-feature-tailscale',
                 'cybexos-hardware-framework-13-amd-7040',
                 'cybexos-hardware-nvidia-open',
+                'linux-firmware-nvidia',
             ],
         )
         self.assertEqual(rem_pkgs, ['cybexos-assistant'])
@@ -615,23 +616,29 @@ class ArchMachineTests(unittest.TestCase):
             installed={'cybexos-assistant', 'cybexos-feature-docker', 'switcheroo-control'} | intel_gpu_pkgs,
             managed=machine.read_managed_features(managed_path),
         )
-        self.assertEqual(add1, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(add1, ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'])
         self.assertEqual(rem1, ['cybexos-feature-docker'])
         self.assertNotIn('switcheroo-control', next_managed1)
-        self.assertEqual(next_managed1, ['cybexos-assistant', 'cybexos-hardware-nvidia-open'])
+        self.assertEqual(
+            next_managed1,
+            ['cybexos-assistant', 'cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'],
+        )
 
-        # Later turning nvidiaPrime OFF removes cybexos-hardware-nvidia-open, NOT switcheroo-control!
+        # Later turning nvidiaPrime OFF removes Cybex-managed NVIDIA pkgs, NOT switcheroo-control!
         prime_off = machine.validate_machine_config(sample_machine_json(
             features={'assistant': True, 'docker': False},
             hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['intel']},
         ))
         add2, rem2, next_managed2 = machine.reconcile_feature_packages(
             prime_off,
-            installed={'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control'} | intel_gpu_pkgs,
+            installed={
+                'cybexos-assistant', 'cybexos-hardware-nvidia-open',
+                'linux-firmware-nvidia', 'switcheroo-control',
+            } | intel_gpu_pkgs,
             managed=set(next_managed1),
         )
         self.assertEqual(add2, [])
-        self.assertEqual(rem2, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(rem2, ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'])
         self.assertNotIn('switcheroo-control', rem2)
         self.assertEqual(next_managed2, ['cybexos-assistant'])
 
@@ -714,6 +721,7 @@ class ArchMachineTests(unittest.TestCase):
             'lib32-nvidia-utils',
             'lib32-vulkan-intel',
             'linux-firmware-intel',
+            'linux-firmware-nvidia',
             'switcheroo-control',
             'vulkan-intel',
         ):
@@ -805,6 +813,67 @@ class ArchMachineTests(unittest.TestCase):
         lines3 = locale_gen.read_text().splitlines()
         self.assertIn('en_US.UTF-8 UTF-8', lines3)
         self.assertNotIn('C.UTF-8 UTF-8', lines3)
+
+    def test_nvidia_without_driver_and_open_transitions_retain_firmware_consistently(self):
+        # NVIDIA withoutDriver vs nvidia-open both retain linux-firmware-nvidia.
+        without_drv = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={'profile': None, 'nvidia': False, 'nvidiaOpen': True, 'gpuVendors': ['nvidia']},
+        ))
+        with_open = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={'profile': None, 'nvidia': True, 'nvidiaOpen': True, 'gpuVendors': ['nvidia']},
+        ))
+        self.assertEqual(
+            machine.desired_system_packages(without_drv),
+            ['linux-firmware-nvidia'],
+        )
+        self.assertEqual(
+            machine.desired_system_packages(with_open),
+            ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'],
+        )
+
+        # Hybrid AMD + NVIDIA also retains both linux-firmware-amdgpu and linux-firmware-nvidia.
+        amd_nvidia = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={
+                'profile': None, 'nvidia': True, 'nvidiaOpen': True,
+                'gpuVendors': ['amd', 'nvidia'],
+            },
+        ))
+        self.assertEqual(
+            machine.desired_system_packages(amd_nvidia),
+            [
+                'cybexos-hardware-nvidia-open',
+                'linux-firmware-amdgpu',
+                'linux-firmware-nvidia',
+                'vulkan-radeon',
+            ],
+        )
+
+        # Transition withoutDriver -> nvidia-open adds ONLY cybexos-hardware-nvidia-open,
+        # NEVER scheduling linux-firmware-nvidia for removal!
+        add_up, rem_up, managed_up = machine.reconcile_feature_packages(
+            with_open,
+            current_cfg=without_drv,
+            installed={'linux-firmware', 'linux-firmware-nvidia'},
+            managed={'linux-firmware-nvidia'},
+        )
+        self.assertEqual(add_up, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(rem_up, [])
+        self.assertEqual(managed_up, ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'])
+
+        # Transition nvidia-open -> withoutDriver removes ONLY cybexos-hardware-nvidia-open,
+        # retaining linux-firmware-nvidia cleanly!
+        add_down, rem_down, managed_down = machine.reconcile_feature_packages(
+            without_drv,
+            current_cfg=with_open,
+            installed={'linux-firmware', 'linux-firmware-nvidia', 'cybexos-hardware-nvidia-open'},
+            managed=set(managed_up),
+        )
+        self.assertEqual(add_down, [])
+        self.assertEqual(rem_down, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(managed_down, ['linux-firmware-nvidia'])
 
 
 if __name__ == '__main__':

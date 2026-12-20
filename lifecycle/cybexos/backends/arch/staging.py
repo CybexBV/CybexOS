@@ -646,6 +646,123 @@ def _needed_provider_pins(
     return selected
 
 
+def _read_versioned_db_meta(
+    candidate_root: str | Path,
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Read versioned `%DEPENDS%` and versioned `%PROVIDES%` names from pacman local DB."""
+    local_dir = Path(candidate_root) / arch_software.PACMAN_LOCAL_REL
+    versioned_deps: dict[str, set[str]] = {}
+    versioned_provides: dict[str, set[str]] = {}
+    if not local_dir.is_dir():
+        return versioned_deps, versioned_provides
+    for entry in sorted(local_dir.iterdir()):
+        desc_path = entry / 'desc'
+        if not entry.is_dir() or not desc_path.is_file():
+            continue
+        sections = arch_software.parse_pacman_desc(
+            desc_path.read_text(encoding='utf-8', errors='replace'),
+        )
+        names = sections.get('NAME') or []
+        if not names:
+            continue
+        pkg = names[0]
+        v_deps = {
+            arch_software._strip_dep_name(raw)
+            for raw in (sections.get('DEPENDS') or [])
+            if any(op in raw for op in ('<', '>', '=')) and arch_software._strip_dep_name(raw)
+        }
+        if v_deps:
+            versioned_deps[pkg] = v_deps
+        v_provs = {
+            arch_software._strip_dep_name(raw)
+            for raw in (sections.get('PROVIDES') or [])
+            if '=' in raw and arch_software._strip_dep_name(raw)
+        }
+        if v_provs:
+            versioned_provides[pkg] = v_provs
+    return versioned_deps, versioned_provides
+
+
+def _filter_removable_packages(
+    candidate_root: str | Path,
+    remove_candidates: list[str],
+    *,
+    also_removing: list[str] | set[str] | tuple[str, ...] = (),
+    installed_db: dict[str, dict[str, Any]] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Split `remove_candidates` into `(safe_to_remove, kept_for_deps)`.
+
+    Inspects the candidate root's pacman local DB and keeps any candidate still
+    required by a remaining installed package (directly by package name or as
+    the sole remaining provider of a required capability), iterating to a fixed
+    point so transitive dependencies of kept packages are preserved as well.
+    """
+    if not remove_candidates:
+        return [], []
+    installed = (
+        installed_db if installed_db is not None else arch_software.read_local_db(candidate_root)
+    )
+    if installed_db is None:
+        versioned_deps_by_pkg, versioned_provs_by_pkg = _read_versioned_db_meta(candidate_root)
+    else:
+        versioned_deps_by_pkg, versioned_provs_by_pkg = {}, {}
+
+    extra_remove = set(also_removing)
+    removable: list[str] = [
+        pkg for pkg in dict.fromkeys(remove_candidates)
+        if pkg in installed and pkg not in extra_remove
+    ]
+    kept_for_deps: list[str] = []
+
+    while removable:
+        removal_set = extra_remove | set(removable)
+        remaining = set(installed) - removal_set
+        remaining_providers: dict[str, set[str]] = {}
+        remaining_versioned_providers: dict[str, set[str]] = {}
+        unversioned_reqs: set[str] = set()
+        versioned_reqs: set[str] = set()
+
+        for pkg in remaining:
+            meta = installed[pkg]
+            remaining_providers.setdefault(pkg, set()).add(pkg)
+            remaining_versioned_providers.setdefault(pkg, set()).add(pkg)
+            for prov in meta.get('provides') or ():
+                remaining_providers.setdefault(prov, set()).add(pkg)
+            for v_prov in versioned_provs_by_pkg.get(pkg, ()):
+                remaining_versioned_providers.setdefault(v_prov, set()).add(pkg)
+            pkg_ver_deps = versioned_deps_by_pkg.get(pkg, set())
+            versioned_reqs.update(pkg_ver_deps)
+            for dep in meta.get('depends') or ():
+                if dep not in pkg_ver_deps:
+                    unversioned_reqs.add(dep)
+
+        newly_kept: list[str] = []
+        next_removable: list[str] = []
+        for cand in removable:
+            meta = installed[cand]
+            cand_caps = {cand, *(meta.get('provides') or ())}
+            needed = False
+            for cap in cand_caps:
+                if cap in versioned_reqs and (
+                    cap == cand or not remaining_versioned_providers.get(cap)
+                ):
+                    needed = True
+                    break
+                if cap in unversioned_reqs and not remaining_providers.get(cap):
+                    needed = True
+                    break
+            if needed:
+                newly_kept.append(cand)
+            else:
+                next_removable.append(cand)
+        if not newly_kept:
+            break
+        kept_for_deps.extend(newly_kept)
+        removable = next_removable
+
+    return removable, kept_for_deps
+
+
 def build_isolated_command(
     candidate_root: str | Path,
     inner_cmd: list[str],
@@ -1778,7 +1895,9 @@ class ArchStagingEngine:
 
             selected_channel = self._selected_channel()
             effective_add = list(add_packages or [])
-            effective_remove = list(remove_packages or [])
+            explicit_remove = list(remove_packages or [])
+            remove_features: list[str] = []
+            effective_remove = list(explicit_remove)
             validated_override: dict[str, Any] | None = None
             target_cfg: dict[str, Any] | None = None
             next_managed_features: list[str] | None = None
@@ -1825,6 +1944,7 @@ class ArchStagingEngine:
                                     effective_add.append(pkg)
                             for pkg in feat_remove:
                                 if pkg not in effective_remove and pkg not in effective_add:
+                                    remove_features.append(pkg)
                                     effective_remove.append(pkg)
 
                 needs_repo_sync = (
@@ -2006,14 +2126,30 @@ class ArchStagingEngine:
                             )
 
                             if effective_remove:
-                                self._run_in_candidate(
+                                safe_remove_features, kept_for_deps = _filter_removable_packages(
                                     candidate_path,
-                                    [
-                                        'pacman', '--config', STAGING_PACMAN_CONF,
-                                        '-Rs', '--noconfirm', *effective_remove,
-                                    ],
-                                    tmp_files=staging_tmp_files,
+                                    remove_features,
+                                    also_removing=explicit_remove,
                                 )
+                                if kept_for_deps and next_managed_features is not None:
+                                    kept_set = set(kept_for_deps)
+                                    next_managed_features = [
+                                        pkg for pkg in next_managed_features
+                                        if pkg not in kept_set
+                                    ]
+                                final_remove = list(explicit_remove) + [
+                                    pkg for pkg in safe_remove_features
+                                    if pkg not in explicit_remove
+                                ]
+                                if final_remove:
+                                    self._run_in_candidate(
+                                        candidate_path,
+                                        [
+                                            'pacman', '--config', STAGING_PACMAN_CONF,
+                                            '-Rs', '--noconfirm', *final_remove,
+                                        ],
+                                        tmp_files=staging_tmp_files,
+                                    )
 
                             vendors = list(add_vendor or [])
                             if vendors:
@@ -2046,6 +2182,12 @@ class ArchStagingEngine:
                                         updated_machine,
                                         0o644,
                                     )
+                            locale_gen_path = candidate_path / 'etc/locale.gen'
+                            before_locale_gen = (
+                                locale_gen_path.read_bytes()
+                                if locale_gen_path.is_file() and not locale_gen_path.is_symlink()
+                                else None
+                            )
                             machine_result = machine.apply_machine_config(
                                 candidate_path,
                                 repo_url=(
@@ -2053,6 +2195,11 @@ class ArchStagingEngine:
                                     if isinstance(manifest, dict) and manifest.get('repoUrl')
                                     else None
                                 ),
+                            )
+                            after_locale_gen = (
+                                locale_gen_path.read_bytes()
+                                if locale_gen_path.is_file() and not locale_gen_path.is_symlink()
+                                else None
                             )
                             cand_profiles_doc = machine.load_hardware_profiles(root=candidate_path)
                             staged_machine_cfg = machine.validate_machine_config(
@@ -2064,6 +2211,13 @@ class ArchStagingEngine:
                             )
                             staged_pkg_hardware = _package_affecting_hardware(
                                 staged_machine_cfg, profiles_doc=cand_profiles_doc,
+                            )
+
+                        if after_locale_gen != before_locale_gen:
+                            self._regenerate_candidate_locales(
+                                candidate_path,
+                                state='building',
+                                phase='Generating candidate locales',
                             )
 
                         # 5a. Strictly verify stock Arch kernel tree BEFORE DKMS or initramfs!
@@ -2524,11 +2678,62 @@ class ArchStagingEngine:
                     )
 
     def _preserve_corrupt_pending(self, raw_bytes: bytes) -> Path:
-        corrupt_path = self.state / 'pending.json.corrupt'
-        if not corrupt_path.exists():
-            atomic(corrupt_path, raw_bytes, 0o600)
-            syncdir(self.state)
+        ts = int(self.now())
+        base_name = f'pending.json.corrupt.{ts}'
+        corrupt_path = self.state / base_name
+        seq = 1
+        while corrupt_path.exists() or corrupt_path.is_symlink():
+            corrupt_path = self.state / f'{base_name}.{seq}'
+            seq += 1
+        atomic(corrupt_path, raw_bytes, 0o600)
+        legacy_path = self.state / 'pending.json.corrupt'
+        if not legacy_path.exists() and not legacy_path.is_symlink():
+            atomic(legacy_path, raw_bytes, 0o600)
+        syncdir(self.state)
         return corrupt_path
+
+    def _cleanup_efi_snapshot(self, snap_id: str, active_id: str | None) -> None:
+        if not isinstance(snap_id, str) or not btrfs.ROOT_ID_RE.fullmatch(snap_id):
+            return
+        if active_id is not None and snap_id == active_id:
+            return
+        manifest_path = self.efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{snap_id}.json'
+        if not manifest_path.exists() and not manifest_path.is_symlink():
+            return
+        if arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id):
+            remaining = arch_boot.load_snapshots(self.efi_dir)
+            if remaining:
+                arch_boot.generate_grub_cfg(
+                    self.efi_dir,
+                    remaining,
+                    default_id=active_id,
+                    check_script=self.check_grub_script,
+                    grub_script_check=self.grub_script_check,
+                    run=self._grub_runner(),
+                )
+
+    def _regenerate_candidate_locales(
+        self,
+        candidate_path: Path,
+        *,
+        state: str,
+        phase: str,
+    ) -> None:
+        self.status(state=state, phase=phase)
+        self._run_in_candidate(candidate_path, ['locale-gen'])
+        configured_locale = self._configured_locale(candidate_path)
+        if configured_locale:
+            locale_out = self._run_in_candidate(candidate_path, ['locale', '-a'])
+            available_locales = {
+                _normalize_locale(line)
+                for line in locale_out.splitlines()
+                if line.strip()
+            }
+            if _normalize_locale(configured_locale) not in available_locales:
+                raise Failure(
+                    f'Configured locale "{configured_locale}" is missing after '
+                    'locale-gen in the candidate root.'
+                )
 
     def _sync_managed_features_from_active(self, active_id: str | None) -> None:
         target_root = self.live_root
@@ -2919,24 +3124,11 @@ class ArchStagingEngine:
                         merged_paths.add('/etc/locale.gen')
 
                     if '/etc/locale.gen' in merged_paths:
-                        self.status(
+                        self._regenerate_candidate_locales(
+                            candidate_path,
                             state='activating',
                             phase='Regenerating candidate locales after /etc merge',
                         )
-                        self._run_in_candidate(candidate_path, ['locale-gen'])
-                        configured_locale = self._configured_locale(candidate_path)
-                        if configured_locale:
-                            locale_out = self._run_in_candidate(candidate_path, ['locale', '-a'])
-                            available_locales = {
-                                _normalize_locale(line)
-                                for line in locale_out.splitlines()
-                                if line.strip()
-                            }
-                            if _normalize_locale(configured_locale) not in available_locales:
-                                raise Failure(
-                                    f'Configured locale "{configured_locale}" is missing after '
-                                    'locale-gen in the candidate root.'
-                                )
 
                     if self._affects_paths(merged_paths, BOOT_ETC_PATHS, BOOT_ETC_PREFIXES):
                         self.status(
@@ -3011,6 +3203,9 @@ class ArchStagingEngine:
                         run=self._grub_runner(),
                     )
                 except BaseException as act_error:
+                    with contextlib.suppress(Failure, OSError):
+                        self._cleanup_efi_snapshot(record['snapshotId'], active_id)
+                    self._conclude(transaction, 'failed')
                     self.status(
                         state='failed',
                         bootArmed=False,
@@ -3069,6 +3264,9 @@ class ArchStagingEngine:
                     if restored_clean:
                         self.pending_path.unlink(missing_ok=True)
                         syncdir(self.state)
+                        with contextlib.suppress(Failure, OSError):
+                            self._cleanup_efi_snapshot(record['snapshotId'], active_id)
+                        self._conclude(transaction, 'failed')
                         self.status(
                             state='failed',
                             bootArmed=False,
@@ -3148,6 +3346,16 @@ class ArchStagingEngine:
         if not self.pending_path.exists():
             raise Failure('No running trial deployment to confirm.')
         pending = read(self.pending_path)
+        if not isinstance(pending, dict):
+            raise Failure('Malformed pending.json: expected a JSON object.')
+        phase = pending.get('phase')
+        if phase == 'rollback':
+            _validate_pending_record(pending, expected_phases=('rollback',))
+            raise Failure('No running trial deployment to confirm.')
+        if phase == 'awaiting-boot' and (
+            pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked'
+        ):
+            raise Failure('No running trial deployment to confirm.')
         _validate_pending_record(pending, expected_phases=('boot',))
         if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
             raise Failure(
@@ -3245,9 +3453,13 @@ class ArchStagingEngine:
         if record.get('scope') == 'firmware':
             raise Failure('Device firmware cannot be reverted by a snapshot rollback.')
 
+        if transaction is not None and record.get('id') != transaction:
+            raise Failure('Invalid deployment identifier.')
+        tx_dir = self.tx(record.get('id'))
         target_id = record.get('previousSnapshotId')
         if not isinstance(target_id, str):
             raise Failure('Deployment record names no previous snapshot to restore.')
+        target_id = btrfs.valid_root_id(target_id)
 
         active_id: str | None = None
         with contextlib.suppress(Failure):
@@ -3255,7 +3467,7 @@ class ArchStagingEngine:
 
         with self._roots_context() as roots_dir:
             target_root = roots_dir / target_id
-            if not target_root.is_dir():
+            if target_root.is_symlink() or not target_root.is_dir():
                 raise Failure(f'Previous root snapshot "{target_id}" is no longer present.')
 
             self.status(state='recovering', phase=f'Restoring previous root snapshot {target_id}')
@@ -3345,7 +3557,6 @@ class ArchStagingEngine:
                     )
                 raise
 
-        tx_dir = self.tx(record['id'])
         if not (tx_dir / 'good.json').exists():
             atomic(
                 tx_dir / 'failed.json',
@@ -3397,6 +3608,8 @@ class ArchStagingEngine:
                     and not (tx_dir / 'good.json').exists()):
                 with self._roots_context() as roots_dir:
                     active_id = self.active_root_id()
+                    if snap_id != active_id:
+                        self._cleanup_efi_snapshot(snap_id, active_id)
                     cand = roots_dir / snap_id
                     if cand.exists():
                         btrfs.delete_snapshot(cand, active_id=active_id, run=self.run)
@@ -3433,14 +3646,14 @@ class ArchStagingEngine:
                 active_id = self.active_root_id()
 
             current_boot_id = self.boot_id()
-            journal_res = arch_boot.recover_boot_journal(
-                self.efi_dir,
-                journal_path=self.boot_journal_path,
-                active_id=active_id,
-                lock_path=self.state / 'boot.lock',
-                boot_id=current_boot_id,
-            )
-            if not self.pending_path.exists():
+            if not self.pending_path.exists() and not self.pending_path.is_symlink():
+                journal_res = arch_boot.recover_boot_journal(
+                    self.efi_dir,
+                    journal_path=self.boot_journal_path,
+                    active_id=active_id,
+                    lock_path=self.state / 'boot.lock',
+                    boot_id=current_boot_id,
+                )
                 current = read(self.status_path, {}) or {}
                 if current.get('state') in BUSY:
                     self._conclude(current.get('transaction'), 'interrupted')
@@ -3524,6 +3737,14 @@ class ArchStagingEngine:
                     error=str(error),
                     recovery=guidance,
                 )
+
+            journal_res = arch_boot.recover_boot_journal(
+                self.efi_dir,
+                journal_path=self.boot_journal_path,
+                active_id=active_id,
+                lock_path=self.state / 'boot.lock',
+                boot_id=current_boot_id,
+            )
 
             phase = pending['phase']
             tx_id = pending['id']

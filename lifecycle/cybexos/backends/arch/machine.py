@@ -822,11 +822,27 @@ def desired_system_packages(
         if not isinstance(spec, dict):
             continue
         if vendor == 'nvidia':
-            if hw['nvidia']:
-                continue
-            spec = spec.get('withoutDriver') or {}
-            if not isinstance(spec, dict):
-                continue
+            wanted.update(p for p in (spec.get('packages') or []) if isinstance(p, str) and p)
+            without_driver = spec.get('withoutDriver') or {}
+            if isinstance(without_driver, dict):
+                if hw['nvidia']:
+                    # Retain NVIDIA firmware packages even when the NVIDIA driver is enabled
+                    # (cybexos-hardware-nvidia-open depends on linux-firmware-nvidia).
+                    wanted.update(
+                        p for p in (without_driver.get('packages') or [])
+                        if isinstance(p, str) and p.startswith('linux-firmware-')
+                    )
+                else:
+                    wanted.update(
+                        p for p in (without_driver.get('packages') or [])
+                        if isinstance(p, str) and p
+                    )
+                    if steam:
+                        wanted.update(
+                            p for p in (without_driver.get('steamPackages') or [])
+                            if isinstance(p, str) and p
+                        )
+            continue
         wanted.update(p for p in (spec.get('packages') or []) if isinstance(p, str) and p)
         if steam:
             wanted.update(
@@ -839,6 +855,7 @@ def desired_system_packages(
             nv_pkg = nv_open.get('package') or 'cybexos-hardware-nvidia-open'
             if isinstance(nv_pkg, str) and nv_pkg:
                 wanted.add(nv_pkg)
+            wanted.add('linux-firmware-nvidia')
             wanted.update(
                 p for p in (nv_open.get('packages') or []) if isinstance(p, str) and p
             )
@@ -861,6 +878,7 @@ def desired_system_packages(
             nv_pkg = nv580.get('package')
             if isinstance(nv_pkg, str) and nv_pkg:
                 wanted.add(nv_pkg)
+            wanted.add('linux-firmware-nvidia')
             wanted.update(
                 p for p in (nv580.get('packages') or []) if isinstance(p, str) and p
             )

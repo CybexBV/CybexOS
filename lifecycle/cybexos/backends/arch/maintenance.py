@@ -172,8 +172,13 @@ class ArchMaintenance:
             self._publish(state='idle', policy=updated, error='', reviewToken=None)
             return {'policy': updated, 'applied': True}
 
-    def _plan_snapshot(self) -> dict[str, Any]:
-        self._guard()
+    def _collect_protection_state(
+        self,
+        *,
+        active_id: str,
+        now_ts: int,
+    ) -> dict[str, Any]:
+        """Compute full live protected snapshot state from current policy, pins, boot & transactions."""
         chosen = load_policy(self.state)
         pins = read(self.state / PINS_FILE, [])
         if not isinstance(pins, list) or any(
@@ -181,8 +186,6 @@ class ArchMaintenance:
         ):
             raise Failure('Recovery pins are unreadable. Cleanup refused.')
         pin_set = set(pins)
-        active_id = self._active_root_id()
-        now_ts = int(self.now())
         cutoff = now_ts - chosen['keepDays'] * 86400
 
         records: list[dict[str, Any]] = []
@@ -261,18 +264,35 @@ class ArchMaintenance:
             reverse=True,
         )
         active_record = next((r for r in confirmed if r['snapshotId'] == active_id), None)
+        active_fallback_record = (
+            active_record
+            if active_record is not None
+            else next(
+                (
+                    r for r in sorted(
+                        records,
+                        key=lambda r: (int(r.get('createdAt', 0)), r['id']),
+                        reverse=True,
+                    )
+                    if r['snapshotId'] == active_id
+                ),
+                None,
+            )
+        )
         keep_ids = {r['id'] for r in confirmed[:chosen['keepConfirmed']]} | pin_set
         if active_record is not None:
             keep_ids.add(active_record['id'])
 
         live_tx = (read(self.status_path, {}) or {}).get('transaction')
         protected_snapshots: set[str] = {active_id} | self._live_boot_protected_ids()
-        if active_record is not None:
-            protected_snapshots.add(active_record['snapshotId'])
-            if isinstance(active_record.get('baseSnapshotId'), str) and active_record['baseSnapshotId']:
-                protected_snapshots.add(active_record['baseSnapshotId'])
-            if isinstance(active_record.get('previousSnapshotId'), str) and active_record['previousSnapshotId']:
-                protected_snapshots.add(active_record['previousSnapshotId'])
+        if active_fallback_record is not None:
+            protected_snapshots.add(active_fallback_record['snapshotId'])
+            base_snap = active_fallback_record.get('baseSnapshotId')
+            if isinstance(base_snap, str) and base_snap:
+                protected_snapshots.add(base_snap)
+            prev_snap = active_fallback_record.get('previousSnapshotId')
+            if isinstance(prev_snap, str) and prev_snap:
+                protected_snapshots.add(prev_snap)
 
         # Pass 1 (fixed-point): evaluate policy retention independent of UUID sort order and
         # populate protected_snapshots before marking any record eligible.
@@ -319,9 +339,43 @@ class ArchMaintenance:
                     continue
                 if record['snapshotId'] in protected_snapshots:
                     base_snap = record.get('baseSnapshotId')
-                    if isinstance(base_snap, str) and base_snap and base_snap not in protected_snapshots:
+                    if (isinstance(base_snap, str) and base_snap
+                            and base_snap not in protected_snapshots):
                         protected_snapshots.add(base_snap)
                         changed = True
+
+        return {
+            'chosen': chosen,
+            'pin_set': pin_set,
+            'cutoff': cutoff,
+            'records': records,
+            'aborted_intents': aborted_intents,
+            'all_tx_snapshots': all_tx_snapshots,
+            'all_tx_base_snapshots': all_tx_base_snapshots,
+            'retired_tx_snapshots': retired_tx_snapshots,
+            'confirmed': confirmed,
+            'live_tx': live_tx,
+            'record_flags': record_flags,
+            'protected_snapshots': protected_snapshots,
+        }
+
+    def _plan_snapshot(self) -> dict[str, Any]:
+        self._guard()
+        active_id = self._active_root_id()
+        now_ts = int(self.now())
+        state = self._collect_protection_state(active_id=active_id, now_ts=now_ts)
+        chosen = state['chosen']
+        pin_set = state['pin_set']
+        cutoff = state['cutoff']
+        records = state['records']
+        aborted_intents = state['aborted_intents']
+        all_tx_snapshots = state['all_tx_snapshots']
+        all_tx_base_snapshots = state['all_tx_base_snapshots']
+        retired_tx_snapshots = state['retired_tx_snapshots']
+        confirmed = state['confirmed']
+        live_tx = state['live_tx']
+        record_flags = state['record_flags']
+        protected_snapshots = state['protected_snapshots']
 
         # Pass 2: mark records eligible ONLY when snap_id is not protected (never exempting
         # releasable records from active/boot/grubenv/retained protection).
@@ -575,10 +629,13 @@ class ArchMaintenance:
                 raise Failure(
                     'Finish or recover the current deployment before storage cleanup.'
                 )
+            live_state = self._collect_protection_state(
+                active_id=active_id,
+                now_ts=int(self.now()),
+            )
             protected = (
                 set(job.get('protectedSnapshots') or [])
-                | {active_id}
-                | self._live_boot_protected_ids()
+                | live_state['protected_snapshots']
             )
 
             if job.get('phase') == 'snapshots':
