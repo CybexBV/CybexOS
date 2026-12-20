@@ -303,8 +303,12 @@ The shared live ISO installs both bases. When the person picks Arch Linux:
 6. **Settings.** The same steps as an update follow: `machine.json`, DKMS,
    `/etc`. The chosen locale is enabled in `/etc/locale.gen`, `locale.conf`
    names it, and `locale-gen` builds it in the new root; the installation
-   stops if `locale -a` does not then list it.
-7. **Boot.** It writes the standalone GRUB and the blob store to `/efi` and
+   stops if `locale -a` does not then list it. The Orca screen reader is
+   installed and off by default. To turn it on at login and start it now,
+   run `systemctl --user enable --now orca.service`.
+7. **Boot.** The installer selects the Cybex OS Plymouth theme before building
+   the initramfs, including the disk unlock screen on encrypted installations.
+   It writes the standalone GRUB and the blob store to `/efi` and
    marks the first root confirmed.
 
 Installer settings for testing and special set-ups:

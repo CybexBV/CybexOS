@@ -1125,6 +1125,9 @@ def run_case(
             test_server=repo_server,
             test_keys=args.test_keys,
         ) as vm:
+            # An older baseline or a supplied disk can have different installation defaults.
+            check_defaults = iso is not None and args.mode == 'full' and not args.baseline_repo_dir
+            proprietary = check_defaults and encrypted
             if iso is not None:
                 vm.start()
                 try:
@@ -1133,7 +1136,6 @@ def run_case(
                     raise InfraError(f'Cannot boot or log in to the live ISO: {error}') from error
                 # Check the default vendor install in one full case. A vendor outage
                 # must not trip the daily Arch mirror canary.
-                proprietary = encrypted and args.mode == 'full' and not args.baseline_repo_dir
                 evidence['install'] = install_arch_from_iso(
                     vm, encrypted=encrypted, proprietary=proprietary, repo_server=repo_server,
                     rolling=bool(args.baseline_repo_dir) or 'rolling-upgrade-confirm' in gates,
@@ -1143,7 +1145,14 @@ def run_case(
             vm.start()
             try:
                 vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
-                if iso is not None and proprietary:
+                if check_defaults:
+                    vm.run_stdout("""
+                        test "$(systemctl --global is-enabled orca.service)" = disabled
+                        test "$(plymouth-set-default-theme)" = cybexos
+                        lsinitcpio /boot/initramfs-linux.img | grep -F 'plymouth/themes/cybexos/cybexos.script'
+                    """, timeout=120)
+                    evidence['install'].update(plymouthTheme='cybexos', orcaEnabled=False)
+                if proprietary:
                     vm.run_stdout("""(
                         set -e
                         pacman -Q 1password
