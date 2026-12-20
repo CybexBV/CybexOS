@@ -469,8 +469,11 @@ for repo in ('core', 'extra'):
         if hashlib.file_digest(response, 'sha256').digest() != hashlib.file_digest(db, 'sha256').digest():
             raise SystemExit('Pacman sync database differs from ' + url)
 lines = subprocess.check_output(['pacman', '-Sl', *{repos!r}], text=True).splitlines()
-# Include packages that were installed before staging but disappeared in the trial.
-print(json.dumps({{name: version for _, name, version, *_ in map(str.split, lines)}}))
+# Keep the first repository's version so [core]/[extra] always take precedence over [cybexos].
+packages = {{}}
+for _, name, version, *_ in map(str.split, lines):
+    packages.setdefault(name, version)
+print(json.dumps(packages))
 PY""", timeout=300)
 
 

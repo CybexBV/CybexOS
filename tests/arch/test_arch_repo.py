@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -647,6 +648,23 @@ class Signing(unittest.TestCase):
             self.assertEqual(exp_verified['dbSigSha256'], manifest['dbSigSha256'])
             self.assertEqual(exp_verified['packages'], manifest['packages'])
             self.assertFalse(exp_verified['hold'])
+            # Baseline within 6 hours of expiry is also re-signed to avoid expiring mid-install.
+            soon_dt = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 2 * 3600))
+            soon_manifest = r2_manifest.build_arch_manifest(
+                channel='beta', serial=manifest['serial'], db_sha256=manifest['dbSha256'],
+                db_sig_sha256=manifest['dbSigSha256'], packages=manifest['packages'],
+                expires_at=soon_dt,
+            )
+            soon_signed = trust.sign_manifest(soon_manifest, 'arch-2', self.key)
+            self.assertEqual(prepare('near-expiry-baseline', newer, history, archive=soon_signed), root)
+            near_keys = json.loads((self.root / 'near-expiry-baseline/baseline/trust-keys.json').read_text())
+            self.assertIn('baseline-rel-1', near_keys)
+            self.assertFalse((self.root / 'near-expiry-baseline/baseline/baseline-rel.key').exists())
+            # Signing failure still cleans up disposable baseline-rel.key via try/finally!
+            with patch.object(r2_manifest, 'sign_arch_manifest', side_effect=RuntimeError('sign boom')):
+                with self.assertRaisesRegex(RuntimeError, 'sign boom'):
+                    prepare('failed-resign-baseline', newer, history, archive=old_signed)
+            self.assertFalse((self.root / 'failed-resign-baseline/baseline/baseline-rel.key').exists())
             with self.assertRaises(Failure):
                 prepare('invalid-hold', signed, signed)
             with self.assertRaises(Failure):

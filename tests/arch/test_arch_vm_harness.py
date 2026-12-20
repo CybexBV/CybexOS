@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, call, patch
 import urllib.error
@@ -951,6 +952,39 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
             vm_same, 'https://archive.archlinux.org/repos/2026/12/19', include_cybexos=True,
         )
         self.assertEqual(res['availableUpgrades'], 'none')
+
+        # synced_arch_packages preserves pacman repo precedence ([core]/[extra] over [cybexos]).
+        captured = {}
+
+        def _capture_json(cmd, **kwargs):
+            captured['cmd'] = cmd
+            return {}
+
+        vm_prec = Mock()
+        vm_prec.run_json.side_effect = _capture_json
+        tvm.synced_arch_packages(
+            vm_prec, 'https://archive.archlinux.org/repos/2026/12/19', include_cybexos=True,
+        )
+        script = captured['cmd'].split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
+        # Execute the pacman -Sl parsing tail directly with duplicate names across extra & cybexos.
+        tail = script[script.index('lines = '):]
+        sample_lines = (
+            'core linux 6.18.1-1\n'
+            'extra wayfreeze 0.2.0-1\n'
+            'cybexos wayfreeze 0.1.9-1\n'
+            'cybexos cybexos-system 1.0.72-1\n'
+        )
+        out = []
+        ns = {
+            'json': json,
+            'subprocess': SimpleNamespace(check_output=lambda *a, **kw: sample_lines),
+            'print': out.append,
+        }
+        exec(tail, ns)
+        parsed = json.loads(out[0])
+        self.assertEqual(parsed['wayfreeze'], '0.2.0-1')
+        self.assertEqual(parsed['cybexos-system'], '1.0.72-1')
+        self.assertEqual(parsed['linux'], '6.18.1-1')
 
 
 if __name__ == '__main__':
