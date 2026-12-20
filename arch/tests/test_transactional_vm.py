@@ -290,6 +290,12 @@ def install_arch_from_iso(
                 raise BaselineError(f'Cannot install the passing baseline: {error}') from error
             raise InstallError(str(error)) from error
         except Exception as error:
+            is_baseline = bool(rolling and repo_server and repo_server.baseline_repo_dir)
+            is_timeout = isinstance(error, TimeoutError) or type(error).__name__ == 'TIMEOUT'
+            if is_timeout and vm.process is not None and vm.process.isalive():
+                if is_baseline:
+                    raise BaselineError(f'Baseline installer timed out: {error}') from error
+                raise InstallError(f'Candidate installer timed out: {error}') from error
             raise InfraError(f'Installer did not return a guest exit status: {error}') from error
     result = {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
     if rolling and repo_server is not None:
@@ -998,12 +1004,18 @@ def resolve_gates(args: argparse.Namespace) -> list[str]:
 
 
 def check_vm_failure(vm: ArchVM, error: Exception) -> None:
-    """A live guest timeout can fail a trial. Losing QEMU cannot."""
+    """A live guest timeout or guest reboot/crash (-no-reboot exit 0) fails the trial.
+    Abnormal QEMU termination (non-zero exit, signal, or OSError) is an InfraError."""
     if isinstance(error, InfraError):
         raise error
-    if (isinstance(error, VM_EOF)
-            or (isinstance(error, OSError) and not isinstance(error, TimeoutError))
-            or (vm.process is not None and not vm.process.isalive())):
+    if isinstance(error, OSError) and not isinstance(error, TimeoutError):
+        raise InfraError(f'Lost the QEMU guest: {error}') from error
+    if isinstance(error, VM_EOF) or (vm.process is not None and not vm.process.isalive()):
+        exit_status = getattr(vm.process, 'exitstatus', None) if vm.process is not None else None
+        signal_status = getattr(vm.process, 'signalstatus', None) if vm.process is not None else None
+        # With `-no-reboot`, a guest reboot/triple-fault makes QEMU exit cleanly with status 0.
+        if exit_status == 0 and signal_status is None:
+            return
         raise InfraError(f'Lost the QEMU guest: {error}') from error
 
 

@@ -639,12 +639,16 @@ def prepare_canary_baseline(staging: Path, channel: str, mirror_url: str, cache:
     # Never present an expired or held record to the installer as a clearance.
     hold = trust._arch_hold_publication(history, channel=channel, keys=dict(trust.ARCH_CANARY_KEYS))
     previous = hold['testedSnapshotUrl'] or hold.get('lastTestedSnapshotUrl')
-    if not previous or archive_snapshot(previous) == target:
+    if not previous:
         return ''
     if archive_snapshot(previous) > target:
         raise HarnessError('Requested snapshot predates the last passing canary')
 
     passed_repo = hold.get('lastTestedRepoUrl' if hold['hold'] else 'testedRepoUrl')
+    if (archive_snapshot(previous) == target
+            and passed_repo
+            and passed_repo.rstrip('/') == candidate['repoUrl'].rstrip('/')):
+        return ''
     try:
         _materialize_baseline(staging, channel, cache, previous, passed_repo, candidate, raw, fetcher)
     except BaselineError:
@@ -659,11 +663,15 @@ def _materialize_baseline(staging, channel, cache, previous, passed_repo, candid
 
     # A same-day rerun may have passed a different generation since the cache
     # was saved. The signed pair takes precedence over that stale cache.
+    # Use `_arch_publication` (signature + schema + hashes without wall-clock expiry)
+    # so a hold streak longer than 90 days can still reconstruct the last passing baseline.
     cached = cache / f'{trust.arch_snapshot_date(previous)}.json'
     manifest = None
     if cached.is_file():
         cached_raw = cached.read_bytes()
-        cached_manifest = trust.verify_arch_manifest(cached_raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
+        cached_manifest = trust._arch_publication(
+            cached_raw, channel=channel, keys=dict(trust.TRUSTED_KEYS),
+        )
         if not passed_repo or cached_manifest['repoUrl'].rstrip('/') == passed_repo.rstrip('/'):
             manifest, raw = cached_manifest, cached_raw
     if manifest is None:
@@ -676,7 +684,9 @@ def _materialize_baseline(staging, channel, cache, previous, passed_repo, candid
             # build-manifest.json is unsigned. Only the archived offline
             # envelope can authenticate the old database and package hashes.
             raw = fetcher.get(repo_url + '/manifest.json')
-            manifest = trust.verify_arch_manifest(raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
+            manifest = trust._arch_publication(
+                raw, channel=channel, keys=dict(trust.TRUSTED_KEYS),
+            )
             if manifest['repoUrl'].rstrip('/') != repo_url:
                 raise BaselineError('Archived generation differs from the last passing repository')
     if manifest['hold'] or manifest['serial'] > candidate['serial']:

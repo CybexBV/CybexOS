@@ -378,6 +378,15 @@ class Signing(unittest.TestCase):
         previous = self.root / 'previous-hold'
         repo = 'https://download.cybex.net/arch/beta/gen/17/x86_64/'
         previous.write_bytes(subprocess.check_output([*clear, SNAPSHOT, '--tested-repo-url', repo]))
+        # `--clear-hold` shorthand also accepts `--tested-repo-url`.
+        shorthand_cmd = [
+            REPO / 'publish-repo', '--channel', 'beta', '--dry-run', '--key', self.canary,
+            '--keys', keys, '--clear-hold', '--tested-snapshot-url', SNAPSHOT,
+            '--tested-repo-url', repo, '--previous', previous,
+        ]
+        shorthand_out = subprocess.check_output(shorthand_cmd)
+        shorthand_rec = trust.verify_arch_hold(shorthand_out, channel='beta', keys=self.canary_keys)
+        self.assertEqual(shorthand_rec['testedRepoUrl'], repo)
         passed = trust.verify_arch_hold(previous.read_bytes(), channel='beta', keys=self.canary_keys)
         self.assertEqual(passed['testedRepoUrl'], repo)
         invalid = subprocess.run([*cmd, '--mode', 'set', '--hold-reason', 'failed',
@@ -611,7 +620,20 @@ class Signing(unittest.TestCase):
             self.assertEqual(prepare('held-day-zero', signed,
                                      trust.sign_manifest(initial_hold, 'arch-canary-1', self.canary)), '')
             self.assertEqual(prepare('same', signed, previous, SNAPSHOT), '')
-            self.assertEqual(prepare('held-same', newer, history, SNAPSHOT), '')
+            get.assert_not_called()
+            # Same-day generation bump MUST reconstruct the previous passing generation!
+            root = SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX)
+            self.assertEqual(prepare('held-same-new-gen', newer, history, SNAPSHOT, archive=signed), root)
+            self.assertEqual((self.root / 'held-same-new-gen/baseline/channels/beta.json').read_bytes(), signed)
+            self.assertGreater(get.call_count, 0)
+            # Archived baseline older than 90 days still authenticates via _arch_publication.
+            old_manifest = r2_manifest.build_arch_manifest(
+                channel='beta', serial=manifest['serial'], db_sha256=manifest['dbSha256'],
+                db_sig_sha256=manifest['dbSigSha256'], packages=manifest['packages'],
+                published_at='2025-01-01T00:00:00Z', expires_at='2025-04-01T00:00:00Z',
+            )
+            old_signed = trust.sign_manifest(old_manifest, 'arch-2', self.key)
+            self.assertEqual(prepare('expired-archive-baseline', newer, history, archive=old_signed), root)
             with self.assertRaises(Failure):
                 prepare('invalid-hold', signed, signed)
             with self.assertRaises(Failure):
@@ -628,8 +650,6 @@ class Signing(unittest.TestCase):
                                   ('unsigned', b'{}'), ('canary-signed', history)):
                 with self.subTest(name=name), self.assertRaises(vm_harness.BaselineError):
                     prepare(name, newer, history, archive=archive)
-            get.assert_not_called()
-            root = SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX)
             self.assertEqual(prepare('same-generation', signed, previous), root)
             self.assertEqual(prepare('held-same-generation', signed, history), root)
             for name, record in (('rebuild', previous), ('held-rebuild', history)):

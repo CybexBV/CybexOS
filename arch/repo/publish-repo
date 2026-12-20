@@ -145,9 +145,22 @@ def publish(args, work):
     if canary:
         prev_url = (old.get('testedSnapshotUrl') or old.get('lastTestedSnapshotUrl')) if old else None
         prev_repo = (old.get('testedRepoUrl') or old.get('lastTestedRepoUrl')) if old else None
+        tested_repo_url = args.tested_repo_url
+        if args.mode == 'clear' and not tested_repo_url and client is not None:
+            # Default a manual live clear to the verified active offline channel's repoUrl
+            # so a human clear never drops the passing generation identity.
+            live_channel_raw, _ = client.read_channel(f'arch/channels/{args.channel}.json')
+            if live_channel_raw is None:
+                raise Failure(
+                    f'Live arch/channels/{args.channel}.json not found; supply --tested-repo-url.'
+                )
+            live_channel = _arch_publication(
+                live_channel_raw, channel=args.channel, keys=TRUSTED_KEYS,
+            )
+            tested_repo_url = live_channel['repoUrl']
         record = build_arch_hold(channel=args.channel, serial=serial, hold=args.mode == 'set',
                                  reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url,
-                                 tested_repo_url=args.tested_repo_url, last_tested_snapshot_url=prev_url,
+                                 tested_repo_url=tested_repo_url, last_tested_snapshot_url=prev_url,
                                  last_tested_repo_url=prev_repo if args.mode == 'set' else None)
         if (args.mode == 'clear' and prev_url
                 and arch_snapshot_date(args.tested_snapshot_url) < arch_snapshot_date(prev_url)):
@@ -234,15 +247,14 @@ def main():
                         help='allow unsigned test fixtures with --dry-run --bundle only')
     parser.add_argument('--approve-signing', action='store_true')
     args = parser.parse_args()
-    if args.tested_repo_url is not None and not (args.hold_only and args.mode == 'clear'):
-        parser.error('--tested-repo-url requires --hold-only --mode clear')
     if not args.dry_run and (args.previous or args.keys):
         parser.error('Live publication uses the pinned keys and current R2 channel')
     if not args.approve_signing and not (args.dry_run and args.key):
         parser.error('Supply --approve-signing or rehearse with --dry-run --key TEST_KEY')
     if args.bundle:
         args.key_id = args.key_id or DEFAULT_KEY_ID
-        if args.mode or args.tested_snapshot_url is not None or args.key_id == ARCH_CANARY_KEY_ID:
+        if (args.mode or args.tested_snapshot_url is not None
+                or args.tested_repo_url is not None or args.key_id == ARCH_CANARY_KEY_ID):
             parser.error('A repository generation cannot use the canary signer or snapshot')
         if args.allow_unsigned_db and not args.dry_run:
             parser.error('--allow-unsigned-db requires --dry-run. Live bundles require --gpg-key.')
@@ -265,6 +277,8 @@ def main():
         setting_hold = args.mode == 'set'
         if setting_hold and args.tested_snapshot_url is not None:
             parser.error('--mode set cannot advertise a --tested-snapshot-url')
+        if setting_hold and args.tested_repo_url is not None:
+            parser.error('--tested-repo-url requires --mode clear')
         if not setting_hold and not args.tested_snapshot_url:
             parser.error('--mode clear requires --tested-snapshot-url')
     if setting_hold and not (args.hold_reason or '').strip():

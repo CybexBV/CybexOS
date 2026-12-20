@@ -888,6 +888,28 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
         self.assertEqual(listed['full'], list(tvm.GATE_ORDER))
         self.assertEqual(listed['canary'], list(tvm.CANARY_GATES))
 
+    def test_qemu_clean_no_reboot_exit_is_guest_failure_and_day_zero_timeout_is_install_error(self):
+        eof_cls = vm_harness.VM_EOF[0] if vm_harness.VM_EOF else EOFError
+        vm = Mock()
+        vm.process = Mock(exitstatus=0, signalstatus=None)
+        vm.process.isalive.return_value = False
+        # Clean exitstatus=0 under -no-reboot means guest rebooted/triple-faulted -> NOT InfraError.
+        tvm.check_vm_failure(vm, eof_cls('eof'))
+
+        vm.process = Mock(exitstatus=1, signalstatus=None)
+        vm.process.isalive.return_value = False
+        with self.assertRaises(tvm.InfraError):
+            tvm.check_vm_failure(vm, eof_cls('eof'))
+
+        vm_live = Mock()
+        vm_live.disk_serial = 'QA-DISK-1'
+        vm_live.process = Mock()
+        vm_live.process.isalive.return_value = True
+        vm_live.test_keys = None
+        vm_live.run_stdout.side_effect = TimeoutError('installer hung')
+        with self.assertRaises(tvm.InstallError):
+            tvm.install_arch_from_iso(vm_live, encrypted=False, repo_server=None, rolling=False)
+
 
 if __name__ == '__main__':
     unittest.main()
