@@ -33,7 +33,10 @@ PanelWindow {
     property bool workingUsed: false
     property bool replyUsed: false
     onShowHistoryChanged: if (showHistory) historyUsed = true
-    onShowWorkingChanged: if (showWorking) workingUsed = true
+    onShowWorkingChanged: if (showWorking) {
+        workingUsed = true;
+        Qt.callLater(root.focusPanel);
+    }
     onShowReplyChanged: if (showReply) {
         replyUsed = true;
         Qt.callLater(root.focusPanel);

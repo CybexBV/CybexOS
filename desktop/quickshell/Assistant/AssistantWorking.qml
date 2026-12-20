@@ -21,13 +21,14 @@ AssistantSurface {
     readonly property var queued: Assistant.queue
     // Software now owns the install. Its card already provides progress
     // and minimise controls. Stopping the agent cannot cancel the worker.
-    readonly property bool alone: !side && !queued && !Assistant.asideDraft && Assistant.asideAttachments.length === 0
+    readonly property bool alone: !side && !queued
     readonly property bool singleInstall: alone && !!turn && !!turn.installs && turn.installs.length === 1
         && AssistantHelpers.appWorking(turn) && !Assistant.waiting
     readonly property bool singleReview: alone && Assistant.approvals.length === 1
         && Assistant.approvals[0].kind === "install" && !(turn.installs || []).length
     property bool expanded: false
-    onSingleInstallChanged: expanded = false
+    onSingleInstallChanged: if (!singleInstall) expanded = false
+    readonly property bool showAside: expanded || Assistant.asideDraft !== "" || Assistant.asideAttachments.length > 0
     // Room for the side answer, which scrolls within it.
     property real room: 400
     padding: Theme.scaled(14)
@@ -271,8 +272,9 @@ AssistantSurface {
                     required property var modelData
                     width: root.width - root.padding * 2
                     flat: root.singleInstall
-                    offerAside: root.singleInstall && Assistant.canAskAside && !root.expanded
+                    offerAside: root.singleInstall && Assistant.canAskAside && !root.showAside
                     onAskAside: {
+                        Assistant.focusRequested = true;
                         root.expanded = true;
                         Qt.callLater(root.focusInput);
                     }
@@ -464,7 +466,7 @@ AssistantSurface {
 
             Rectangle {
                 width: parent.width
-                visible: Assistant.canAskAside && (!root.singleInstall || root.expanded)
+                visible: Assistant.canAskAside && (!root.singleInstall || root.showAside)
                 height: visible ? Math.max(Theme.scaled(38), asideInput.contentHeight + Theme.scaled(14)) : 0
                 radius: root.innerRadius
                 color: Theme.well
@@ -473,6 +475,7 @@ AssistantSurface {
 
                 TextEdit {
                     id: asideInput
+                    objectName: "assistantAsideInput"
                     anchors.left: parent.left
                     anchors.leftMargin: Theme.scaled(10)
                     anchors.right: asideSend.left

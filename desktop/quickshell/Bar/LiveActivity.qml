@@ -65,7 +65,11 @@ QtObject {
                 pulse: false
             });
         } else if (assistantWorking) {
-            const step = Assistant.turn && Assistant.turn.step ? String(Assistant.turn.step) : "";
+            const app = ((Assistant.turn && Assistant.turn.installs) || []).find(item =>
+                item.state === "installing" || item.state === "removing");
+            const step = app ? (app.state === "removing" ? I18n.format("Removing %1…", [app.app.name])
+                : I18n.format("Installing %1…", [app.app.name]))
+                : Assistant.turn && Assistant.turn.step ? String(Assistant.turn.step) : "";
             list.push({
                 kind: "assistant-busy",
                 tone: "accent",

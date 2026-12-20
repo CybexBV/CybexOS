@@ -40,9 +40,11 @@ AssistantSurface {
     readonly property var suggestion: turn && turn.status === "completed" && turn.suggestedSetting
         ? Guide.rowFor(SearchData.ROWS, turn.suggestedSetting) : null
     readonly property var installs: turn && turn.installs ? turn.installs : []
-    // Avoid duplicating an exact confirmation directly above its card.
+    // Software owns the result. A retry can reverse what the agent said
+    // earlier. Keep the original in History, not above the new result.
     readonly property bool confirmsInstall: installs.length === 1 && !!installs[0].app
-        && answerText.trim().replace(/[.!]$/, "") === I18n.format("%1 is ready", [installs[0].app.name])
+        && (installs[0].attempts > 1 || installs[0].state === "undone"
+            || answerText.trim().replace(/[.!]$/, "") === I18n.format("%1 is ready", [installs[0].app.name]))
     readonly property var changes: turn && turn.changes ? turn.changes.filter(change => change.kind !== "system") : []
     readonly property var routinesMade: turn && turn.routines ? turn.routines : []
     readonly property var steps: turn && turn.steps ? turn.steps : []
@@ -331,6 +333,7 @@ AssistantSurface {
 
                 AssistantMarkdown {
                     id: answer
+                    objectName: "assistantAnswerBody"
                     width: parent.width
                     visible: root.answerText !== "" && !root.confirmsInstall
                     blockRadius: root.innerRadius
@@ -404,7 +407,7 @@ AssistantSurface {
                         wrapMode: Text.Wrap
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
-                        color: SysInfo.nightLightError ? Theme.red : Theme.ok
+                        color: SysInfo.nightLightError ? Theme.redText : Theme.ok
                     }
                 }
 
@@ -609,7 +612,7 @@ AssistantSurface {
                     Repeater {
                         model: root.installs
                         delegate: AssistantChangesInstall {
-                            flat: root.installs.length === 1 && root.confirmsInstall
+                            flat: root.installs.length === 1
                             required property var modelData
                             width: extras.width
                             install: modelData

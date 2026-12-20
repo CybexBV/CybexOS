@@ -185,7 +185,6 @@ Rectangle {
                 visible: root.offerAside
                 glyph: "add"
                 accessibleName: I18n.tr("Ask another question")
-                tip: accessibleName
                 color: "transparent"
                 onTriggered: root.askAside()
             }
@@ -203,6 +202,16 @@ Rectangle {
                 color: "transparent"
                 onTriggered: root.dismiss()
             }
+        }
+
+        Text {
+            visible: root.busy && Assistant.appOnly
+            width: parent.width
+            text: I18n.tr("You can ask another question when Software finishes.")
+            wrapMode: Text.Wrap
+            color: Theme.textMid
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
         }
 
         // Why it failed, or why Undo could not remove it: Flathub's own words.

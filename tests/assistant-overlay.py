@@ -140,7 +140,7 @@ while True:
         reply("Night light reduces blue light. Adjust Warmth to choose how warm the display looks.")
     elif "podcast" in text:
         hold("app-done")
-        reply("Audacity is ready.")
+        reply("I couldn’t install Audacity. Check your connection.")
     elif "transparent" in text:
         target = home / ".config/cybexos/shell.json"
         emit({"type": "assistant", "message": {"content": [
@@ -1167,20 +1167,29 @@ def main():
                 session.click_item("assistantInstallApprove")
                 session.wait(lambda: session.item("assistantInstallMeter").get("visible"), "install progress")
                 session.screenshot("assistant-installing.png")
+                session.click_item("assistantInstallAside")
+                session.wait(lambda: session.item("assistantAsideInput").get("focus"), "focus on another question")
+                session.press("x", "-k", "BackSpace")
+                assert session.item("assistantAsideInput")["focus"], "emptying the field folded it"
+                assert not session.item("assistantMinimise").get("visible"), "install regained the Stop header"
+                session.screenshot("assistant-install-aside.png")
                 result = call.result(timeout=10)
                 assert result["result"]["isError"] and UNREACHABLE in result["result"]["text"], result
             (session.base / "app-done").touch()
             session.wait(lambda: session.item("assistantReply").get("visible")
                          and session.item("assistantInstallRetry").get("visible"), "install failed")
+            assert session.item("assistantAnswerBody")["visible"]
             session.screenshot("assistant-install-failed.png")
             session.click_item("assistantInstallRetry")
             session.wait(lambda: session.shell_state()["busy"], "retry in progress")
-            session.click_item("assistantInstallMinimise")
+            session.wait(lambda: session.item("assistantWorking").get("focus"), "retry takes focus")
+            session.press("-k", "Escape")
             session.wait(lambda: not session.shell_state()["shown"] and session.shell_state()["busy"], "parked retry")
             session.wait(lambda: session.shell_state()["unread"], "retry completion reaches clock")
             session.ipc("work")
             session.wait(lambda: session.item("assistantReply").get("visible")
                          and session.item("assistantInstallOpen").get("visible"), "installed app")
+            assert not session.item("assistantAnswerBody").get("visible"), "retry kept the old error"
             session.screenshot("assistant-installed.png")
             worker.write_text(json.dumps(dict(json.loads(worker.read_text()), fail="Could not remove the app.")))
             session.click_item("assistantInstallUndo")

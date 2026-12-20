@@ -3498,6 +3498,7 @@ var MESSAGES = {
     "Yes": "Ja",
     "Yesterday": "Gisteren",
     "You are offline. Connect to a network to sign in.": "Je bent offline. Verbind met een netwerk om in te loggen.",
+    "You can ask another question when Software finishes.": "Je kunt een nieuwe vraag stellen zodra Software klaar is.",
     "You can close this window and keep working. The menubar shows when the update is ready.": "Je kunt dit venster sluiten en verder werken. De menubalk laat zien wanneer de update klaarstaat.",
     "You can explore offline, too.": "Je kunt ook offline op verkenning gaan.",
     "You can finish setting up any time: open the launcher and search for Welcome.": "Je kunt het instellen op elk moment afmaken: open de launcher en zoek naar Welkom.",
