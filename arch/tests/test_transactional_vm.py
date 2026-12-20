@@ -11,6 +11,7 @@ All VM disks, OVMF vars, QMP sockets, TMPDIR, and XDG_RUNTIME_DIR stay inside
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
 import json
 from pathlib import Path
@@ -154,9 +155,26 @@ def wait_update_state(
             continue
         if state in expected:
             return last
-        if state in ('failed', 'rolled-back', 'interrupted', 'held') and state not in expected:
+        if state in ('failed', 'rolled-back', 'interrupted', 'held', 'recovery-failed') and state not in expected:
+            extra = ''
+            if state == 'recovery-failed':
+                _, diag = vm.command(
+                    "python3 - <<'PY'\n"
+                    'from pathlib import Path\n'
+                    "p = Path('/efi/EFI/CybexOS/grubenv')\n"
+                    "if p.exists():\n"
+                    "    raw = p.read_bytes()\n"
+                    "    print('grubenv len:', len(raw), 'head:', repr(raw[:300]), 'tail:', repr(raw.rstrip(b'#')[-200:]))\n"
+                    "else:\n"
+                    "    print('grubenv missing')\n"
+                    'PY\n'
+                    'ls -la /efi/EFI/CybexOS 2>&1 || true\n'
+                    'journalctl -b -u "systemd-fsck*" -u cybexos-boot-started.service -u cybexos-recover.service -n 40 --no-pager 2>&1 || true',
+                    timeout=30, check=False,
+                )
+                extra = f'\n--- recovery-failed diagnostics ---\n{diag}'
             raise HarnessError(
-                f'Update entered unexpected terminal state {state!r}: {json.dumps(last)[:2000]}'
+                f'Update entered unexpected terminal state {state!r}: {json.dumps(last)[:2000]}{extra}'
             )
         time.sleep(poll_seconds)
     raise HarnessError(
@@ -286,9 +304,18 @@ def install_arch_from_iso(
                 timeout=10800,
             )
         except GuestCommandError as error:
+            log_tail = ''
+            try:
+                _, log_tail = vm.command(
+                    'tail -n 120 /run/cybexos-installer.log 2>/dev/null || true',
+                    timeout=30, check=False,
+                )
+            except Exception:
+                pass
+            detail = f'{error}\n--- /run/cybexos-installer.log ---\n{log_tail}' if log_tail else str(error)
             if rolling and repo_server and repo_server.baseline_repo_dir:
-                raise BaselineError(f'Cannot install the passing baseline: {error}') from error
-            raise InstallError(str(error)) from error
+                raise BaselineError(f'Cannot install the passing baseline: {detail}') from error
+            raise InstallError(detail) from error
         except Exception as error:
             is_baseline = bool(rolling and repo_server and repo_server.baseline_repo_dir)
             is_timeout = isinstance(error, TimeoutError) or type(error).__name__ == 'TIMEOUT'
@@ -874,14 +901,22 @@ def gate_space_exhaustion_guard(vm: ArchVM, *, encrypted: bool) -> dict[str, Any
     root_filler = '/var/tmp/.cybexos-qa-btrfs-fill'
     before_snaps = list_root_snapshots(vm)
 
-    # Sub-check A: ESP free space below 128 MiB threshold.
+    # Sub-check A: ESP free space below 128 MiB threshold (FAT32 max file size is 4 GiB).
     try:
         vm.run_stdout(
-            'avail_k=$(df -Pk /efi | awk \'NR==2 {print $4}\')\n'
-            'fill_k=$((avail_k - 32768))\n'
-            'if [ "$fill_k" -gt 0 ]; then\n'
-            f'  dd if=/dev/zero of={shlex.quote(efi_filler)} bs=1024 count="$fill_k" status=none\n'
-            'fi',
+            'avail_m=$(df -Pm /efi | awk \'NR==2 {print $4}\')\n'
+            'rem=$((avail_m - 32))\n'
+            f'mkdir -p {shlex.quote(efi_filler)}\n'
+            'i=0\n'
+            'while [ "$rem" -gt 0 ]; do\n'
+            '  chunk=$rem\n'
+            '  [ "$chunk" -gt 2048 ] && chunk=2048\n'
+            f'  part="{efi_filler}/part-$i"\n'
+            '  fallocate -l "${chunk}M" "$part" 2>/dev/null '
+            '|| dd if=/dev/zero of="$part" bs=1M count="$chunk" status=none\n'
+            '  rem=$((rem - chunk))\n'
+            '  i=$((i + 1))\n'
+            'done',
             timeout=180,
         )
         previous_tx = request_stage(vm, 'local')
@@ -893,7 +928,7 @@ def gate_space_exhaustion_guard(vm: ArchVM, *, encrypted: bool) -> dict[str, Any
         if list_root_snapshots(vm) != before_snaps:
             raise HarnessError('Low ESP space guard cloned a snapshot before failing')
     finally:
-        vm.command(f'rm -f {shlex.quote(efi_filler)}', timeout=60, check=False)
+        vm.command(f'rm -rf {shlex.quote(efi_filler)}', timeout=60, check=False)
         dismiss_if_finished(vm)
 
     # Sub-check B: Btrfs data free space below 4 GiB threshold.
@@ -1006,7 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--output', type=Path, help='Write JSON qualification evidence here')
     parser.add_argument('--memory-mib', type=int, default=8192)
     parser.add_argument('--cpus', type=int, default=4)
-    parser.add_argument('--disk-size', default='30G')
+    parser.add_argument('--disk-size', default='70G')
     parser.add_argument('--require-kvm', action='store_true')
     parser.add_argument('--keep-artifacts', action='store_true')
     return parser
@@ -1122,6 +1157,47 @@ def run_case(
     return evidence
 
 
+def _make_repo_server(args: argparse.Namespace, gates: list[str]) -> LocalArchRepoServer | None:
+    if not (args.repo_dir is not None or args.channels_dir is not None or args.mirror_url
+            or (args.iso and 'rolling-upgrade-confirm' in gates)):
+        return None
+    return LocalArchRepoServer(
+        repo_dir=args.repo_dir,
+        baseline_repo_dir=args.baseline_repo_dir,
+        baseline_snapshot_url=args.baseline_snapshot_url,
+        channels_dir=args.channels_dir,
+        mirror_url=args.mirror_url,
+        tls=args.tls,
+        canary_channel=args.canary_channel,
+        work_dir=args.work_dir,
+    )
+
+
+def _run_one_trial(
+    args: argparse.Namespace,
+    encrypted: bool,
+    gates: list[str],
+    repo_server: LocalArchRepoServer | None,
+) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+    label = 'encrypted' if encrypted else 'plain'
+    owns_server = repo_server is None
+    with ExitStack() as stack:
+        server = repo_server
+        if owns_server:
+            created = _make_repo_server(args, gates)
+            server = stack.enter_context(created) if created is not None else None
+        try:
+            result = run_case(
+                args, encrypted=encrypted, gates=gates, repo_server=server,
+            )
+        except InstallError as error:
+            result = {'result': 'failed', 'failedGate': 'install', 'error': str(error)[-6000:]}
+        except Exception as error:
+            result = {'result': 'failed', 'error': str(error)[-6000:]}
+        requests = server.summary() if (owns_server and server is not None) else []
+    return label, result, requests
+
+
 def run_trials(args: argparse.Namespace, cases: tuple[bool, ...], gates: list[str], report: dict) -> None:
     with ExitStack() as stack:
         if args.work_dir:
@@ -1134,33 +1210,25 @@ def run_trials(args: argparse.Namespace, cases: tuple[bool, ...], gates: list[st
                 (trial / 'channels' / f'{args.canary_channel}.json').write_bytes(args.canary_manifest.read_bytes())
             args.test_keys = trial / 'trust-keys.json'
             args.channels_dir = trial / 'channels'
-        repo_server: LocalArchRepoServer | None = None
-        if (args.repo_dir is not None or args.channels_dir is not None or args.mirror_url
-                or (args.iso and 'rolling-upgrade-confirm' in gates)):
-            repo_server = stack.enter_context(
-                LocalArchRepoServer(
-                    repo_dir=args.repo_dir,
-                    baseline_repo_dir=args.baseline_repo_dir,
-                    baseline_snapshot_url=args.baseline_snapshot_url,
-                    channels_dir=args.channels_dir,
-                    mirror_url=args.mirror_url,
-                    tls=args.tls,
-                    canary_channel=args.canary_channel,
-                    work_dir=args.work_dir,
-                )
-            )
-        for encrypted in cases:
-            label = 'encrypted' if encrypted else 'plain'
-            try:
-                report['cases'][label] = run_case(
-                    args, encrypted=encrypted, gates=gates, repo_server=repo_server,
-                )
-            except InstallError as error:
-                report['cases'][label] = {'result': 'failed', 'failedGate': 'install', 'error': str(error)[-6000:]}
-            except Exception as error:
-                report['cases'][label] = {'result': 'failed', 'error': str(error)[-6000:]}
-        if repo_server is not None:
-            report['repoProxyRequests'] = repo_server.summary()
+        if len(cases) == 1:
+            created = _make_repo_server(args, gates)
+            repo_server = stack.enter_context(created) if created is not None else None
+            label, result, _ = _run_one_trial(args, cases[0], gates, repo_server)
+            report['cases'][label] = result
+            if repo_server is not None:
+                report['repoProxyRequests'] = repo_server.summary()
+        else:
+            # Give each concurrent VM its own LocalArchRepoServer so baseline_channels()
+            # swaps never race across plain and encrypted installations.
+            all_requests: list[dict[str, Any]] = []
+            with ThreadPoolExecutor(max_workers=len(cases)) as pool:
+                futures = [pool.submit(_run_one_trial, args, enc, gates, None) for enc in cases]
+                for future in futures:
+                    label, result, requests = future.result()
+                    report['cases'][label] = result
+                    all_requests.extend(requests)
+            if all_requests:
+                report['repoProxyRequests'] = all_requests
 
 
 def main(argv: list[str] | None = None) -> int:

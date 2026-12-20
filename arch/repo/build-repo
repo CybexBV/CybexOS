@@ -345,7 +345,14 @@ def main():
     rules = policy()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'USER': os.environ['USER']}
+    jobs = str(os.cpu_count() or 4)
+    env = {
+        'PATH': '/usr/bin:/bin',
+        'LANG': 'C.UTF-8',
+        'USER': os.environ['USER'],
+        'CMAKE_BUILD_PARALLEL_LEVEL': jobs,
+        'MAKEFLAGS': f'-j{jobs}',
+    }
     if args.local_source:
         source = args.local_source.resolve(strict=True)
         if not source.is_dir():

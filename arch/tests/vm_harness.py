@@ -435,7 +435,7 @@ class QMPClient:
 
 def create_qcow2(
     path: Path,
-    size: str = '40G',
+    size: str = '70G',
     *,
     backing_file: Path | None = None,
     env: dict[str, str] | None = None,
@@ -524,6 +524,20 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         self._send(200, data, [('Content-Type', content_type)])
         self.server.record(self.command, self.path, route_name, 200)
 
+    def _serve_cached(self, path: Path, route_name: str) -> None:
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/octet-stream')
+        self.send_header('Content-Length', str(size))
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+        if self.command != 'HEAD':
+            with path.open('rb') as stream:
+                while chunk := stream.read(65536):
+                    self.wfile.write(chunk)
+        self.server.record(self.command, self.path, route_name, 200)
+
     def _proxy_mirror(self, rel_path: str, mirror: str | None = None) -> None:
         mirror = mirror or self.server.mirror_url
         if not mirror:
@@ -538,6 +552,14 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
             self._send(502, b'Invalid upstream mirror URL\n', [('Content-Type', 'text/plain')])
             self.server.record(self.command, self.path, 'mirror', 502)
             return
+        cache_file = None
+        if (self.server.cache_dir is not None and self.command == 'GET'
+                and 'range' not in {k.lower() for k in self.headers}):
+            key = hashlib.sha256(f'{mirror}|{rel_path}'.encode()).hexdigest()
+            cache_file = self.server.cache_dir / key
+            if cache_file.is_file():
+                self._serve_cached(cache_file, 'mirror')
+                return
         conn_cls = (
             http.client.HTTPSConnection
             if parsed.scheme == 'https' else http.client.HTTPConnection
@@ -550,17 +572,54 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         headers = {
             k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS
         }
+        headers_sent = False
         try:
             conn.request(self.command, req_path, headers=headers)
             resp = conn.getresponse()
-            body = resp.read()
+            length = resp.getheader('Content-Length')
             resp_headers = [
                 (k, v) for k, v in resp.getheaders() if k.lower() not in HOP_BY_HOP_HEADERS
             ]
-            self._send(resp.status, body, resp_headers)
+            self.send_response(resp.status)
+            for k, v in resp_headers:
+                self.send_header(k, v)
+            if length is not None:
+                self.send_header('Content-Length', length)
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+            headers_sent = True
+            if self.command != 'HEAD':
+                tmp_cache = None
+                if cache_file is not None and resp.status == 200:
+                    tmp_cache = cache_file.with_name(
+                        f'{cache_file.name}.{os.getpid()}.{threading.get_ident()}.tmp'
+                    )
+                out = tmp_cache.open('wb') if tmp_cache is not None else None
+                try:
+                    total = 0
+                    while chunk := resp.read(65536):
+                        self.wfile.write(chunk)
+                        if out is not None:
+                            out.write(chunk)
+                        total += len(chunk)
+                    if out is not None:
+                        out.close()
+                        out = None
+                        if length is None or total == int(length):
+                            os.replace(tmp_cache, cache_file)
+                        else:
+                            tmp_cache.unlink(missing_ok=True)
+                except BaseException:
+                    if out is not None:
+                        out.close()
+                    if tmp_cache is not None:
+                        tmp_cache.unlink(missing_ok=True)
+                    raise
             self.server.record(self.command, self.path, 'mirror', resp.status)
         except (OSError, http.client.HTTPException) as error:
-            self._send(502, f'Upstream mirror error: {type(error).__name__}\n'.encode())
+            if not headers_sent:
+                self._send(502, f'Upstream mirror error: {type(error).__name__}\n'.encode())
             self.server.record(self.command, self.path, 'mirror', 502)
         finally:
             conn.close()
@@ -862,6 +921,10 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         else:
             self.baseline_url = self.mirror_url or archive_snapshot()
         self.canary_channel = canary_channel
+        self.cache_dir: Path | None = None
+        if work_dir is not None:
+            self.cache_dir = Path(work_dir) / 'mirror-cache'
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.ca_path = None
         self._cert_dir = None
         self.requests: list[dict[str, Any]] = []
@@ -1167,9 +1230,32 @@ for i in range(15):
                 client.send_key('ret')
         self.run_stdout("""
             for n in {1..90}; do
-                cybexos-health desktop-required && exit 0
+                cybexos-health desktop-required >/dev/null 2>&1 && exit 0
                 sleep 2
             done
+            echo "=== cybexos-health desktop-required ===" >&2
+            cybexos-health desktop-required >&2 || true
+            found_user=0
+            for d in /run/user/[0-9]*; do
+                [ -d "$d" ] || continue
+                uid="${d##*/}"
+                user="$(id -nu "$uid" 2>/dev/null || true)"
+                [ -n "$user" ] || continue
+                found_user=1
+                echo "--- user $user ($uid) ---" >&2
+                runuser -u "$user" -- env XDG_RUNTIME_DIR="$d" DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" \
+                    systemctl --user list-units --all --no-pager --no-legend \
+                    'hypr*' 'graphical*' 'quickshell*' >&2 || true
+                runuser -u "$user" -- env XDG_RUNTIME_DIR="$d" DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" \
+                    systemctl --user status --no-pager -n 10 hypridle.service >&2 || true
+                runuser -u "$user" -- env XDG_RUNTIME_DIR="$d" DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" \
+                    journalctl --user -u hypridle.service -n 20 --no-pager >&2 || true
+                runuser -u "$user" -- env XDG_RUNTIME_DIR="$d" DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" \
+                    systemctl --user show-environment 2>/dev/null | grep -E '^(WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|XDG_|DISPLAY=|PATH=)' >&2 || true
+            done
+            if [ "$found_user" -eq 0 ]; then
+                systemctl status sddm.service -n 15 --no-pager >&2 || true
+            fi
             exit 1
         """, timeout=300)
 
