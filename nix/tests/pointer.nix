@@ -89,7 +89,7 @@ in pkgs.testers.runNixOSTest {
       # a lighter backdrop, Hackneyed's outline and shadow register as
       # pointer pixels and sink its share). The pointer plumbing under test
       # does not depend on the look.
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31,"assistantShown":false,"themePalette":{}}''
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31,"themePalette":{}}''
       # The VM's display has a hardware cursor plane, which screen copies
       # leave out; drawn in software, the pointer is in them.
       "d /home/tester/.config/cybexos/hypr 0700 tester users -"

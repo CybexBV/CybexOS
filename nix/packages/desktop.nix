@@ -8,7 +8,7 @@
   wf-recorder, ffmpeg, libva-utils, jq, procps, findutils, gnugrep, gnused, gawk,
   xdg-utils, xdg-terminal-exec, curl, nodejs, iw, iproute2, brightnessctl, playerctl, bluez, upower,
   power-profiles-daemon, gnome-keyring, restic, openssh, age, gnutar, zstd, util-linux, kitty, libxkbcommon, xkeyboard-config,
-  pciutils, librsvg, xsettingsd, xrdb, xsetroot, swaybg, file,
+  pciutils, xsettingsd, xrdb, xsetroot, swaybg, file,
   fetchFromGitHub }:
 let
   lazyvimStarter = fetchFromGitHub {
@@ -81,13 +81,13 @@ in stdenv.mkDerivation {
       "desktop/quickshell" "desktop/hypr" "desktop/defaults"
       # Software's app catalogue and icons; not its maintainer sources.
       "desktop/software/catalogue.json" "desktop/software/icons" "desktop/software/marks/THIRD_PARTY_LICENSES.md"
-      "desktop/icons/hicolor" "desktop/bin" "desktop/bin-src" "assets/brand" "assets/wiz"
+      "desktop/icons/hicolor" "desktop/bin" "desktop/bin-src" "assets/brand"
       "assets/EDM115-newline2.omp.json" "assets/scripts"
       "nix/tests/desktop-runtime.py"
     ] ++ map (name: "desktop/${name}")
       (builtins.filter (lib.hasSuffix ".desktop") (builtins.attrNames (builtins.readDir (source + /desktop))));
   };
-  nativeBuildInputs = [ makeBinaryWrapper gobject-introspection wrapGAppsNoGuiHook librsvg imagemagick ];
+  nativeBuildInputs = [ makeBinaryWrapper gobject-introspection wrapGAppsNoGuiHook ];
   buildInputs = [ python glib networkmanager libsecret gnome-online-accounts
     evolution-data-server libical fwupd glib-networking gsettings-desktop-schemas adwaita-icon-theme ];
   dontWrapGApps = true;
@@ -115,19 +115,6 @@ in stdenv.mkDerivation {
     cp desktop/*.desktop $out/share/applications/
     substituteInPlace $out/share/cybexos/defaults/fastfetch.jsonc \
       --replace-fail @CYBEXOS_FASTFETCH@ $out/share/cybexos/fastfetch/cybexos-large.fastfetch.txt
-    # Whiz idle for fastfetch in kitty (assets/wiz), cropped to him and large
-    # enough for fastfetch to scale down to 9 rows at any font size
-    # (desktop/defaults/fish-config.fish). The lock screen draws no Whiz.
-    mkdir -p $out/share/cybexos/wiz/terminal
-    rsvg-convert --height 640 assets/wiz/idle.svg \
-      | magick png:- -trim +repage $out/share/cybexos/wiz/terminal/idle.png
-    # The assistant's notifications show Whiz in the pose of their news
-    # (docs/assistant.md): finished, waiting for an answer, a routine's
-    # finding, a failure.
-    mkdir -p $out/share/cybexos/wiz/notify
-    for pose in finished needs-input thinking sorry; do
-      rsvg-convert --height 128 --output $out/share/cybexos/wiz/notify/$pose.png assets/wiz/$pose.svg
-    done
     cp -r ${lazyvimStarter} $out/share/cybexos/defaults/nvim
     cp assets/EDM115-newline2.omp.json $out/share/cybexos/defaults/prompt.json
     cp assets/scripts/* $out/bin/
@@ -221,7 +208,7 @@ EOF
     for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml; do
       test -r "$out/share/cybexos/runtime/quickshell/Common/$module"
     done
-    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo magic_arc; do
+    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_silk biometric_halo ask_wave; do
       test -r "$out/share/cybexos/runtime/quickshell/Shaders/$shader.frag.qsb"
     done
     # Precompiled QML/JS bytecode sits beside each file for instant file:// loading.

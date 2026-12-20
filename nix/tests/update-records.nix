@@ -1,7 +1,7 @@
 # Reading update history and build logs without a password (docs/updates.md):
 # in the administrator's own active session, `cybex update history` and
 # `cybex update log` run their root helper through pkexec without a prompt,
-# so Whiz's research doesn't ask again for every command. The update steps
+# so the assistant's research doesn't ask again for every command. The update steps
 # that install nothing (prepare, keep a trial boot, discard) run the routine
 # helper the same way, so Software Update asks once per update, to install it.
 # Installing and other changes still ask, and an account outside wheel is

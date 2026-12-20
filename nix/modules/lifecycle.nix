@@ -126,8 +126,8 @@ in {
             && subject.local && subject.active && subject.isInGroup("wheel")) {
           return polkit.Result.YES;
         }
-        // Reading update history and build logs changes nothing. Whiz runs
-        // each command on its own, so a prompt per read meant typing the
+        // Reading update history and build logs changes nothing. Ask Cybex
+        // runs each command on its own, so a prompt per read meant typing the
         // password again and again.
         // Manual preparation, confirmation and discard never install an
         // update. Applying, restoring and policy changes ask for approval.

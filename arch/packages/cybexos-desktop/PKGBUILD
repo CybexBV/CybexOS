@@ -11,7 +11,7 @@
 # Qt's portable format and are baked here, as on NixOS.
 pkgname=cybexos-desktop
 pkgver=1.0.71
-pkgrel=2
+pkgrel=3
 _lazyvim_commit=803bc181d7c0d6d5eeba9274d9be49b287294d99
 pkgdesc='Cybex OS desktop: Quickshell shell, Hyprland configuration, helpers and apps'
 arch=('x86_64')
@@ -55,8 +55,8 @@ depends=(
 )
 # LocalSend comes from Flathub (org.localsend.localsend_app): Arch does not
 # package it.
-optdepends=('cybexos-assistant: Whiz, the floating assistant')
-makedepends=('git' 'cmake' 'ninja' 'qt6-shadertools' 'librsvg' 'imagemagick' 'python')
+optdepends=('cybexos-assistant: Ask Cybex, the desktop assistant')
+makedepends=('git' 'cmake' 'ninja' 'qt6-shadertools' 'python')
 checkdepends=('qt6-declarative')
 # Releases build the tagged source. CI (arch/repo/build-repo --local-source)
 # sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
@@ -80,15 +80,6 @@ build() {
   ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
     -DCYBEXOS_APPS_PY='"/usr/share/cybexos/cybexos-apps.py"' \
     desktop/bin-src/cybexos-apps-fast.c $LDFLAGS -o "$srcdir/cybexos-apps"
-
-  # Whiz for fastfetch in kitty and for the assistant's notifications.
-  mkdir -p "$srcdir/wiz/terminal" "$srcdir/wiz/notify"
-  rsvg-convert --height 640 assets/wiz/idle.svg \
-    | magick png:- -trim +repage "$srcdir/wiz/terminal/idle.png"
-  local pose
-  for pose in finished needs-input thinking sorry; do
-    rsvg-convert --height 128 --output "$srcdir/wiz/notify/$pose.png" "assets/wiz/$pose.svg"
-  done
 }
 
 check() {
@@ -143,7 +134,6 @@ QML
     desktop/software/marks/THIRD_PARTY_LICENSES.md
   cp -r desktop/software/icons "$share/software/"
   cp -r assets/brand "$share/"
-  cp -r "$srcdir/wiz" "$share/"
 
   install -d "$pkgdir/usr/share/icons" "$pkgdir/usr/share/applications"
   cp -r desktop/icons/hicolor "$pkgdir/usr/share/icons/"

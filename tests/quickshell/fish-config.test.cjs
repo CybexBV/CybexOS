@@ -65,35 +65,26 @@ test("sourcing the fish config spawns nothing unless the shell is interactive",
     }
 });
 
-// Whiz in kitty (docs/branding.md): the default fastfetch config's logo is
-// $CYBEXOS_FASTFETCH_LOGO or the braille logo, and only the interactive
-// `fastfetch` function sets it, to the picture the desktop package renders.
-test("fastfetch draws Whiz only through the variable its default config names", () => {
+// fastfetch shows the Cybex OS logo in braille in every terminal
+// (docs/branding.md): no picture, so no shell function wraps it.
+test("fastfetch draws the braille logo the desktop package names, unwrapped", () => {
     const source = fs.readFileSync(config, "utf8");
     const defaults = fs.readFileSync(path.join(repoDir, "desktop/defaults/fastfetch.jsonc"), "utf8");
     const packaging = fs.readFileSync(path.join(repoDir, "nix/packages/desktop.nix"), "utf8");
     const logo = defaults.split("\n").find(line => line.startsWith('  "logo":'));
-    assert.match(logo, /"source": "\$\{CYBEXOS_FASTFETCH_LOGO:-@CYBEXOS_FASTFETCH@\}"/);
-    // An explicit "file" type would print the picture as text.
+    assert.match(logo, /"source": "@CYBEXOS_FASTFETCH@"/);
+    // An explicit "file" type would print the logo's colour codes as text.
     assert.doesNotMatch(logo, /"type":/);
+    assert.match(packaging, /--replace-fail @CYBEXOS_FASTFETCH@ \$out\/share\/cybexos\/fastfetch\/cybexos-large\.fastfetch\.txt\n/);
     assert.match(defaults, /"type": "os", "key": "\uF313 OS"/,
         "fastfetch's OS row uses the NixOS icon rather than Fedora's");
     assert.ok(!defaults.includes("\uF30A"), "Fedora glyph must not appear in fastfetch defaults");
-    const start = source.indexOf("function fastfetch ");
-    assert.ok(start > source.indexOf("if status is-interactive"), "the function is interactive-only");
-    const body = source.slice(start, source.indexOf("\n    end\n", start));
-    assert.match(body, /set -l wiz \/run\/current-system\/sw\/share\/cybexos\/wiz\/terminal\/idle\.png\n/);
-    assert.match(packaging, /assets\/wiz\/idle\.svg \\\n.* \$out\/share\/cybexos\/wiz\/terminal\/idle\.png\n/);
-    // Where fastfetch cannot draw the picture it prints the file as text:
-    // only a plain call, to a terminal, from a shell kitty itself started.
-    for (const gate of ["test (count $argv) -eq 0", "isatty stdout", "not set -q NO_COLOR",
-        "contains -- $terminal kitty .kitty-wrapped", "'*${CYBEXOS_FASTFETCH_LOGO:-*' <$config"])
-        assert.ok(body.includes(gate), gate);
-    assert.match(body, /CYBEXOS_FASTFETCH_LOGO=\$wiz command fastfetch --logo-height 9\n/);
-    assert.match(body, /else\n +command fastfetch \$argv\n/);
+    assert.doesNotMatch(source, /function fastfetch\b/);
+    for (const text of [source, defaults, packaging])
+        assert.doesNotMatch(text, /CYBEXOS_FASTFETCH_LOGO|share\/cybexos\/wiz\/terminal/);
 });
 
-test("outside kitty, fastfetch runs as typed", { skip: !hasFish && "fish is not installed" }, () => {
+test("fastfetch runs as typed", { skip: !hasFish && "fish is not installed" }, () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fish-fastfetch-"));
     try {
         const bin = path.join(tmp, "bin");

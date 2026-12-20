@@ -86,7 +86,7 @@
         xps-power-ordering = import ./nix/tests/xps-power-ordering.nix {
           inherit nixpkgs pkgs module system;
         };
-        # Codex and Claude Code run, report their pins and offer what Whiz uses.
+        # Codex and Claude Code run, report their pins and offer what Ask Cybex uses.
         agent-clis = import ./nix/tests/agent-clis.nix {
           inherit pkgs;
           inherit (self.packages.${system}) codex claude-code;
@@ -161,7 +161,7 @@
         lid-guard = import ./nix/tests/lid-guard.nix { inherit pkgs; };
         # Settings -> Appearance -> Pointer: a download, Hyprland and the next login.
         pointer = import ./nix/tests/pointer.nix { inherit pkgs module; };
-        # Whiz on the disk unlock screen, the lock screen and in kitty.
+        # The disk unlock screen, the lock screen and fastfetch in kitty.
         plymouth-unlock = import ./nix/tests/plymouth-unlock.nix { inherit pkgs; inherit (self.packages.${system}) plymouth; };
         lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs module; };
         # The login screen's theme in SDDM's own greeter, in every state it shows.

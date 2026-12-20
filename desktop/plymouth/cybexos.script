@@ -250,8 +250,8 @@ fun stop_fake_progress()
 entry.image = Image("entry.png");
 bullet.image = Image("bullet.png");
 
-# The field sits 40 pixels under the logo. The unlock prompt draws no
-# character: Whiz stays in the desktop.
+# The field sits 40 pixels under the logo. The unlock prompt draws nothing
+# else: no picture beside the field.
 global.entry_gap = 40;
 
 entry.sprite = Sprite(entry.image);
