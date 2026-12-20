@@ -169,10 +169,15 @@ class Policy(unittest.TestCase):
     def test_inferred_build_dependencies(self):
         build = BUILD['metadata'](
             b'installed = qt6-base-6.10-1-x86_64\ninstalled = qt6-tools-6.10-1-x86_64\n'
-            b'installed = icu-77.2-1-x86_64\ninstalled = ffmpeg-2:8.0-2-x86_64\n')
+            b'installed = icu-77.2-1-x86_64\ninstalled = ffmpeg-2:8.0-2-x86_64\n'
+            b'installed = onnxruntime-cpu-1.32.0-1-x86_64\n')
+        info = BUILD['metadata'](b'depend = onnxruntime\n')
         libs = ['libicuuc.so.77', 'libavcodec.so.62', 'libQt6Gui.so.6']
-        versions = BUILD['build_versions'](BUILD['metadata'](b''), build, libs, False)
-        self.assertEqual(versions, {'icu': '77.2-1', 'ffmpeg': '2:8.0-2', 'qt6-base': '6.10-1'})
+        versions = BUILD['build_versions'](info, build, libs, False)
+        self.assertEqual(versions, {
+            'icu': '77.2-1', 'ffmpeg': '2:8.0-2', 'onnxruntime-cpu': '1.32.0-1',
+            'qt6-base': '6.10-1',
+        })
 
     @unittest.skipUnless(ZSTD and shutil.which('readelf'), 'needs zstd and readelf')
     def test_titlebars_elf_and_build_id(self):
