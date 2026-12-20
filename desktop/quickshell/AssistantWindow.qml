@@ -68,9 +68,9 @@ PanelWindow {
         if (!keyboardWanted || !boxOpen)
             return;
         if (showReply && replyCard.item)
-            replyCard.item.focusInput();
+            (replyCard.item as AssistantReply).focusInput();
         else if (showWorking && working.item)
-            working.item.focusInput();
+            (working.item as AssistantWorking).focusInput();
     }
 
     onBoxOpenChanged: {
