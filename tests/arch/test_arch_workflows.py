@@ -183,6 +183,41 @@ class ArchWorkflowContractTests(unittest.TestCase):
                 else:
                     self.assertNotIn('--tested-repo-url', args)
 
+    def test_canary_requires_upload_unless_explicitly_disabled(self):
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        self.assertIn('environment: arch-canary', text)
+        setup, publish = text.split('id: publish', 1)
+        self.assertNotIn('secrets.', setup)
+        script = textwrap.dedent(publish.split('run: |', 1)[1].split('      - name:', 1)[0])
+        stub = 'python3() { echo "$3" >> "$RUNNER_TEMP/calls"; }\n'
+        credentials = ('CANARY_SIGNING_KEY', 'CYBEXOS_R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY')
+        for missing in (*credentials, None, 'dry-run'):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                env = dict(PATH=os.environ['PATH'], RUNNER_TEMP=tmp, GITHUB_RUN_ID='1',
+                           GITHUB_OUTPUT=str(root / 'output'), GITHUB_STEP_SUMMARY=str(root / 'summary'),
+                           CANARY_CHANNEL='stable', VM_OUTCOME='success', SNAPSHOT_DATE='2026/12/20',
+                           SNAPSHOT_URL='https://archive.archlinux.org/repos/2026/12/20',
+                           TESTED_REPO_URL='https://download.cybex.net/arch/stable/gen/2/x86_64/',
+                           APPLY_HOLD='false' if missing == 'dry-run' else 'true')
+                env.update({k: '' if k == missing or missing == 'dry-run' else 'fixture' for k in credentials})
+                result = subprocess.run(['bash', '-c', stub + script], cwd=ROOT, env=env,
+                                        capture_output=True, text=True)
+                if missing is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual((root / 'calls').read_text().splitlines(),
+                                     ['arch/repo/publish-repo', 'scripts/github-issue'])
+                    self.assertEqual((root / 'output').read_text().strip(), 'cleared=true')
+                else:
+                    self.assertFalse((root / 'calls').exists())
+                    self.assertFalse((root / 'output').exists())
+                    if missing == 'dry-run':
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn('Upload disabled', (root / 'summary').read_text())
+                    else:
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn('::error::', result.stdout)
+
     def test_arch_canary_yml_never_triggers_nixos_publishes_release_or_pushes_main(self):
         text = (WORKFLOWS / 'arch-canary.yml').read_text(encoding='utf-8')
         self.assertIn('name: Arch canary', text)

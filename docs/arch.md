@@ -247,6 +247,21 @@ a channel manifest, and the release key never signs a hold record.
 - It publishes no release and pushes nothing to `main`. NixOS release checks
   stay manual (dispatched `nixos.yml`, see [releasing.md](releasing.md)).
 
+### Daily upload credentials
+
+The GitHub Actions environment `arch-canary` allows only the `main` branch.
+Use a dedicated Cloudflare R2 token with Object Read & Write access only to
+`cybexos-downloads`. Store the bucket's default S3 endpoint and the token's
+two S3 credentials as environment secrets `CYBEXOS_R2_ENDPOINT`,
+`CYBEXOS_R2_ACCESS_KEY_ID` and `CYBEXOS_R2_SECRET_ACCESS_KEY`. Keep the shared
+host credentials off GitHub. The signing secret `CYBEXOS_CANARY_SIGNING_KEY`
+must match `lifecycle/cybexos/arch-canary-1.pub`.
+
+After rotation, run **Arch canary** on `main` with uploads enabled. Check
+that each channel's signed safety record advances and names the tested
+repository and snapshot. A passing VM with missing credentials fails the
+job. For a test with no writes, dispatch with `apply_hold=false`.
+
 ## Machine settings
 
 `/etc/cybexos/machine.json` is the machine's own declaration: hostname,
