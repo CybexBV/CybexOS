@@ -3326,6 +3326,50 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(corrupt3.read_bytes(), raw3)
         self.assertEqual(corrupt2.read_bytes(), raw2)
 
+        # 4. Manual recovery quarantines BOTH pending.json and arch-boot-journal.json ->
+        #    next boot recover() leaves GRUB untouched and unlocks cleanly!
+        ts = clock['t'] + 100
+        os.replace(state / 'pending.json', state / f'pending.json.lock-stub.{ts}')
+        os.replace(journal_path, state / f'arch-boot-journal.json.manual.{ts}')
+        res_after_manual = engine.recover()
+        self.assertEqual(grubenv_path.read_bytes(), grubenv_before)
+        self.assertNotEqual(res_after_manual['state'], 'recovery-failed')
+        self.assertFalse((state / 'pending.json').exists())
+
+        # 5. Unreadable pending.json (OSError on read_bytes) renames original to .corrupt.<ts>
+        #    instead of overwriting it, and if rename also fails leaves the file untouched!
+        orig_read_bytes = Path.read_bytes
+
+        def _deny_pending_read(path_self):
+            if path_self == state / 'pending.json':
+                raise PermissionError('EACCES')
+            return orig_read_bytes(path_self)
+
+        clock['t'] += 200
+        unreadable_bytes = b'{"secret":"unreadable-evidence"}'
+        (state / 'pending.json').write_bytes(unreadable_bytes)
+        with patch.object(Path, 'read_bytes', autospec=True, side_effect=_deny_pending_read):
+            res_unreadable = engine.recover()
+        self.assertEqual(res_unreadable['state'], 'recovery-failed')
+        preserved_unreadable = state / f'pending.json.corrupt.{clock["t"]}'
+        self.assertTrue(preserved_unreadable.is_file())
+        self.assertEqual(preserved_unreadable.read_bytes(), unreadable_bytes)
+
+        clock['t'] += 10
+        (state / 'pending.json').write_bytes(unreadable_bytes)
+        orig_replace = os.replace
+
+        def _deny_pending_replace(src, dst):
+            if Path(src) == state / 'pending.json':
+                raise OSError('EROFS')
+            return orig_replace(src, dst)
+
+        with (patch.object(Path, 'read_bytes', autospec=True, side_effect=_deny_pending_read),
+              patch.object(staging.os, 'replace', side_effect=_deny_pending_replace)):
+            res_rofs = engine.recover()
+        self.assertEqual(res_rofs['state'], 'recovery-failed')
+        self.assertEqual((state / 'pending.json').read_bytes(), unreadable_bytes)
+
     def test_confirm_rollback_and_locked_awaiting_boot_messages_and_rollback_id_validation(self):
         state = self.root / 'state-confirm-rollback-valid'
         state.mkdir(parents=True)
@@ -3522,13 +3566,20 @@ class ArchStagingTests(unittest.TestCase):
             self.assertFalse((roots / f'{failed_id}-base').exists())
 
         # 2. discard_update after a failed post-blob apply_update where <snap>.json and grub.cfg
-        #    entry still remain (e.g. EFI manifest cleanup transiently failed during apply) removes
+        #    entry still remain (e.g. EFI cleanup transiently failed during apply) removes
         #    /efi/cybexos/snapshots/<snap>.json AND regenerates grub.cfg with default_id=active_id!
         snap3 = rec3['snapshotId']
+        orig_gen = arch_boot.generate_grub_cfg
+        gen_calls = {'n': 0}
+
+        def _fail_second_gen(*args, **kwargs):
+            gen_calls['n'] += 1
+            if gen_calls['n'] >= 2:
+                raise OSError('efi busy')
+            return orig_gen(*args, **kwargs)
+
         with patch.object(arch_boot, 'arm_trial', side_effect=Failure('arm transient')), \
-                patch.object(
-                    arch_boot, 'remove_snapshot_manifest', side_effect=OSError('efi busy'),
-                ):
+                patch.object(arch_boot, 'generate_grub_cfg', side_effect=_fail_second_gen):
             with self.assertRaisesRegex(Failure, 'arm transient'):
                 engine.apply_update(rec3['id'], rec3['reviewToken'])
         manifest3 = efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{snap3}.json'
@@ -3686,7 +3737,8 @@ class ArchStagingTests(unittest.TestCase):
         self.assertFalse(any('locale-gen' in s for s in unshare_cmds))
         engine.discard_update(rec_same['id'])
 
-        # 2. Changing machine.json locale modifies /etc/locale.gen -> runs locale-gen + locale -a!
+        # 2. Changing machine.json locale modifies /etc/locale.gen -> runs locale-gen + locale -a
+        #    and survives apply_update with LANG=de_DE.UTF-8!
         unshare_cmds.clear()
         cfg_de = json.loads((live / 'etc/cybexos/machine.json').read_text())
         cfg_de['locale'] = 'de_DE.UTF-8'
@@ -3695,7 +3747,12 @@ class ArchStagingTests(unittest.TestCase):
         self.assertTrue(any('locale -a' in s for s in unshare_cmds))
         cand_locale_gen = (roots / rec_de['snapshotId'] / 'etc/locale.gen').read_text().splitlines()
         self.assertIn('de_DE.UTF-8 UTF-8', cand_locale_gen)
-        engine.discard_update(rec_de['id'])
+        engine.apply_update(rec_de['id'], rec_de['reviewToken'])
+        applied_locale_conf = (roots / rec_de['snapshotId'] / 'etc/locale.conf').read_text()
+        self.assertIn('LANG=de_DE.UTF-8', applied_locale_conf)
+        (state / 'pending.json').unlink(missing_ok=True)
+        (state / 'arch-boot-journal.json').unlink(missing_ok=True)
+        engine.status(state='idle', reviewToken=None)
 
         # 3. Missing compiled locale from `locale -a` fails stage_update closed!
         unshare_cmds.clear()
@@ -3704,6 +3761,83 @@ class ArchStagingTests(unittest.TestCase):
             engine.stage_update('local', machine_override=cfg_de)
         self.assertTrue(any('locale-gen' in s for s in unshare_cmds))
         self.assertEqual(engine.update_status()['state'], 'failed')
+
+    def test_versioned_provider_constraint_cleanup_retry_and_reconcile_error(self):
+        # 1. Versioned provider: remaining foo-old provides foo=1, candidate foo-new provides
+        #    foo=2, consumer requires foo>=2 -> foo-new MUST be kept!
+        cand = self.root / 'cand-ver-prov'
+        cand.mkdir()
+        write_pacman_pkg(cand, 'consumer', '1.0-1', depends=['foo>=2'])
+        write_pacman_pkg(cand, 'foo-old', '1.0-1', provides=['foo=1'])
+        write_pacman_pkg(cand, 'foo-new', '2.0-1', provides=['foo=2'])
+        removable, kept = staging._filter_removable_packages(cand, ['foo-new'])
+        self.assertEqual(removable, [])
+        self.assertEqual(kept, ['foo-new'])
+        # If remaining foo-old instead provides foo=2.1, foo-new can be removed cleanly!
+        write_pacman_pkg(cand, 'foo-old', '2.1-1', provides=['foo=2.1'])
+        shutil.rmtree(cand / 'usr/lib/sysimage/pacman/local/foo-old-1.0-1')
+        removable2, kept2 = staging._filter_removable_packages(cand, ['foo-new'])
+        self.assertEqual(removable2, ['foo-new'])
+        self.assertEqual(kept2, [])
+
+        # 2. _cleanup_efi_snapshot regenerates grub.cfg BEFORE unlinking manifest so a GRUB
+        #    error leaves the manifest intact and a retry succeeds.
+        state = self.root / 'state-efi-retry'
+        state.mkdir()
+        efi_dir = self.root / 'efi-retry'
+        efi_dir.mkdir()
+        other_snap = '2'
+        arch_boot.install_snapshot_blobs(
+            efi_dir, self.live_root, self.active_id, cybexos_version='2.0.0',
+            kernel_version='6.13.5-arch1-1', root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678', created_at=int(FIXED_NOW.timestamp()),
+        )
+        arch_boot.install_snapshot_blobs(
+            efi_dir, self.live_root, other_snap, cybexos_version='2.0.1',
+            kernel_version='6.13.5-arch1-1', root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678', created_at=int(FIXED_NOW.timestamp()) + 1,
+        )
+        arch_boot.generate_grub_cfg(
+            efi_dir, arch_boot.load_snapshots(efi_dir), default_id=self.active_id,
+            check_script=False,
+        )
+
+        def fake_snap_run(*args, **kwargs):
+            if len(args) >= 5 and args[0] == 'btrfs' and args[1] == 'subvolume' and args[2] == 'snapshot':
+                src_idx = 4 if args[3] == '-r' else 3
+                shutil.copytree(Path(args[src_idx]), Path(args[src_idx + 1]), symlinks=True)
+            elif len(args) >= 4 and args[0] == 'btrfs' and args[1] == 'subvolume' and args[2] == 'delete':
+                shutil.rmtree(Path(args[3]), ignore_errors=True)
+            return ''
+
+        engine = staging.ArchStagingEngine(
+            state=state, roots_dir=self.roots_dir, live_root=self.live_root, efi_dir=efi_dir,
+            manifest_keys=self.keys, hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5), run=fake_snap_run,
+            active_root_fn=lambda: self.active_id, boot_id_fn=lambda: 'boot-1',
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda c, tx: None, root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678', check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        manifest_other = efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{other_snap}.json'
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('grub disk full')):
+            with self.assertRaisesRegex(Failure, 'grub disk full'):
+                engine._cleanup_efi_snapshot(other_snap, self.active_id)
+        self.assertTrue(manifest_other.is_file(), 'manifest must remain on failed GRUB regen')
+        engine._cleanup_efi_snapshot(other_snap, self.active_id)
+        self.assertFalse(manifest_other.exists())
+        self.assertNotIn(f'{arch_boot.ENTRY_PREFIX}{other_snap}',
+                         (efi_dir / arch_boot.GRUB_CFG_REL).read_text())
+
+        # 3. Unexpected etc_merge.reconcile error inside apply_update transitions cleanly to
+        #    'failed' and concludes the transaction instead of stranding in 'activating'!
+        rec = engine.stage_update('local')
+        with patch.object(staging.etc_merge, 'reconcile', side_effect=OSError('I/O error')):
+            with self.assertRaises(OSError):
+                engine.apply_update(rec['id'], rec['reviewToken'])
+        self.assertEqual(engine.update_status()['state'], 'failed')
+        self.assertTrue((state / 'transactions' / rec['id'] / 'outcome.json').is_file())
 
 
 if __name__ == '__main__':

@@ -149,10 +149,19 @@ a lock it wrote. To recover by hand:
    `saved_entry`.
 3. Look at the kept original, if there is one:
    `sudo ls -l /var/lib/cybexos/pending.json.corrupt*`. Keep it for a bug
-   report. Then move the lock aside under a name of its own:
-   `sudo mv -n /var/lib/cybexos/pending.json /var/lib/cybexos/pending.json.lock-stub`.
-   Never move it onto `pending.json.corrupt`: that would replace the original
-   with the lock.
+   report. Then move the lock — and any leftover boot journal — aside under
+   unique timestamped names:
+   ```bash
+   ts=$(date +%s)
+   sudo mv -n /var/lib/cybexos/pending.json "/var/lib/cybexos/pending.json.lock-stub.$ts"
+   if [ -e /var/lib/cybexos/arch-boot-journal.json ]; then
+     sudo mv -n /var/lib/cybexos/arch-boot-journal.json "/var/lib/cybexos/arch-boot-journal.json.manual.$ts"
+   fi
+   ```
+   Never move `pending.json` onto `pending.json.corrupt`: that would replace
+   the original with the lock. Quarantining `arch-boot-journal.json` keeps the
+   next boot from replaying an interrupted boot change after you have verified
+   GRUB by hand.
 4. Password changes work again at once, and `cybex update stage both`
    prepares a fresh update.
 

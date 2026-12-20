@@ -646,15 +646,130 @@ def _needed_provider_pins(
     return selected
 
 
+_DEP_CONSTRAINT_RE = re.compile(r'^([^<>=]+?)(>=|<=|=|>|<)(.+)$')
+
+
+class _EtcConflictPause(Failure):
+    """Internal sentinel keeping deployment `ready` when apply pauses on `/etc` conflicts."""
+
+
+def _parse_version_constraint(raw: str) -> tuple[str, str, str]:
+    """Parse an Arch dependency or provides token into `(name, op, version)`."""
+    text = raw.strip()
+    if not text:
+        return '', '', ''
+    match = _DEP_CONSTRAINT_RE.fullmatch(text)
+    if match:
+        return match.group(1).strip(), match.group(2), match.group(3).strip()
+    return arch_software._strip_dep_name(text), '', ''
+
+
+def _split_evr(version: str) -> tuple[int, str, str | None]:
+    """Split an Arch `[epoch:]pkgver[-pkgrel]` string into `(epoch, pkgver, pkgrel)`."""
+    epoch = 0
+    rest = version.strip()
+    if ':' in rest:
+        epoch_str, after = rest.split(':', 1)
+        if epoch_str.isdigit():
+            epoch = int(epoch_str)
+            rest = after
+    if '-' in rest:
+        pkgver, pkgrel = rest.rsplit('-', 1)
+        return epoch, pkgver, pkgrel
+    return epoch, rest, None
+
+
+def _rpmvercmp(a: str, b: str) -> int:
+    """Faithful port of pacman/libalpm `rpmvercmp` segment comparison."""
+    if a == b:
+        return 0
+    ia, ib = 0, 0
+    la, lb = len(a), len(b)
+    while ia < la and ib < lb:
+        while ia < la and not a[ia].isalnum():
+            ia += 1
+        while ib < lb and not b[ib].isalnum():
+            ib += 1
+        if ia == la or ib == lb:
+            break
+        sa, sb = ia, ib
+        if a[ia].isdigit():
+            while ia < la and a[ia].isdigit():
+                ia += 1
+            while ib < lb and b[ib].isdigit():
+                ib += 1
+            isnum = True
+        else:
+            while ia < la and a[ia].isalpha():
+                ia += 1
+            while ib < lb and b[ib].isalpha():
+                ib += 1
+            isnum = False
+        seg_a, seg_b = a[sa:ia], b[sb:ib]
+        if not seg_b:
+            return 1 if isnum else -1
+        if isnum:
+            num_a = seg_a.lstrip('0') or '0'
+            num_b = seg_b.lstrip('0') or '0'
+            if len(num_a) != len(num_b):
+                return 1 if len(num_a) > len(num_b) else -1
+            if num_a != num_b:
+                return 1 if num_a > num_b else -1
+        elif seg_a != seg_b:
+            return 1 if seg_a > seg_b else -1
+    if ia == la and ib == lb:
+        return 0
+    # Trailing characters: non-alnum/digit beats end, alpha loses to end per alpm.
+    if (ia == la and ib < lb and not b[ib].isalpha()) or (ia < la and a[ia].isalpha()):
+        return -1
+    return 1
+
+
+def _arch_vercmp(a: str, b: str) -> int:
+    """Compare two Arch package versions following libalpm `alpm_pkg_vercmp`."""
+    if a == b:
+        return 0
+    ea, va, ra = _split_evr(a)
+    eb, vb, rb = _split_evr(b)
+    if ea != eb:
+        return 1 if ea > eb else -1
+    cmp_ver = _rpmvercmp(va, vb)
+    if cmp_ver != 0:
+        return cmp_ver
+    if ra is None or rb is None:
+        return 0
+    return _rpmvercmp(ra, rb)
+
+
+def _satisfies_version(prov_ver: str | None, op: str, req_ver: str) -> bool:
+    """Return True if a provider version satisfies an Arch dependency constraint."""
+    if not op:
+        return True
+    if not prov_ver or not req_ver:
+        return False
+    cmp_res = _arch_vercmp(prov_ver, req_ver)
+    if op == '=':
+        return cmp_res == 0
+    if op == '>=':
+        return cmp_res >= 0
+    if op == '<=':
+        return cmp_res <= 0
+    if op == '>':
+        return cmp_res > 0
+    if op == '<':
+        return cmp_res < 0
+    return False
+
+
 def _read_versioned_db_meta(
     candidate_root: str | Path,
-) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """Read versioned `%DEPENDS%` and versioned `%PROVIDES%` names from pacman local DB."""
+) -> tuple[dict[str, list[tuple[str, str, str]]], dict[str, list[tuple[str, str | None]]]]:
+    """Read raw versioned `%DEPENDS%` and `%PROVIDES%` entries from a pacman local DB."""
     local_dir = Path(candidate_root) / arch_software.PACMAN_LOCAL_REL
-    versioned_deps: dict[str, set[str]] = {}
-    versioned_provides: dict[str, set[str]] = {}
+    deps_by_pkg: dict[str, list[tuple[str, str, str]]] = {}
+    provs_by_pkg: dict[str, list[tuple[str, str | None]]] = {}
     if not local_dir.is_dir():
-        return versioned_deps, versioned_provides
+        return deps_by_pkg, provs_by_pkg
     for entry in sorted(local_dir.iterdir()):
         desc_path = entry / 'desc'
         if not entry.is_dir() or not desc_path.is_file():
@@ -666,21 +781,21 @@ def _read_versioned_db_meta(
         if not names:
             continue
         pkg = names[0]
-        v_deps = {
-            arch_software._strip_dep_name(raw)
+        pkg_ver = (sections.get('VERSION') or [''])[0].strip() or None
+        parsed_deps = [
+            parsed
             for raw in (sections.get('DEPENDS') or [])
-            if any(op in raw for op in ('<', '>', '=')) and arch_software._strip_dep_name(raw)
-        }
-        if v_deps:
-            versioned_deps[pkg] = v_deps
-        v_provs = {
-            arch_software._strip_dep_name(raw)
-            for raw in (sections.get('PROVIDES') or [])
-            if '=' in raw and arch_software._strip_dep_name(raw)
-        }
-        if v_provs:
-            versioned_provides[pkg] = v_provs
-    return versioned_deps, versioned_provides
+            if (parsed := _parse_version_constraint(raw))[0]
+        ]
+        if parsed_deps:
+            deps_by_pkg[pkg] = parsed_deps
+        parsed_provs: list[tuple[str, str | None]] = [(pkg, pkg_ver)]
+        for raw in (sections.get('PROVIDES') or []):
+            p_name, p_op, p_ver = _parse_version_constraint(raw)
+            if p_name:
+                parsed_provs.append((p_name, p_ver if p_op == '=' and p_ver else None))
+        provs_by_pkg[pkg] = parsed_provs
+    return deps_by_pkg, provs_by_pkg
 
 
 def _filter_removable_packages(
@@ -693,9 +808,9 @@ def _filter_removable_packages(
     """Split `remove_candidates` into `(safe_to_remove, kept_for_deps)`.
 
     Inspects the candidate root's pacman local DB and keeps any candidate still
-    required by a remaining installed package (directly by package name or as
-    the sole remaining provider of a required capability), iterating to a fixed
-    point so transitive dependencies of kept packages are preserved as well.
+    required by a remaining installed package (honoring exact Arch version
+    constraints on `%DEPENDS%` and `%PROVIDES%`), iterating to a fixed point so
+    transitive dependencies of kept packages are preserved as well.
     """
     if not remove_candidates:
         return [], []
@@ -703,9 +818,30 @@ def _filter_removable_packages(
         installed_db if installed_db is not None else arch_software.read_local_db(candidate_root)
     )
     if installed_db is None:
-        versioned_deps_by_pkg, versioned_provs_by_pkg = _read_versioned_db_meta(candidate_root)
+        deps_by_pkg, provs_by_pkg = _read_versioned_db_meta(candidate_root)
     else:
-        versioned_deps_by_pkg, versioned_provs_by_pkg = {}, {}
+        deps_by_pkg, provs_by_pkg = {}, {}
+
+    def _pkg_deps(pkg: str) -> list[tuple[str, str, str]]:
+        if pkg in deps_by_pkg:
+            return deps_by_pkg[pkg]
+        return [
+            _parse_version_constraint(dep)
+            for dep in (installed[pkg].get('depends') or ())
+            if dep
+        ]
+
+    def _pkg_provs(pkg: str) -> list[tuple[str, str | None]]:
+        if pkg in provs_by_pkg:
+            return provs_by_pkg[pkg]
+        meta = installed[pkg]
+        ver = str(meta.get('version') or '').strip() or None
+        provs: list[tuple[str, str | None]] = [(pkg, ver)]
+        for raw in (meta.get('provides') or ()):
+            p_name, p_op, p_ver = _parse_version_constraint(raw)
+            if p_name:
+                provs.append((p_name, p_ver if p_op == '=' and p_ver else None))
+        return provs
 
     extra_remove = set(also_removing)
     removable: list[str] = [
@@ -717,39 +853,38 @@ def _filter_removable_packages(
     while removable:
         removal_set = extra_remove | set(removable)
         remaining = set(installed) - removal_set
-        remaining_providers: dict[str, set[str]] = {}
-        remaining_versioned_providers: dict[str, set[str]] = {}
-        unversioned_reqs: set[str] = set()
-        versioned_reqs: set[str] = set()
+        remaining_provs: dict[str, list[str | None]] = {}
+        requirements: list[tuple[str, str, str]] = []
 
         for pkg in remaining:
-            meta = installed[pkg]
-            remaining_providers.setdefault(pkg, set()).add(pkg)
-            remaining_versioned_providers.setdefault(pkg, set()).add(pkg)
-            for prov in meta.get('provides') or ():
-                remaining_providers.setdefault(prov, set()).add(pkg)
-            for v_prov in versioned_provs_by_pkg.get(pkg, ()):
-                remaining_versioned_providers.setdefault(v_prov, set()).add(pkg)
-            pkg_ver_deps = versioned_deps_by_pkg.get(pkg, set())
-            versioned_reqs.update(pkg_ver_deps)
-            for dep in meta.get('depends') or ():
-                if dep not in pkg_ver_deps:
-                    unversioned_reqs.add(dep)
+            for cap_name, cap_ver in _pkg_provs(pkg):
+                remaining_provs.setdefault(cap_name, []).append(cap_ver)
+            requirements.extend(_pkg_deps(pkg))
+
+        unsatisfied_reqs = [
+            (dep_name, op, req_ver)
+            for dep_name, op, req_ver in requirements
+            if dep_name and not any(
+                _satisfies_version(prov_ver, op, req_ver)
+                for prov_ver in remaining_provs.get(dep_name, ())
+            )
+        ]
 
         newly_kept: list[str] = []
         next_removable: list[str] = []
         for cand in removable:
-            meta = installed[cand]
-            cand_caps = {cand, *(meta.get('provides') or ())}
+            cand_provs = _pkg_provs(cand)
             needed = False
-            for cap in cand_caps:
-                if cap in versioned_reqs and (
-                    cap == cand or not remaining_versioned_providers.get(cap)
-                ):
-                    needed = True
-                    break
-                if cap in unversioned_reqs and not remaining_providers.get(cap):
-                    needed = True
+            for dep_name, op, req_ver in unsatisfied_reqs:
+                for cap_name, cap_ver in cand_provs:
+                    if cap_name != dep_name:
+                        continue
+                    # Keep if candidate satisfies the constraint, OR conservatively
+                    # if the DB lacks exact provider versions for a versioned dep.
+                    if _satisfies_version(cap_ver, op, req_ver) or (op and cap_ver is None):
+                        needed = True
+                        break
+                if needed:
                     break
             if needed:
                 newly_kept.append(cand)
@@ -2698,19 +2833,35 @@ class ArchStagingEngine:
         if active_id is not None and snap_id == active_id:
             return
         manifest_path = self.efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{snap_id}.json'
-        if not manifest_path.exists() and not manifest_path.is_symlink():
-            return
-        if arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id):
-            remaining = arch_boot.load_snapshots(self.efi_dir)
-            if remaining:
-                arch_boot.generate_grub_cfg(
-                    self.efi_dir,
-                    remaining,
-                    default_id=active_id,
-                    check_script=self.check_grub_script,
-                    grub_script_check=self.grub_script_check,
-                    run=self._grub_runner(),
+        has_manifest = manifest_path.exists() or manifest_path.is_symlink()
+        grub_cfg_path = self.efi_dir / arch_boot.GRUB_CFG_REL
+        grub_refs_snap = False
+        if grub_cfg_path.is_file():
+            with contextlib.suppress(OSError):
+                grub_refs_snap = f'{arch_boot.ENTRY_PREFIX}{snap_id}' in grub_cfg_path.read_text(
+                    encoding='utf-8', errors='replace',
                 )
+        if not has_manifest and not grub_refs_snap:
+            return
+        # When grub.cfg already references `snap_id`, regenerate grub.cfg excluding `snap_id`
+        # BEFORE unlinking its manifest so a transient GRUB error leaves the manifest intact
+        # for retry. If grub.cfg never referenced `snap_id` (e.g., apply failed before writing
+        # grub.cfg), remove the orphaned manifest directly.
+        remaining = [
+            snap for snap in arch_boot.load_snapshots(self.efi_dir)
+            if snap.get('id') != snap_id
+        ]
+        if grub_refs_snap and remaining:
+            arch_boot.generate_grub_cfg(
+                self.efi_dir,
+                remaining,
+                default_id=active_id,
+                check_script=self.check_grub_script,
+                grub_script_check=self.grub_script_check,
+                run=self._grub_runner(),
+            )
+        if has_manifest:
+            arch_boot.remove_snapshot_manifest(self.efi_dir, snap_id)
 
     def _regenerate_candidate_locales(
         self,
@@ -2997,52 +3148,60 @@ class ArchStagingEngine:
                 self.status(state='activating', phase='Reconciling /etc and preparing boot entry')
 
                 # 3-way /etc reconciliation (base = <cur>-base, live = /, cand = <txn>).
-                cand_wins = (
-                    etc_merge.DEFAULT_CANDIDATE_WINS | {'cybexos/machine.json'}
-                    if record.get('machineOverride')
-                    else etc_merge.DEFAULT_CANDIDATE_WINS
-                )
+                cand_wins = set(etc_merge.DEFAULT_CANDIDATE_WINS)
+                if record.get('machineOverride'):
+                    cand_wins.add('cybexos/machine.json')
+                    cand_machine = read(candidate_path / 'etc/cybexos/machine.json', {}) or {}
+                    live_machine = read(self.live_root / 'etc/cybexos/machine.json', {}) or {}
+                    if isinstance(cand_machine, dict) and isinstance(live_machine, dict):
+                        if cand_machine.get('locale') != live_machine.get('locale'):
+                            cand_wins.update({'locale.conf', 'locale.gen'})
+                        if cand_machine.get('timezone') != live_machine.get('timezone'):
+                            cand_wins.add('localtime')
+                        if cand_machine.get('keymap') != live_machine.get('keymap'):
+                            cand_wins.add('vconsole.conf')
                 conflicts_dir = self.state / 'etc-conflicts'
-                with _public_umask(0o022):
-                    merge_report = etc_merge.reconcile(
-                        base_path / 'etc',
-                        self.live_root / 'etc',
-                        candidate_path / 'etc',
-                        policy=merge_policy,
-                        conflict_report_path=self.conflicts_path,
-                        conflict_staging_dir=conflicts_dir,
-                        candidate_wins=cand_wins,
-                        fail_on_conflict=effective_resolution is None,
-                    )
-
-                # Fail closed on real /etc conflicts unless user chose an explicit resolution.
-                # Keep the deployment ready with its valid reviewToken so the user can apply
-                # immediately with --etc-conflict keep-mine|take-new.
-                if merge_report['conflicts'] and effective_resolution is None:
-                    conflict_paths = [c['livePath'] for c in merge_report['conflicts']]
-                    tx_id = record['id']
-                    tok = record['reviewToken']
-                    scope_name = record.get('scope') or 'both'
-                    message = (
-                        'Configuration conflict(s) in /etc require resolution before applying: '
-                        + ', '.join(conflict_paths[:5])
-                        + f'. Inspect {self.conflicts_path} (proposed files saved under '
-                        + f'{conflicts_dir}), then run '
-                        + f"'cybex update apply {tx_id} {tok} --etc-conflict keep-mine' or "
-                        + f"'cybex update apply {tx_id} {tok} --etc-conflict take-new' "
-                        + f"(or re-stage with 'cybex update stage {scope_name} "
-                        + "--etc-conflict keep-mine|take-new')."
-                    )
-                    self.status(
-                        state='ready',
-                        phase='Apply paused due to /etc configuration conflicts.',
-                        error=message,
-                        etcConflicts=merge_report['conflicts'],
-                        reviewToken=tok,
-                    )
-                    raise Failure(message)
 
                 try:
+                    with _public_umask(0o022):
+                        merge_report = etc_merge.reconcile(
+                            base_path / 'etc',
+                            self.live_root / 'etc',
+                            candidate_path / 'etc',
+                            policy=merge_policy,
+                            conflict_report_path=self.conflicts_path,
+                            conflict_staging_dir=conflicts_dir,
+                            candidate_wins=cand_wins,
+                            fail_on_conflict=effective_resolution is None,
+                        )
+
+                    # Fail closed on real /etc conflicts unless user chose an explicit resolution.
+                    # Keep the deployment ready with its valid reviewToken so the user can apply
+                    # immediately with --etc-conflict keep-mine|take-new.
+                    if merge_report['conflicts'] and effective_resolution is None:
+                        conflict_paths = [c['livePath'] for c in merge_report['conflicts']]
+                        tx_id = record['id']
+                        tok = record['reviewToken']
+                        scope_name = record.get('scope') or 'both'
+                        message = (
+                            'Configuration conflict(s) in /etc require resolution before applying: '
+                            + ', '.join(conflict_paths[:5])
+                            + f'. Inspect {self.conflicts_path} (proposed files saved under '
+                            + f'{conflicts_dir}), then run '
+                            + f"'cybex update apply {tx_id} {tok} --etc-conflict keep-mine' or "
+                            + f"'cybex update apply {tx_id} {tok} --etc-conflict take-new' "
+                            + f"(or re-stage with 'cybex update stage {scope_name} "
+                            + "--etc-conflict keep-mine|take-new')."
+                        )
+                        self.status(
+                            state='ready',
+                            phase='Apply paused due to /etc configuration conflicts.',
+                            error=message,
+                            etcConflicts=merge_report['conflicts'],
+                            reviewToken=tok,
+                        )
+                        raise _EtcConflictPause(message)
+
                     resolved_conflicts: list[dict[str, Any]] = []
                     if merge_report['conflicts'] and effective_resolution is not None:
                         resolved_conflicts = [
@@ -3202,6 +3361,8 @@ class ArchStagingEngine:
                         grub_script_check=self.grub_script_check,
                         run=self._grub_runner(),
                     )
+                except _EtcConflictPause as pause:
+                    raise Failure(str(pause)) from None
                 except BaseException as act_error:
                     with contextlib.suppress(Failure, OSError):
                         self._cleanup_efi_snapshot(record['snapshotId'], active_id)
@@ -3356,11 +3517,11 @@ class ArchStagingEngine:
             pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked'
         ):
             raise Failure('No running trial deployment to confirm.')
-        _validate_pending_record(pending, expected_phases=('boot',))
         if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
             raise Failure(
                 'This pending deployment is locked in recovery-failed; recover it before confirming.'
             )
+        _validate_pending_record(pending, expected_phases=('boot',))
         if self.boot_id() == pending.get('bootId'):
             raise Failure('Confirmation requires a fresh boot into the updated snapshot.')
         active_id = self.active_root_id()
@@ -3662,18 +3823,69 @@ class ArchStagingEngine:
                         phase='Interrupted before applying; running system retained. Stage again.',
                         reviewToken=None,
                     )
+                elif (current.get('state') == 'recovery-failed'
+                      and active_id is not None
+                      and not self.boot_journal_path.exists()):
+                    try:
+                        boot_state = arch_boot.read_boot_state(self.efi_dir)
+                    except (Failure, OSError):
+                        boot_state = {}
+                    if (boot_state.get('savedEntry') == arch_boot.entry_id(active_id)
+                            and not boot_state.get('nextEntry')):
+                        self.status(
+                            state='idle',
+                            phase='Manual recovery verified; running system is ready.',
+                            error='',
+                            recovery='',
+                            reviewToken=None,
+                        )
                 return {
                     'state': read(self.status_path, {}).get('state', 'idle'),
                     'journal': journal_res,
                 }
 
+            def _manual_recovery_guidance(preserved_path: Path | None) -> str:
+                prefix = (
+                    f'Original pending.json preserved at {preserved_path}. '
+                    if preserved_path is not None
+                    else ''
+                )
+                return (
+                    prefix
+                    + 'Inspect `findmnt -n -o SOURCE /` and '
+                    '`grub-editenv /efi/EFI/CybexOS/grubenv list`, verify `saved_entry` matches '
+                    'the running root and `next_entry` is empty, then move '
+                    f'{self.pending_path} (and {self.boot_journal_path} if present) aside to '
+                    'distinct timestamped backup names without overwriting pending.json.corrupt*.'
+                )
+
             try:
                 raw_pending_bytes = self.pending_path.read_bytes()
             except OSError as error:
+                ts = int(self.now())
+                corrupt_path = self.state / f'pending.json.corrupt.{ts}'
+                seq = 1
+                while corrupt_path.exists() or corrupt_path.is_symlink():
+                    corrupt_path = self.state / f'pending.json.corrupt.{ts}.{seq}'
+                    seq += 1
+                try:
+                    os.replace(self.pending_path, corrupt_path)
+                    syncdir(self.state)
+                except OSError:
+                    # Leave the unreadable file untouched rather than destroying evidence!
+                    self.status(
+                        state='recovery-failed',
+                        phase='Pending deployment record is unreadable; password changes remain locked.',
+                        error=str(error),
+                        recovery=_manual_recovery_guidance(None),
+                        reviewToken=None,
+                    )
+                    return {'state': 'recovery-failed', 'error': str(error)}
                 return self._lock_pending_recovery_failed(
                     None,
                     phase='Pending deployment record is unreadable; password changes remain locked.',
                     error=str(error),
+                    recovery=_manual_recovery_guidance(corrupt_path),
                 )
 
             try:
@@ -3684,11 +3896,7 @@ class ArchStagingEngine:
                     None,
                     phase='Pending deployment record is unreadable; password changes remain locked.',
                     error=str(error),
-                    recovery=(
-                        f'Original pending.json preserved at {corrupt_path}. '
-                        'Inspect `findmnt /` and `/efi/EFI/CybexOS/grubenv`, verify the intended '
-                        f'default boot entry, then remove {self.pending_path}.'
-                    ),
+                    recovery=_manual_recovery_guidance(corrupt_path),
                 )
             if not isinstance(pending, dict):
                 corrupt_path = self._preserve_corrupt_pending(raw_pending_bytes)
@@ -3696,11 +3904,7 @@ class ArchStagingEngine:
                     None,
                     phase='Pending deployment record is malformed; password changes remain locked.',
                     error='Malformed pending.json: expected a JSON object.',
-                    recovery=(
-                        f'Original pending.json preserved at {corrupt_path}. '
-                        'Inspect `findmnt /` and `/efi/EFI/CybexOS/grubenv`, verify the intended '
-                        f'default boot entry, then remove {self.pending_path}.'
-                    ),
+                    recovery=_manual_recovery_guidance(corrupt_path),
                 )
 
             already_locked = (
@@ -3721,11 +3925,7 @@ class ArchStagingEngine:
             except Failure as error:
                 if not already_locked:
                     corrupt_path = self._preserve_corrupt_pending(raw_pending_bytes)
-                    guidance = (
-                        f'Original pending.json preserved at {corrupt_path}. '
-                        'Inspect `findmnt /` and `/efi/EFI/CybexOS/grubenv`, verify the intended '
-                        f'default boot entry, then remove {self.pending_path}.'
-                    )
+                    guidance = _manual_recovery_guidance(corrupt_path)
                 else:
                     guidance = None
                 return self._lock_pending_recovery_failed(
