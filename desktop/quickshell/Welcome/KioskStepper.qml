@@ -25,7 +25,7 @@ Row {
             Rectangle {
                 visible: step.index > 0
                 anchors.verticalCenter: parent.verticalCenter
-                width: Kiosk.px(40)
+                width: Kiosk.px(root.steps.length > 4 ? 18 : 40)
                 height: Math.max(1, Kiosk.px(1.5))
                 color: Kiosk.line2
             }

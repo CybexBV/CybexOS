@@ -372,10 +372,10 @@ As built:
 
 Hello and Ready stand outside the step indicator, as the installer's welcome
 and done screens stand outside Disk · You · Review. The indicator shows
-Connect · Wallpaper · Style · Shortcuts. `Welcome.steps`
+Apps · Connect · Wallpaper · Style · Shortcuts. `Welcome.steps`
 (`WelcomeHelpers.steps`) leaves Connect out when there is nothing to connect:
-1Password's and Google Chrome's desktop entries are absent and the assistant
-feature is off. Continue
+no selected password manager is available, Chrome is not the selected
+browser and the assistant is off. Continue
 and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
 `connect` step on such a computer opens on its neighbour.
 
@@ -385,10 +385,16 @@ and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
    read from the live backends: language, keyboard layout, time zone,
    network, account and computer name. Change opens the language, keyboard
    or time zone sheet; the network row steps aside to Settings → Network.
-2. **`connect`.** Up to three optional sign-ins as installer cards, side by
+2. **`apps`.** Use Software's browser and password roles. An installed
+   choice applies at once. **Install and use** submits the downloads together
+   through Software, one request per source. Only installed choices become
+   effective. Store extension permissions belong to the browser profile.
+3. **`connect`.** Up to three optional sign-ins as installer cards, side by
    side and numbered when there is more than one, all of which step aside
    because they open windows:
-   - **1Password**, shown when its desktop entry exists:
+   - **Password manager**, shown once the chosen entry is available. The
+     window class follows the selected manager. Only 1Password reports a
+     signed-in state. Its entry is
      `com.onepassword.OnePassword` since 1Password 8.12.42, `1password`
      before (`WelcomeHelpers.isPassword`). `Welcome.openPassword()` runs that
      entry and steps aside. The Hyprland `openwindow` event for a 1Password
@@ -413,7 +419,7 @@ and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
      `connect.password` is `available`, `opened` (this session) or `ready`
      (signed in).
    - **Google account**, shown when Google Chrome's desktop entry
-     `google-chrome` exists (`WelcomeHelpers.isChrome`, which also matches
+     `google-chrome` is the current default (`WelcomeHelpers.isChrome`, which also matches
      its windows' class, `google-chrome` on Wayland and `Google-chrome` under
      XWayland). `Welcome.openGoogle()` runs that entry through
      `Pointer.launch(entry, ["--new-window", "chrome://settings/people"])`
@@ -453,15 +459,15 @@ and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
      the dock does, and keeps the guide on screen until they are gone or for
      2 s, so the desktop appears without them. An application that asks
      before closing still asks.
-3. **`wallpaper`.** Wallhaven or the user's folder,
+4. **`wallpaper`.** Wallhaven or the user's folder,
    opening on Wallhaven. Choosing a tile applies it at once. A card shows the
    wallpaper on a miniature desktop with the colours Matugen read from it.
-4. **`style`.** Dark or light; the accent from the wallpaper, a theme (in a
+5. **`style`.** Dark or light; the accent from the wallpaper, a theme (in a
    sheet) or one accent colour; text size; glass. It writes the same
    `Settings` keys as the Appearance page. A preview drawn with the live
    `Theme` shows each choice.
-5. **`shortcuts`.** The keyboard map and the essentials (§1.7).
-6. **`finish`.** Ready: the installer's done screen. Three numbered cards
+6. **`shortcuts`.** The keyboard map and the essentials (§1.7).
+7. **`finish`.** Ready: the installer's done screen. Three numbered cards
    recap the wallpaper, the style and where the shortcuts are. A card
    reports the system check (`Common/Doctor.qml`, which runs
    `cybex doctor --json`, see [system check](../system-check.md)): it starts
@@ -484,7 +490,7 @@ The existing security backend has no cheap, reliable FIDO device-presence
 probe, so security keys never show a tick. `welcome.json` still validates a
 `checklist` of `"later"` entries, but the guide no longer writes them.
 
-Every step can be skipped. Back and Continue are in the footer of the three
+Every step can be skipped. Back and Continue are in the footer of the
 middle steps; Escape dismisses, preserving progress as specified above.
 
 Integration notes (as implemented):
@@ -535,14 +541,15 @@ Integration notes (as implemented):
 `open(step: string): string` takes `""` for the saved step and returns `ok`
 or `unknown`. The other calls are `close(): void` and `status(): string`,
 which returns JSON `{ open, aside, sheet, leaving, status, step, steps,
-checklist, connectWindows, connect: { password, assistant }, doctor: {
+checklist, connectWindows, connect: { password, google, assistant }, doctor: {
 running, error, overall, attention } }`. `connectWindows` lists the
-addresses of the windows recorded for Connect. `connect.password` is `unavailable`, `available`,
+addresses of the windows recorded for Connect. `connect.password` and `connect.google` are `unavailable`, `available`,
 `opened` or `ready`; `connect.assistant` is `unavailable`, `required`, `signing-in` or
 `ready`; `doctor.attention` lists `id:state` for the checks Ready counts.
 `reset(): void` exists for tests and qualification; it deletes only
 `welcome.json`. So does `connect(item: string): string`, which runs a Connect
-button: `password` opens 1Password, `claude` or `codex` starts that agent's
+button. `password` opens the chosen manager, `google` opens Chrome and
+`claude` or `codex` starts that agent's
 sign-in. It returns `ok`, `unavailable` (not installed, or the sign-in could
 not start) or `unknown`.
 

@@ -35,6 +35,7 @@ Singleton {
     property bool userLoaded: false
     readonly property string userName: Quickshell.env("USER") || ""
     onOpenChanged: {
+        if (open) Software.refresh();
         if (open && !userLoaded && !userRequest.running) userRequest.running = true;
     }
     // The guide fills the screen. It steps aside, leaving a resume pill, while
@@ -57,13 +58,20 @@ Singleton {
     }, document.checklist)
     property bool backupRead: false
     // ---- Connect ---------------------------------------------------------------
-    // 1Password and Google Chrome, when the proprietary applications are
-    // installed. While the guide stands aside for one of them, its window
+    // The chosen manager and Chrome, only while each is the default.
+    // While the guide stands aside for one of them, its window
     // tells the guide when the person is done: closing it brings the guide
     // back, and coming back by Resume (or by opening the guide again) closes
     // it, so it does not cover the sign-in that follows. Once the guide is
     // back, or stands aside for a sign-in, their windows no longer count.
-    readonly property var passwordEntry: DesktopEntries.applications.values.find(entry => Helpers.isPassword(entry.id)) ?? null
+    readonly property string manager: DefaultApplications.manager
+    readonly property var passwordEntry: manager === "" || DefaultApplications.password.pending ? null
+        : DesktopEntries.applications.values.find(entry => entry.id + ".desktop" === DefaultApplications.password.effective) ?? null
+    readonly property string passwordName: passwordEntry ? passwordEntry.name : ""
+    onManagerChanged: {
+        passwordOpened = false;
+        if (manager === "onepassword" && open) refreshPassword();
+    }
     readonly property bool passwordAvailable: passwordEntry !== null
     property bool passwordOpened: false
     // The first window of the app the guide stands aside for.
@@ -72,12 +80,13 @@ Singleton {
     // How many accounts 1Password has: counted read-only in its own database,
     // never read (scripts/onepassword-accounts.py). -1 while unknown.
     property int passwordAccounts: -1
-    readonly property bool passwordSignedIn: passwordAccounts > 0
+    readonly property bool passwordSignedIn: manager === "onepassword" && passwordAccounts > 0
     // Chrome, for the Google account: it opens on its own sign-in settings in
     // a window of its own. The tick comes from the profile Chrome reports
     // signed in, in its Local State file.
     readonly property var googleEntry: DesktopEntries.applications.values.find(entry => Helpers.isChrome(entry.id)) ?? null
-    readonly property bool googleAvailable: googleEntry !== null
+    readonly property bool googleAvailable: googleEntry !== null && !DefaultApplications.browser.pending
+        && DefaultApplications.browser.effective === "google-chrome.desktop"
     readonly property string googleSignInPage: "chrome://settings/people"
     readonly property string chromeStatePath: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config")
         + "/google-chrome/Local State"
@@ -93,6 +102,11 @@ Singleton {
     property string connectAside: ""
     property var connectWindows: []
     readonly property bool connectAvailable: passwordAvailable || googleAvailable || Assistant.available
+    readonly property bool appsPending: !!(DefaultApplications.password.pending || DefaultApplications.browser.pending)
+    function showSoftware() {
+        stepAside(false);
+        Software.show();
+    }
     readonly property var steps: Helpers.steps(connectAvailable)
     // The wallpaper on the desktop, named as the guide names it.
     readonly property string wallpaperName: Settings.wall === "" ? I18n.tr("No wallpaper selected")
@@ -137,7 +151,7 @@ Singleton {
     function show(requested) {
         let next = Helpers.resume(document, requested);
         if (!next) return "unknown";
-        if (!steps.includes(next.step)) next = Helpers.visit(next, Helpers.neighbour(steps, next.step, 1));
+        if (DefaultApplications.loaded && !steps.includes(next.step)) next = Helpers.visit(next, Helpers.neighbour(steps, next.step, 1));
         next.version = version;
         // Ready reports what the check found; it runs while the person goes through the guide.
         Doctor.refreshIfStale();
@@ -199,8 +213,18 @@ Singleton {
     function move(delta) {
         leave(Helpers.neighbour(steps, step, delta));
     }
+    // When resuming directly on Connect, wait for the account defaults.
+    onConnectAvailableChanged: skipEmptyConnect()
+    Connections {
+        target: DefaultApplications
+        function onLoadedChanged() { Qt.callLater(root.skipEmptyConnect); }
+    }
+    function skipEmptyConnect() {
+        if (open && step === "connect" && DefaultApplications.loaded && !connectAvailable)
+            move(1);
+    }
     function refreshPassword() {
-        if (passwordAvailable && !passwordCount.running) passwordCount.running = true;
+        if (manager === "onepassword" && passwordAvailable && !passwordCount.running) passwordCount.running = true;
     }
     function openPassword() {
         if (!passwordEntry) return;
@@ -218,7 +242,7 @@ Singleton {
     // state the profile is in. A new window, so there is one to come back
     // from even when Chrome is already running.
     function openGoogle() {
-        if (!googleEntry) return;
+        if (!googleAvailable) return;
         stepAside(false);
         if (aside) connectAside = "google";
         googleOpened = true;
@@ -252,10 +276,10 @@ Singleton {
     }
     // Hyprland's openwindow and closewindow events while the guide is open.
     function windowOpened(data) {
-        const owned = Helpers.connectWindow(data, aside ? connectAside : "");
+        const owned = Helpers.connectWindow(data, aside ? connectAside : "", manager);
         if (owned) connectWindows = connectWindows.concat([owned]);
         const window = Helpers.openedWindow(data);
-        if (appAside && window && Helpers.appWindow(connectAside, window.windowClass) && appWindow === "")
+        if (appAside && window && Helpers.appWindow(connectAside, window.windowClass, manager) && appWindow === "")
             appWindow = window.address;
     }
     function windowClosed(address) {

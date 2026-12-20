@@ -24,6 +24,7 @@ Item {
     Claim { active: root.visible; onClaimed: EthernetState.acquire(); onReleased: EthernetState.release() }
     // On the steps' left content edge, as in the installer.
     Image {
+        visible: !Welcome.appsPending
         x: Kiosk.px(64)
         anchors.verticalCenter: parent.verticalCenter
         height: Kiosk.px(39)
@@ -35,8 +36,24 @@ Item {
         Accessible.role: Accessible.Graphic
         Accessible.name: "Cybex OS" // i18n: untranslated (brand)
     }
+    // Keep the install and its approval within reach on the later steps.
+    KioskChip {
+        visible: Welcome.appsPending
+        x: Kiosk.px(64)
+        anchors.verticalCenter: parent.verticalCenter
+        icon: "download"
+        warn: Software.phase === "ready" || Software.phase === "failed" || Updates.rebootRecommended
+        text: Software.phase === "ready" ? I18n.tr("Install now")
+            : Updates.rebootRecommended ? I18n.tr("Restart required")
+            : Software.phase === "checking" ? I18n.tr("Checking…")
+            : Software.phase === "preparing" ? I18n.tr("Downloading…")
+            : Software.flathubBusy || Software.phase === "installing" ? I18n.tr("Installing…")
+            : I18n.tr("Open Software")
+        onClicked: Welcome.showSoftware()
+    }
     KioskStepper {
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: root.steps.length > 4 ? -Kiosk.px(54) : 0
         anchors.verticalCenter: parent.verticalCenter
         visible: root.current > 0
         steps: root.steps

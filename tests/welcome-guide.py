@@ -106,11 +106,25 @@ for line in sys.stdin:
     reply = "I checked this computer." if "cybex doctor" in text else "I can help with Cybex OS."
     emit({"type": "result", "subtype": "success", "is_error": False, "result": reply, "session_id": "welcome-session"})
 '''
-# `cybex doctor --json` from a fixture; every other cybex call is absent, as
-# on the test host.
+# A local catalogue and doctor report. No real downloads or system changes.
 FAKE_CYBEX = r'''
-import os, sys
+import json, os, sys
 from pathlib import Path
+if sys.argv[1:] == ["software", "catalogue"]:
+    directory = Path(__file__).resolve().parents[1] / "source/desktop/software"
+    catalogue = json.loads((directory / "catalogue.json").read_text())
+    print(json.dumps(catalogue | {"icons": str(directory / "icons"), "desired": [], "allowUnfree": True}))
+    sys.exit(0)
+if sys.argv[1:3] == ["software", "check"]:
+    packages = {key: {"state": "prebuilt"} for key in sys.argv[3:]}
+    print(json.dumps({"prebuilt": True, "packages": packages}))
+    sys.exit(0)
+if sys.argv[1:3] == ["software", "stage"]:
+    (Path(os.environ["HOME"]) / "stage.json").write_text(sys.argv[3])
+    sys.exit(126)  # Cancel at the authorization prompt.
+if sys.argv[1:] == ["software", "flathub", "status"]:
+    print(json.dumps({"schema": 1, "available": True, "enabled": True, "proprietary": True, "installed": []}))
+    sys.exit(0)
 if sys.argv[1:] == ["doctor", "--json"]:
     sys.stdout.write((Path(os.environ["HOME"]) / "doctor.json").read_text())
     sys.exit(0)
@@ -210,6 +224,12 @@ TEST_IPC = '''
         function draftShortcut(): string { return String(Keybindings.setKeys("apps.terminal", ["F9"])); }
         function discardShortcuts(): string { return String(Keybindings.discard()); }
         function next(): void { Welcome.move(1); }
+        function installApps(): string {
+            const button = shell.testFind(welcomeWindow.contentItem, item => item.kind === "primary" && item.visible);
+            if (!button || !button.enabled) return "false";
+            button.clicked();
+            return "true";
+        }
         function applyTheme(id: string): void { Themes.apply(id); }
         function focusColour(value: string): void {
             shell.testFind(welcomeWindow.contentItem,
@@ -325,11 +345,16 @@ class Session:
             f'[Desktop Entry]\nType=Application\nName=1Password\nExec={base / "bin/fake-1password"}\n')
         # As Google Chrome's package names its entry, with its field code.
         (applications / 'google-chrome.desktop').write_text(
-            f'[Desktop Entry]\nType=Application\nName=Google Chrome\nExec={base / "bin/fake-chrome"} %U\n')
+            f'[Desktop Entry]\nType=Application\nName=Google Chrome\nExec={base / "bin/fake-chrome"} %U\n'
+            'MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n')
+        (applications / 'firefox.desktop').write_text(
+            f'[Desktop Entry]\nType=Application\nName=Firefox\nExec={base / "bin/fake-chrome"} %U\n'
+            'MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n')
         self.home.joinpath('signed-out-claude').touch()
         self.home.joinpath('doctor.json').write_text(json.dumps(DOCTOR))
         config = self.home / '.config/cybexos'
         config.mkdir(parents=True)
+        (config.parent / 'mimeapps.list').write_text('[Default Applications]\nx-scheme-handler/http=google-chrome.desktop;\n')
         (config / 'dev-source').write_text(str(self.source) + '\n')
         # A fresh installation: no wallpaper chosen and no wallpaper folder.
         self.write_settings({'v': 30, 'assistantShown': False})
@@ -656,7 +681,7 @@ def main():
             assert session.probe()['paletteError'] == ''
             assert session.ipc('open', 'keys') == 'unknown'
             assert session.ipc('open', 'unknown') == 'unknown'
-            for step in ('hello', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish'):
+            for step in ('hello', 'apps', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish'):
                 assert session.ipc('open', step) == 'ok'
                 session.wait(lambda: session.state().get('step') == step, step)
                 if step == 'connect':
@@ -685,11 +710,30 @@ def main():
                     session.wait(lambda: session.probe().get('keysLoaded'), 'Keybindings loaded')
                 session.capture(shots, 'welcome-' + step + '-en.png')
 
-            # Hello's Continue leads to Connect, and Connect's to Wallpaper.
+            # Switching installed apps changes which accounts Connect offers.
             session.ipc('open', 'hello')
             session.call('welcome-test', 'next')
-            session.wait(lambda: session.state().get('step') == 'connect', 'Hello continues to Connect')
-            assert session.state()['steps'] == ['hello', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish']
+            session.wait(lambda: session.state().get('step') == 'apps', 'Hello continues to Apps')
+            for option in ('ardia', 'bitwarden'):
+                assert session.call('welcome-test', 'press', 'choose-' + option) == 'true'
+            session.wait(lambda: session.call('welcome-test', 'installApps') == 'true', 'Install and use enabled')
+            stage = session.home / 'stage.json'
+            session.wait(lambda: stage.exists() and stage.stat().st_size, 'a single staged install')
+            assert json.loads(stage.read_text()) == {'packages': ['ardia', 'bitwarden-desktop'], 'previous': []}
+            session.wait(lambda: all(session.state()['connect'][key] == 'unavailable' for key in ('google', 'password')),
+                         'both sign-ins wait for the requested apps')
+            session.capture(shots, 'welcome-apps-pending-en.png')
+            for option in ('firefox', 'none'):
+                assert session.call('welcome-test', 'press', 'choose-' + option) == 'true'
+            session.wait(lambda: all(session.state()['connect'][key] == 'unavailable' for key in ('google', 'password')),
+                         'Chrome and 1Password stay installed but both sign-ins disappear')
+            for option in ('chrome', 'onepassword'):
+                assert session.call('welcome-test', 'press', 'choose-' + option) == 'true'
+            session.wait(lambda: all(session.state()['connect'][key] == 'available' for key in ('google', 'password')),
+                         'both sign-ins restored')
+            session.call('welcome-test', 'next')
+            session.wait(lambda: session.state().get('step') == 'connect', 'Apps continues to Connect')
+            assert session.state()['steps'] == ['hello', 'apps', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish']
             # 1Password: the guide steps aside for its window and comes back
             # when that window closes; only the window it opened counts.
             assert session.call('welcome-test', 'press', 'connectPassword') == 'true'
@@ -1076,7 +1120,7 @@ def main():
                 session.start_shell(f'qs-tour-{language}.log')
                 for size, (width, height) in (('normal', (1440, 900)), ('small', (1024, 600))):
                     session.output(width, height)
-                    for step in ('hello', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish'):
+                    for step in ('hello', 'apps', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish'):
                         assert session.ipc('open', step) == 'ok'
                         session.wait(lambda: session.state().get('step') == step and session.guide_rect(), step)
                         session.capture_guide(shots, f'tour-{language}-{size}-{step}.png')
@@ -1149,7 +1193,7 @@ def main():
                   'needs-input on Ready, the assistant Whiz hidden while the guide covers and back aside, for Super+I '
                   'and after dismissal, the hand-off flight landing on his resting place, none with reduced motion), '
                   'fresh-install plain background behind the full-screen guide, installer zoom at four '
-                  'output sizes, first login, all six steps, Connect (1Password aside and return on its window closing, its tick once an account appears, '
+                  'output sizes, first login, all seven steps, Connect (1Password aside and return on its window closing, its tick once an account appears, '
                   'Chrome opened on its sign-in settings, aside and return on its window closing, its tick from Local State, Resume closing it, '
                   'the assistant\'s own sign-in and automatic return), the system check on Ready and the question it asks, '
                   'Keybindings keycaps (remapped/unbound) and claim '

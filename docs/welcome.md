@@ -2,7 +2,7 @@
 
 The welcome guide opens on your focused display after your first desktop
 login. It continues the installer: the same full-screen layout, colours and
-type, and the installer's step indicator, here Connect · Wallpaper · Style ·
+type, and the installer's step indicator, here Apps · Connect · Wallpaper · Style ·
 Shortcuts.
 Like the installer, it scales its 1280×800 design to the display, so it looks
 the same on every screen size.
@@ -23,27 +23,34 @@ language, keyboard or time zone, as in the installer; the network opens
 Settings. The pills in the top bar show the network, keyboard layout and
 language, and the last one closes the guide.
 
+**Apps** lets you choose a browser and a password manager for your account.
+The current choices are selected. An installed app takes over immediately.
+For other apps, choose one or both and press **Install and use**. You can
+continue while they download. **Review installation in Software…** opens the
+progress and any request to confirm a system change. Arch system apps take
+over after a restart. Your old apps stay installed.
+
+Super+B and Super+Shift+B follow your browser, including [Ardia](https://ardia.dev/).
+Super+Shift+/ opens your password manager. Choose 1Password, Bitwarden,
+KeePassXC, Proton Pass or **None**. The shortcuts keep any keys you assigned
+to them. See [Default apps](software-and-defaults.md#default-apps) to change
+either choice later.
+
 **Connect** offers up to three optional sign-ins, each on its own card, side
 by side. Their buttons are secondary: **Continue** is the step's one primary
 button, and a **Recommended** badge on the card's top edge marks the
 assistant. Each opens windows, so the guide steps aside while you use them:
 
-- **1Password** comes first, when it is installed, so it can fill in the
-  passwords that follow in the browser. Its extension in Google Chrome
-  connects to the app while 1Password is running, so the browser needs no
-  sign-in of its own. The guide comes back when you close the 1Password
-  window it opened, and **Resume** closes that window, so it does not cover
-  the sign-in that follows.
-  Once you have signed in, the card shows a tick: the guide counts the
-  accounts in 1Password's own database, without reading them.
-- **Google account**, when Google Chrome is installed (it comes with the
-  proprietary applications): **Sign in to Chrome** opens Chrome in a new
-  window on its own sign-in settings, `chrome://settings/people`, where you
-  sign in and turn on sync for your bookmarks, passwords and history. That
-  page rather than a Google web page, because signing in to Chrome itself is
-  what turns on sync, and the page offers it whatever state the profile is
-  in; a new window, so there is one to come back from even when Chrome is
-  already running. As with 1Password, closing that window brings the guide
+- **Your password manager** comes first once it is installed. Open it to
+  sign in or unlock your database. For supported browsers, **Add to browser…**
+  opens the official extension listing for you to approve. The guide comes
+  back when you close the manager window it opened. **Resume** closes that
+  window. Only 1Password shows a signed-in tick. The guide counts accounts
+  in its database without reading their contents.
+- **Google account** appears when Google Chrome is your default browser.
+  **Sign in to Chrome** opens a new window at `chrome://settings/people`.
+  Here you can sign in to Chrome itself to sync your bookmarks, passwords
+  and history. Closing that window brings the guide
   back and **Resume** closes it. The card shows a tick, with the address,
   once Chrome reports a profile signed in to Google: the guide reads
   `profile.info_cache` in Chrome's `~/.config/google-chrome/Local State`
@@ -75,8 +82,7 @@ Without a network the step says so and links to the network settings, and
 the sign-in buttons are off, each card saying **Signing in needs the
 internet**; choosing an agent that is already signed in still works. This
 follows NetworkManager's answer: while the shell cannot tell (no answer
-yet), nothing is turned off. When none of 1Password, Chrome and the
-assistant is installed, the guide leaves Connect out.
+yet), nothing is turned off. You can still open KeePassXC offline. If no cards apply, the guide skips Connect.
 
 **Wallpaper** opens on Wallhaven, with your own
 pictures one click away. Choosing a tile applies it straight away. A card
@@ -225,7 +231,7 @@ with a test-only IPC target. Shortcut state is served by a fake `hyprctl`
 - a sheet over the guide, which Escape closes without dismissing the guide;
 - Ctrl+PageUp / Ctrl+PageDown, Escape from the wallpaper grid, and the claim
   release;
-- Connect: Hello continues to it; 1Password opens from its desktop entry, the
+- Apps and Connect: Hello continues to Apps, where selecting Firefox and None hides both sign-in cards, then restoring Chrome and 1Password brings them back. On Connect, 1Password opens from its desktop entry, the
   guide steps aside and returns only when that window closes, and Resume
   closes 1Password's windows but not one the person opened; the card gets
   its tick once an account appears in a database shaped like 1Password's,

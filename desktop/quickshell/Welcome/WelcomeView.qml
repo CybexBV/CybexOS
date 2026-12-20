@@ -5,7 +5,7 @@ import "../Common"
 import "../Assistant" as Character
 
 // The guide's 1280×800 design canvas, drawn like the installer: the top bar
-// with the wordmark, the Connect · Wallpaper · Style · Shortcuts steps and the
+// with the wordmark, the Apps · Connect · Wallpaper · Style · Shortcuts steps and the
 // status pills; the step below it, which owns its footer; and the
 // installer-style sheets over everything. Hello and Ready stand outside the
 // numbered steps, as the installer's welcome and done screens stand outside
@@ -13,7 +13,7 @@ import "../Assistant" as Character
 FocusScope {
     id: root
     property bool peeking: false
-    readonly property var names: ({connect: I18n.tr("Connect"), wallpaper: I18n.tr("Wallpaper"),
+    readonly property var names: ({apps: I18n.tr("Apps"), connect: I18n.tr("Connect"), wallpaper: I18n.tr("Wallpaper"),
         style: I18n.tr("Style"), shortcuts: I18n.tr("Shortcuts")})
     readonly property var numbered: Welcome.steps.filter(id => id in root.names)
     readonly property var stepNames: root.numbered.map(id => root.names[id])
@@ -34,11 +34,13 @@ FocusScope {
             // A key a sheet left alone does not move the guide beneath it.
         } else if (event.modifiers & Qt.ControlModifier) {
             if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) {
-                Welcome.move(event.key === Qt.Key_PageDown ? 1 : -1);
+                if (Welcome.step === "apps" && event.key === Qt.Key_PageDown) (content.item as AppsStep)?.proceed();
+                else Welcome.move(event.key === Qt.Key_PageDown ? 1 : -1);
                 event.accepted = true;
             }
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (Welcome.step === "finish") Welcome.finish(); else Welcome.move(1);
+            if (Welcome.step === "apps") (content.item as AppsStep)?.proceed();
+            else if (Welcome.step === "finish") Welcome.finish(); else Welcome.move(1);
             event.accepted = true;
         }
     }
@@ -95,7 +97,7 @@ FocusScope {
             y: topBar.height
             width: parent.width
             height: parent.height - y
-            source: ({hello: "HelloStep.qml", connect: "ConnectStep.qml", wallpaper: "WallpaperStep.qml",
+            source: ({hello: "HelloStep.qml", apps: "AppsStep.qml", connect: "ConnectStep.qml", wallpaper: "WallpaperStep.qml",
                 style: "StyleStep.qml", shortcuts: "ShortcutsStep.qml", finish: "FinishStep.qml"})[Welcome.step]
             // A fade only, so it stays (shorter) under reduced motion.
             NumberAnimation { id: fade; target: content; property: "opacity"; from: 0; to: 1; duration: Theme.popoutFadeInDuration }
