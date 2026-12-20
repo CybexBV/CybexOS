@@ -277,19 +277,27 @@ def build_order(recipes, rules, excluded, env):
         if recipe.name not in excluded:
             selected[recipe.name] = recipe.resolve()
     pending, graph = list(selected), {}
-    while pending:
-        name = pending.pop()
-        recipe = selected[name]
-        srcinfo = subprocess.check_output(['makepkg', '--printsrcinfo'], cwd=recipe,
-                                          env=env, text=True)
-        deps = re.findall(r'^\s*(?:make|check)?depends(?:_x86_64)? = ([^<>=\s]+)',
-                          srcinfo, re.MULTILINE)
-        internal = sorted(set(deps) & allowed)
-        graph[name] = [dep for dep in internal if dep not in excluded]
-        for dep in graph[name]:
-            if dep not in selected:
-                selected[dep] = recipe.parent / dep
-                pending.append(dep)
+    with tempfile.TemporaryDirectory() as probe:
+        probe_env = env | {
+            'BUILDDIR': probe,
+            'PKGDEST': probe,
+            'SRCDEST': probe,
+            'SRCPKGDEST': probe,
+            'LOGDEST': probe,
+        }
+        while pending:
+            name = pending.pop()
+            recipe = selected[name]
+            srcinfo = subprocess.check_output(['makepkg', '--printsrcinfo'], cwd=recipe,
+                                              env=probe_env, text=True)
+            deps = re.findall(r'^\s*(?:make|check)?depends(?:_x86_64)? = ([^<>=\s]+)',
+                              srcinfo, re.MULTILINE)
+            internal = sorted(set(deps) & allowed)
+            graph[name] = [dep for dep in internal if dep not in excluded]
+            for dep in graph[name]:
+                if dep not in selected:
+                    selected[dep] = recipe.parent / dep
+                    pending.append(dep)
     return [(selected[name], graph[name]) for name in TopologicalSorter(graph).static_order()]
 
 
@@ -329,7 +337,7 @@ def main():
         if not source.is_dir():
             raise Failure('Expected a local source directory')
         env.update(CYBEXOS_LOCAL_SOURCE=str(source), GIT_CONFIG_COUNT='1',
-                   GIT_CONFIG_KEY_0='safe.directory', GIT_CONFIG_VALUE_0=str(source))
+                   GIT_CONFIG_KEY_0='safe.directory', GIT_CONFIG_VALUE_0='*')
     with tempfile.TemporaryDirectory() as home:
         env['HOME'] = home
         order = build_order(args.recipes, rules, set(args.exclude), env)

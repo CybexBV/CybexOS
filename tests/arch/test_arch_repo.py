@@ -103,11 +103,15 @@ class Policy(unittest.TestCase):
             argv = ['build-repo', '--output', str(root / 'out'), '--makepkg', '--syncdeps',
                     '--local-source', str(root), '--exclude', 'cybexos-keyring',
                     str(root / 'cybexos-lifecycle'), str(root / 'cybexos-keyring')]
+            def fake_srcinfo(*a, **kw):
+                self.assertTrue(Path(kw['env']['BUILDDIR']).is_dir())
+                self.assertNotEqual(Path(kw['env']['BUILDDIR']), kw['cwd'])
+                return get_info[kw['cwd'].name]
+
             with (patch.dict(BUILD['main'].__globals__, check_worker=lambda: None,
                              inspect_bundle=lambda _: {}),
                   patch.object(sys, 'argv', argv), patch('subprocess.run', side_effect=run),
-                  patch('subprocess.check_output',
-                        side_effect=lambda *a, **kw: get_info[kw['cwd'].name])):
+                  patch('subprocess.check_output', side_effect=fake_srcinfo)):
                 BUILD['main']()
             self.assertEqual(commands[-1][0], 'cybexos-lifecycle')
             self.assertEqual({name for name, cmd in commands if cmd[:3] == ['sudo', 'pacman', '-U']},
