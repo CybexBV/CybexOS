@@ -890,16 +890,34 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
 
     def test_qemu_clean_no_reboot_exit_is_guest_failure_and_day_zero_timeout_is_install_error(self):
         eof_cls = vm_harness.VM_EOF[0] if vm_harness.VM_EOF else EOFError
-        vm = Mock()
-        vm.process = Mock(exitstatus=0, signalstatus=None)
-        vm.process.isalive.return_value = False
-        # Clean exitstatus=0 under -no-reboot means guest rebooted/triple-faulted -> NOT InfraError.
-        tvm.check_vm_failure(vm, eof_cls('eof'))
 
-        vm.process = Mock(exitstatus=1, signalstatus=None)
-        vm.process.isalive.return_value = False
+        class LazyReapProc:
+            """Mimics real pexpect 4.9: exitstatus stays None until isalive() reaps child."""
+            def __init__(self, final_exit: int, polls_before_exit: int = 0) -> None:
+                self.exitstatus = None
+                self.signalstatus = None
+                self._final_exit = final_exit
+                self._polls_remaining = polls_before_exit
+                self.isalive_calls = 0
+
+            def isalive(self) -> bool:
+                self.isalive_calls += 1
+                if self._polls_remaining > 0:
+                    self._polls_remaining -= 1
+                    return True
+                self.exitstatus = self._final_exit
+                return False
+
+        vm = Mock()
+        vm.process = LazyReapProc(final_exit=0, polls_before_exit=1)
+        # Clean exitstatus=0 populated only after isalive() reaps -> guest failure, NOT InfraError.
+        tvm.check_vm_failure(vm, eof_cls('eof'))
+        self.assertGreaterEqual(vm.process.isalive_calls, 2)
+
+        vm.process = LazyReapProc(final_exit=1)
         with self.assertRaises(tvm.InfraError):
             tvm.check_vm_failure(vm, eof_cls('eof'))
+        self.assertGreaterEqual(vm.process.isalive_calls, 1)
 
         vm_live = Mock()
         vm_live.disk_serial = 'QA-DISK-1'
@@ -909,6 +927,30 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
         vm_live.run_stdout.side_effect = TimeoutError('installer hung')
         with self.assertRaises(tvm.InstallError):
             tvm.install_arch_from_iso(vm_live, encrypted=False, repo_server=None, rolling=False)
+
+        # Clean -no-reboot guest crash during day-zero install also classifies as InstallError.
+        vm_crash = Mock()
+        vm_crash.disk_serial = 'QA-DISK-1'
+        vm_crash.process = LazyReapProc(final_exit=0, polls_before_exit=1)
+        vm_crash.test_keys = None
+        vm_crash.run_stdout.side_effect = eof_cls('eof')
+        with self.assertRaises(tvm.InstallError):
+            tvm.install_arch_from_iso(vm_crash, encrypted=False, repo_server=None, rolling=False)
+        self.assertGreaterEqual(vm_crash.process.isalive_calls, 2)
+
+        # Same-day optional-only generation bump passes archive_url + include_cybexos without false hold.
+        vm_same = Mock()
+        with (patch.object(tvm, 'installed_packages', return_value={'linux': '6.18.0-1', 'cybexos-system': '1.0-1'}),
+              patch.object(tvm, 'synced_arch_packages', return_value={'linux': '6.18.0-1', 'cybexos-system': '1.0-1'}) as sync_mock):
+            res = tvm.upgraded_package(
+                vm_same, {'linux': '6.18.0-1', 'cybexos-system': '1.0-1'},
+                archive_url='https://archive.archlinux.org/repos/2026/12/19',
+                include_cybexos=True,
+            )
+        sync_mock.assert_called_once_with(
+            vm_same, 'https://archive.archlinux.org/repos/2026/12/19', include_cybexos=True,
+        )
+        self.assertEqual(res['availableUpgrades'], 'none')
 
 
 if __name__ == '__main__':

@@ -634,6 +634,19 @@ class Signing(unittest.TestCase):
             )
             old_signed = trust.sign_manifest(old_manifest, 'arch-2', self.key)
             self.assertEqual(prepare('expired-archive-baseline', newer, history, archive=old_signed), root)
+            # Refreshed VM-only baseline envelope passes strict verify_arch_manifest using
+            # baseline/trust-keys.json while preserving exact generation identity & digests!
+            exp_base = self.root / 'expired-archive-baseline/baseline'
+            exp_keys = json.loads((exp_base / 'trust-keys.json').read_text())
+            exp_verified = trust.verify_arch_manifest(
+                (exp_base / 'channels/beta.json').read_bytes(), channel='beta', keys=exp_keys,
+            )
+            self.assertEqual(exp_verified['serial'], manifest['serial'])
+            self.assertEqual(exp_verified['repoUrl'], manifest['repoUrl'])
+            self.assertEqual(exp_verified['dbSha256'], manifest['dbSha256'])
+            self.assertEqual(exp_verified['dbSigSha256'], manifest['dbSigSha256'])
+            self.assertEqual(exp_verified['packages'], manifest['packages'])
+            self.assertFalse(exp_verified['hold'])
             with self.assertRaises(Failure):
                 prepare('invalid-hold', signed, signed)
             with self.assertRaises(Failure):

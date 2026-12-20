@@ -707,6 +707,36 @@ def _materialize_baseline(staging, channel, cache, previous, passed_repo, candid
             if hashlib.file_digest(src, 'sha256').hexdigest() != expected:
                 raise BaselineError(f'Baseline digest mismatch for {name}')
     create_canary_trial(baseline, channel, previous)
+    if trust._arch_timestamp(manifest['expiresAt']) <= time.time():
+        # Historical baseline passed offline signature & hash checks on the host,
+        # but its 90-day expiresAt has elapsed. Re-sign a disposable VM-only envelope
+        # with identical generation identity & hashes so cybexos-install keeps strict
+        # freshness checks intact; real TRUSTED_KEYS are restored on next boot.
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'release'))
+        from r2_manifest import build_arch_manifest, sign_arch_manifest
+
+        rel_key = baseline / 'baseline-rel.key'
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', rel_key], check=True)
+        rel_pub = subprocess.check_output(['openssl', 'pkey', '-in', rel_key, '-pubout'], text=True)
+        trust_keys_path = baseline / 'trust-keys.json'
+        vm_keys = json.loads(trust_keys_path.read_text(encoding='utf-8'))
+        vm_keys['baseline-rel-1'] = rel_pub
+        refreshed = build_arch_manifest(
+            channel=channel,
+            serial=manifest['serial'],
+            db_sha256=manifest['dbSha256'],
+            db_sig_sha256=manifest['dbSigSha256'],
+            packages=manifest['packages'],
+            repo_url=manifest['repoUrl'],
+            hold=False,
+            hold_reason=None,
+        )
+        raw = sign_arch_manifest(
+            refreshed, key_id='baseline-rel-1', private_key_path=rel_key, keys=vm_keys,
+        )
+        rel_key.unlink()
+        trust_keys_path.write_text(json.dumps(vm_keys), encoding='utf-8')
     (baseline / 'channels' / f'{channel}.json').write_bytes(raw)
 
 

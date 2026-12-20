@@ -292,10 +292,18 @@ def install_arch_from_iso(
         except Exception as error:
             is_baseline = bool(rolling and repo_server and repo_server.baseline_repo_dir)
             is_timeout = isinstance(error, TimeoutError) or type(error).__name__ == 'TIMEOUT'
-            if is_timeout and vm.process is not None and vm.process.isalive():
+            alive, exit_status, signal_status = _reap_process_status(
+                vm, wait_seconds=5.0 if isinstance(error, VM_EOF) else 0.0,
+            )
+            if is_timeout and alive:
                 if is_baseline:
                     raise BaselineError(f'Baseline installer timed out: {error}') from error
                 raise InstallError(f'Candidate installer timed out: {error}') from error
+            # With `-no-reboot`, a guest reboot/triple-fault makes QEMU exit cleanly with status 0.
+            if not alive and exit_status == 0 and signal_status is None:
+                if is_baseline:
+                    raise BaselineError(f'Baseline guest rebooted/crashed during install: {error}') from error
+                raise InstallError(f'Candidate guest rebooted/crashed during install: {error}') from error
             raise InfraError(f'Installer did not return a guest exit status: {error}') from error
     result = {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
     if rolling and repo_server is not None:
@@ -447,9 +455,10 @@ print(json.dumps(dict(line.split() for line in lines)))
 PY""", timeout=120)
 
 
-def synced_arch_packages(vm: ArchVM, mirror_url: str) -> dict[str, str]:
+def synced_arch_packages(vm: ArchVM, mirror_url: str, *, include_cybexos: bool = False) -> dict[str, str]:
     """Compare pacman's actual sync databases with the requested dated archive."""
     target = archive_snapshot(mirror_url)
+    repos = ['core', 'extra', 'cybexos'] if include_cybexos else ['core', 'extra']
     return vm.run_json(f"""python3 - <<'PY'
 import hashlib, json, pathlib, subprocess, urllib.request
 for repo in ('core', 'extra'):
@@ -459,18 +468,18 @@ for repo in ('core', 'extra'):
     with urllib.request.urlopen(request, timeout=120) as response, path.open('rb') as db:
         if hashlib.file_digest(response, 'sha256').digest() != hashlib.file_digest(db, 'sha256').digest():
             raise SystemExit('Pacman sync database differs from ' + url)
-lines = subprocess.check_output(['pacman', '-Sl', 'core', 'extra'], text=True).splitlines()
+lines = subprocess.check_output(['pacman', '-Sl', *{repos!r}], text=True).splitlines()
 # Include packages that were installed before staging but disappeared in the trial.
 print(json.dumps({{name: version for _, name, version, *_ in map(str.split, lines)}}))
 PY""", timeout=300)
 
 
 def upgraded_package(vm: ArchVM, before: dict[str, str], *, fixture: bool = False,
-                     archive_url: str | None = None) -> dict[str, str]:
+                     archive_url: str | None = None, include_cybexos: bool = False) -> dict[str, str]:
     """Check all available Arch upgrades, or require the day-zero fixture to advance."""
     after = installed_packages(vm)
     if archive_url:
-        synced = synced_arch_packages(vm, archive_url)
+        synced = synced_arch_packages(vm, archive_url, include_cybexos=include_cybexos)
         upgrade = None
         for name in sorted(before.keys() & synced.keys()):
             old, target = before[name], synced[name]
@@ -480,7 +489,7 @@ def upgraded_package(vm: ArchVM, before: dict[str, str], *, fixture: bool = Fals
                 raise HarnessError(f'Arch upgrade missing for {name}: expected {target}, got {after.get(name)}')
             if upgrade is None:
                 upgrade = {'name': name, 'before': old, 'after': target}
-        # A quiet day still proves that pacman synced both target databases.
+        # A quiet day or optional-only generation bump still proves pacman synced target DBs.
         return upgrade or {'verifiedArchive': archive_url, 'availableUpgrades': 'none'}
     if fixture:
         if before.get(TRIAL_PACKAGE) != '0-1' or after.get(TRIAL_PACKAGE) in (None, '0-1'):
@@ -549,9 +558,13 @@ def gate_rolling_upgrade_confirm(
         if fixture:
             install_upgrade_fixture(vm)
         archive_url = None
+        include_cybexos = False
         if repo_server is not None and repo_server.baseline_repo_dir is not None:
-            if repo_server.baseline_url < repo_server.mirror_url:
+            if (repo_server.mirror_url
+                    and repo_server.mirror_url.startswith(ARCHIVE)
+                    and repo_server.baseline_url <= repo_server.mirror_url):
                 archive_url = repo_server.mirror_url
+                include_cybexos = True
             check_baseline(vm, repo_server)
         before_root = active_root_id(vm)
         before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
@@ -609,7 +622,10 @@ def gate_rolling_upgrade_confirm(
     if after_boot_env.get('next_entry'):
         raise HarnessError(f'GRUB did not consume one-shot next_entry: {after_boot_env}')
 
-    upgrade = upgraded_package(vm, before_packages, fixture=fixture, archive_url=archive_url)
+    upgrade = upgraded_package(
+        vm, before_packages, fixture=fixture, archive_url=archive_url,
+        include_cybexos=include_cybexos,
+    )
     confirm_trial(vm, encrypted=encrypted, password=password)
 
     confirmed_env = read_grubenv(vm)
@@ -1003,6 +1019,21 @@ def resolve_gates(args: argparse.Namespace) -> list[str]:
     return list(CANARY_GATES if args.mode == 'canary' else GATE_ORDER)
 
 
+def _reap_process_status(
+    vm: ArchVM, *, wait_seconds: float = 0.0,
+) -> tuple[bool, int | None, int | None]:
+    """Always call `isalive()` so pexpect reaps the child and populates `exitstatus`."""
+    proc = vm.process
+    if proc is None:
+        return False, None, None
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    alive = bool(proc.isalive())
+    while alive and time.monotonic() < deadline:
+        time.sleep(0.05)
+        alive = bool(proc.isalive())
+    return alive, getattr(proc, 'exitstatus', None), getattr(proc, 'signalstatus', None)
+
+
 def check_vm_failure(vm: ArchVM, error: Exception) -> None:
     """A live guest timeout or guest reboot/crash (-no-reboot exit 0) fails the trial.
     Abnormal QEMU termination (non-zero exit, signal, or OSError) is an InfraError."""
@@ -1010,11 +1041,13 @@ def check_vm_failure(vm: ArchVM, error: Exception) -> None:
         raise error
     if isinstance(error, OSError) and not isinstance(error, TimeoutError):
         raise InfraError(f'Lost the QEMU guest: {error}') from error
-    if isinstance(error, VM_EOF) or (vm.process is not None and not vm.process.isalive()):
-        exit_status = getattr(vm.process, 'exitstatus', None) if vm.process is not None else None
-        signal_status = getattr(vm.process, 'signalstatus', None) if vm.process is not None else None
+    is_eof = isinstance(error, VM_EOF)
+    alive, exit_status, signal_status = _reap_process_status(
+        vm, wait_seconds=5.0 if is_eof else 0.0,
+    )
+    if is_eof or not alive:
         # With `-no-reboot`, a guest reboot/triple-fault makes QEMU exit cleanly with status 0.
-        if exit_status == 0 and signal_status is None:
+        if not alive and exit_status == 0 and signal_status is None:
             return
         raise InfraError(f'Lost the QEMU guest: {error}') from error
 

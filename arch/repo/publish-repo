@@ -158,6 +158,10 @@ def publish(args, work):
                 live_channel_raw, channel=args.channel, keys=TRUSTED_KEYS,
             )
             tested_repo_url = live_channel['repoUrl']
+            sys.stderr.write(
+                f'publish-repo: defaulting --tested-repo-url to active {args.channel} '
+                f'generation {tested_repo_url}\n'
+            )
         record = build_arch_hold(channel=args.channel, serial=serial, hold=args.mode == 'set',
                                  reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url,
                                  tested_repo_url=tested_repo_url, last_tested_snapshot_url=prev_url,
