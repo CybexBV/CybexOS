@@ -1925,6 +1925,9 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 atomic(target / 'etc/fstab', arch_fstab(root_uuid, esp_uuid).encode(), 0o644)
                 if plan['encrypted']:
                     atomic(target / 'etc/crypttab.initramfs', arch_crypttab(luks_uuid).encode(), 0o600)
+                # Arch's mkinitcpio hook copies only the selected graphical theme.
+                # Set it once on the fresh root so later builds respect local choices.
+                arch_target(run, bootstrap, target, 'plymouth-set-default-theme', 'cybexos')
                 arch_target(run, bootstrap, target, 'mkinitcpio', '-P', timeout=1800)
                 (target / 'boot/initramfs-linux-fallback.img').unlink(missing_ok=True)
                 # Every out-of-tree module must be built for the kernel it boots.

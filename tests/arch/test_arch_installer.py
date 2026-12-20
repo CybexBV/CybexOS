@@ -1010,6 +1010,9 @@ class InstallTests(unittest.TestCase):
             self.assertIn(name, pacstrap)
         self.assertNotIn('bruno', pacstrap, 'apps without an Arch package come later')
         self.assertLess(names.index('pacstrap'), names.index('mkinitcpio'))
+        theme = commands.index(['plymouth-set-default-theme', 'cybexos'])
+        self.assertLess(names.index('pacstrap'), theme)
+        self.assertLess(theme, names.index('mkinitcpio'))
         self.assertIn(['mkinitcpio', '-P'], commands)
         self.assertIn(['/usr/lib/cybexos/cybexos-dkms-check', '--kernel', '6.18.2-arch1-1'], commands)
         # sysimage directories exist before pacstrap, without pre-existing /var/lib symlinks
@@ -1109,6 +1112,7 @@ class InstallTests(unittest.TestCase):
         self.install(plan(encrypted=False, autoLogin=False, fullName='Ada Lovelace'))
         commands = self.run.commands()
         self.assertFalse(any(command[0] == 'cryptsetup' for command in commands))
+        self.assertLess(commands.index(['plymouth-set-default-theme', 'cybexos']), commands.index(['mkinitcpio', '-P']))
         self.assertIn(['mkfs.btrfs', '-f', '-L', 'cybexos-root', '/dev/vda2'], commands)
         self.assertIn(['useradd', '-m', '-G', 'wheel,networkmanager,video', '-s', '/usr/bin/fish', '-c', 'Ada Lovelace', 'tester'],
                       commands)

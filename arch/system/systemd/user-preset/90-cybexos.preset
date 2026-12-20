@@ -6,3 +6,6 @@ enable pipewire.socket
 enable pipewire-pulse.socket
 enable wireplumber.service
 enable gnome-keyring-daemon.socket
+# Orca's service starts unconditionally with the graphical session when enabled.
+# Leave it available for people who choose to turn the screen reader on.
+disable orca.service
