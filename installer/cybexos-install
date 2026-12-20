@@ -1814,10 +1814,12 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 run('mount', '-t', 'vfat', '-o', 'umask=0077', esp, target / 'efi')
                 # pacman's database and DKMS's built modules live with the root
                 # they describe, so a rollback brings them back together (docs/arch.md).
+                # Create the target directories before pacstrap, but install the
+                # /var/lib/{pacman,dkms} symlinks only after pacstrap: pacman and
+                # dkms own those paths as directories and refuse pre-existing symlinks.
                 mkdir_public(target / 'var/lib', target)
-                for state_path, link in ((ARCH_DBPATH, 'pacman'), (ARCH_DKMS_STATE, 'dkms')):
+                for state_path in (ARCH_DBPATH, ARCH_DKMS_STATE):
                     mkdir_public(target / state_path.lstrip('/'), target)
-                    (target / 'var/lib' / link).symlink_to('../..' + state_path)
                 password_hash = run('openssl', 'passwd', '-6', '-stdin', input=secrets['password'].encode(), sensitive=True).strip()
                 stage(3, 'Downloading and installing Arch Linux and Cybex OS…')
                 print('  Keep power and internet connected. Arch Linux downloads its packages while it installs.\n'
@@ -1833,8 +1835,11 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                     download(run, *arch_isolate_args(bootstrap, target), 'pacstrap', '-K', '-M', '-C', ARCH_TARGET_CONF,
                              '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800, network=network)
                 # The database the new root records is that verified copy.
+                from cybexos.backends.arch.machine import _ensure_pacman_db_symlink, ensure_dkms_symlink
                 from cybexos.backends.arch.staging import verify_cybexos_repo_db
                 verify_cybexos_repo_db(target, manifest)
+                _ensure_pacman_db_symlink(target)
+                ensure_dkms_symlink(target)
                 arch_check_public_dirs(target)
                 stage(4, 'Recording hardware and your machine configuration…')
                 kernel = arch_kernel(target)

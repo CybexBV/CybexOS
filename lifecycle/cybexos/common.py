@@ -1,10 +1,13 @@
 import contextlib
+import ctypes
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import time
+
+_LIBC = None
 
 
 class Failure(RuntimeError):
@@ -46,6 +49,23 @@ def syncdir(path):
     fd = os.open(path, os.O_DIRECTORY)
     try:
         os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def syncfs(path):
+    """Flush all dirty data and metadata (including FAT32 allocation tables) for `path`'s mount."""
+    global _LIBC
+    if _LIBC is None:
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.syncfs.argtypes = [ctypes.c_int]
+        libc.syncfs.restype = ctypes.c_int
+        _LIBC = libc
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        if _LIBC.syncfs(fd) != 0:
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err), str(path))
     finally:
         os.close(fd)
 

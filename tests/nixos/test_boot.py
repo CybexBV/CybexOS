@@ -319,6 +319,26 @@ class GrubEnvironmentTests(unittest.TestCase):
         self.assertEqual(self.menu.read_text(encoding='utf-8'), generated())
         self.assertEqual(sorted(p.name for p in self.directory.iterdir()), ['broken.cfg', 'closing.cfg', 'grub.cfg'])
 
+    def test_replace_flushes_filesystem_before_and_after_rename(self):
+        from unittest.mock import patch
+        from cybexos import boot as boot_mod
+
+        events = []
+        real_replace = boot_mod.os.replace
+        with patch.object(boot_mod, 'syncfs', side_effect=lambda p: events.append(('syncfs', Path(p)))), \
+                patch.object(boot_mod, 'syncdir', side_effect=lambda p: events.append(('syncdir', Path(p)))), \
+                patch.object(boot_mod.os, 'replace', side_effect=lambda s, d: (events.append(('replace', Path(d))), real_replace(s, d))):
+            boot_mod.replace(self.environment, dump_environment({'saved_entry': 'x'}))
+        self.assertEqual(
+            events,
+            [
+                ('syncfs', self.directory),
+                ('replace', self.environment),
+                ('syncdir', self.directory),
+                ('syncfs', self.directory),
+            ],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
