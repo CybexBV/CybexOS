@@ -4,7 +4,7 @@ import Quickshell
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 
-// Whiz's conversation history, in the box under him (docs/assistant.md):
+// Conversation history in the assistant panel (docs/assistant.md):
 // grouped by day, newest first, searchable across questions and answers. A
 // row opens its conversation to read and continue; Delete removes one, with
 // Undo until the box closes; Clear history removes every one after asking.
@@ -287,7 +287,7 @@ AssistantSurface {
                     width: parent.width
                     visible: !root.searching
                     horizontalAlignment: Text.AlignHCenter
-                    text: I18n.tr("Questions you ask Whiz appear here.")
+                    text: I18n.tr("Your conversations appear here.")
                     wrapMode: Text.Wrap
                     color: Theme.textFaint
                     font.family: Theme.fontMenu
@@ -422,7 +422,7 @@ AssistantSurface {
 
                 Text {
                     width: parent.width
-                    text: I18n.tr("They are removed from Whiz’s history on this computer. This can’t be undone.")
+                    text: I18n.tr("This removes your conversations from this computer. This can’t be undone.")
                     wrapMode: Text.Wrap
                     color: Theme.textMid
                     font.family: Theme.fontMenu

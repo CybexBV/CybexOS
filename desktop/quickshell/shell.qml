@@ -237,11 +237,6 @@ ShellRoot {
             Assistant.askAboutSelection();
         }
 
-        // Back out from behind a screen edge.
-        function untuck(): void {
-            Assistant.untuck();
-        }
-
         // Read-only state for diagnostics.
         function status(): string {
             return JSON.stringify({available: Assistant.available, shown: Assistant.shown,
@@ -249,20 +244,18 @@ ShellRoot {
                 agent: Assistant.agent, busy: Assistant.busy,
                 agentReady: Assistant.agentReady, setupRequired: Assistant.setupRequired,
                 authChecking: Assistant.authChecking, hasDraft: Assistant.draft.trim() !== "",
-                x: Settings.assistantX, y: Settings.assistantY, size: Assistant.characterSize,
-                turn: Assistant.turn ? Assistant.turn.status : "", pose: Assistant.pose,
-                helper: Assistant.helper, facing: Assistant.facing,
+                turn: Assistant.turn ? Assistant.turn.status : "",
+                unread: Assistant.unread, transcribing: Assistant.transcribing,
                 composing: Assistant.composing, listening: Assistant.listening,
                 historyOpen: Assistant.historyOpen, continuing: Assistant.continuing,
                 conversations: Assistant.conversations.length,
                 turnConversation: Assistant.turn ? Assistant.turn.conversation || "" : "",
                 side: Assistant.side ? Assistant.side.status : "", queued: Assistant.queue !== null,
-                attachments: Assistant.attachments.map(item => item.kind), tuck: Settings.assistantTuck,
+                attachments: Assistant.attachments.map(item => item.kind),
                 attention: Assistant.attentionConversation, workingOpen: Assistant.workingOpen,
-                here: Assistant.here, present: Assistant.present, workspace: Settings.assistantWorkspace,
-                allWorkspaces: Settings.assistantAllWorkspaces, screenWorkspace: Assistant.screenWorkspace,
+                here: Assistant.here, present: Assistant.present, workspace: Assistant.workspace,
+                screenWorkspace: Assistant.screenWorkspace,
                 fullscreen: Assistant.fullscreenHere,
-                statusShown: Assistant.statusShown, faded: Assistant.faded,
                 routines: Assistant.routines.length});
         }
     }
@@ -759,20 +752,15 @@ ShellRoot {
         Component.onCompleted: sync()
     }
 
-    // The assistant's character and box exist while it is out, and for the
-    // moment more his vanishing poof plays; its client singleton keeps the
-    // service connection either way.
+    // Create the panel on first use. Unmapping it when closed preserves
+    // pending input and avoids reloading between a question and its reply.
     LazyLoader {
         id: assistantLoader
-        readonly property bool wanted: Assistant.shown || Assistant.leaving
-        readonly property string target: "AssistantWindow.qml"
         active: false
-        function sync() {
-            if (wanted && source === "") source = target;
-            active = wanted;
-        }
-        onWantedChanged: sync()
-        Component.onCompleted: sync()
+        source: "AssistantWindow.qml"
+        property bool wanted: Assistant.shown
+        onWantedChanged: if (wanted) active = true
+        Component.onCompleted: if (wanted) active = true
     }
 
     // Reading a singleton's property is what constructs it. Notifications

@@ -10,7 +10,7 @@ buttons do. What a turn left behind (Undo, a new widget) is checked on disk
 and in the service's snapshot, and the shell's log must stay free of QML
 errors throughout.
 
-The launcher's Ask Whiz row is typed into with wtype: a query nothing matches
+The launcher's Ask Cybex row is typed into with wtype: a query nothing matches
 reaches the assistant once the launcher has closed, kept behind sign-in while
 no agent is signed in. The reply's own field and the model picker are used
 with real pointer clicks and typed keys: a click gives the field the
@@ -50,6 +50,25 @@ DBUS = ["dbus-run-session", *(["--config-file", os.environ["CYBEXOS_DBUS_SESSION
 NIX = ["nix", "--extra-experimental-features", "nix-command flakes"]
 QML_ERRORS = re.compile(r"TypeError|ReferenceError|Binding loop|is not a type|Type \w+ unavailable"
                         r"|Cannot assign|Unable to assign|Illegal method name|Failed to load configuration")
+
+FAKE_VOICE = r"""
+import os, sys
+from pathlib import Path
+
+directory = Path(os.environ["XDG_RUNTIME_DIR"]) / "voxtype"
+state, target = directory / "state", directory / "target"
+if sys.argv[1:3] == ["record", "start"]:
+    path = sys.argv[3].split("=", 1)[1]
+    target.write_text(path)
+    Path(path + ".live").write_text("I need an app to edit my podcast.")
+    state.write_text("streaming")
+elif sys.argv[1:3] == ["record", "stop"]:
+    Path(target.read_text()).write_text("Edit my podcast.")
+    state.write_text("idle")
+elif sys.argv[1:3] == ["record", "cancel"]:
+    Path(target.read_text() + ".live").write_text("Last partial words")
+    state.write_text("idle")
+"""
 
 FAKE_CLAUDE = r'''
 import json, os, sys, time
@@ -96,7 +115,7 @@ def ask(request_id, tool, tool_input):
             return message["response"]["response"]
 
 def hold(name):
-    """Waits for the test to say go, so it can see what Whiz shows meanwhile."""
+    """Waits for the test to say go, so it can see what the assistant shows meanwhile."""
     gate = home.parent / name
     deadline = time.time() + 60
     while not gate.exists() and time.time() < deadline:
@@ -115,7 +134,14 @@ while True:
     if message.get("type") != "user":
         continue
     text = message["message"]["content"][0]["text"].lower()
-    if "transparent" in text:
+    # Insert reply-view scenes here
+    if "warmer" in text:
+        hold("setting-done")
+        reply("Night light reduces blue light. Adjust Warmth to choose how warm the display looks.")
+    elif "podcast" in text:
+        hold("app-done")
+        reply("Audacity is ready.")
+    elif "transparent" in text:
         target = home / ".config/cybexos/shell.json"
         emit({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "x", "name": "Read", "input": {"file_path": str(target)}}]}})
@@ -138,6 +164,8 @@ while True:
               "- **The hardware profile is experimental:** the camera and power behaviour have not been "
               "fully tested on this model yet.\n\n"
               "One small thing: a restart is pending from a recent update. Nothing urgent.\n\n"
+              "Storage, memory and networking are working as expected.\n\n" +
+              "Hardware checks passed on all available devices.\n\n" * 12 +
               "Nothing needs fixing right now. If anything misbehaves, tell me and I'll look into it.")
     elif "clean" in text:
         answer = ask("r1", "Bash", {"command": "rm -rf ~/Downloads/old-isos"})
@@ -151,7 +179,7 @@ while True:
                                           "version": "1.0.0", "apiVersion": 1, "entrypoint": "Widget.qml"}))
             (target.parent / "Widget.qml").write_text("import QtQuick\nItem {}\n")
         reply("I made a CPU temperature widget. It is off until you add it to the bar.")
-    elif "poses" in text:
+    elif "steps" in text:
         # One step of each kind, each held until the test has seen it.
         work = [("Read", {"file_path": str(home / "notes.txt")}),
                 ("Grep", {"pattern": "wifi", "path": str(home)}),
@@ -162,7 +190,7 @@ while True:
             emit({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": f"p{number}", "name": tool, "input": tool_input}]}})
             hold(f"go-{number}")
-        reply("That is how I look at work.")
+        reply("All five steps completed.")
     elif "reboot" in text:
         answer = ask("r1", "Bash", {"command": "sudo reboot"})
         reply("Restarting." if answer["behavior"] == "allow" else "I may not restart the computer.")
@@ -185,7 +213,7 @@ while True:
 
 
 # Test-only, in the private copy of the shell: counts the frames the
-# assistant's window swaps, which is every time Whiz or his box is drawn.
+# assistant's window swaps while the panel is visible.
 FRAME_COUNTER = '''
     property int testFrames: 0
     property bool testCounting: false
@@ -208,8 +236,6 @@ FRAME_COUNTER = '''
             for (let i = 0; i < kids.length; i++)
                 walk(kids[i]);
         };
-        // From the window's own root: popups (the character's menu) live in
-        // its overlay, beside the shell's content item.
         if (window)
             walk(window.contentItem.parent || window.contentItem);
         if (!found)
@@ -315,8 +341,7 @@ class Session:
         self.home = base / "home"
         (self.home / ".config/cybexos").mkdir(parents=True)
         self.preferences = self.home / ".config/cybexos/shell.json"
-        self.preferences.write_text(json.dumps({"v": 30, "assistantShown": True,
-                                               "assistantX": 1000, "assistantY": 120}, indent=2) + "\n")
+        self.preferences.write_text(json.dumps({"v": 30}) + "\n")
         (self.home / 'signed-out-claude').touch()
         self.shell = base / "shell"
         shutil.copytree(ROOT / "desktop/quickshell", self.shell)
@@ -336,8 +361,11 @@ class Session:
             '\n        function item(name: string): string { return shell.testItem(name); }'
             '\n        function setting(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }'
             '\n        function close(): void { Assistant.closeBox(); }'
-            '\n        function click(): void { Assistant.characterClicked(); }'
-            '\n        function drowsyAfter(ms: int): void { Assistant.drowsyAfter = ms; Assistant.stir(); }'
+            '\n        function work(): void { Assistant.toggleWork(""); }'
+            '\n        function record(): void { Assistant.startListening(true); }'
+            '\n        function briefVoice(): void { Assistant.startListening(false); Assistant.stopListening(false); }'
+            '\n        function stopVoice(): void { Assistant.stopListening(false); }'
+            '\n        function preview(): string { return Assistant.preview; }'
             '\n        function tool(name: string, args: string): string { let out = null;'
             ' AssistantTools.handle(name, JSON.parse(args), r => out = {ok: true, result: r},'
             ' e => out = {ok: false, error: String(e)}); return JSON.stringify(out); }'
@@ -367,36 +395,39 @@ class Session:
             'Path(os.environ["HOME"]).joinpath("terminal-argv.json").write_text(json.dumps(sys.argv[1:]))\n'
             'command=sys.argv[sys.argv.index("--")+1:]\nos.execv(command[0], command)\n')
         terminal.chmod(0o700)
-        # Hyprland's cursor position, as the faded character reads it: what
-        # the test last wrote there, or a failure when it wrote nothing.
-        self.cursor_file = base / 'cursorpos'
-        self.hyprctl_calls = base / 'hyprctl-calls'
-        hyprctl = launchers / 'hyprctl'
-        # A request to put the pointer where it is (the character back under a
-        # still pointer) is written down for the test to carry out.
-        self.cursor_moves = base / 'cursor-moves'
-        hyprctl.write_text(f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
-            f'if sys.argv[1:2] == ["eval"] and "hl.dispatch(hl.dsp.cursor.move(" in sys.argv[2]:\n'
-            f'    open({str(self.cursor_moves)!r}, "a").write(sys.argv[2] + "\\n")\n    sys.exit(0)\n'
-            f'if sys.argv[1:] != ["cursorpos"]:\n    sys.exit(1)\n'
-            f'with open({str(self.hyprctl_calls)!r}, "a") as log:\n    log.write("cursorpos\\n")\n'
-            f'path = Path({str(self.cursor_file)!r})\n'
-            'if not path.exists():\n    sys.exit(1)\nprint(path.read_text().strip())\n')
-        hyprctl.chmod(0o700)
+        # Stand in for the local speech daemon. It emits a tentative phrase
+        # while listening and a different, final transcription on stop.
+        voice = self.runtime / "voxtype"
+        voice.mkdir()
+        (voice / "state").write_text("idle")
+        recorder = launchers / "voxtype"
+        recorder.write_text(f"#!{sys.executable}\n" + FAKE_VOICE)
+        recorder.chmod(0o700)
         self.env = {**os.environ, "HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime),
                     "XDG_CONFIG_HOME": str(self.home / ".config"),
                     "XDG_DATA_HOME": str(self.home / ".local/share"),
                     "XDG_STATE_HOME": str(self.home / ".local/state"), "QT_QPA_PLATFORM": "wayland",
                     "QT_QUICK_BACKEND": "software", "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman",
                     "WLR_LIBINPUT_NO_DEVICES": "1", "CYBEXOS_ASSISTANT": "1",
-                    # A fresh HOME would open the full-screen welcome guide over the character.
+                    # A fresh HOME would open the full-screen welcome guide over the panel.
                     "CYBEXOS_WELCOME": "0",
                     "CYBEXOS_CONNECTED_WIDGETS": "0", "CYBEXOS_DEVELOPER_TOOLS": "0",
                     "QML_IMPORT_PATH": os.environ.get("CYBEXOS_QML_IMPORT_PATH", ""),
                     "PATH": str(launchers) + os.pathsep + os.environ.get('PATH', '')}
         for name in ("DISPLAY", "WAYLAND_DISPLAY"):
             self.env.pop(name, None)
-        self.service_env = {"PYTHONPATH": str(ROOT / "desktop/assistant"), "PYTHONDONTWRITEBYTECODE": "1",
+        # Exercise the actual approval and undo protocol without a network or
+        # any changes to the host account. Share the Software fixture.
+        sys.path.insert(0, str(ROOT / "tests/nixos"))
+        from test_assistant_install import AUDACITY, FAKE_CYBEX, flathub_page
+        flathub = base / "flathub.json"
+        flathub.write_text(json.dumps({"installed": [], "task": None, "apps": {
+            AUDACITY: flathub_page(AUDACITY, "Audacity", icon="")}}))
+        worker = launchers / "cybex"
+        worker.write_text(f"#!{sys.executable}\n" + FAKE_CYBEX)
+        worker.chmod(0o700)
+        self.service_env = {"FAKE_FLATHUB": str(flathub),
+                            "PYTHONPATH": str(ROOT / "desktop/assistant"), "PYTHONDONTWRITEBYTECODE": "1",
                             "CYBEXOS_ASSISTANT_CLAUDE": str(fake),
                             "CYBEXOS_ASSISTANT_CODEX": str(base / "no-codex"),
                             "CYBEXOS_ASSISTANT_STATUS": str(base / "no-status.json")}
@@ -482,7 +513,7 @@ class Session:
         return pictures if len(pictures) == count and all(item.get("status") == "" for item in pictures) else None
 
     def ask_from_launcher(self, query, screenshot=None):
-        """An unmatched query offers Ask Whiz first, then an explicit file search."""
+        """An unmatched query offers Ask Cybex first, then an explicit file search."""
         subprocess.run(["qs", "ipc", "-p", str(self.shell), "call", "launcher", "toggle"],
                        env=self.env, capture_output=True, timeout=10, check=True)
         self.wait(lambda: self.launcher_state().get("open"), "the launcher")
@@ -498,7 +529,7 @@ class Session:
 
     def screenshot(self, name):
         if self.screenshots is not None:
-            # Past the surface's entry motion and Whiz's pose blend.
+            # Wait for the surface and its layout to settle.
             time.sleep(0.8)
             subprocess.run(["grim", str(self.screenshots / name)], env=self.env, check=True, timeout=15)
 
@@ -569,45 +600,11 @@ class Session:
         time.sleep(seconds)
         return int(self.ipc("frames", "false") or 0)
 
-    def cursor_at(self, x, y):
-        """The real pointer and what the fake hyprctl reports, together."""
-        self.pointer.move(x, y)
-        self.cursor_file.write_text(f"{round(x)}, {round(y)}\n")
-
-    def hyprctl_count(self):
-        return len(self.hyprctl_calls.read_text().splitlines()) if self.hyprctl_calls.exists() else 0
-
-    def sweep(self, x0, x1, y, steps, every):
-        """Pointer motions from x0 to x1 along y, `every` seconds apart."""
-        for step in range(steps + 1):
-            self.pointer.move(x0 + (x1 - x0) * step / steps, y, every)
-
-    def menu_entry(self, entry):
-        """The middle of the character's menu's row for `entry` (its id)."""
-        menu = self.wait(lambda: (lambda i: i if i.get("visible") and i.get("height") else None)(
-            self.item("assistantMenu")), "the character's menu")
-        assert entry in menu["rows"], menu
-        index, count = menu["rows"].index(entry), len(menu["rows"])
-        row = (menu["height"] - 2 * (count - 1)) / count
-        return menu["x"] + menu["width"] / 2, menu["y"] + index * (row + 2) + row / 2
-
-    def drag(self, x, y, dx, dy, dwell=0, held=None):
-        self.pointer.move(x, y)
-        # Resting on the character first opens its box, as a person's
-        # pointer does on the way to a drag.
-        time.sleep(dwell)
-        self.pointer.button(True)
-        for step in range(1, 21):
-            self.pointer.move(x + dx * step / 20, y + dy * step / 20)
-            if step == 10 and held:
-                held()
-        self.pointer.button(False)
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--screenshots", type=Path,
-                        help="save the Ask Whiz row and the empty notification centre here")
+                        help="save the Ask Cybex row and the empty notification centre here")
     options = parser.parse_args()
     # Always runs, also while another Quickshell is alive (a desktop's, or
     # another test's): this one has a home, runtime directory, session bus and
@@ -649,24 +646,23 @@ def main():
 
             state = session.wait(lambda: session.shell_state().get("connected") and session.shell_state(),
                                  "the shell to connect to the service", timeout=45)
-            assert state["shown"] and state["screen"] == "HEADLESS-1", state
+            assert not state["shown"] and state["screen"] == "HEADLESS-1", state
 
             # A fresh account sees onboarding before a model process is used.
             assert state['setupRequired'] and not state['agentReady'], state
             session.ipc('ask', 'Keep this first question')
             session.wait(lambda: session.shell_state().get('composing') and session.shell_state().get('hasDraft'),
                          'sign-in onboarding with the saved question')
-            # Whiz listens while the box is open.
-            assert session.shell_state()['pose'] == 'listening', session.shell_state()
+            assert session.shell_state()["composing"] and not session.shell_state()["listening"]
             assert session.turn() is None
             session.wait(lambda: not session.shell_state().get('authChecking'), 'the initial sign-in check')
 
-            # The launcher offers a query nothing matches to Whiz. Signed out,
+            # The launcher offers a query nothing matches to the assistant. Signed out,
             # it waits in the box behind the sign-in prompt, as a typed one
-            # does; the hidden character comes back for it.
+            # does; the closed panel comes back for it.
             session.ipc('hide')
-            session.wait(lambda: session.shell_state().get('shown') is False, 'the character to hide')
-            session.ask_from_launcher('connect my printer', 'launcher-ask-wiz.png')
+            session.wait(lambda: session.shell_state().get('shown') is False, 'the panel to hide')
+            session.ask_from_launcher('connect my printer', 'launcher-ask-cybex.png')
             session.wait(lambda: (lambda s: s.get('shown') and s.get('composing'))(session.shell_state()),
                          'the box with the launcher\'s question')
             assert session.ipc('draft') == 'connect my printer', session.ipc('draft')
@@ -693,295 +689,52 @@ def main():
             opened = session.home / 'terminal-argv.json'
             assert not opened.exists(), f'the sign-in opened a terminal: {opened.read_text()}'
 
-            # Resting the pointer on Whiz shows his status, and opens nothing.
-            session.ipc('close')
-            state = session.wait(lambda: (lambda s: s if not s.get('composing') else None)(session.shell_state()),
-                                 'the box to close')
-            session.pointer.move(state['x'] + state['size'] / 2, state['y'] + state['size'] / 2)
-            session.wait(lambda: session.shell_state().get('statusShown'), 'the status line')
-            assert not session.shell_state().get('composing'), session.shell_state()
-            # The status line stays while the pointer crosses the gap to it
-            # and rests on it.
-            for step in range(1, 7):
-                session.pointer.move(state['x'] + state['size'] / 2, state['y'] + state['size'] + step * 4)
-            time.sleep(0.6)
-            assert session.shell_state().get('statusShown'), \
-                f"the status line went as the pointer crossed to it: {session.item('assistantStatus')}\n{session.log()[-3000:]}"
-            session.screenshot('assistant-status.png')
-            session.pointer.move(20, 880)
-            session.wait(lambda: not session.shell_state().get('statusShown'), 'the status line to go')
-
-            # A toast on his output keeps off him (NotifPolicy.assistantClearance):
-            # near the top-right corner it shows below him, and a click on his
-            # hat, where the toast used to lie, reaches him, not the toast.
-            session.ipc('toast', 'Backup finished')
-            session.wait(lambda: session.ipc('toasts') == '1', 'the toast')
-            session.screenshot('assistant-toast.png')
-            session.pointer.move(state['x'] + state['size'] / 2, state['y'] + 8)
-            time.sleep(0.3)
-            session.pointer.button(True)
-            session.pointer.button(False)
-            session.wait(lambda: session.shell_state().get('composing'), 'his box opened by a click beside a toast')
-            assert session.ipc('toasts') == '1', 'the click reached the toast'
-            session.ipc('close')
-            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
-            session.ipc('clearNotifications')
-            session.wait(lambda: session.ipc('toasts') == '0', 'the toast cleared')
-            session.pointer.move(20, 880)
-            time.sleep(0.4)
-
-            # A quick approach that stops on him, then a click: the box opens,
-            # and he never faded (the clicks that used to fall through him).
-            # 25 px steps 25 ms apart, ending past his middle, then a pause.
-            centre = (state['x'] + state['size'] / 2, state['y'] + state['size'] / 2)
-            session.cursor_at(20, 880)
-            time.sleep(0.4)
-            session.sweep(centre[0] + 20 - 11 * 25, centre[0] + 20, centre[1], 11, 0.025)
-            time.sleep(0.15)
-            assert not session.shell_state().get('faded'), session.shell_state()
-            session.pointer.button(True)
-            session.pointer.button(False)
-            session.wait(lambda: session.shell_state().get('composing'), 'the box opened after a quick approach')
-            assert not session.shell_state().get('faded'), session.shell_state()
-            session.ipc('close')
-            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
-            session.cursor_at(20, 880)
-            time.sleep(0.8)
-
-            # An approach that overshoots his far side and comes straight back
-            # to click him is no pass: the pointer never went on out of his
-            # surroundings, so he never fades and the click at once is his.
-            far = state['x'] + state['size'] + 6 + 25
-            session.cursor_file.write_text(f"{round(far)}, {round(centre[1])}\n")
-            session.sweep(centre[0] - 250, far, centre[1], 12, 0.025)
-            time.sleep(0.1)
-            session.sweep(far, centre[0], centre[1], 3, 0.025)
-            session.cursor_file.write_text(f"{round(centre[0])}, {round(centre[1])}\n")
-            session.pointer.button(True)
-            session.pointer.button(False)
-            session.wait(lambda: session.shell_state().get('composing'), 'the box opened after an overshoot and return')
-            assert not session.shell_state().get('faded'), session.shell_state()
-            session.ipc('close')
-            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
-            session.cursor_at(20, 880)
-            time.sleep(0.8)
-
-            # A pass right across him fades him, and a click where he stands
-            # goes through to what is under him. Back on him, resting, he
-            # returns, and a click there reaches him again.
-            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
-            session.cursor_file.write_text(f"{round(centre[0] + 200)}, {round(centre[1])}\n")
-            session.wait(lambda: session.shell_state().get('faded'), 'him to fade for a pass', timeout=3)
-            session.cursor_at(*centre)
-            session.pointer.button(True)
-            session.pointer.button(False)
-            time.sleep(0.1)
-            assert not session.shell_state().get('composing'), 'a click through him while faded opened his box'
-            session.wait(lambda: not session.shell_state().get('faded'), 'him back under a resting pointer', timeout=2)
-            # Back under a still pointer, he asks Hyprland to put the pointer
-            # where it is, so the compositor looks again; Sway does what that
-            # does with a motion to the same place.
-            asked = session.wait(lambda: session.cursor_moves.exists() and session.cursor_moves.read_text(),
-                                 'the request to put the pointer where it is', timeout=2)
-            assert f"x = {round(centre[0])}, y = {round(centre[1])} }}))" in asked, asked
-            session.pointer.move(*centre)
-            time.sleep(0.2)
-            session.pointer.button(True)
-            session.pointer.button(False)
-            session.wait(lambda: session.shell_state().get('composing'), 'the box opened by a click once he is back')
-            session.ipc('close')
-            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
-            # Gone elsewhere, he comes back after a few seconds.
-            session.cursor_at(20, 880)
-            time.sleep(0.8)
-            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
-            session.cursor_at(20, 880)
-            session.wait(lambda: session.shell_state().get('faded'), 'him to fade again', timeout=3)
-            faded_at = time.monotonic()
-            session.wait(lambda: not session.shell_state().get('faded'), 'him back once the pointer went', timeout=6)
-            assert time.monotonic() - faded_at > 1.5, 'he came back before a return trip could click under him'
-            # Hyprland unreadable: he never stays faded.
-            session.cursor_file.unlink()
-            time.sleep(0.4)
-            calls = session.hyprctl_count()
-            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
-            session.pointer.move(20, 880)
-            session.wait(lambda: session.hyprctl_count() > calls, 'the cursor read after a pass', timeout=3)
-            session.wait(lambda: not session.shell_state().get('faded'), 'him back when the pointer cannot be read',
-                         timeout=1)
-            # Switched off while faded, he is back at once.
-            session.cursor_at(20, 880)
-            time.sleep(0.4)
-            session.sweep(centre[0] - 200, centre[0] + 200, centre[1], 16, 0.016)
-            session.cursor_at(20, 880)
-            session.wait(lambda: session.shell_state().get('faded'), 'him to fade before switching it off', timeout=3)
-            session.screenshot('assistant-faded.png')
-            session.ipc('setting', 'assistantFade', 'false')
-            session.wait(lambda: not session.shell_state().get('faded'), 'him back with fading off', timeout=1)
-            session.ipc('setting', 'assistantFade', 'true')
-
-            # A right click on him offers his menu; Tuck away tucks him
-            # behind the nearer edge, and the first tuck says where he went.
-            session.pointer.move(*centre)
-            time.sleep(0.2)
-            session.pointer.button(True, 0x111)
-            session.pointer.button(False, 0x111)
-            entry = session.menu_entry("tuck")
-            session.screenshot('assistant-menu.png')
-            # Beside him, level with his top, never over his face.
-            menu = session.item('assistantMenu')
-            # His workspace entries sit under Tuck away; Move to workspace
-            # only when his display has more than one.
-            assert [row for row in menu['rows'] if row != 'move'] == [
-                'new', 'history', 'tuck', 'allWorkspaces', 'settings', 'hide'], menu
-            here = session.shell_state()
-            assert menu['x'] + menu['width'] <= here['x'] or menu['x'] >= here['x'] + here['size'], (menu, here)
-            assert abs(menu['y'] - here['y']) <= 8, (menu, here)
-            session.pointer.move(*entry)
-            time.sleep(0.2)
-            session.pointer.button(True)
-            session.pointer.button(False)
-            session.wait(lambda: session.shell_state().get('tuck') == 'right', 'the tuck from his menu')
-            session.pointer.move(20, 880)
-            session.screenshot('assistant-tuck-hint.png')
-            # Tucked, the strip that shows takes a click: he comes out.
-            tucked = session.shell_state()
-            session.pointer.move(1440 - 8, tucked['y'] + tucked['size'] / 2)
-            time.sleep(0.2)
-            session.pointer.button(True)
-            session.pointer.button(False)
-            session.wait(lambda: session.shell_state().get('tuck') == '', 'a click on the tucked strip')
-            session.pointer.move(20, 880)
-            session.wait(lambda: (lambda s: (s['x'], s['y']) != (tucked['x'], tucked['y']))(session.shell_state()),
-                         'him standing inside the edge')
-            # The hint said where he went once for good: hidden and shown
-            # again (a new window), the next tuck goes without it.
-            # (Settings saves a moment later: wait for the file.)
-            def hint_seen():
-                try:
-                    return json.loads(session.preferences.read_text()).get('assistantTuckHintSeen') is True
-                except (OSError, ValueError):
-                    return False
-            session.wait(hint_seen, 'the tuck hint remembered in the preferences')
-            session.ipc('hide')
-            session.wait(lambda: session.shell_state().get('shown') is False, 'him hidden before another tuck')
-            # Past his vanishing poof (Assistant.leaving), so his window goes.
-            time.sleep(1.2)
-            # `qs ipc call assistant show` lists the target instead of calling it.
-            session.ipc('toggle')
-            session.wait(lambda: session.shell_state().get('shown'), 'him shown again')
-            time.sleep(1.5)
-            session.ipc('setting', 'assistantTuck', '"right"')
-            session.wait(lambda: session.shell_state().get('tuck') == 'right', 'the tuck after showing him again')
-            time.sleep(0.6)
-            session.screenshot('assistant-tucked-again.png')
-            assert not session.item('assistantTuckHint').get('visible'), session.item('assistantTuckHint')
-            session.ipc('untuck')
-            session.wait(lambda: session.shell_state().get('tuck') == '', 'him out again')
-            session.ipc('setting', 'assistantX', str(state['x']))
-            session.ipc('setting', 'assistantY', str(state['y']))
-            session.wait(lambda: (lambda s: (s['x'], s['y']) == (state['x'], state['y']))(session.shell_state()),
-                         'him back at his place')
-            # The place is saved at once; he glides there.
-            time.sleep(0.8)
-            # The rest of the dragging runs with hovering opening the box, as
-            # Settings → Assistant can choose.
-            session.ipc('setting', 'assistantHover', '"open"')
-
-            # Hovering opens the box; a double click on him then (the first
-            # click gives the box the keyboard) leaves it open.
-            session.pointer.move(20, 880)
-            time.sleep(0.3)
-            # An empty field, as a second click that closes the box needs.
-            session.ipc('clearDraft')
-            here = session.wait(lambda: (lambda s: s if s and not s.get('hasDraft') else None)(session.shell_state()),
-                                'the field emptied')
-            session.pointer.move(here['x'] + here['size'] / 2, here['y'] + here['size'] / 2)
-            session.wait(lambda: session.shell_state().get('composing'), 'the box opened by hovering')
-            for _ in range(2):
-                session.pointer.button(True)
-                session.pointer.button(False)
-            time.sleep(0.6)
-            assert session.shell_state().get('composing'), 'a double click closed the box hovering opened'
-            session.pointer.move(20, 880)
-            session.ipc('close')
-            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
-            time.sleep(0.3)
-
-            # Send real compositor pointer events. Repeated movement must cover
-            # the full distance despite the character's scale/rotation/mask.
-            # The last drag starts with the box open from hovering: the drag
-            # hides it, and must neither lose the pointer nor change the
-            # surface's keyboard mode while the button is held.
-            for dx, dy, dwell in ((-300, 200, 0), (180, -120, 0), (-400, 330, 0), (260, -180, 0.8)):
-                before = session.shell_state()
-                size = before['size']
-                if dwell:
-                    # A new rest: away from him first, then back.
-                    session.pointer.move(20, 880)
-                    time.sleep(0.3)
-                    session.pointer.move(before['x'] + size / 2, before['y'] + size / 2)
-                    session.wait(lambda: session.shell_state().get('composing'), 'the box opened by hovering')
-                held = []
-                session.drag(before['x'] + size / 2, before['y'] + size / 2, dx, dy, dwell,
-                             lambda: held.append(session.shell_state().get('pose')))
-                try:
-                    after = session.wait(lambda: (lambda s: s if abs(s.get('x', -9999) - before['x'] - dx) <= 3
-                        and abs(s.get('y', -9999) - before['y'] - dy) <= 3 else None)(session.shell_state()),
-                        'the full drag distance', timeout=3)
-                except AssertionError as error:
-                    raise AssertionError(f'{before=} wanted {dx=}, {dy=}; actual={session.shell_state()}\n{error}') from error
-                assert after['screen'] == 'HEADLESS-1'
-                # Whiz is carried while held and lands when dropped.
-                assert held == ['carried'], held
-                session.wait(lambda: session.shell_state().get('pose') not in (None, 'carried'), 'Whiz to land')
-
-            session.ipc('setting', 'assistantHover', '"status"')
-            # Dropped near the left edge's middle, he lands in that spot;
-            # pushed past the right edge he tucks away, and a click (here
-            # Super+I's compose) brings him out again.
-            before = session.shell_state()
-            session.drag(before['x'] + before['size'] / 2, before['y'] + before['size'] / 2,
-                         60 - before['x'], 450 - before['y'] - before['size'] / 2)
-            landed = session.wait(lambda: (lambda s: s if s.get('x') == 24 else None)(session.shell_state()),
-                                  'the snap to the left side')
-            session.drag(landed['x'] + landed['size'] / 2, landed['y'] + landed['size'] / 2,
-                         1439 - landed['x'] - landed['size'] / 2, 0)
-            session.wait(lambda: session.shell_state().get('tuck') == 'right', 'the tuck behind the right edge')
-            # Tucked behind the right edge he faces left, so his star shows.
-            assert session.shell_state()['facing'] == -1, session.shell_state()
-            session.pointer.move(20, 880)
-            session.screenshot('assistant-tucked-right.png')
-            session.ipc('compose')
-            session.wait(lambda: (lambda s: s.get('tuck') == '' and s.get('composing'))(session.shell_state()),
-                         'Whiz back out with the box')
-            assert session.shell_state()['facing'] == 1, session.shell_state()
-            session.press('-k', 'Escape')
-            session.wait(lambda: not session.shell_state().get('composing'), 'the box to close')
-            # Tucked again and dragged out by what shows of him: he turns
-            # back as he is picked up.
-            state = session.shell_state()
-            session.drag(state['x'] + state['size'] / 2, state['y'] + state['size'] / 2,
-                         1439 - state['x'] - state['size'] / 2, 0)
-            state = session.wait(lambda: (lambda s: s if s.get('tuck') == 'right' else None)(session.shell_state()),
-                                 'the tuck behind the right edge again')
-            held = []
-            session.drag(1440 - 14, state['y'] + state['size'] / 2, -400, 0,
-                         held=lambda: held.append((lambda s: (s.get('pose'), s.get('facing')))(session.shell_state())))
-            assert held == [('carried', 1)], held
-            session.wait(lambda: (lambda s: s.get('tuck') == '' and s.get('facing') == 1
-                                  and s.get('pose') != 'carried')(session.shell_state()), 'Whiz dragged out')
-            session.screenshot('assistant-untucked.png')
-            # Behind the left edge he faces right, as drawn.
-            state = session.shell_state()
-            session.drag(state['x'] + state['size'] / 2, state['y'] + state['size'] / 2,
-                         1 - state['x'] - state['size'] / 2, 0)
-            session.wait(lambda: session.shell_state().get('tuck') == 'left', 'the tuck behind the left edge')
-            assert session.shell_state()['facing'] == 1, session.shell_state()
-            session.pointer.move(720, 880)
-            session.screenshot('assistant-tucked-left.png')
-            session.ipc('untuck')
-            session.wait(lambda: session.shell_state().get('tuck') == '', 'Whiz out from the left edge')
+            # The panel takes only its own rectangle. No idle layer on login,
+            # no widget left behind when the user dismisses it.
+            session.ipc("close")
+            session.ipc("clearDraft")
+            session.ipc("compose")
+            panel = session.wait(lambda: (lambda p: p if p.get("visible") and p["height"] > 0 else None)(
+                session.item("assistantPanel")), "the panel")
+            assert abs(panel["x"] + panel["width"] / 2 - 720) <= 1, panel
+            assert 800 <= panel["y"] + panel["height"] < 900, panel
+            session.ipc("toast", "Backup finished")
+            session.wait(lambda: session.ipc("toasts") == "1", "the toast")
+            session.click_item("assistantComposerField")
+            assert session.ipc("toasts") == "1", "the click reached the toast"
+            session.ipc("clearNotifications")
+            session.wait(lambda: session.ipc("toasts") == "0", "the toast cleared")
+            session.screenshot("assistant-typing.png")
+            session.ipc("record")
+            session.wait(lambda: session.ipc("preview") == "I need an app to edit my podcast.", "live voice preview")
+            assert session.item("assistantRibbon")["visible"]
+            assert not session.ipc("draft") and not session.turn(), "partial words were committed"
+            session.screenshot("assistant-listening.png")
+            session.ipc("setting", "themeMode", '"light"')
+            session.screenshot("assistant-listening-light.png")
+            session.ipc("setting", "themeMode", '"dark"')
+            session.ipc("stopVoice")
+            session.wait(lambda: session.ipc("draft") == "Edit my podcast.", "the final words for review")
+            assert not session.item("assistantRibbon")["visible"] and not session.ipc("preview")
+            assert not session.turn(), "reviewing text must not submit it"
+            session.ipc("clearDraft")
+            session.ipc("record")
+            session.wait(lambda: session.ipc("preview"), "another recording")
+            voice = session.runtime / "voxtype"
+            cancelled = Path((voice / "target").read_text())
+            session.press("-k", "Escape")
+            session.wait(lambda: not session.shell_state().get("listening"), "cancel recording")
+            session.wait(lambda: (voice / "state").read_text() == "idle", "microphone idle")
+            session.wait(lambda: not Path(str(cancelled) + ".live").exists(), "cancelled preview deleted")
+            session.ipc("briefVoice")
+            cancelled.write_text("Late, cancelled words.")
+            session.wait(lambda: session.ipc("draft") == "Edit my podcast.", "early release after cancellation")
+            assert (voice / "target").read_text() != str(cancelled)
+            session.ipc("clearDraft")
+            assert not session.ipc("preview") and not session.ipc("draft") and not session.turn()
+            session.ipc("hide")
+            session.wait(lambda: not session.shell_state().get("shown"), "assistant dismissed")
+            assert not session.item("assistantPanel").get("visible")
 
             # The shell's own desktop tools: values are checked as Settings
             # checks them, and the assistant's own settings are refused.
@@ -1123,94 +876,59 @@ def main():
             allowed = session.finished("Clean up these downloads")
             assert allowed["status"] == "completed" and allowed["text"] == "Removed it.", allowed
             assert allowed["approvals"] == [], allowed
-            # A finished turn is celebrated for a moment, then Whiz rests.
-            session.wait(lambda: session.shell_state().get("pose") == "finished", "Whiz's celebration")
-            session.wait(lambda: session.shell_state().get("pose") != "finished", "the end of the celebration")
-
-            # What he does follows the kind of work the step is: reading,
-            # searching, writing, a command and an install.
-            session.ipc("ask", "Show me your poses")
-            kinds = (("read", "reading"), ("search", "searching"), ("write", "writing"), ("run", "casting"),
-                     ("install", "brewing"))
-            for number, (kind, expected) in enumerate(kinds, 1):
-                session.wait(lambda: session.shell_state().get("pose") == expected, f"Whiz {expected}")
-                assert session.turn()["stepKind"] == kind, session.turn()
+            # Native progress follows the service's reported step.
+            session.ipc("ask", "Show me your steps")
+            kinds = ("read", "search", "write", "run", "install")
+            for number, kind in enumerate(kinds, 1):
+                session.wait(lambda: (session.turn() or {}).get("stepKind") == kind, f"step {kind}")
+                assert session.item("assistantWorking").get("visible")
                 if number == 1:
-                    # A second question alongside, asked as the box asks
-                    # it: the wisp works beside him while he keeps reading.
-                    assert not session.shell_state()["helper"], session.shell_state()
                     started = session.call("turn.start", {"text": "Look alongside for a moment",
                                                           "agent": "claude"})["result"]
                     assert started["turn"]["lane"] == "side", started
-                    session.wait(lambda: (lambda s: s.get("side") == "running" and s.get("helper"))(
-                        session.shell_state()), "the wisp beside him for the side question")
-                    assert session.shell_state()["pose"] == "reading", session.shell_state()
-                    # A third waits as Up next, and keeps the wisp after the
-                    # side question is answered; removed, the wisp goes.
+                    session.wait(lambda: session.shell_state().get("side") == "running", "side question")
+                    assert session.turn()["stepKind"] == "read"
                     waiting = session.call("turn.start", {"text": "Then tell me the time", "agent": "claude"})
                     assert waiting["result"].get("queued"), waiting
                     session.wait(lambda: session.shell_state().get("queued"), "the question Up next")
                     (session.base / "go-side").touch()
-                    session.wait(lambda: (lambda s: s.get("side") == "completed" and s.get("helper"))(
+                    session.wait(lambda: (lambda s: s.get("side") == "completed" and s.get("queued"))(
                         session.shell_state()), "the side answer, with a question still Up next")
                     assert session.call("queue.remove", {})["result"] == {"ok": True}
-                    session.wait(lambda: (lambda s: not s.get("queued") and not s.get("helper"))(
-                        session.shell_state()), "the wisp to go")
+                    session.wait(lambda: not session.shell_state().get("queued"), "the queue cleared")
                 (session.base / f"go-{number}").touch()
-            session.finished("Show me your poses")
-            session.wait(lambda: session.shell_state().get("pose") == "finished", "the nod after the poses")
+            session.finished("Show me your steps")
             for number in range(1, len(kinds) + 1):
                 (session.base / f"go-{number}").unlink()
 
-            # The ownership rules refused a request: he shrugs as it ends.
+            # A refused command is reported as such, with no change.
             session.ipc("ask", "Reboot the computer for me")
             refused = session.finished("Reboot the computer for me")
             assert refused["refused"] is True and refused["status"] == "completed", refused
-            session.wait(lambda: session.shell_state().get("pose") == "shrug", "Whiz's shrug")
-            session.wait(lambda: session.shell_state().get("pose") != "shrug", "the end of the shrug")
-
-            # A quiet while (shortened here) makes him drowsy; the pointer
-            # coming to rest on him wakes him.
-            session.ipc("close")
-            session.wait(lambda: not session.shell_state().get("composing"), "the box to close")
-            session.ipc("drowsyAfter", "2500")
-            session.wait(lambda: session.shell_state().get("pose") == "drowsy", "Whiz drowsy", timeout=15)
-            state = session.shell_state()
-            session.pointer.move(state["x"] + state["size"] / 2, state["y"] + state["size"] / 2)
-            session.wait(lambda: session.shell_state().get("pose") == "idle", "Whiz awake again", timeout=2)
-            session.pointer.move(20, 880)
-            # Never while a question runs, however short the delay.
-            session.ipc("ask", "Show me your poses again")
-            session.wait(lambda: session.shell_state().get("pose") == "reading", "Whiz at work")
-            # The working box stays closed while he works: his click opens
-            # it and a second closes it. The clicks come from here, so that
-            # no pointer leaves him.
-            assert not session.shell_state()["workingOpen"], session.shell_state()
-            session.ipc("click")
-            session.wait(lambda: session.shell_state().get("workingOpen"), "the working box to open")
-            # Past a double click's interval: a second click that quick keeps it open.
-            time.sleep(0.6)
-            session.ipc("click")
-            session.wait(lambda: not session.shell_state().get("workingOpen"), "the working box to close")
-            # Motion goes off while he works, as reduced motion, the power
-            # saver or an unattended session take it away: he holds still at
-            # once, the star's turn and its swing included.
+            session.ipc("ask", "Show me your steps again")
+            session.wait(lambda: (session.turn() or {}).get("stepKind") == "read", "an active step")
+            session.wait(lambda: session.item("assistantWorking").get("visible"), "progress in the panel")
             session.ipc("setting", "reducedMotion", "true")
-            # A fade already on its way (the box closing) still runs out,
-            # within half a second.
             time.sleep(0.6)
             drawn = session.frames(1)
+            assert drawn <= 2, f"only elapsed time should update in reduced motion, drew {drawn} frames"
             session.ipc("setting", "reducedMotion", "false")
-            # The window may still draw once a second while a question runs:
-            # an elapsed time, which is not his. Moving, he draws 60.
-            assert drawn <= 2, f"without motion, Whiz at work drew {drawn} frames in 1 s"
-            assert session.frames(1) > 30, "with motion back, he works on"
-            time.sleep(3.5)
-            assert session.shell_state()["pose"] == "reading", session.shell_state()
+            session.click_item("assistantMinimise")
+            session.wait(lambda: not session.shell_state().get("shown"), "minimised to the clock")
+            assert session.shell_state()["busy"]
+            assert session.frames(1) == 0, "a minimised panel drew a frame"
+            session.ipc("work")
+            session.wait(lambda: session.item("assistantWorking").get("visible"), "returned from the clock")
+            session.ipc("work")
+            session.wait(lambda: not session.shell_state().get("shown"), "minimised again")
             for number in range(1, len(kinds) + 1):
                 (session.base / f"go-{number}").touch()
-            session.finished("Show me your poses again")
-            session.ipc("drowsyAfter", "600000")
+            session.finished("Show me your steps again")
+            session.wait(lambda: session.shell_state().get("unread"), "reply held in clock")
+            assert not session.shell_state()["shown"]
+            session.ipc("work")
+            session.wait(lambda: session.item("assistantReply").get("visible"), "read reply from clock")
+            assert not session.shell_state()["unread"]
 
             # Ask first takes effect on the next question without a service restart.
             preferences = json.loads(session.preferences.read_text())
@@ -1223,7 +941,8 @@ def main():
             assert waiting["status"] == "waiting" and card["kind"] == "command", waiting
             assert card["command"] == "rm -rf ~/Downloads/old-isos", card
             session.wait(lambda: session.shell_state().get("turn") == "waiting", "the shell to show the card")
-            assert session.shell_state()["pose"] == "needs-input", session.shell_state()
+            session.wait(lambda: session.item("assistantWorking").get("visible"), "the pending decision")
+            session.screenshot("assistant-approval.png")
             assert session.call("approval.respond", {"id": card["id"], "decision": "deny"})["result"] == {"ok": True}
             denied = session.finished("Clean up my old downloads")
             assert denied["text"] == "Okay, I left it alone.", denied
@@ -1232,25 +951,18 @@ def main():
             session.ipc("ask", "Create a CPU temperature widget")
             made = session.finished("Create a CPU temperature widget")
             assert made["plugins"] == [{"id": "personal.cputemp", "name": "CPU temperature"}], made
-            # The reply offers Add to bar: after his nod he points at it.
-            session.wait(lambda: session.shell_state().get("pose") == "pointing", "Whiz pointing at Add to bar")
-            session.screenshot("assistant-pointing.png")
-            # Put on the bar some other way, as Settings and `cybex plugin
-            # enable` do, the widget is not on offer any more and he stops
-            # pointing; taken off again, it is, and he points.
+            session.wait(lambda: session.item("assistantAddWidget").get("visible"), "Add to bar")
+            session.screenshot("assistant-widget.png")
             plugins = [sys.executable, "-B", str(session.shell / "scripts/user-plugins.py")]
             subprocess.run([*plugins, "enable", "personal.cputemp"], env=session.env, check=True, timeout=20)
-            session.wait(lambda: session.shell_state().get("pose") == "idle",
-                         "Whiz to stop pointing at a widget that is on the bar")
+            session.wait(lambda: session.item("assistantWidgetOnBar").get("visible"), "widget on bar")
+            assert not session.item("assistantAddWidget").get("visible")
             subprocess.run([*plugins, "disable", "personal.cputemp"], env=session.env, check=True, timeout=20)
-            session.wait(lambda: session.shell_state().get("pose") == "pointing", "Whiz pointing at Add to bar again")
+            session.wait(lambda: session.item("assistantAddWidget").get("visible"), "Add to bar again")
 
-            # Hiding takes the character away and reports it; the service keeps the conversation.
+            # Hiding takes the panel away and reports it; the service keeps the conversation.
             session.ipc("hide")
-            session.wait(lambda: session.shell_state().get("shown") is False, "the character to hide")
-            # Settings are saved shortly after they change.
-            session.wait(lambda: json.loads(session.preferences.read_text()).get("assistantShown") is False,
-                         "the hidden state to be saved")
+            session.wait(lambda: session.shell_state().get("shown") is False, "the panel to hide")
             hello = session.call("hello", {"client": "overlay-test", "protocol": 1})["result"]
             assert hello["turn"]["resumable"] is True, hello
             rows = hello["conversations"]
@@ -1258,25 +970,16 @@ def main():
             # alongside: each is a conversation, newest first. The one
             # removed from Up next never started.
             assert [row["title"] for row in rows] == [
-                "Create a CPU temperature widget", "Clean up my old downloads", "Show me your poses again",
-                "Reboot the computer for me", "Show me your poses", "Look alongside for a moment",
+                "Create a CPU temperature widget", "Clean up my old downloads", "Show me your steps again",
+                "Reboot the computer for me", "Show me your steps", "Look alongside for a moment",
                 "Clean up these downloads", "Check for missing drivers", "Describe this picture",
                 "Make the menubar transparent", "connect my printer"], rows
 
-            # History. Shown again, the character is clicked (Super+I's tap
-            # does the same): a new conversation, with the recent ones under
-            # the suggestions.
+            # The panel returns to a new conversation with recent history.
             # `qs ipc call assistant show` lists the target instead of calling it.
             session.ipc("toggle")
-            session.wait(lambda: session.shell_state().get("shown"), "the character to come back")
+            session.wait(lambda: session.shell_state().get("shown"), "the panel to come back")
             session.wait(lambda: session.shell_state().get("conversations") == len(rows), "the shell's list")
-            # The boxes' own pictures from here on are taken with Whiz up in
-            # his usual top corner, with the room a box normally has under him.
-            session.ipc('setting', 'assistantX', '1000')
-            session.ipc('setting', 'assistantY', '60')
-            session.wait(lambda: (lambda s: s.get("x") == 1000 and s.get("y", 900) < 200)(session.shell_state()),
-                         "Whiz in his top corner")
-            session.ipc("compose")
             session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == ""
                                   and not s.get("historyOpen"))(session.shell_state()), "a new conversation")
             session.screenshot("assistant-new-conversation.png")
@@ -1367,19 +1070,13 @@ def main():
             session.press("-k", "Escape")
             session.wait(lambda: not session.item("assistantModelPicker").get("visible"), "the picker to close")
             # Answered once more, so the conversation no longer waits on the
-            # person and a click on Whiz below starts a new one.
+            # person and a click on the assistant below starts a new one.
             session.press("Thanks")
             session.press("-k", "Return")
             assert session.finished("Thanks")["status"] == "completed"
             session.wait(lambda: session.shell_state().get("turn") == "completed", "the thanks answered")
-            # Clicked again, with a real pointer click on Whiz, after the box
-            # closed: a new conversation, not the last one.
-            state = session.wait(lambda: (lambda s: s if s.get("composing") is False else None)(
-                session.shell_state()), "the box to close for the answer")
-            session.pointer.move(state["x"] + state["size"] / 2, state["y"] + state["size"] / 2)
-            time.sleep(0.4)
-            session.pointer.button(True)
-            session.pointer.button(False)
+            session.ipc("close")
+            session.ipc("toggle")
             session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(session.shell_state()),
                          "a new conversation after the last one")
             session.pointer.move(20, 880)
@@ -1399,10 +1096,9 @@ def main():
             session.wait(lambda: session.shell_state().get("historyOpen"), "the empty History")
             session.screenshot("assistant-history-empty.png")
             session.ipc("hide")
-            session.wait(lambda: session.shell_state().get("shown") is False, "the character to hide again")
+            session.wait(lambda: session.shell_state().get("shown") is False, "the panel to hide again")
 
-            # The empty notification centre: Whiz idle, asleep under Do Not
-            # Disturb. Loading him there must not log a QML error either.
+            # Empty notifications, including Do Not Disturb.
             assert json.loads(session.ipc("notifications")) == {"count": 0, "dnd": False}
             subprocess.run(["qs", "ipc", "-p", str(session.shell), "call", "popouts", "open", "notifications"],
                            env=session.env, capture_output=True, timeout=10, check=True)
@@ -1415,35 +1111,68 @@ def main():
             subprocess.run(["qs", "ipc", "-p", str(session.shell), "call", "popouts", "close"],
                            env=session.env, capture_output=True, timeout=10, check=True)
 
-            # The service stops while one question runs, a second is answered
-            # alongside and a third waits as Up next. What it last said about
-            # them is not work any more: Whiz sleeps without the wisp or the
-            # working box, and once he has dozed off his window draws nothing.
+            session.ipc("ask", "How do I make the screen warmer?")
+            session.wait(lambda: session.shell_state().get("busy"), "the settings question")
+            suggestion = session.call("desktop.call", {"tool": "settings_suggest", "arguments": {"row": "nightLight"}})
+            assert not suggestion["result"]["isError"], suggestion
+            (session.base / "setting-done").touch()
+            session.wait(lambda: session.item("assistantShowSetting").get("visible"), "a suggested setting")
+            assert session.item("assistantNightLight")["visible"]
+            session.screenshot("assistant-os-help.png")
+            session.ipc("hide")
+
+            # Run the same desktop call as an agent. The worker must receive
+            # no install command until the person clicks the named action.
+            from concurrent.futures import ThreadPoolExecutor
+            session.ipc("ask", "What can I use to edit my podcast?")
+            session.wait(lambda: session.shell_state().get("busy"), "the podcast question")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                call = pool.submit(session.call, "desktop.call", {"lane": "main", "tool": "flatpak_install",
+                    "arguments": {"id": "org.audacityteam.Audacity", "reason": "Trim pauses, mix in music and export an MP3."}})
+                session.wait(lambda: session.item("assistantInstallApprove").get("visible"), "install review")
+                for name in ("Question", "Reason", "Source", "Name"):
+                    assert session.item("assistantInstall" + name)["visible"], name
+                session.screenshot("assistant-review.png")
+                worker = session.base / "flathub.json"
+                assert not json.loads(worker.read_text())["task"]
+                session.click_item("assistantInstallApprove")
+                session.wait(lambda: session.item("assistantInstallMeter").get("visible"), "install progress")
+                session.screenshot("assistant-installing.png")
+                result = call.result(timeout=10)
+                assert not result["result"]["isError"], result
+            (session.base / "app-done").touch()
+            session.wait(lambda: session.item("assistantReply").get("visible")
+                         and session.item("assistantInstallOpen").get("visible"), "installed app")
+            session.screenshot("assistant-installed.png")
+            session.click_item("assistantInstallUndo")
+            session.wait(lambda: (session.turn()["installs"][0]["state"] == "undone"), "undo app install")
+            assert not json.loads(worker.read_text())["installed"]
+            session.ipc("hide")
+
+            # Disconnect with main, side and queued work.
             session.ipc("toggle")
-            session.wait(lambda: session.shell_state().get("shown"), "the character back once more")
+            session.wait(lambda: session.shell_state().get("shown"), "the panel back once more")
             (session.base / "go-side").unlink()
             session.ipc("ask", "Look alongside, first")
             session.wait(lambda: session.shell_state().get("busy"), "the question at work")
             for text in ("Look alongside for a moment", "Then tell me the time"):
                 session.call("turn.start", {"text": text, "agent": "claude"})
-            session.wait(lambda: (lambda s: s.get("side") == "running" and s.get("queued") and s.get("helper"))(
-                session.shell_state()), "the wisp for the question alongside and the one Up next")
-            assert session.frames(1) > 30, "Whiz at work with the wisp beside him draws all the time"
+            session.wait(lambda: (lambda s: s.get("side") == "running" and s.get("queued"))(
+                session.shell_state()), "the side question and the pending question")
             os.killpg(service.pid, signal.SIGKILL)
             asleep = session.wait(lambda: (lambda s: s if s.get("connected") is False else None)(
                 session.shell_state()), "the shell to notice the stopped service")
-            assert (asleep["pose"], asleep["helper"], asleep["busy"]) == ("asleep", False, False), asleep
+            assert not asleep["busy"] and not asleep["shown"], asleep
             # Its last word is kept for when it is back.
             assert (asleep["turn"], asleep["side"], asleep["queued"]) == ("running", "running", True), asleep
-            # He dozes off: the pose's fade, the star's swing, the box closing.
-            time.sleep(4)
+            time.sleep(0.5)
             drawn = session.frames(2)
-            assert drawn == 0, f"asleep without the service, Whiz's window drew {drawn} frames in 2 s"
+            assert drawn == 0, f"asleep without the service, the assistant's window drew {drawn} frames in 2 s"
 
             output = session.log()
             errors = [line for line in output.splitlines() if QML_ERRORS.search(line)]
             assert not errors, "\n".join(errors)
-            print("Assistant onboarding/draft preservation, Ask Whiz from the launcher (signed out and in), the status line on rest, repeated pointer dragging, snapping and tucking, the shell's desktop tools, default automatic approvals, Ask first, what changed with Undo, the reply's own field and the model picker (effort reaching the agent, Esc closing the picker first, also in the composer), widget hand-off, Whiz's poses (carried while dragged, facing left behind the right edge, each kind of work, the wisp for a question alongside or Up next, a shrug after a refusal, drowsy and awake, still at once without motion, pointing at Add to bar until the widget is on the bar), hiding, conversation history (new by default, open and continue, delete, restore, clear), the empty notification centre and Whiz asleep, drawing nothing, once the service stops passed")
+            print("Ask Cybex panel, speech preview, minimise, approvals, undo and history passed")
         finally:
             session.stop()
 

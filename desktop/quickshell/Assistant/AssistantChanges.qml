@@ -13,9 +13,12 @@ Rectangle {
     id: root
 
     property var changes: []
+    // Changes another card already shows with its own Undo: an app install's
+    // card (AssistantChangesInstall), given its turn's installs' `change` ids.
+    property var hidden: []
     property string title: I18n.tr("Changed")
-    readonly property var rows: changes.map(change => AssistantHelpers.changeRow(change, SettingsSearchData.ROWS,
-        Settings.defaults))
+    readonly property var rows: changes.filter(change => (hidden || []).indexOf(change.id) < 0)
+        .map(change => AssistantHelpers.changeRow(change, SettingsSearchData.ROWS, Settings.defaults))
     readonly property var undoable: rows.filter(row => row.undoable)
 
     visible: rows.length > 0

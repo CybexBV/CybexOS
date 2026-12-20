@@ -37,11 +37,11 @@ MOST = 3
 COVERS = {
     # Starting apps from the shell (cybexos-apps), Folio and the Open dialogs,
     # the default apps and Hyprland's pointer handling, in a real session.
-    # The assistant character's clicks and drags over windows too, and how
-    # he keeps to his workspace and goes under a full-screen window.
+    # Ask Cybex input, focus, dismissal and fullscreen behaviour.
     'hyprland-pointer': ('assets/scripts/cybexos-apps', 'nix/packages/folio.nix',
                          'nix/modules/applications.nix', 'desktop/hypr/**',
-                         'desktop/quickshell/AssistantWindow.qml'),
+                         'desktop/quickshell/AssistantWindow.qml', 'desktop/quickshell/Common/Assistant.qml',
+                         'desktop/quickshell/shell.qml'),
     # Reading update history and build logs, and the update steps that
     # install nothing, without a password: the helpers and their Polkit
     # actions and rule, in a real login session.

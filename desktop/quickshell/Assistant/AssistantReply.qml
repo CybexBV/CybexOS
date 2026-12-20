@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Common/SettingsGuide.js" as Guide
+import "../Common/SettingsSearchData.js" as SearchData
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 
@@ -12,10 +14,10 @@ import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 // change to review and apply, a routine it created, what it changed, each
 // with its own Undo (AssistantChanges), and a new widget to add to the bar,
 // or that it is on the bar already. Under the answer, "N steps" opens what
-// he did (AssistantSteps); a reply he gave without the conversation's earlier
+// the assistant did (AssistantSteps); a reply it gave without the conversation's earlier
 // messages says so above it.
 // Answer and blocks scroll together within `room`, the height the box may
-// use on this side of the character, their cut edge fading with More to
+// use above the bottom inset, their cut edge fading with More to
 // read on. Quiet actions follow (Try again and Edit on a failed or stopped
 // answer), then a field to answer in right here: Enter continues this
 // conversation without the composer, and the agent's logo there picks who
@@ -35,6 +37,13 @@ AssistantSurface {
     readonly property string answerText: turn ? turn.text || "" : ""
     readonly property string prompt: turn ? turn.prompt || "" : ""
     readonly property var plugins: turn && turn.plugins ? turn.plugins : []
+    readonly property var suggestion: turn && turn.status === "completed" && turn.suggestedSetting
+        ? Guide.rowFor(SearchData.ROWS, turn.suggestedSetting) : null
+    readonly property var installs: turn && turn.installs ? turn.installs : []
+    // Avoid duplicating an exact confirmation directly above its card.
+    readonly property bool confirmsInstall: installs.length === 1 && !!installs[0].app
+        && ["done", "removing", "undone"].includes(installs[0].state)
+        && answerText.trim().replace(/[.!]$/, "") === I18n.format("%1 is ready", [installs[0].app.name])
     readonly property var changes: turn && turn.changes ? turn.changes.filter(change => change.kind !== "system") : []
     readonly property var routinesMade: turn && turn.routines ? turn.routines : []
     readonly property var steps: turn && turn.steps ? turn.steps : []
@@ -62,7 +71,7 @@ AssistantSurface {
     readonly property bool canHandoff: turn !== null && turn.resumable === true
     readonly property bool canRetry: AssistantTurnViews.retryable(turn)
     readonly property bool hasExtras: failed || staged || routinesMade.length > 0 || changes.length > 0
-        || plugins.length > 0
+        || plugins.length > 0 || installs.length > 0
     // Everything but the answer and its blocks, which take what is left of
     // the room, and never less than a few lines.
     readonly property real chromeHeight: padding * 2 + header.height
@@ -89,7 +98,10 @@ AssistantSurface {
     // What a short answer lacks to hold the open picker above the field.
     readonly property real pickerRoom: pickerOpen ? Math.max(0, pickerTop + picker.height + pickerGap - aboveField) : 0
 
-    onTurnIdChanged: bodyFlick.contentY = 0
+    onTurnIdChanged: {
+        bodyFlick.contentY = 0;
+        nightAction.changedHere = false;
+    }
     // Shown, the field is this conversation's draft again; hidden (the box
     // closed, History open), it keeps its words for when it is back.
     onVisibleChanged: {
@@ -184,7 +196,7 @@ AssistantSurface {
             Text {
                 id: who
                 anchors.verticalCenter: parent.verticalCenter
-                text: I18n.tr("Whiz")
+                text: I18n.tr("Ask Cybex")
                 color: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
@@ -268,7 +280,7 @@ AssistantSurface {
     Item {
         id: body
         width: parent.width
-        visible: root.answerText !== "" || root.hasExtras || root.steps.length > 0 || root.contextLost
+        visible: root.answerText !== "" || root.suggestion !== null || root.hasExtras || root.steps.length > 0 || root.contextLost
         height: visible ? bodyFlick.height : 0
 
         Flickable {
@@ -289,7 +301,7 @@ AssistantSurface {
                 spacing: root.spacing
 
                 // The service could not pick the conversation up again and
-                // asked this one afresh: what he answered did not know the
+                // asked this one afresh: the agent did not have the
                 // earlier messages.
                 Row {
                     objectName: "assistantContextLost"
@@ -316,13 +328,75 @@ AssistantSurface {
                 AssistantMarkdown {
                     id: answer
                     width: parent.width
-                    visible: root.answerText !== ""
+                    visible: root.answerText !== "" && !root.confirmsInstall
                     blockRadius: root.innerRadius
                     lead: true
                     // Hidden (while the next answer streams in, the box shut),
                     // the answer is not parsed and laid out on every word.
                     text: root.visible ? root.answerText : ""
                     color: Theme.textHi
+                }
+
+                // Only a row in the local Settings index can be offered.
+                // The optional Night light control is the same local action
+                // as the drawer tile. No agent-supplied command runs here.
+                Column {
+                    width: parent.width
+                    visible: root.suggestion !== null
+                    spacing: Theme.scaled(8)
+
+                    Text {
+                        width: parent.width
+                        text: root.suggestion ? AssistantTools.guidePlace(root.suggestion).where : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
+                        color: Theme.textMid
+                    }
+
+                    Flow {
+                        width: parent.width
+                        spacing: Theme.scaled(8)
+                        AssistantButton {
+                            objectName: "assistantShowSetting"
+                            glyph: "settings"
+                            label: I18n.tr("Show in Settings")
+                            onTriggered: {
+                                const row = root.suggestion;
+                                Assistant.hide();
+                                Settings.showGuide(row);
+                            }
+                        }
+                        AssistantButton {
+                            id: nightAction
+                            objectName: "assistantNightLight"
+                            property bool changedHere: false
+                            property bool requested: false
+                            visible: root.suggestion !== null && root.suggestion.key === "nightLight"
+                            enabled: !SysInfo.nightLightPending
+                            primary: true
+                            glyph: "nightlight"
+                            label: changedHere && requested === Settings.nightLight ? I18n.tr("Undo")
+                                : Settings.nightLight ? I18n.tr("Turn off") : I18n.tr("Turn on")
+                            onTriggered: {
+                                changedHere = !changedHere || requested !== Settings.nightLight;
+                                requested = !Settings.nightLight;
+                                SysInfo.toggleNightLight();
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: nightAction.visible && text !== ""
+                        text: SysInfo.nightLightError
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        color: Theme.red
+                    }
                 }
 
                 // What the turn left behind, under the answer.
@@ -523,11 +597,22 @@ AssistantSurface {
                         }
                     }
 
+                    Repeater {
+                        model: root.installs
+                        delegate: AssistantChangesInstall {
+                            required property var modelData
+                            width: extras.width
+                            install: modelData
+                            turnId: root.turnId
+                        }
+                    }
+
                     // Everything the answer changed, each with its own Undo.
                     AssistantChanges {
                         width: parent.width
                         radius: root.innerRadius
                         changes: root.changes
+                        hidden: root.installs.map(item => item.change).filter(Boolean)
                     }
 
                     // Widgets the turn created. They stay off until added.
@@ -624,7 +709,7 @@ AssistantSurface {
 
                 }
 
-                // What he did, folded until asked for, under what the turn
+                // What the assistant did, folded until asked for, under what the turn
                 // left to act on, which stays in view above the fade. Its
                 // toggle sits with the actions below.
                 AssistantSteps {
@@ -764,7 +849,7 @@ AssistantSurface {
             visible: stepsView.count > 0
             glyph: stepsView.open ? "expand_less" : "expand_more"
             label: stepsView.count === 1 ? I18n.tr("1 step") : I18n.format("%1 steps", [stepsView.count])
-            accessibleName: stepsView.open ? I18n.tr("Hide what Whiz did") : I18n.tr("Show what Whiz did")
+            accessibleName: stepsView.open ? I18n.tr("Hide steps") : I18n.tr("Show steps")
             tip: accessibleName
             controlHeight: Theme.scaled(28)
             color: "transparent"
@@ -881,7 +966,7 @@ AssistantSurface {
                 selectedTextColor: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
-                Accessible.name: I18n.tr("Reply to Whiz…")
+                Accessible.name: I18n.tr("Reply…")
                 Accessible.description: I18n.tr("Enter sends. Shift Enter inserts a newline.")
                 Component.onCompleted: text = Assistant.draft
 
@@ -921,7 +1006,7 @@ AssistantSurface {
                 Text {
                     visible: replyInput.text === ""
                     width: parent.width
-                    text: I18n.tr("Reply to Whiz…")
+                    text: I18n.tr("Reply…")
                     elide: Text.ElideRight
                     color: Theme.textFaint
                     font: replyInput.font

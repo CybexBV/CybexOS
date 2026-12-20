@@ -8,14 +8,8 @@ import "../Common"
 // surface would pay for blurring every pixel), so glass here would only
 // lower contrast over whatever window happens to be underneath.
 //
-// Depth without blur (2026-11-26 redesign): the card is a step lighter at
-// its top than at its foot, its top edge catches a 1 px sheen, and a soft
-// shadow of a few stacked translucent corners sits under it, none of which
-// the compositor has to blur. A tail points at Whiz from the edge nearest
-// him (`tailX`, `tailSide`, set by AssistantWindow), and his light falls on
-// the card around it in the colour of his mood (`glow`): the accent, amber
-// while he waits on the person, red after a failure.
-//
+// Use the panel's own background for contrast over any wallpaper. Only
+// nested popups such as the model picker point to a specific control.
 // Corners (2026-11-27, the approved mockup's): the box takes the panels'
 // corner, a block across its width (a field, a card, the red block)
 // `innerRadius`, and the rest the Theme.assistant*Radius family: popups and
@@ -24,17 +18,13 @@ Rectangle {
     id: root
 
     default property alias content: column.data
-    property real padding: Theme.scaled(12)
+    property real padding: Theme.scaled(16)
     property alias spacing: column.spacing
     readonly property int innerRadius: Theme.assistantBlockRadius
     // The card's own colour; a card raised inside the box takes the menus'.
     property color fill: Theme.popBg
-    // Where the tail leaves the card, in its own coordinates, and from which
-    // edge: "top" with Whiz above, "bottom" with him below, "" for none.
     property real tailX: width / 2
     property string tailSide: ""
-    // Whiz's light around the tail; transparent draws none.
-    property color glow: "transparent"
     property bool shadow: true
     // Room a popup floating inside the card needs below its content (the
     // model picker opening downwards, the conversation's menu): the card
@@ -46,11 +36,8 @@ Rectangle {
     readonly property real tailHeight: Theme.scaled(8)
     readonly property real tailCenter: Math.max(radius + tailWidth / 2 + 2,
         Math.min(width - radius - tailWidth / 2 - 2, tailX))
-    readonly property real glowStrength: Theme.dark ? 0.16 : 0.14
     readonly property color topFill: Qt.tint(fill, Theme.dark ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(1, 1, 1, 0.7))
-    // The card under the glow where the tail joins it, so the two read as one.
-    readonly property color tailFill: Qt.tint(tailSide === "bottom" ? fill : topFill,
-        Qt.rgba(glow.r, glow.g, glow.b, glow.a * glowStrength))
+    readonly property color tailFill: tailSide === "bottom" ? fill : topFill
     readonly property color shadowInk: Theme.dark ? Qt.rgba(0, 0, 0, 1) : Qt.rgba(0.08, 0.12, 0.3, 1)
 
     implicitHeight: Math.max(minimumHeight, column.implicitHeight + padding * 2)
@@ -81,41 +68,6 @@ Rectangle {
             radius: root.radius + shade.spread
             color: Qt.rgba(root.shadowInk.r, root.shadowInk.g, root.shadowInk.b,
                 shade.modelData.alpha * (Theme.dark ? 1 : 0.55))
-        }
-    }
-
-    // Whiz's light, drawn in the card's own shape so none of it spills past
-    // the corners.
-    Shape {
-        anchors.fill: parent
-        visible: root.tailSide !== "" && root.glow.a > 0
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            strokeWidth: -1
-            strokeColor: "transparent"
-            fillGradient: RadialGradient {
-                centerX: root.tailCenter
-                centerY: root.tailSide === "bottom" ? root.height : 0
-                centerRadius: Theme.scaled(200)
-                focalX: centerX
-                focalY: centerY
-                GradientStop {
-                    position: 0
-                    color: Qt.rgba(root.glow.r, root.glow.g, root.glow.b, root.glow.a * root.glowStrength)
-                }
-                GradientStop { position: 1; color: Qt.rgba(root.glow.r, root.glow.g, root.glow.b, 0) }
-            }
-            startX: root.radius
-            startY: 0
-            PathLine { x: root.width - root.radius; y: 0 }
-            PathArc { x: root.width; y: root.radius; radiusX: root.radius; radiusY: root.radius }
-            PathLine { x: root.width; y: root.height - root.radius }
-            PathArc { x: root.width - root.radius; y: root.height; radiusX: root.radius; radiusY: root.radius }
-            PathLine { x: root.radius; y: root.height }
-            PathArc { x: 0; y: root.height - root.radius; radiusX: root.radius; radiusY: root.radius }
-            PathLine { x: 0; y: root.radius }
-            PathArc { x: root.radius; y: 0; radiusX: root.radius; radiusY: root.radius }
         }
     }
 

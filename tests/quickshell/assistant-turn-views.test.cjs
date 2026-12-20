@@ -1,4 +1,4 @@
-// How one answer reads around Whiz's box: the streamed lines in the working
+// How one answer reads around the assistant's box: the streamed lines in the working
 // box, drafts kept per conversation, Try again and Edit, the lost-context
 // notice and a widget already on the bar (Common/AssistantTurnViews.js and the
 // QML that uses it). tests/assistant-reply-views.py drives the same in the
@@ -139,7 +139,7 @@ test("Assistant keeps a draft per conversation and clears only what was sent", (
     const source = read("Common/Assistant.qml");
     const switched = /onContinuingChanged: \{[^]*?\n    \}\n/.exec(source)[0];
     assert.match(switched, /storeDraft\(drafts, draftKey, draft\)[^]*draftFor\(drafts, continuing\)/);
-    // Words from elsewhere (alongside, Ask Whiz) leave the draft alone; Try
+    // Words from elsewhere (alongside, Ask Cybex) leave the draft alone; Try
     // again says so itself, never by comparing words.
     assert.match(source, /fromDraft: !aside && \(text === undefined \|\| prompt === draft\.trim\(\)\)/);
     assert.match(source, /const fromDraft = how\.fromDraft === true && !standalone;/);
@@ -279,7 +279,7 @@ test("only the draft's own question carries what is attached", () => {
     const source = read("Common/Assistant.qml");
     assert.match(source, /const carries = !aside && !again && !standalone;/);
     // Besides the focused window's chip, taken afresh for a standalone one.
-    // Asked alongside, what Ask Whiz attached to the working box's field.
+    // Asked alongside, what Ask Cybex attached to the working box's field.
     assert.match(source, /const sent = carries \? attachments : aside \? asideAttachments : fresh !== null \? \[fresh\] : \[\];/);
     assert.match(source, /if \(carries\) \{\s*screenAttached = false;\s*screenPath = "";\s*attachments = \[\];\s*\}/);
     // Dropped on him while he works: it waits for the next question there,
@@ -344,17 +344,17 @@ test("asked alongside, the conversation in view stays, and the reply answers in 
     assert.doesNotMatch(start, /if \(aside\) \{\s*continuing = "";/);
     // The reply on screen is always its own conversation's field, as a drop
     // on him while it is open.
-    assert.match(source, /onReplyOpenChanged: \{\s*stir\(\);\s*if \(replyOpen && !composing && !historyOpen\)\s*followReply\(\);\s*\}/);
+    assert.match(source, /onReplyOpenChanged: \{\s*if \(replyOpen && !composing && !historyOpen\)\s*followReply\(\);\s*\}/);
     const drop = /function attachUrls\(urls\) \{[^]*?\n    \}\n/.exec(source)[0];
     assert.match(drop, /if \(replyOpen && !composing && !historyOpen\)\s*followReply\(\);/);
 });
 
-test("Ask Whiz and the system check go on their own, leaving the new question's draft as it is", () => {
+test("Ask Cybex and the system check go on their own, leaving the new question's draft as it is", () => {
     const source = read("Common/Assistant.qml");
     assert.match(source, /function ask\(text\) \{[^]*?startTurn\(String\(text === undefined \? "" : text\)\.trim\(\), \{ standalone: true \}\);/);
     assert.match(source, /function checkSystem\(\) \{[^]*?startNew\(\);\s*startTurn\(systemCheckQuestion, \{ standalone: true \}\);/);
     assert.match(source, /const standalone = how\.standalone === true;/);
-    // The launcher's Ask Whiz is ask().
+    // The launcher's Ask Cybex is ask().
     assert.match(read("Common/LauncherProviders.qml"), /if \(handoff\.mode === "send"\) \{[^}]*Assistant\.ask\(handoff\.text\);/);
     // A new conversation keeps that draft's chips and copies; only the
     // focused window's chip is taken afresh.
@@ -369,7 +369,7 @@ test("a refused question gives back only what its draft lacks now", () => {
     // Newer words in that draft stay, also for a conversation gone meanwhile.
     // Lost, the words don't join the other question's chips; it says why.
     assert.match(start, /if \(!again && !lost && root\.draftOf\(owner\)\.trim\(\) === ""\)\s*root\.setDraftFor\(owner, prompt\);\s*if \(lost\)\s*root\.notice = /);
-    // The working box stays while Whiz works on the conversation in view.
+    // The working box stays while the assistant works on the conversation in view.
     assert.match(start, /if \(!root\.busy \|\| \(root\.continuing !== "" && root\.continuing !== root\.busyConversation\)\)\s*root\.composing = true;/);
     assert.doesNotMatch(start, /fromDraft \|\| present\.trim\(\)/);
     // The screenshot goes back to its draft unless the service turned it
@@ -421,7 +421,7 @@ test("the reply's actions wrap in the card and the opened steps start in view", 
     assert.match(reply, /function showSteps\(\) \{\s*scroller\.to = Math\.max\(0, Math\.min\(stepsView\.y, bodyFlick\.contentHeight - bodyFlick\.height\)\);/);
 });
 
-test("Ask Whiz's question goes after the words a field holds, once", () => {
+test("Ask Cybex's question goes after the words a field holds, once", () => {
     assert.equal(V.withQuestion("", "Why did this happen?"), "Why did this happen?");
     assert.equal(V.withQuestion("  \n", "Why did this happen?"), "Why did this happen?");
     assert.equal(V.withQuestion("My own words \n", "Why did this happen?"), "My own words\n\nWhy did this happen?");

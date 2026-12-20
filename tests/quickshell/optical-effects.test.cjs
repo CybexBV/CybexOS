@@ -18,9 +18,9 @@ function read(relative) {
 }
 
 const EXPECTED_SHADERS = [
+    "ask_wave",
     "biometric_halo",
     "dock_caustic",
-    "magic_arc",
     "media_aura",
     "specular_rim",
     "voice_silk",
@@ -126,8 +126,6 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         assert.match(src, pattern, `${rel} must stop its UniformAnimator when hidden or idle`);
     }
 
-    // Wiz.qml keeps its strict no-shader contract intact.
-    assert.doesNotMatch(read("Assistant/Wiz.qml"), /ShaderEffect|OpticalRim/);
 });
 
 test("optical enhancements stay wired to all nine target surfaces", () => {

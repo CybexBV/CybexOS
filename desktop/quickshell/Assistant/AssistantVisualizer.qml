@@ -3,104 +3,84 @@ import QtQuick
 import "../Common"
 import "../Common/Format.js" as Format
 
-// Bars that follow the microphone while the assistant listens: the most
-// recent level enters on the right and the history scrolls left, so a
-// spoken phrase reads as a shape rather than one jittering meter.
+// The ribbon means the microphone is open. No animation or frame timer
+// survives release. A static trace also works on software-rendered desktops.
 Item {
     id: root
-
-    property real level: 0
-    property bool running: false
-    property color color: Theme.accent
-    property int bars: 28
-    property var history: []
+    objectName: "assistantRibbon"
+    required property real level
+    required property bool running
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
         && GraphicsInfo.api !== GraphicsInfo.Unknown
-    readonly property bool silkActive: Theme.opticalEffects && gpuReady && root.running && root.visible
-    property real smoothLevel: Math.sqrt(Format.clamp01(root.level))
-
-    Behavior on smoothLevel {
-        enabled: Theme.opticalEffects
-        NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
-    }
-
-    implicitHeight: Theme.scaled(26)
-
-    function sample() {
-        // Peaks are linear; a square root is closer to how loud it sounds.
-        const value = Math.sqrt(Format.clamp01(root.level));
-        const next = root.history.slice(Math.max(0, root.history.length - root.bars + 1));
-        next.push(value);
-        root.history = next;
-    }
-
-    onRunningChanged: {
-        if (!running)
-            history = [];
-    }
-
-    Timer {
-        interval: 45
-        repeat: true
-        running: root.running && root.visible
-        onTriggered: root.sample()
+    readonly property bool live: running && visible && !Activity.idle
+    readonly property bool animate: live && !Theme.reducedMotion
+    readonly property bool silkActive: animate && gpuReady
+    property real energy: animate ? Math.sqrt(Format.clamp01(level)) : 0.52
+    Behavior on energy {
+        enabled: root.animate
+        NumberAnimation { duration: 85; easing.type: Easing.OutCubic }
     }
 
     Loader {
         anchors.fill: parent
-        z: 0
         active: root.silkActive
         sourceComponent: ShaderEffect {
-            id: assistantSilk
-            readonly property color u_primary: root.color
-            readonly property color u_warm: Theme.amber
+            id: wave
             readonly property vector2d u_size: Qt.vector2d(width, height)
-            readonly property real u_radius: height / 2
             property real u_time: 0.0
-            readonly property real u_level: root.smoothLevel
-            readonly property real u_warmMix: 0.0
+            readonly property real u_level: root.energy
             readonly property real u_dark: Theme.dark ? 1.0 : 0.0
-
-            fragmentShader: Qt.resolvedUrl("../Shaders/voice_silk.frag.qsb")
+            readonly property real u_glow: Theme.opticalEffects ? 1.0 : 0.0
+            fragmentShader: Qt.resolvedUrl("../Shaders/ask_wave.frag.qsb")
 
             UniformAnimator {
-                target: assistantSilk
+                target: wave
                 uniform: "u_time"
-                from: 0.0
-                to: 62.83185
-                duration: 62832
+                from: 0
+                to: 6.2831853
+                duration: 10000
                 loops: Animation.Infinite
                 running: root.silkActive
             }
         }
     }
 
-    Row {
-        z: 1
-        opacity: root.silkActive ? 0.78 : 1.0
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.right: parent.right
-        spacing: Math.max(2, Math.round(root.width / root.bars * 0.35))
+    Loader {
+        anchors.fill: parent
+        active: root.live && !root.silkActive
+        sourceComponent: Canvas {
+            id: trace
+            property real phase: 0.28
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.clearRect(0, 0, width, height);
+                ctx.strokeStyle = Theme.dark ? "#71cdff" : "#1266d8";
+                ctx.lineWidth = 1.2;
+                for (let i = 0; i < 7; ++i) {
+                    const t = i / 6;
+                    ctx.globalAlpha = i % 3 === 0 ? 0.85 : 0.3;
+                    ctx.beginPath();
+                    for (let j = 0; j <= 128; ++j) {
+                        const x = j / 128 - 0.5;
+                        const a = Math.sin(27 * x - 4 * phase);
+                        const b = Math.sin(34 * x + 3 * phase + 1.6) * 0.8;
+                        const c = Math.sin(22 * x - 3 * phase + 3.5) * 0.68;
+                        const y = a * (1-t) * (1-t) + 2 * b * (1-t) * t + c * t * t;
+                        ctx.lineTo(j * width / 128, height * (0.5 + y * (0.035 + 0.37 * root.energy) * Math.exp(-40 * x * x)));
+                    }
+                    ctx.stroke();
+                }
+            }
 
-        Repeater {
-            model: root.bars
-
-            delegate: Rectangle {
-                required property int index
-                readonly property int offset: root.bars - 1 - index
-                readonly property real value: offset < root.history.length
-                    ? root.history[root.history.length - 1 - offset] : 0
-
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(2, Math.round(root.width / root.bars * 0.65))
-                height: Math.max(3, root.height * (0.12 + 0.88 * value))
-                radius: width / 2
-                color: root.color
-                opacity: 0.45 + 0.55 * value
-
-                Behavior on height {
-                    enabled: !Theme.reducedMotion
-                    NumberAnimation { duration: 60 }
+            Timer {
+                interval: 50
+                running: root.animate && trace.visible
+                repeat: true
+                onTriggered: {
+                    trace.phase = (trace.phase + Math.PI / 100) % (2 * Math.PI);
+                    trace.requestPaint();
                 }
             }
         }
