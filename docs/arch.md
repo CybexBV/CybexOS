@@ -162,8 +162,9 @@ a lock it wrote. To recover by hand:
    the original with the lock. Quarantining `arch-boot-journal.json` keeps the
    next boot from replaying an interrupted boot change after you have verified
    GRUB by hand.
-4. Password changes work again at once, and `cybex update stage both`
-   prepares a fresh update.
+4. Run `sudo cybexos-admin recover` to verify GRUB and clear `recovery-failed`.
+   Password changes work again at once, and `cybex update stage both` prepares
+   a fresh update.
 
 ### When updates run
 

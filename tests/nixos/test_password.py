@@ -170,9 +170,48 @@ class PasswordTests(unittest.TestCase):
                     fcntl.flock(held, fcntl.LOCK_UN)
 
             self.assertEqual(self.changes, [])
-            # Once pending is cleared and lock is free, change succeeds.
+            # Half-quarantine: stray arch-boot-journal.json (file or dangling symlink) OR
+            # unverified recovery-failed / corrupt status.json MUST still block password changes!
+            journal = root / 'arch-boot-journal.json'
+            status_file = root / 'status.json'
+            journal.write_text(json.dumps({'phase': 'committing'}))
+            with self.assertRaisesRegex(Failure, 'unrecovered boot journal'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+            journal.unlink()
+            os.symlink(root / 'missing-journal', journal)
+            with self.assertRaisesRegex(Failure, 'unrecovered boot journal'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+            journal.unlink()
+
+            status_file.write_text(json.dumps({'state': 'recovery-failed'}))
+            with self.assertRaisesRegex(Failure, 'cybexos-admin recover'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+            status_file.write_text('{corrupt')
+            with self.assertRaisesRegex(Failure, 'could not be read'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+            status_file.unlink()
+            os.symlink(root / 'missing-status', status_file)
+            with self.assertRaisesRegex(Failure, 'unreadable'):
+                password.change('tester', self.current, 'new-pass', metadata=self.metadata)
+            status_file.unlink()
+            status_file.write_text(json.dumps({'state': 'idle'}))
+
+            self.assertEqual(self.changes, [])
+            # Once pending/journal are cleared, status is verified idle, and lock is free, change succeeds.
             result = password.change('tester', self.current, 'new-pass', metadata=self.metadata)
             self.assertTrue(result['success'])
+
+        # On NixOS (default base), Arch journal/status files are ignored.
+        nix_release = root / 'nix-release.json'
+        nix_release.write_text(json.dumps({'schema': 1, 'base': 'nixos', 'version': '1.0.71'}))
+        (root / 'arch-boot-journal.json').write_text(json.dumps({'phase': 'committing'}))
+        (root / 'status.json').write_text(json.dumps({'state': 'recovery-failed'}))
+        self.slots = {'0': {}}
+        with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(nix_release)}), \
+                patch.object(password, 'PENDING', pending), \
+                patch.object(password, 'OPERATION_LOCK', op_lock):
+            result_nix = password.change('tester', self.current, 'nix-pass', metadata=self.metadata)
+            self.assertTrue(result_nix['success'])
 
 
 if __name__ == '__main__':

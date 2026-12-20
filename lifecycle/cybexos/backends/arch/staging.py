@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import json
 import os
@@ -1237,6 +1238,29 @@ def verify_cybexos_repo_db(candidate_root: str | Path, manifest: dict[str, Any] 
 
 # ---- Arch staging engine ----------------------------------------------------
 
+_MISSING = object()
+
+
+def _merge_machine_override(base_val: Any, live_val: Any, cand_val: Any) -> Any:
+    """3-way merge live edits into a `machineOverride` candidate mapping."""
+    if cand_val == base_val:
+        return copy.deepcopy(live_val)
+    if live_val == base_val:
+        return copy.deepcopy(cand_val)
+    if isinstance(base_val, dict) and isinstance(live_val, dict) and isinstance(cand_val, dict):
+        merged: dict[str, Any] = {}
+        for key in sorted(set(base_val) | set(live_val) | set(cand_val)):
+            val = _merge_machine_override(
+                base_val.get(key, _MISSING),
+                live_val.get(key, _MISSING),
+                cand_val.get(key, _MISSING),
+            )
+            if val is not _MISSING:
+                merged[key] = val
+        return merged
+    return copy.deepcopy(cand_val)
+
+
 class ArchStagingEngine:
     """End-to-end transactional Arch Linux update engine."""
 
@@ -2004,6 +2028,29 @@ class ArchStagingEngine:
                     'A deployment awaits boot confirmation or recovery. '
                     'Confirm it or roll it back before staging another.'
                 )
+            if self.boot_journal_path.exists() or self.boot_journal_path.is_symlink():
+                raise Failure(
+                    'An unrecovered boot journal is present. '
+                    'Run recovery before staging a new deployment.'
+                )
+            if self.status_path.exists() or self.status_path.is_symlink():
+                try:
+                    current_status_doc = read(self.status_path)
+                except (Failure, OSError) as error:
+                    raise Failure(
+                        'Update status record is unreadable; complete recovery '
+                        '(`sudo cybexos-admin recover`) before staging a new deployment.'
+                    ) from error
+                if not isinstance(current_status_doc, dict):
+                    raise Failure(
+                        'Update status record is unreadable; complete recovery '
+                        '(`sudo cybexos-admin recover`) before staging a new deployment.'
+                    )
+                if current_status_doc.get('state') == 'recovery-failed':
+                    raise Failure(
+                        'System update recovery has not been verified yet. '
+                        'Complete recovery (`sudo cybexos-admin recover`) before staging a new deployment.'
+                    )
             self._supersede_previous_preview()
             self._clear_etc_conflicts()
             identifier = uuid.uuid4().hex
@@ -2946,11 +2993,15 @@ class ArchStagingEngine:
     ) -> dict[str, Any]:
         base = dict(pending) if isinstance(pending, dict) else {'schema': 1}
         existing_guidance = ''
-        if isinstance(pending, dict) and isinstance(pending.get('recovery'), str):
+        if (isinstance(pending, dict)
+                and (pending.get('guard') == 'locked' or pending.get('state') == 'recovery-failed')
+                and isinstance(pending.get('recovery'), str)):
             existing_guidance = pending['recovery'].strip()
         if not existing_guidance:
             prev_status = read(self.status_path, {}) or {}
-            if isinstance(prev_status, dict) and isinstance(prev_status.get('recovery'), str):
+            if (isinstance(prev_status, dict)
+                    and prev_status.get('state') == 'recovery-failed'
+                    and isinstance(prev_status.get('recovery'), str)):
                 existing_guidance = prev_status['recovery'].strip()
         guidance = recovery or existing_guidance or (
             'Password changes remain locked until GRUB and active root are verified. '
@@ -2959,7 +3010,8 @@ class ArchStagingEngine:
             'the running root and `next_entry` is empty, keep any '
             '`/var/lib/cybexos/pending.json.corrupt*` copy, then move '
             f'{self.pending_path} (and {self.boot_journal_path} if present) aside under '
-            'unique timestamped backup names.'
+            'unique timestamped backup names, then run `sudo cybexos-admin recover` to verify '
+            'GRUB and clear recovery-failed.'
         )
         locked_pending = base | (extra or {}) | {
             'state': 'recovery-failed',
@@ -3081,6 +3133,11 @@ class ArchStagingEngine:
                 raise Failure(
                     'Another deployment is already awaiting boot confirmation or recovery.'
                 )
+            if self.boot_journal_path.exists() or self.boot_journal_path.is_symlink():
+                raise Failure(
+                    'An unrecovered boot journal is present. '
+                    'Run recovery before applying a deployment.'
+                )
             tx_dir = self.tx(transaction)
             record = read(tx_dir / 'deployment.json')
             current_status = read(self.status_path, {}) or {}
@@ -3172,10 +3229,12 @@ class ArchStagingEngine:
                     # explicit override changes win without overwriting unrelated live Settings
                     # edits made after staging!
                     cand_wins = set(etc_merge.DEFAULT_CANDIDATE_WINS)
+                    merged_override_changed = False
                     if record.get('machineOverride'):
                         cand_wins.add('cybexos/machine.json')
                         cand_machine = read(candidate_path / 'etc/cybexos/machine.json', {}) or {}
                         base_machine = read(base_path / 'etc/cybexos/machine.json', {}) or {}
+                        live_machine = read(self.live_root / 'etc/cybexos/machine.json', {}) or {}
                         if isinstance(cand_machine, dict) and isinstance(base_machine, dict):
                             if cand_machine.get('locale') != base_machine.get('locale'):
                                 cand_wins.update({'locale.conf', 'locale.gen'})
@@ -3185,6 +3244,21 @@ class ArchStagingEngine:
                                 cand_wins.add('vconsole.conf')
                             if cand_machine.get('hostname') != base_machine.get('hostname'):
                                 cand_wins.add('hostname')
+                            # Preserve unrelated live machine.json edits (fields unchanged by
+                            # machineOverride, including nested keys and deletions) so post-staging
+                            # live Settings changes stay in sync with /etc.
+                            if isinstance(live_machine, dict):
+                                merged_override = _merge_machine_override(
+                                    base_machine, live_machine, cand_machine,
+                                )
+                                if isinstance(merged_override, dict) and merged_override != cand_machine:
+                                    merged_override_changed = True
+                                    with _public_umask(0o022):
+                                        atomic(
+                                            candidate_path / 'etc/cybexos/machine.json',
+                                            merged_override,
+                                            0o644,
+                                        )
                     with _public_umask(0o022):
                         merge_report = etc_merge.reconcile(
                             base_path / 'etc',
@@ -3278,13 +3352,19 @@ class ArchStagingEngine:
                     if ('/etc/cybexos/machine.json' in merged_paths
                             and not self._machine_changed_on_live(base_path, self.live_root)):
                         merged_paths.discard('/etc/cybexos/machine.json')
+                    if merged_override_changed:
+                        merged_paths.add('/etc/cybexos/machine.json')
 
                     kernel_params = list(record.get('kernelParams') or [])
                     kernel_version = str(record.get('kernelVersion') or '')
                     if '/etc/cybexos/machine.json' in merged_paths:
                         locale_gen_path = candidate_path / 'etc/locale.gen'
+                        vconsole_path = candidate_path / 'etc/vconsole.conf'
                         before_locale_gen = (
                             locale_gen_path.read_bytes() if locale_gen_path.is_file() else None
+                        )
+                        before_vconsole = (
+                            vconsole_path.read_bytes() if vconsole_path.is_file() else None
                         )
                         with _public_umask(0o022):
                             reapplied = machine.apply_machine_config(
@@ -3294,8 +3374,13 @@ class ArchStagingEngine:
                         after_locale_gen = (
                             locale_gen_path.read_bytes() if locale_gen_path.is_file() else None
                         )
+                        after_vconsole = (
+                            vconsole_path.read_bytes() if vconsole_path.is_file() else None
+                        )
                         if after_locale_gen != before_locale_gen:
                             merged_paths.add('/etc/locale.gen')
+                        if after_vconsole != before_vconsole:
+                            merged_paths.add('/etc/vconsole.conf')
 
                     if any(c.get('livePath') == '/etc/locale.gen' for c in resolved_conflicts):
                         configured_loc = self._configured_locale(candidate_path)
@@ -3614,7 +3699,62 @@ class ArchStagingEngine:
             return self._rollback_locked(transaction)
 
     def _rollback_locked(self, transaction: str | None = None) -> dict[str, Any]:
-        pending = read(self.pending_path)
+        pending_present = self.pending_path.exists() or self.pending_path.is_symlink()
+        pending: Any = None
+        if pending_present:
+            try:
+                pending = read(self.pending_path)
+            except (Failure, OSError) as error:
+                raise Failure(
+                    'Pending deployment record is unreadable or malformed; '
+                    'recover it before rolling back.'
+                ) from error
+            if not isinstance(pending, dict):
+                raise Failure(
+                    'Pending deployment record is unreadable or malformed; '
+                    'recover it before rolling back.'
+                )
+            if pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked':
+                raise Failure(
+                    'Pending deployment is locked in recovery-failed; '
+                    'complete recovery before rolling back.'
+                )
+        if self.boot_journal_path.exists() or self.boot_journal_path.is_symlink():
+            if not pending_present:
+                raise Failure(
+                    'An unrecovered boot journal is present. '
+                    'Run recovery before rolling back.'
+                )
+            try:
+                journal_doc = read(self.boot_journal_path)
+            except (Failure, OSError) as error:
+                raise Failure(
+                    'Boot journal is unreadable; run recovery before rolling back.'
+                ) from error
+            if (not isinstance(journal_doc, dict)
+                    or journal_doc.get('phase') not in ('armed', 'arming')):
+                raise Failure(
+                    'An unrecovered boot journal is present. '
+                    'Run recovery before rolling back.'
+                )
+        if not pending_present and (self.status_path.exists() or self.status_path.is_symlink()):
+            try:
+                current_status_doc = read(self.status_path)
+            except (Failure, OSError) as error:
+                raise Failure(
+                    'Update status record is unreadable; complete recovery '
+                    '(`sudo cybexos-admin recover`) before rolling back.'
+                ) from error
+            if not isinstance(current_status_doc, dict):
+                raise Failure(
+                    'Update status record is unreadable; complete recovery '
+                    '(`sudo cybexos-admin recover`) before rolling back.'
+                )
+            if current_status_doc.get('state') == 'recovery-failed':
+                raise Failure(
+                    'System update recovery has not been verified yet. '
+                    'Complete recovery (`sudo cybexos-admin recover`) before rolling back.'
+                )
         if transaction is not None:
             tx_dir = self.tx(transaction)
             if (tx_dir / 'retired.json').exists():
@@ -3888,7 +4028,8 @@ class ArchStagingEngine:
                     '`grub-editenv /efi/EFI/CybexOS/grubenv list`, verify `saved_entry` matches '
                     'the running root and `next_entry` is empty, then move '
                     f'{self.pending_path} (and {self.boot_journal_path} if present) aside to '
-                    'distinct timestamped backup names without overwriting pending.json.corrupt*.'
+                    'distinct timestamped backup names without overwriting pending.json.corrupt*, '
+                    'then run `sudo cybexos-admin recover` to verify GRUB and clear recovery-failed.'
                 )
 
             try:

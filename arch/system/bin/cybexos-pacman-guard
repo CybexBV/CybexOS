@@ -27,7 +27,7 @@ pending=$state/pending.json
 status=$state/status.json
 stale=$state/staged-stale.json
 
-if [[ -s $pending ]]; then
+if [[ -e $pending || -L $pending ]]; then
   echo "==> Cybex OS has an update waiting for a restart ($pending)." >&2
   echo "    Changes pacman makes now would be left behind when the computer restarts into it." >&2
   if [[ ${CYBEXOS_ALLOW_PACMAN:-} == 1 ]]; then

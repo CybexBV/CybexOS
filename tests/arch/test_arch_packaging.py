@@ -397,6 +397,32 @@ class Pacman(unittest.TestCase):
         self.assertIn('Target = *', guard)
         self.assertIn('AbortOnFail', guard)
 
+    def test_pacman_guard_blocks_empty_and_dangling_pending(self):
+        script = SYSTEM / 'bin/cybexos-pacman-guard'
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / 'state'
+            state.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith('CYBEXOS_')}
+            env['CYBEXOS_STATE_DIR'] = str(state)
+
+            # Empty (0-byte) pending.json fails closed!
+            (state / 'pending.json').write_bytes(b'')
+            res_empty = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_empty.returncode, 1)
+            (state / 'pending.json').unlink()
+
+            # Dangling symlink pending.json fails closed!
+            os.symlink(state / 'nonexistent', state / 'pending.json')
+            res_link = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_link.returncode, 1)
+
+            # Explicit override allows proceeding.
+            res_allow = subprocess.run(
+                [str(script)], env=env | {'CYBEXOS_ALLOW_PACMAN': '1'},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(res_allow.returncode, 0)
+
 
 class Generator(unittest.TestCase):
     SESSIONS = '''#  SPDX-License-Identifier: LGPL-2.1-or-later

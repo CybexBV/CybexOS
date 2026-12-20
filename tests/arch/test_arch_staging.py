@@ -1678,6 +1678,8 @@ class ArchStagingTests(unittest.TestCase):
         # 3. _rollback_locked(): failure BEFORE GRUB changes removes pending.json;
         #    failure AFTER GRUB modified keeps pending.json locked (state='recovery-failed')!
         engine.pending_path.unlink()
+        engine.boot_journal_path.unlink(missing_ok=True)
+        engine.status(state='idle', reviewToken=None)
         active_state['id'] = rec['snapshotId']
         # First fail before GRUB changes:
         with patch.object(arch_boot, 'restore_default', side_effect=Failure('pre-grub failure')):
@@ -1757,6 +1759,7 @@ class ArchStagingTests(unittest.TestCase):
         engine.apply_update(rec['id'], rec['reviewToken'], conflict_resolution='take-new')
         self.assertEqual((cand_dir / 'etc/user-app.conf').read_text(), 'val=upstream\n')
         engine.pending_path.unlink()
+        engine.boot_journal_path.unlink(missing_ok=True)
 
         # Explicit conflict_resolution='keep-mine' via stage_update keeps user's live file!
         rec2 = engine.stage_update('both', conflict_resolution='keep-mine')
@@ -2249,6 +2252,8 @@ class ArchStagingTests(unittest.TestCase):
             self.assertEqual(locked['state'], 'recovery-failed')
             self.assertEqual(locked['guard'], 'locked')
             engine.pending_path.unlink()
+        engine.boot_journal_path.unlink(missing_ok=True)
+        engine.status(state='idle', reviewToken=None)
 
         # 2. phase == 'rollback' with active_id == target_id MUST run restore_default +
         #    generate_grub_cfg AND positively verify grubenv + absent boot journal before unlinking!
@@ -3343,7 +3348,7 @@ class ArchStagingTests(unittest.TestCase):
         res_after_manual = engine.recover()
         self.assertEqual(grubenv_path.read_bytes(), grubenv_before)
         self.assertEqual(res_after_manual['state'], 'idle')
-        self.assertFalse(res_after_manual.get('bootArmed', False))
+        self.assertFalse(engine.update_status().get('bootArmed'))
         self.assertFalse((state / 'pending.json').exists())
 
         # 5. Unreadable pending.json (OSError on read_bytes) hard-links original to .corrupt.<ts>
@@ -3878,6 +3883,187 @@ class ArchStagingTests(unittest.TestCase):
                 engine.apply_update(rec['id'], rec['reviewToken'])
         self.assertEqual(engine.update_status()['state'], 'failed')
         self.assertTrue((state / 'transactions' / rec['id'] / 'outcome.json').is_file())
+
+    def test_recovery_guards_rollback_symlink_recovery_text_and_machine_override_merge(self):
+        state = self.root / 'state-wave10'
+        efi_dir = self.root / 'efi-wave10'
+        efi_dir.mkdir(parents=True)
+        roots = self.root / 'btrfs-wave10/@roots'
+        live = roots / self.active_id
+        self._populate_root(live, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
+        (live / 'usr/share/zoneinfo/Europe').mkdir(parents=True, exist_ok=True)
+        (live / 'usr/share/zoneinfo/Europe/Amsterdam').write_bytes(b'TZif2')
+        (live / 'usr/share/zoneinfo/UTC').write_bytes(b'TZif2')
+
+        active_state = {'id': self.active_id}
+        boot_state = {'id': 'boot-1'}
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'snapshot'):
+                src_idx = 4 if args[3] == '-r' else 3
+                shutil.copytree(Path(args[src_idx]), Path(args[src_idx + 1]), symlinks=True)
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                shutil.rmtree(Path(args[3]), ignore_errors=True)
+                return ''
+            if args and args[0] == 'unshare':
+                script = args[-1]
+                if 'locale -a' in script:
+                    return 'C\nPOSIX\nen_US.utf8\n'
+                return ''
+            return ''
+
+        engine = staging.ArchStagingEngine(
+            state=state,
+            roots_dir=roots,
+            live_root=live,
+            efi_dir=efi_dir,
+            manifest_keys=self.keys,
+            hold_keys=self.hold_keys,
+            fetcher=self._channel_fetcher(serial=5),
+            run=fake_run,
+            active_root_fn=lambda: active_state['id'],
+            boot_id_fn=lambda: boot_state['id'],
+            space_check_fn=lambda *a: {'rootFree': 50 * 1024**3},
+            desktop_check_fn=lambda cand, tx: None,
+            health_check_fn=lambda mode: {'ok': True},
+            root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678',
+            check_grub_script=False,
+            now=lambda: FIXED_NOW.timestamp(),
+        )
+        arch_boot.install_snapshot_blobs(
+            efi_dir, live, self.active_id, cybexos_version='2.0.0',
+            kernel_version='6.13.5-arch1-1', root_uuid='root-uuid-1234',
+            luks_uuid='luks-uuid-5678', created_at=int(FIXED_NOW.timestamp()),
+        )
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+
+        # 1. machineOverride changing ONLY hostname preserves unrelated post-staging live
+        #    machine.json edits (timezone + extraKernelParams) and keeps /etc & ESP in sync!
+        base_cfg = json.loads((live / 'etc/cybexos/machine.json').read_text())
+        override_cfg = dict(base_cfg)
+        override_cfg['hostname'] = 'cybex-override'
+        rec = engine.stage_update('local', machine_override=override_cfg)
+
+        live_cfg = json.loads((live / 'etc/cybexos/machine.json').read_text())
+        live_cfg['timezone'] = 'Europe/Amsterdam'
+        live_cfg['extraKernelParams'] = ['loglevel=3']
+        (live / 'etc/cybexos/machine.json').write_text(json.dumps(live_cfg, indent=2) + '\n')
+        (live / 'etc/localtime').unlink(missing_ok=True)
+        os.symlink('../usr/share/zoneinfo/Europe/Amsterdam', live / 'etc/localtime')
+
+        engine.apply_update(rec['id'], rec['reviewToken'])
+        cand_dir = roots / rec['snapshotId']
+        merged_cand_cfg = json.loads((cand_dir / 'etc/cybexos/machine.json').read_text())
+        self.assertEqual(merged_cand_cfg['hostname'], 'cybex-override')
+        self.assertEqual(merged_cand_cfg['timezone'], 'Europe/Amsterdam')
+        self.assertEqual(merged_cand_cfg['extraKernelParams'], ['loglevel=3'])
+        self.assertEqual((cand_dir / 'etc/hostname').read_text().strip(), 'cybex-override')
+        self.assertEqual(
+            os.readlink(cand_dir / 'etc/localtime'),
+            '../usr/share/zoneinfo/Europe/Amsterdam',
+        )
+        esp_manifest = json.loads(
+            (efi_dir / arch_boot.SNAPSHOTS_SUBDIR / f'{rec["snapshotId"]}.json').read_text()
+        )
+        self.assertIn('loglevel=3', esp_manifest['kernelParams'])
+
+        # 2. Booting an unexpected root after ordinary apply_update MUST write real manual
+        #    recovery guidance — NEVER the stale awaiting-boot reassurance from status.json!
+        self.assertIn('Previous root snapshot remains the default', engine.update_status()['recovery'])
+        boot_state['id'] = 'boot-2'
+        active_state['id'] = 'unexpected-third-root'
+        rec_unknown = engine.recover()
+        self.assertEqual(rec_unknown['state'], 'recovery-failed')
+        self.assertNotIn('Previous root snapshot remains the default', rec_unknown['recovery'])
+        self.assertIn('grub-editenv', rec_unknown['recovery'])
+        self.assertIn('arch-boot-journal.json', rec_unknown['recovery'])
+        self.assertIn('sudo cybexos-admin recover', rec_unknown['recovery'])
+        locked_pending = json.loads((state / 'pending.json').read_text())
+        self.assertNotIn('Previous root snapshot remains the default', locked_pending['recovery'])
+        self.assertIn('grub-editenv', locked_pending['recovery'])
+
+        # 3. Locked pending.json refuses explicit rollback_update(tx_id) without touching accounts/GRUB.
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_acc, \
+                patch.object(arch_boot, 'restore_default') as mock_grub:
+            with self.assertRaisesRegex(Failure, 'locked in recovery-failed'):
+                engine.rollback_update(rec['id'])
+        mock_acc.assert_not_called()
+        mock_grub.assert_not_called()
+
+        # 4. Half-quarantine: moving pending.json aside while arch-boot-journal.json remains
+        #    OR while status.json is still recovery-failed MUST block stage_update & rollback_update!
+        (state / 'pending.json').unlink()
+        self.assertTrue((state / 'arch-boot-journal.json').is_file())
+        with self.assertRaisesRegex(Failure, 'unrecovered boot journal'):
+            engine.stage_update('local')
+        with self.assertRaisesRegex(Failure, 'unrecovered boot journal'):
+            engine.rollback_update(rec['id'])
+        self.assertEqual(engine.update_status()['state'], 'recovery-failed')
+
+        # Even after moving arch-boot-journal.json aside, stage_update & rollback_update stay
+        # blocked until recover() verifies GRUB and clears recovery-failed!
+        (state / 'arch-boot-journal.json').unlink()
+        with self.assertRaisesRegex(Failure, 'cybexos-admin recover'):
+            engine.stage_update('local')
+        with self.assertRaisesRegex(Failure, 'cybexos-admin recover'):
+            engine.rollback_update(rec['id'])
+        self.assertEqual(engine.update_status()['state'], 'recovery-failed')
+
+        # Once active root and GRUB are verified by recover(), status becomes idle and staging works.
+        active_state['id'] = self.active_id
+        arch_boot.restore_default(
+            efi_dir, self.active_id,
+            journal_path=state / 'arch-boot-journal.json',
+            lock_path=state / 'boot.lock',
+        )
+        res_ok = engine.recover()
+        self.assertEqual(res_ok['state'], 'idle')
+        self.assertFalse(engine.update_status().get('bootArmed'))
+        rec_ready = engine.stage_update('local')
+
+        # apply_update also refuses if a stray boot journal exists!
+        (state / 'arch-boot-journal.json').write_text('{"phase":"committing"}')
+        with self.assertRaisesRegex(Failure, 'unrecovered boot journal'):
+            engine.apply_update(rec_ready['id'], rec_ready['reviewToken'])
+        (state / 'arch-boot-journal.json').unlink()
+
+        # 5. Dangling symlink and non-dict JSON pending.json refuse rollback_update(tx_id)!
+        os.symlink(self.root / 'missing-pending-target', state / 'pending.json')
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_acc2, \
+                patch.object(arch_boot, 'restore_default') as mock_grub2:
+            with self.assertRaisesRegex(Failure, 'unreadable or malformed'):
+                engine.rollback_update(rec['id'])
+        mock_acc2.assert_not_called()
+        mock_grub2.assert_not_called()
+        self.assertTrue((state / 'pending.json').is_symlink())
+        (state / 'pending.json').unlink()
+
+        (state / 'pending.json').write_text('[]')
+        with patch.object(arch_etc_merge, 'reconcile_accounts_on_rollback') as mock_acc3, \
+                patch.object(arch_boot, 'restore_default') as mock_grub3:
+            with self.assertRaisesRegex(Failure, 'unreadable or malformed'):
+                engine.rollback_update(rec['id'])
+        mock_acc3.assert_not_called()
+        mock_grub3.assert_not_called()
+        (state / 'pending.json').unlink()
+
+        # 6. Rollback awaiting-boot text ('Human account credentials carried forward...') is ALSO
+        #    never recycled as manual recovery guidance when rollback hits an unexpected root!
+        active_state['id'] = rec['snapshotId']
+        engine.rollback_update(rec['id'])
+        self.assertIn('Human account credentials carried forward', engine.update_status()['recovery'])
+        boot_state['id'] = 'boot-3'
+        active_state['id'] = 'unexpected-fourth-root'
+        rb_unknown = engine.recover()
+        self.assertEqual(rb_unknown['state'], 'recovery-failed')
+        self.assertNotIn('Human account credentials carried forward', rb_unknown['recovery'])
+        self.assertIn('grub-editenv', rb_unknown['recovery'])
 
 
 if __name__ == '__main__':
