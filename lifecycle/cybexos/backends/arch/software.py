@@ -136,7 +136,8 @@ def _strip_dep_name(dep: str) -> str:
     return re.split(r'[<>=:]', dep, maxsplit=1)[0].strip()
 
 
-def _parse_desktop_file(path: Path) -> dict[str, str] | None:
+def parse_desktop_file(path: Path) -> dict[str, str] | None:
+    """Return a visible application for the launcher, or None for a hidden or invalid entry."""
     if not nix_software.DESKTOP_ID.fullmatch(path.name):
         return None
     try:
@@ -203,7 +204,7 @@ def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
             files_sec = parse_pacman_desc(files_path.read_text(encoding='utf-8', errors='replace'))
             for rel_file in files_sec.get('FILES') or []:
                 if rel_file.startswith('usr/share/applications/') and rel_file.endswith('.desktop'):
-                    parsed = _parse_desktop_file(root_path / rel_file)
+                    parsed = parse_desktop_file(root_path / rel_file)
                     if parsed is not None:
                         apps.append(parsed)
 

@@ -868,6 +868,7 @@ ARCH_PROPRIETARY_VENDOR_APPS = ('chrome', '1password', 'claude-code', 'chatgpt')
 ARCH_VENDOR_INSTALL = '/usr/lib/cybexos/cybexos-vendor-install'
 ARCH_VENDOR_RECIPES = '/usr/share/cybexos/vendor'
 ARCH_VENDOR_CACHE = '/var/cache/cybexos/vendor'
+ARCH_ONEPASSWORD_ENTRY = 'usr/share/applications/com.onepassword.OnePassword.desktop'
 # The canary's tested day of Arch's own archive, as the signed hold record names it.
 ARCH_SNAPSHOT_PATTERN = r'https://archive\.archlinux\.org/repos/([0-9]{4}/[0-9]{2}/[0-9]{2})/\$repo/os/\$arch'
 # The new root's public system directories. The installer runs with umask 077,
@@ -1550,6 +1551,46 @@ def arch_verify_root(target, kernel):
                       f'{str(error).rstrip(".")}') from error
 
 
+def arch_preload_onepassword(run, binding, manifest, workspace):
+    """Fetch the native app before erasing, using the reviewed generation's own pin."""
+    event('activity', message='Downloading and checking 1Password…')
+    try:
+        name, package = next((name, item) for name, item in manifest['packages'].items()
+                             if item['pkgname'] == 'cybexos-system')
+        archive = workspace / name
+        arch_fetch(run, binding['repoUrl'] + name, archive, timeout=300)
+        if sha256_file(archive) != package['sha256']:
+            raise Failure('The system package does not match the signed manifest')
+        recipe = parse(run('tar', '--extract', '--zstd', '--to-stdout', '--file', archive,
+                           ARCH_VENDOR_RECIPES.lstrip('/') + '/1password.json'))
+        url, digest = recipe['url'], recipe['sha256']
+        if (recipe['id'] != '1password' or not isinstance(url, str) or not url.startswith('https://')
+                or not re.fullmatch('[a-f0-9]{64}', digest) or Path(url).name in ('', '.', '..')):
+            raise Failure('Invalid native 1Password download pin')
+        if ARCH_ONEPASSWORD_ENTRY not in recipe['install']['keep']:
+            raise Failure('Missing native 1Password launcher')
+        # Match cybexos-vendor-install's cache key. It checks the hash again before unpacking.
+        path = workspace / f'{digest[:16]}-{Path(url).name}'
+        arch_fetch(run, url, path)
+        if sha256_file(path) != digest:
+            raise Failure('The download does not match its pinned hash')
+        return path
+    except (Failure, OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+        raise Failure('Could not prepare native 1Password. Retry or turn off proprietary applications. '
+                      'Nothing has been erased.') from error
+
+
+def arch_verify_onepassword(run, bootstrap, target):
+    """The browser needs the native app and helper. Welcome needs its visible launcher."""
+    from cybexos.backends.arch.software import parse_desktop_file
+    entry = parse_desktop_file(target / ARCH_ONEPASSWORD_ENTRY)
+    if not entry or not os.access(target / 'opt/1Password/1password', os.X_OK):
+        raise Failure('Native 1Password is missing its application or visible launcher.')
+    helper = arch_target(run, bootstrap, target, 'stat', '-c', '%U:%G:%a', '/opt/1Password/1Password-BrowserSupport')
+    if helper.strip() != 'root:onepassword:2755':
+        raise Failure('The native 1Password browser helper has incorrect permissions.')
+
+
 def arch_vendor_recipes(target):
     """The new root's pinned vendor recipes: each id, file name and alias names its recipe id."""
     recipes = {}
@@ -1578,15 +1619,19 @@ def arch_vendor_apps(plan, later, recipes):
     return vendor, [name for name in later if name not in recipes] + missing
 
 
-def arch_install_vendor_apps(run, bootstrap, target, names, *, network):
+def arch_install_vendor_apps(run, bootstrap, target, names, *, network, onepassword=None):
     """Install each vendor download into the new root; return what installed and what is left for later.
 
-    A vendor's download can move or fail its pinned hash. That leaves the app
-    for Software after the first start; it never stops the installation.
+    Optional downloads can wait for Software. Native 1Password must be ready for Welcome.
     """
-    if not names:
-        return [], []
-    if not (target / ARCH_VENDOR_INSTALL.lstrip('/')).is_file():
+    available = (target / ARCH_VENDOR_INSTALL.lstrip('/')).is_file()
+    if onepassword is not None:
+        if '1password' not in names or not available:
+            raise Failure('The native 1Password installer or recipe is missing.')
+        cache = target / ARCH_VENDOR_CACHE.lstrip('/')
+        cache.mkdir(parents=True, exist_ok=True)
+        shutil.move(onepassword, cache / onepassword.name)
+    if not available:
         return [], list(names)
     installed, pending = [], []
     for name in names:
@@ -1596,9 +1641,13 @@ def arch_install_vendor_apps(run, bootstrap, target, names, *, network):
                      ARCH_VENDOR_INSTALL, 'install', name, '--root', '/', '--cache', ARCH_VENDOR_CACHE,
                      timeout=3600, network=network)
             installed.append(name)
-        except Failure:
+        except Failure as error:
+            if name == '1password' and onepassword is not None:
+                raise Failure('Could not install native 1Password. Check the installation log and retry.') from error
             event('activity', message=f'{name} could not be installed now; Software offers it after the first start.')
             pending.append(name)
+    if onepassword is not None:
+        arch_verify_onepassword(run, bootstrap, target)
     return installed, pending
 
 
@@ -1741,6 +1790,8 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
     packages = arch_packages(machine, profiles, chosen)
     try:
         bootstrap = arch_prepare(run, binding, manifest, workspace)
+        onepassword = (arch_preload_onepassword(run, binding, manifest, workspace)
+                       if plan.get('features', {}).get('proprietary') else None)
         atomic(bootstrap / ARCH_TARGET_CONF.lstrip('/'), arch_target_conf(machine, binding, profiles).encode(), 0o644)
         # The downloads take long enough for the canary to hold the channel:
         # both signed records again, no older than before, right before erasing.
@@ -1865,7 +1916,8 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 arch_target(run, bootstrap, target, 'locale-gen', timeout=600)
                 arch_check_locale(run, bootstrap, target, plan['locale'])
                 vendor, later = arch_vendor_apps(plan, later, arch_vendor_recipes(target))
-                vendor_installed, vendor_pending = arch_install_vendor_apps(run, bootstrap, target, vendor, network=network)
+                vendor_installed, vendor_pending = arch_install_vendor_apps(
+                    run, bootstrap, target, vendor, network=network, onepassword=onepassword)
                 later = list(dict.fromkeys(later + vendor_pending))
                 root_uuid = run('blkid', '-s', 'UUID', '-o', 'value', root).strip()
                 esp_uuid = run('blkid', '-s', 'UUID', '-o', 'value', esp).strip()

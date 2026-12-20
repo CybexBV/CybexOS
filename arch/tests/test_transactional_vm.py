@@ -249,6 +249,7 @@ def install_arch_from_iso(
     vm: ArchVM,
     *,
     encrypted: bool,
+    proprietary: bool = False,
     username: str = DEFAULT_USERNAME,
     password: str = DEFAULT_PASSWORD,
     repo_server: LocalArchRepoServer | None = None,
@@ -270,7 +271,7 @@ def install_arch_from_iso(
         'serialConsole': True,
         'features': {
             'developer': False,
-            'proprietary': False,
+            'proprietary': proprietary,
             'steam': False,
             'docker': False,
             'connectedWidgets': False,
@@ -1130,8 +1131,11 @@ def run_case(
                     vm.login(live=True)
                 except Exception as error:
                     raise InfraError(f'Cannot boot or log in to the live ISO: {error}') from error
+                # Check the default vendor install in one full case. A vendor outage
+                # must not trip the daily Arch mirror canary.
+                proprietary = encrypted and args.mode == 'full' and not args.baseline_repo_dir
                 evidence['install'] = install_arch_from_iso(
-                    vm, encrypted=encrypted, repo_server=repo_server,
+                    vm, encrypted=encrypted, proprietary=proprietary, repo_server=repo_server,
                     rolling=bool(args.baseline_repo_dir) or 'rolling-upgrade-confirm' in gates,
                 )
                 vm.poweroff()
@@ -1139,6 +1143,17 @@ def run_case(
             vm.start()
             try:
                 vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
+                if iso is not None and proprietary:
+                    vm.run_stdout("""(
+                        set -e
+                        pacman -Q 1password
+                        test -x /usr/bin/1password
+                        entry=/usr/share/applications/com.onepassword.OnePassword.desktop
+                        grep -q '^Exec=/opt/1Password/1password' "$entry"
+                        if grep -Eq '^(Hidden|NoDisplay)=true' "$entry"; then exit 1; fi
+                        test "$(stat -c %U:%G:%a /opt/1Password/1Password-BrowserSupport)" = root:onepassword:2755
+                    )""", timeout=60)
+                    evidence['install']['native1Password'] = True
             except Exception as error:
                 check_vm_failure(vm, error)
                 evidence.update(result='failed', failedGate='first-boot', error=str(error)[-6000:])
