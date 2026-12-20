@@ -875,6 +875,22 @@ class ArchMachineTests(unittest.TestCase):
         self.assertEqual(rem_down, ['cybexos-hardware-nvidia-open'])
         self.assertEqual(managed_down, ['linux-firmware-nvidia'])
 
+    def test_ensure_pacman_db_symlink_ignores_alpm_version_marker_and_refuses_real_db(self):
+        legacy = self.root / 'var/lib/pacman'
+        (legacy / 'local').mkdir(parents=True)
+        (legacy / 'local/ALPM_DB_VERSION').write_text('9\n')
+        (legacy / 'sync').mkdir(parents=True)
+        machine._ensure_pacman_db_symlink(self.root)
+        self.assertTrue(legacy.is_symlink())
+        self.assertEqual(os.readlink(legacy), '../../usr/lib/sysimage/pacman')
+
+        # A real package database entry under /var/lib/pacman must still fail closed.
+        legacy.unlink()
+        (legacy / 'local/linux-6.12-1').mkdir(parents=True)
+        (legacy / 'local/linux-6.12-1/desc').write_text('%NAME%\nlinux\n')
+        with self.assertRaisesRegex(Failure, 'non-empty directory.*linux-6\\.12-1'):
+            machine._ensure_pacman_db_symlink(self.root)
+
 
 if __name__ == '__main__':
     unittest.main()

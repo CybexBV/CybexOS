@@ -184,6 +184,13 @@ def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), po
     if (latest and latest.get('id') != status.get('requestId')
             and latest.get('createdAt', 0) < status.get('startedAt', 0)):
         latest = {}
+    if (latest.get('id') == status.get('requestId') and latest.get('state') == 'failed'
+            and status.get('state') in ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware')):
+        # Workers write status.json before recording request failure; re-read
+        # once so a fast failure is not misclassified as an interrupted worker.
+        refreshed = read(state / 'status.json', {})
+        if isinstance(refreshed, dict) and refreshed.get('requestId') == status.get('requestId'):
+            status |= refreshed
     status['request'] = latest
     status['automatic'] = automatic.policy(state)
     status['channel'] = release_channel(state, policy)

@@ -24,7 +24,7 @@ import shlex
 import subprocess
 import tempfile
 
-from .common import Failure, read, syncdir
+from .common import Failure, read, syncdir, syncfs
 
 CONFIG = Path('/etc/cybexos/boot.json')
 LOCK = '/run/cybexos-boot.lock'
@@ -344,10 +344,16 @@ def replace(path, data, check=None):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        # Linux's vfat fsync does not flush the FAT allocation table. Commit
+        # the temporary file's cluster chain before renaming, then again after
+        # the rename, so sudden power loss cannot leave fsck.fat truncating
+        # grubenv or grub.cfg to 0 bytes.
+        syncfs(path.parent)
         if check:
             check(temporary)
         os.replace(temporary, path)
         syncdir(path.parent)
+        syncfs(path.parent)
     finally:
         Path(temporary).unlink(missing_ok=True)
 

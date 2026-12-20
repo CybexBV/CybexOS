@@ -189,8 +189,12 @@ class Runner:
         elif name == 'openssl':
             return '$6$salt$hashed\n'
         elif name == 'pacstrap':
-            self.at_pacstrap = {'dkms': os.readlink(self.target / 'var/lib/dkms'),
-                                'pacman': os.readlink(self.target / 'var/lib/pacman')}
+            self.at_pacstrap = {
+                'dkms_symlink': (self.target / 'var/lib/dkms').is_symlink(),
+                'pacman_symlink': (self.target / 'var/lib/pacman').is_symlink(),
+                'dkms_dir': (self.target / 'usr/lib/sysimage/dkms').is_dir(),
+                'pacman_dir': (self.target / 'usr/lib/sysimage/pacman').is_dir(),
+            }
             mirrorlist = Path(args[args.index('cybexos-arch') + 1]) / 'etc/pacman.d/mirrorlist'
             self.mirrorlist_at_pacstrap = mirrorlist.read_text() if mirrorlist.is_file() else None
             self.pacstrap(Path(args[args.index('cybexos-arch') + 1]))
@@ -986,8 +990,11 @@ class InstallTests(unittest.TestCase):
         self.assertLess(names.index('pacstrap'), names.index('mkinitcpio'))
         self.assertIn(['mkinitcpio', '-P'], commands)
         self.assertIn(['/usr/lib/cybexos/cybexos-dkms-check', '--kernel', '6.18.2-arch1-1'], commands)
-        # pacman's database and DKMS's state were links into the root before any package installed.
-        self.assertEqual(self.run.at_pacstrap, {'pacman': '../../usr/lib/sysimage/pacman', 'dkms': '../../usr/lib/sysimage/dkms'})
+        # sysimage directories exist before pacstrap, without pre-existing /var/lib symlinks
+        # that would make pacman and dkms fail with conflicting files.
+        self.assertEqual(self.run.at_pacstrap, {
+            'pacman_symlink': False, 'dkms_symlink': False, 'pacman_dir': True, 'dkms_dir': True,
+        })
         # Presets first, then machine.json's own service choices (apply_machine_config).
         presets = [commands.index(['systemctl', 'preset-all']), commands.index(['systemctl', '--global', 'preset-all'])]
         self.assertLess(names.index('pacstrap'), presets[0])

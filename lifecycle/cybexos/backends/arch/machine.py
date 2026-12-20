@@ -1297,12 +1297,22 @@ def _ensure_pacman_db_symlink(root: Path) -> None:
             return
         link_path.unlink()
     elif link_path.is_dir():
-        if any(link_path.iterdir()):
+        # pacman's package tar, pacstrap, and chroot hooks that query pacman before
+        # /etc/pacman.conf sets DBPath can leave empty dirs or an empty-DB marker
+        # (local/ALPM_DB_VERSION) under /var/lib/pacman while the real DB lives in
+        # /usr/lib/sysimage/pacman. Only fail closed when real DB data exists there.
+        real_entries = [
+            entry for entry in link_path.rglob('*')
+            if (entry.is_file() or entry.is_symlink())
+            and entry.relative_to(link_path).as_posix() != 'local/ALPM_DB_VERSION'
+        ]
+        if real_entries:
+            sample = ', '.join(str(p.relative_to(link_path)) for p in sorted(real_entries)[:5])
             raise Failure(
-                f'{link_path} is a non-empty directory instead of a symlink to {PACMAN_DB_PATH}. '
-                'Migrate or clear it before applying machine configuration.'
+                f'{link_path} is a non-empty directory ({sample}) instead of a symlink to '
+                f'{PACMAN_DB_PATH}. Migrate or clear it before applying machine configuration.'
             )
-        link_path.rmdir()
+        shutil.rmtree(link_path)
     elif link_path.exists():
         raise Failure(f'{link_path} exists as a non-directory file; cannot create pacman DB link.')
     link_path.symlink_to(PACMAN_SYMLINK_TARGET)

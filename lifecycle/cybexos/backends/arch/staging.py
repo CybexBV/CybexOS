@@ -2322,9 +2322,12 @@ class ArchStagingEngine:
                             active_snap_path, candidate_path, readonly=False, run=self.run,
                         )
 
-                        # Keep DKMS state inside the root subvolume before pacman hooks can run.
-                        with _public_umask(0o022):
-                            machine.ensure_dkms_symlink(candidate_path)
+                        # Keep DKMS state inside the root subvolume before pacman hooks can run,
+                        # unless dkms is not yet installed (a pre-existing symlink would conflict
+                        # with a first-time dkms installation; apply_machine_config links it after).
+                        if 'dkms' in arch_software.read_local_db(candidate_path):
+                            with _public_umask(0o022):
+                                machine.ensure_dkms_symlink(candidate_path)
 
                         repo_db_sha = ''
                         if needs_repo_sync:
@@ -4741,6 +4744,22 @@ class ArchStagingEngine:
         if (latest and latest.get('id') != status.get('requestId')
                 and latest.get('createdAt', 0) < status.get('startedAt', 0)):
             latest = {}
+        if (latest.get('id') == status.get('requestId') and latest.get('state') == 'failed'
+                and status.get('state') in BUSY):
+            # Workers write status.json before recording request failure; re-read
+            # once so a failure completing during pacman_local_digest() is never
+            # misclassified as an interrupted worker.
+            refreshed, refreshed_corrupt = self._inspect_status_file()
+            if refreshed_corrupt:
+                status |= {
+                    'state': 'recovery-failed',
+                    'error': (
+                        'Update status record is unreadable or malformed; '
+                        'run `sudo cybexos-admin recover`.'
+                    ),
+                }
+            elif refreshed and refreshed.get('requestId') == status.get('requestId'):
+                status |= refreshed
         status['request'] = latest
         if (latest.get('id') == status.get('requestId')
                 and isinstance(latest.get('unit'), str) and latest['unit']):

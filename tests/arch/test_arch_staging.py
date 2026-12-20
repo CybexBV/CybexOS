@@ -4653,6 +4653,50 @@ class ArchStagingTests(unittest.TestCase):
         self.assertFalse(st_after_orphan.get('bootArmed'))
         self.assertFalse((state / 'pending.json').exists())
 
+    def test_update_status_rereads_status_on_fast_worker_failure(self):
+        state = self.root / 'state-fast-fail-race'
+        state.mkdir(parents=True)
+        engine = staging.ArchStagingEngine(
+            state=state,
+            live_root=self.live_root,
+            efi_dir=self.root / 'efi',
+            policy=self.live_root / 'etc/cybexos/update.json',
+            release=self.live_root / 'etc/cybexos/release.json',
+        )
+        req_id = 'a' * 32
+        atomic(state / 'status.json', {
+            'schema': 1, 'base': 'arch', 'state': 'discovering',
+            'requestId': req_id, 'transaction': 'tx-fast-fail',
+            'phase': 'Checking disk space', 'error': '',
+            'startedAt': 100.0, 'updatedAt': 100.0,
+        })
+        req_dir = state / 'request-status'
+        req_dir.mkdir(parents=True)
+        atomic(req_dir / f'{req_id}.json', {
+            'action': 'stage', 'state': 'failed', 'error': 'Not enough free space',
+            'createdAt': 100.0, 'finishedAt': 100.1,
+        })
+        atomic(state / 'update-request.json', {'id': req_id})
+
+        # Simulate worker writing failed status.json during pacman_local_digest(),
+        # after update_status()'s initial read but before request_status().
+        real_digest = arch_software.pacman_local_digest
+
+        def _finish_during_digest(root_path):
+            atomic(state / 'status.json', {
+                'schema': 1, 'base': 'arch', 'state': 'failed',
+                'requestId': req_id, 'transaction': 'tx-fast-fail',
+                'phase': 'Staging failed; running system was not changed',
+                'error': 'Not enough free space',
+                'startedAt': 100.0, 'updatedAt': 100.1, 'finishedAt': 100.1,
+            })
+            return real_digest(root_path)
+
+        with patch.object(arch_software, 'pacman_local_digest', side_effect=_finish_during_digest):
+            st = engine.update_status()
+        self.assertEqual(st['state'], 'failed')
+        self.assertEqual(st['error'], 'Not enough free space')
+
 
 if __name__ == '__main__':
     unittest.main()

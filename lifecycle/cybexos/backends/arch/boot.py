@@ -30,7 +30,7 @@ from ...boot import (
     quote,
     replace,
 )
-from ...common import CommandFailure, Failure, Runner, atomic, parse, read, syncdir
+from ...common import CommandFailure, Failure, Runner, atomic, parse, read, syncdir, syncfs
 from .btrfs import subvol_name, valid_root_id
 
 DEFAULT_EFI_DIR = Path('/efi')
@@ -76,7 +76,6 @@ GRUB_STANDALONE_MODULES = (
     'halt',
     'reboot',
     'efi_gop',
-    'efi_uga',
     'efifwsetup',
     'sleep',
 )
@@ -138,8 +137,10 @@ def store_blob(efi_dir: str | Path, source_path: str | Path) -> str:
             if _hash_file(dest) == sha:
                 Path(temporary).unlink(missing_ok=True)
                 return sha
+        syncfs(blobs_dir)
         os.replace(temporary, dest)
         syncdir(blobs_dir)
+        syncfs(blobs_dir)
         return sha
     finally:
         Path(temporary).unlink(missing_ok=True)
@@ -256,6 +257,7 @@ def remove_snapshot_manifest(efi_dir: str | Path, snapshot_id: str) -> bool:
         return False
     path.unlink()
     syncdir(path.parent)
+    syncfs(path.parent)
     return True
 
 
@@ -302,6 +304,7 @@ def gc_blobs(
             removed.append(path.name)
         if removed:
             syncdir(blobs_dir)
+            syncfs(blobs_dir)
     return {
         'removed': removed,
         'kept': sorted(referenced),

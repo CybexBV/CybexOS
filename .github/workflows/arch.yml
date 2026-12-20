@@ -89,6 +89,7 @@ jobs:
               printf "\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n" >> /etc/pacman.conf
               pacman -Syu --noconfirm --needed base-devel python git zstd binutils sudo systemd
               echo "OPTIONS+=(!debug)" >> /etc/makepkg.conf
+              echo "MAKEFLAGS=\"-j\$(nproc)\"" >> /etc/makepkg.conf
               echo "builder ALL=(root) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
               chmod 440 /etc/sudoers.d/builder
               useradd -m builder
