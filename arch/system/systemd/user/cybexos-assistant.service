@@ -1,4 +1,4 @@
-# Whiz's agent service (nix/modules/desktop.nix). It owns the agents'
+# Ask Cybex's agent service (nix/modules/desktop.nix). It owns the agents'
 # processes, so a shell restart never ends a turn. An update must not end the
 # answer that reports it: pacman never restarts user services, and once its
 # unit has changed the service restarts itself after it has been idle a while

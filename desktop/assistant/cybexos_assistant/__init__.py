@@ -2,6 +2,8 @@
 
 __version__ = "1"
 
-# The assistant character's name: what he answers when asked, and how his
-# instructions and tool descriptions refer to him.
-NAME = "Whiz"
+# The assistant's name: what it answers when asked, and how its instructions
+# and tool descriptions refer to it. People open it with Ask Cybex (PRODUCT)
+# from the menu bar.
+NAME = "Cybex assistant"
+PRODUCT = "Ask Cybex"

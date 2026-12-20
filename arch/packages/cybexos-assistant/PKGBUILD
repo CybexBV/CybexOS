@@ -1,12 +1,12 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# Whiz's agent service (desktop/assistant), as nix/packages/assistant.nix and
+# Ask Cybex's agent service (desktop/assistant), as nix/packages/assistant.nix and
 # the cybexos-assistant user service of nix/modules/desktop.nix. Installing
 # this package is the Arch form of features.assistant. python3 -s keeps the
 # user's own site-packages (~/.local/lib) out of it, as cybexos-lifecycle.
 pkgname=cybexos-assistant
 pkgver=1.0.71
-pkgrel=1
-pkgdesc='Cybex OS Assistant (Whiz) agent service'
+pkgrel=2
+pkgdesc='Cybex OS Assistant (Ask Cybex) agent service'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'
 license=('MIT')
@@ -40,7 +40,7 @@ WRAPPER
     "$pkgdir/usr/lib/systemd/user/cybexos-assistant.service"
   install -d "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants"
   ln -s ../cybexos-assistant.service "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants/"
-  # The shell shows Whiz once this is set (Common/Settings.qml).
+  # The shell offers Ask Cybex once this is set (Common/Settings.qml).
   printf 'CYBEXOS_ASSISTANT=1\n' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/91-cybexos-assistant.conf"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

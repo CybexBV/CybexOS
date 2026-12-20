@@ -99,6 +99,9 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         # Routines whose time came while the main lane was busy.
         self.waiting_routines = []
         self.desktop_pending = {}
+        # App installs under way (desktop_tools._install), also after their
+        # turn ended: Try again, or a stopped answer's install.
+        self.installs_running = 0
         self.wallpapers = {}
         self.discovered = (0.0, {})
         self.authentication = {}
@@ -127,6 +130,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             "routine.update": self.routine_update, "routine.delete": self.routine_delete,
             "routine.run": self.routine_run,
             "desktop.call": self.desktop_call, "desktop.respond": self.desktop_respond,
+            "app.retry": self.app_retry,
         }
         self._load()
 
@@ -675,6 +679,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         conversations are kept on disk rather than only for this session."""
         return (not any(lane.busy() for lane in self.lanes.values())
                 and self.queue is None and not self.waiting_routines and not self.desktop_pending
+                and not self.installs_running
                 and not self.auth_lock.locked() and not self.speaker.speaking
                 and history_module.retention(policy.read_json(self.settings_path)) != "session"
                 and time.monotonic() - self.quiet_since >= RENEW_QUIET)
@@ -740,6 +745,9 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         if turn is not None:
             turn["approvals"] = []
             turn["changes"] = []
+            # An install's card follows a running Flathub change, which a
+            # restart no longer sees; the change log keeps its Undo.
+            turn["installs"] = []
             if self.history.mode == "session" or self.history.get(turn["conversation"]) is None:
                 turn = None
         document = {"version": 2, "turn": turn}

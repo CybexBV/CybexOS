@@ -996,7 +996,7 @@ class SnapshotTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.home, ignore_errors=True)
 
-    # Undo itself goes through the change log (test_assistant_wiz.py).
+    # Undo itself goes through the change log (test_assistant_features.py).
     def test_a_turn_lists_the_preferences_and_files_it_changed(self):
         snapshots = policy.Snapshots(self.home)
         snapshots.begin()
@@ -1565,7 +1565,7 @@ class CodexTest(ServiceTest):
         thread = entries[3]["params"]
         self.assertEqual((thread["sandbox"], thread["approvalPolicy"], thread["cwd"]),
                          ("read-only", "on-request", str(self.harness.home)))
-        self.assertIn("You are Whiz, the Cybex OS assistant", thread["developerInstructions"])
+        self.assertIn("You are the Cybex assistant, the assistant built into Cybex OS", thread["developerInstructions"])
         handoff = await self.client.result("conversation.handoff")
         self.assertEqual(handoff["argv"][1:], ["resume", "th-1"])
 

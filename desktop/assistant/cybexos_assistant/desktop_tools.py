@@ -1,4 +1,13 @@
-"""Desktop tool execution, shell RPC forwarding, Flathub and Wallhaven helpers."""
+"""Desktop tool execution, shell RPC forwarding, Flathub and Wallhaven helpers.
+
+An app install the agent proposes (flatpak_install) always waits for the
+person, whatever the tool permissions: a review card names the app with
+Flathub's own details, their question and the agent's reason, and only its
+Install button installs it. The install then runs through Software's own
+Flathub worker (`cybex software flathub`), and the turn's `installs` carry
+how it goes, for the card that follows: installing, failed (with Try again
+when that can help) or done (with Open and Undo).
+"""
 
 from __future__ import annotations
 
@@ -13,13 +22,25 @@ import urllib.parse
 import urllib.request
 
 from . import desktop, policy, prompt, steps
-from .protocol import LOG, encode, notification
+from .protocol import BUSY, LOG, NOT_FOUND, UNAVAILABLE, RpcFault, encode, notification, now_ms
+from .turn import DECLINED_MESSAGE, INSTALL_DECLINED_MESSAGE
 
 SHELL_TIMEOUT = 30.0
 # Downloading a wallpaper takes longer than flipping a setting.
 SHELL_SLOW_TIMEOUT = 180.0
 FLATHUB_TIMEOUT = 900.0
+# How often a running Flathub change is looked at.
+FLATHUB_POLL = 2.0
 WALLHAVEN = "https://wallhaven.cc/api/v1"
+# Failures Try again cannot fix: lifecycle/cybexos/flathub.py's own words,
+# and this module's for a change that outlasted FLATHUB_TIMEOUT.
+LASTING = ("Flathub is turned off on this computer.", "Proprietary apps are turned off on this computer.",
+           "Flathub doesn't offer this app for this computer.", "Invalid Flathub app ID.",
+           "Use native 1Password", "The install is still running")
+# What the review card keeps from Flathub's answer (`cybex software flathub app ID`).
+APP_FACTS = ("id", "name", "summary", "developer", "license", "free", "verified", "icon", "version",
+             "downloadBytes", "installedBytes", "permissions", "eol")
+MAX_INSTALLS = 8
 
 
 class DesktopError(Exception):
@@ -41,7 +62,12 @@ class DesktopToolsMixin:
         if problem:
             return {"isError": True, "text": problem}
         spec = desktop.TOOLS[name]
-        decision = await self._desktop_decision(name, spec, arguments)
+        if name == "flatpak_install":
+            return await self._install_call(turn, spec, arguments)
+        try:
+            decision = await self._desktop_decision(name, spec, arguments, turn)
+        except DesktopError as error:
+            return {"isError": True, "text": str(error)}
         answer, note = await turn.authorize(decision)
         if answer not in ("allow", "always"):
             return {"isError": True, "text": note or "The person declined this."}
@@ -57,20 +83,28 @@ class DesktopToolsMixin:
         text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
         return {"isError": False, "text": text[:60000]}
 
-    async def _desktop_decision(self, name, spec, arguments):
+    async def _desktop_decision(self, name, spec, arguments, turn=None):
         kind = spec["kind"]
         if kind == desktop.LOOK:
             return policy.allow()
         if kind == desktop.INSTALL:
+            # A removal; an install has its own review (_install_call). It
+            # always asks too, naming the app as this account has it.
+            if turn is not None and turn.look_only:
+                return policy.Decision("ask", always=True, changes=True)
             app = arguments.get("id", "")
-            label = arguments.get("name") or app
-            verb = "Install" if name == "flatpak_install" else "Remove"
-            card = {"kind": "other", "title": f"{verb} {label}?", "detail": "",
+            row = await self._installed_here(app)
+            if row is None:
+                raise DesktopError(f"{app} is not installed for this account, so it cannot be removed here.")
+            label = row.get("name") or app
+            # The change log keeps the app's own name, not the agent's.
+            arguments["name"] = label
+            card = {"kind": "other", "title": f"Remove {label}?", "detail": "",
                     "facts": [{"label": "App", "value": f"{label} · {app}" if label != app else app},
                               {"label": "From", "value": "Flathub"},
                               {"label": "For", "value": "Your account only"}],
-                    "glyph": "download" if verb == "Install" else "delete"}
-            return policy.Decision("ask", card=card, key=("flatpak", name, app), changes=True)
+                    "glyph": "delete"}
+            return policy.Decision("ask", card=card, key=("flatpak", name, app), always=True, changes=True)
         if spec.get("always_ask"):
             window = {}
             with contextlib.suppress(DesktopError, TimeoutError):
@@ -90,7 +124,10 @@ class DesktopToolsMixin:
             if name == "wallpaper_set" and arguments.get("wallhaven"):
                 arguments = dict(arguments, record=await self._wallpaper_record(arguments["wallhaven"]))
             timeout = SHELL_SLOW_TIMEOUT if name == "wallpaper_set" else SHELL_TIMEOUT
-            return await self._ask_shell(name, arguments, timeout)
+            result = await self._ask_shell(name, arguments, timeout)
+            if name == "settings_suggest" and isinstance(result, dict):
+                turn.suggested_setting = result.get("row", "")
+            return result
         if name == "wallpaper_search":
             return await asyncio.to_thread(self._wallhaven_search, arguments["query"])
         if name == "software_search":
@@ -98,13 +135,11 @@ class DesktopToolsMixin:
             rows = found.get("results") if isinstance(found, dict) else []
             return {"results": [{key: row.get(key) for key in ("id", "name", "summary", "developer")
                                  if key in row} for row in (rows or [])[:12] if isinstance(row, dict)]}
-        if name in ("flatpak_install", "flatpak_remove"):
+        if name == "flatpak_remove":
             app = arguments["id"]
             label = arguments.get("name") or app
-            action = "install" if name == "flatpak_install" else "remove"
-            await self._flathub(action, app, label)
-            entry = self.changes.add(turn, "app", "app:" + app, app={"id": app, "name": label},
-                                     op="installed" if action == "install" else "removed")
+            await self._flathub("remove", app, label)
+            entry = self.changes.add(turn, "app", "app:" + app, app={"id": app, "name": label}, op="removed")
             self.changes.save()
             self.publish_changes()
             return {"done": True, "change": entry["id"]}
@@ -187,11 +222,19 @@ class DesktopToolsMixin:
         except json.JSONDecodeError:
             value = None
         if process.returncode != 0 and value is None:
-            raise DesktopError((errors.decode("utf-8", "replace").strip() or text.strip()
-                                or f"cybex failed with status {process.returncode}.")[:800])
+            message = errors.decode("utf-8", "replace").strip()
+            # cybex's JSON commands say why on stderr as {"error": "…"}
+            # (lifecycle/cybexos/cli.py's entry): its own plain words.
+            with contextlib.suppress(json.JSONDecodeError):
+                said = json.loads(message)
+                if isinstance(said, dict) and isinstance(said.get("error"), str) and said["error"].strip():
+                    message = said["error"].strip()
+            raise DesktopError((message or text.strip() or f"cybex failed with status {process.returncode}.")[:800])
         return value if value is not None else text[:30000]
 
-    async def _flathub(self, action, app, label):
+    async def _flathub(self, action, app, label, progress=None):
+        """One change through Software's Flathub worker, waited for. PROGRESS
+        hears its task's state ("queued", "running") as it changes."""
         if not re.fullmatch(r"[A-Za-z0-9_.-]{3,255}", app or ""):
             raise DesktopError("That is not a Flathub app id.")
         started = await self._cybex(["software", "flathub", action, "--names", json.dumps({app: label}), app], 60)
@@ -200,7 +243,7 @@ class DesktopToolsMixin:
             raise DesktopError(f"The {action} could not start.")
         deadline = time.monotonic() + FLATHUB_TIMEOUT
         while time.monotonic() < deadline:
-            await asyncio.sleep(2)
+            await asyncio.sleep(FLATHUB_POLL)
             status = await self._cybex(["software", "flathub", "status"], 30)
             current = status.get("task") if isinstance(status, dict) else None
             if isinstance(current, dict) and current.get("id") == task:
@@ -208,7 +251,193 @@ class DesktopToolsMixin:
                     return
                 if current.get("state") == "failed":
                     raise DesktopError(current.get("error") or f"The {action} failed.")
+                if progress is not None and current.get("state") in ("queued", "running"):
+                    progress(current["state"])
         raise DesktopError(f"The {action} is still running; Software shows how it ends.")
+
+    # ---- app installs: review, install, try again ---------------------------
+
+    async def _install_call(self, turn, spec, arguments):
+        """flatpak_install: the person reviews the app by name, then it installs."""
+        if turn.look_only:
+            # Denied before anything is looked up: a question answered
+            # alongside, or a routine, may only look.
+            _, note = await turn.authorize(policy.Decision("ask", always=True, changes=True))
+            return {"isError": True, "text": note}
+        try:
+            review = await self._install_review(turn, arguments)
+        except DesktopError as error:
+            return {"isError": True, "text": str(error)}
+        if "card" not in review:
+            return {"isError": False, "text": json.dumps(review, ensure_ascii=False)}
+        card = review["card"]
+        app = card["app"]
+        # No key: an answer is never remembered, so each app is approved by name.
+        answer, note = await turn.authorize(policy.Decision("ask", card=card, always=True, changes=True))
+        if answer not in ("allow", "always"):
+            if note == DECLINED_MESSAGE:
+                note = INSTALL_DECLINED_MESSAGE.format(name=app["name"])
+            return {"isError": True, "text": note or "The person declined this."}
+        turn.add_step(steps.entry(spec["label"], app["name"], tool=True))
+        turn.set_step(f"Installing {app['name']}", steps.INSTALL)
+        install = self._new_install(turn, card)
+        await self._install(turn, install)
+        if install["state"] == "done":
+            return {"isError": False, "text": json.dumps(
+                {"done": True, "installed": app["id"], "name": app["name"], "change": install["change"],
+                 "note": "The card offers Open and Undo; say in one sentence that it is installed."},
+                ensure_ascii=False)}
+        hint = (" The card offers Try again; tell the person what went wrong in one sentence."
+                if install["retry"] else " Tell the person what went wrong in one sentence.")
+        return {"isError": True, "text": install["error"] + hint}
+
+    async def _install_review(self, turn, arguments):
+        """The review card for an install, from this computer's Flathub
+        status and Flathub's own page for the app: nothing on it is the
+        agent's but its reason. Or, when the app is already installed, what
+        to tell the agent instead."""
+        app_id = arguments["id"].strip()
+        if not policy.FLATHUB_ID.fullmatch(app_id) or len(app_id) > 255:
+            raise DesktopError("That is not a Flathub app id. Use an id from software_search.")
+        reason = " ".join(arguments.get("reason", "").split())
+        if not reason:
+            raise DesktopError("reason is required: one short sentence on what the app does for what the "
+                               "person asked.")
+        status = await self._cybex(["software", "flathub", "status"], 30)
+        if not isinstance(status, dict) or status.get("schema") != 1:
+            raise DesktopError("Software could not tell whether Flathub apps can be installed.")
+        if not status.get("available"):
+            raise DesktopError("Flatpak is not installed on this computer, so Flathub apps cannot be installed.")
+        if not status.get("enabled"):
+            raise DesktopError("Flathub is turned off on this computer.")
+        here = [row for row in status.get("installed") or [] if isinstance(row, dict) and row.get("id") == app_id]
+        if here:
+            return self._already_installed(here[0])
+        details = await self._cybex(["software", "flathub", "app", app_id], 90)
+        if not isinstance(details, dict) or details.get("id") != app_id:
+            raise DesktopError("Flathub did not describe this app. Try again later.")
+        if details.get("unavailable") == "unfree":
+            raise DesktopError("Proprietary apps are turned off on this computer.")
+        if details.get("supported") is False:
+            raise DesktopError("Flathub doesn't offer this app for this computer.")
+        if isinstance(details.get("installed"), dict):
+            return self._already_installed(details["installed"])
+        app = {key: details[key] for key in APP_FACTS if key in details}
+        app["name"] = str(app.get("name") or app_id)
+        app["permissions"] = [key for key in app.get("permissions") or [] if isinstance(key, str)]
+        question = policy.clip(" ".join(str(turn.prompt or "").split()), 300)
+        reason = policy.clip(reason, 300)
+        card = {"kind": "install", "op": "install", "title": f"Install {app['name']}?", "detail": reason,
+                "question": question, "reason": reason, "app": app, "source": "flathub", "account": "user",
+                # Each app is approved by name: there is no "Always in this conversation".
+                "remember": False, "glyph": "download",
+                "facts": [{"label": "App", "value": f"{app['name']} · {app_id}"},
+                          {"label": "From", "value": "Flathub"},
+                          {"label": "For", "value": "Your account only"}]}
+        return {"card": card}
+
+    @staticmethod
+    def _already_installed(row):
+        where = "for everyone on this computer" if row.get("installation") == "system" else "for this account"
+        return {"done": False, "alreadyInstalled": True, "id": row.get("id"), "name": row.get("name") or row.get("id"),
+                "installation": row.get("installation") or "user",
+                "note": f"It is already installed {where}; nothing was changed. Offer to open it with app_open."}
+
+    def _new_install(self, turn, card):
+        install = {"id": "in-" + secrets.token_hex(6), "op": "install", "state": "installing", "phase": "",
+                   "app": dict(card["app"]), "question": card["question"], "reason": card["reason"],
+                   "source": card["source"], "account": card["account"], "error": "", "retry": False,
+                   "change": None, "desktop": "", "attempts": 0, "startedAt": now_ms(), "finishedAt": 0}
+        turn.installs.append(install)
+        del turn.installs[:-MAX_INSTALLS]
+        return install
+
+    async def _install(self, turn, install):
+        """Installs one approved app, keeping its card up to date."""
+        self.installs_running += 1
+        try:
+            await self._install_once(turn, install)
+        finally:
+            self.installs_running -= 1
+
+    async def _install_once(self, turn, install):
+        app = install["app"]
+        install.update(state="installing", phase="queued", error="", retry=False, startedAt=now_ms(), finishedAt=0,
+                       attempts=install["attempts"] + 1)
+        turn.updated()
+
+        def progress(phase):
+            if install["phase"] != phase:
+                install["phase"] = phase
+                turn.updated()
+
+        try:
+            await self._flathub("install", app["id"], app["name"], progress)
+        except DesktopError as error:
+            message = str(error)
+            if message.startswith("The install is still running"):
+                message = "The install is still running; Software shows how it ends."
+            install.update(state="failed", phase="", error=message, finishedAt=now_ms(),
+                           retry=not any(message.startswith(lasting) for lasting in LASTING))
+            turn.updated()
+            return
+        except Exception as error:
+            LOG.exception("installing %s failed", app["id"])
+            install.update(state="failed", phase="", error=str(error) or "The install failed.", retry=True,
+                           finishedAt=now_ms())
+            turn.updated()
+            return
+        entry = self.changes.add(turn, "app", "app:" + app["id"], app={"id": app["id"], "name": app["name"]},
+                                 op="installed")
+        self.changes.save()
+        install.update(state="done", phase="", change=entry["id"], finishedAt=now_ms(),
+                       desktop=await self._launcher(app["id"]))
+        self.publish_changes()
+
+    async def _installed_here(self, app_id):
+        """This account's Flatpak row for APP_ID (flathub.installed), or None."""
+        status = await self._cybex(["software", "flathub", "status"], 30)
+        for row in (status.get("installed") or []) if isinstance(status, dict) else []:
+            if isinstance(row, dict) and row.get("id") == app_id and row.get("installation") == "user":
+                return row
+        return None
+
+    async def _launcher(self, app_id):
+        """The desktop entry id that opens an app installed for this account,
+        once Flatpak lists one; "" when it has none (or can't be asked)."""
+        try:
+            status = await self._cybex(["software", "flathub", "status"], 30)
+        except DesktopError:
+            return ""
+        for row in (status.get("installed") or []) if isinstance(status, dict) else []:
+            if isinstance(row, dict) and row.get("id") == app_id and row.get("installation") == "user":
+                return app_id if row.get("desktop") is True else ""
+        return ""
+
+    def _installs_of(self, change_id):
+        """The shown turns' installs that recorded CHANGE_ID: (turn, install)."""
+        return [(lane.turn, install) for lane in self.lanes.values() if lane.turn is not None
+                for install in lane.turn.installs if install.get("change") == change_id]
+
+    async def app_retry(self, params):
+        """Try again on a failed install's card: the same app, approved by
+        name already, through the same Flathub worker. Answers at once; the
+        turn's updates follow it."""
+        turn = next((lane.turn for lane in self.lanes.values()
+                     if lane.turn is not None and lane.turn.id == params.get("turn")), None)
+        install = next((item for item in turn.installs if item["id"] == params.get("id")), None) \
+            if turn is not None else None
+        if install is None:
+            raise RpcFault(NOT_FOUND, "That install is no longer shown. Ask again to install the app.")
+        if install["state"] == "installing":
+            raise RpcFault(BUSY, "It is still installing.")
+        if install["state"] != "failed":
+            raise RpcFault(UNAVAILABLE, "It is already installed.")
+        if not install.get("retry"):
+            raise RpcFault(UNAVAILABLE, install["error"] or "Trying again would not help.")
+        install["state"] = "installing"
+        self._spawn(self._install(turn, install))
+        return {"ok": True}
 
     def _wallhaven_get(self, path, query=None):
         url = f"{WALLHAVEN}/{path}" + ("?" + urllib.parse.urlencode(query) if query else "")

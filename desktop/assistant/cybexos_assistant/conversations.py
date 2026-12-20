@@ -74,11 +74,19 @@ class ConversationsMixin:
         elif kind == "app":
             app = entry.get("app") or {}
             action = "remove" if entry.get("op") == "installed" else "install"
+            # An install's card says it is being removed, then that it was
+            # (its change reads undone) or why it was not.
+            shown = self._installs_of(entry["id"]) if action == "remove" else []
+            for turn, install in shown:
+                install.update(state="removing", undoError="")
+                turn.updated()
             try:
                 await self._flathub(action, app.get("id", ""), app.get("name") or app.get("id", ""))
                 reason = ""
             except DesktopError as error:
                 reason = str(error)
+            for _turn, install in shown:
+                install.update(state="done", undoError=reason)
         elif kind == "routine":
             data = (entry.get("routine") or {}).get("data")
             if entry.get("op") == "created":

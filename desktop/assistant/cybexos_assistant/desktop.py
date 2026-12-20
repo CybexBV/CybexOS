@@ -1,4 +1,5 @@
-"""Whiz's desktop tools: what the Cybex OS tool server (mcp.py) offers the agent.
+"""The Cybex assistant's desktop tools: what the Cybex OS tool server (mcp.py)
+offers the agent.
 
 Each tool has a JSON schema for the agent, a kind and the plain words the
 step list shows. The kinds decide what may run without asking:
@@ -11,8 +12,10 @@ step list shows. The kinds decide what may run without asking:
   is not undoable, but nothing is lost. A question answered alongside and a
   routine may not use it: putting a window on the person's screen unasked
   is not looking.
-- "install" adds or removes an app for this account. It asks first under
-  Ask first, and is recorded so it can be undone.
+- "install" adds or removes an app for this account, and is recorded so it
+  can be undone. It always asks, also under Always allow (desktop_tools.py):
+  the person approves each install by name on a review card, and each
+  removal on a card naming the app as this account has it.
 
 `where` says who carries a tool out: the service itself, or the shell (the
 quickshell client), which knows the settings schema, the windows and the
@@ -79,14 +82,20 @@ TOOLS = {
                        "be changed here.",
         "schema": _schema({"key": {"type": "string"}, "value": {}}, ["key", "value"]),
     },
+    "settings_suggest": {
+        "kind": LOOK, "where": "shell", "label": "Suggested a setting",
+        "description": "Offers Show in Settings below your answer, without opening Settings or changing "
+                       "anything. Pass one row from settings_search when explaining how to do something.",
+        "schema": _schema({"row": {"type": "string"}}, ["row"]),
+    },
     "settings_show": {
         "kind": ACT, "where": "shell", "label": "Showed a setting",
-        "description": f"Opens Settings at one row, where a small {NAME} points at it until the person changes it, "
-                       "leaves the page or closes Settings. Use it when the person asks where a setting is or "
-                       "how to find it; it changes nothing. row is the row of a settings_search result. The "
-                       "answer says where the row is in Settings' own words (page, tab, group, label). When "
-                       f"shown is false, {NAME} could not point at that row: Settings opened on its page, and the "
-                       "answer's note says where to look on it, so tell the person.",
+        "description": "Opens Settings at one row and highlights it until the person changes it, leaves the "
+                       "page or closes Settings. Use it when the person asks where a setting is or how to find "
+                       "it; it changes nothing. row is the row of a settings_search result. The answer says "
+                       "where the row is in Settings' own words (page, tab, group, label). When shown is false, "
+                       "the row could not be highlighted: Settings opened on its page, and the answer's note "
+                       "says where to look on it, so tell the person.",
         "schema": _schema({"row": {"type": "string"}}, ["row"]),
     },
     "wallpaper_search": {
@@ -135,13 +144,21 @@ TOOLS = {
     },
     "flatpak_install": {
         "kind": INSTALL, "where": "service", "label": "Installed an app",
-        "description": "Installs a Flathub app for this account only (no administrator needed) and waits "
-                       "until it is done. NixOS apps go through cybex apps install --json instead.",
-        "schema": _schema({"id": {"type": "string"}, "name": {"type": "string"}}, ["id"]),
+        "description": "Proposes a Flathub app for this account only (no administrator needed), installs it "
+                       "once the person agrees and waits until it is done. Always asks, whatever the tool "
+                       "permissions: the person sees a review card with their question, your reason and "
+                       "Flathub's own details of the app (name, developer, licence, size, that it installs for "
+                       "their account only), and nothing installs until they press Install. id is a Flathub id "
+                       "from software_search. reason is one short sentence, in the person's language, on what "
+                       "the app lets them do for what they asked; it is shown under their question. One app "
+                       "per call. NixOS apps go through cybex apps install --json instead.",
+        "schema": _schema({"id": {"type": "string"}, "reason": {"type": "string"}, "name": {"type": "string"}},
+                          ["id", "reason"]),
     },
     "flatpak_remove": {
         "kind": INSTALL, "where": "service", "label": "Removed an app",
-        "description": "Removes a Flathub app installed for this account.",
+        "description": "Removes a Flathub app installed for this account, once the person agrees: it always "
+                       "asks, on a card naming the app.",
         "schema": _schema({"id": {"type": "string"}, "name": {"type": "string"}}, ["id"]),
     },
     "doctor_run": {
@@ -151,12 +168,13 @@ TOOLS = {
     },
     "routine_list": {
         "kind": LOOK, "where": "service", "label": "Looked at your routines",
-        "description": f"The person's routines: saved questions {NAME} asks on a schedule.",
+        "description": f"The person's routines: saved questions the {NAME} asks on a schedule.",
         "schema": _schema(),
     },
     "routine_create": {
         "kind": CHANGE, "where": "service", "label": "Created a routine",
-        "description": f"Creates a routine: a question {NAME} asks on a schedule while the person is logged in. "
+        "description": f"Creates a routine: a question the {NAME} asks on a schedule while the person is "
+                       "logged in. "
                        "A routine only looks and reports; fixes wait for the person. notify is "
                        "\"attention\" (tell the person only when something needs attention) or \"always\".",
         "schema": _schema({"question": {"type": "string"}, "title": {"type": "string"},
@@ -175,7 +193,7 @@ TOOLS = {
 PRESENT = {
     "desktop_status": "Looking at the desktop", "settings_search": "Looking up settings",
     "settings_get": "Reading your preferences", "settings_set": "Changing a preference",
-    "settings_show": "Showing a setting",
+    "settings_suggest": "Looking up settings", "settings_show": "Showing a setting",
     "wallpaper_search": "Searching Wallhaven", "wallpaper_set": "Setting the wallpaper",
     "app_open": "Opening an app", "window_focus": "Focusing a window", "window_move": "Moving a window",
     "window_close": "Closing a window", "workspace_switch": "Switching workspace",
