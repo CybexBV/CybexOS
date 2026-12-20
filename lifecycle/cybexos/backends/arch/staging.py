@@ -381,7 +381,12 @@ def _journal_matches_pending(journal_doc: Any, pending: dict[str, Any]) -> bool:
     target_id = pending.get('targetSnapshotId') or prev_id
     if p_phase == 'boot':
         if j_phase in ('arming', 'armed'):
-            return journal_doc.get('candidate') == snap_id and journal_doc.get('previous') == prev_id
+            if journal_doc.get('candidate') != snap_id or journal_doc.get('previous') != prev_id:
+                return False
+            pending_boot = pending.get('bootId')
+            if isinstance(pending_boot, str) and pending_boot:
+                return journal_doc.get('bootId') == pending_boot
+            return True
         if j_phase == 'committing':
             return journal_doc.get('candidate') == snap_id
         if j_phase == 'restoring':
@@ -3694,6 +3699,18 @@ class ArchStagingEngine:
         with self._with_request_context(request_id), locked(self.state / 'operation.lock'):
             return self._confirm_locked()
 
+    def _has_valid_good_marker(self, tx_id: str, snapshot_id: str) -> bool:
+        """Return True only when `transactions/<tx_id>/good.json` is a valid regular JSON object
+        whose `snapshotId` matches `snapshot_id`."""
+        good_path = self.tx(tx_id) / 'good.json'
+        if good_path.is_symlink() or not good_path.is_file():
+            return False
+        try:
+            doc = read(good_path)
+        except (Failure, OSError):
+            return False
+        return isinstance(doc, dict) and doc.get('snapshotId') == snapshot_id
+
     def _confirm_locked(self, *, already_confirmed: bool = False) -> dict[str, Any]:
         if not self.pending_path.exists() and not self.pending_path.is_symlink():
             raise Failure('No running trial deployment to confirm.')
@@ -3721,8 +3738,10 @@ class ArchStagingEngine:
                 f'Running snapshot "{active_id}" does not match trial snapshot '
                 f'"{pending.get("snapshotId")}".'
             )
+        if already_confirmed and not self._has_valid_good_marker(pending['id'], active_id):
+            raise Failure('Confirmation marker good.json is invalid or does not match active root.')
 
-        # Run Arch system & desktop health checks unless good.json already proved confirmation.
+        # Run Arch system & desktop health checks unless a valid good.json already proved confirmation.
         if not already_confirmed and self._health_check_fn is not None:
             self._health_check_fn('system')
             self._health_check_fn('desktop-required')
@@ -3758,7 +3777,7 @@ class ArchStagingEngine:
             self._sync_managed_features_from_active(active_id)
 
         tx_dir = self.tx(pending['id'])
-        if not (tx_dir / 'good.json').is_file():
+        if not self._has_valid_good_marker(pending['id'], active_id):
             atomic(tx_dir / 'good.json', {'at': int(self.now()), 'snapshotId': active_id})
         done_status = self.status(
             state='done',
@@ -4074,10 +4093,12 @@ class ArchStagingEngine:
         if not status_corrupt:
             return
         self._preserve_corrupt_status()
+        tx_id = pending.get('id')
         if already_locked:
             self.status(
+                transaction=tx_id,
                 state='recovery-failed',
-                bootArmed=pending.get('phase') == 'awaiting-boot',
+                bootArmed=False,
                 phase=(
                     'Pending deployment requires manual recovery before unlocking password '
                     'changes or new updates.'
@@ -4088,6 +4109,7 @@ class ArchStagingEngine:
             )
         elif pending.get('phase') == 'rollback':
             self.status(
+                transaction=tx_id,
                 state='rolled-back',
                 bootArmed=False,
                 phase='Previous root snapshot restored as default. Restart to boot into it.',
@@ -4098,6 +4120,7 @@ class ArchStagingEngine:
             )
         else:
             self.status(
+                transaction=tx_id,
                 state='awaiting-boot',
                 bootArmed=True,
                 phase='Update prepared for next boot. Restart when ready, then sign in to confirm.',
@@ -4197,6 +4220,7 @@ class ArchStagingEngine:
                         'phase': 'recovery',
                         'state': 'recovery-failed',
                         'guard': 'locked',
+                        'autoClearOnVerify': True,
                         'activeSnapshotId': active_id,
                         'error': 'Orphan boot journal recovery in progress.',
                         'recovery': self._default_manual_recovery_guidance(),
@@ -4246,13 +4270,28 @@ class ArchStagingEngine:
                                 f'"{active_id or "unknown"}" after orphan boot journal recovery.'
                             ),
                             recovery=self._default_manual_recovery_guidance(),
-                            extra={'phase': 'recovery', 'activeSnapshotId': active_id},
+                            extra={
+                                'phase': 'recovery',
+                                'autoClearOnVerify': False,
+                                'activeSnapshotId': active_id,
+                            },
                         )
-                    self.pending_path.unlink(missing_ok=True)
-                    syncdir(self.state)
-                    if (isinstance(current, dict)
-                            and (current.get('state') in ('awaiting-boot', 'awaiting-login')
-                                 or current.get('bootArmed'))):
+                    # Persist corrected status BEFORE removing the durable recovery guard so a
+                    # crash between guard removal and status cleanup cannot leave awaiting-boot
+                    # permanently stale.
+                    if isinstance(current, dict) and current.get('state') in BUSY:
+                        self._conclude(current.get('transaction'), 'interrupted')
+                        self.status(
+                            state='interrupted',
+                            bootArmed=False,
+                            phase='Interrupted before applying; running system retained. Stage again.',
+                            error='',
+                            recovery='',
+                            reviewToken=None,
+                        )
+                    elif (isinstance(current, dict)
+                          and (current.get('state') in ('awaiting-boot', 'awaiting-login')
+                               or current.get('bootArmed'))):
                         self.status(
                             state='idle',
                             bootArmed=False,
@@ -4262,8 +4301,9 @@ class ArchStagingEngine:
                             restart='None',
                             reviewToken=None,
                         )
-
-                if isinstance(current, dict) and current.get('state') in BUSY:
+                    self.pending_path.unlink(missing_ok=True)
+                    syncdir(self.state)
+                elif isinstance(current, dict) and current.get('state') in BUSY:
                     self._conclude(current.get('transaction'), 'interrupted')
                     self.status(
                         state='interrupted',
@@ -4346,6 +4386,36 @@ class ArchStagingEngine:
             already_locked = (
                 pending.get('state') == 'recovery-failed' or pending.get('guard') == 'locked'
             )
+            if (already_locked
+                    and pending.get('phase') == 'recovery'
+                    and pending.get('autoClearOnVerify') is True):
+                # Auto-heal our own pre-replay orphan recovery guard after a crash once the
+                # boot journal is absent and GRUB positively matches the running root.
+                journal_present = (
+                    self.boot_journal_path.exists() or self.boot_journal_path.is_symlink()
+                )
+                if not journal_present and active_id is not None:
+                    try:
+                        boot_state = arch_boot.read_boot_state(self.efi_dir)
+                    except (Failure, OSError):
+                        boot_state = {}
+                    if (boot_state.get('savedEntry') == arch_boot.entry_id(active_id)
+                            and not boot_state.get('nextEntry')):
+                        self.status(
+                            state='idle',
+                            bootArmed=False,
+                            phase='Orphan boot journal recovery verified; running system is ready.',
+                            error='',
+                            recovery='',
+                            restart='None',
+                            reviewToken=None,
+                        )
+                        self.pending_path.unlink(missing_ok=True)
+                        syncdir(self.state)
+                        return {
+                            'state': 'idle',
+                            'journal': {'skipped': 'auto-cleared-recovery-guard'},
+                        }
             if already_locked and pending.get('phase') != 'rollback':
                 return self._lock_pending_recovery_failed(
                     pending,
@@ -4578,7 +4648,7 @@ class ArchStagingEngine:
                     recovery='Previous root snapshot is active and safe.',
                 )
 
-            if (self.tx(tx_id) / 'good.json').is_file():
+            if self._has_valid_good_marker(tx_id, pending_id):
                 try:
                     return self._confirm_locked(already_confirmed=True)
                 except (Failure, OSError) as error:
@@ -4599,6 +4669,20 @@ class ArchStagingEngine:
                     try:
                         return self._rollback_locked(tx_id)
                     except (Failure, OSError) as error:
+                        # Preserve the richer inner lock if _rollback_locked already wrote one
+                        # (e.g. failed mid-GRUB with current bootId and rolledBackAt).
+                        inner_pending = None
+                        if self.pending_path.exists() and not self.pending_path.is_symlink():
+                            with contextlib.suppress(Failure, OSError):
+                                inner_pending = read(self.pending_path)
+                        if (isinstance(inner_pending, dict)
+                                and inner_pending.get('guard') == 'locked'
+                                and inner_pending.get('phase') == 'rollback'):
+                            inner_status, status_corrupt = self._inspect_status_file()
+                            if (not status_corrupt
+                                    and isinstance(inner_status, dict)
+                                    and inner_status.get('state') == 'recovery-failed'):
+                                return inner_status
                         return self._lock_pending_recovery_failed(
                             pending,
                             phase=(
@@ -4610,6 +4694,7 @@ class ArchStagingEngine:
                             extra={
                                 'phase': 'rollback',
                                 'targetSnapshotId': previous_id,
+                                'bootId': current_boot_id,
                             },
                         )
 

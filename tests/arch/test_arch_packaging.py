@@ -430,9 +430,10 @@ class Pacman(unittest.TestCase):
             self.assertEqual(res_journal.returncode, 1)
             (state / 'arch-boot-journal.json').unlink()
 
-            # recovery-failed, empty, corrupt, non-dict, and dangling-symlink status.json fail closed!
+            # recovery-failed, empty, corrupt, duplicate-key, non-dict, and dangling status.json fail closed!
             for label, content in (
                 ('recovery-failed', '{"state": "recovery-failed"}\n'),
+                ('duplicate-keys', '{"state": "recovery-failed", "state": "idle"}\n'),
                 ('empty', ''),
                 ('corrupt', '{corrupt'),
                 ('non-dict', '[]\n'),
@@ -450,6 +451,26 @@ class Pacman(unittest.TestCase):
             (state / 'status.json').write_text('{"state": "idle"}\n')
             res_idle = subprocess.run([str(script)], env=env, capture_output=True, text=True)
             self.assertEqual(res_idle.returncode, 0)
+
+            # Broken python3 (exit 127) falls back cleanly: allows valid idle status so pacman can
+            # repair Python, while still blocking recovery-failed and malformed status framing!
+            fake_bin = Path(tmp) / 'broken-py-bin'
+            fake_bin.mkdir()
+            fake_py = fake_bin / 'python3'
+            fake_py.write_text('#!/bin/sh\nexit 127\n')
+            fake_py.chmod(0o755)
+            broken_env = env | {'PATH': f'{fake_bin}:{env.get("PATH", "")}'}
+            res_broken_idle = subprocess.run([str(script)], env=broken_env, capture_output=True, text=True)
+            self.assertEqual(res_broken_idle.returncode, 0)
+            for label, content in (
+                ('fallback-recovery-failed', '{"state": "recovery-failed"}\n'),
+                ('fallback-corrupt', '{corrupt'),
+                ('fallback-array', '[]\n'),
+            ):
+                with self.subTest(broken_py_case=label):
+                    (state / 'status.json').write_text(content)
+                    res_fb = subprocess.run([str(script)], env=broken_env, capture_output=True, text=True)
+                    self.assertEqual(res_fb.returncode, 1)
 
 
 class Generator(unittest.TestCase):

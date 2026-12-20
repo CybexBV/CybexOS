@@ -4470,14 +4470,34 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(res_j_fail['state'], 'recovery-failed')
         self.assertIn('efi ro', res_j_fail['error'])
 
-        # 2. Same-boot recover() repairs a corrupt status.json while pending.json exists!
+        # 2. Same-boot recover() repairs a corrupt status.json while pending.json exists,
+        #    restoring transaction/schema/base metadata!
         atomic(state / 'pending.json', pending_clean)
         clock['t'] += 5
         (state / 'status.json').write_text('[1]')
         res_same_boot = engine.recover()
         self.assertEqual(res_same_boot['state'], 'awaiting-boot')
-        self.assertEqual(engine.update_status()['state'], 'awaiting-boot')
+        repaired_st = engine.update_status()
+        self.assertEqual(repaired_st['state'], 'awaiting-boot')
+        self.assertEqual(repaired_st['transaction'], rec['id'])
+        self.assertEqual(repaired_st['schema'], 1)
+        self.assertEqual(repaired_st['base'], 'arch')
         self.assertTrue((state / f'status.json.corrupt.{int(clock["t"])}').is_file())
+
+        # Mismatched bootId on an 'armed' journal is rejected before recover_boot_journal!
+        atomic(state / 'arch-boot-journal.json', {
+            'schema': 1, 'phase': 'armed',
+            'candidate': rec['snapshotId'], 'previous': self.active_id, 'bootId': 'other-boot',
+        })
+        with patch.object(arch_boot, 'recover_boot_journal') as mock_no_replay_bootid:
+            res_bad_bootid = engine.recover()
+        mock_no_replay_bootid.assert_not_called()
+        self.assertEqual(res_bad_bootid['state'], 'recovery-failed')
+        atomic(state / 'pending.json', pending_clean)
+        atomic(state / 'arch-boot-journal.json', {
+            'schema': 1, 'phase': 'armed',
+            'candidate': rec['snapshotId'], 'previous': self.active_id, 'bootId': 'boot-1',
+        })
 
         # 3. channel_changed() returns False cleanly on corrupt or non-dict status.json!
         for raw_status in ('{corrupt', '[1]'):
@@ -4523,13 +4543,43 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(res_rb_clean['error'], '')
         self.assertEqual(engine.update_status()['error'], '')
 
-        # 7. Power loss between writing good.json/status='done' and unlinking pending.json:
-        #    boot-time recover() finishes idempotently WITHOUT requiring desktop-required!
+        # 7. Invalid good.json (empty, malformed, wrong snapshotId, symlink) MUST NOT skip
+        #    health checks or commit GRUB; only a valid matching good.json allows idempotent confirm!
+        good_path = state / 'transactions' / rec['id'] / 'good.json'
+        for label, setup_fn in (
+            ('empty', lambda: good_path.write_text('')),
+            ('malformed', lambda: good_path.write_text('{bad-json')),
+            ('wrong-snapshot', lambda: atomic(good_path, {'at': 1, 'snapshotId': 'other-snap'})),
+            ('symlink', lambda: (good_path.unlink(missing_ok=True),
+                                 os.symlink(state / 'status.json', good_path))),
+        ):
+            with self.subTest(invalid_good=label):
+                atomic(state / 'pending.json', pending_clean)
+                (state / 'arch-boot-journal.json').unlink(missing_ok=True)
+                good_path.unlink(missing_ok=True)
+                setup_fn()
+                health_calls.clear()
+                res_invalid_good = engine.recover()
+                self.assertEqual(res_invalid_good['state'], 'awaiting-login')
+                self.assertIn('system', health_calls)
+                self.assertTrue((state / 'pending.json').is_file())
+        good_path.unlink(missing_ok=True)
+
+        # Health-failure rollback failing mid-GRUB preserves inner rollback lock (rolledBackAt + current bootId)!
+        atomic(state / 'pending.json', pending_clean)
+        fail_modes.add('system')
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=Failure('mid-grub fail')):
+            res_mid_grub = engine.recover()
+        fail_modes.clear()
+        self.assertEqual(res_mid_grub['state'], 'recovery-failed')
+        mid_grub_pending = json.loads((state / 'pending.json').read_text())
+        self.assertEqual(mid_grub_pending['bootId'], 'boot-4')
+        self.assertIn('rolledBackAt', mid_grub_pending)
+
+        # Valid matching good.json finishes confirmation idempotently without desktop-required!
         atomic(state / 'pending.json', pending_clean)
         (state / 'arch-boot-journal.json').unlink(missing_ok=True)
-        atomic(state / 'transactions' / rec['id'] / 'good.json', {
-            'at': int(clock['t']), 'snapshotId': rec['snapshotId'],
-        })
+        atomic(good_path, {'at': int(clock['t']), 'snapshotId': rec['snapshotId']})
         engine.status(state='done', bootArmed=False, error='old error')
         fail_modes.add('desktop-required')
         health_calls.clear()
@@ -4542,7 +4592,8 @@ class ArchStagingTests(unittest.TestCase):
 
         # 8. Orphan journal recovery:
         #    8a. Crash window right after journal.unlink() inside recover_boot_journal keeps a
-        #        durable recovery lock at pending.json so password.py STILL fails closed!
+        #        durable recovery lock at pending.json so password.py STILL fails closed, AND
+        #        auto-heals to idle on the next recover() once GRUB positively matches active_id!
         active_state['id'] = self.active_id
         arch_boot.restore_default(
             efi_dir, self.active_id,
@@ -4572,15 +4623,31 @@ class ArchStagingTests(unittest.TestCase):
             with self.assertRaises(Failure):
                 password._require_not_awaiting_arch_boot(state / 'pending.json')
 
-        #    8b. Clean orphan fallback recovery clears stale awaiting-boot & bootArmed=True!
-        (state / 'pending.json').unlink()
+        # Next recover() auto-heals our own pre-replay guard once journal is gone and GRUB matches!
+        res_auto_heal = engine.recover()
+        self.assertEqual(res_auto_heal['state'], 'idle')
+        self.assertFalse((state / 'pending.json').exists())
+        self.assertFalse(engine.update_status().get('bootArmed'))
+
+        #    8b. Clean orphan fallback recovery persists idle status BEFORE unlinking guard lock!
         engine.status(state='awaiting-boot', bootArmed=True, error='')
         atomic(state / 'arch-boot-journal.json', {
             'schema': 1, 'phase': 'armed',
             'candidate': rec['snapshotId'], 'previous': self.active_id, 'bootId': 'boot-1',
         })
-        res_orphan_ok = engine.recover()
+        status_at_unlink = {}
+        orig_unlink = Path.unlink
+
+        def _spy_unlink(path_self, *args, **kwargs):
+            if path_self == state / 'pending.json':
+                status_at_unlink['doc'] = json.loads((state / 'status.json').read_text())
+            return orig_unlink(path_self, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', autospec=True, side_effect=_spy_unlink):
+            res_orphan_ok = engine.recover()
         self.assertEqual(res_orphan_ok['state'], 'idle')
+        self.assertEqual(status_at_unlink.get('doc', {}).get('state'), 'idle')
+        self.assertFalse(status_at_unlink.get('doc', {}).get('bootArmed'))
         st_after_orphan = engine.update_status()
         self.assertEqual(st_after_orphan['state'], 'idle')
         self.assertFalse(st_after_orphan.get('bootArmed'))
