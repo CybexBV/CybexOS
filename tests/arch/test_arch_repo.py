@@ -98,6 +98,7 @@ class Policy(unittest.TestCase):
                 commands.append((work.name, cmd))
                 if cmd[0] == 'makepkg':
                     self.assertIn('--syncdeps', cmd)
+                    self.assertIn('--rmdeps', cmd)
                     (work / f'{work.name}-1-1-any.pkg.tar.zst').touch()
 
             argv = ['build-repo', '--output', str(root / 'out'), '--makepkg', '--syncdeps',
