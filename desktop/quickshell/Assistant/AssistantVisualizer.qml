@@ -15,7 +15,7 @@ Item {
     readonly property bool live: running && visible && !Activity.idle
     readonly property bool animate: live && !Theme.reducedMotion
     readonly property bool silkActive: animate && gpuReady
-    property real energy: animate ? Math.sqrt(Format.clamp01(level)) : 0.52
+    property real energy: animate ? 0.22 + 0.78 * Math.sqrt(Format.clamp01(level)) : 0.52
     Behavior on energy {
         enabled: root.animate
         NumberAnimation { duration: 85; easing.type: Easing.OutCubic }
@@ -51,12 +51,14 @@ Item {
         sourceComponent: Canvas {
             id: trace
             property real phase: 0.28
+            readonly property color ink: Theme.dark ? "#71cdff" : "#1266d8"
+            onInkChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
             onPaint: {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
-                ctx.strokeStyle = Theme.dark ? "#71cdff" : "#1266d8";
+                ctx.strokeStyle = ink;
                 ctx.lineWidth = 1.2;
                 for (let i = 0; i < 7; ++i) {
                     const t = i / 6;

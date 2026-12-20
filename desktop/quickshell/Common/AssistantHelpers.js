@@ -54,12 +54,17 @@ function modelFor(agent, claudeModel, codexModel) {
     return value && value !== "default" ? value : "";
 }
 
+// Retry and Undo run in Software even after the agent has finished.
+function appWorking(turn) {
+    return !!turn && (turn.installs || []).some(item => item.state === "installing" || item.state === "removing");
+}
+
 function active(turn) {
-    return !!turn && ACTIVE_STATUSES.indexOf(turn.status) !== -1;
+    return !!turn && (ACTIVE_STATUSES.indexOf(turn.status) !== -1 || appWorking(turn));
 }
 
 function finished(turn) {
-    return !!turn && FINISHED_STATUSES.indexOf(turn.status) !== -1;
+    return !!turn && FINISHED_STATUSES.indexOf(turn.status) !== -1 && !appWorking(turn);
 }
 
 // "8 s", "1 min 05 s", "12 min": the worker pill's elapsed time.
@@ -891,6 +896,7 @@ var exported = {
     anyAgent: anyAgent,
     modelFor: modelFor,
     active: active,
+    appWorking: appWorking,
     finished: finished,
     elapsedLabel: elapsedLabel,
     displayPath: displayPath,

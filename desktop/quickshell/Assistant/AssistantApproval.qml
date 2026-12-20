@@ -21,6 +21,7 @@ Rectangle {
     required property var approval
     readonly property string kind: approval.kind || "other"
     readonly property bool applying: kind === "apply"
+    property bool flat: false
     readonly property bool installing: kind === "install"
     readonly property var app: installing && approval.app ? approval.app : ({})
     readonly property string appName: app.name || app.id || ""
@@ -83,8 +84,8 @@ Rectangle {
     }
     // AssistantWorking gives it the box's inner corner.
     radius: Theme.assistantBlockRadius
-    color: Theme.cardFill
-    border.width: 1
+    color: flat ? "transparent" : Theme.cardFill
+    border.width: flat ? 0 : 1
     border.color: applying || installing ? Theme.hairline : Theme.amberBorder
 
     Column {
@@ -281,9 +282,22 @@ Rectangle {
         width: parent.width - Theme.scaled(24)
         spacing: Theme.scaled(10)
 
+        AssistantButton {
+            id: parkReview
+            parent: root
+            objectName: "assistantReviewMinimise"
+            visible: root.flat
+            anchors.right: parent.right
+            y: Theme.scaled(5)
+            glyph: "minus"
+            accessibleName: I18n.tr("Move to menu bar")
+            color: "transparent"
+            onTriggered: Assistant.hide()
+        }
+
         // What the person asked, in their own words.
         Row {
-            width: parent.width
+            width: parent.width - (root.flat ? parkReview.width : 0)
             visible: (root.approval.question || "") !== ""
             spacing: Theme.scaled(7)
 

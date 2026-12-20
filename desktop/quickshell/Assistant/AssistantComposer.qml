@@ -743,6 +743,8 @@ AssistantSurface {
         visible: root.voice
         spacing: Theme.scaled(5)
         Keys.onEscapePressed: Assistant.cancelListening()
+        Keys.onReturnPressed: if (Assistant.voiceLatched) Assistant.stopListening(true)
+        Keys.onEnterPressed: if (Assistant.voiceLatched) Assistant.stopListening(true)
 
         Item {
             width: parent.width
@@ -791,24 +793,32 @@ AssistantSurface {
             x: -root.padding + 1
             width: parent.width + root.padding * 2 - 2
             height: Theme.scaled(84)
-            visible: root.listening && Dictation.recording
+            visible: root.listening
             level: root.level
             running: root.listening
         }
 
-        Text {
-            objectName: "assistantPreview"
+        Item {
+            id: previewViewport
+            objectName: "assistantPreviewViewport"
             width: parent.width
-            visible: text !== ""
-            text: [Assistant.draft.trim(), Assistant.preview].filter(Boolean).join(" ")
-            textFormat: Text.PlainText
-            horizontalAlignment: Text.AlignLeft
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideLeft
-            color: Theme.textHi
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.display
+            height: Math.min(previewText.implicitHeight, 3 * previewMetrics.lineSpacing)
+            visible: previewText.text !== ""
+            clip: true
+            FontMetrics { id: previewMetrics; font: previewText.font }
+            Text {
+                id: previewText
+                objectName: "assistantPreview"
+                width: parent.width
+                anchors.bottom: parent.bottom
+                text: [Assistant.draft.trim(), Assistant.preview].filter(Boolean).join(" ")
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignLeft
+                wrapMode: Text.Wrap
+                color: Theme.textHi
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.display
+            }
         }
     }
 
@@ -1063,8 +1073,30 @@ AssistantSurface {
                 height: Theme.scaled(26)
                 radius: height / 2
                 color: chipMouse.containsMouse ? Theme.chipHover : Theme.chip
-                border.width: moment ? 1 : 0
-                border.color: chip.modelData.warn ? Theme.amber : Theme.accentText
+                activeFocusOnTab: true
+                border.width: activeFocus ? Theme.focusRingWidth : moment ? 1 : 0
+                border.color: activeFocus ? Theme.focusRing : chip.modelData.warn ? Theme.amber : Theme.accentText
+                Accessible.onPressAction: activate()
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                        activate();
+                        event.accepted = true;
+                    }
+                }
+                function activate() {
+                    if (chip.moment)
+                        Assistant.useSituation();
+                    if (chip.modelData.check)
+                        Assistant.checkSystem();
+                    else if (chip.modelData.notification)
+                        root.explainNotification();
+                    else if (chip.modelData.update)
+                        Assistant.askAboutUpdate();
+                    else if (chip.modelData.screen)
+                        Assistant.askAboutScreen(chip.modelData.text);
+                    else
+                        Assistant.send(chip.modelData.text);
+                }
                 Accessible.role: Accessible.Button
                 Accessible.name: chip.modelData.text
                 Accessible.description: chip.modelData.reason || ""
@@ -1098,20 +1130,7 @@ AssistantSurface {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (chip.moment)
-                            Assistant.useSituation();
-                        if (chip.modelData.check)
-                            Assistant.checkSystem();
-                        else if (chip.modelData.notification)
-                            root.explainNotification();
-                        else if (chip.modelData.update)
-                            Assistant.askAboutUpdate();
-                        else if (chip.modelData.screen)
-                            Assistant.askAboutScreen(chip.modelData.text);
-                        else
-                            Assistant.send(chip.modelData.text);
-                    }
+                    onClicked: chip.activate()
                 }
             }
         }

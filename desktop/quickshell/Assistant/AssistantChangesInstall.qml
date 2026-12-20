@@ -29,14 +29,17 @@ Rectangle {
     // A button's request is on its way; the next update shows what it did.
     property bool sent: false
 
+    property bool flat: false
+    property bool offerAside: false
+    signal askAside()
     signal dismissed()
 
     objectName: "assistantInstallCard"
     visible: stage !== ""
     implicitHeight: visible ? column.implicitHeight + Theme.scaled(24) : 0
     radius: Theme.assistantBlockRadius
-    color: Theme.cardFill
-    border.width: 1
+    color: flat ? "transparent" : Theme.cardFill
+    border.width: flat ? 0 : 1
     border.color: stage === "failed" ? Theme.amberBorder : Theme.hairline
 
     onStageChanged: sent = false
@@ -106,7 +109,7 @@ Rectangle {
                 id: lines
                 anchors.left: icon.right
                 anchors.leftMargin: Theme.scaled(12)
-                anchors.right: hideButton.visible ? hideButton.left : parent.right
+                anchors.right: askButton.visible ? askButton.left : hideButton.visible ? hideButton.left : parent.right
                 anchors.rightMargin: hideButton.visible ? Theme.scaled(8) : 0
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.scaled(6)
@@ -174,12 +177,26 @@ Rectangle {
                 }
             }
 
+            AssistantButton {
+                id: askButton
+                objectName: "assistantInstallAside"
+                anchors.right: hideButton.left
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.offerAside
+                glyph: "add"
+                accessibleName: I18n.tr("Ask another question")
+                tip: accessibleName
+                color: "transparent"
+                onTriggered: root.askAside()
+            }
+
             // The install goes on with the panel closed; the menu bar shows it.
             AssistantButton {
                 id: hideButton
+                objectName: "assistantInstallMinimise"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.stage === "installing"
+                visible: root.busy
                 glyph: "minus"
                 accessibleName: I18n.tr("Move to menu bar")
                 controlHeight: Theme.scaled(28)

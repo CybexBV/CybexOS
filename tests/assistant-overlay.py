@@ -426,6 +426,11 @@ class Session:
         worker = launchers / "cybex"
         worker.write_text(f"#!{sys.executable}\n" + FAKE_CYBEX)
         worker.chmod(0o700)
+        # Stand in for the display driver. The shell still writes its real
+        # preference and starts/stops a process in this isolated session.
+        sunset = launchers / "hyprsunset"
+        sunset.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(120)\n")
+        sunset.chmod(0o700)
         self.service_env = {"FAKE_FLATHUB": str(flathub),
                             "PYTHONPATH": str(ROOT / "desktop/assistant"), "PYTHONDONTWRITEBYTECODE": "1",
                             "CYBEXOS_ASSISTANT_CLAUDE": str(fake),
@@ -712,6 +717,13 @@ def main():
             session.screenshot("assistant-listening.png")
             session.ipc("setting", "themeMode", '"light"')
             session.screenshot("assistant-listening-light.png")
+            voice_path = Path((session.runtime / "voxtype/target").read_text())
+            Path(str(voice_path) + ".live").write_text("I have a long question. " * 12 + "Here is the end.")
+            session.wait(lambda: session.ipc("preview").endswith("Here is the end."), "long preview")
+            viewport, text = session.item("assistantPreviewViewport"), session.item("assistantPreview")
+            assert text["height"] > viewport["height"] and abs(
+                text["y"] + text["height"] - viewport["y"] - viewport["height"]) < 2, (viewport, text)
+            session.screenshot("assistant-long-voice.png")
             session.ipc("setting", "themeMode", '"dark"')
             session.ipc("stopVoice")
             session.wait(lambda: session.ipc("draft") == "Edit my podcast.", "the final words for review")
@@ -929,6 +941,9 @@ def main():
             session.ipc("work")
             session.wait(lambda: session.item("assistantReply").get("visible"), "read reply from clock")
             assert not session.shell_state()["unread"]
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "keyboard on restored reply")
+            session.press("-k", "Escape")
+            session.wait(lambda: not session.shell_state().get("shown"), "Esc closes restored reply")
 
             # Ask first takes effect on the next question without a service restart.
             preferences = json.loads(session.preferences.read_text())
@@ -1119,6 +1134,12 @@ def main():
             session.wait(lambda: session.item("assistantShowSetting").get("visible"), "a suggested setting")
             assert session.item("assistantNightLight")["visible"]
             session.screenshot("assistant-os-help.png")
+            session.click_item("assistantNightLight")
+            session.wait(lambda: session.item("assistantNightResult").get("visible"), "Night light result")
+            session.screenshot("assistant-night-light.png")
+            assert json.loads(session.preferences.read_text()).get("nightLight") is True
+            session.click_item("assistantNightLight")
+            session.wait(lambda: not json.loads(session.preferences.read_text()).get("nightLight"), "Undo Night light")
             session.ipc("hide")
 
             # Run the same desktop call as an agent. The worker must receive
@@ -1133,17 +1154,38 @@ def main():
                 for name in ("Question", "Reason", "Source", "Name"):
                     assert session.item("assistantInstall" + name)["visible"], name
                 session.screenshot("assistant-review.png")
+                session.click_item("assistantReviewMinimise")
+                session.wait(lambda: not session.shell_state()["shown"], "parked review")
+                session.ipc("work")
+                session.wait(lambda: session.item("assistantWorking").get("focus"), "safe focus on review")
+                session.press("-k", "Return")
                 worker = session.base / "flathub.json"
-                assert not json.loads(worker.read_text())["task"]
+                state = json.loads(worker.read_text())
+                assert not state["task"], "Return must not approve an install"
+                from test_assistant_install import UNREACHABLE
+                worker.write_text(json.dumps(dict(state, fail=UNREACHABLE)))
                 session.click_item("assistantInstallApprove")
                 session.wait(lambda: session.item("assistantInstallMeter").get("visible"), "install progress")
                 session.screenshot("assistant-installing.png")
                 result = call.result(timeout=10)
-                assert not result["result"]["isError"], result
+                assert result["result"]["isError"] and UNREACHABLE in result["result"]["text"], result
             (session.base / "app-done").touch()
+            session.wait(lambda: session.item("assistantReply").get("visible")
+                         and session.item("assistantInstallRetry").get("visible"), "install failed")
+            session.screenshot("assistant-install-failed.png")
+            session.click_item("assistantInstallRetry")
+            session.wait(lambda: session.shell_state()["busy"], "retry in progress")
+            session.click_item("assistantInstallMinimise")
+            session.wait(lambda: not session.shell_state()["shown"] and session.shell_state()["busy"], "parked retry")
+            session.wait(lambda: session.shell_state()["unread"], "retry completion reaches clock")
+            session.ipc("work")
             session.wait(lambda: session.item("assistantReply").get("visible")
                          and session.item("assistantInstallOpen").get("visible"), "installed app")
             session.screenshot("assistant-installed.png")
+            worker.write_text(json.dumps(dict(json.loads(worker.read_text()), fail="Could not remove the app.")))
+            session.click_item("assistantInstallUndo")
+            session.wait(lambda: session.item("assistantInstallError").get("visible"), "failed Undo")
+            session.screenshot("assistant-undo-failed.png")
             session.click_item("assistantInstallUndo")
             session.wait(lambda: (session.turn()["installs"][0]["state"] == "undone"), "undo app install")
             assert not json.loads(worker.read_text())["installed"]

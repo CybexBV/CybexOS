@@ -9,6 +9,17 @@ const path = require("node:path");
 const { shellDir, load } = require("./shell.cjs");
 
 const A = load("AssistantHelpers.js");
+
+test("the clock tracks an install retry and Undo after the agent has finished", () => {
+    for (const status of ["completed", "stopped", "failed"]) {
+        for (const state of ["installing", "removing", "done", "failed", "undone"]) {
+            const turn = { status, installs: [{ state }] };
+            const running = state === "installing" || state === "removing";
+            assert.equal(A.active(turn), running);
+            assert.equal(A.finished(turn), !running);
+        }
+    }
+});
 const root = path.resolve(shellDir, "../..");
 const read = relative => fs.readFileSync(path.join(shellDir, relative), "utf8");
 const repo = relative => fs.readFileSync(path.join(root, relative), "utf8");
@@ -249,7 +260,7 @@ test("a click opens a new conversation unless the last one still needs the perso
     assert.match(assistant, /case "conversations\.updated":\s*adoptConversations\(params\.conversations \|\| \[\]\);/);
     // History is a box view, closed by a click elsewhere, with the keyboard for its search.
     assert.match(window, /readonly property bool showHistory: Assistant\.historyOpen/);
-    assert.match(window, /showComposer \|\| showHistory \|\| showWorking\)/);
+    assert.match(window, /showComposer \|\| showHistory \|\| showWorking \|\| showReply\)/);
     assert.match(window, /Assistant\.focusLost\(\);/);
     // Clearing asks first; deleting one offers Undo.
     const history = read("Assistant/AssistantHistory.qml");

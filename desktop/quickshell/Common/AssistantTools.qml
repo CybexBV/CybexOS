@@ -158,7 +158,7 @@ Singleton {
             guideDeadline.stop();
         }
         if (!Guide.pointable(row)) {
-            Settings.showGuide(row);
+            Settings.showGuide(row, Assistant.screenName);
             const place = guidePlace(row);
             const page = [place.page, place.tab, place.widget].filter(part => part !== "").join(" › ");
             const spot = (place.group !== "" && place.group !== place.label ? place.group + " › " : "") + place.label;
@@ -167,7 +167,7 @@ Singleton {
                     + "Tell the person where to look on that page: " + spot + "." }));
         }
         guideWaiting = { serial: -1, row: row, respond: respond, fail: fail };
-        Settings.showGuide(row);
+        Settings.showGuide(row, Assistant.screenName);
         guideWaiting.serial = Settings.guideSerial;
         guideDeadline.restart();
         checkGuide();

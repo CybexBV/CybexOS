@@ -1829,6 +1829,8 @@ var MESSAGES = {
     "Night light": "Nachtlicht",
     "Night light could not be started": "Nachtlicht kon niet worden gestart",
     "Night light exited with status %1": "Nachtlicht stopte met status %1",
+    "Night light is off": "Nachtlicht staat uit",
+    "Night light is on": "Nachtlicht staat aan",
     "Night light settings": "Instellingen voor nachtlicht",
     "Nights": "'s Nachts",
     "NixOS": "NixOS",

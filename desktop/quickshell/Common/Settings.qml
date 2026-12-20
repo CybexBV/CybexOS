@@ -466,15 +466,15 @@ Singleton {
     // Returns whether the row will be marked. A row with neither a key nor an
     // anchor cannot be found on its page: its page (and tab, or widget
     // dialog) opens without a ring, and a guide that was running ends.
-    function showGuide(row) {
+    function showGuide(row, targetScreen) {
         const key = row.key || row.anchor || "";
         guideStarting = true;
         guideTimer.stop();
         if (row.widget) {
-            showPanel("bar", "", key);
+            showPanel("bar", targetScreen || "", key);
             openWidgetSettings(row.widget);
         } else {
-            showPanel(row.page, "", key, row.tab || "");
+            showPanel(row.page, targetScreen || "", key, row.tab || "");
         }
         if (key === "") {
             guideStarting = false;

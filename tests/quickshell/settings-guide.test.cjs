@@ -49,7 +49,7 @@ test("settings_show is a shell tool the assistant service lists and the shell ca
     assert.match(service, /"settings_show": \{\s*"kind": ACT, "where": "shell"/);
     const tools = read("Common/AssistantTools.qml");
     assert.match(tools, /case "settings_show": return showSetting\(String\(args\.row \|\| ""\), respond, fail\);/);
-    assert.match(tools, /function showSetting\(text, respond, fail\) \{[\s\S]*?Settings\.showGuide\(row\);/);
+    assert.match(tools, /function showSetting\(text, respond, fail\) \{[\s\S]*?Settings\.showGuide\(row, Assistant\.screenName\);/);
     // Nothing is written: no Settings.set or save on this path.
     const body = tools.match(/function showSetting[\s\S]*?\n    \}/)[0];
     assert.doesNotMatch(body, /Settings\.set\(|saveNow/);
@@ -140,11 +140,11 @@ test("only a known key that is not the assistant's own can be changed", () => {
 test("a row the guide cannot mark opens its page and says so", () => {
     const show = TOOLS.match(/function showSetting\(text, respond, fail\) \{[\s\S]*?\n    \}/)[0];
     assert.match(show, /const row = Guide\.rowFor\(SearchData\.ROWS, text\);/);
-    assert.match(show, /if \(!Guide\.pointable\(row\)\) \{\s*Settings\.showGuide\(row\);[\s\S]*?return respond\(Object\.assign\(place, \{ shown: false,\s*note: "Settings is open on " \+ page/);
+    assert.match(show, /if \(!Guide\.pointable\(row\)\) \{\s*Settings\.showGuide\(row, Assistant\.screenName\);[\s\S]*?return respond\(Object\.assign\(place, \{ shown: false,\s*note: "Settings is open on " \+ page/);
     assert.doesNotMatch(show, /Whiz/);
-    const guide = read("Common/Settings.qml").match(/function showGuide\(row\) \{[\s\S]*?\n    \}/)[0];
+    const guide = read("Common/Settings.qml").match(/function showGuide\(row, targetScreen\) \{[\s\S]*?\n    \}/)[0];
     // The page opens first, then a row with neither key nor anchor ends any guide and stops there.
-    assert.match(guide, /showPanel\(row\.page, "", key, row\.tab \|\| ""\);\s*\}\s*if \(key === ""\) \{\s*guideStarting = false;\s*endGuide\("other"\);\s*return false;/);
+    assert.match(guide, /showPanel\(row\.page, targetScreen \|\| "", key, row\.tab \|\| ""\);\s*\}\s*if \(key === ""\) \{\s*guideStarting = false;\s*endGuide\("other"\);\s*return false;/);
 });
 
 test("the guide opens the row's own tab, not the one the page would choose", () => {
@@ -152,8 +152,8 @@ test("the guide opens the row's own tab, not the one the page would choose", () 
     // showPanel takes the tab a caller knows; resolveTab only fills in for
     // callers that do not (a page's first tab for most keys).
     assert.match(settings, /function showPanel\(targetPage, targetScreenName, key, targetTab\) \{[\s\S]*?const tab = targetTab && tabsOf\(resolved\)\.some\(entry => entry\.id === targetTab\)\s*\? targetTab : resolveTab\(targetPage, key\);/);
-    const guide = settings.match(/function showGuide\(row\) \{[\s\S]*?\n    \}/)[0];
-    assert.match(guide, /showPanel\(row\.page, "", key, row\.tab \|\| ""\);/);
+    const guide = settings.match(/function showGuide\(row, targetScreen\) \{[\s\S]*?\n    \}/)[0];
+    assert.match(guide, /showPanel\(row\.page, targetScreen \|\| "", key, row\.tab \|\| ""\);/);
     assert.doesNotMatch(guide, /setTab\(/, "no tab set before showPanel, which would set it again");
     // Every row on a tabbed page names one of its tabs, so the guide never
     // falls back to the first.
@@ -180,7 +180,7 @@ test("a guide ends on a change, a page or tab left, Settings closed, another jum
     const row = read("Settings/SettingsRow.qml");
     assert.match(row, /highlighted: \(settingKey !== "" && Settings\.highlightKey === settingKey\)/);
     assert.doesNotMatch(row, /guideKey/);
-    const settings2 = read("Common/Settings.qml").match(/function showGuide\(row\) \{[\s\S]*?\n    \}/)[0];
+    const settings2 = read("Common/Settings.qml").match(/function showGuide\(row, targetScreen\) \{[\s\S]*?\n    \}/)[0];
     assert.match(settings2, /highlightKey = "";\s*highlightKey = key;/, "the page scrolls to the row");
     const guide = read("Settings/SettingsGuide.qml");
     assert.match(guide, /visible: root\.shown && root\.ring !== null && root\.viewport !== null && root\.inView/);

@@ -42,7 +42,6 @@ AssistantSurface {
     readonly property var installs: turn && turn.installs ? turn.installs : []
     // Avoid duplicating an exact confirmation directly above its card.
     readonly property bool confirmsInstall: installs.length === 1 && !!installs[0].app
-        && ["done", "removing", "undone"].includes(installs[0].state)
         && answerText.trim().replace(/[.!]$/, "") === I18n.format("%1 is ready", [installs[0].app.name])
     readonly property var changes: turn && turn.changes ? turn.changes.filter(change => change.kind !== "system") : []
     readonly property var routinesMade: turn && turn.routines ? turn.routines : []
@@ -66,8 +65,8 @@ AssistantSurface {
         staged ? Updates.deployment.changes || "" : "", 5)
     // What the quiet actions offer; the row reads these, not its buttons'
     // own visibility, which follows the row's.
-    readonly property bool canSpeak: Assistant.speechAvailable && !failed && answerText !== ""
-    readonly property bool canCopy: !failed && answerText !== ""
+    readonly property bool canSpeak: Assistant.speechAvailable && canCopy
+    readonly property bool canCopy: !failed && !confirmsInstall && answerText !== ""
     readonly property bool canHandoff: turn !== null && turn.resumable === true
     readonly property bool canRetry: AssistantTurnViews.retryable(turn)
     readonly property bool hasExtras: failed || staged || routinesMade.length > 0 || changes.length > 0
@@ -121,6 +120,11 @@ AssistantSurface {
         function onDraftChanged() {
             root.syncField();
         }
+    }
+
+    function focusInput() {
+        if (visible)
+            replyInput.forceActiveFocus();
     }
 
     function syncField() {
@@ -361,11 +365,12 @@ AssistantSurface {
                         AssistantButton {
                             objectName: "assistantShowSetting"
                             glyph: "settings"
+                            primary: !nightAction.visible || nightAction.canUndo
                             label: I18n.tr("Show in Settings")
                             onTriggered: {
                                 const row = root.suggestion;
                                 Assistant.hide();
-                                Settings.showGuide(row);
+                                Settings.showGuide(row, Assistant.screenName);
                             }
                         }
                         AssistantButton {
@@ -375,9 +380,11 @@ AssistantSurface {
                             property bool requested: false
                             visible: root.suggestion !== null && root.suggestion.key === "nightLight"
                             enabled: !SysInfo.nightLightPending
-                            primary: true
-                            glyph: "nightlight"
-                            label: changedHere && requested === Settings.nightLight ? I18n.tr("Undo")
+                            readonly property bool canUndo: changedHere && requested === Settings.nightLight
+                                && !SysInfo.nightLightPending && !SysInfo.nightLightError
+                            primary: !canUndo
+                            glyph: canUndo ? "undo" : "nightlight"
+                            label: canUndo ? I18n.tr("Undo")
                                 : Settings.nightLight ? I18n.tr("Turn off") : I18n.tr("Turn on")
                             onTriggered: {
                                 changedHere = !changedHere || requested !== Settings.nightLight;
@@ -389,13 +396,15 @@ AssistantSurface {
 
                     Text {
                         width: parent.width
+                        objectName: "assistantNightResult"
                         visible: nightAction.visible && text !== ""
-                        text: SysInfo.nightLightError
+                        text: SysInfo.nightLightError || (nightAction.canUndo
+                            ? (Settings.nightLight ? I18n.tr("Night light is on") : I18n.tr("Night light is off")) : "")
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
-                        color: Theme.red
+                        color: SysInfo.nightLightError ? Theme.red : Theme.ok
                     }
                 }
 
@@ -600,6 +609,7 @@ AssistantSurface {
                     Repeater {
                         model: root.installs
                         delegate: AssistantChangesInstall {
+                            flat: root.installs.length === 1 && root.confirmsInstall
                             required property var modelData
                             width: extras.width
                             install: modelData
@@ -917,7 +927,7 @@ AssistantSurface {
         id: replyNotice
         objectName: "assistantReplyNotice"
         width: parent.width
-        visible: Assistant.notice !== ""
+        visible: Assistant.notice !== "" && !root.installs.some(item => item.undoError === Assistant.notice)
         text: Assistant.notice
         wrapMode: Text.WordWrap
         color: Theme.textMid

@@ -34,7 +34,10 @@ PanelWindow {
     property bool replyUsed: false
     onShowHistoryChanged: if (showHistory) historyUsed = true
     onShowWorkingChanged: if (showWorking) workingUsed = true
-    onShowReplyChanged: if (showReply) replyUsed = true
+    onShowReplyChanged: if (showReply) {
+        replyUsed = true;
+        Qt.callLater(root.focusPanel);
+    }
     readonly property bool boxOpen: Assistant.present && !covered && !Assistant.capturing
         && (showComposer || showWorking || showReply || showHistory)
 
@@ -43,7 +46,7 @@ PanelWindow {
     // under a focus grab, so a click anywhere else takes it back (the
     // launcher's arrangement, LauncherWindow.qml).
     readonly property bool keyboardWanted: Assistant.focusRequested && !covered
-        && (showComposer || showHistory || showWorking)
+        && (showComposer || showHistory || showWorking || showReply)
     readonly property bool keyboardActive: root.contentItem.Window.active
     property bool grabReady: false
     onKeyboardActiveChanged: {
@@ -51,10 +54,23 @@ PanelWindow {
             grabReady = true;
     }
     onKeyboardWantedChanged: {
+        if (keyboardWanted)
+            Qt.callLater(root.focusPanel);
         if (!keyboardWanted)
             grabReady = false;
         else if (keyboardActive)
             grabReady = true;
+    }
+
+    // Focus a safe target when a loader first appears or a parked
+    // question is restored. Never default to the Install action.
+    function focusPanel() {
+        if (!keyboardWanted || !boxOpen)
+            return;
+        if (showReply && replyCard.item)
+            replyCard.item.focusInput();
+        else if (showWorking && working.item)
+            working.item.focusInput();
     }
 
     onBoxOpenChanged: {

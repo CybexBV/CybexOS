@@ -183,7 +183,9 @@ Singleton {
     property var asideAttachments: []
     // Whether that field takes a question now: not while the agent waits on a
     // decision, nor while one runs alongside with another up next.
-    readonly property bool canAskAside: !waiting && !(queue !== null && sideBusy)
+    readonly property bool appOnly: busy && AssistantHelpers.appWorking(turn)
+        && turn.status !== "running" && turn.status !== "waiting"
+    readonly property bool canAskAside: !appOnly && !waiting && !(queue !== null && sideBusy)
     // Minimise only the view. A background turn keeps running in the clock.
     property bool workingOpen: false
     property bool replyOpen: false
@@ -356,10 +358,7 @@ Singleton {
         placePanel(outputName);
         closeHistory();
         closeComposer();
-        if (busy)
-            workingOpen = true;
-        else
-            openFresh(true, true);
+        openFresh(true, true);
     }
 
     function bringOut() {
@@ -413,6 +412,9 @@ Singleton {
                 unread = false;
                 closeComposer();
                 replyOpen = true;
+                focusRequested = !!withFocus;
+                if (withFocus)
+                    focusComposer();
             }
             return;
         }
@@ -910,7 +912,7 @@ Singleton {
         const fromDraft = how.fromDraft === true && !standalone;
         // What is attached goes only with the draft's own question.
         const carries = !aside && !again && !standalone;
-        if (prompt === "" || (busy && queue !== null && sideBusy))
+        if (appOnly || prompt === "" || (busy && queue !== null && sideBusy))
             return;
         if (!connected) {
             notice = I18n.tr("The assistant service is not running.");
@@ -2276,7 +2278,13 @@ Singleton {
             addedWidgets = [];
         if (!next)
             return;
-        const wasActive = previous !== null && previous.id === next.id && AssistantHelpers.active(previous);
+        const same = previous !== null && previous.id === next.id;
+        const wasActive = same && AssistantHelpers.active(previous);
+        if (same && AssistantHelpers.finished(previous) && appOnly) {
+            workingOpen = replyOpen;
+            replyOpen = false;
+            return;
+        }
         if (next.status === "waiting" && !(previous && previous.id === next.id && previous.status === "waiting")) {
             if (AssistantHelpers.notifies(Settings.assistantNotify, "waiting", boxInView(), 0))
                 notifyTurn(next, "waiting");
@@ -2286,7 +2294,8 @@ Singleton {
         // Its transcript now has the answer.
         if (next.conversation === continuing)
             thread = null;
-        if (next.status === "stopped") {
+        const appFinished = AssistantHelpers.appWorking(previous);
+        if (next.status === "stopped" && !appFinished) {
             // The stopped question back in its field, unless words were typed
             // there meanwhile (Try again leaves the field as it was).
             if (draftOf(next.conversation || "").trim() === "")
@@ -2299,7 +2308,17 @@ Singleton {
             composing = !replyOpen;
             return;
         }
-        if (!next.routine && AssistantHelpers.notifies(Settings.assistantNotify, "finished", wasVisible,
+        if (!next.routine && appFinished && !wasVisible && Settings.assistantNotify !== "never") {
+            const item = (next.installs || []).find(current => (previous.installs || []).some(old =>
+                old.id === current.id && (old.state === "installing" || old.state === "removing")));
+            if (item) {
+                const name = item.app.name || item.app.id;
+                const text = item.undoError || item.error || (item.state === "undone"
+                    ? I18n.format("%1 removed", [name]) : I18n.format("%1 is ready", [name]));
+                notifyTurn(Object.assign({}, next, { text: text, error: text, prompt: name,
+                    status: item.undoError || item.error ? "failed" : "completed" }), "finished");
+            }
+        } else if (!next.routine && AssistantHelpers.notifies(Settings.assistantNotify, "finished", wasVisible,
                 (next.finishedAt || 0) - (next.startedAt || 0)))
             notifyTurn(next, "finished");
         // A routine's run reports through routine.finished instead.
@@ -2312,7 +2331,7 @@ Singleton {
         unread = !workingOpen || !here || GameMode.active || historyOpen || composing;
         replyOpen = !unread;
         workingOpen = false;
-        if (next.status === "completed" && Settings.assistantSpeak && !unread)
+        if (!appFinished && next.status === "completed" && Settings.assistantSpeak && !unread)
             speak();
     }
 
@@ -2372,12 +2391,9 @@ Singleton {
         if (action === "open") {
             if (turn && turn.conversation === conversation && (busy || (hasReply && unread))) {
                 placePanel(Screens.focused ? Screens.focused.name : "");
-                if (busy)
-                    workingOpen = true;
-                else {
-                    unread = false;
-                    replyOpen = true;
-                }
+                closeHistory();
+                closeComposer();
+                openFresh(true, true);
             } else if (conversation !== "") {
                 if (attentionConversation === conversation)
                     attentionConversation = "";

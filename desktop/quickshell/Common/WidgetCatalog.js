@@ -24,7 +24,7 @@ var WIDGETS = {
     notes: { name: "Notes", short: "Notes", glyph: "edit_note", description: "Capture and revisit your notes." },
     updates: { name: "Updates", short: "Updates", tag: "when pending", detail: true, glyph: "update", description: "Check software updates and installation progress." },
     tray: { name: "System tray", short: "System tray", tag: "when populated", glyph: "apps", description: "Access background applications." },
-    assistant: { name: "Assistant", short: "Assistant", glyph: "assistant", description: "Show or hide the Cybex OS Assistant, which answers questions and changes Cybex OS for you." },
+    assistant: { name: "Assistant", short: "Assistant", glyph: "assistant", description: "Open Ask Cybex to ask a question or change a setting." },
     notifications: { name: "Notifications", short: "Notifications", detail: true, glyph: "notifications", description: "Open notification history and unread messages." },
     vol: { name: "Volume", short: "Volume", detail: true, glyph: "volume_up", description: "Adjust volume and audio devices." },
     wifi: { name: "Network", short: "Network", glyph: "wifi", description: "Manage network connections." },
