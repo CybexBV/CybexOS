@@ -410,6 +410,8 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         if shot is not None:
             images.insert(0, shot)
         main, side = self.lanes["main"], self.lanes["side"]
+        if main.changing_app() and main.turn.finished:
+            raise RpcFault(BUSY, "Wait for the app change to finish.")
 
         def runs(lane):
             # One conversation runs in one lane at a time: its agent session
@@ -836,7 +838,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
             client.close()
         await self.speaker.stop()
         for lane in self.lanes.values():
-            if lane.busy():
+            if lane.task is not None and not lane.task.done():
                 lane.task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await lane.task

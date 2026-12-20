@@ -270,6 +270,8 @@ class InstallTest(ServiceTest):
                          {"ok": True})
         busy = await self.client.call("app.retry", {"turn": turn["id"], "id": failed["id"]})
         self.assertEqual(busy["error"]["message"], "It is still installing.")
+        blocked = await self.client.call("turn.start", {"text": "Next question", "agent": "claude"})
+        self.assertEqual(blocked["error"]["message"], "Wait for the app change to finish.")
         done, turn = await self.install_state(lambda item: item["state"] == "done" and item["undoable"])
         self.assertEqual((done["attempts"], done["error"], done["desktop"]), (2, "", AUDACITY))
         self.assertEqual(len([words for words in self.changed_flathub() if words[2] == "install"]), 2)
@@ -335,6 +337,7 @@ class InstallTest(ServiceTest):
         # Under Always allow, and with the agent's own name for it.
         removing = asyncio.create_task(self.call("flatpak_remove", {"id": AUDACITY, "name": "Audio editor"}))
         card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+        self.assertFalse(card["remember"])
         self.assertEqual((card["title"], card["facts"][0]["value"]), ("Remove Audacity?", f"Audacity · {AUDACITY}"))
         self.assertEqual(self.changed_flathub(), [])
         await self.client.result("approval.respond", {"id": card["id"], "decision": "allow"})
@@ -418,7 +421,7 @@ class InstallToolTest(unittest.TestCase):
     def test_the_agent_is_told_to_suggest_apps_through_the_card(self):
         for instructions in (prompt.INSTRUCTIONS, prompt.ARCH_INSTRUCTIONS):
             flat = " ".join(instructions.split())
-            self.assertIn("Installing or removing an app is the exception: the person always approves each one "
+            self.assertIn("Installing or removing a Flathub app is the exception: the person always approves each one "
                           "by name on its card", flat)
             self.assertIn("propose the one that fits best with flatpak_install", flat)
             self.assertIn("Nothing installs until they press Install on the review card", flat)

@@ -158,5 +158,10 @@ class Lane:
         self.active = None
         self.adapters = {}
 
+    def changing_app(self):
+        # Software may still own a retry or Undo after the agent exited.
+        return self.turn is not None and any(item["state"] in ("installing", "removing")
+                                             for item in self.turn.installs)
+
     def busy(self):
-        return self.task is not None and not self.task.done()
+        return (self.task is not None and not self.task.done()) or self.changing_app()

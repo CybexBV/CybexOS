@@ -87,6 +87,8 @@ class ConversationsMixin:
                 reason = str(error)
             for _turn, install in shown:
                 install.update(state="done", undoError=reason)
+            if shown:
+                self._spawn(self._next())
         elif kind == "routine":
             data = (entry.get("routine") or {}).get("data")
             if entry.get("op") == "created":

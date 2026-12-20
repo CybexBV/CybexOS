@@ -23,6 +23,9 @@ from .protocol import MAX_LINE, default_socket, encode, iter_lines, parse_json
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 # Long enough for an app to install; the agents are told the same.
 CALL_TIMEOUT = 900.0
+# Leave time for the person to review, then for metadata, the full
+# Flathub worker deadline and the final lookup of the desktop entry.
+INSTALL_CALL_TIMEOUT = 2100.0
 
 
 async def call_service(socket_path, tool, arguments, lane):
@@ -68,7 +71,8 @@ async def handle(message, socket_path, lane):
             outcome = {"isError": True, "text": f"Unknown tool {name}."}
         else:
             try:
-                outcome = await asyncio.wait_for(call_service(socket_path, name, arguments, lane), CALL_TIMEOUT)
+                timeout = INSTALL_CALL_TIMEOUT if name in ("flatpak_install", "flatpak_remove") else CALL_TIMEOUT
+                outcome = await asyncio.wait_for(call_service(socket_path, name, arguments, lane), timeout)
             except (OSError, ConnectionError):
                 outcome = {"isError": True, "text": "The Cybex OS Assistant service is not running."}
             except TimeoutError:

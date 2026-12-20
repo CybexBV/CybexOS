@@ -147,8 +147,9 @@ opens when asked and goes again when closed.
   the panel shows a card with the app’s name, publisher, source and **Install**. Nothing is installed until you press it,
   whatever Tool permissions says; the agent's own install request shows the
   same card. A Flathub app is installed for your account and can be undone;
-  a NixOS or Arch app is staged and opens Software Update's review, where the
-  administrator password is asked as usual.
+  a NixOS or Arch app follows the system update path. It is staged first.
+  Applying it requires administrator authentication. With **Ask first**,
+  the panel also shows the package changes for review before applying.
 - **What it did.** Under an answer, a quiet **N steps** toggle opens the
   numbered list of the tools it used (the service keeps at most 60), each
   with its file, command or place in grey (`AssistantSteps`). It starts
@@ -216,7 +217,7 @@ opens when asked and goes again when closed.
   the screen is sent.
 - **Ask Cybex where things go wrong.** A failure notification (critical, or
   one that reads as an error) carries an **Ask Cybex** action, and Software
-  Update's problem page an **Ask Cybex about this** button. Either opens a
+  Update's problem page an **Ask about this** button. Either opens a
   new conversation with what that place knows attached as a chip and the
   question typed; nothing is sent until Enter. A question you were still
   typing elsewhere is kept, and while the assistant works on something else
@@ -259,7 +260,7 @@ opens when asked and goes again when closed.
 Tool permissions default to **Always allow** for both Claude Code and Codex.
 Commands, file edits and other tool requests proceed without permission cards,
 including across conversations and service restarts. Two things always
-ask, whatever this setting says: installing an app (its **Install** card)
+ask, whatever this setting says: installing or removing a Flathub app (its own card)
 and closing a window. Settings → Assistant →
 Tool permissions can select **Ask first** instead; the next question uses the
 new choice without restarting the service.
@@ -412,7 +413,7 @@ never missed:
 | Key | Values | Default |
 | --- | --- | --- |
 | `assistantAgent` | `auto`, `claude`, `codex` | `auto` (the `cybex agent` default when it is Claude Code or Codex, else whichever is installed) |
-| `assistantApprovalPolicy` | `always` (Always allow), `ask` (Ask first); installing an app and closing a window always ask | `always` |
+| `assistantApprovalPolicy` | `always` (Always allow), `ask` (Ask first); Flathub changes and closing a window always ask | `always` |
 | `assistantClaudeModel` | `default`, `fable`, `sonnet`, `opus` (`Common/AgentModels.js`), or another name the agent accepts, kept as written | `default` |
 | `assistantCodexModel` | `default`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, or another name, as above | `default` |
 | `assistantClaudeEffort` | `default`, `low`, `medium`, `high`, `xhigh`, `max` | `default` |

@@ -103,8 +103,8 @@ class DesktopToolsMixin:
                     "facts": [{"label": "App", "value": f"{label} · {app}" if label != app else app},
                               {"label": "From", "value": "Flathub"},
                               {"label": "For", "value": "Your account only"}],
-                    "glyph": "delete"}
-            return policy.Decision("ask", card=card, key=("flatpak", name, app), always=True, changes=True)
+                    "glyph": "delete", "remember": False}
+            return policy.Decision("ask", card=card, always=True, changes=True)
         if spec.get("always_ask"):
             window = {}
             with contextlib.suppress(DesktopError, TimeoutError):
@@ -285,7 +285,7 @@ class DesktopToolsMixin:
         if install["state"] == "done":
             return {"isError": False, "text": json.dumps(
                 {"done": True, "installed": app["id"], "name": app["name"], "change": install["change"],
-                 "note": "The card offers Open and Undo; say in one sentence that it is installed."},
+                 "note": "The card confirms installation and offers Open and Undo. Only add useful next steps, if any."},
                 ensure_ascii=False)}
         hint = (" The card offers Try again; tell the person what went wrong in one sentence."
                 if install["retry"] else " Tell the person what went wrong in one sentence.")
@@ -359,6 +359,8 @@ class DesktopToolsMixin:
             await self._install_once(turn, install)
         finally:
             self.installs_running -= 1
+            if turn.finished:
+                self._spawn(self._next())
 
     async def _install_once(self, turn, install):
         app = install["app"]

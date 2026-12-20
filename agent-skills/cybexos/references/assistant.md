@@ -117,7 +117,7 @@ point here.
   apps only through `flatpak_install` and `flatpak_remove`, which ask the
   person and record Undo: `cybex apps` would change them at once, so the
   assistant refuses it for a Flathub ID, `--source flathub` or a removal
-  without `--source nix`. Installing an app always waits for the person's
+  without `--source nix`. Installing a Flathub app always waits for the person's
   **Install** on its card, even under Always allow: recommend apps, never
   install one the person has not chosen. Other system changes: a module in
   `/etc/nixos/local`, then `cybex update stage local`. Then `cybex update status` until it is
