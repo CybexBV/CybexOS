@@ -245,7 +245,7 @@ FRAME_COUNTER = '''
         const rows = (found.children || []).filter(kid => kid.modelData && kid.modelData.id !== undefined)
             .map(kid => kid.modelData.id);
         return JSON.stringify({ x: at.x, y: at.y, width: found.width, height: found.height,
-            visible: found.visible, focus: found.activeFocus, rows: rows });
+            visible: found.visible, focus: found.activeFocus, localFocus: found.focus, rows: rows });
     }
 '''
 
@@ -355,6 +355,7 @@ class Session:
             'target: "assistant"\n        function signIn(agent: string): void { Assistant.signIn(agent); }'
             '\n        function frames(on: bool): int { const seen = shell.testFrames; shell.testFrames = 0;'
             ' shell.testCounting = on; return seen; }'
+            '\n        function asideDraft(): string { return Assistant.asideDraft; }'
             '\n        function draft(): string { return Assistant.draft; }'
             '\n        function clearDraft(): void { Assistant.draft = ""; }'
             '\n        function attachments(): string { return JSON.stringify(Assistant.attachments); }'
@@ -1169,9 +1170,15 @@ def main():
                 session.screenshot("assistant-installing.png")
                 session.click_item("assistantInstallAside")
                 session.wait(lambda: session.item("assistantAsideInput").get("focus"), "focus on another question")
-                session.press("x", "-k", "BackSpace")
-                assert session.item("assistantAsideInput")["focus"], "emptying the field folded it"
+                session.press("x")
+                assert session.ipc("asideDraft") == "x"
                 assert not session.item("assistantMinimise").get("visible"), "install regained the Stop header"
+                session.press("-k", "BackSpace")
+                assert session.ipc("asideDraft") == ""
+                # wtype disconnects its virtual keyboard on exit. Sway can
+                # deactivate the window, so check focus inside its scope.
+                field = session.item("assistantAsideInput")
+                assert field["visible"] and field["localFocus"], field
                 session.screenshot("assistant-install-aside.png")
                 result = call.result(timeout=10)
                 assert result["result"]["isError"] and UNREACHABLE in result["result"]["text"], result
