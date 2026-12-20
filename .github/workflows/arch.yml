@@ -133,6 +133,13 @@ jobs:
             -w /src \
             archlinux:base-devel \
             bash -euo pipefail -c '
+              owner=$(stat -c "%u:%g" /tmp)
+              cleanup() {
+                rm -rf /tmp/* /tmp/.[!.]* /tmp/..?* /xdg/* /xdg/.[!.]* /xdg/..?*
+                chown "$owner" /tmp /xdg
+                chmod 755 /tmp
+              }
+              trap cleanup EXIT
               pacman -Syu --noconfirm --needed base-devel cmake git grim wtype luajit wl-clipboard \
                 libcap matugen mesa python fontconfig noto-fonts ttf-jetbrains-mono \
                 dbus jq sway qt6-base qt6-declarative qt6-multimedia qt6-websockets qt6-5compat \
