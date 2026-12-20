@@ -1131,8 +1131,22 @@ class ArchVM:
             }} > /run/qa-hosts
             rm -f /etc/hosts
             install -m644 /run/qa-hosts /etc/hosts
-            systemd-run --unit=qa-arch-forward --collect "$(command -v python3)" -I /run/qa-forward.py 10.0.2.2 {server.port}
-            curl -fsS --retry 10 --retry-all-errors --retry-delay 1 https://download.cybex.net/health
+            py=$(command -v python3 || true)
+            if [ -z "$py" ] && inst=$(command -v cybexos-install 2>/dev/null); then
+                inst=$(readlink -f "$inst")
+                py=$(sed -n '1s/^#![[:space:]]*//p' "$(dirname "$inst")/.cybexos-install-wrapped" 2>/dev/null | awk '{{print $1}}')
+            fi
+            test -x "$py"
+            systemd-run --unit=qa-arch-forward --collect "$py" -I /run/qa-forward.py 10.0.2.2 {server.port}
+            "$py" -I -c 'import time, urllib.request
+for i in range(15):
+    try:
+        urllib.request.urlopen("https://download.cybex.net/health", timeout=5).read()
+        raise SystemExit(0)
+    except Exception:
+        if i == 14:
+            raise
+        time.sleep(1)'
         """)
 
     def login_desktop(self, *, encrypted: bool, password: str) -> None:
