@@ -430,10 +430,23 @@ class Pacman(unittest.TestCase):
             self.assertEqual(res_journal.returncode, 1)
             (state / 'arch-boot-journal.json').unlink()
 
-            # recovery-failed status.json fails closed until verified!
-            (state / 'status.json').write_text('{"state": "recovery-failed"}\n')
-            res_rec = subprocess.run([str(script)], env=env, capture_output=True, text=True)
-            self.assertEqual(res_rec.returncode, 1)
+            # recovery-failed, empty, corrupt, non-dict, and dangling-symlink status.json fail closed!
+            for label, content in (
+                ('recovery-failed', '{"state": "recovery-failed"}\n'),
+                ('empty', ''),
+                ('corrupt', '{corrupt'),
+                ('non-dict', '[]\n'),
+            ):
+                with self.subTest(status_case=label):
+                    (state / 'status.json').write_text(content)
+                    res_bad = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+                    self.assertEqual(res_bad.returncode, 1)
+            (state / 'status.json').unlink()
+            os.symlink(state / 'missing-status', state / 'status.json')
+            res_dangling_st = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_dangling_st.returncode, 1)
+            (state / 'status.json').unlink()
+
             (state / 'status.json').write_text('{"state": "idle"}\n')
             res_idle = subprocess.run([str(script)], env=env, capture_output=True, text=True)
             self.assertEqual(res_idle.returncode, 0)

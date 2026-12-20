@@ -370,6 +370,35 @@ def _validate_pending_record(
     return record
 
 
+def _journal_matches_pending(journal_doc: Any, pending: dict[str, Any]) -> bool:
+    """Return True only when `arch-boot-journal.json` belongs to the validated `pending.json`."""
+    if not isinstance(journal_doc, dict):
+        return False
+    j_phase = journal_doc.get('phase')
+    p_phase = pending.get('phase')
+    snap_id = pending.get('snapshotId')
+    prev_id = pending.get('previousSnapshotId')
+    target_id = pending.get('targetSnapshotId') or prev_id
+    if p_phase == 'boot':
+        if j_phase in ('arming', 'armed'):
+            return journal_doc.get('candidate') == snap_id and journal_doc.get('previous') == prev_id
+        if j_phase == 'committing':
+            return journal_doc.get('candidate') == snap_id
+        if j_phase == 'restoring':
+            return journal_doc.get('previous') == prev_id
+        return False
+    if p_phase == 'rollback':
+        if j_phase == 'restoring':
+            return journal_doc.get('previous') == target_id
+        if j_phase in ('arming', 'armed'):
+            return (
+                journal_doc.get('candidate') == snap_id
+                and journal_doc.get('previous') == target_id
+            )
+        return False
+    return False
+
+
 def _expected_stock_kernel_releases(pkg_version: str) -> set[str]:
     """Map an Arch stock `linux` pacman version to its valid `/usr/lib/modules/<kver>` name(s)."""
     match = STOCK_KERNEL_VER_RE.fullmatch(pkg_version.strip())
@@ -1518,7 +1547,9 @@ class ArchStagingEngine:
 
     def channel_changed(self) -> bool:
         """Mark a beta preview stale once the machine follows stable (operation lock held)."""
-        status = read(self.status_path, {}) or {}
+        status, corrupt = self._inspect_status_file()
+        if corrupt or not isinstance(status, dict):
+            return False
         if status.get('state') != 'ready' or not status.get('transaction'):
             return False
         tx_id = status['transaction']
@@ -3663,7 +3694,7 @@ class ArchStagingEngine:
         with self._with_request_context(request_id), locked(self.state / 'operation.lock'):
             return self._confirm_locked()
 
-    def _confirm_locked(self) -> dict[str, Any]:
+    def _confirm_locked(self, *, already_confirmed: bool = False) -> dict[str, Any]:
         if not self.pending_path.exists() and not self.pending_path.is_symlink():
             raise Failure('No running trial deployment to confirm.')
         pending = read(self.pending_path)
@@ -3682,7 +3713,7 @@ class ArchStagingEngine:
                 'This pending deployment is locked in recovery-failed; recover it before confirming.'
             )
         _validate_pending_record(pending, expected_phases=('boot',))
-        if self.boot_id() == pending.get('bootId'):
+        if not already_confirmed and self.boot_id() == pending.get('bootId'):
             raise Failure('Confirmation requires a fresh boot into the updated snapshot.')
         active_id = self.active_root_id()
         if active_id != pending.get('snapshotId'):
@@ -3691,8 +3722,8 @@ class ArchStagingEngine:
                 f'"{pending.get("snapshotId")}".'
             )
 
-        # Run Arch system & desktop health checks.
-        if self._health_check_fn is not None:
+        # Run Arch system & desktop health checks unless good.json already proved confirmation.
+        if not already_confirmed and self._health_check_fn is not None:
             self._health_check_fn('system')
             self._health_check_fn('desktop-required')
 
@@ -3727,11 +3758,13 @@ class ArchStagingEngine:
             self._sync_managed_features_from_active(active_id)
 
         tx_dir = self.tx(pending['id'])
-        atomic(tx_dir / 'good.json', {'at': int(self.now()), 'snapshotId': active_id})
+        if not (tx_dir / 'good.json').is_file():
+            atomic(tx_dir / 'good.json', {'at': int(self.now()), 'snapshotId': active_id})
         done_status = self.status(
             state='done',
             bootArmed=False,
             phase='Boot, login, system services, Hyprland and Quickshell passed health checks.',
+            error='',
             recovery='Confirmed snapshot and previous recovery snapshot retained.',
             restart='None',
         )
@@ -3793,11 +3826,16 @@ class ArchStagingEngine:
                 raise Failure(
                     'Boot journal is unreadable; run recovery before rolling back.'
                 ) from error
+            pending_target = pending.get('targetSnapshotId') or pending.get('previousSnapshotId')
+            allowed_pending_phase = (
+                pending.get('phase') == 'boot'
+                or (allow_locked_rollback and pending.get('phase') == 'rollback')
+            )
             if (not isinstance(journal_doc, dict)
-                    or pending.get('phase') != 'boot'
+                    or not allowed_pending_phase
                     or journal_doc.get('phase') not in ('armed', 'arming')
                     or journal_doc.get('candidate') != pending.get('snapshotId')
-                    or journal_doc.get('previous') != pending.get('previousSnapshotId')):
+                    or journal_doc.get('previous') != pending_target):
                 raise Failure(
                     'An unrecovered or mismatched boot journal is present. '
                     'Run recovery before rolling back.'
@@ -3838,6 +3876,15 @@ class ArchStagingEngine:
 
         if transaction is not None and record.get('id') != transaction:
             raise Failure('Invalid deployment identifier.')
+        if isinstance(pending, dict):
+            expected_target = pending.get('targetSnapshotId') or pending.get('previousSnapshotId')
+            if (record.get('id') != pending.get('id')
+                    or record.get('snapshotId') != pending.get('snapshotId')
+                    or record.get('previousSnapshotId') != expected_target):
+                raise Failure(
+                    'Deployment record snapshot IDs do not match the pending deployment; '
+                    'complete manual recovery before rolling back.'
+                )
         tx_dir = self.tx(record.get('id'))
         target_id = record.get('previousSnapshotId')
         if not isinstance(target_id, str):
@@ -3951,6 +3998,7 @@ class ArchStagingEngine:
                 if needs_reboot
                 else 'Previous root snapshot kept as default.'
             ),
+            error='',
             recovery='Human account credentials carried forward; personal data untouched.',
             restart='Reboot required' if needs_reboot else 'None',
         )
@@ -4015,6 +4063,53 @@ class ArchStagingEngine:
                 ),
             )
 
+    def _repair_corrupt_status_for_pending(
+        self,
+        pending: dict[str, Any],
+        *,
+        already_locked: bool,
+    ) -> None:
+        """Archive and rewrite a corrupt `status.json` on the same boot while `pending.json` exists."""
+        _, status_corrupt = self._inspect_status_file()
+        if not status_corrupt:
+            return
+        self._preserve_corrupt_status()
+        if already_locked:
+            self.status(
+                state='recovery-failed',
+                bootArmed=pending.get('phase') == 'awaiting-boot',
+                phase=(
+                    'Pending deployment requires manual recovery before unlocking password '
+                    'changes or new updates.'
+                ),
+                error=str(pending.get('error') or 'Pending deployment is in recovery-failed.'),
+                recovery=str(pending.get('recovery') or self._default_manual_recovery_guidance()),
+                reviewToken=None,
+            )
+        elif pending.get('phase') == 'rollback':
+            self.status(
+                state='rolled-back',
+                bootArmed=False,
+                phase='Previous root snapshot restored as default. Restart to boot into it.',
+                error='',
+                recovery='Human account credentials carried forward; personal data untouched.',
+                restart='Reboot required',
+                reviewToken=None,
+            )
+        else:
+            self.status(
+                state='awaiting-boot',
+                bootArmed=True,
+                phase='Update prepared for next boot. Restart when ready, then sign in to confirm.',
+                error='',
+                recovery=(
+                    'Previous root snapshot remains the default until the trial boot passes '
+                    'health checks.'
+                ),
+                restart='Reboot required',
+                reviewToken=None,
+            )
+
     def recover(self) -> dict[str, Any]:
         """Reconcile boot-time trial state, fallback boot, or interrupted boot journal."""
         self._ensure_state_dirs()
@@ -4045,15 +4140,20 @@ class ArchStagingEngine:
                             boot_state = {}
                         if (boot_state.get('savedEntry') == arch_boot.entry_id(active_id)
                                 and not boot_state.get('nextEntry')):
+                            if status_corrupt:
+                                ok_phase = (
+                                    'Manual recovery verified; corrupt status.json archived and '
+                                    'running system is ready.'
+                                    if preserved_status is not None
+                                    else 'Manual recovery verified; corrupt status.json replaced '
+                                    'and running system is ready.'
+                                )
+                            else:
+                                ok_phase = 'Manual recovery verified; running system is ready.'
                             self.status(
                                 state='idle',
                                 bootArmed=False,
-                                phase=(
-                                    'Manual recovery verified; corrupt status.json archived and '
-                                    'running system is ready.'
-                                    if status_corrupt
-                                    else 'Manual recovery verified; running system is ready.'
-                                ),
+                                phase=ok_phase,
                                 error='',
                                 recovery='',
                                 reviewToken=None,
@@ -4087,6 +4187,22 @@ class ArchStagingEngine:
                 had_orphan_journal = (
                     self.boot_journal_path.exists() or self.boot_journal_path.is_symlink()
                 )
+                guard_pending: dict[str, Any] | None = None
+                if had_orphan_journal:
+                    # Persist a durable recovery lock BEFORE replaying an orphan boot journal
+                    # so a crash between journal unlink and GRUB verification can NEVER leave
+                    # both files absent and unlock password changes against the wrong root.
+                    guard_pending = {
+                        'schema': 1,
+                        'phase': 'recovery',
+                        'state': 'recovery-failed',
+                        'guard': 'locked',
+                        'activeSnapshotId': active_id,
+                        'error': 'Orphan boot journal recovery in progress.',
+                        'recovery': self._default_manual_recovery_guidance(),
+                    }
+                    atomic(self.pending_path, guard_pending)
+                    syncdir(self.state)
                 journal_err = ''
                 try:
                     journal_res = arch_boot.recover_boot_journal(
@@ -4120,7 +4236,7 @@ class ArchStagingEngine:
                             journal_err = str(error)
                     if not grub_matches_active:
                         return self._lock_pending_recovery_failed(
-                            None,
+                            guard_pending,
                             phase=(
                                 'Recovered orphan boot journal, but GRUB does not match the '
                                 'running root. Password changes remain locked until verified.'
@@ -4131,6 +4247,20 @@ class ArchStagingEngine:
                             ),
                             recovery=self._default_manual_recovery_guidance(),
                             extra={'phase': 'recovery', 'activeSnapshotId': active_id},
+                        )
+                    self.pending_path.unlink(missing_ok=True)
+                    syncdir(self.state)
+                    if (isinstance(current, dict)
+                            and (current.get('state') in ('awaiting-boot', 'awaiting-login')
+                                 or current.get('bootArmed'))):
+                        self.status(
+                            state='idle',
+                            bootArmed=False,
+                            phase='Orphan boot journal recovered; running system is verified.',
+                            error='',
+                            recovery='',
+                            restart='None',
+                            reviewToken=None,
                         )
 
                 if isinstance(current, dict) and current.get('state') in BUSY:
@@ -4244,19 +4374,56 @@ class ArchStagingEngine:
                     recovery=guidance,
                 )
 
-            journal_res = arch_boot.recover_boot_journal(
-                self.efi_dir,
-                journal_path=self.boot_journal_path,
-                active_id=active_id,
-                lock_path=self.state / 'boot.lock',
-                boot_id=current_boot_id,
-            )
+            if self.boot_journal_path.exists() or self.boot_journal_path.is_symlink():
+                try:
+                    journal_doc = read(self.boot_journal_path)
+                except (Failure, OSError) as error:
+                    return self._lock_pending_recovery_failed(
+                        pending,
+                        phase=(
+                            'Boot journal is unreadable during recovery; password changes '
+                            'remain locked until verified.'
+                        ),
+                        error=str(error),
+                        recovery=self._default_manual_recovery_guidance(),
+                    )
+                if not _journal_matches_pending(journal_doc, pending):
+                    return self._lock_pending_recovery_failed(
+                        pending,
+                        phase=(
+                            'Boot journal does not match the pending deployment; password '
+                            'changes remain locked until verified.'
+                        ),
+                        error='Boot journal does not match pending.json.',
+                        recovery=self._default_manual_recovery_guidance(),
+                    )
+            try:
+                journal_res = arch_boot.recover_boot_journal(
+                    self.efi_dir,
+                    journal_path=self.boot_journal_path,
+                    active_id=active_id,
+                    lock_path=self.state / 'boot.lock',
+                    boot_id=current_boot_id,
+                )
+            except (Failure, OSError) as error:
+                return self._lock_pending_recovery_failed(
+                    pending,
+                    phase=(
+                        'Failed to recover boot journal; password changes remain locked '
+                        'until verified.'
+                    ),
+                    error=str(error),
+                    recovery=self._default_manual_recovery_guidance(),
+                )
 
             phase = pending['phase']
             tx_id = pending['id']
 
             if phase == 'rollback':
                 if current_boot_id == pending.get('bootId'):
+                    self._repair_corrupt_status_for_pending(
+                        pending, already_locked=already_locked,
+                    )
                     if already_locked:
                         return {'state': 'recovery-failed', 'journal': journal_res}
                     return {'state': 'rolled-back', 'journal': journal_res}
@@ -4310,6 +4477,7 @@ class ArchStagingEngine:
                         state='rolled-back',
                         bootArmed=False,
                         phase='Previous root snapshot is active.',
+                        error='',
                         recovery='Previous root snapshot is active and safe.',
                         restart='None',
                     )
@@ -4341,6 +4509,7 @@ class ArchStagingEngine:
                     )
 
             if current_boot_id == pending.get('bootId'):
+                self._repair_corrupt_status_for_pending(pending, already_locked=False)
                 return {'state': 'awaiting-boot', 'journal': journal_res}
 
             pending_id = pending['snapshotId']
@@ -4405,21 +4574,49 @@ class ArchStagingEngine:
                     state='rolled-back',
                     bootArmed=False,
                     phase='Trial boot did not start; previous root snapshot kept as default.',
+                    error='',
                     recovery='Previous root snapshot is active and safe.',
                 )
 
             if (self.tx(tx_id) / 'good.json').is_file():
-                return self._confirm_locked()
+                try:
+                    return self._confirm_locked(already_confirmed=True)
+                except (Failure, OSError) as error:
+                    return self._lock_pending_recovery_failed(
+                        pending,
+                        phase=(
+                            'Confirmed deployment could not finish GRUB/state cleanup; '
+                            'password changes remain locked until verified.'
+                        ),
+                        error=str(error),
+                        recovery=self._default_manual_recovery_guidance(),
+                    )
 
             if self._health_check_fn is not None:
                 try:
                     self._health_check_fn('system')
                 except Failure:
-                    return self._rollback_locked(tx_id)
+                    try:
+                        return self._rollback_locked(tx_id)
+                    except (Failure, OSError) as error:
+                        return self._lock_pending_recovery_failed(
+                            pending,
+                            phase=(
+                                'Automatic rollback after failed system health check did not '
+                                'complete; password changes remain locked until recovered.'
+                            ),
+                            error=str(error),
+                            recovery=self._default_manual_recovery_guidance(),
+                            extra={
+                                'phase': 'rollback',
+                                'targetSnapshotId': previous_id,
+                            },
+                        )
 
             return self.status(
                 state='awaiting-login',
                 phase='Trial boot passed system health. Sign in to confirm the desktop.',
+                error='',
             )
 
     def update_status(self) -> dict[str, Any]:

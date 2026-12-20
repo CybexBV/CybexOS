@@ -33,8 +33,28 @@ if [[ -e $pending || -L $pending ]]; then
   blocked_reason="Cybex OS has an update waiting for a restart ($pending)."
 elif [[ -e $journal || -L $journal ]]; then
   blocked_reason="Cybex OS has an unrecovered boot journal ($journal)."
-elif [[ -s $status ]] && grep -Eq '"state"[[:space:]]*:[[:space:]]*"recovery-failed"' "$status"; then
-  blocked_reason="Cybex OS update recovery has not been verified yet ($status)."
+elif [[ -e $status || -L $status ]]; then
+  if [[ ! -s $status || ! -r $status ]]; then
+    blocked_reason="Cybex OS update status is unreadable ($status)."
+  elif command -v python3 >/dev/null 2>&1; then
+    if ! status_state=$(python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], "rb") as fh:
+        doc = json.load(fh)
+except Exception:
+    sys.exit(2)
+if not isinstance(doc, dict):
+    sys.exit(2)
+print(doc.get("state", ""))
+' "$status" 2>/dev/null); then
+      blocked_reason="Cybex OS update status is unreadable ($status)."
+    elif [[ $status_state == recovery-failed ]]; then
+      blocked_reason="Cybex OS update recovery has not been verified yet ($status)."
+    fi
+  elif grep -Eq '"state"[[:space:]]*:[[:space:]]*"recovery-failed"' "$status"; then
+    blocked_reason="Cybex OS update recovery has not been verified yet ($status)."
+  fi
 fi
 
 if [[ -n $blocked_reason ]]; then
