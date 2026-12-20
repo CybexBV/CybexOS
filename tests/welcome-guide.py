@@ -261,6 +261,7 @@ TEST_IPC = '''
                 zoom: TestGuide.Kiosk.zoom, mapped: welcomeWindow.contentItem ? welcomeWindow.contentItem.visible : false,
                 view: view ? {x: origin.x, y: origin.y, width: view.width, height: view.height} : null,
                 search: search ? search.text : null, searchFocus: search ? search.activeFocus : false,
+                talkShortcut: Assistant.talkShortcut, selectionShortcut: Assistant.selectionShortcut,
                 keysLoaded: Keybindings.loaded, watchers: SystemSettings.keybindings.watchers, keys: keys,
                 paletteMode: Settings.paletteMode, paletteReady: TestCommon.Palette.ready, paletteBusy: TestCommon.Palette.busy,
                 paletteError: TestCommon.Palette.error, paletteActive: Theme.paletteActive,
@@ -867,6 +868,8 @@ def main():
             session.call('assistant', 'compose')
             session.wait(lambda: session.state().get('aside') and not session.state()['coversAssistant'],
                          'the assistant box makes the guide step aside')
+            assert session.probe()['talkShortcut'] == 'Super+A', session.probe()
+            assert not session.probe()['selectionShortcut'], session.probe()
             session.call('welcome-test', 'closeComposer')
             session.wait(lambda: not session.state().get('aside'), 'the guide resumes after the assistant box')
             session.wait(lambda: session.state()['coversAssistant'], 'the guide covers the assistant again')

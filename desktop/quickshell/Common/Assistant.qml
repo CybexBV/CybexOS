@@ -7,6 +7,7 @@ import Quickshell.Services.Notifications
 import "AssistantHelpers.js" as AssistantHelpers
 import "AssistantTurnViews.js" as AssistantTurnViews
 import "AgentModels.js" as AgentModels
+import "KeybindEditor.js" as KeybindEditor
 
 // The shell's side of the Cybex OS Assistant (docs/assistant.md). The
 // cybexos-assistant user service owns the agent processes and every turn, so
@@ -296,6 +297,15 @@ Singleton {
     property int speechCount: 0
 
     // ---- Super+I --------------------------------------------------------------
+    // The launcher, Welcome, the panel and Settings all use the current
+    // bindings. An unbound action must not advertise its old shortcut.
+    function shortcutLabel(action) {
+        const keys = Keybindings.keysFor(action);
+        return keys.length ? KeybindEditor.display(keys[0]).join("+") : "";
+    }
+
+    readonly property string talkShortcut: shortcutLabel("shell.assistant")
+    readonly property string selectionShortcut: shortcutLabel("shell.assistant-selection")
     property bool shortcutHolding: false
 
     // ---- the system check ------------------------------------------------------

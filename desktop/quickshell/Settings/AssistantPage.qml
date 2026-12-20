@@ -14,6 +14,7 @@ import "../Common/SettingsSearchData.js" as SettingsSearchData
 SettingsPage {
     id: page
     pageReset: true
+    Claim { active: page.visible && !Keybindings.loaded; onClaimed: Keybindings.refresh() }
 
     readonly property bool claudeInstalled: !!(Assistant.agents.claude && Assistant.agents.claude.available)
     readonly property bool codexInstalled: !!(Assistant.agents.codex && Assistant.agents.codex.available)
@@ -189,7 +190,18 @@ SettingsPage {
             }
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("Tap Super+I to type a question. Hold Super+I to talk, and release to send. Super+Shift+I asks about the selected text.")
+                visible: Settings.assistantConfigured && text !== ""
+                text: {
+                    const hints = [];
+                    if (Assistant.talkShortcut !== "") {
+                        hints.push(I18n.format("Tap %1 to type a question.", [Assistant.talkShortcut]));
+                        if (Assistant.voiceAvailable)
+                            hints.push(I18n.format("Hold %1 to talk and release to send.", [Assistant.talkShortcut]));
+                    }
+                    if (Assistant.selectionShortcut !== "")
+                        hints.push(I18n.format("%1 asks about the selected text.", [Assistant.selectionShortcut]));
+                    return hints.join(" ");
+                }
             }
             // The read-only `cybex doctor` report, and Ask Cybex asked
             // about it (docs/system-check.md).

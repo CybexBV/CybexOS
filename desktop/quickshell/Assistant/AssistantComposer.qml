@@ -1195,6 +1195,8 @@ AssistantSurface {
         onTriggered: Assistant.fix("service")
     }
 
+    Claim { active: root.visible && !Keybindings.loaded; onClaimed: Keybindings.refresh() }
+
     // ---- how to talk ------------------------------------------------------------------
     Item {
         id: agentLine
@@ -1215,7 +1217,8 @@ AssistantSurface {
                 : Assistant.busy ? I18n.tr("Another question is in progress.")
                 // The logo says who continues; the keys are as in a new box.
                 : root.continuing ? ""
-                : Assistant.voiceAvailable ? I18n.tr("Hold Super+I to talk")
+                : Assistant.voiceAvailable && Assistant.talkShortcut !== ""
+                    ? I18n.format("Hold %1 to talk", [Assistant.talkShortcut])
                 : I18n.tr("Enter sends · Esc closes")
             color: Assistant.notice !== "" ? Theme.textMid : Theme.textFaint
             font.family: Theme.fontMenu
