@@ -26,7 +26,8 @@
       "where": "beast-nix",
       "about": "The real Cybex OS Assistant window and service in a private headless Sway, when the assistant changed.",
       "when": ["desktop/assistant/**", "desktop/quickshell/Assistant/**", "desktop/quickshell/AssistantWindow.qml",
-        "desktop/quickshell/Common/Assistant*", "desktop/quickshell/shell.qml", "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/shell_fonts.py",
+        "desktop/quickshell/Common/Assistant*",
+        "desktop/quickshell/Launcher*.qml", "desktop/quickshell/Common/Launcher*", "desktop/quickshell/shell.qml", "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/shell_fonts.py",
         "tests/fast-test-container"],
       "run": "tests/fast-test-container sh -c 'python3 -B tests/assistant-overlay.py && python3 -B tests/assistant-reply-views.py'",
       "timeout": 20
