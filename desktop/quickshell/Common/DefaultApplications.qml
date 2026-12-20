@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "PasswordExtensions.js" as Extensions
 
 // This account's default apps through cybexos-apps: what each role uses,
 // Cybex OS's pick for it, the installed apps that can do it, and a choice
@@ -10,6 +11,14 @@ Singleton {
     id: root
     property var roles: ({})
     property bool loaded: false
+    readonly property var browser: roles.browser || ({})
+    readonly property var password: roles.password || ({})
+    readonly property string manager: Extensions.managerId(password.effective)
+    readonly property string extensionUrl: browser.pending || password.pending ? ""
+        : Extensions.extensionUrl(browser.effective, manager)
+    function openExtension() {
+        if (extensionUrl) AppEnvironment.run(["cybexos-apps", "browser", extensionUrl]);
+    }
     property var waiting: []
     readonly property bool busy: client.busy || waiting.length > 0
     readonly property string error: client.error

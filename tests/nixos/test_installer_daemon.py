@@ -661,6 +661,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         nixos = service.software()
         self.assertGreater(nixos['summary']['downloadBytes'], 0)
         self.assertEqual(nixos['summary']['base'], 'nixos')
+        self.assertTrue(nixos['features']['proprietary'])
 
         # Arch downloads everything while it installs: no medium estimates, ids instead of attributes.
         service.change_draft({'base': 'arch'})

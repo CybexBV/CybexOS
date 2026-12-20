@@ -16,7 +16,8 @@
 
 var ROWS = [
     { page: "home", pageLabel: "Home", group: "Welcome guide", label: "Welcome guide", key: "", terms: "welcome setup tour getting started onboarding" },
-    { page: "applications", pageLabel: "Applications", group: "Default applications", label: "Web browser", key: "", anchor: "applications-browser", terms: "default browser chrome google firefox brave links web http" },
+    { page: "applications", pageLabel: "Applications", group: "Default applications", label: "Web browser", key: "", anchor: "applications-browser", terms: "default browser chrome google firefox brave ardia zen links web http" },
+    { page: "applications", pageLabel: "Applications", group: "Default applications", label: "Password manager", key: "", anchor: "applications-password", terms: "password manager 1password bitwarden keepassxc proton pass vault autofill" },
     { page: "applications", pageLabel: "Applications", group: "Default applications", label: "Terminal", key: "", anchor: "applications-terminal", terms: "default terminal kitty ghostty foot alacritty" },
     { page: "applications", pageLabel: "Applications", group: "Default applications", label: "Text editor", key: "", anchor: "applications-editor", terms: "default editor text nvim code" },
     { page: "applications", pageLabel: "Applications", group: "Default applications", label: "PDF viewer", key: "", anchor: "applications-pdf", terms: "default pdf documents" },

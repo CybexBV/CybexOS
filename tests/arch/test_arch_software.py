@@ -181,6 +181,16 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         self.assertEqual(apps_by_id['chrome']['delivery'], 'vendor')
         self.assertEqual(apps_by_id['chrome']['vendorRecipe'], 'chrome')
 
+        roles = {role['id']: {opt['id']: opt for opt in role['options']} for role in cat['roles']}
+        self.assertFalse(cat['allowUnfree'])
+        self.assertEqual(roles['browser']['vivaldi']['unavailable'], 'unfree')
+        self.assertEqual(roles['browser']['ardia']['unavailable'], '')
+        self.assertEqual(roles['browser']['ardia']['vendorRecipe'], 'ardia')
+        self.assertEqual(roles['browser']['ardia']['desktop'], 'ardia.desktop')
+        self.assertEqual(roles['browser']['chromium']['desktop'], 'chromium.desktop')
+        self.assertEqual(roles['password']['bitwarden']['archPackage'], 'bitwarden')
+        self.assertEqual(roles['password']['protonpass']['flathub'], 'me.proton.Pass')
+
         def fake_missing(*args, **kwargs):
             raise Failure('not in pacman')
 
@@ -816,6 +826,7 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
             ({'id': 'wireshark', 'attribute': 'wireshark', 'appstream': 'org.wireshark.Wireshark'}, 'native', 'wireshark-qt', None),
             ({'id': 'kate', 'attribute': 'kdePackages.kate', 'appstream': 'org.kde.kate'}, 'native', 'kate', None),
             ({'id': 'chrome', 'attribute': 'google-chrome', 'appstream': 'com.google.Chrome'}, 'vendor', 'google-chrome', None),
+            ({'id': 'ardia', 'attribute': 'ardia'}, 'vendor', 'ardia', None),
             ({'id': 'vscode', 'attribute': 'vscode', 'appstream': 'com.visualstudio.code'}, 'flathub', None, 'com.visualstudio.code'),
         ]
         for app, delivery, pkg, fh in cases:

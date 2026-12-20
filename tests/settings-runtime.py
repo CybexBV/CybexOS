@@ -332,8 +332,8 @@ class Audit:
 
     def default_applications(self):
         self.page('applications')
-        self.wait('!DefaultApplications.busy && Object.keys(DefaultApplications.roles).length === 9')
-        labels={'browser':'Web browser','terminal':'Terminal','editor':'Text editor','files':'File manager',
+        self.wait('!DefaultApplications.busy && Object.keys(DefaultApplications.roles).length === 10')
+        labels={'browser':'Web browser','password':'Password manager','terminal':'Terminal','editor':'Text editor','files':'File manager',
                 'mail':'Email','music':'Music player','video':'Video player','pdf':'PDF viewer','image':'Image viewer'}
         result={}
         for role,label in labels.items():

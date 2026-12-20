@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "id": "ardia",
+  "name": "Ardia",
+  "version": "0.2.52",
+  "proprietary": false,
+  "url": "https://github.com/ardia-browser/ardia/releases/download/v0.2.52/Ardia-0.2.52-linux-x64.tar.xz",
+  "sha256": "e0cd7236df2c0fb97c758a1a8fb88cbef0be6418cd801cb9b13492346a9b4414",
+  "source": {
+    "kind": "github-release",
+    "repository": "ardia-browser/ardia",
+    "tag": "v0.2.52",
+    "checksumAsset": "Ardia-0.2.52-linux-x64.tar.xz.sha256"
+  },
+  "package": {
+    "name": "ardia",
+    "description": "Ardia web browser",
+    "license": "GPL-3.0-only",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "bubblewrap",
+      "cairo",
+      "curl",
+      "dbus",
+      "expat",
+      "fontconfig",
+      "freetype2",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "hicolor-icon-theme",
+      "libcups",
+      "libgcc",
+      "libsecret",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxkbcommon-x11",
+      "libxrandr",
+      "mesa",
+      "nspr",
+      "nss",
+      "openssl",
+      "openssl-3",
+      "pango",
+      "polkit",
+      "systemd-libs",
+      "ttf-liberation",
+      "vulkan-icd-loader",
+      "wayland",
+      "xdg-utils"
+    ]
+  },
+  "install": {
+    "format": "tar",
+    "keep": [
+      "ardia/lib",
+      "ardia/share/applications",
+      "ardia/share/icons"
+    ],
+    "renames": [
+      [
+        "ardia",
+        "usr"
+      ]
+    ],
+    "require": [
+      "usr/lib/ardia/ardia",
+      "usr/lib/ardia/ardia-launch",
+      "usr/share/icons/hicolor/256x256/apps/ardia.png"
+    ],
+    "wrappers": [
+      {
+        "path": "usr/bin/ardia",
+        "exec": "/usr/lib/ardia/ardia-launch"
+      }
+    ],
+    "files": [
+      {
+        "path": "usr/lib/ardia/package-manager",
+        "text": "pacman\n"
+      },
+      {
+        "path": "etc/apparmor.d/cybexos.ardia",
+        "text": "abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile ardia /usr/lib/ardia/ardia flags=(unconfined) {\n  userns,\n  include if exists <local/ardia>\n}\n"
+      }
+    ],
+    "substitute": [
+      {
+        "files": [
+          "usr/share/applications/ardia.desktop"
+        ],
+        "from": "Exec=ardia %U",
+        "to": "Exec=/usr/bin/ardia %U\nActions=new-private-window;"
+      },
+      {
+        "files": [
+          "usr/share/applications/ardia.desktop"
+        ],
+        "from": "StartupWMClass=ardia",
+        "to": "StartupWMClass=ardia\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=/usr/bin/ardia --incognito"
+      }
+    ],
+    "exclude": [
+      "ardia/lib/ardia/chrome-sandbox"
+    ]
+  }
+}

@@ -623,7 +623,7 @@ Singleton {
     Timer {
         interval: 1500
         repeat: true
-        running: root.open && root.requestId !== "" && !["done", "failed"].includes(root.requestStatus.state || "")
+        running: root.requestId !== "" && !["done", "failed"].includes(root.requestStatus.state || "")
         onTriggered: requestPoll.run(["cybex", "software", "request", root.requestId])
     }
 
@@ -736,6 +736,7 @@ Singleton {
         flathubStartError = "";
         flathubStartId = ids.length === 1 ? ids[0] : "";
         flathubStartAction = action;
+        flathubStarter.installIds = ids;
         return flathubStarter.run(["cybex", "software", "flathub", action, "--names", JSON.stringify(names || {})].concat(ids));
     }
     function installFlathub(id, name) {
@@ -791,12 +792,15 @@ Singleton {
     }
     JsonCommand {
         id: flathubStarter
+        property var installIds: []
         onCompleted: () => {
             root.lastFlathubTask = flathubStarter.result.task || "";
             root.refreshFlathub();
         }
         onFailed: message => {
             root.flathubStartError = message;
+            if (root.flathubStartAction === "install")
+                root.cancelFlathubChoices(flathubStarter.installIds);
             root.refreshFlathub();
         }
     }
@@ -944,7 +948,12 @@ Singleton {
     // through the install list, or from Flathub) and takes over once it is.
     // cybexos-apps keeps that waiting choice and applies it itself, so closing
     // Software or a shell restart loses nothing. Undo puts back what was there.
+    // None is an account preference. It has no package or download.
     readonly property var roles: Helpers.list(catalogue.roles).filter(role => !!Helpers.ROLE_GLYPHS[role.id])
+        .map(role => role.id !== "password" ? role : { id: role.id, options: role.options.concat([{
+            id: "none", name: I18n.tr("None"), desktop: "none.desktop", included: true, glyph: "minus",
+            summary: I18n.tr("Leave the password manager shortcut without an app.")
+        }]) })
     readonly property var rolesById: Helpers.index(roles, "id")
     readonly property var roleStates: DefaultApplications.roles
     readonly property var roleOptionsByAttribute: {
@@ -962,6 +971,9 @@ Singleton {
         browser: { label: I18n.tr("Web browser"), noun: I18n.tr("web browser"),
             use: I18n.tr("Opens links and web apps. Super+B opens it, and Super+Shift+B a private window."),
             after: I18n.tr("Links and Super+B open it now."), search: "browser" },
+        password: { label: I18n.tr("Password manager"), noun: I18n.tr("password manager"),
+            use: I18n.tr("Choose which app the password manager shortcut opens."),
+            after: I18n.tr("Your password manager shortcut follows this choice."), search: "password manager" },
         terminal: { label: I18n.tr("Terminal"), noun: I18n.tr("terminal"),
             use: I18n.tr("Super+Return, developer shells, agent windows and maintenance tasks open in it."),
             after: I18n.tr("Super+Return opens it now."), search: "terminal" },
@@ -992,7 +1004,7 @@ Singleton {
     function perkLabel(key, yes) {
         switch (key) {
         case "1password":
-            return yes ? I18n.tr("1Password built in") : I18n.tr("Add the 1Password extension yourself");
+            return yes ? I18n.tr("Supports the 1Password desktop app") : I18n.tr("Add the 1Password extension yourself");
         case "webapps":
             return yes ? I18n.tr("Web apps open in their own windows") : I18n.tr("Web apps open as tabs");
         case "theme":
@@ -1033,6 +1045,7 @@ Singleton {
     // Whether an app for a job is here: its desktop entry, or cybexos-apps
     // already lists it (an entry Quickshell has not indexed yet).
     function roleEntryPresent(roleId, id) {
+        if (roleId === "password" && id === "none.desktop") return true;
         void DesktopEntries.applications.values;
         const ids = Helpers.entryIds([id]);
         if (ids.length === 1 && DesktopEntries.byId(ids[0]) !== null)
@@ -1056,6 +1069,29 @@ Singleton {
             result[id] = { desktop: state.effective || "", personal: state.personal === true };
         }
         return result;
+    }
+    // Welcome can choose two downloads at once. Submit one checked system
+    // change and one user task at most, without accepting unrelated edits.
+    function installDefaults(choices) {
+        const system = choices.filter(choice => ["vendor", "nixos"].includes(choice.row.source));
+        const flat = choices.filter(choice => choice.row.source === "flathub");
+        if (!loaded || system.length + flat.length !== choices.length
+                || (system.length && (flowActive || blockReason !== "" || queue.length))
+                || (flat.length && (!flathubOn || flathubBusy)))
+            return false;
+        const names = {};
+        for (const choice of flat)
+            names[choice.row.option.flathub] = choice.row.option.name;
+        if (flat.length && !startFlathub("install", Object.keys(names), names))
+            return false;
+        switchedFrom = Object.assign({}, switchedFrom, before(choices.map(choice => choice.role)));
+        for (const choice of choices)
+            DefaultApplications.selectWhenInstalled(choice.role, choice.row.desktop);
+        if (system.length) {
+            queue = system.map(choice => item(choice.row.option.attribute, "install"));
+            install();
+        }
+        return true;
     }
     // Use an option for a job: now when it is here, else once it is installed.
     function useDefault(roleId, optionId) {
@@ -1137,7 +1173,7 @@ Singleton {
         for (const role of roles) {
             const card = Helpers.roleCard(role, roleStates[role.id]);
             const option = card.pending;
-            if (option && card.desktop === option.desktop && option.attribute
+            if (option && card.desktop === option.desktop && option.attribute && card.desktop !== option.flathubDesktop
                     && queued(option.attribute) !== "install" && !roleEntryPresent(role.id, card.desktop))
                 DefaultApplications.cancel(role.id);
         }
@@ -1149,11 +1185,28 @@ Singleton {
         if (!task || task.action !== "install" || Helpers.flathubRunning(task))
             return;
         DefaultApplications.refresh();
-        if (task.state !== "failed")
+        if (task.state === "failed")
+            cancelFlathubChoices(Helpers.list(task.ids));
+    }
+    // A failed start can arrive while cybexos-apps is still saving the
+    // second choice. Match the failed IDs against the completed preferences.
+    property var failedFlathubIds: []
+    Connections {
+        target: DefaultApplications
+        function onBusyChanged() {
+            if (!DefaultApplications.busy && root.failedFlathubIds.length)
+                Qt.callLater(root.cancelFlathubChoices, root.failedFlathubIds);
+        }
+    }
+    function cancelFlathubChoices(ids) {
+        if (DefaultApplications.busy) {
+            failedFlathubIds = ids;
             return;
+        }
+        failedFlathubIds = [];
         for (const role of roles) {
             const card = Helpers.roleCard(role, roleStates[role.id]);
-            if (card.pending && card.pending.flathub && Helpers.list(task.ids).includes(card.pending.flathub)
+            if (card.pending && card.pending.flathub && ids.includes(card.pending.flathub)
                     && card.desktop === card.pending.flathubDesktop)
                 DefaultApplications.cancel(role.id);
         }

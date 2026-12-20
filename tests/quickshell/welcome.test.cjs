@@ -26,21 +26,23 @@ test('dismissal resumes progress, completion starts at hello, explicit steps tak
     assert.equal(W.resume({...saved, status: 'completed'}, 'shortcuts').step, 'shortcuts');
     assert.equal(W.resume(saved, 'bad'), null);
     assert.equal(saved.status, 'dismissed', 'reducers never mutate saved state');
-    assert.deepEqual(W.STEPS, ['hello', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish']);
+    assert.deepEqual(W.STEPS, ['hello', 'apps', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish']);
     assert.deepEqual(W.MIDDLE, W.STEPS.slice(1, -1));
 });
-test('Connect follows Hello only when there is something to connect', () => {
+test('Connect follows Apps only when there is something to connect', () => {
     const full = W.steps(true), bare = W.steps(false);
     assert.deepEqual(full, W.STEPS);
-    assert.deepEqual(bare, ['hello', 'wallpaper', 'style', 'shortcuts', 'finish']);
-    assert.equal(W.neighbour(full, 'hello', 1), 'connect');
+    assert.deepEqual(bare, ['hello', 'apps', 'wallpaper', 'style', 'shortcuts', 'finish']);
+    assert.equal(W.neighbour(full, 'hello', 1), 'apps');
+    assert.equal(W.neighbour(full, 'apps', 1), 'connect');
     assert.equal(W.neighbour(full, 'connect', 1), 'wallpaper');
     assert.equal(W.neighbour(full, 'wallpaper', -1), 'connect');
-    assert.equal(W.neighbour(bare, 'hello', 1), 'wallpaper');
-    assert.equal(W.neighbour(bare, 'wallpaper', -1), 'hello');
+    assert.equal(W.neighbour(bare, 'hello', 1), 'apps');
+    assert.equal(W.neighbour(bare, 'apps', 1), 'wallpaper');
+    assert.equal(W.neighbour(bare, 'wallpaper', -1), 'apps');
     // A saved Connect step on a computer without it moves to its neighbours.
     assert.equal(W.neighbour(bare, 'connect', 1), 'wallpaper');
-    assert.equal(W.neighbour(bare, 'connect', -1), 'hello');
+    assert.equal(W.neighbour(bare, 'connect', -1), 'apps');
     assert.equal(W.neighbour(full, 'finish', 1), 'finish');
     assert.equal(W.neighbour(full, 'hello', -1), 'hello');
     const saved = W.visit(W.initial(), 'connect');
@@ -64,6 +66,10 @@ test('a sign-in owns every window it opens; 1Password and Chrome only their own'
     assert.deepEqual(W.connectWindow('c3,1,1Password,Lock Screen, 1Password', 'password'), {address: 'c3', action: 'password'});
     assert.deepEqual(W.connectWindow('c4,1,1password,1Password', 'password'), {address: 'c4', action: 'password'});
     assert.deepEqual(W.connectWindow('c5,1,com.onepassword.OnePassword,1Password', 'password'), {address: 'c5', action: 'password'});
+    for (const [manager, app] of [['bitwarden', 'com.bitwarden.desktop'], ['keepassxc', 'org.keepassxc.KeePassXC'], ['protonpass', 'me.proton.Pass']]) {
+        assert.deepEqual(W.connectWindow('c6,1,' + app + ',Vault', 'password', manager), {address: 'c6', action: 'password'});
+        assert.equal(W.connectWindow('c7,1,1Password,Vault', 'password', manager), null);
+    }
     assert.deepEqual(W.connectWindow('g1,1,google-chrome,Settings - Google Chrome', 'google'), {address: 'g1', action: 'google'});
     assert.deepEqual(W.connectWindow('g2,1,Google-chrome,Settings - Google Chrome', 'google'), {address: 'g2', action: 'google'});
     assert.equal(W.connectWindow('d4,1,thunderbird,Inbox', 'password'), null, 'mail opened for a code stays');

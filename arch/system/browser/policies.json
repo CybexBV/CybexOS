@@ -1,9 +1,6 @@
 {
   "DefaultBrowserSettingEnabled": false,
   "RestoreOnStartup": 1,
-  "ExtensionInstallForcelist": [
-    "aeblfdkhhhdcdjpifhhbdiojplfjncoa;https://clients2.google.com/service/update2/crx"
-  ],
   "ExtensionSettings": {
     "fcoeoabgfenejglbffodgkkbkcdhcgfn": {
       "installation_mode": "normal_installed",

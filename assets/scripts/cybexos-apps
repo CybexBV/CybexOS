@@ -72,7 +72,7 @@ def read_apps_cache(fp):
             return None
         with open(path, encoding='utf-8') as stream:
             doc = json.load(stream)
-        if isinstance(doc, dict) and doc.get('v') == 2 and doc.get('fp') == fp:
+        if isinstance(doc, dict) and doc.get('v') == 3 and doc.get('fp') == fp:
             return doc
     except (OSError, ValueError):
         pass
@@ -140,7 +140,13 @@ ROLES = {'browser': ['x-scheme-handler/http', 'x-scheme-handler/https', 'text/ht
          'video': ['video/mp4', 'video/webm', 'video/x-matroska'],
          'music': ['audio/mpeg', 'audio/flac', 'audio/ogg', 'audio/x-vorbis+ogg', 'audio/x-opus+ogg',
                    'audio/mp4', 'audio/x-wav'],
-         'files': ['inode/directory'], 'mail': ['x-scheme-handler/mailto'], 'terminal': []}
+         'files': ['inode/directory'], 'mail': ['x-scheme-handler/mailto'], 'terminal': [], 'password': []}
+# Password managers have no common MIME type. Keep this choice in the
+# account preferences only, including an explicit opt-out.
+NONE = 'none.desktop'
+ONEPASSWORD = ('com.onepassword.OnePassword.desktop', '1password.desktop')
+PASSWORD_MANAGERS = {*ONEPASSWORD, 'bitwarden.desktop', 'com.bitwarden.desktop.desktop',
+                     'org.keepassxc.KeePassXC.desktop', 'proton-pass.desktop', 'me.proton.Pass.desktop'}
 # A choice made before its app is installed (Software's "Install and use")
 # takes effect once the app is there, if that happens within a day.
 PENDING_SECONDS = 86400
@@ -202,7 +208,7 @@ def _write_fast_cache(existing):
         return
     env_keys = ('XDG_CURRENT_DESKTOP', 'XDG_CONFIG_HOME', 'XDG_CONFIG_DIRS',
                 'XDG_DATA_HOME', 'XDG_DATA_DIRS', 'HOME', 'LANG', 'LC_ALL', 'LC_MESSAGES')
-    meta = ['CYBEXOS_APPS_FAST_V1']
+    meta = ['CYBEXOS_APPS_FAST_V2']
     for key in env_keys:
         val = os.environ.get(key, '')
         if '\n' in val or '\r' in val or '\0' in val:
@@ -319,7 +325,7 @@ def write_apps_cache(fp, **updates):
     try:
         if path.is_symlink():
             return
-        existing = read_apps_cache(fp) or {'v': 2, 'fp': fp}
+        existing = read_apps_cache(fp) or {'v': 3, 'fp': fp}
         existing.update(updates)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix='.apps-cache-', dir=path.parent)
@@ -396,6 +402,8 @@ def compatible(app, role):
         return app.supports_uris() and bool(set(app.get_supported_types() or []) & set(ROLES['browser'][:2]))
     if role == 'terminal':
         return 'TerminalEmulator' in categories
+    if role == 'password':
+        return app.get_id() in PASSWORD_MANAGERS and app.should_show()
     if role == 'files':
         # Editors open folders too; only file managers manage them.
         return 'inode/directory' in (app.get_supported_types() or []) and 'FileManager' in categories
@@ -420,6 +428,14 @@ def desktop_app(identifier):
         return Desktop.new(identifier)
     except TypeError:  # PyGObject reports a NULL constructor as TypeError.
         return None
+
+
+def password_default():
+    for identifier in ONEPASSWORD:
+        app = desktop_app(identifier)
+        if app and app.should_show():
+            return identifier
+    return NONE
 
 
 def current(role):
@@ -447,7 +463,7 @@ def declared_choices_map(system=False):
             break
     data_dirs = [*([] if system else [Path(os.environ.get('XDG_DATA_HOME') or str(Path.home() / '.local/share'))]),
                  *map(Path, (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':'))]
-    remaining = {role: ROLES[role][0] for role in ROLES if role != 'terminal'}
+    remaining = {role: types[0] for role, types in ROLES.items() if types}
     for folder in [*config_dirs, *(d / 'applications' for d in data_dirs)]:
         if not remaining:
             break
@@ -525,15 +541,23 @@ def status():
     sys_declared = declared_choices_map(system=True)
     result = {}
     for role in ROLES:
-        actual = current(role)
-        missing = saved.get(role) and user_declared.get(role, '') == saved[role] and desktop_app(saved[role]) is None
-        chosen = saved[role] if missing else actual.get_id() if actual else ''
         choices = [{'value': a.get_id(), 'label': a.get_display_name()} for a in applications
                    if listed(a, role) and compatible(a, role)]
         choices.sort(key=lambda a: a['label'].casefold())
+        if role == 'password':
+            choices.insert(0, {'value': NONE, 'label': 'None'})
+            sys_declared[role] = password_default()
+            chosen = saved.get(role, sys_declared[role])
+            missing = not any(c['value'] == chosen for c in choices)
+            effective = NONE if missing else chosen
+        else:
+            actual = current(role)
+            effective = actual.get_id() if actual else ''
+            missing = saved.get(role) and user_declared.get(role, '') == saved[role] and desktop_app(saved[role]) is None
+            chosen = saved[role] if missing else effective
         if chosen and not any(c['value'] == chosen for c in choices):
             choices.insert(0, {'value': chosen, 'label': chosen + (' · unavailable' if missing else '')})
-        result[role] = {'selected': chosen, 'effective': actual.get_id() if actual else '',
+        result[role] = {'selected': chosen, 'effective': effective,
                         'unavailable': bool(missing), 'choices': choices,
                         # What Cybex OS and the machine's configuration choose, and
                         # whether this account chose for itself in Settings or Software.
@@ -568,9 +592,8 @@ def effective_defaults():
 
 
 def select(role, identifier):
-    _, _, Desktop = libraries()
     app = desktop_app(identifier)
-    if not app or not compatible(app, role):
+    if not (role == 'password' and identifier == NONE) and (not app or not compatible(app, role)):
         raise ValueError('Choose an installed application that supports this use.')
     preferences = load_preferences()
     if preference_path().is_symlink():
@@ -594,16 +617,14 @@ def select(role, identifier):
 
 def choose(role, identifier, when_installed=False):
     """Use an app for a role now, or, when it is still being installed, once it is."""
-    app = desktop_app(identifier)
-    if app and compatible(app, role):
-        select(role, identifier)
-    elif when_installed and app is None and DESKTOP_ID.fullmatch(identifier):
+    if (when_installed and DESKTOP_ID.fullmatch(identifier)
+            and (role != 'password' or identifier in PASSWORD_MANAGERS) and desktop_app(identifier) is None):
         preferences = load_preferences()
         preferences['pending'][role] = {'id': identifier, 'since': int(time.time())}
         save_preferences(preferences)
         invalidate_cache()
     else:
-        raise ValueError('Choose an installed application that supports this use.')
+        select(role, identifier)
     return status()
 
 
@@ -742,6 +763,18 @@ def detached():
         os.close(null)
 
 
+def password():
+    identifier = load_choices().get('password') or password_default()
+    if identifier == NONE:
+        notify('No password manager selected', 'Choose one in Settings → Applications.')
+        return
+    app = desktop_app(identifier) if identifier in PASSWORD_MANAGERS else None
+    if not app or not app.should_show():
+        raise ValueError('Your password manager is unavailable. Choose one in Settings → Applications.')
+    with detached():
+        app.launch([], None)
+
+
 def files(paths):
     """Open folders (or the home folder) in the selected file manager."""
     warn_fallback('files')
@@ -864,6 +897,7 @@ def main():
     picker.add_argument('--when-installed', action='store_true')
     sub.add_parser('reset').add_argument('role', choices=ROLES)
     sub.add_parser('cancel').add_argument('role', choices=ROLES)
+    sub.add_parser('password')
     sub.add_parser('files').add_argument('paths', nargs='*')
     mail = sub.add_parser('mailto'); mail.add_argument('provider', choices=WEBMAIL); mail.add_argument('address', nargs='?', default='')
     term = sub.add_parser('terminal'); term.add_argument('arguments', nargs=argparse.REMAINDER)
@@ -879,6 +913,7 @@ def main():
     elif args.action == 'set': print(json.dumps(choose(args.role, args.desktop_id, args.when_installed)))
     elif args.action == 'reset': print(json.dumps(reset(args.role)))
     elif args.action == 'cancel': print(json.dumps(cancel(args.role)))
+    elif args.action == 'password': password()
     elif args.action == 'files': files(args.paths)
     elif args.action == 'mailto': mailto(args.provider, args.address)
     elif args.action == 'terminal': terminal(args.arguments)

@@ -40,6 +40,7 @@
         sddm-theme = pkgs.callPackage ./nix/packages/sddm-theme.nix { source = self; };
         symbols-font = pkgs.callPackage ./nix/packages/symbols-font.nix { source = self; };
         t3-code = pkgs.callPackage ./nix/packages/t3-code.nix {};
+        ardia = pkgs.callPackage ./nix/packages/ardia.nix {};
         # Built by the vendor-updates workflow before it releases a Brave update.
         brave-origin = pkgs.callPackage ./nix/packages/brave {};
         # The agent CLIs from the vendors' own builds, kept current the same way.

@@ -24,7 +24,7 @@ subcategory, plus the profiles, featured apps and display-name overrides.
   profile.
 
 Its `roles` list the apps Software's home offers for each everyday job
-(browser, terminal, editor, files, mail, music, video, pdf, image; the names
+(browser, terminal, editor, files, mail, music, video, pdf, image, password; the names
 `cybexos-apps` uses), see [Default apps](#default-apps).
 
 Regenerate before each release, after updating `flake.lock`.
@@ -53,8 +53,8 @@ order the picker shows them. Every option names its exact desktop entry
 - `attribute`: the Nixpkgs package to install. The generator keeps the option
   only while NixOS has prebuilt it (or it is an unfree vendor download), and
   checks that the package really installs `desktop`. It can also name one of
-  Cybex OS's own optional packages: Brave Origin is `brave-origin`, which
-  Software offers as a download from its maker.
+  Cybex OS's own optional packages. Both Brave Origin and Ardia come from
+  their makers. Ardia is free software and carries the `vendor` flag.
 - `flathub`: the Flathub app installed for the account when NixOS has no
   prebuilt package (or none at all). Its desktop entry is the Flathub ID plus
   `.desktop`.

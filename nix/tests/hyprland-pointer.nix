@@ -848,7 +848,8 @@ in pkgs.testers.runNixOSTest {
     # Super+E's command opening the selected file manager; and the terminals
     # Software offers seeded to follow the shell's theme.
     roles = json.loads(user("cybexos-apps status"))["roles"]
-    assert set(roles) == {"browser", "terminal", "editor", "files", "mail", "music", "video", "pdf", "image"}, roles.keys()
+    assert set(roles) == {"browser", "terminal", "editor", "files", "mail", "music", "video", "pdf", "image", "password"}, roles.keys()
+    assert roles["password"]["effective"] == "com.onepassword.OnePassword.desktop", roles["password"]
     picks = {role: (roles[role]["system"], roles[role]["effective"], roles[role]["personal"])
              for role in ("terminal", "files", "music", "mail")}
     assert picks == {"terminal": ("kitty.desktop", "kitty.desktop", False),

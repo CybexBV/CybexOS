@@ -77,7 +77,7 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
         defaults_payload = '{"terminal":"kitty.desktop"}\n'
         term_args = [self.echo_bin, 'FAST_TERM']
         lines = [
-            'CYBEXOS_APPS_FAST_V1',
+            'CYBEXOS_APPS_FAST_V2',
             'ENV\tXDG_CURRENT_DESKTOP\tHyprland',
             'ENV\tLANG\ten_US.UTF-8',
             f'STAT\t{st.st_ino}\t{sec}\t{nsec}\t{st.st_size}\t{self.watched}',
@@ -121,7 +121,7 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
     def test_rejects_uint64_max_arg_overflow_and_duplicate_term_argc(self):
         # Regression: ARG\tUINT64_MAX previously wrapped alen + 1 to 0.
         payload = (
-            b'CYBEXOS_APPS_FAST_V1\n'
+            b'CYBEXOS_APPS_FAST_V2\n'
             b'HAS_PENDING\t0\nHAS_TERM_CHOICE\t0\nEND_META\n'
             b'TERM_ARGC\t1\n'
             b'ARG\t18446744073709551615\n'

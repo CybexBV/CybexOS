@@ -54,12 +54,49 @@ function softwareQueue(catalogue, extra = {}) {
         flathub
     }, extra);
     vm.createContext(context);
-    for (const name of ['packageOf', 'queued', 'item', 'viaFlathubOnly', 'toggleInstall', 'toggleRemove']) {
+    for (const name of ['packageOf', 'queued', 'item', 'viaFlathubOnly', 'toggleInstall', 'toggleRemove', 'before', 'installDefaults']) {
         const one = source.match(new RegExp(`^    function ${name}\\(.*\\}$`, 'm'));
         vm.runInContext((one || source.match(new RegExp(`^    function ${name}\\([^]*?^    }`, 'm')))[0], context);
     }
     return context;
 }
+
+test('Welcome batches both choices by source without submitting unrelated installs', () => {
+    const {roles} = JSON.parse(read('../software/catalogue.json'));
+    const pending = [], tasks = [], changes = [];
+    const software = softwareQueue({apps: [], desired: []}, {
+        loaded: true, flowActive: false, blockReason: '', flathubBusy: false, roleStates: {}, switchedFrom: {},
+        DefaultApplications: {selectWhenInstalled: (role, desktop) => pending.push([role, desktop])},
+        startFlathub: (action, ids) => tasks.push([action, ...ids]),
+        install: () => changes.push(Array.from(software.queue, row => row.attribute))
+    });
+    function pick(role, id) {
+        const option = roles.find(r => r.id === role).options.find(o => o.id === id);
+        return {role, row: software.Helpers.roleOption(option, () => false, {flathubOn: true})};
+    }
+    const ardia = pick('browser', 'ardia'), bitwarden = pick('password', 'bitwarden');
+    const zen = pick('browser', 'zen'), proton = pick('password', 'protonpass');
+    software.queue = [{attribute: 'gimp', action: 'install'}];
+    assert.equal(software.installDefaults([ardia, proton]), false);
+    assert.deepEqual(software.queue, [{attribute: 'gimp', action: 'install'}]);
+    assert.deepEqual([pending, tasks, changes], [[], [], []]);
+    software.queue = [];
+    assert.equal(software.installDefaults([ardia, bitwarden]), true);
+    assert.deepEqual(changes, [['ardia', 'bitwarden-desktop']]);
+    assert.deepEqual(pending.splice(0), [['browser', 'ardia.desktop'], ['password', 'bitwarden.desktop']]);
+    software.queue = [];
+    assert.equal(software.installDefaults([zen, proton]), true);
+    assert.deepEqual(tasks, [['install', 'app.zen_browser.zen', 'me.proton.Pass']]);
+    assert.deepEqual(pending.splice(0), [['browser', 'app.zen_browser.zen.desktop'], ['password', 'me.proton.Pass.desktop']]);
+    software.flathubBusy = true;
+    assert.equal(software.installDefaults([ardia, proton]), false);
+    assert.deepEqual(pending, []);
+    software.flathubBusy = false;
+    assert.equal(software.installDefaults([ardia, proton]), true);
+    assert.deepEqual(tasks[1], ['install', 'me.proton.Pass']);
+    assert.deepEqual(changes[1], ['ardia']);
+    assert.deepEqual(pending, [['browser', 'ardia.desktop'], ['password', 'me.proton.Pass.desktop']]);
+});
 
 test('on Arch Linux Software removes and installs mapped apps by their pacman package', () => {
     const zed = {id: 'zed', attribute: 'zed-editor', archPackage: 'zed', delivery: 'native', name: 'Zed',

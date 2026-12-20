@@ -44,16 +44,19 @@ Rectangle {
     function message() {
         if (selected === "")
             return "";
+        if (selected === "none") return chosenRow.option.summary;
         const noun = Software.roleWord(roleId, "noun");
         const carry = roleId === "browser"
             ? I18n.tr("Bookmarks and passwords stay where they are; most browsers offer to import them when they first start.")
             : roleId === "terminal" ? I18n.tr("Your shell and its settings come along unchanged.") : "";
-        const keep = card.name !== "" && card.who !== "none" && card.who !== "switching"
+        const keep = effective !== "none.desktop" && card.name !== "" && card.who !== "none" && card.who !== "switching"
             ? I18n.format("%1 stays installed, so you can switch back any time.", [card.name]) : "";
         if (chosenCurrent)
             return joined([I18n.format("%1 is your %2.", [chosenName, noun]), carry]);
         if (chosenOther || (chosenRow && chosenRow.source === "installed"))
             return joined([I18n.format("Switches to %1 right away.", [chosenName]), keep, carry]);
+        if (OsBase.arch && chosenRow && ["nixos", "vendor"].includes(chosenRow.source))
+            return I18n.format("Downloads %1 now and switches to it after a restart.", [chosenName]);
         switch (chosenRow ? chosenRow.source : "") {
         case "web":
             return I18n.format("Email links open a new message in %1, in your web browser. Nothing to install.", [chosenName]);
@@ -320,6 +323,7 @@ Rectangle {
                     primary: true
                     enabled: root.selected !== "" && !root.chosenCurrent
                     text: root.chosenCurrent ? I18n.tr("In use")
+                        : root.selected === "none" ? I18n.tr("Apply")
                         : root.chosenReady ? I18n.format("Use %1", [root.chosenName]) : I18n.tr("Install and use")
                     onTriggered: root.confirm()
                 }

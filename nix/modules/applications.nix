@@ -272,12 +272,6 @@ in {
       # 1 always uses the portal's file chooser; Firefox's default does so
       # only inside Flatpak and Snap.
       policies.Preferences."widget.use-xdg-desktop-portal.file-picker" = lib.mkDefault { Value = 1; Status = "default"; };
-      policies.ExtensionSettings = lib.mkIf cfg.features.proprietary {
-        "{d634138d-c276-4fc8-924b-40a0ea21d284}" = {
-          installation_mode = lib.mkDefault "force_installed";
-          install_url = lib.mkDefault "https://addons.mozilla.org/firefox/downloads/latest/1password-x-password-manager/latest.xpi";
-        };
-      };
     };
     cybexos.browser.policies = lib.mkIf cfg.features.proprietary {
       # Software and Settings choose the default browser. Every browser that
@@ -286,8 +280,7 @@ in {
       DefaultBrowserSettingEnabled = lib.mkDefault false;
       RestoreOnStartup = lib.mkDefault 1;
       SpellcheckLanguage = lib.mkDefault [ (lib.toLower (lib.head (lib.splitString "_" config.i18n.defaultLocale))) ];
-      # 1Password, which cannot be removed.
-      ExtensionInstallForcelist = lib.mkDefault [ "aeblfdkhhhdcdjpifhhbdiojplfjncoa;${webStore}" ];
+      # Password extensions are chosen per account in Welcome and Settings.
       # Claude in Chrome and ChatGPT arrive on their own, so the agents can
       # use the browser, and can be turned off like any other extension.
       ExtensionSettings = lib.genAttrs [ "fcoeoabgfenejglbffodgkkbkcdhcgfn" "hehggadaopoacecdllhhajmbjkdcmajg" ] (_: {

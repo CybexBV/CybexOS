@@ -40,7 +40,7 @@ RECIPE_DIRS = tuple(
 SHARE = Path(os.environ.get('CYBEXOS_SHARE', '/usr/share/cybexos'))
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
 NAME_RE = re.compile(r'[a-z0-9][a-z0-9@._+-]*')
-FORMATS = ('deb', 'zst-binary')
+FORMATS = ('deb', 'tar', 'zst-binary')
 
 
 class Failure(Exception):
@@ -175,7 +175,13 @@ def lay_out(recipe, download, work, share=SHARE):
     spec = recipe['install']
     pkg = work / 'pkg'
     pkg.mkdir()
-    if spec['format'] == 'deb':
+    if spec['format'] == 'tar':
+        # Only the listed payload directories, never a vendor install script.
+        for relative in spec['keep']:
+            inside(pkg, relative)
+        excludes = ['--exclude=' + path for path in spec.get('exclude', [])]
+        run('bsdtar', '-xf', str(download), '-C', str(pkg), *excludes, '--', *spec['keep'])
+    elif spec['format'] == 'deb':
         tree = unpack_deb(download, work)
         for relative in spec.get('keep', []):
             source = inside(tree, relative)

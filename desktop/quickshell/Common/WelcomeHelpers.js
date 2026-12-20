@@ -1,8 +1,8 @@
 // Welcome progress and the optional checklist are independent of preferences.
-// Connect comes first: the sign-ins it offers make the steps after it easier.
-var STEPS = ["hello", "connect", "wallpaper", "style", "shortcuts", "finish"];
+// Choose the apps before offering their sign-ins.
+var STEPS = ["hello", "apps", "connect", "wallpaper", "style", "shortcuts", "finish"];
 // The steps between Hello and Ready, which the top bar numbers.
-var MIDDLE = ["connect", "wallpaper", "style", "shortcuts"];
+var MIDDLE = ["apps", "connect", "wallpaper", "style", "shortcuts"];
 var ITEMS = ["webapps", "assistant", "fingerprint", "security", "backup", "accounts"];
 function object(value) { return value !== null && typeof value === "object" && !(Array.isArray(value) || value instanceof Array); }
 function initial(version) {
@@ -42,7 +42,7 @@ function resume(state, requested) {
     return visit(state, requested || (state.status === "completed" ? "hello" : state.step));
 }
 // The steps this computer shows: Connect only when it has something to
-// connect (1Password or Chrome installed, or the assistant).
+// connect (a chosen password manager, Chrome or the assistant).
 function steps(connect) {
     return connect ? STEPS.slice() : STEPS.filter(id => id !== "connect");
 }
@@ -84,28 +84,36 @@ function isPassword(name) {
 function isChrome(name) {
     return /^google-chrome$/i.test(String(name || ""));
 }
-// The app a Connect card opens and stands aside for: "password" (1Password)
+// The app a Connect card opens and stands aside for: "password" (the manager)
 // or "google" (Chrome, to sign in to the Google account).
-function appWindow(action, windowClass) {
-    return action === "password" ? isPassword(windowClass) : action === "google" ? isChrome(windowClass) : false;
+function appWindow(action, windowClass, manager = "onepassword") {
+    if (action === "google") return isChrome(windowClass);
+    if (action !== "password") return false;
+    switch (manager) {
+    case "onepassword": return isPassword(windowClass);
+    case "bitwarden": return /^(bitwarden|com\.bitwarden\.desktop)$/i.test(windowClass);
+    case "keepassxc": return /^(keepassxc|org\.keepassxc\.keepassxc)$/i.test(windowClass);
+    case "protonpass": return /^(proton[- ]?pass|me\.proton\.pass)$/i.test(windowClass);
+    default: return false;
+    }
 }
 // A window opened for a Connect action, or null for one the guide leaves
 // alone. While the guide stands aside for a sign-in ("sign-in"), every new
 // window is part of it: its terminal, the browser it opens, 1Password asked
-// to unlock. While it stands aside for 1Password ("password") or Chrome
+// to unlock. While it stands aside for the manager ("password") or Chrome
 // ("google"), only that app's own windows are.
-function connectWindow(data, action) {
+function connectWindow(data, action, manager) {
     const window = openedWindow(data);
     if (!window || window.address === "") return null;
     if (action === "sign-in") return {address: window.address, action: action};
-    if (appWindow(action, window.windowClass)) return {address: window.address, action: action};
+    if (appWindow(action, window.windowClass, manager)) return {address: window.address, action: action};
     return null;
 }
 // Leaving the guide closes those windows, except a sign-in's while it still waits.
 function windowsToClose(windows, signInPending) {
     return (windows || []).filter(window => !(window.action === "sign-in" && signInPending)).map(window => window.address);
 }
-// Resuming from 1Password or Chrome closes their windows, but not a sign-in's.
+// Resuming from the manager or Chrome closes their windows, but not a sign-in's.
 function appWindows(windows) {
     return (windows || []).filter(window => window.action !== "sign-in").map(window => window.address);
 }

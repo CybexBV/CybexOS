@@ -3,6 +3,7 @@
 # Like unfree vendor apps, they unpack their maker's download on the computer
 # (nix/modules/prebuilt.nix).
 { pkgs, pins ? {} }: {
+  ardia = pkgs.callPackage ./ardia.nix {};
   # Brave Origin, an install in Software's browser picker.
   brave-origin = pkgs.callPackage ./brave { pin = pins.brave-origin or null; };
 }

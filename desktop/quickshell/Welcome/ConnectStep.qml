@@ -5,12 +5,9 @@ import "../Assistant" as Character
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 import "../Common/WandArcHelpers.js" as WandArcHelpers
 
-// Connect: up to three optional sign-ins as installer cards. 1Password comes
-// first, when it is installed, so it can fill in the passwords that follow in
-// the browser; then the Google account in Chrome, when Chrome is installed;
-// then the assistant, through Claude Code's or Codex's own sign-in. Each
-// opens windows, so the guide steps aside: it comes back once the agent
-// reports it is signed in, or when the 1Password or Chrome window is closed.
+// Connect offers the chosen password manager first, Google sign-in when
+// Chrome is the default browser, then the assistant. The guide returns when
+// the agent signs in or the manager or Chrome window closes.
 // Ticks come from live state only: the agent's sign-in, whether 1Password
 // has an account, counted in its own database, and whether Chrome's profile
 // is signed in to Google, from its Local State.
@@ -95,7 +92,7 @@ Item {
     // A sign-in finished in 1Password or Chrome while the guide is showing
     // shows up too: Chrome saves its Local State some seconds later.
     Timer {
-        readonly property bool password: Welcome.passwordOpened && !Welcome.passwordSignedIn
+        readonly property bool password: Welcome.manager === "onepassword" && Welcome.passwordOpened && !Welcome.passwordSignedIn
         readonly property bool google: Welcome.googleOpened && !Welcome.googleSignedIn
         interval: 4000
         repeat: true
@@ -258,13 +255,11 @@ Item {
         }
         KioskText {
             width: parent.width
-            text: root.shown.length === 3 ? I18n.tr("All three are optional. Start with 1Password, so it can fill in your passwords for the other two.")
-                : Welcome.passwordAvailable && Assistant.available ? I18n.tr("Both are optional. Start with 1Password, so it can fill in the password for your AI account.")
-                : Welcome.passwordAvailable && Welcome.googleAvailable ? I18n.tr("Both are optional. Start with 1Password, so it can fill in the password for your Google account.")
+            text: Welcome.appsPending ? I18n.tr("Your apps are being set up. You can finish signing in later.")
+                : Welcome.passwordAvailable ? I18n.format("Open %1 first to use your saved passwords. You can skip any of these steps.", [Welcome.passwordName])
                 : Welcome.googleAvailable && Assistant.available ? I18n.tr("Both are optional. Sign in to Google first if your AI account uses it.")
                 : Assistant.available ? I18n.tr("Optional, and recommended: your assistant can then check this computer and help with what it finds.")
-                : Welcome.googleAvailable ? I18n.tr("Optional: sign in to Chrome with your Google account.")
-                : I18n.tr("Optional: sign in to 1Password if you use it.")
+                : I18n.tr("Optional: sign in to Chrome with your Google account.")
             size: 19
             tone: "fog"
             wrapMode: Text.WordWrap
@@ -327,21 +322,32 @@ Item {
             height: cards.cardHeight
             glyph: "lock"
             kicker: root.kicker("password", I18n.tr("Password manager"))
-            title: "1Password" // i18n: untranslated (brand)
-            // Its extension in Chrome talks to the app, so the browser needs no sign-in of its own.
-            body: Welcome.googleAvailable
-                ? I18n.tr("If you use 1Password, sign in first. Its extension in Chrome can then fill in your passwords for what follows.")
-                : I18n.tr("If you use 1Password, sign in first. It can then fill in your passwords for what follows, including your AI account.")
+            title: Welcome.passwordName
+            body: Welcome.manager === "keepassxc"
+                ? I18n.tr("Open or create a database. In KeePassXC settings, turn on Browser Integration and approve the connection.")
+                : I18n.format("Sign in to %1 to unlock your vault. Add its browser extension to fill in passwords on websites.", [Welcome.passwordName])
             status: Welcome.passwordSignedIn ? I18n.tr("Signed in to 1Password.")
-                : root.offline ? I18n.tr("Signing in needs the internet.")
-                : Welcome.passwordOpened ? I18n.tr("1Password is open. Sign in there, then close its window to come back.") : ""
+                : root.offline && Welcome.manager !== "keepassxc" ? I18n.tr("Signing in needs the internet.")
+                : Welcome.passwordOpened ? I18n.format("Finish in %1, then close its window to come back.", [Welcome.passwordName]) : ""
             statusTone: Welcome.passwordSignedIn ? "accent" : "fog"
             statusGlyph: Welcome.passwordSignedIn ? "check" : root.offline ? "wifi_off" : "open_in_new"
             KioskButton {
                 objectName: "connectPassword"
-                text: Welcome.passwordOpened && !Welcome.passwordSignedIn ? I18n.tr("Open 1Password again") : I18n.tr("Open 1Password")
-                enabled: Welcome.passwordSignedIn || !root.offline
+                text: I18n.format("Open %1", [Welcome.passwordName])
+                enabled: Welcome.passwordSignedIn || !root.offline || Welcome.manager === "keepassxc"
+                small: true
                 onClicked: Welcome.openPassword()
+            }
+            KioskButton {
+                objectName: "connectExtension"
+                text: I18n.tr("Add to browser…")
+                small: true
+                visible: DefaultApplications.extensionUrl !== ""
+                enabled: !root.offline && !DefaultApplications.busy
+                onClicked: {
+                    Welcome.stepAside(false);
+                    DefaultApplications.openExtension();
+                }
             }
         }
 
@@ -457,7 +463,7 @@ Item {
         width: cards.width
         text: Assistant.available ? I18n.format("Your sign-in stays with %1; Cybex OS never stores it. A check sends what it finds to your AI provider only when you ask.",
                 [root.agentPhrase])
-            : Welcome.passwordAvailable ? I18n.tr("Your passwords stay in 1Password; Cybex OS never sees them.")
+            : Welcome.passwordAvailable ? I18n.tr("Your passwords stay in your password manager.")
             : I18n.tr("Your Google account stays with Chrome; Cybex OS never sees it.")
         size: 14
         tone: "faint"
@@ -471,10 +477,17 @@ Item {
         KioskText {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
-            text: Welcome.error !== "" ? Welcome.error : I18n.tr("You can sign in later too, from the assistant’s menubar button.")
+            text: Welcome.error !== "" ? Welcome.error : Welcome.appsPending ? ""
+                : I18n.tr("You can return to this step later from Welcome.")
             size: 14
             tone: Welcome.error !== "" ? "red" : "faint"
             elide: Text.ElideRight
+        }
+        KioskLink {
+            visible: Welcome.appsPending && Welcome.error === ""
+            anchors.verticalCenter: parent.verticalCenter
+            text: I18n.tr("Review installation in Software…")
+            onClicked: Welcome.showSoftware()
         }
     }
 

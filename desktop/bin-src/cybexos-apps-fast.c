@@ -177,7 +177,7 @@ static void try_fast_path(enum action_kind act) {
     const char *p = buf;
     const char *end = buf + total;
     const char *nl = memchr(p, '\n', (size_t)(end - p));
-    if (!nl || (size_t)(nl - p) != 20 || memcmp(p, "CYBEXOS_APPS_FAST_V1", 20) != 0) {
+    if (!nl || (size_t)(nl - p) != 20 || memcmp(p, "CYBEXOS_APPS_FAST_V2", 20) != 0) {
         free(buf);
         return;
     }

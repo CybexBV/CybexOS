@@ -28,7 +28,7 @@ DESKTOP_ID = re.compile(r'[A-Za-z0-9_@.+-]{1,200}\.desktop')
 STORE_PATH = re.compile(r'/nix/store/[a-z0-9]{32}-[^/]+')
 FLATPAK_ID = re.compile(r'[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}')
 # The default-app roles Software offers apps for (cybexos-apps names them).
-ROLES = ('browser', 'terminal', 'editor', 'files', 'mail', 'music', 'video', 'pdf', 'image')
+ROLES = ('browser', 'terminal', 'editor', 'files', 'mail', 'music', 'video', 'pdf', 'image', 'password')
 # Follows the selected system generation, like the shell's own runtime.
 SHIPPED = Path('/run/current-system/sw/share/cybexos/software')
 EXPRESSION = Path(__file__).with_name('software-catalogue.nix')

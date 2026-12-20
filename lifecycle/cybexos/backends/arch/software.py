@@ -56,6 +56,7 @@ DEFAULT_NIX_TO_ARCH: dict[str, str | None] = {
     'gcompris': 'gcompris-qt',
     'google-chrome': None,  # proprietary vendor/Flathub
     'brave-origin': None,
+    'ardia': None,
     '1password': None,
     '1password-gui': None,
     '_1password-gui': None,
@@ -755,6 +756,7 @@ def catalogue(
             'desired': bool(sel_keys & desired_set),
         })
 
+    allow_unfree = (Path(root) / 'etc/cybexos/proprietary-enabled').is_file()
     choices = []
     for role in roles:
         role_opts = []
@@ -767,12 +769,14 @@ def catalogue(
             else:
                 opt_kind, opt_pkg, opt_vendor = 'unavailable', None, None
             arch_pkg = opt_pkg if opt_kind == 'pacman' else None
+            if attr == 'chromium':
+                option = option | {'desktop': 'chromium.desktop'}
             role_opts.append(option | {
                 'archPackage': arch_pkg,
                 'vendorRecipe': opt_vendor['id'] if opt_vendor else None,
                 'unavailable': (
-                    'missing'
-                    if (arch_pkg and repo_versions and arch_pkg not in repo_versions) else ''
+                    'unfree' if option.get('free') is False and not allow_unfree
+                    else 'missing' if arch_pkg and repo_versions and arch_pkg not in repo_versions else ''
                 ),
                 'version': (
                     repo_versions.get(arch_pkg, '') if arch_pkg
@@ -787,7 +791,7 @@ def catalogue(
         'identity': identity,
         'nixpkgs': '',
         'icons': str(src / 'icons'),
-        'allowUnfree': True,
+        'allowUnfree': allow_unfree,
         'categories': data['categories'],
         'profiles': data['profiles'],
         'featured': [name for name in data['featured'] if isinstance(name, str)],
