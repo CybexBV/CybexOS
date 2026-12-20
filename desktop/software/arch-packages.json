@@ -135,7 +135,7 @@
     "chat": {"features": [], "includes": {}}
   },
   "roles": {
-    "browser": {"chrome": "vendor:google-chrome", "firefox": "extra:firefox", "brave": "vendor:brave-origin", "librewolf": "extra:librewolf", "chromium": "extra:chromium", "vivaldi": "extra:vivaldi", "zen": "flathub:app.zen_browser.zen"},
+    "browser": {"chrome": "vendor:google-chrome", "firefox": "extra:firefox", "brave": "vendor:brave-origin", "ardia": "vendor:ardia", "librewolf": "extra:librewolf", "chromium": "extra:chromium", "vivaldi": "extra:vivaldi", "zen": "flathub:app.zen_browser.zen"},
     "terminal": {"kitty": "extra:kitty", "ghostty": "extra:ghostty", "alacritty": "extra:alacritty", "foot": "extra:foot"},
     "editor": {"texteditor": "extra:gnome-text-editor", "zed": "extra:zed", "vscode": "flathub:com.visualstudio.code", "vscodium": "flathub:com.vscodium.codium", "neovim": "extra:neovim", "kate": "extra:kate"},
     "files": {"folio": "cybexos:folio", "thunar": "extra:thunar", "kdedolphin": "extra:dolphin"},
@@ -143,7 +143,8 @@
     "music": {"mpv": "extra:mpv", "rhythmbox": "extra:rhythmbox", "strawberry": "extra:strawberry", "amberol": "extra:amberol"},
     "video": {"mpv": "extra:mpv", "vlc": "extra:vlc", "celluloid": "extra:celluloid", "showtime": "extra:showtime"},
     "pdf": {"evince": "extra:evince", "papers": "extra:papers", "okular": "extra:okular"},
-    "image": {"imv": "extra:imv", "loupe": "extra:loupe", "gthumb": "extra:gthumb", "gwenview": "extra:gwenview"}
+    "image": {"imv": "extra:imv", "loupe": "extra:loupe", "gthumb": "extra:gthumb", "gwenview": "extra:gwenview"},
+    "password": {"onepassword": "vendor:1password", "bitwarden": "extra:bitwarden", "keepassxc": "extra:keepassxc", "protonpass": "flathub:me.proton.Pass"}
   },
   "aisleriot": "aisleriot",
   "alacritty": "alacritty",
@@ -155,6 +156,7 @@
   "bitwarden-desktop": "bitwarden",
   "blender": "blender",
   "bottles": null,
+  "ardia": null,
   "brave-origin": null,
   "bruno": null,
   "calibre": "calibre",

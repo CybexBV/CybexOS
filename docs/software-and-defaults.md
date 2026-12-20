@@ -204,9 +204,9 @@ offers another distribution's user space for the rest.
 ## Default apps
 
 Cybex OS picks the app for each everyday job, and **Software's home** shows
-them first, under **Your default apps**, above everything to discover. Nine
-jobs have a card: web browser, terminal, text editor, files, email, music,
-videos, documents (PDF) and images. Each card names the app doing the job and
+them first, under **Your default apps**, above everything to discover. Ten
+cards cover the web browser, password manager, terminal, text editor, files,
+email, music, videos, documents (PDF) and images. Each card names the app doing the job and
 who chose it: **Cybex pick** (what the machine's configuration declares) or
 **Your choice**. Nothing handles email links until you choose, so that card
 says **Choose an app**. These choices are per account and apply at once.
@@ -215,7 +215,7 @@ A card opens the job's picker. It says what the job controls (Super+B and
 private windows for the browser, Super+Return and Cybex OS's own terminal
 windows for the terminal, Super+E for files) and lists a short set of apps
 Cybex OS has checked work for it. For each one it shows what keeps working
-with Cybex OS and what doesn't, such as the 1Password extension, web apps in
+with Cybex OS and what doesn't, such as password manager integration, web apps in
 their own windows, or following the Cybex theme. It also shows how the app
 would arrive: already **Installed**, **Open source** with its download,
 **From the maker**, or **From Flathub**. Installed apps that can do the job
@@ -251,7 +251,20 @@ The curated lists live in `desktop/software/sources.json` (see
 while NixOS has it prebuilt, it is an unfree vendor download or Cybex OS's own
 package, or Flathub has it.
 
-### Browsers
+### Browsers and password managers
+
+**Welcome → Apps** and **Software** share the same choices. Google Chrome
+and 1Password are the initial pair with proprietary apps enabled. Otherwise
+you start with Firefox and no password manager. Choose **None** to keep the
+password manager shortcut from opening an app. This leaves your vaults and
+other applications alone.
+
+**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/).
+Cybex OS checks the download against the same pinned checksum on both bases.
+Ardia gets updates through Cybex OS. Super+Shift+B opens a private window.
+Web apps open as ordinary pages in Ardia.
+
+### Browser integration
 
 With proprietary applications, **Google Chrome** is the Cybex pick for the
 browser: Google account sign-in and sync work in it, and the Claude and
@@ -260,11 +273,30 @@ ChatGPT extensions support it. Without them, Firefox is. Chrome is Nixpkgs'
 passwords stay in the GNOME keyring on Hyprland; its wrapper follows the
 session's `NIXOS_OZONE_WL` to run on Wayland.
 
+Choose a password manager for your account in Welcome or Settings. For a
+supported browser, open its extension page and approve the installation in
+that browser profile. Chrome, Brave Origin, Ardia, Vivaldi and Chromium use
+the Chrome Web Store. Firefox, LibreWolf and Zen use Mozilla Add-ons. **None**
+opens no extension page. Changing managers leaves extensions you installed
+yourself in place. Disable an old extension in the browser if both offer to
+fill passwords. If the browser removes an earlier policy-installed 1Password
+extension after an update, you can add it again from the store.
+
+1Password, Bitwarden and Proton Pass let you sign in within the extension.
+Desktop unlock depends on the browser and manager. For **KeePassXC**, open
+**Settings → Browser Integration** in KeePassXC, enable your browser and
+unlock your database. For Ardia, select Chromium. If Brave Origin cannot
+connect, use KeePassXC’s custom Chromium browser option with the folder
+`~/.config/BraveSoftware/Brave-Origin/NativeMessagingHosts`.
+Click **Connect** in KeePassXC-Browser and approve the connection in
+KeePassXC. The extension
+needs a local connection to KeePassXC, so the picker skips it for sandboxed
+browsers such as Zen.
+
 Chrome, Chromium and Brave Origin read the same enterprise policy file,
 `cybexos.json`, from their own folders (`/etc/opt/chrome`, `/etc/chromium` and
-`/etc/brave`, each under `policies/managed`). It installs the 1Password
-extension for good, and the Claude in Chrome and ChatGPT extensions so their
-agents can use the browser; those two arrive on their own
+`/etc/brave`, each under `policies/managed`). It installs Claude in Chrome
+and ChatGPT so their agents can use the browser. Both arrive on their own
 (`ExtensionSettings`, `normal_installed`) and can be turned off like any other
 extension. It also restores the last session on start, sets the spelling
 language, and turns off `DefaultBrowserSettingEnabled`: Software and Settings
@@ -341,7 +373,7 @@ therefore stay open in every listed terminal.
 ### How defaults apply
 
 **Settings → Applications** chooses among the apps already installed for the
-same nine jobs. **Choose in Software…** opens the picker above to install
+same ten jobs. **Choose in Software…** opens the picker above to install
 another. Both use GIO's standard MIME associations (`inode/directory` for
 files, `x-scheme-handler/mailto` for email, the common audio types for music)
 and `xdg-terminal-exec`'s terminal preference list. System defaults are

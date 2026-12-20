@@ -330,17 +330,17 @@ elif action in ('reset', 'cancel'):
 
 CYBEX_PICKS = {'browser': 'google-chrome.desktop', 'terminal': 'kitty.desktop', 'editor': 'org.gnome.TextEditor.desktop',
                'files': 'folio.desktop', 'mail': '', 'music': 'mpv.desktop', 'video': 'mpv.desktop',
-               'pdf': 'org.gnome.Evince.desktop', 'image': 'imv.desktop'}
+               'pdf': 'org.gnome.Evince.desktop', 'image': 'imv.desktop', 'password': 'com.onepassword.OnePassword.desktop'}
 ACCOUNT = {
     'roles': {role: {'effective': pick, 'system': pick, 'personal': False, 'pending': ''} for role, pick in CYBEX_PICKS.items()},
-    'installed': [pick for pick in CYBEX_PICKS.values() if pick] + ['firefox.desktop', 'nvim.desktop',
+    'installed': [pick for pick in CYBEX_PICKS.values() if pick] + ['none.desktop', 'firefox.desktop', 'nvim.desktop',
                   'cybexos-mail-gmail.desktop', 'cybexos-mail-outlook.desktop', 'org.gnome.Epiphany.desktop'],
-    'compatible': {'browser': ['google-chrome.desktop', 'firefox.desktop', 'org.gnome.Epiphany.desktop'],
+    'compatible': {'password': ['com.onepassword.OnePassword.desktop', 'none.desktop'], 'browser': ['google-chrome.desktop', 'firefox.desktop', 'org.gnome.Epiphany.desktop'],
                    'terminal': ['kitty.desktop', 'com.mitchellh.ghostty.desktop'],
                    'editor': ['org.gnome.TextEditor.desktop', 'nvim.desktop'], 'files': ['folio.desktop'],
                    'mail': ['cybexos-mail-gmail.desktop', 'cybexos-mail-outlook.desktop', 'org.mozilla.Thunderbird.desktop'],
                    'music': ['mpv.desktop'], 'video': ['mpv.desktop'], 'pdf': ['org.gnome.Evince.desktop'], 'image': []},
-    'labels': {'google-chrome.desktop': 'Google Chrome', 'firefox.desktop': 'Firefox', 'org.gnome.Epiphany.desktop': 'Web',
+    'labels': {'none.desktop': 'None', 'com.onepassword.OnePassword.desktop': '1Password', 'google-chrome.desktop': 'Google Chrome', 'firefox.desktop': 'Firefox', 'org.gnome.Epiphany.desktop': 'Web',
                'kitty.desktop': 'kitty', 'com.mitchellh.ghostty.desktop': 'Ghostty', 'org.gnome.TextEditor.desktop': 'Text Editor',
                'nvim.desktop': 'Neovim', 'folio.desktop': 'Files', 'cybexos-mail-gmail.desktop': 'Gmail',
                'cybexos-mail-outlook.desktop': 'Outlook', 'org.mozilla.Thunderbird.desktop': 'Thunderbird',
@@ -855,12 +855,12 @@ def main():
             session.fixture(verdicts={'ghostty': {'state': 'prebuilt', 'downloadBytes': 17610075}})
             session.call('software-test', 'tab', 'explore')
             session.call('software-test', 'scrollTo', 'softwareExplorePage', '0')
-            # Under the featured apps the jobs fold to one row; Show all opens all nine.
-            wait(lambda: 0 < state()['counts']['defaultCards'] < 9 and state().get('roleKeys') == 9,
+            # Under the featured apps the jobs fold to one row; Show all opens all ten.
+            wait(lambda: 0 < state()['counts']['defaultCards'] < 10 and state().get('roleKeys') == 10,
                  'one row of jobs under the featured apps')
             assert session.press('softwareDefaultsMore')
-            wait(lambda: state()['counts']['defaultCards'] == 9 and state().get('roleKeys') == 9
-                 and not state().get('defaultsBusy'), 'nine jobs on Software\'s home')
+            wait(lambda: state()['counts']['defaultCards'] == 10 and state().get('roleKeys') == 10
+                 and not state().get('defaultsBusy'), 'ten jobs on Software\'s home')
             current = state()
             assert current['defaults'][:5] == ['Google Chrome', 'Kitty', 'Text Editor', 'Files', 'Choose an app'], current['defaults']
             assert current['defaultStatus'][0] == 'Cybex pick' and current['defaultStatus'][4] == 'Nothing set yet', current
@@ -872,6 +872,7 @@ def main():
             assert current['use'] == {'text': 'In use', 'enabled': False}, current
             # Brave Origin is Cybex OS's own install, downloaded from its maker.
             assert current['options'][:3] == ['Google Chrome', 'Firefox', 'Brave'] and 'Web' in current['options'], current['options']
+            assert 'Ardia' in current['options'], current['options']
             session.themed(shots, 'software-defaults-picker')
             session.call('software-test', 'choose', 'librewolf')
             wait(lambda: (state().get('pickerNote') or '').startswith('Installs LibreWolf (≈ 129 MB, open source, ready to use)'), 'what installing does')

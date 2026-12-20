@@ -182,6 +182,7 @@
       {"id": "chrome", "summary": "Google’s browser, synced with your Google account.", "desktop": "google-chrome.desktop", "included": true, "perks": ["1password", "webapps"]},
       {"id": "firefox", "summary": "Mozilla’s browser, with its own independent engine.", "desktop": "firefox.desktop", "name": "Firefox", "included": true, "perks": ["1password", "-webapps"]},
       {"id": "brave", "summary": "Brave Origin: fast and private, and blocks ads and trackers.", "desktop": "brave-browser.desktop", "name": "Brave", "attribute": "brave-origin", "icon": "share/icons/hicolor/256x256/apps/brave-browser.png", "perks": ["1password", "webapps"]},
+      {"id": "ardia", "summary": "A Chromium browser with a sidebar, split views and built-in ad blocking.", "desktop": "ardia.desktop", "name": "Ardia", "attribute": "ardia", "icon": "share/icons/hicolor/256x256/apps/ardia.png", "perks": ["-webapps"]},
       {"id": "librewolf", "summary": "Firefox, hardened for privacy out of the box.", "desktop": "librewolf.desktop", "attribute": "librewolf", "perks": ["-1password", "-webapps"]},
       {"id": "chromium", "summary": "The open-source browser that Google Chrome is built on.", "desktop": "chromium-browser.desktop", "name": "Chromium", "attribute": "chromium", "perks": ["webapps", "-1password"]},
       {"id": "vivaldi", "summary": "Tabs, panels and notes, arranged however you like.", "desktop": "vivaldi-stable.desktop", "attribute": "vivaldi", "perks": ["webapps", "-1password"]},
@@ -226,6 +227,11 @@
       {"id": "imv", "summary": "Fast and keyboard-driven.", "desktop": "imv.desktop", "name": "imv", "included": true},
       {"id": "loupe", "summary": "GNOME’s Image Viewer: smooth zoom, rotate and crop.", "desktop": "org.gnome.Loupe.desktop", "name": "Image Viewer", "attribute": "loupe", "appstream": "org.gnome.Loupe"},
       {"id": "gthumb", "summary": "Browse, organise and touch up your photos.", "desktop": "org.gnome.gthumb.desktop", "name": "gThumb", "attribute": "gthumb", "appstream": "org.gnome.gThumb"},
-      {"id": "gwenview", "summary": "KDE’s image viewer, with folder browsing.", "desktop": "org.kde.gwenview.desktop", "name": "Gwenview", "attribute": "kdePackages.gwenview", "appstream": "org.kde.gwenview", "perks": ["-kde"]}]}
+      {"id": "gwenview", "summary": "KDE’s image viewer, with folder browsing.", "desktop": "org.kde.gwenview.desktop", "name": "Gwenview", "attribute": "kdePackages.gwenview", "appstream": "org.kde.gwenview", "perks": ["-kde"]}]},
+    {"id": "password", "options": [
+      {"id": "onepassword", "summary": "Sign in to your 1Password account and unlock your vaults.", "desktop": "com.onepassword.OnePassword.desktop", "name": "1Password", "included": true},
+      {"id": "bitwarden", "summary": "Sync your encrypted vault across devices.", "desktop": "bitwarden.desktop", "name": "Bitwarden", "attribute": "bitwarden-desktop", "flathub": "com.bitwarden.desktop"},
+      {"id": "keepassxc", "summary": "Create or open a local password database.", "desktop": "org.keepassxc.KeePassXC.desktop", "name": "KeePassXC", "attribute": "keepassxc"},
+      {"id": "protonpass", "summary": "Manage passwords and email aliases with your Proton account.", "desktop": "me.proton.Pass.desktop", "name": "Proton Pass", "flathub": "me.proton.Pass", "perks": ["sandbox"]}]}
   ]
 }

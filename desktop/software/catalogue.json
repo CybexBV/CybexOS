@@ -4163,6 +4163,21 @@
      "summary": "Brave Origin: fast and private, and blocks ads and trackers."
     },
     {
+     "id": "ardia",
+     "name": "Ardia",
+     "desktop": "ardia.desktop",
+     "perks": [
+      "-webapps"
+     ],
+     "attribute": "ardia",
+     "free": true,
+     "downloadBytes": null,
+     "vendor": true,
+     "icon": true,
+     "app": false,
+     "summary": "A Chromium browser with a sidebar, split views and built-in ad blocking."
+    },
+    {
      "id": "librewolf",
      "name": "LibreWolf",
      "desktop": "librewolf.desktop",
@@ -4691,6 +4706,64 @@
      "icon": true,
      "app": false,
      "summary": "KDE’s image viewer, with folder browsing."
+    }
+   ]
+  },
+  {
+   "id": "password",
+   "options": [
+    {
+     "id": "onepassword",
+     "name": "1Password",
+     "desktop": "com.onepassword.OnePassword.desktop",
+     "perks": [],
+     "included": true,
+     "web": false,
+     "glyph": "",
+     "icon": false,
+     "summary": "Sign in to your 1Password account and unlock your vaults."
+    },
+    {
+     "id": "bitwarden",
+     "name": "Bitwarden",
+     "desktop": "bitwarden.desktop",
+     "perks": [],
+     "attribute": "bitwarden-desktop",
+     "free": true,
+     "downloadBytes": 46182529,
+     "flathub": "com.bitwarden.desktop",
+     "flathubDesktop": "com.bitwarden.desktop.desktop",
+     "icon": true,
+     "app": true,
+     "summary": "Sync your encrypted vault across devices."
+    },
+    {
+     "id": "keepassxc",
+     "name": "KeePassXC",
+     "desktop": "org.keepassxc.KeePassXC.desktop",
+     "perks": [],
+     "attribute": "keepassxc",
+     "free": true,
+     "downloadBytes": 25171562,
+     "icon": true,
+     "app": true,
+     "summary": "Create or open a local password database."
+    },
+    {
+     "id": "protonpass",
+     "name": "Proton Pass",
+     "desktop": "me.proton.Pass.desktop",
+     "perks": [
+      "sandbox"
+     ],
+     "attribute": null,
+     "free": true,
+     "downloadBytes": null,
+     "flathub": "me.proton.Pass",
+     "flathubDesktop": "me.proton.Pass.desktop",
+     "icon": true,
+     "app": false,
+     "summary": "Manage passwords and email aliases with your Proton account."
     }
    ]
   }

@@ -62,7 +62,7 @@ APPSTREAM = re.compile(r'[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}')
 PACKAGE_ICON = re.compile(r'share/icons/hicolor/(?:scalable|128x128|256x256)/apps/[A-Za-z0-9._+-]+\.(?:svg|png)')
 # Software's default-app roles, as cybexos-apps names them, and what an option
 # can say about how Cybex OS works with it (Software words each one).
-ROLES = ('browser', 'terminal', 'editor', 'files', 'mail', 'music', 'video', 'pdf', 'image')
+ROLES = ('browser', 'terminal', 'editor', 'files', 'mail', 'music', 'video', 'pdf', 'image', 'password')
 PERKS = {'1password', '-1password', 'webapps', '-webapps', 'theme', 'tabs', '-tabs', 'sandbox', 'projects',
          'terminal', '-kde', 'library', 'annotate', 'noinstall'}
 NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
@@ -464,14 +464,16 @@ def role_options(data, kept, nix, prebuilt, base):
         own = nix.get(option.get('attribute'), {}).get('own')
         if own:
             # Cybex OS's own package builds here from its maker's download, so
-            # Software offers it as one (not free = "From the maker").
+            # distinguish how it arrives from its licence.
             meta = nix[option['attribute']]
             if meta.get('exists') and not meta['broken'] and meta['available']:
                 out = build_own(option['attribute'])
                 found = local_desktop_ids(out)
                 if option['desktop'] not in found:
                     raise SystemExit(f'{option_id}: {option["attribute"]} installs no {option["desktop"]} ({", ".join(found)})')
-                source = {'attribute': option['attribute'], 'free': False, 'downloadBytes': None, 'out': out}
+                source = {'attribute': option['attribute'], 'free': not meta['unfree'], 'downloadBytes': None, 'out': out}
+                if not meta['unfree']:
+                    source['vendor'] = True
         elif 'attribute' in option:
             meta = nix.get(option['attribute'], {})
             usable = (meta.get('exists') and not meta['broken'] and meta['available']

@@ -22,6 +22,7 @@ Rectangle {
     readonly property var notes: option ? Helpers.perks(option, Software.catalogue.allowUnfree === true) : []
 
     function tag() {
+        if (option && option.id === "none") return null;
         switch (row.source) {
         case "installed":
             return { tone: "ok", glyph: "check", text: I18n.tr("Installed") };

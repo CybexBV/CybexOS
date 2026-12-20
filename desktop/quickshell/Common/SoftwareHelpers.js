@@ -557,11 +557,16 @@ function permissions(keys) {
 // ---- default apps ------------------------------------------------------------
 // The jobs Software offers apps for (catalogue.roles, as cybexos-apps names
 // them), in the order the home page shows them, with each one's glyph.
-var ROLE_GLYPHS = { browser: "world", terminal: "terminal-2", editor: "pencil", files: "folder", mail: "inbox",
+var ROLE_GLYPHS = { password: "lock", browser: "world", terminal: "terminal-2", editor: "pencil", files: "folder", mail: "inbox",
     music: "music", video: "movie", pdf: "file-text", image: "photo" };
 
 function roleDesktops(option) {
-    return option ? [option.desktop].concat(option.flathubDesktop ? [option.flathubDesktop] : []) : [];
+    if (!option) return [];
+    const ids = [option.desktop];
+    if (option.flathubDesktop) ids.push(option.flathubDesktop);
+    if (option.id === "onepassword") ids.push("1password.desktop");
+    if (option.id === "protonpass") ids.push("proton-pass.desktop");
+    return ids;
 }
 
 // One option on this computer: installed (its entry is there, or its Flathub
@@ -582,7 +587,7 @@ function roleOption(option, present, context) {
     else if (option.included)
         source = "missing";
     else if (option.attribute && !option.unavailable && !archFlathub(option))
-        source = option.free === false ? "vendor" : "nixos";
+        source = option.vendor || option.free === false ? "vendor" : "nixos";
     else if (option.flathub && value.flathubOn)
         source = "flathub";
     else
