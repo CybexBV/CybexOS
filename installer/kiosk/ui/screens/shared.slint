@@ -156,3 +156,65 @@ export component CheckLine inherits Rectangle {
         }
     }
 }
+
+// Where a card's process stands, at the right of its header: a small mark and
+// a few words in one tone. `state` is on Mark's scale: 0 ready, 1 working,
+// 3 your move, 4 a problem. Working blinks with the 1 Hz activity tick, solid
+// with reduced motion; the words say the same without colour.
+export component Status inherits HorizontalLayout {
+    in property <int> state;
+    in property <string> text;
+    property <color> tone: root.state == 0 ? Theme.accent : root.state == 3 ? Theme.amber
+        : root.state == 4 ? Theme.red : Theme.fog;
+    spacing: 7px;
+    alignment: end;
+    if root.state == 1: Rectangle {
+        width: 14px;
+        Rectangle {
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: Theme.accent;
+            opacity: Store.reduced-motion || Math.mod(Store.tick, 2) == 0 ? 1 : 0.45;
+        }
+    }
+    if root.state != 1: SlotIcon {
+        d: root.state == 0 ? Icons.check : Icons.alert;
+        tint: root.tone;
+        size: 14px;
+    }
+    Text {
+        text: root.text;
+        color: root.tone;
+        font-family: Theme.mono;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+}
+
+// An outcome at a glance, above or beside its heading: an OS icon in two
+// tinted rings, in the tone of the screen's kicker. The heading says the same
+// in words, so screen readers skip it. tone: accent, amber or red.
+export component Badge inherits Rectangle {
+    in property <string> icon;
+    in property <string> tone: "accent";
+    in property <length> size: 112px;
+    property <color> ink: root.tone == "red" ? Theme.red : root.tone == "amber" ? Theme.amber : Theme.accent;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.ink.with-alpha(0.06);
+    Rectangle {
+        width: root.size * 0.7;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.ink.with-alpha(0.12);
+        border-width: 1.5px;
+        border-color: root.ink.with-alpha(0.35);
+        Icon {
+            d: root.icon;
+            tint: root.ink;
+            size: round(root.size * 0.34 / 1px) * 1px;
+        }
+    }
+}

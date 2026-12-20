@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store } from "../store.slint";
 import { Kicker, Heading, Lead, Btn, Card, Mark } from "../widgets.slint";
-import { Wiz } from "../wiz.slint";
+import { Badge } from "shared.slint";
 
 // ── done ─────────────────────────────────────────────────────────────────────
 
@@ -41,11 +41,11 @@ component NextCard inherits Card {
 export component DoneScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
-    Wiz {
+    Badge {
         x: (parent.width - self.width) / 2;
-        y: 92px;
-        width: 150px;
-        pose: "finished";
+        y: 120px;
+        size: 96px;
+        icon: Icons.check;
     }
     Heading {
         x: 0;
@@ -216,12 +216,12 @@ export component StoppedScreen inherits Rectangle {
             }
         }
     }
-    // Beside the text, centred in the space to its right.
-    Wiz {
-        x: 965px;
+    // Beside the text, centred in the space to its right: what stopped it.
+    Badge {
+        x: 1040px - self.width / 2;
         y: 150px;
-        width: 150px;
-        pose: Store.stop-pose;
+        icon: Icons.tabler(Store.stop-icon);
+        tone: "amber";
     }
 }
 
@@ -295,10 +295,10 @@ export component FailedScreen inherits Rectangle {
         }
     }
     // Beside the text, centred in the space to its right.
-    Wiz {
-        x: 965px;
+    Badge {
+        x: 1040px - self.width / 2;
         y: 150px;
-        width: 150px;
-        pose: "sorry";
+        icon: Icons.alert;
+        tone: "red";
     }
 }

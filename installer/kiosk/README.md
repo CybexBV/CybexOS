@@ -23,7 +23,7 @@ libseat backend through logind rather than direct device access as root.
 | `ui/sheets.slint` | Wi-Fi, keyboard, language, base system (from Review), menu, log and USB save, Customize apps, NVIDIA driver, time zone picker |
 | `ui/store.slint` | the `Store` global: every property the screens show and every request they make |
 | `ui/widgets.slint`, `ui/theme.slint` | controls and brand tokens; `KeyFocus` and `PressArea` keep focus rings to keyboard use |
-| `ui/wiz.slint`, `src/wiz.rs` | Whiz, the assistant's character, on the welcome, software, installing, done, stop and failure screens; `src/wiz.rs` draws his pictures (`assets/wiz`) once per size |
+| `ui/screens/shared.slint` | pieces several screens share: the footer, the welcome picks and check lines, `Status` (a card header's state in a few words) and `Badge` (an outcome's icon) |
 | `ui/icons.slint` | generated Tabler icon paths, and `Icons.tabler(name)` for names that arrive as data; the names are in `assets/tabler/icons.json` |
 | `src/ui/` | daemon snapshots → `Store`, time zone picker, callbacks, requests → daemon |
 | `src/names.rs` | the username and computer-name filter (`[a-z][a-z0-9-]{0,30}`) |
@@ -53,28 +53,19 @@ step's profiles from `desktop/software/catalogue.json` (or
 Software renders rather than show an empty step.
 
 Renders use fixture snapshots at a fixed moment (2026-10-23 19:00 UTC), with
-Slint's clock stopped, so Whiz is at rest; the `…-<ms>ms` renders show him that
-long after their screen appeared. Compare them with the design reference,
+Slint's clock stopped. Compare them with the design reference,
 `../ui-reference/index.html`, when changing the screens. The time zone tests
 read the host's TZif files (`TZDIR`).
 
-Whiz's pictures come from the desktop's rig, `desktop/quickshell/Common/WizRig.js`:
-change the rig, then run `scripts/export-wiz` from the repository root, which
-writes `assets/wiz` (`--check` reports a stale file). Each pose the installer
-shows is cut into his body, eyes (with two blink frames) and hat, plus the
-pose's moving parts placed where they move in that pose. Slint's software
-renderer cannot rotate or scale and rasterises an SVG on every repaint, so
-`src/wiz.rs` rasterises each picture once at its exact physical size and
-`ui/wiz.slint` only moves, fades and swaps them on the pixel grid, at 25 frames a
-second and only while he thinks or brews (the runes, or the stir and the
-bubbles, and the star twinkling), blinks, pulses a waiting question or
-celebrates the finished installation. The stir is twelve drawn steps of his
-hand and wand; the twinkle fades the lit star over a dim one, since the star
-cannot turn. A loop repaints only what moved: a few small pictures each frame,
-and his whole figure on the frames where his breathing moves him a pixel. Sheets and the reconnecting
-screen hold him still. With reduced motion he shows each pose's first frame and
-never moves, and the activity marks stop blinking; the stage list, the elapsed
-time and the pose itself still say what is happening.
+The screens say where things stand in words and OS icons, with no character
+or decorative motion. The system check's card header counts what asks for
+you (`checking…`, `ready to install`, `needs a network`, `1 warning`,
+`2 problems`); the installation's stage card says whether it runs or waits
+for the network; the done, stop and failure screens show a `Badge`, a Tabler
+icon in two tinted rings in the tone of their kicker (a tick, the firmware, an
+alert). Nothing moves but the 1 Hz activity tick of a running check or stage,
+which repaints once a second. With reduced motion that tick stops blinking;
+the words, the stage list and the elapsed time still say what is happening.
 
 Icons are Tabler outline paths, the release the desktop's icon font uses.
 `Icon` draws them at Tabler's 1.5-unit line, scaled with the icon size and
@@ -178,7 +169,6 @@ reference's icon table.
 | `ui/icons.slint` | Generated from [`@tabler/icons` 3.48.0](https://www.npmjs.com/package/@tabler/icons/v/3.48.0) `tabler-nodes-outline.json`; archive SHA-256 `28447dcf6f0bb2b8d92c59a1b3d30900a180de2e97d7db4d267e6320dc68f449` | MIT, `assets/tabler/LICENSE` |
 | `assets/logo.svg`, `assets/symbol.svg` | Copies of `assets/brand/logo/svg/cybexos-logo-on-dark.svg` and `assets/brand/symbol/svg/cybexos-symbol-on-dark.svg` | Repository MIT licence |
 | App icons (runtime) | `desktop/software/icons`, from Flathub (see `desktop/software/README.md`) | Their projects' trademarks |
-| `assets/wiz/*.svg` | Written by `scripts/export-wiz` from `desktop/quickshell/Common/WizRig.js` | Repository MIT licence |
 
 Font SHA-256 at import: SpaceGrotesk-Regular
 `5ede28c4425f3fe4830c8f4754b39e9a87a93d0c3baa5e0a9924532aaa8a98bd`, Medium

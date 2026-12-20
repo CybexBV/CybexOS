@@ -20,9 +20,6 @@ export struct ProfileCard {
 export struct CustomRow { kind: int, id: string, title: string, detail: string, aux: string, icon: image, symbol: string, mono: string, on: bool, enabled: bool, warn: bool }
 export struct UsbRow { device: string, label: string, size: string }
 export struct Filtered { text: string, caret: int, note: string }
-// One of Whiz's pictures as src/wiz.rs drew it, and its centre in physical
-// pixels from the rig's origin (ui/wiz.slint).
-export struct WizArt { image: image, x: float, y: float }
 
 export global Store {
     // Connection and routing.
@@ -39,14 +36,17 @@ export global Store {
     // a control without drawing a ring, and the next key shows where it is.
     in-out property <bool> keyboard-modality;
     // The menu's Reduce motion switch, or QS_REDUCED_MOTION (src/motion.rs):
-    // Whiz holds still and the activity marks stop blinking.
+    // the activity marks stop blinking.
     in-out property <bool> reduced-motion;
 
     // Welcome.
     in-out property <[Check]> checks;
     in-out property <string> hardware-identity;
     in-out property <string> hardware-detail;
+    // The system check at a glance, in its card's header: a few words and a
+    // state on Mark's scale (1 checking, 0 ready, 3 your move, 4 a problem).
     in-out property <string> check-summary;
+    in-out property <int> check-state: 1;
     in-out property <bool> can-start;
     in-out property <bool> busy;
     in-out property <bool> offline;
@@ -145,6 +145,8 @@ export global Store {
     in-out property <string> elapsed;
     in-out property <[string]> tip-keys;
     in-out property <string> tip-text;
+    // The worker waits for a lost connection; the stage card says so.
+    in-out property <bool> install-waiting;
 
     // Done, stopped and failed.
     in-out property <string> done-name;
@@ -158,14 +160,10 @@ export global Store {
     in-out property <string> stop-check-value;
     in-out property <[string]> stop-steps;
     in-out property <string> stop-action;           // firmware, restart or retry
+    in-out property <string> stop-icon: "alert-triangle";   // a Tabler name: what stopped it
     in-out property <string> fail-title;
     in-out property <string> fail-message;
     in-out property <bool> fail-touched;
-
-    // Whiz's pose where the screen leaves it to the state (ui/wiz.slint).
-    in-out property <string> check-pose: "thinking";     // thinking, needs-input or happy
-    in-out property <string> install-pose: "brewing";    // brewing, or thinking while the network is away
-    in-out property <string> stop-pose: "needs-input";   // needs-input, or sorry after a failure
 
     // Network sheet.
     in-out property <bool> net-connected;
@@ -236,7 +234,4 @@ export global Store {
     callback usb-save(string);
     callback start-over();
     callback power(string);
-    // Whiz's picture `name` (assets/wiz) at so many physical pixels per rig unit,
-    // scaled about its centre by the last argument.
-    pure callback wiz-art(string, float, float) -> WizArt;
 }

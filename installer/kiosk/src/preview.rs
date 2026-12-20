@@ -5,12 +5,10 @@
 //!
 //! `static.json` comes from `cybexos-installerd --dump-static`. The renders use
 //! the real controller, Slint UI and software renderer with fixture snapshots
-//! at a fixed moment; nothing contacts the daemon. Slint's clock stands still,
-//! so Whiz is at rest, except in the renders named `…-<ms>ms`, taken that long
-//! after the screen appeared. Compare them with the design reference in
-//! installer/ui-reference/.
+//! at a fixed moment; nothing contacts the daemon. Slint's clock stands still:
+//! nothing on the screens moves but the 1 Hz activity tick. Compare them with
+//! the design reference in installer/ui-reference/.
 
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -29,7 +27,6 @@ const MOMENT: i64 = 1_792_782_000;
 
 struct Headless {
     window: Rc<MinimalSoftwareWindow>,
-    clock: Rc<Cell<Duration>>,
 }
 
 impl Platform for Headless {
@@ -38,7 +35,7 @@ impl Platform for Headless {
     }
 
     fn duration_since_start(&self) -> Duration {
-        self.clock.get()
+        Duration::ZERO
     }
 }
 
@@ -209,23 +206,6 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
     ]
 }
 
-/// Whiz in motion: a screen this many milliseconds after it appeared.
-fn moments() -> Vec<(&'static str, Value, u64)> {
-    vec![
-        ("24-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), 1200),
-        ("25-welcome-offline", json!({"phase": "preflight", "error": "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.",
-            "network": {"connected": false, "ethernetCable": false, "kind": "", "address": ""}, "disks": []}), 1440),
-        ("26-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
-            "message": "Building and downloading packages"}), 600),
-        // The same moment with Reduce motion on: Whiz at his first frame. A
-        // snapshot equal to the last one is ignored, hence the next second.
-        ("26a-installing-reduced", json!({"phase": "installing", "stage": 4, "elapsed": 755, "diskTouched": true,
-            "message": "Building and downloading packages"}), 600),
-        ("27-done", json!({"phase": "complete", "stage": 6, "diskTouched": true,
-            "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": true}}), 440),
-    ]
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
@@ -244,8 +224,7 @@ fn main() {
     let only: Vec<&String> = args.iter().skip(4).collect();
 
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    let clock = Rc::new(Cell::new(Duration::ZERO));
-    slint::platform::set_platform(Box::new(Headless { window: window.clone(), clock: clock.clone() })).expect("headless platform");
+    slint::platform::set_platform(Box::new(Headless { window: window.clone() })).expect("headless platform");
     window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
     window.set_size(PhysicalSize::new(width, height));
     let ui = InstallerWindow::new().expect("window");
@@ -286,26 +265,6 @@ fn main() {
             });
         }
         render(&window, width, height, &out.join(format!("{name}.png")));
-    }
-
-    for (name, patch, ms) in moments() {
-        if !selected(name) {
-            continue;
-        }
-        // A fresh screen, so its Whiz starts from his first frame.
-        let store = ui.global::<Store>();
-        store.set_sheet(SharedString::from(""));
-        store.set_reduced_motion(name.contains("reduced"));
-        store.set_screen(SharedString::from(""));
-        draw(&window, width, height);
-        App::message(&app, state(patch));
-        store.set_connected(true);
-        draw(&window, width, height);
-        for _ in 0..ms / 40 {
-            clock.set(clock.get() + Duration::from_millis(40));
-            slint::platform::update_timers_and_animations();
-        }
-        render(&window, width, height, &out.join(format!("{name}-{ms}ms.png")));
     }
 }
 

@@ -549,7 +549,7 @@ const SCREENS = {
           </div>
         </div>
         <div class="card checks" style="align-self:start">
-          <div class="lbl" style="margin:16px 0 4px">System check <span class="aux">${ready ? "all good" : !ok ? "needs a network" : "checking…"}</span></div>
+          <div class="lbl" style="margin:16px 0 4px">System check <span class="aux">${ready ? "ready to install" : !ok ? "needs a network" : "checking…"}</span></div>
           ${rows.map(r => `<div class="check"><span class="mk ${r[1]}">${r[1] === "ok" ? I("check") : r[1] === "warn" ? "!" : ""}</span><span class="t">${r[0]}</span><span class="v">${r[2]}${r[3] ? `<small>${r[3]}</small>` : ""}</span></div>`).join("")}
           <div style="color:var(--faint);font-size:13px;padding:14px 0 16px;border-top:1px solid var(--line)">Checks run again right before the disk is erased.</div>
         </div>

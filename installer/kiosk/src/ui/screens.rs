@@ -37,7 +37,7 @@ const TIPS: [(&[&str], &str); 6] = [
     (&["Super", "Return"], "opens a terminal. Fish is already set up."),
     (&["Super", "K"], "shows every keyboard shortcut the desktop actually has."),
     (&["Super", "Tab"], "opens the window overview with live thumbnails."),
-    (&["Super", "I"], "talks to Whiz, the Cybex OS Assistant. Hold it to dictate."),
+    (&["Super", "I"], "opens Ask Cybex, the assistant. Hold it to dictate."),
     (&["Super", "Ctrl", "V"], "opens clipboard history. Ctrl+P pins an entry."),
 ];
 
@@ -111,14 +111,11 @@ impl App {
             detail: s(if gib < 7.5 { "Under 8 GB: the installation can be slow" } else { "" }),
             state: if gib < 7.5 { 3 } else { 0 },
         });
-        let ok = checks.iter().all(|c| c.state == 0);
         let running = checks.iter().any(|c| c.state == 1);
-        // Whiz checks while a check runs. A warning, an error or a question
-        // is your move, except a test build you have already accepted.
-        let asks = matches!(phase, "development" | "preflight") || checks.iter().any(|c| c.state >= 3 && c.label != "Release");
-        store.set_check_pose(s(if running { "thinking" } else if asks { "needs-input" } else { "happy" }));
+        let (summary, check_state) = check_status(&checks, phase, running, net.connected);
         store.set_checks(model(store.get_checks(), checks));
-        store.set_check_summary(s(if running { "checking…" } else if ok { "all good" } else if !net.connected { "needs a network" } else { "" }));
+        store.set_check_summary(s(summary));
+        store.set_check_state(check_state);
         store.set_busy(running);
         store.set_can_start(phase == "setup" && graphics_blocker.is_empty());
         store.set_offline(!net.connected);
@@ -501,10 +498,8 @@ impl App {
         store.set_tip_keys(model(store.get_tip_keys(), keys.iter().map(|k| s(*k)).collect()));
         store.set_tip_text(s(text));
         // The worker waits for a lost connection with this message
-        // (lifecycle/cybexos/installer_network.py); Whiz checks meanwhile.
-        // Otherwise he brews: an installation is an install.
-        let waiting = state.phase == "installing" && state.message.starts_with("Connection interrupted");
-        store.set_install_pose(s(if waiting { "thinking" } else { "brewing" }));
+        // (lifecycle/cybexos/installer_network.py); the stage card says so.
+        store.set_install_waiting(state.phase == "installing" && state.message.starts_with("Connection interrupted"));
         self.elapsed_base = (state.elapsed, Instant::now());
         store.set_elapsed(s(format_elapsed(state.elapsed)));
         if let Some(result) = &state.result {
@@ -513,11 +508,12 @@ impl App {
             store.set_done_host(s(&result.hostname));
             store.set_done_encrypted(result.encrypted);
         }
-        // Stopped before any disk change, or failed after it. Whiz waits for
-        // you when the fix is yours, and is sorry when something failed.
+        // Stopped before any disk change, or failed after it. The icon beside
+        // the text says what stopped it: the firmware, your choice, or a
+        // problem (Tabler names, ui/icons.slint).
         let error = state.error.clone();
-        let (kicker, title, body, check_label, check_value, steps, action, pose) = if state.phase == "cancelled" {
-            ("STOPPED · NO DISK WAS CHANGED", "Installation cancelled.", "Nothing was written to any disk. Start again whenever you are ready.".to_string(), "", String::new(), vec![], "retry", "needs-input")
+        let (kicker, title, body, check_label, check_value, steps, action, icon) = if state.phase == "cancelled" {
+            ("STOPPED · NO DISK WAS CHANGED", "Installation cancelled.", "Nothing was written to any disk. Start again whenever you are ready.".to_string(), "", String::new(), vec![], "retry", "info-circle")
         } else if !state.firmware.uefi {
             (
                 "STOPPED BEFORE ANY DISK CHANGE",
@@ -528,7 +524,7 @@ impl App {
                 vec!["Restart and open the boot menu (often F12, F11 or Esc).", "Choose the UEFI entry for this USB drive or network boot.", "If there is none, enable UEFI boot in the firmware settings."],
                 // A BIOS boot cannot request the firmware settings screen.
                 "restart",
-                "needs-input",
+                "device-desktop-cog",
             )
         } else if state.firmware.secure_boot || error.contains("Secure Boot") {
             (
@@ -539,10 +535,10 @@ impl App {
                 "Enabled".to_string(),
                 vec!["Restart into the firmware settings.", "Turn Secure Boot off, often under Security or Boot.", "Save, then start this installer again."],
                 "firmware",
-                "needs-input",
+                "device-desktop-cog",
             )
         } else {
-            ("STOPPED BEFORE ANY DISK CHANGE", "The installer could not continue.", format!("{}. None of your disks have been touched.", error.trim_end_matches('.')), "", String::new(), vec!["Open the details to see what happened.", "Fix the cause, for example the network connection.", "Choose Try again."], "retry", "sorry")
+            ("STOPPED BEFORE ANY DISK CHANGE", "The installer could not continue.", format!("{}. None of your disks have been touched.", error.trim_end_matches('.')), "", String::new(), vec!["Open the details to see what happened.", "Fix the cause, for example the network connection.", "Choose Try again."], "retry", "alert-triangle")
         };
         store.set_stop_kicker(s(kicker));
         store.set_stop_title(s(title));
@@ -551,7 +547,7 @@ impl App {
         store.set_stop_check_value(s(check_value));
         store.set_stop_steps(model(store.get_stop_steps(), steps.into_iter().map(s).collect()));
         store.set_stop_action(s(action));
-        store.set_stop_pose(s(pose));
+        store.set_stop_icon(s(icon));
         store.set_fail_title(s("Installation stopped."));
         store.set_fail_message(s(if error.is_empty() { "The installation worker stopped." } else { error.as_str() }));
         store.set_fail_touched(state.disk_touched);
@@ -595,5 +591,58 @@ impl App {
             store.set_wifi_selected(-1);
         }
         store.set_wifi(model(store.get_wifi(), rows));
+    }
+}
+
+/// The system check at a glance, for its card's header: a few words and a
+/// state on Mark's scale (1 checking, 0 ready, 3 your move, 4 a problem). A
+/// missing network leads, as the welcome screen offers its fix beside it. A
+/// test build accepted already keeps its warning on its row but asks no more.
+fn check_status(checks: &[Check], phase: &str, running: bool, online: bool) -> (String, i32) {
+    if running {
+        return ("checking…".into(), 1);
+    }
+    let asks = |check: &&Check| check.label != "Release" || matches!(phase, "development" | "preflight");
+    let count = |state: i32| checks.iter().filter(asks).filter(|check| check.state == state).count();
+    let (problems, warnings) = (count(4), count(3));
+    let plural = |n: usize, noun: &str| format!("{n} {noun}{}", if n == 1 { "" } else { "s" });
+    let state = if problems > 0 { 4 } else if warnings > 0 || !online { 3 } else { 0 };
+    let words = if !online {
+        "needs a network".into()
+    } else if problems > 0 {
+        plural(problems, "problem")
+    } else if warnings > 0 {
+        plural(warnings, "warning")
+    } else {
+        "ready to install".into()
+    };
+    (words, state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(label: &str, state: i32) -> Check {
+        Check { label: s(label), state, ..Check::default() }
+    }
+
+    #[test]
+    fn the_check_status_counts_what_asks_for_you() {
+        let ready = [check("Firmware", 0), check("Network", 0), check("Release", 0), check("Hardware", 2)];
+        assert_eq!(check_status(&ready, "setup", false, true), ("ready to install".into(), 0));
+        assert_eq!(check_status(&ready, "loading", true, true), ("checking…".into(), 1));
+        let warned = [check("Network", 3), check("Memory", 3), check("Graphics", 2)];
+        assert_eq!(check_status(&warned, "setup", false, true), ("2 warnings".into(), 3));
+        assert_eq!(check_status(&warned, "setup", false, false), ("needs a network".into(), 3));
+        let blocked = [check("Graphics", 4), check("Memory", 3)];
+        assert_eq!(check_status(&blocked, "setup", false, true), ("1 problem".into(), 4));
+        // Offline and unverified: the network leads, in a problem's tone.
+        let preflight = [check("Network", 3), check("Release", 4)];
+        assert_eq!(check_status(&preflight, "preflight", false, false), ("needs a network".into(), 4));
+        // A test build asks once; accepted, its row keeps the warning.
+        let test_build = [check("Release", 3), check("Disks", 0)];
+        assert_eq!(check_status(&test_build, "development", false, true), ("1 warning".into(), 3));
+        assert_eq!(check_status(&test_build, "setup", false, true), ("ready to install".into(), 0));
     }
 }

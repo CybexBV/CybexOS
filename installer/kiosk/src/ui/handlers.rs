@@ -133,7 +133,6 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         }
         this.update_account(&store, "", "");
     });
-    store.on_wiz_art(|name, ppu, size| crate::wiz::art(&name, ppu, size));
     let filter_store = window.as_weak();
     store.on_filter_name(move |text, caret| {
         let _ = &filter_store;
