@@ -1,9 +1,7 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # The [cybexos] repository's signing keys for pacman (docs/arch.md). The
 # key files are the public half of the offline release key, exported by the
-# release maintainer into this folder. Until they are there the build stops
-# ("cybexos.gpg was not found"), so an empty or made-up keyring can never be
-# published.
+# release maintainer into this folder (private key stays offline).
 pkgname=cybexos-keyring
 pkgver=20261219
 pkgrel=1
