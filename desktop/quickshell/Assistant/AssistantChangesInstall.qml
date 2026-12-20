@@ -47,6 +47,7 @@ Rectangle {
     function retry() {
         if (sent)
             return;
+        Assistant.focusRequested = true;
         sent = true;
         Assistant.request("app.retry", { turn: root.turnId, id: root.install.id }, (result, error) => {
             if (error) {
@@ -60,6 +61,7 @@ Rectangle {
     function undo() {
         if (sent || !install.change)
             return;
+        Assistant.focusRequested = true;
         sent = true;
         Assistant.undoChanges([install.change], () => { if (root) root.sent = false; });
     }

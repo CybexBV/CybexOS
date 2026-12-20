@@ -2270,6 +2270,9 @@ Singleton {
     // moment it finishes.
     function adopt(next) {
         const wasVisible = boxInView();
+        // Replacing a running turn with its result briefly hides the
+        // working panel. Keep its keyboard only for a visible reply.
+        const hadFocus = wasVisible && workingOpen && focusRequested;
         if (next)
             dropDeltas(next.id);
         const previous = turn;
@@ -2331,6 +2334,8 @@ Singleton {
         unread = !workingOpen || !here || GameMode.active || historyOpen || composing;
         replyOpen = !unread;
         workingOpen = false;
+        if (replyOpen && hadFocus)
+            focusRequested = true;
         if (!appFinished && next.status === "completed" && Settings.assistantSpeak && !unread)
             speak();
     }
