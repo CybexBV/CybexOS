@@ -243,6 +243,8 @@ export component Chip inherits Rectangle {
             tint: root.warn ? Theme.amber : touch.has-hover ? Theme.ink : Theme.fog;
         }
         if root.text != "": Text {
+            max-width: 128px;
+            overflow: elide;
             text: root.text;
             font-size: 14px;
             color: root.warn ? Theme.amber : touch.has-hover ? Theme.ink : Theme.fog;

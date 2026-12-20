@@ -22,8 +22,8 @@ from .software import ATTRIBUTE
 # The base operating systems a fresh installation can choose (owner's
 # decision, 2026-12-19): key, name, description. NixOS stays the default.
 BASES = (
-    ('nixos', 'NixOS', 'Declarative system with pinned releases and preloaded packages.'),
-    ('arch', 'Arch Linux', 'Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.'),
+    ('nixos', 'NixOS', 'Software versions are tested together and stay consistent between releases. Choose this if you prefer fewer changes.'),
+    ('arch', 'Arch Linux', 'Get newer software and drivers sooner. Frequent changes can mean occasional issues after an update.'),
 )
 BASE_KEYS = tuple(key for key, _, _ in BASES)
 DEFAULT_BASE = 'nixos'

@@ -116,9 +116,9 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
     vec![
         ("01-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), none),
         ("02-welcome", json!({}), none),
-        // The base system: Arch Linux chosen, and its sheet.
-        ("02a-welcome-arch", json!({"draft": {"base": "arch"}}), none),
-        ("02b-base-sheet", json!({}), |store| store.invoke_open_sheet(SharedString::from("base"))),
+        ("02a-system", json!({"draft": {"screen": "system"}}), none),
+        ("02b-system-arch", json!({"draft": {"screen": "system", "base": "arch"},
+            "network": {"kind": "wifi", "name": "Lovelace Research Laboratory 5G"}}), none),
         ("03-welcome-development", json!({"phase": "development", "message": "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk.", "disks": []}), none),
         // After consenting to an unreleased build: still marked as a test build.
         ("03a-welcome-test-build", json!({"unreleased": true}), none),

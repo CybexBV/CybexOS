@@ -60,8 +60,8 @@ class FeatureListTests(unittest.TestCase):
         self.assertIs(installer.BASE_KEYS, install_features.BASE_KEYS)
         self.assertIs(daemon.BASES, install_features.BASES)
         self.assertEqual(dict((key, text) for key, _, text in install_features.BASES), {
-            'nixos': 'Declarative system with pinned releases and preloaded packages.',
-            'arch': 'Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.'})
+            'nixos': 'Software versions are tested together and stay consistent between releases. Choose this if you prefer fewer changes.',
+            'arch': 'Get newer software and drivers sooner. Frequent changes can mean occasional issues after an update.'})
         self.assertEqual(install_features.base(None), 'nixos')
         self.assertEqual(install_features.base('arch'), 'arch')
         for value in ('Arch', 'debian', '', 1, ['arch']):

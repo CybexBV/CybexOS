@@ -1,0 +1,167 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Store, Choice } from "../store.slint";
+import { Icon, Lead, Btn, Row, Tag } from "../widgets.slint";
+import { Footer } from "shared.slint";
+
+component SystemCard inherits Row {
+    in property <Choice> option;
+    property <bool> arch: root.option.key == "arch";
+    property <string> updates: root.arch ? "Rolling updates" : "Stable releases";
+    property <string> install: root.arch ? "Downloads the system during installation." : "Most packages are on the installation media.";
+    width: 564px;
+    row-height: 382px;
+    selected: root.option.selected;
+    accessible-role: radio-button;
+    accessible-label: root.option.label;
+    accessible-description: root.updates + ". " + root.option.detail + " " + root.install;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    clicked => { Store.choose-base(root.option.key); }
+    background: root.selected ? Theme.accent-soft : Theme.card;
+    border-radius: 18px;
+    border-width: 1.5px;
+    border-color: root.selected ? Theme.accent : Theme.line-2;
+    Rectangle {
+        x: 32px;
+        y: 32px;
+        width: 54px;
+        height: 54px;
+        border-radius: 14px;
+        background: root.selected ? Theme.accent-tint : Theme.bg-deep;
+        Icon {
+            d: root.arch ? Icons.refresh : Icons.shield;
+            size: 28px;
+            tint: root.selected ? Theme.accent : Theme.fog;
+        }
+    }
+    Rectangle {
+        x: parent.width - 58px;
+        y: 46px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        border-width: root.selected ? 0px : 1.5px;
+        border-color: Theme.faint;
+        background: root.selected ? Theme.accent : transparent;
+        if root.selected: Icon {
+            d: Icons.check;
+            tint: Theme.accent-ink;
+            size: 16px;
+        }
+    }
+    HorizontalLayout {
+        x: 32px;
+        y: 108px;
+        height: 42px;
+        alignment: start;
+        spacing: 16px;
+        Text {
+            text: root.option.label;
+            font-size: 32px;
+            font-weight: 700;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        if !root.arch: Rectangle {
+            width: badge.width;
+            badge := Tag { text: "Recommended"; tone: "accent"; }
+        }
+    }
+    Text {
+        x: 32px;
+        y: 162px;
+        text: root.updates;
+        color: Theme.ink;
+        font-size: 20px;
+        font-weight: 500;
+    }
+    Lead {
+        x: 32px;
+        y: 200px;
+        width: parent.width - 64px;
+        text: root.option.detail;
+    }
+    Rectangle {
+        x: 32px;
+        y: 298px;
+        width: parent.width - 64px;
+        height: 1px;
+        background: Theme.line-2;
+    }
+    Icon {
+        x: 32px;
+        y: 330px;
+        d: root.arch ? Icons.download : Icons.usb;
+        tint: Theme.fog;
+        size: 20px;
+    }
+    Text {
+        x: 64px;
+        y: 328px;
+        text: root.install;
+        font-size: 16px;
+        color: Theme.fog;
+    }
+}
+
+export component SystemScreen inherits Rectangle {
+    width: 1280px;
+    height: 800px;
+    keys := FocusScope {
+        enabled: Store.sheet == "";
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (Store.sheet != "" || event.repeat) { return reject; }
+            if (event.text == Key.Return) {
+                Store.navigate("disk");
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                Store.navigate("welcome");
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                Store.choose-base(event.text == Key.LeftArrow ? "nixos" : "arch");
+                return accept;
+            }
+            return reject;
+        }
+        Text {
+            x: 64px;
+            y: 100px;
+            text: "Choose your operating system.";
+            font-size: 40px;
+            font-weight: 700;
+            letter-spacing: -1px;
+            color: Theme.ink;
+        }
+        Lead {
+            x: 64px;
+            y: 156px;
+            width: 1152px;
+            text: "Both run the same Cybex OS desktop. The main difference is how you get software updates.";
+        }
+        HorizontalLayout {
+            x: 64px;
+            y: 228px;
+            spacing: 24px;
+            for base in Store.bases: SystemCard { option: base; }
+        }
+        Footer {
+            note: "Switching systems later requires a fresh installation.";
+            note-icon: Icons.info;
+            back => { Store.navigate("welcome"); }
+            Btn {
+                x: 1216px - self.width;
+                y: 18px;
+                kind: "primary";
+                text: "Continue";
+                icon: Icons.right;
+                icon-right: true;
+                clicked => { Store.navigate("disk"); }
+            }
+        }
+    }
+    init => { keys.focus(); }
+}

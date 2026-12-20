@@ -120,13 +120,20 @@ screen restart, whether for a keyboard change, a crash or Ctrl+Alt+Backspace
 unit uses `KillMode=process`, and the worker keeps installing if its output is
 lost, so a restarted screen or service never interrupts an installation.
 
-The flow is **Welcome → Disk → You → Software → Review → Installing → Done**:
+The flow is **Welcome → System → Disk → You → Software → Review → Installing → Done**:
 
 - **Welcome** sets the language and keyboard and shows the system check:
   firmware (UEFI, Secure Boot), network, release, disks, graphics and memory.
   Final media use **Get started**, with no beta/test-build prompt; the release
   row reads "Bundled installation source, verified". Without a network, **Connect to Wi-Fi** opens
   the network sheet, which uses the desktop's own NetworkManager helper.
+- **System** chooses the operating system under the same Cybex OS desktop.
+  **NixOS** is selected by default. It uses stable releases with package
+  versions tested together and most packages on the installation media.
+  **[Arch Linux](arch.md)** downloads the system during installation and
+  gets newer software through rolling updates. Changes arrive more often
+  and can occasionally cause issues. You can change your choice on Review.
+  After installation, switching systems requires a fresh installation.
 - **Disk** lists usable whole disks with model, size and contents; the only
   usable disk is preselected. **More options** shows serial numbers and the
   disks that cannot be used, with the reason. Encryption (LUKS2) is on by

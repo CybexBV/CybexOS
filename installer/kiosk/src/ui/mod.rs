@@ -258,7 +258,7 @@ impl App {
         // Routing: the worker's phase decides, the draft picks the setup step.
         let screen = match state.phase.as_str() {
             "setup" => match draft.screen.as_str() {
-                "disk" | "account" | "software" => draft.screen.clone(),
+                "system" | "disk" | "account" | "software" => draft.screen.clone(),
                 _ => "welcome".into(),
             },
             "review" => "review".into(),
@@ -285,8 +285,6 @@ impl App {
         store.set_layout_name(s(layout.map_or(draft.layout.as_str(), |l| l.1.as_str())));
         store.set_layout_code(s(draft.layout.to_uppercase()));
         let bases = self.statics.base_choices();
-        let base = bases.iter().find(|b| b.0 == draft.base);
-        store.set_base_name(s(base.map_or(draft.base.as_str(), |b| b.1.as_str())));
         store.set_arch(draft.arch());
         store.set_bases(model(store.get_bases(),
             bases

@@ -36,8 +36,8 @@ pub struct Static {
 
 /// The base systems a daemon without its own list offers (lifecycle/cybexos/install_features.py).
 const BASES: [(&str, &str, &str); 2] = [
-    ("nixos", "NixOS", "Declarative system with pinned releases and preloaded packages."),
-    ("arch", "Arch Linux", "Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation."),
+    ("nixos", "NixOS", "Software versions are tested together and stay consistent between releases. Choose this if you prefer fewer changes."),
+    ("arch", "Arch Linux", "Get newer software and drivers sooner. Frequent changes can mean occasional issues after an update."),
 ];
 
 impl Static {

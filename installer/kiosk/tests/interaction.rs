@@ -950,46 +950,58 @@ fn summary(rows: slint::ModelRc<cybexos_installer::SummaryRow>) -> Vec<cybexos_i
 }
 
 #[test]
-fn the_base_system_is_a_welcome_choice_screen_readers_hear() {
+fn choose_the_system_between_welcome_and_disk() {
     let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "welcome"}), true);
     let store = ui.global::<Store>();
-    assert_eq!(store.get_screen(), "welcome");
-    // A named combobox with its value, like Language and Keyboard.
-    let pick = node(&ui, AccessibleRole::Combobox, "Base system");
-    assert_eq!(pick.said(Said::Value), "NixOS", "NixOS is the default");
-    pick.activate();
-    assert_eq!(store.get_sheet(), "base");
-    draw(&surface);
-    // Two exclusive choices, each with its description.
+    let screen = |name| serde_json::json!({"action": "draft", "values": {"screen": name}});
+    let arch = serde_json::json!({"action": "draft", "values": {"base": "arch"}});
+    let nixos = serde_json::json!({"action": "draft", "values": {"base": "nixos"}});
+    let refresh = |base: &str| {
+        app.borrow_mut().apply_state(state_from(serde_json::json!({
+            "type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
+            "network": {"connected": true}, "draft": {"screen": "system", "base": base}
+        })));
+        draw(&surface);
+    };
+
+    key(&ui, &surface, Key::Return);
+    assert_eq!(sent.take(), [screen("system")]);
+    refresh("nixos");
+    assert_eq!(store.get_screen(), "system");
     let bases = nodes(&ui, AccessibleRole::RadioButton);
     assert_eq!(bases.iter().map(Node::label).collect::<Vec<_>>(), ["NixOS", "Arch Linux"]);
     assert_eq!(bases.iter().map(Node::checked).collect::<Vec<_>>(), [true, false]);
-    assert_eq!(bases[0].said(Said::Description), "Declarative system with pinned releases and preloaded packages.");
-    assert_eq!(bases[1].said(Said::Description),
-               "Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.");
-    // Choosing the current base sends nothing; Arch Linux changes the draft.
+    assert!(bases[0].said(Said::Description).contains("Stable releases"));
+    assert!(bases[1].said(Said::Description).contains("Rolling updates"));
+    assert!(bases[1].said(Said::Description).contains("Downloads the system"));
     bases[0].activate();
-    assert_eq!(sent.take(), Vec::<serde_json::Value>::new());
-    store.invoke_open_sheet("base".into());
-    draw(&surface);
-    nodes(&ui, AccessibleRole::RadioButton)[1].activate();
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "arch"}})]);
-    assert!(store.get_sheet().is_empty(), "a choice closes the sheet");
-    // The daemon's next snapshot carries the new base.
-    app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
-        "phase": "setup", "network": {"connected": true}, "draft": {"screen": "welcome", "base": "arch", "profiles": ["development"]},
-        "software": {"profiles": ["development"], "online": true}})));
-    draw(&surface);
+    assert!(sent.take().is_empty());
+    key(&ui, &surface, Key::RightArrow);
+    assert_eq!(sent.take(), [arch.clone()]);
+    refresh("arch");
     assert!(store.get_arch());
-    assert_eq!(node(&ui, AccessibleRole::Combobox, "Base system").said(Said::Value), "Arch Linux");
-    store.invoke_open_sheet("base".into());
-    draw(&surface);
     assert_eq!(nodes(&ui, AccessibleRole::RadioButton).iter().map(Node::checked).collect::<Vec<_>>(), [false, true]);
-    // From the keyboard: Tab past Close to the choices, Return picks one.
-    key(&ui, &surface, Key::Tab); // Close
-    key(&ui, &surface, Key::Tab); // NixOS
+    key(&ui, &surface, Key::LeftArrow);
+    assert_eq!(sent.take(), [nixos]);
+    refresh("nixos");
+    click(&ui, &surface, 900., 400.);
+    assert_eq!(sent.take(), [arch]);
+    refresh("arch");
+    node(&ui, AccessibleRole::Button, "Continue").activate();
+    draw(&surface);
+    assert_eq!(sent.take(), [screen("disk")]);
+    key(&ui, &surface, Key::Escape);
+    assert_eq!(sent.take(), [screen("system")]);
+    assert!(store.get_arch());
+    key(&ui, &surface, Key::Escape);
+    assert_eq!(sent.take(), [screen("welcome")]);
+    node(&ui, AccessibleRole::Button, "Get started").activate();
+    draw(&surface);
+    assert_eq!(sent.take(), [screen("system")]);
     key(&ui, &surface, Key::Return);
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "nixos"}})]);
+    assert_eq!(sent.take(), [screen("disk")]);
+    node(&ui, AccessibleRole::Button, "Back").activate();
+    assert_eq!(sent.take(), [screen("system")]);
 }
 
 #[test]

@@ -19,8 +19,8 @@ libseat backend through logind rather than direct device access as root.
 | Path | Role |
 |---|---|
 | `ui/app.slint` | window, 1280×800 canvas, top bar, screen and sheet routing |
-| `ui/screens.slint`, `ui/screens/` | welcome and system check, disk, account, software, review, installing, done, stop and failure screens |
-| `ui/sheets.slint` | Wi-Fi, keyboard, language, base system (NixOS or Arch Linux), menu, log and USB save, Customize apps, NVIDIA driver, time zone picker |
+| `ui/screens.slint`, `ui/screens/` | welcome and system check, operating system, disk, account, software, review, installing, done, stop and failure screens |
+| `ui/sheets.slint` | Wi-Fi, keyboard, language, base system (from Review), menu, log and USB save, Customize apps, NVIDIA driver, time zone picker |
 | `ui/store.slint` | the `Store` global: every property the screens show and every request they make |
 | `ui/widgets.slint`, `ui/theme.slint` | controls and brand tokens; `KeyFocus` and `PressArea` keep focus rings to keyboard use |
 | `ui/wiz.slint`, `src/wiz.rs` | Whiz, the assistant's character, on the welcome, software, installing, done, stop and failure screens; `src/wiz.rs` draws his pictures (`assets/wiz`) once per size |

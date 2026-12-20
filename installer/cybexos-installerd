@@ -59,7 +59,7 @@ LANGUAGES = [
 # The release's software catalogue (desktop/software). The package sets this;
 # a source checkout finds its own copy, for previews and tests.
 SOFTWARE = Path(os.environ.get('CYBEXOS_INSTALLER_SOFTWARE') or Path(__file__).resolve().parents[1] / 'desktop/software')
-SCREENS = ('welcome', 'disk', 'account', 'software')
+SCREENS = ('welcome', 'system', 'disk', 'account', 'software')
 DRAFT_STRINGS = {'screen': 64, 'disk': 64, 'fullName': 64, 'username': 31, 'hostname': 31,
                  'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16, 'base': 16}
 DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen')
