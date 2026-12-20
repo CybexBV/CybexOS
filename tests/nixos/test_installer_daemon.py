@@ -648,7 +648,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         static = await self.until(lambda m: m['type'] == 'static')
         self.assertEqual([entry[0] for entry in static['bases']], ['nixos', 'arch'])
         self.assertEqual(static['bases'][1][2],
-                         'Rolling Arch packages, Btrfs snapshots with automatic rollback; downloads during installation.')
+                         'Get newer software and drivers sooner. Frequent changes can mean occasional issues after an update.')
         state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
         self.assertEqual(state['draft']['base'], 'nixos')
         self.service.state['network']['connected'] = True
@@ -664,7 +664,10 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(nixos['features']['proprietary'])
 
         # Arch downloads everything while it installs: no medium estimates, ids instead of attributes.
-        service.change_draft({'base': 'arch'})
+        await self.send(action='draft', values={'screen': 'system', 'base': 'arch'})
+        await self.until(lambda m: m['type'] == 'state' and m['draft']['screen'] == 'system' and m['draft']['base'] == 'arch')
+        restarted = daemon.Daemon([], network_helper='')
+        self.assertEqual((restarted.draft['screen'], restarted.draft['base']), ('system', 'arch'))
         arch = service.software()
         self.assertEqual(arch['summary']['downloadBytes'], 0)
         self.assertEqual(arch['summary']['base'], 'arch')

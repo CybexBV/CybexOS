@@ -39,7 +39,7 @@ export component WelcomeScreen inherits Rectangle {
             Rectangle { height: 14px; }
             Heading { text: "Let's make this\ncomputer yours."; }
             Rectangle { height: 14px; }
-            Lead { text: "Three short steps, then a review. Your disks stay untouched until you confirm."; }
+            Lead { text: "Four short steps, then a review. Your disks stay untouched until you confirm."; }
             Rectangle { height: 30px; }
             Pick {
                 label: "LANGUAGE";
@@ -53,13 +53,6 @@ export component WelcomeScreen inherits Rectangle {
                 name: "Keyboard layout";
                 value: Store.layout-name;
                 clicked => { Store.open-sheet("keyboard"); }
-            }
-            Rectangle { height: 10px; }
-            Pick {
-                label: "SYSTEM";
-                name: "Base system";
-                value: Store.base-name;
-                clicked => { Store.open-sheet("base"); }
             }
             Rectangle { height: 10px; }
             Field {

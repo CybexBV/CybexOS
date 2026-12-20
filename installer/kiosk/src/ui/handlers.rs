@@ -52,8 +52,8 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         store.set_sheet(s(""));
     });
     on!(on_start, |this, store| {
-        store.set_screen(s("disk"));
-        this.draft(json!({"screen": "disk"}));
+        store.set_screen(s("system"));
+        this.draft(json!({"screen": "system"}));
     });
     on!(on_accept_development, |this, store| {
         let _ = &store;
