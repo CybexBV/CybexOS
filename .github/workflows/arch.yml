@@ -129,18 +129,21 @@ jobs:
             -e TMPDIR=/tmp \
             -e XDG_RUNTIME_DIR=/xdg \
             -e CYBEXOS_TEST_FONTS_ETC=/etc/fonts \
+            -e CYBEXOS_TEST_MESA=/usr \
             -w /src \
             archlinux:base-devel \
             bash -euo pipefail -c '
-              pacman -Syu --noconfirm --needed python fontconfig noto-fonts ttf-jetbrains-mono \
+              pacman -Syu --noconfirm --needed base-devel cmake git grim wtype luajit wl-clipboard \
+                libcap matugen mesa python fontconfig noto-fonts ttf-jetbrains-mono \
                 dbus jq sway qt6-base qt6-declarative qt6-multimedia qt6-websockets qt6-5compat \
-                qt6-svg qt6-shadertools qt6-wayland python-gobject python-pillow python-dbus \
-                python-websockets nodejs
+                qt6-svg qt6-shadertools qt6-wayland qt6-imageformats python-gobject python-pillow \
+                python-dbus python-websockets nodejs
               if compgen -G "/bundle/quickshell-cybexos-*.pkg.tar.zst" >/dev/null; then
                 pacman -U --noconfirm /bundle/quickshell-cybexos-*.pkg.tar.zst
               else
                 pacman -S --noconfirm quickshell
               fi
+              setcap -r /usr/bin/sway
               useradd -m tester
               chown tester:tester /xdg
               chmod 1777 /tmp

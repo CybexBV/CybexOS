@@ -353,7 +353,7 @@ def main():
             if args.makepkg:
                 cmd = ['makepkg', '--cleanbuild', '--nosign', '--noconfirm']
                 if args.syncdeps:
-                    cmd.append('--syncdeps')
+                    cmd.extend(['--syncdeps', '--rmdeps'])
             else:
                 cmd = ['extra-x86_64-build', '--']
                 for dep in sorted({path for name in deps for path in built[name]}):

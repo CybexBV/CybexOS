@@ -19,10 +19,12 @@ arch=('x86_64')
 url='https://github.com/peteonrails/voxtype'
 license=('MIT')
 depends=('alsa-lib' 'vulkan-icd-loader' 'onnxruntime' 'oniguruma' 'sqlite'
-  'wtype' 'wl-clipboard' 'libnotify')
+  'openssl-3' 'wtype' 'wl-clipboard' 'libnotify')
 makedepends=('git' 'cargo' 'cmake' 'clang' 'pkgconf' 'vulkan-headers' 'shaderc' 'glslang')
 provides=('voxtype')
 conflicts=('voxtype')
+# makepkg's GCC -flto=auto breaks lld linking ring's C static archive.
+options=('!lto')
 source=("voxtype::git+https://github.com/peteonrails/voxtype.git#commit=${_commit}"
         '01-comma-separated-languages.patch'
         '02-parakeet-sliding-window.patch'
@@ -43,19 +45,36 @@ _features='gpu-vulkan,parakeet-load-dynamic,moonshine,sensevoice,paraformer,dolp
 
 prepare() {
   cd "$srcdir/voxtype" || return 1
-  local patch
+  local patch rte patched=0
   for patch in "$srcdir"/0[1-4]-*.patch; do
     patch -p1 <"$patch"
   done
+  export CARGO_HOME="$srcdir/cargo-home"
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  # whisper-rs-sys's rte.glsl has no include guard, so copy_to_quant.comp emits
+  # OpExecutionMode RoundingModeRTE 16 twice and newer spirv-opt rejects it.
+  for rte in "$CARGO_HOME"/registry/src/*/whisper-rs-sys-*/whisper.cpp/ggml/src/ggml-vulkan/vulkan-shaders/rte.glsl; do
+    [[ -f $rte ]] || continue
+    if ! grep -q 'GGML_VK_RTE_GLSL' "$rte"; then
+      printf '#ifndef GGML_VK_RTE_GLSL\n#define GGML_VK_RTE_GLSL\n%s\n#endif\n' "$(cat "$rte")" >"$rte"
+    fi
+    patched=1
+  done
+  if (( ! patched )); then
+    printf 'voxtype-cybexos: whisper-rs-sys rte.glsl not found under %s\n' "$CARGO_HOME" >&2
+    return 1
+  fi
 }
 
 build() {
   cd "$srcdir/voxtype" || return 1
+  export CARGO_HOME="$srcdir/cargo-home"
   export GGML_SSE42=ON GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON
   export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=x86-64-v3"
-  # Arch's own onnxruntime and system libraries, not bundled copies.
+  # Arch's own onnxruntime, openssl-3 (openssl-sys 0.9.111 rejects OpenSSL 4) and system libraries.
   export ORT_LIB_LOCATION=/usr/lib ORT_DYLIB_PATH=/usr/lib/libonnxruntime.so
+  export PKG_CONFIG_PATH="/usr/lib/openssl-3/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  export OPENSSL_INCLUDE_DIR=/usr/include/openssl-3 OPENSSL_LIB_DIR=/usr/lib/openssl-3
   export RUSTONIG_SYSTEM_LIBONIG=1 LIBSQLITE3_SYS_USE_PKG_CONFIG=1
   CARGO_TARGET_DIR=target cargo build --frozen --release --features "$_features"
 }

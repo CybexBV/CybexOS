@@ -172,13 +172,16 @@ QML
     arch/system/pacman/hooks/91-cybexos-qmlc-remove.hook
 
   # The session's user services, wanted by hyprland-session.target as NixOS's
-  # wantedBy does. Arch's hypridle owns its unit; Cybex OS adds a drop-in.
+  # wantedBy does. Arch's hyprland and hypridle own their units; Cybex OS
+  # adds drop-ins instead of replacing them.
   cd arch/system/systemd/user || return 1
-  for unit in hyprland-session.target quickshell.service cybexos-xsettings.service \
+  for unit in quickshell.service cybexos-xsettings.service \
       cybexos-session-lock.service external-monitor-toggle.service \
       cybexos-backup.service cybexos-backup.timer; do
     install -Dm644 "$unit" "$pkgdir/usr/lib/systemd/user/$unit"
   done
+  install -Dm644 hyprland-session.target.d/90-cybexos.conf \
+    "$pkgdir/usr/lib/systemd/user/hyprland-session.target.d/90-cybexos.conf"
   install -Dm644 hypridle.service.d/90-cybexos.conf \
     "$pkgdir/usr/lib/systemd/user/hypridle.service.d/90-cybexos.conf"
   install -d "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants"
