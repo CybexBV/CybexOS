@@ -516,6 +516,455 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
                 expected_root_id='snapB',
             )
 
+    def test_maintenance_cleans_initial_root_aborted_intents_and_orphans_while_protecting(self):
+        roots = self.root / 'btrfs-orphans/@roots'
+        efi = self.root / 'efi-orphans'
+        efi.mkdir()
+        now_ts = 120 * 86400
+
+        # Initial root `1` (no deployment.json, only EFI manifest) older than 30 days.
+        init_root = roots / '1'
+        (init_root / 'boot').mkdir(parents=True)
+        (init_root / 'boot/vmlinuz-linux').write_bytes(b'k-init')
+        (init_root / 'boot/initramfs-linux.img').write_bytes(b'i-init')
+        arch_boot.install_snapshot_blobs(
+            efi, init_root, '1', cybexos_version='2.0.0',
+            kernel_version='6.13.0', root_uuid='u1', created_at=now_ts - 90 * 86400,
+        )
+        (roots / '1-base').mkdir(parents=True)
+
+        # 6 confirmed updates tx[0..5] so keepConfirmed=5 retains tx[1..5] + tx[0] (fallback of tx[1]),
+        # while initial root `1` is unprotected and older than 30 days!
+        tx_ids = [f'{i + 10:032x}' for i in range(6)]
+        for idx, tx_id in enumerate(tx_ids):
+            snap = roots / tx_id
+            (snap / 'boot').mkdir(parents=True)
+            (snap / 'boot/vmlinuz-linux').write_bytes(f'k-{idx}'.encode())
+            (snap / 'boot/initramfs-linux.img').write_bytes(f'i-{idx}'.encode())
+            created = now_ts - (6 - idx) * 10 * 86400
+            arch_boot.install_snapshot_blobs(
+                efi, snap, tx_id, cybexos_version=f'2.0.{idx + 1}',
+                kernel_version='6.13.1', root_uuid='u1', created_at=created,
+            )
+            tx_dir = self.state / 'transactions' / tx_id
+            tx_dir.mkdir(parents=True)
+            atomic(tx_dir / 'deployment.json', {
+                'id': tx_id, 'snapshotId': tx_id,
+                'previousSnapshotId': tx_ids[idx - 1] if idx > 0 else '1',
+                'createdAt': created, 'scope': 'both',
+            })
+            atomic(tx_dir / 'good.json', {'at': created})
+            (roots / f'{tx_id}-base').mkdir(parents=True)
+
+        # tx[0] is older than 30d, and tx[1] protects tx[0] as previousSnapshotId,
+        # so mark tx[0] already retired OR add 7th confirmed so tx[0] is also retired/old:
+        # Here make tx[0] older than 30d and give tx[1] previousSnapshotId=tx[1] so `1` is unprotected!
+        atomic(self.state / 'transactions' / tx_ids[1] / 'deployment.json', {
+            'id': tx_ids[1], 'snapshotId': tx_ids[1],
+            'previousSnapshotId': tx_ids[1],
+            'createdAt': now_ts - 50 * 86400, 'scope': 'both',
+        })
+        atomic(self.state / 'transactions' / tx_ids[0] / 'deployment.json', {
+            'id': tx_ids[0], 'snapshotId': tx_ids[0],
+            'previousSnapshotId': '1',
+            'createdAt': now_ts - 80 * 86400, 'scope': 'both',
+        })
+
+        # Aborted staging candidate with intent.json (older than ABANDONED) -> eligible!
+        aborted_old_id = 'a' * 32
+        (roots / aborted_old_id).mkdir(parents=True)
+        aborted_old_dir = self.state / 'transactions' / aborted_old_id
+        aborted_old_dir.mkdir(parents=True)
+        atomic(aborted_old_dir / 'intent.json', {
+            'schema': 1, 'id': aborted_old_id, 'snapshotId': aborted_old_id,
+            'createdAt': now_ts - 5 * 86400,
+        })
+
+        # Recent aborted staging candidate with intent.json (< ABANDONED) -> protected!
+        aborted_fresh_id = 'b' * 32
+        (roots / aborted_fresh_id).mkdir(parents=True)
+        aborted_fresh_dir = self.state / 'transactions' / aborted_fresh_id
+        aborted_fresh_dir.mkdir(parents=True)
+        atomic(aborted_fresh_dir / 'intent.json', {
+            'schema': 1, 'id': aborted_fresh_id, 'snapshotId': aborted_fresh_id,
+            'createdAt': now_ts - 3600,
+        })
+
+        # Arbitrary user-created @roots/* subvolumes MUST NEVER be deleted!
+        user_backup = roots / 'user-manual-backup'
+        user_backup.mkdir(parents=True)
+        old_mtime = now_ts - 10 * 86400
+        os.utime(user_backup, (old_mtime, old_mtime))
+
+        user_backup_base = roots / 'user-manual-backup-base'
+        user_backup_base.mkdir(parents=True)
+        os.utime(user_backup_base, (old_mtime, old_mtime))
+
+        # Demonstrably Cybex-managed orphan with EFI manifest -> eligible once old!
+        efi_orphan = roots / 'efi-orphan-snap'
+        (efi_orphan / 'boot').mkdir(parents=True)
+        (efi_orphan / 'boot/vmlinuz-linux').write_bytes(b'k-orphan')
+        (efi_orphan / 'boot/initramfs-linux.img').write_bytes(b'i-orphan')
+        arch_boot.install_snapshot_blobs(
+            efi, efi_orphan, 'efi-orphan-snap', cybexos_version='2.0.0',
+            kernel_version='6.13.0', root_uuid='u1', created_at=now_ts - 90 * 86400,
+        )
+
+        # Dangling old `-base` snapshot belonging to a known Cybex transaction -> eligible!
+        retired_tx_id = 'c' * 32
+        retired_tx_dir = self.state / 'transactions' / retired_tx_id
+        retired_tx_dir.mkdir(parents=True)
+        atomic(retired_tx_dir / 'intent.json', {
+            'schema': 1, 'id': retired_tx_id, 'snapshotId': retired_tx_id,
+            'baseSnapshotId': f'{retired_tx_id}-base', 'createdAt': now_ts - 15 * 86400,
+        })
+        atomic(retired_tx_dir / 'retired.json', {'at': now_ts - 10 * 86400})
+        dangling_base = roots / f'{retired_tx_id}-base'
+        dangling_base.mkdir(parents=True)
+        os.utime(dangling_base, (old_mtime, old_mtime))
+
+        active_id = tx_ids[-1]
+        deleted = []
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                deleted.append(p.name)
+                if p.exists():
+                    for child in sorted(p.rglob('*'), reverse=True):
+                        child.unlink() if child.is_file() else child.rmdir()
+                    p.rmdir()
+                return ''
+            return ''
+
+        maint = arch_maintenance.ArchMaintenance(
+            state=self.state, roots_dir=roots, live_root=self.live, efi_dir=efi,
+            run=fake_run, active_root_fn=lambda: active_id, now=lambda: now_ts,
+            check_grub_script=False,
+        )
+        preview = maint.preview()
+        self.assertIn('1', preview['snapshots'])
+        self.assertIn(tx_ids[0], preview['snapshots'])
+        self.assertIn(aborted_old_id, preview['snapshots'])
+        self.assertIn('efi-orphan-snap', preview['snapshots'])
+        self.assertIn(f'{retired_tx_id}-base', preview['snapshots'])
+        # User-created subvolumes, active, recent confirmed, and fresh intent MUST stay protected!
+        self.assertNotIn('user-manual-backup', preview['snapshots'])
+        self.assertNotIn('user-manual-backup-base', preview['snapshots'])
+        self.assertNotIn(active_id, preview['snapshots'])
+        self.assertNotIn(aborted_fresh_id, preview['snapshots'])
+        for kept_id in tx_ids[1:]:
+            self.assertNotIn(kept_id, preview['snapshots'])
+
+        cleaned = maint.clean(preview['id'], preview['token'])
+        self.assertEqual(cleaned['state'], 'done')
+        for expected in ('1', '1-base', aborted_old_id, 'efi-orphan-snap', f'{retired_tx_id}-base'):
+            self.assertIn(expected, deleted)
+        self.assertNotIn('user-manual-backup', deleted)
+        self.assertNotIn('user-manual-backup-base', deleted)
+        self.assertTrue(user_backup.is_dir())
+        self.assertTrue(user_backup_base.is_dir())
+        self.assertTrue((roots / active_id).is_dir())
+        self.assertTrue((roots / f'{active_id}-base').is_dir())
+        self.assertTrue((roots / aborted_fresh_id).is_dir())
+        self.assertTrue((aborted_old_dir / 'retired.json').is_file())
+        self.assertFalse((efi / arch_boot.SNAPSHOTS_SUBDIR / '1.json').exists())
+
+    def test_maintenance_grubenv_pending_recheck_and_grub_cfg_before_gc_blobs(self):
+        from unittest.mock import patch
+
+        roots = self.root / 'btrfs-grub-order/@roots'
+        efi = self.root / 'efi-grub-order'
+        efi.mkdir()
+        now_ts = 120 * 86400
+
+        # Create 6 confirmed snapshots so tx[0] is eligible for cleanup.
+        tx_ids = [f'{i + 30:032x}' for i in range(6)]
+        for idx, tx_id in enumerate(tx_ids):
+            snap = roots / tx_id
+            (snap / 'boot').mkdir(parents=True)
+            (snap / 'boot/vmlinuz-linux').write_bytes(f'k-ord-{idx}'.encode())
+            (snap / 'boot/initramfs-linux.img').write_bytes(f'i-ord-{idx}'.encode())
+            created = now_ts - (6 - idx) * 15 * 86400
+            arch_boot.install_snapshot_blobs(
+                efi, snap, tx_id, cybexos_version=f'2.0.{idx}',
+                kernel_version='6.13.1', root_uuid='u1', created_at=created,
+            )
+            tx_dir = self.state / 'transactions' / tx_id
+            tx_dir.mkdir(parents=True)
+            atomic(tx_dir / 'deployment.json', {
+                'id': tx_id, 'snapshotId': tx_id,
+                'previousSnapshotId': tx_ids[idx] if idx == 1 else (tx_ids[idx - 1] if idx > 0 else tx_id),
+                'createdAt': created, 'scope': 'both',
+            })
+            atomic(tx_dir / 'good.json', {'at': created})
+
+        active_id = tx_ids[-1]
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'list'):
+                return ''
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                if p.exists():
+                    for child in sorted(p.rglob('*'), reverse=True):
+                        child.unlink() if child.is_file() else child.rmdir()
+                    p.rmdir()
+                return ''
+            return ''
+
+        maint = arch_maintenance.ArchMaintenance(
+            state=self.state, roots_dir=roots, live_root=self.live, efi_dir=efi,
+            run=fake_run, active_root_fn=lambda: active_id, now=lambda: now_ts,
+            check_grub_script=False,
+        )
+
+        # 1. Snapshot referenced by live grubenv saved_entry/next_entry is protected in preview!
+        scratch_journal = self.root / 'grubenv-setup-journal.json'
+        arch_boot.arm_trial(efi, tx_ids[0], active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock', boot_id='b1')
+        preview_guarded = maint.preview()
+        self.assertNotIn(tx_ids[0], preview_guarded['snapshots'])
+        arch_boot.restore_default(efi, active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock')
+
+        # 2. Live pending.json recheck inside _resume_locked fails closed before deleting any root!
+        preview = maint.preview()
+        self.assertIn(tx_ids[0], preview['snapshots'])
+        atomic(maint.pending_path, preview | {'phase': 'snapshots'})
+        atomic(maint.pending_deploy_path, {'state': 'awaiting-boot', 'snapshotId': tx_ids[0]})
+        with self.assertRaisesRegex(Failure, 'current deployment'):
+            maint.resume()
+        self.assertTrue((roots / tx_ids[0]).is_dir())
+        maint.pending_deploy_path.unlink()
+
+        # 3. Live grubenv change before resume skips the now-protected root without wedging!
+        arch_boot.arm_trial(efi, tx_ids[0], active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock', boot_id='b2')
+        skipped_res = maint.resume()
+        self.assertEqual(skipped_res['state'], 'done')
+        self.assertIn(tx_ids[0], skipped_res.get('skippedSnapshots') or [])
+        self.assertTrue((roots / tx_ids[0]).is_dir())
+        self.assertTrue((efi / arch_boot.SNAPSHOTS_SUBDIR / f'{tx_ids[0]}.json').is_file())
+        self.assertFalse((self.state / 'transactions' / tx_ids[0] / 'retired.json').exists())
+        self.assertFalse(maint.pending_path.exists())
+        arch_boot.restore_default(efi, active_id, journal_path=scratch_journal, lock_path=self.state / 'boot.lock')
+
+        # Re-plan now that tx_ids[0] is unprotected again so step 4 exercises phase='efi' recovery.
+        preview2 = maint.preview()
+        self.assertIn(tx_ids[0], preview2['snapshots'])
+        atomic(maint.pending_path, preview2 | {'phase': 'snapshots'})
+
+        # 4. generate_grub_cfg runs BEFORE gc_blobs and surfaces Failure instead of suppressing it!
+        events: list[str] = []
+        orig_gen = arch_boot.generate_grub_cfg
+        orig_gc = arch_boot.gc_blobs
+
+        def failing_gen(*a, **kw):
+            events.append('generate_grub_cfg-fail')
+            raise Failure('grub-script-check failed')
+
+        def tracking_gc(*a, **kw):
+            events.append('gc_blobs')
+            return orig_gc(*a, **kw)
+
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=failing_gen), \
+                patch.object(arch_boot, 'gc_blobs', side_effect=tracking_gc):
+            with self.assertRaisesRegex(Failure, 'grub-script-check failed'):
+                maint.resume()
+        self.assertEqual(events, ['generate_grub_cfg-fail'])
+        # Pending job stays at phase='efi' so resume can finish once GRUB succeeds!
+        self.assertTrue(maint.pending_path.is_file())
+        self.assertEqual(json.loads(maint.pending_path.read_text())['phase'], 'efi')
+
+        # Now let generate_grub_cfg succeed and verify ordering: generate_grub_cfg -> gc_blobs!
+        events.clear()
+
+        def ok_gen(*a, **kw):
+            events.append('generate_grub_cfg')
+            return orig_gen(*a, **kw)
+
+        with patch.object(arch_boot, 'generate_grub_cfg', side_effect=ok_gen), \
+                patch.object(arch_boot, 'gc_blobs', side_effect=tracking_gc):
+            res = maint.resume()
+        self.assertEqual(res['state'], 'done')
+        self.assertEqual(events, ['generate_grub_cfg', 'gc_blobs'])
+        self.assertFalse(maint.pending_path.exists())
+
+    def test_resolve_catalogue_entry_maps_native_vendor_and_flathub(self):
+        src = ROOT / 'desktop/software'
+        vdirs = [ROOT / 'arch/vendor']
+        cases = [
+            ({'id': 'zed', 'attribute': 'zed-editor', 'appstream': 'dev.zed.Zed'}, 'native', 'zed', None),
+            ({'id': 'libreoffice', 'attribute': 'libreoffice', 'appstream': 'org.libreoffice.LibreOffice'}, 'native', 'libreoffice-fresh', None),
+            ({'id': 'bitwarden', 'attribute': 'bitwarden-desktop', 'appstream': 'com.bitwarden.desktop'}, 'native', 'bitwarden', None),
+            ({'id': 'wireshark', 'attribute': 'wireshark', 'appstream': 'org.wireshark.Wireshark'}, 'native', 'wireshark-qt', None),
+            ({'id': 'kate', 'attribute': 'kdePackages.kate', 'appstream': 'org.kde.kate'}, 'native', 'kate', None),
+            ({'id': 'chrome', 'attribute': 'google-chrome', 'appstream': 'com.google.Chrome'}, 'vendor', 'google-chrome', None),
+            ({'id': 'vscode', 'attribute': 'vscode', 'appstream': 'com.visualstudio.code'}, 'flathub', None, 'com.visualstudio.code'),
+        ]
+        for app, delivery, pkg, fh in cases:
+            with self.subTest(app=app['id']):
+                res = arch_software.resolve_catalogue_entry(app, source=src, vendor_dirs=vdirs)
+                self.assertEqual(res['delivery'], delivery)
+                self.assertEqual(res['package'], pkg)
+                self.assertEqual(res['flathub'], fh)
+
+    def test_sync_selected_from_root_restores_validated_selection(self):
+        sel_path = self.state / 'software-selected.json'
+        arch_software.write_selected(['gimp', 'ripgrep'], sel_path)
+        snap = self.root / 'rolled-back-root'
+        arch_software.write_selected(['gimp'], snap / arch_software.ROOT_SELECTED_REL)
+        restored = arch_software.sync_selected_from_root(snap, sel_path)
+        self.assertEqual(restored, ['gimp'])
+        self.assertEqual(arch_software.read_selected(sel_path), ['gimp'])
+        # Missing file is a no-op and preserves current selection.
+        self.assertIsNone(arch_software.sync_selected_from_root(self.root / 'no-file', sel_path))
+        self.assertEqual(arch_software.read_selected(sel_path), ['gimp'])
+
+    def test_maintenance_two_pass_random_uuid_order_superseded_and_retired_orphans(self):
+        roots = self.root / 'roots-two-pass'
+        efi = self.root / 'efi-two-pass'
+        roots.mkdir()
+        (efi / 'EFI/CybexOS').mkdir(parents=True)
+        now_ts = 1_750_000_000.0
+        old_ts = now_ts - 60 * 86400
+
+        # Deliberately choose random-UUID sort order where the OLDER confirmed snapshot
+        # ('0000...') sorts BEFORE the 5 NEWER policy-retained snapshots ('1111...'..'ffff...')
+        # whose oldest retained record ('1111...') points to '0000...' via previousSnapshotId!
+        # Single-pass planning would falsely retire '0000...' before visiting '1111...'.
+        older_prev_id = '0' * 32
+        retained_ids = ['1' * 32, '2' * 32, '3' * 32, '4' * 32, 'f' * 32]
+        retained_newest_id = retained_ids[-1]
+        superseded_id = 'a' * 32
+        retired_orphan_id = 'b' * 32
+        releasable_grub_id = 'c' * 32
+
+        for snap_id in (
+            older_prev_id,
+            *retained_ids,
+            superseded_id,
+            f'{superseded_id}-base',
+            retired_orphan_id,
+            f'{retired_orphan_id}-base',
+            releasable_grub_id,
+        ):
+            snap = roots / snap_id
+            (snap / 'boot').mkdir(parents=True)
+            if not snap_id.endswith('-base'):
+                (snap / 'boot/vmlinuz-linux').write_bytes(f'K-{snap_id}'.encode())
+                (snap / 'boot/initramfs-linux.img').write_bytes(f'I-{snap_id}'.encode())
+                arch_boot.install_snapshot_blobs(
+                    efi, snap, snap_id,
+                    cybexos_version='2.0.0',
+                    kernel_version='6.13.5-arch1-1',
+                    root_uuid='root-uuid-1',
+                    luks_uuid='luks-uuid-1',
+                    created_at=old_ts,
+                )
+
+        # Default policy keeps 5 confirmed snapshots and 30 days:
+        # - older_prev_id ('0000...') is 60 days old (outside keepConfirmed=5 and keepDays=30),
+        #   so ONLY retained_ids[0]'s previousSnapshotId protects it!
+        tx_old = self.state / 'transactions' / older_prev_id
+        tx_old.mkdir(parents=True)
+        atomic(tx_old / 'deployment.json', {
+            'id': older_prev_id, 'snapshotId': older_prev_id, 'previousSnapshotId': '1',
+            'createdAt': old_ts,
+        })
+        atomic(tx_old / 'good.json', {'confirmedAt': old_ts})
+
+        prev_id = older_prev_id
+        for idx, rid in enumerate(retained_ids):
+            tx_r = self.state / 'transactions' / rid
+            tx_r.mkdir(parents=True)
+            ts = now_ts - (len(retained_ids) - idx) * 3600
+            atomic(tx_r / 'deployment.json', {
+                'id': rid, 'snapshotId': rid,
+                'previousSnapshotId': prev_id,
+                'createdAt': ts,
+            })
+            atomic(tx_r / 'good.json', {'confirmedAt': ts})
+            prev_id = rid
+
+        # Superseded ready preview (ended with outcome='superseded' in deployment.json) + its -base.
+        tx_sup = self.state / 'transactions' / superseded_id
+        tx_sup.mkdir(parents=True)
+        atomic(tx_sup / 'deployment.json', {
+            'id': superseded_id, 'snapshotId': superseded_id,
+            'baseSnapshotId': f'{superseded_id}-base',
+            'previousSnapshotId': retained_newest_id,
+            'createdAt': old_ts, 'outcome': 'superseded', 'endedAt': old_ts + 60,
+        })
+
+        # Retired transaction whose snapshot is still left on disk (unprotected) -> orphan pass must reclaim it!
+        tx_ret = self.state / 'transactions' / retired_orphan_id
+        tx_ret.mkdir(parents=True)
+        atomic(tx_ret / 'deployment.json', {
+            'id': retired_orphan_id, 'snapshotId': retired_orphan_id,
+            'baseSnapshotId': f'{retired_orphan_id}-base',
+            'createdAt': old_ts,
+        })
+        atomic(tx_ret / 'good.json', {'confirmedAt': old_ts})
+        atomic(tx_ret / 'retired.json', {'retiredAt': old_ts + 120})
+
+        # Releasable (discarded) transaction whose snapshot is currently referenced by grubenv -> NEVER eligible!
+        tx_rel = self.state / 'transactions' / releasable_grub_id
+        tx_rel.mkdir(parents=True)
+        atomic(tx_rel / 'deployment.json', {
+            'id': releasable_grub_id, 'snapshotId': releasable_grub_id,
+            'createdAt': old_ts,
+        })
+        atomic(tx_rel / 'outcome.json', {'outcome': 'discarded', 'at': old_ts})
+        arch_boot.arm_trial(
+            efi, releasable_grub_id, retained_newest_id,
+            journal_path=self.root / 'grubenv-setup-journal-2.json',
+            lock_path=self.state / 'boot.lock',
+            boot_id='boot-rel',
+        )
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ('btrfs', 'subvolume', 'delete'):
+                p = Path(args[-1])
+                if p.exists():
+                    for child in sorted(p.rglob('*'), reverse=True):
+                        child.unlink() if child.is_file() else child.rmdir()
+                    p.rmdir()
+                return ''
+            return ''
+
+        maint = arch_maintenance.ArchMaintenance(
+            state=self.state, roots_dir=roots, live_root=self.live, efi_dir=efi,
+            run=fake_run, active_root_fn=lambda: retained_newest_id, now=lambda: now_ts,
+            check_grub_script=False,
+        )
+
+        preview = maint.preview()
+        # older_prev_id ('0000...') is protected even though it sorted before retained_ids!
+        self.assertNotIn(older_prev_id, preview['snapshots'])
+        self.assertNotIn(older_prev_id, preview['candidates'])
+        # releasable_grub_id is referenced by grubenv -> NEVER eligible!
+        self.assertNotIn(releasable_grub_id, preview['snapshots'])
+        self.assertNotIn(releasable_grub_id, preview['candidates'])
+        # Superseded preview and its -base ARE eligible!
+        self.assertIn(superseded_id, preview['snapshots'])
+        self.assertIn(f'{superseded_id}-base', preview['snapshots'])
+        self.assertIn(superseded_id, preview['candidates'])
+        # Retired transaction's lingering unprotected snapshot & -base ARE reclaimed via orphan pass!
+        self.assertIn(retired_orphan_id, preview['snapshots'])
+        self.assertIn(f'{retired_orphan_id}-base', preview['snapshots'])
+
+        cleaned = maint.clean(preview['id'], preview['token'])
+        self.assertEqual(cleaned['state'], 'done')
+        self.assertTrue((roots / older_prev_id).is_dir())
+        self.assertFalse((tx_old / 'retired.json').exists())
+        self.assertTrue((roots / releasable_grub_id).is_dir())
+        self.assertFalse((roots / superseded_id).exists())
+        self.assertFalse((roots / f'{superseded_id}-base').exists())
+        self.assertTrue((tx_sup / 'retired.json').is_file())
+        self.assertFalse((roots / retired_orphan_id).exists())
+        self.assertFalse((roots / f'{retired_orphan_id}-base').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

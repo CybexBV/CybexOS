@@ -268,6 +268,149 @@ class ArchEtcMergeTests(unittest.TestCase):
         self.assertEqual(lchown_calls[0][1:], (0, 42))
         self.assertEqual(stat.S_IMODE(os.lstat(self.cand / 'owned.conf').st_mode), 0o640)
 
+    def test_managed_configs_win_with_backup_and_conflicts_stage_proposed_files(self):
+        # Cybex-managed config under etc/cybexos/ or with Managed header: candidate wins + backup.
+        self._write(self.base, 'cybexos/xps-haptic.conf', 'INTENSITY=50\n')
+        self._write(self.live, 'cybexos/xps-haptic.conf', 'INTENSITY=10\n')
+        self._write(self.cand, 'cybexos/xps-haptic.conf', 'INTENSITY=100\n')
+
+        self._write(self.base, 'sysctl.d/90-cybexos.conf', '# Managed by Cybex OS\na=1\n')
+        self._write(self.live, 'sysctl.d/90-cybexos.conf', '# Managed by Cybex OS\na=2\n')
+        self._write(self.cand, 'sysctl.d/90-cybexos.conf', '# Managed by Cybex OS\na=3\n')
+
+        # Non-managed user-edited file: true conflict staged to conflict_staging_dir.
+        self._write(self.base, 'custom/app.conf', 'mode=base\n')
+        self._write(self.live, 'custom/app.conf', 'mode=mine\n')
+        self._write(self.cand, 'custom/app.conf', 'mode=upstream\n')
+
+        report_path = self.root / 'etc-conflicts.json'
+        staging_dir = self.root / 'etc-conflicts'
+        report = etc_merge.reconcile(
+            self.base, self.live, self.cand,
+            conflict_report_path=report_path,
+            conflict_staging_dir=staging_dir,
+        )
+
+        # Managed files had zero conflicts and saved .cybexos-backup!
+        self.assertEqual((self.cand / 'cybexos/xps-haptic.conf').read_text(), 'INTENSITY=100\n')
+        self.assertEqual(
+            (self.cand / 'cybexos/xps-haptic.conf.cybexos-backup').read_text(),
+            'INTENSITY=10\n',
+        )
+        self.assertEqual(
+            (self.cand / 'sysctl.d/90-cybexos.conf').read_text(),
+            '# Managed by Cybex OS\na=3\n',
+        )
+        self.assertEqual(
+            (self.cand / 'sysctl.d/90-cybexos.conf.cybexos-backup').read_text(),
+            '# Managed by Cybex OS\na=2\n',
+        )
+
+        # Non-managed conflict staged candidate's proposed copy and recorded detailed entry!
+        self.assertEqual(len(report['conflicts']), 1)
+        entry = report['conflicts'][0]
+        self.assertEqual(entry['livePath'], '/etc/custom/app.conf')
+        self.assertEqual(entry['relativePath'], 'custom/app.conf')
+        self.assertEqual(entry['proposedPath'], str(staging_dir / 'custom/app.conf'))
+        self.assertEqual(Path(entry['proposedPath']).read_text(), 'mode=upstream\n')
+        self.assertEqual(stat.S_IMODE(os.lstat(staging_dir).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.lstat(entry['proposedPath']).st_mode), 0o600)
+
+        saved = json.loads(report_path.read_text())
+        self.assertEqual(saved['conflicts'][0]['livePath'], '/etc/custom/app.conf')
+        self.assertEqual(saved['conflicts'][0]['proposedPath'], str(staging_dir / 'custom/app.conf'))
+
+    def test_reconcile_under_worker_umask_0077_keeps_public_dirs_and_strict_shadow(self):
+        self._write(self.live, 'passwd', 'root:x:0:0:root:/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/sh\n')
+        self._write(self.cand, 'passwd', 'root:x:0:0:root:/root:/bin/bash\n')
+        self._write(self.live, 'shadow', 'root:!::0:99999:7:::\nalice:$6$H:20000:0:99999:7:::\n', 0o600)
+        self._write(self.cand, 'shadow', 'root:!::0:99999:7:::\n', 0o600)
+        self._write(self.live, 'newdir/user.conf', 'ok=1\n', 0o644)
+        os.chmod(self.live / 'newdir', 0o755)
+        nm_dir = self.live / 'NetworkManager/system-connections'
+        nm_dir.mkdir(parents=True)
+        os.chmod(nm_dir, 0o700)
+        self._write(self.live, 'NetworkManager/system-connections/wifi.nmconnection', '[wifi]\n', 0o600)
+
+        old_umask = os.umask(0o077)
+        try:
+            etc_merge.reconcile(self.base, self.live, self.cand)
+            # Caller umask restored!
+            after = os.umask(0o077)
+            os.umask(after)
+            self.assertEqual(after, 0o077)
+        finally:
+            os.umask(old_umask)
+
+        self.assertEqual(stat.S_IMODE(os.lstat(self.cand / 'newdir').st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.cand / 'newdir/user.conf').st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.cand / 'shadow').st_mode), 0o600)
+        self.assertEqual(
+            stat.S_IMODE(os.lstat(self.cand / 'NetworkManager/system-connections').st_mode),
+            0o700,
+        )
+        self.assertEqual(
+            stat.S_IMODE(
+                os.lstat(self.cand / 'NetworkManager/system-connections/wifi.nmconnection').st_mode
+            ),
+            0o600,
+        )
+
+    def test_pacnew_recording_and_keep_mine_retained_paths_in_changed(self):
+        # Package created a .pacnew file in candidate alongside a user-edited config.
+        self._write(self.base, 'locale.gen', 'en_US.UTF-8 UTF-8\n')
+        self._write(self.live, 'locale.gen', 'en_US.UTF-8 UTF-8\nnl_NL.UTF-8 UTF-8\n')
+        self._write(self.cand, 'locale.gen', 'en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n')
+        self._write(self.cand, 'locale.gen.pacnew', '#new default\nen_US.UTF-8 UTF-8\n')
+        self._write(self.base, 'cybexos/managed-features.json', '{"schema":1,"packages":[]}\n')
+        self._write(self.live, 'cybexos/managed-features.json', '{"schema":1,"packages":[]}\n')
+        self._write(
+            self.cand, 'cybexos/managed-features.json',
+            '{"schema":1,"packages":["cybexos-feature-docker"]}\n',
+        )
+
+        report_path = self.root / 'etc-conflicts.json'
+        staging_dir = self.root / 'etc-conflicts'
+
+        # fail_on_conflict=True records BOTH conflicts and .pacnew without mutating candidate.
+        pre = etc_merge.reconcile(
+            self.base, self.live, self.cand,
+            conflict_report_path=report_path,
+            conflict_staging_dir=staging_dir,
+            fail_on_conflict=True,
+        )
+        self.assertEqual(len(pre['conflicts']), 1)
+        self.assertEqual(pre['changed'], [])
+        self.assertEqual(len(pre['pacnew']), 1)
+        self.assertEqual(pre['pacnew'][0]['path'], '/etc/locale.gen')
+        self.assertEqual(pre['pacnew'][0]['pacnewPath'], '/etc/locale.gen.pacnew')
+        saved_pre = json.loads(report_path.read_text())
+        self.assertEqual(saved_pre['pacnew'][0]['pacnewPath'], '/etc/locale.gen.pacnew')
+
+        # policy='keep-mine' includes retained conflict path '/etc/locale.gen' in report['changed']!
+        merged_mine = etc_merge.reconcile(
+            self.base, self.live, self.cand,
+            policy='keep-mine',
+            conflict_report_path=report_path,
+            conflict_staging_dir=staging_dir,
+        )
+        self.assertIn('/etc/locale.gen', merged_mine['changed'])
+        self.assertEqual(len(merged_mine['pacnew']), 1)
+        self.assertEqual((self.cand / 'locale.gen').read_text(), 'en_US.UTF-8 UTF-8\nnl_NL.UTF-8 UTF-8\n')
+        # Candidate's managed-features.json wins cleanly (never overwritten by live).
+        self.assertIn('cybexos-feature-docker', (self.cand / 'cybexos/managed-features.json').read_text())
+
+        # policy='take-new' does NOT include candidate-kept conflict path in report['changed'].
+        (self.cand / 'locale.gen').write_text('en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n')
+        merged_new = etc_merge.reconcile(
+            self.base, self.live, self.cand,
+            policy='take-new',
+            conflict_report_path=report_path,
+            conflict_staging_dir=staging_dir,
+        )
+        self.assertNotIn('/etc/locale.gen', merged_new['changed'])
+        self.assertEqual((self.cand / 'locale.gen').read_text(), 'en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n')
+
 
 if __name__ == '__main__':
     unittest.main()

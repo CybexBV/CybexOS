@@ -108,11 +108,18 @@ def enqueue(state, action, payload):
     return {'accepted':True, 'requestId':identifier, 'unit':unit}
 
 
+ETC_CONFLICT_POLICIES = ('keep-mine', 'take-new')
+
+
 def update_arguments(action, values):
     identifier = lambda value: isinstance(value, str) and re.fullmatch('[0-9a-f]{32}', value)
-    valid = ((action == 'stage' and len(values) == 1 and values[0] in ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware'))
-             or (action == 'apply' and len(values) == 2 and identifier(values[0])
-                 and isinstance(values[1], str) and re.fullmatch('[0-9a-f]{64}', values[1]))
+    conflict = lambda value: value in ETC_CONFLICT_POLICIES
+    valid = ((action == 'stage' and len(values) in (1, 2)
+              and values[0] in ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware')
+              and (len(values) == 1 or conflict(values[1])))
+             or (action == 'apply' and len(values) in (2, 3) and identifier(values[0])
+                 and isinstance(values[1], str) and re.fullmatch('[0-9a-f]{64}', values[1])
+                 and (len(values) == 2 or conflict(values[2])))
              or (action == 'confirm' and not values)
              or (action == 'rollback' and len(values) <= 1 and (not values or identifier(values[0])))
              or (action == 'discard' and len(values) == 1 and identifier(values[0])))
@@ -306,8 +313,14 @@ def run_update(engine, identifier):
             raise Failure('Invalid supervised update payload')
         action, values = payload['action'], payload['arguments']
         update_arguments(action, values)
-        if action == 'stage': stage_update(engine, values[0], identifier)
-        elif action == 'apply': engine.apply(*values)
+        if action == 'stage':
+            if len(values) > 1:
+                raise Failure('--etc-conflict is only supported on Arch Linux.')
+            stage_update(engine, values[0], identifier)
+        elif action == 'apply':
+            if len(values) > 2:
+                raise Failure('--etc-conflict is only supported on Arch Linux.')
+            engine.apply(values[0], values[1])
         elif action == 'rollback': engine.rollback(values[0] if values else None)
         elif action == 'confirm': engine.confirm()
         elif action == 'discard': engine.discard(values[0])
@@ -379,11 +392,15 @@ def _build_parser():
     stage = sub.add_parser('stage', parents=[json_parent], help='Prepare an update without applying')
     stage.add_argument('scope', choices=('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware'))
     stage.add_argument('--no-wait', action='store_true', help='Start staging in the background and exit')
+    stage.add_argument('--etc-conflict', choices=ETC_CONFLICT_POLICIES, default=None,
+                       help='How to resolve /etc configuration conflicts (Arch Linux: keep-mine or take-new)')
     apply = sub.add_parser('apply', parents=[json_parent], help='Apply a prepared update')
     apply.add_argument('transaction', nargs='?')
     apply.add_argument('review_token', nargs='?')
     # SUPPRESS: an omitted -y here keeps one given before the subcommand.
     apply.add_argument('-y', '--yes', action='store_true', default=argparse.SUPPRESS, help='Apply without asking')
+    apply.add_argument('--etc-conflict', choices=ETC_CONFLICT_POLICIES, default=None,
+                       help='How to resolve /etc configuration conflicts (Arch Linux: keep-mine or take-new)')
     rollback = sub.add_parser('rollback', parents=[json_parent], help='Restore a previous deployment')
     rollback.add_argument('transaction', nargs='?')
     sub.add_parser('confirm', parents=[json_parent], help='Confirm a trial boot and keep the update')
@@ -642,15 +659,18 @@ def _handle_update(args, *, json_mode):
         os.execv(pkexec, [pkexec, cli_flows.records_bin(), 'log', tx])
 
     # JSON / machine-caller async boundary (Updates.qml, tests, scripts)
+    etc_conflict = getattr(args, 'etc_conflict', None)
+    if etc_conflict is not None and not paths.is_arch():
+        raise Failure('--etc-conflict is only supported on Arch Linux.')
     if json_mode or action == 'retry-failed':
         if action == 'apply' and (not args.transaction or not args.review_token):
             raise Failure('Applying with --json requires TRANSACTION and REVIEW_TOKEN.')
         if action == 'discard' and not args.transaction:
             raise Failure('Discarding with --json requires TRANSACTION.')
-        extra = ([args.scope] if action == 'stage' else
+        extra = ([args.scope, *([etc_conflict] if etc_conflict else [])] if action == 'stage' else
                  [args.name, args.enabled] if action == 'automatic' else
                  [args.name] if action == 'channel' else
-                 [args.transaction, args.review_token] if action == 'apply' else
+                 [args.transaction, args.review_token, *([etc_conflict] if etc_conflict else [])] if action == 'apply' else
                  [args.transaction] if action in ('rollback', 'retry-failed', 'discard') and args.transaction else [])
         pkexec = _pkexec()
         os.execv(pkexec, [pkexec, cli_flows.update_program(action, *extra), action, *extra])
@@ -667,24 +687,34 @@ def _handle_update(args, *, json_mode):
         return
     if action == 'stage':
         if args.no_wait:
-            cli_flows.run_privileged('stage', args.scope)
+            cli_flows.run_privileged('stage', args.scope, *([etc_conflict] if etc_conflict else []))
             print(style.ok('✓ Update preparation started.') + " Check progress with 'cybex update status'.")
             return
-        cli_flows.interactive_update(scope=args.scope, stage_only=True, style=style)
+        cli_flows.interactive_update(scope=args.scope, stage_only=True, etc_conflict=etc_conflict, style=style)
         return
     if action == 'apply':
         if not args.transaction and not args.review_token:
             current = update_status()
             if current.get('state') != 'ready':
                 raise Failure('No prepared update is ready to apply. Run "cybex update" first.')
-            cli_flows._apply_ready_status(current, assume_yes=args.yes, prompt_text='Apply this update now?', style=style)
+            cli_flows._apply_ready_status(
+                current, assume_yes=args.yes, prompt_text='Apply this update now?',
+                etc_conflict=etc_conflict, style=style,
+            )
             return
         if not args.transaction or not args.review_token:
             raise Failure('Pass both TRANSACTION and REVIEW_TOKEN, or omit both to apply the current prepared update.')
-        accepted = cli_flows.run_privileged('apply', args.transaction, args.review_token)
-        result = cli_flows.wait_for_update(accepted.get('requestId'),
-                                           target_states=('awaiting-boot', 'awaiting-login', 'done', 'failed', 'rolled-back', 'recovery-failed'))
-        if result.get('state') in ('failed', 'rolled-back', 'recovery-failed'):
+        accepted = cli_flows.run_privileged(
+            'apply', args.transaction, args.review_token, *([etc_conflict] if etc_conflict else []),
+        )
+        result = cli_flows.wait_for_update(
+            accepted.get('requestId'),
+            target_states=(
+                'awaiting-boot', 'awaiting-login', 'done',
+                'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed',
+            ),
+        )
+        if result.get('state') in ('failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed'):
             raise Failure(result.get('error') or result.get('phase') or 'Applying the update failed.')
         print(style.ok('✓ Update applied.') + (' Restart when convenient to finish.' if result.get('state') == 'awaiting-boot' else ''))
         return
@@ -702,7 +732,10 @@ def _handle_update(args, *, json_mode):
         return
     if action == 'confirm':
         accepted = cli_flows.run_privileged('confirm')
-        result = cli_flows.wait_for_update(accepted.get('requestId'), target_states=('done', 'failed', 'rolled-back'))
+        result = cli_flows.wait_for_update(
+            accepted.get('requestId'),
+            target_states=('done', 'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed'),
+        )
         if result.get('state') != 'done':
             raise Failure(result.get('error') or result.get('phase') or 'Could not confirm this boot.')
         print(style.ok('✓ Deployment confirmed and kept.'))
@@ -710,8 +743,11 @@ def _handle_update(args, *, json_mode):
     if action == 'rollback':
         tx = cli_flows.resolve_transaction(args.transaction) if args.transaction else None
         accepted = cli_flows.run_privileged('rollback', *([tx] if tx else []))
-        result = cli_flows.wait_for_update(accepted.get('requestId'), target_states=('rolled-back', 'done', 'failed', 'recovery-failed'))
-        if result.get('state') in ('failed', 'recovery-failed'):
+        result = cli_flows.wait_for_update(
+            accepted.get('requestId'),
+            target_states=('rolled-back', 'done', 'failed', 'interrupted', 'stale', 'recovery-failed'),
+        )
+        if result.get('state') in ('failed', 'interrupted', 'stale', 'recovery-failed'):
             raise Failure(result.get('error') or result.get('phase') or 'Rollback failed.')
         print(style.ok('✓ Restored previous deployment.') + ' Restart if the previous kernel or boot changed.')
 
@@ -1101,9 +1137,15 @@ def _admin_arch(action, values):
             op, op_args = payload['action'], payload['arguments']
             update_arguments(op, op_args)
             if op == 'stage':
-                backend.stage_update(op_args[0], request_id=identifier)
+                stage_kwargs = {'request_id': identifier}
+                if len(op_args) > 1:
+                    stage_kwargs['conflict_resolution'] = op_args[1]
+                backend.stage_update(op_args[0], **stage_kwargs)
             elif op == 'apply':
-                backend.apply_update(*op_args, request_id=identifier)
+                apply_kwargs = {'request_id': identifier}
+                if len(op_args) > 2:
+                    apply_kwargs['conflict_resolution'] = op_args[2]
+                backend.apply_update(op_args[0], op_args[1], **apply_kwargs)
             elif op == 'rollback':
                 backend.rollback_update(
                     op_args[0] if op_args else None, request_id=identifier,
@@ -1162,7 +1204,9 @@ def _admin_arch(action, values):
     elif action == 'region' and not values:
         backend.region_apply(read(state / 'region-request.json'))
     elif action == 'recover' and not values:
-        backend.recover()
+        result = backend.recover()
+        if isinstance(result, dict):
+            print(json.dumps(result))
     else:
         raise Failure('Invalid worker action')
 

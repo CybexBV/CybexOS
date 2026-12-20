@@ -11,7 +11,7 @@ All VM disks, OVMF vars, QMP sockets, TMPDIR, and XDG_RUNTIME_DIR stay inside
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import json
 from pathlib import Path
 import shlex
@@ -25,12 +25,20 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from vm_harness import (  # noqa: E402
+    ARCHIVE,
+    CANARY_USER_AGENT,
     DEFAULT_PASSWORD,
     DEFAULT_USERNAME,
+    MIRROR_SUFFIX,
+    VM_EOF,
     ArchVM,
+    BaselineError,
+    GuestCommandError,
+    InfraError,
     HarnessError,
     LocalArchRepoServer,
     VMWorkspace,
+    archive_snapshot,
     create_canary_trial,
     create_qcow2,
 )
@@ -51,6 +59,7 @@ CANARY_GATES: tuple[str, ...] = (
 )
 
 ENTRY_PREFIX = 'cybexos-generations>cybexos-arch-'
+SERIAL_CONSOLE = 'console=ttyS0,115200n8'
 
 
 def arch_entry_id(root_id: str) -> str:
@@ -156,7 +165,10 @@ def wait_update_state(
 
 
 def request_stage(vm: ArchVM, scope: str = 'local') -> str | None:
-    previous = read_status(vm).get('transaction')
+    try:
+        previous = read_status(vm).get('transaction')
+    except Exception as error:
+        raise BaselineError(f'Cannot read pre-stage update status: {error}') from error
     vm.run_stdout(f'cybex update stage {shlex.quote(scope)} --json', timeout=180)
     return str(previous) if previous else None
 
@@ -178,10 +190,9 @@ def configure_guest_staging_sources(
     if repo_server is None:
         return {'configured': False}
     configured: dict[str, Any] = {'configured': True}
-    if repo_server.mirror_url:
-        mirror_line = f'Server = {repo_server.guest_mirror_url}\n'
-        vm.upload_file('/etc/pacman.d/mirrorlist', mirror_line, mode='0644')
-        configured['mirrorUrl'] = repo_server.guest_mirror_url
+    mirror = repo_server.guest_mirror_url if repo_server.mirror_url else 'https://geo.mirror.pkgbuild.com/$repo/os/$arch'
+    vm.upload_file('/etc/pacman.d/mirrorlist', f'Server = {mirror}\n', mode='0644')
+    configured['mirrorUrl'] = mirror
     if repo_server.repo_dir is not None:
         script = (
             "python3 - <<'PY'\n"
@@ -212,6 +223,10 @@ def configure_guest_staging_sources(
     return configured
 
 
+class InstallError(HarnessError):
+    """The live ISO reached the installer, which failed on the requested pair."""
+
+
 def install_arch_from_iso(
     vm: ArchVM,
     *,
@@ -219,6 +234,7 @@ def install_arch_from_iso(
     username: str = DEFAULT_USERNAME,
     password: str = DEFAULT_PASSWORD,
     repo_server: LocalArchRepoServer | None = None,
+    rolling: bool = False,
 ) -> dict[str, Any]:
     """Perform an unattended fresh Arch Linux installation from the shared live ISO."""
     plan: dict[str, Any] = {
@@ -244,36 +260,55 @@ def install_arch_from_iso(
     }
     vm.upload_file('/run/qa-arch-plan.json', json.dumps(plan) + '\n', mode='0600')
     secrets = json.dumps({'password': password})
-    env_parts: list[str] = []
-    if repo_server is not None and repo_server.repo_dir is not None:
-        env_parts.append(f'CYBEXOS_ARCH_REPO_URL={shlex.quote(repo_server.guest_repo_url)}')
-    if repo_server is not None and repo_server.mirror_url:
-        env_parts.append(f'CYBEXOS_ARCH_MIRROR={shlex.quote(repo_server.guest_mirror_url)}')
-    bootstrap_ca = ''
+    env_parts = [f'CYBEXOS_EXTRA_KERNEL_PARAMS={SERIAL_CONSOLE}']
+    if repo_server is not None and (repo_server.repo_dir or (rolling and repo_server.baseline_repo_dir)):
+        repo = repo_server.guest_baseline_repo_url if rolling else repo_server.guest_repo_url
+        env_parts.append(f'CYBEXOS_ARCH_REPO_URL={shlex.quote(repo)}')
+    if repo_server is not None and (rolling or repo_server.mirror_url):
+        mirror = repo_server.guest_baseline_url if rolling else repo_server.guest_mirror_url
+        env_parts.append(f'CYBEXOS_ARCH_MIRROR={shlex.quote(mirror)}')
     if repo_server is not None and repo_server.ca_path:
-        # The bootstrap has its own CA store and clears SSL_CERT_FILE. Install
-        # our disposable CA once extraction is complete, before pacman's sync.
-        bootstrap_ca = """
-            (
-                b=/run/cybexos-arch-bootstrap/root.x86_64
-                until test -s "$b/usr/share/pacman/keyrings/cybexos.gpg"; do sleep 0.1; done
-                install -Dm644 /run/qa-ca.pem "$b/etc/ca-certificates/trust-source/anchors/qa-ca.pem"
-                chroot "$b" /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/update-ca-trust
-            ) &
-            ca_pid=$!
-            trap 'kill "$ca_pid" 2>/dev/null || true' EXIT
-        """
-    env_prefix = ('env ' + ' '.join(env_parts) + ' ') if env_parts else ''
-    vm.run_stdout(
-        'systemctl stop cybexos-installer-ui.service cybexos-installerd.service || true\n'
-        f'{bootstrap_ca}'
-        f'{env_prefix}cybexos-install --plan-file /run/qa-arch-plan.json --secrets-fd 3 '
-        '--development-source "$(cat /etc/cybexos/installer-source)" '
-        f'3< <(printf %s {shlex.quote(secrets)})'
-        + ('\nwait "$ca_pid"\ntrap - EXIT' if bootstrap_ca else ''),
-        timeout=10800,
-    )
-    return {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
+        env_parts.append('CYBEXOS_TEST_CA_FILE=/run/qa-ca.pem')
+    env_prefix = 'env ' + ' '.join(env_parts) + ' '
+    with repo_server.baseline_channels() if rolling and repo_server else nullcontext():
+        if rolling and repo_server and repo_server.baseline_repo_dir and vm.test_keys:
+            # Independently signed VM bundles have different disposable keys.
+            # The next boot restores the candidate map from vm.test_keys.
+            keys = repo_server.baseline_repo_dir.parent / 'trust-keys.json'
+            if keys.is_file():
+                vm.upload_file('/run/cybexos/trust-keys.json', keys.read_bytes())
+        try:
+            vm.run_stdout(
+                'systemctl stop cybexos-installer-ui.service cybexos-installerd.service || true\n'
+                f'{env_prefix}cybexos-install --plan-file /run/qa-arch-plan.json --secrets-fd 3 '
+                '--development-source "$(cat /etc/cybexos/installer-source)" '
+                f'3< <(printf %s {shlex.quote(secrets)})',
+                timeout=10800,
+            )
+        except GuestCommandError as error:
+            if rolling and repo_server and repo_server.baseline_repo_dir:
+                raise BaselineError(f'Cannot install the passing baseline: {error}') from error
+            raise InstallError(str(error)) from error
+        except Exception as error:
+            is_baseline = bool(rolling and repo_server and repo_server.baseline_repo_dir)
+            is_timeout = isinstance(error, TimeoutError) or type(error).__name__ == 'TIMEOUT'
+            alive, exit_status, signal_status = _reap_process_status(
+                vm, wait_seconds=5.0 if isinstance(error, VM_EOF) else 0.0,
+            )
+            if is_timeout and alive:
+                if is_baseline:
+                    raise BaselineError(f'Baseline installer timed out: {error}') from error
+                raise InstallError(f'Candidate installer timed out: {error}') from error
+            # With `-no-reboot`, a guest reboot/triple-fault makes QEMU exit cleanly with status 0.
+            if not alive and exit_status == 0 and signal_status is None:
+                if is_baseline:
+                    raise BaselineError(f'Baseline guest rebooted/crashed during install: {error}') from error
+                raise InstallError(f'Candidate guest rebooted/crashed during install: {error}') from error
+            raise InfraError(f'Installer did not return a guest exit status: {error}') from error
+    result = {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
+    if rolling and repo_server is not None:
+        result['baselineUrl'] = repo_server.baseline_url
+    return result
 
 
 # ---- Council Phase 1 Acceptance Gates ---------------------------------------
@@ -316,12 +351,15 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
         '    "localDbExists": Path("/usr/lib/sysimage/pacman/local").is_dir(),\n'
         '    "repoOrder": sections,\n'
         '    "cmdline": cmdline,\n'
+        '    "params": json.loads(Path("/etc/cybexos/machine.json").read_text()).get("extraKernelParams", []),\n'
         '    "hasSdEncrypt": "sd-encrypt" in mkinitcpio,\n'
         '    "efiboot": efiboot,\n'
         '}))\n'
         'PY'
     )
     info = vm.run_json(check_script, timeout=120)
+    if SERIAL_CONSOLE not in info['params'] or SERIAL_CONSOLE not in info['cmdline'].split():
+        raise HarnessError('Missing persistent Arch VM serial console')
     for key in ('grubEfi', 'fallbackEfi', 'grubCfg', 'grubenv'):
         if not info[key]:
             raise HarnessError(f'Missing required standalone GRUB artifact: {key}')
@@ -365,6 +403,146 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
     }
 
 
+TRIAL_PACKAGE = 'cybexos-boot-theme'
+
+
+def install_upgrade_fixture(vm: ArchVM) -> None:
+    """Repackage the installed, data-only boot theme as an older VM-only generation."""
+    # Staging regenerates pacman.conf from machine.json. The upgrade must come
+    # from the real signed candidate, so only gen/1 uses a temporary repository.
+    vm.run_stdout(r"""
+        set -eu -o pipefail
+        umask 022
+        repo=/run/cybexos-qa/gen/1
+        pkg=cybexos-boot-theme
+        mkdir -p "$repo/usr/share" /usr/local/share
+        cd "$repo"
+        pacman -Q "$pkg" > /usr/local/share/cybexos-qa-target
+        pacman -Qlq "$pkg" | sed 's,^/,,' > files
+        mapfile -t files < files
+        test "${#files[@]}" -gt 0
+        echo baseline > usr/share/cybexos-qa-baseline
+        printf 'pkgname = %s\npkgver = 0-1\npkgdesc = VM baseline theme\narch = any\n' "$pkg" > .PKGINFO
+        archive="$pkg-0-1-any.pkg.tar.zst"
+        bsdtar --no-recursion --zstd -cf "$archive" .PKGINFO usr/share/cybexos-qa-baseline \
+            -C / "${files[@]}"
+        export GNUPGHOME
+        GNUPGHOME=$(mktemp -d /run/qa-gpg.XXXXXX)
+        trap 'rm -rf "$GNUPGHOME"' EXIT
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+            'Disposable VM fixture <qa@example.invalid>' ed25519 sign 1d
+        key=$(gpg --batch --with-colons --list-keys | awk -F: '$1=="fpr" {print $10; exit}')
+        gpg --batch --export "$key" > "$GNUPGHOME/public.gpg"
+        pacman-key --add "$GNUPGHOME/public.gpg"
+        pacman-key --lsign-key "$key"
+        gpg --batch --detach-sign "$archive"
+        repo-add --sign --key "$key" --include-sigs qa.db.tar.gz "$archive"
+        sed '/^\[core\]/,$d' /etc/pacman.conf > /run/qa-pacman.conf
+        printf '\n[qa]\nSigLevel = Required DatabaseRequired\nServer = file://%s\n' \
+            "$repo" >> /run/qa-pacman.conf
+        pacman --config /run/qa-pacman.conf -Sy --noconfirm "$pkg"
+        pacman-key --delete "$key"
+        test "$(pacman -Q "$pkg")" = "$pkg 0-1"
+        test -f /usr/share/cybexos-qa-baseline
+    """, timeout=180)
+
+
+def installed_packages(vm: ArchVM) -> dict[str, str]:
+    return vm.run_json("""python3 - <<'PY'
+import json, subprocess
+lines = subprocess.check_output(['pacman', '-Q'], text=True).splitlines()
+print(json.dumps(dict(line.split() for line in lines)))
+PY""", timeout=120)
+
+
+def synced_arch_packages(vm: ArchVM, mirror_url: str, *, include_cybexos: bool = False) -> dict[str, str]:
+    """Compare pacman's actual sync databases with the requested dated archive."""
+    target = archive_snapshot(mirror_url)
+    repos = ['core', 'extra', 'cybexos'] if include_cybexos else ['core', 'extra']
+    return vm.run_json(f"""python3 - <<'PY'
+import hashlib, json, pathlib, subprocess, urllib.request
+for repo in ('core', 'extra'):
+    path = pathlib.Path('/usr/lib/sysimage/pacman/sync') / (repo + '.db')
+    url = {target!r} + '/' + repo + '/os/x86_64/' + path.name
+    request = urllib.request.Request(url, headers={{'User-Agent': {CANARY_USER_AGENT!r}}})
+    with urllib.request.urlopen(request, timeout=120) as response, path.open('rb') as db:
+        if hashlib.file_digest(response, 'sha256').digest() != hashlib.file_digest(db, 'sha256').digest():
+            raise SystemExit('Pacman sync database differs from ' + url)
+lines = subprocess.check_output(['pacman', '-Sl', *{repos!r}], text=True).splitlines()
+# Keep the first repository's version so [core]/[extra] always take precedence over [cybexos].
+packages = {{}}
+for _, name, version, *_ in map(str.split, lines):
+    packages.setdefault(name, version)
+print(json.dumps(packages))
+PY""", timeout=300)
+
+
+def upgraded_package(vm: ArchVM, before: dict[str, str], *, fixture: bool = False,
+                     archive_url: str | None = None, include_cybexos: bool = False) -> dict[str, str]:
+    """Check all available Arch upgrades, or require the day-zero fixture to advance."""
+    after = installed_packages(vm)
+    if archive_url:
+        synced = synced_arch_packages(vm, archive_url, include_cybexos=include_cybexos)
+        upgrade = None
+        for name in sorted(before.keys() & synced.keys()):
+            old, target = before[name], synced[name]
+            if old == target or int(vm.run_stdout(shlex.join(['vercmp', target, old]), timeout=30)) <= 0:
+                continue
+            if after.get(name) != target:
+                raise HarnessError(f'Arch upgrade missing for {name}: expected {target}, got {after.get(name)}')
+            if upgrade is None:
+                upgrade = {'name': name, 'before': old, 'after': target}
+        # A quiet day or optional-only generation bump still proves pacman synced target DBs.
+        return upgrade or {'verifiedArchive': archive_url, 'availableUpgrades': 'none'}
+    if fixture:
+        if before.get(TRIAL_PACKAGE) != '0-1' or after.get(TRIAL_PACKAGE) in (None, '0-1'):
+            raise HarnessError('The VM baseline boot theme did not upgrade')
+        vm.run_stdout('test ! -e /usr/share/cybexos-qa-baseline && '
+                      'test "$(pacman -Q cybexos-boot-theme)" = "$(cat /usr/local/share/cybexos-qa-target)"',
+                      timeout=30)
+        before = {TRIAL_PACKAGE: before[TRIAL_PACKAGE]}
+    for name in sorted(before.keys() & after.keys()):
+        old, new = before[name], after[name]
+        if old != new and int(vm.run_stdout(shlex.join(['vercmp', new, old]), timeout=30)) > 0:
+            return {'name': name, 'before': old, 'after': new}
+    raise HarnessError('No installed package version increased in the trial root')
+
+
+def confirm_trial(vm: ArchVM, *, encrypted: bool, password: str) -> None:
+    wait_update_state(vm, ('awaiting-login',), timeout=300)
+    vm.run_stdout('cybexos-health system', timeout=180)
+    vm.login_desktop(encrypted=encrypted, password=password)
+    vm.run_stdout('cybex update confirm --json', timeout=300)
+    wait_update_state(vm, ('done',), timeout=300)
+
+
+def generation_identity(path: Path) -> tuple[int, str]:
+    """Read the identity from the same signed envelope the guest authenticated."""
+    envelope = json.loads(path.read_bytes())
+    payload = json.loads(envelope['payload'])
+    return payload['serial'], payload['repoUrl'].rstrip('/')
+
+
+def check_baseline(vm: ArchVM, server: LocalArchRepoServer) -> None:
+    try:
+        machine = vm.run_json('cat /etc/cybexos/machine.json', timeout=30)
+        state = vm.run_json('cat /var/lib/cybexos/arch-manifest-state.json', timeout=30)
+        channel = machine['channel']
+        serial = state['channels'][channel]
+        url = machine['cybexosRepoUrl'].rstrip('/')
+        date = server.baseline_url.removeprefix(ARCHIVE).replace('/', '-')
+        if server.canary_channel:
+            path = server.baseline_repo_dir.parent / 'channels' / f'{server.canary_channel}.json'
+            matches = channel == server.canary_channel and (serial, url) == generation_identity(path)
+        else:
+            matches = serial == 1 and url.endswith('/gen/1/x86_64')
+        matches = matches and state['testedSnapshotDates'][channel] == date
+    except Exception as error:
+        raise BaselineError(f'Cannot verify the installed baseline: {error}') from error
+    if not matches:
+        raise BaselineError('Installed generation or snapshot differs from the baseline pair')
+
+
 def gate_rolling_upgrade_confirm(
     vm: ArchVM,
     *,
@@ -374,12 +552,28 @@ def gate_rolling_upgrade_confirm(
     screenshots: Path | None = None,
 ) -> dict[str, Any]:
     """Gate 2: Stage & apply a rolling upgrade, trial-boot into new root, confirm saved_entry."""
-    configure_guest_staging_sources(vm, repo_server)
-    vm.run_stdout('cybex update automatic prepare off --json || true', timeout=60)
-    vm.run_stdout('cybex update automatic confirm off --json || true', timeout=60)
+    try:
+        configure_guest_staging_sources(vm, repo_server)
+        vm.run_stdout('cybex update automatic prepare off --json', timeout=60)
+        vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
 
-    before_root = active_root_id(vm)
-    before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
+        fixture = vm.fresh_install and repo_server is not None and repo_server.baseline_repo_dir is None
+        if fixture:
+            install_upgrade_fixture(vm)
+        archive_url = None
+        include_cybexos = False
+        if repo_server is not None and repo_server.baseline_repo_dir is not None:
+            if (repo_server.mirror_url
+                    and repo_server.mirror_url.startswith(ARCHIVE)
+                    and repo_server.baseline_url <= repo_server.mirror_url):
+                archive_url = repo_server.mirror_url
+                include_cybexos = True
+            check_baseline(vm, repo_server)
+        before_root = active_root_id(vm)
+        before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
+        before_packages = installed_packages(vm)
+    except Exception as error:
+        raise BaselineError(f'Cannot prepare the rolling baseline: {error}') from error
 
     scope = 'both' if repo_server is not None else 'upstream'
     previous_tx = request_stage(vm, scope)
@@ -394,6 +588,22 @@ def gate_rolling_upgrade_confirm(
     applied = wait_update_state(vm, ('awaiting-boot',), timeout=300)
     pending = vm.run_json('cat /var/lib/cybexos/pending.json', timeout=60)
     candidate_root = pending['snapshotId']
+    if SERIAL_CONSOLE not in pending['kernelParams']:
+        raise HarnessError('Trial GRUB entry lost the serial console')
+    if repo_server is not None and repo_server.mirror_url and repo_server.mirror_url.startswith(ARCHIVE):
+        expected = repo_server.mirror_url + MIRROR_SUFFIX
+        if ((repo_server.canary_channel and pending['channel'] != repo_server.canary_channel)
+                or pending['mirror'] != expected
+                or pending.get('testedSnapshotUrl') != expected):
+            raise HarnessError('Staged channel or snapshot differs from the requested target')
+        serial = pending.get('manifestSerial')
+        url = pending.get('manifestRepoUrl', '').rstrip('/')
+        if repo_server.canary_channel:
+            pin = repo_server.channels_dir / f'{repo_server.canary_channel}.json'
+            if pin.is_file() and (serial, url) != generation_identity(pin):
+                raise HarnessError('Staged generation differs from the signed canary target')
+        elif repo_server.baseline_repo_dir and (serial != 2 or not url.endswith('/gen/2/x86_64')):
+            raise HarnessError('Staged generation differs from the candidate pair')
     if candidate_root == before_root:
         raise HarnessError(f'Staged update did not allocate a new root snapshot ({before_root})')
 
@@ -415,10 +625,11 @@ def gate_rolling_upgrade_confirm(
     if after_boot_env.get('next_entry'):
         raise HarnessError(f'GRUB did not consume one-shot next_entry: {after_boot_env}')
 
-    wait_update_state(vm, ('awaiting-login', 'done'), timeout=300)
-    vm.run_stdout('cybexos-health system', timeout=180)
-    vm.run_stdout('cybex update confirm --json', timeout=300)
-    wait_update_state(vm, ('done',), timeout=300)
+    upgrade = upgraded_package(
+        vm, before_packages, fixture=fixture, archive_url=archive_url,
+        include_cybexos=include_cybexos,
+    )
+    confirm_trial(vm, encrypted=encrypted, password=password)
 
     confirmed_env = read_grubenv(vm)
     if confirmed_env.get('saved_entry') != arch_entry_id(candidate_root):
@@ -432,6 +643,9 @@ def gate_rolling_upgrade_confirm(
         'afterRoot': candidate_root,
         'beforeKernel': before_kernel,
         'afterKernel': vm.run_stdout('uname -r', timeout=30).strip(),
+        'upgradedPackage': upgrade,
+        'channel': pending['channel'],
+        'mirror': pending['mirror'],
         'appliedState': applied.get('state'),
     }
 
@@ -443,7 +657,7 @@ def gate_unconfirmed_trial_fallback(
     password: str,
 ) -> dict[str, Any]:
     """Gate 3: Forced panic/power-cycle in an unconfirmed trial falls back automatically."""
-    vm.run_stdout('cybex update automatic confirm off --json || true', timeout=60)
+    vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
     good_root = active_root_id(vm)
 
     previous_tx = request_stage(vm, 'local')
@@ -505,7 +719,7 @@ def gate_rollback_password_continuity(
 ) -> dict[str, Any]:
     """Gate 4: Password change refused during awaiting-boot, survives explicit rollback."""
     rotated = 'Cybexos9!Rotated'
-    vm.run_stdout('cybex update automatic confirm off --json || true', timeout=60)
+    vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
     before_root = active_root_id(vm)
 
     # Stage and apply a candidate so state becomes awaiting-boot.
@@ -528,9 +742,7 @@ def gate_rollback_password_continuity(
 
     # Reboot into candidate and confirm it.
     vm.reboot(encrypted=encrypted, password=password)
-    wait_update_state(vm, ('awaiting-login', 'done'), timeout=300)
-    vm.run_stdout('cybex update confirm --json', timeout=300)
-    wait_update_state(vm, ('done',), timeout=300)
+    confirm_trial(vm, encrypted=encrypted, password=password)
     confirmed_root = active_root_id(vm)
 
     # Password change MUST succeed after confirmation.
@@ -780,8 +992,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--repo-dir', type=Path, help='Local staging [cybexos] repository directory',
     )
+    parser.add_argument('--baseline-repo-dir', type=Path,
+                        help='Verified baseline repo with signed manifests in sibling channels/')
+    parser.add_argument('--baseline-snapshot-url', help='Dated Arch archive matching --baseline-repo-dir')
     parser.add_argument('--channels-dir', type=Path, help='Local Arch channel manifests directory')
     parser.add_argument('--canary-channel', choices=('beta', 'stable'), help='trial the signed channel with a VM-only hold')
+    parser.add_argument('--canary-manifest', type=Path, help='Pin the offline-signed candidate channel')
     parser.add_argument('--test-keys', type=Path, help='VM-only public keys for the local signed channels')
     parser.add_argument('--tls', action='store_true', default=True, help='use the HTTPS test mirror (default)')
     parser.add_argument('--mirror-url', help='Upstream Arch mirror snapshot URL to proxy')
@@ -804,6 +1020,39 @@ def resolve_gates(args: argparse.Namespace) -> list[str]:
             raise ValueError(f'Unknown gate(s): {", ".join(unknown)}')
         return chosen
     return list(CANARY_GATES if args.mode == 'canary' else GATE_ORDER)
+
+
+def _reap_process_status(
+    vm: ArchVM, *, wait_seconds: float = 0.0,
+) -> tuple[bool, int | None, int | None]:
+    """Always call `isalive()` so pexpect reaps the child and populates `exitstatus`."""
+    proc = vm.process
+    if proc is None:
+        return False, None, None
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    alive = bool(proc.isalive())
+    while alive and time.monotonic() < deadline:
+        time.sleep(0.05)
+        alive = bool(proc.isalive())
+    return alive, getattr(proc, 'exitstatus', None), getattr(proc, 'signalstatus', None)
+
+
+def check_vm_failure(vm: ArchVM, error: Exception) -> None:
+    """A live guest timeout or guest reboot/crash (-no-reboot exit 0) fails the trial.
+    Abnormal QEMU termination (non-zero exit, signal, or OSError) is an InfraError."""
+    if isinstance(error, InfraError):
+        raise error
+    if isinstance(error, OSError) and not isinstance(error, TimeoutError):
+        raise InfraError(f'Lost the QEMU guest: {error}') from error
+    is_eof = isinstance(error, VM_EOF)
+    alive, exit_status, signal_status = _reap_process_status(
+        vm, wait_seconds=5.0 if is_eof else 0.0,
+    )
+    if is_eof or not alive:
+        # With `-no-reboot`, a guest reboot/triple-fault makes QEMU exit cleanly with status 0.
+        if not alive and exit_status == 0 and signal_status is None:
+            return
+        raise InfraError(f'Lost the QEMU guest: {error}') from error
 
 
 def run_case(
@@ -842,24 +1091,76 @@ def run_case(
         ) as vm:
             if iso is not None:
                 vm.start()
-                vm.login(live=True)
+                try:
+                    vm.login(live=True)
+                except Exception as error:
+                    raise InfraError(f'Cannot boot or log in to the live ISO: {error}') from error
                 evidence['install'] = install_arch_from_iso(
                     vm, encrypted=encrypted, repo_server=repo_server,
+                    rolling=bool(args.baseline_repo_dir) or 'rolling-upgrade-confirm' in gates,
                 )
                 vm.poweroff()
                 vm.iso = None
             vm.start()
-            vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
-            evidence['gates'] = run_gates(
-                vm,
-                gates,
-                encrypted=encrypted,
-                password=DEFAULT_PASSWORD,
-                repo_server=repo_server,
-                screenshots=screenshots,
-            )
+            try:
+                vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
+            except Exception as error:
+                check_vm_failure(vm, error)
+                evidence.update(result='failed', failedGate='first-boot', error=str(error)[-6000:])
+                return evidence
+            for gate in gates:
+                try:
+                    evidence['gates'].update(run_gates(
+                        vm, [gate], encrypted=encrypted, password=DEFAULT_PASSWORD,
+                        repo_server=repo_server, screenshots=screenshots,
+                    ))
+                except Exception as error:
+                    check_vm_failure(vm, error)
+                    evidence.update(result='failed', failedGate=gate, error=str(error)[-6000:])
+                    return evidence
             evidence['result'] = 'passed'
     return evidence
+
+
+def run_trials(args: argparse.Namespace, cases: tuple[bool, ...], gates: list[str], report: dict) -> None:
+    with ExitStack() as stack:
+        if args.work_dir:
+            args.work_dir.mkdir(parents=True, exist_ok=True)
+        if args.canary_channel:
+            trial = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.work_dir)))
+            create_canary_trial(trial, args.canary_channel, args.mirror_url,
+                                serial=2 if args.baseline_repo_dir else 1)
+            if args.canary_manifest:
+                (trial / 'channels' / f'{args.canary_channel}.json').write_bytes(args.canary_manifest.read_bytes())
+            args.test_keys = trial / 'trust-keys.json'
+            args.channels_dir = trial / 'channels'
+        repo_server: LocalArchRepoServer | None = None
+        if (args.repo_dir is not None or args.channels_dir is not None or args.mirror_url
+                or (args.iso and 'rolling-upgrade-confirm' in gates)):
+            repo_server = stack.enter_context(
+                LocalArchRepoServer(
+                    repo_dir=args.repo_dir,
+                    baseline_repo_dir=args.baseline_repo_dir,
+                    baseline_snapshot_url=args.baseline_snapshot_url,
+                    channels_dir=args.channels_dir,
+                    mirror_url=args.mirror_url,
+                    tls=args.tls,
+                    canary_channel=args.canary_channel,
+                    work_dir=args.work_dir,
+                )
+            )
+        for encrypted in cases:
+            label = 'encrypted' if encrypted else 'plain'
+            try:
+                report['cases'][label] = run_case(
+                    args, encrypted=encrypted, gates=gates, repo_server=repo_server,
+                )
+            except InstallError as error:
+                report['cases'][label] = {'result': 'failed', 'failedGate': 'install', 'error': str(error)[-6000:]}
+            except Exception as error:
+                report['cases'][label] = {'result': 'failed', 'error': str(error)[-6000:]}
+        if repo_server is not None:
+            report['repoProxyRequests'] = repo_server.summary()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -871,8 +1172,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.canary_channel and (args.mode != 'canary' or not args.mirror_url
                                 or args.test_keys or args.repo_dir or args.channels_dir):
         parser.error('--canary-channel requires a canary mirror trial without a local repository')
+    if args.canary_manifest and not args.canary_channel:
+        parser.error('--canary-manifest requires --canary-channel')
     if args.test_keys and not (args.channels_dir and args.repo_dir):
         parser.error('--test-keys needs --channels-dir and --repo-dir')
+    if (args.baseline_repo_dir is None) != (args.baseline_snapshot_url is None):
+        parser.error('Supply --baseline-repo-dir and --baseline-snapshot-url together')
+    if args.baseline_repo_dir and not (args.iso and (args.canary_channel or (args.repo_dir and args.channels_dir))):
+        parser.error('A baseline pair needs --iso and either --canary-channel or a local candidate repository')
     if args.iso is None and args.disk is None:
         parser.error('supply either --iso or --disk')
     try:
@@ -889,36 +1196,13 @@ def main(argv: list[str] | None = None) -> int:
         'cases': {},
     }
 
-    with ExitStack() as stack:
-        if args.work_dir:
-            args.work_dir.mkdir(parents=True, exist_ok=True)
-        if args.canary_channel:
-            trial = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.work_dir)))
-            create_canary_trial(trial, args.canary_channel)
-            args.test_keys = trial / 'trust-keys.json'
-            args.channels_dir = trial / 'channels'
-        repo_server: LocalArchRepoServer | None = None
-        if args.repo_dir is not None or args.channels_dir is not None or args.mirror_url:
-            repo_server = stack.enter_context(
-                LocalArchRepoServer(
-                    repo_dir=args.repo_dir,
-                    channels_dir=args.channels_dir,
-                    mirror_url=args.mirror_url,
-                    tls=args.tls,
-                    canary_channel=args.canary_channel,
-                    work_dir=args.work_dir,
-                )
-            )
-        for encrypted in cases:
-            label = 'encrypted' if encrypted else 'plain'
-            try:
-                report['cases'][label] = run_case(
-                    args, encrypted=encrypted, gates=gates, repo_server=repo_server,
-                )
-            except Exception as error:
-                report['cases'][label] = {'result': 'failed', 'error': str(error)[-6000:]}
-        if repo_server is not None:
-            report['repoProxyRequests'] = repo_server.summary()
+    try:
+        run_trials(args, cases, gates, report)
+    except Exception as error:
+        if args.mode != 'canary':
+            raise
+        print(f'Canary runner failed: {error}', file=sys.stderr)
+        return 2
 
     report['result'] = (
         'passed'
@@ -930,6 +1214,15 @@ def main(argv: list[str] | None = None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding='utf-8')
     print(rendered)
+    # With no separate baseline, installation and the first boot already
+    # exercise the candidate. Failures before the installer have no gate.
+    if args.mode == 'canary':
+        candidate_gates = {'rolling-upgrade-confirm'}
+        if args.iso and not args.baseline_repo_dir:
+            candidate_gates.update({'install', 'first-boot', 'boot-layout'})
+        if any(case['result'] == 'failed' and case.get('failedGate') not in candidate_gates
+               for case in report['cases'].values()):
+            return 2
     return 0 if report['result'] == 'passed' else 1
 
 

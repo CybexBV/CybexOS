@@ -68,9 +68,13 @@ Singleton {
     readonly property var osCapabilities: OsBase.capabilities
     readonly property bool separateSources: osCapabilities.separateUpdateSources !== false
     readonly property bool restartToInstall: osCapabilities.rebootRequiredForUpdates === true
-    // Arch Linux's calm wait (UpdatesHelpers.repoHold), or null.
+    // Arch Linux's calm wait (UpdatesHelpers.repoHold), or null. A check made
+    // after a preparation's snapshot hold that finds the channel open clears it.
     readonly property var repoHold: osCapabilities.supportsRepoRebuildHold === true
         ? Helpers.repoHold(deployment, sourcesLoaded ? sources : null) : null
+    // A preparation a hold stopped (only Arch writes "held"). Its hold's
+    // reason is no failure to show once the hold has cleared.
+    readonly property bool heldPreparation: deployment.state === "held"
     readonly property string holdTitle: !repoHold ? ""
         : repoHold.kind === "rebuild" ? I18n.tr("Waiting for Cybex OS package rebuild")
         : I18n.tr("Updates paused while today's Arch snapshot is checked")
@@ -120,7 +124,7 @@ Singleton {
         || ((deployment.request || {}).state === "failed" && !Helpers.replacementRequest(deployment)
             && !(held && deployment.request.action === "stage"
                 && deployment.request.id === deployment.requestId)
-            && !(repoHold && deployment.request.action === "stage") ? deployment.request.error || "" : "")
+            && !((repoHold || heldPreparation) && deployment.request.action === "stage") ? deployment.request.error || "" : "")
     readonly property string page: Helpers.page({statusLoaded: statusLoaded, statusError: statusError,
         sourcesLoaded: sourcesLoaded, hasUpdates: hasUpdates, error: error, state: deployment.state,
         request: deployment.request, requestAction: requestAction, automatic: automatic,
@@ -133,8 +137,8 @@ Singleton {
         && sourcesLoaded && Helpers.scope(sources, ["upstream"]) === "upstream"
         && sourcesLoaded && sources.upstream.state === "available"
     readonly property string error: [...new Set([requestError, statusError, checkError,
-        Helpers.replacementRequest(deployment) || nixosPending || repoHold ? "" : (deployment.request || {}).error || "",
-        nixosPending || repoHold ? "" : deployment.error || "",
+        Helpers.replacementRequest(deployment) || nixosPending || repoHold || heldPreparation ? "" : (deployment.request || {}).error || "",
+        nixosPending || repoHold || heldPreparation ? "" : deployment.error || "",
         sources.error || "", sources.upstream.error || "", sources.cybexos.error || "",
         (sources.apps || {}).state === "unreachable" ? (sources.apps.error || "") : "",
         (sources.firmware || {}).error || "", (deployment.firmware || {}).error || ""].filter(value => value))].join("\n\n")
@@ -250,10 +254,16 @@ Singleton {
     // NixOS packages alone, up to the installed release's pinned revision.
     function prepareUpstream() { if (upstreamOnlyAvailable && !runActive) request(["stage", "upstream"]); }
     // A calm wait's "Check again": a package rebuild is tried again by
-    // preparing the update; a canary hold only asks whether it has cleared.
+    // preparing the update; a canary hold asks whether it has cleared. Once
+    // that check finds the channel open, the held preparation's target may
+    // be prepared again (maybePrepare), and Prepare is offered meanwhile.
     function retryHold() {
         if (repoHold && repoHold.kind === "rebuild" && actions.prepare) prepare();
-        else { refreshStatus(); check(true); }
+        else {
+            if (heldPreparation) preparedTarget = "";
+            refreshStatus();
+            check(true);
+        }
     }
     function apply() { if (actions.apply) request(["apply", deployment.transaction, deployment.reviewToken]); }
     function discard() { if (actions.discard) request(["discard", deployment.transaction]); }

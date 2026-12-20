@@ -458,6 +458,423 @@ class ArchMachineTests(unittest.TestCase):
         self.assertFalse((self.root / 'etc/cybexos/proprietary-enabled').exists())
         self.assertFalse((self.root / 'etc/cybexos/developer-enabled').exists())
 
+    def test_boot_lock_flathub_splash_handoff_extra_kernel_params_and_umask(self):
+        cfg = sample_machine_json(
+            autoLogin=True,
+            encrypted=True,
+            extraKernelParams=['console=ttyS0,115200n8', 'loglevel=4'],
+        )
+        old_umask = os.umask(0o077)
+        try:
+            res = machine.apply_machine_config(self.root, cfg)
+            restored = os.umask(0o077)
+            os.umask(restored)
+            self.assertEqual(restored, 0o077)
+        finally:
+            os.umask(old_umask)
+
+        # Boot lock unification in /etc/cybexos/boot.json.
+        boot_doc = json.loads((self.root / 'etc/cybexos/boot.json').read_text())
+        self.assertEqual(boot_doc['lock'], '/var/lib/cybexos/boot.lock')
+
+        # Flathub enabled by default & splash-handoff created when autoLogin && encrypted.
+        self.assertTrue((self.root / 'etc/cybexos/flathub-enabled').is_file())
+        self.assertTrue((self.root / 'etc/cybexos/splash-handoff').is_file())
+
+        # extraKernelParams included in kernelParams.
+        self.assertIn('console=ttyS0,115200n8', res['kernelParams'])
+        self.assertIn('loglevel=4', res['kernelParams'])
+
+        # Worker UMask=0077 did NOT leak into newly created candidate dirs/files, while
+        # sensitive files kept explicit strict modes!
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/sddm.conf.d').st_mode), 0o755)
+        self.assertEqual(
+            stat.S_IMODE(os.lstat(self.root / 'etc/sddm.conf.d/cybexos.conf').st_mode), 0o644,
+        )
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/nftables.conf').st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.root / 'etc/sudoers.d/50-cybexos').st_mode), 0o440)
+
+        # Disabling flathub and autoLogin unlinks both marker files.
+        cfg_off = sample_machine_json(
+            autoLogin=False,
+            encrypted=True,
+            features={'flathub': False, 'assistant': True},
+        )
+        machine.apply_machine_config(self.root, cfg_off)
+        self.assertFalse((self.root / 'etc/cybexos/flathub-enabled').exists())
+        self.assertFalse((self.root / 'etc/cybexos/splash-handoff').exists())
+
+        # extraKernelParams strictly rejects security and root overrides + invalid syntax.
+        for bad_param in (
+            'root=/dev/sda1',
+            'rootflags=subvol=@evil',
+            'init=/bin/sh',
+            'rdinit=/bin/sh',
+            'lsm=none',
+            'apparmor=0',
+            'lockdown=none',
+            'mitigations=off',
+            'enforcing=0',
+            'rd.luks=0',
+            'rd.luks.name=bad=cryptroot',
+            'cryptdevice=/dev/sda2:root',
+            'module.sig_enforce=0',
+            'LSM=none',
+            'console=ttyS0 badarg',
+            'foo;bar',
+        ):
+            with self.subTest(bad_param=bad_param), self.assertRaises(Failure):
+                machine.validate_machine_config(sample_machine_json(extraKernelParams=[bad_param]))
+
+        # machine_package_delta computes feature & hardware package additions/removals cleanly.
+        base_cfg = machine.validate_machine_config(sample_machine_json(
+            features={'docker': False, 'tailscale': False, 'assistant': True, 'developer': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['amd']},
+        ))
+        next_cfg = machine.validate_machine_config(sample_machine_json(
+            features={'docker': True, 'tailscale': True, 'assistant': False, 'developer': True},
+            hardware={'profile': 'framework-13-amd-7040', 'nvidia': True, 'nvidiaOpen': True, 'gpuVendors': ['amd', 'nvidia']},
+        ))
+        add_pkgs, rem_pkgs = machine.machine_package_delta(
+            base_cfg, next_cfg, installed={'cybexos-assistant', 'cybexos-system'},
+        )
+        self.assertEqual(
+            add_pkgs,
+            [
+                'cybexos-feature-developer',
+                'cybexos-feature-docker',
+                'cybexos-feature-tailscale',
+                'cybexos-hardware-framework-13-amd-7040',
+                'cybexos-hardware-nvidia-open',
+                'linux-firmware-nvidia',
+            ],
+        )
+        self.assertEqual(rem_pkgs, ['cybexos-assistant'])
+
+    def test_validate_extra_kernel_params_shared_contract_and_managed_features_ownership(self):
+        # Accepts list or tuple, deduplicates preserving order, returns list[str].
+        self.assertEqual(
+            machine.validate_extra_kernel_params(('console=tty0', 'loglevel=4', 'console=tty0')),
+            ['console=tty0', 'loglevel=4'],
+        )
+        # Rejects non-list/tuple, >16 params, >256 chars, leading '=', whitespace/metachars.
+        with self.assertRaises(Failure):
+            machine.validate_extra_kernel_params('console=tty0')
+        with self.assertRaisesRegex(Failure, 'Too many'):
+            machine.validate_extra_kernel_params([f'opt{i}=1' for i in range(17)])
+        for bad in (
+            '',
+            '=x',
+            'a' * 257,
+            'quiet splash',
+            'console="tty0"',
+            "console='tty0'",
+            'foo;bar',
+            '$(reboot)',
+            123,
+        ):
+            with self.subTest(bad=bad), self.assertRaises(Failure):
+                machine.validate_extra_kernel_params([bad])
+
+        # Rejects all forbidden security/root/debug prefixes and exact tokens (case-insensitive).
+        forbidden_cases = [
+            'root=/dev/sda1', 'ROOT=/dev/sda1', 'rootflags=subvol=@', 'init=/bin/sh',
+            'rdinit=/bin/sh', 'lsm=none', 'apparmor=0', 'security=none', 'selinux=0',
+            'lockdown=none', 'mitigations=off', 'enforcing=0', 'rd.luks=0',
+            'rd.luks.name=a=b', 'cryptdevice=/dev/sda1:root', 'module.sig_enforce=0',
+            'rd.break', 'rd.break=pre-mount', 'rd.shell', 'systemd.debug_shell=1',
+            'systemd.debug-shell=1', 'systemd.unit=emergency.target',
+            'systemd.mask=apparmor.service', 'systemd.wants=debug-shell.service',
+            'spectre_v2=off', 'pti=off', 'nokaslr', 'NOKASLR',
+            'single', 'SINGLE', 'rescue', 'emergency', '1', 's', 'S', 'nosmt', 'rw',
+        ]
+        for bad_param in forbidden_cases:
+            with self.subTest(bad_param=bad_param), self.assertRaisesRegex(Failure, 'not allowed'):
+                machine.validate_extra_kernel_params([bad_param])
+
+        # Managed feature ownership: toggling a feature OFF removes Cybex-managed packages
+        # without ever removing unrelated user-installed packages!
+        managed_path = self.root / 'state/managed-features.json'
+        self.assertIsNone(machine.read_managed_features(managed_path))
+        machine.write_managed_features({'cybexos-assistant', 'cybexos-feature-docker'}, managed_path)
+        self.assertEqual(
+            machine.read_managed_features(managed_path),
+            {'cybexos-assistant', 'cybexos-feature-docker'},
+        )
+
+        # User manually installed switcheroo-control (NOT in managed-features.json).
+        prime_on = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': True, 'docker': False},
+            hardware={
+                'profile': None, 'nvidia': True, 'nvidiaOpen': True,
+                'nvidiaPrime': {'enable': True}, 'gpuVendors': ['intel', 'nvidia'],
+            },
+        ))
+        intel_gpu_pkgs = {'intel-media-driver', 'linux-firmware-intel', 'vulkan-intel'}
+        add1, rem1, next_managed1 = machine.reconcile_feature_packages(
+            prime_on,
+            installed={'cybexos-assistant', 'cybexos-feature-docker', 'switcheroo-control'} | intel_gpu_pkgs,
+            managed=machine.read_managed_features(managed_path),
+        )
+        self.assertEqual(add1, ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'])
+        self.assertEqual(rem1, ['cybexos-feature-docker'])
+        self.assertNotIn('switcheroo-control', next_managed1)
+        self.assertEqual(
+            next_managed1,
+            ['cybexos-assistant', 'cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'],
+        )
+
+        # Later turning nvidiaPrime OFF removes Cybex-managed NVIDIA pkgs, NOT switcheroo-control!
+        prime_off = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': True, 'docker': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['intel']},
+        ))
+        add2, rem2, next_managed2 = machine.reconcile_feature_packages(
+            prime_off,
+            installed={
+                'cybexos-assistant', 'cybexos-hardware-nvidia-open',
+                'linux-firmware-nvidia', 'switcheroo-control',
+            } | intel_gpu_pkgs,
+            managed=set(next_managed1),
+        )
+        self.assertEqual(add2, [])
+        self.assertEqual(rem2, ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'])
+        self.assertNotIn('switcheroo-control', rem2)
+        self.assertEqual(next_managed2, ['cybexos-assistant'])
+
+        # Sync helper restores managed-features.json from root.
+        machine.write_managed_features(['cybexos-assistant'], self.root / machine.MANAGED_FEATURES_REL)
+        restored = machine.sync_managed_features_from_root(self.root, managed_path)
+        self.assertEqual(restored, ['cybexos-assistant'])
+        self.assertEqual(machine.read_managed_features(managed_path), {'cybexos-assistant'})
+
+    def test_desired_system_packages_unifies_gpu_steam_profiles_and_write_managed_features(self):
+        # AMD GPU without vs with steam.
+        amd_plain = sample_machine_json(
+            features={'assistant': True, 'steam': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['amd']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(amd_plain),
+            ['cybexos-assistant', 'linux-firmware-amdgpu', 'vulkan-radeon'],
+        )
+        amd_steam = sample_machine_json(
+            features={'assistant': True, 'steam': True},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['amd']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(amd_steam),
+            [
+                'cybexos-assistant',
+                'cybexos-feature-steam',
+                'lib32-mesa',
+                'lib32-vulkan-radeon',
+                'linux-firmware-amdgpu',
+                'vulkan-radeon',
+            ],
+        )
+
+        # Intel GPU with steam.
+        intel_steam = sample_machine_json(
+            features={'assistant': False, 'steam': True},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['intel']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(intel_steam),
+            [
+                'cybexos-feature-steam',
+                'intel-media-driver',
+                'lib32-mesa',
+                'lib32-vulkan-intel',
+                'linux-firmware-intel',
+                'vulkan-intel',
+            ],
+        )
+
+        # NVIDIA without proprietary driver uses withoutDriver packages from profiles.json.
+        nv_nouveau = sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': ['nvidia']},
+        )
+        self.assertEqual(
+            machine.desired_system_packages(nv_nouveau),
+            ['linux-firmware-nvidia'],
+        )
+
+        # NVIDIA open + PRIME + steam includes driver, switcheroo-control, and lib32-nvidia-utils.
+        nv_prime_steam = sample_machine_json(
+            features={'assistant': False, 'steam': True},
+            hardware={
+                'profile': None,
+                'nvidia': True,
+                'nvidiaOpen': True,
+                'nvidiaPrime': {'enable': True},
+                'gpuVendors': ['intel', 'nvidia'],
+            },
+        )
+        pkgs = machine.desired_system_packages(nv_prime_steam)
+        for expected in (
+            'cybexos-feature-steam',
+            'cybexos-hardware-nvidia-open',
+            'intel-media-driver',
+            'lib32-mesa',
+            'lib32-nvidia-utils',
+            'lib32-vulkan-intel',
+            'linux-firmware-intel',
+            'linux-firmware-nvidia',
+            'switcheroo-control',
+            'vulkan-intel',
+        ):
+            self.assertIn(expected, pkgs)
+
+        # Legacy nvidia-580 (nvidia=True, nvidiaOpen=False) fails closed.
+        nv_legacy = sample_machine_json(
+            features={'assistant': False},
+            hardware={'profile': None, 'nvidia': True, 'nvidiaOpen': False, 'gpuVendors': ['nvidia']},
+        )
+        with self.assertRaisesRegex(Failure, '580|available'):
+            machine.desired_system_packages(nv_legacy)
+
+        # Unknown gpuVendors (None) uses profiles.json 'unknown' fallback.
+        unknown_gpu = sample_machine_json(
+            features={'assistant': False},
+            hardware={'profile': None, 'nvidia': False, 'gpuVendors': None},
+        )
+        self.assertEqual(machine.desired_system_packages(unknown_gpu), ['intel-media-driver'])
+
+        # Hardware profile + options (XPS lowPower toggles intel-lpmd).
+        xps_low = sample_machine_json(
+            features={'assistant': False},
+            hardware={
+                'profile': 'dell-xps-14-da14260',
+                'nvidia': False,
+                'gpuVendors': ['intel'],
+                'xps': {'enable': True, 'sku': '0DB9', 'lowPower': True},
+            },
+        )
+        self.assertIn('cybexos-hardware-dell-xps-2026', machine.desired_system_packages(xps_low))
+        self.assertIn('intel-lpmd', machine.desired_system_packages(xps_low))
+        xps_no_low = sample_machine_json(
+            features={'assistant': False},
+            hardware={
+                'profile': 'dell-xps-14-da14260',
+                'nvidia': False,
+                'gpuVendors': ['intel'],
+                'xps': {'enable': True, 'sku': '0DB9', 'lowPower': False},
+            },
+        )
+        self.assertIn('cybexos-hardware-dell-xps-2026', machine.desired_system_packages(xps_no_low))
+        self.assertNotIn('intel-lpmd', machine.desired_system_packages(xps_no_low))
+
+        # write_managed_features accepts (packages, path), (path, packages), and kwargs.
+        p1 = self.root / 'managed-order1.json'
+        p2 = self.root / 'managed-order2.json'
+        p3 = self.root / 'managed-kwargs.json'
+        self.assertEqual(machine.write_managed_features(['vulkan-radeon', 'cybexos-assistant'], p1),
+                         ['cybexos-assistant', 'vulkan-radeon'])
+        self.assertEqual(machine.write_managed_features(p2, ['vulkan-radeon', 'cybexos-assistant']),
+                         ['cybexos-assistant', 'vulkan-radeon'])
+        self.assertEqual(machine.write_managed_features(path=p3, packages=['cybexos-assistant']),
+                         ['cybexos-assistant'])
+        self.assertEqual(machine.read_managed_features(p1), {'cybexos-assistant', 'vulkan-radeon'})
+        self.assertEqual(machine.read_managed_features(p2), {'cybexos-assistant', 'vulkan-radeon'})
+        self.assertEqual(machine.read_managed_features(p3), {'cybexos-assistant'})
+
+    def test_apply_machine_config_enables_locale_and_fallback_in_locale_gen(self):
+        locale_gen = self.root / 'etc/locale.gen'
+        locale_gen.parent.mkdir(parents=True, exist_ok=True)
+        locale_gen.write_text(
+            '# Configuration file for locale-gen\n'
+            '#en_US.UTF-8 UTF-8\n'
+            '#de_DE.UTF-8 UTF-8\n'
+            '#sr_RS.UTF-8@latin UTF-8\n'
+        )
+        cfg = sample_machine_json(locale='de_DE.utf8')
+        machine.apply_machine_config(self.root, cfg)
+        lines = locale_gen.read_text().splitlines()
+        self.assertIn('de_DE.UTF-8 UTF-8', lines)
+        self.assertIn('en_US.UTF-8 UTF-8', lines)
+        self.assertEqual(lines.count('de_DE.UTF-8 UTF-8'), 1)
+        self.assertEqual(lines.count('en_US.UTF-8 UTF-8'), 1)
+        self.assertEqual((self.root / 'etc/locale.conf').read_text().splitlines()[-1], 'LANG=de_DE.utf8')
+
+        # Re-applying is idempotent and preserves @modifier locales cleanly.
+        cfg_mod = sample_machine_json(locale='sr_RS.UTF-8@latin')
+        machine.apply_machine_config(self.root, cfg_mod)
+        lines2 = locale_gen.read_text().splitlines()
+        self.assertIn('sr_RS.UTF-8@latin UTF-8', lines2)
+        self.assertIn('en_US.UTF-8 UTF-8', lines2)
+        self.assertEqual(lines2.count('sr_RS.UTF-8@latin UTF-8'), 1)
+        self.assertEqual(lines2.count('en_US.UTF-8 UTF-8'), 1)
+
+        # Built-in POSIX/C locale does not get written as 'C UTF-8', only en_US.UTF-8 fallback.
+        locale_gen.write_text('#en_US.UTF-8 UTF-8\n')
+        machine.apply_machine_config(self.root, sample_machine_json(locale='C.UTF-8'))
+        lines3 = locale_gen.read_text().splitlines()
+        self.assertIn('en_US.UTF-8 UTF-8', lines3)
+        self.assertNotIn('C.UTF-8 UTF-8', lines3)
+
+    def test_nvidia_without_driver_and_open_transitions_retain_firmware_consistently(self):
+        # NVIDIA withoutDriver vs nvidia-open both retain linux-firmware-nvidia.
+        without_drv = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={'profile': None, 'nvidia': False, 'nvidiaOpen': True, 'gpuVendors': ['nvidia']},
+        ))
+        with_open = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={'profile': None, 'nvidia': True, 'nvidiaOpen': True, 'gpuVendors': ['nvidia']},
+        ))
+        self.assertEqual(
+            machine.desired_system_packages(without_drv),
+            ['linux-firmware-nvidia'],
+        )
+        self.assertEqual(
+            machine.desired_system_packages(with_open),
+            ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'],
+        )
+
+        # Hybrid AMD + NVIDIA also retains both linux-firmware-amdgpu and linux-firmware-nvidia.
+        amd_nvidia = machine.validate_machine_config(sample_machine_json(
+            features={'assistant': False, 'steam': False},
+            hardware={
+                'profile': None, 'nvidia': True, 'nvidiaOpen': True,
+                'gpuVendors': ['amd', 'nvidia'],
+            },
+        ))
+        self.assertEqual(
+            machine.desired_system_packages(amd_nvidia),
+            [
+                'cybexos-hardware-nvidia-open',
+                'linux-firmware-amdgpu',
+                'linux-firmware-nvidia',
+                'vulkan-radeon',
+            ],
+        )
+
+        # Transition withoutDriver -> nvidia-open adds ONLY cybexos-hardware-nvidia-open,
+        # NEVER scheduling linux-firmware-nvidia for removal!
+        add_up, rem_up, managed_up = machine.reconcile_feature_packages(
+            with_open,
+            current_cfg=without_drv,
+            installed={'linux-firmware', 'linux-firmware-nvidia'},
+            managed={'linux-firmware-nvidia'},
+        )
+        self.assertEqual(add_up, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(rem_up, [])
+        self.assertEqual(managed_up, ['cybexos-hardware-nvidia-open', 'linux-firmware-nvidia'])
+
+        # Transition nvidia-open -> withoutDriver removes ONLY cybexos-hardware-nvidia-open,
+        # retaining linux-firmware-nvidia cleanly!
+        add_down, rem_down, managed_down = machine.reconcile_feature_packages(
+            without_drv,
+            current_cfg=with_open,
+            installed={'linux-firmware', 'linux-firmware-nvidia', 'cybexos-hardware-nvidia-open'},
+            managed=set(managed_up),
+        )
+        self.assertEqual(add_down, [])
+        self.assertEqual(rem_down, ['cybexos-hardware-nvidia-open'])
+        self.assertEqual(managed_down, ['linux-firmware-nvidia'])
+
 
 if __name__ == '__main__':
     unittest.main()

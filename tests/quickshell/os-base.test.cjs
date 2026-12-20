@@ -8,10 +8,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const vm = require("node:vm");
 const { execFileSync } = require("node:child_process");
 const { load, shellDir, untranslated } = require("./shell.cjs");
 const OsBase = load("OsBaseHelpers.js");
 const H = load("UpdatesHelpers.js");
+const SoftwareHelpers = load("SoftwareHelpers.js");
 
 const root = path.resolve(__dirname, "../..");
 const read = file => fs.readFileSync(path.join(shellDir, file), "utf8");
@@ -155,6 +157,58 @@ test("Arch Linux's update waits are calm pages, not problems", () => {
     assert.deepEqual(H.statusPose("held", false, false, false), H.statusPose("checking", false, false, false));
 });
 
+test("a check after a snapshot hold that finds the channel open leaves the held page", () => {
+    const deployment = { state: "held", transaction: "a".repeat(32), finishedAt: 1000, updatedAt: 1002,
+        hold: { active: true, reason: "Canary failed" },
+        request: { id: "b".repeat(32), action: "stage", state: "failed", error: "Arch Linux updates are on hold: Canary failed." } };
+    const open = checkedAt => ({ upstream: { state: "available", available: "gen-8" }, cybexos: { state: "current" },
+        hold: null, checkedAt });
+    // What Updates.qml derives from status and the latest check (supportsRepoRebuildHold).
+    const software = (status, sources) => {
+        const repoHold = H.repoHold(status, sources);
+        const hasUpdates = !!sources && !repoHold && [sources.upstream, sources.cybexos].some(item => item.state === "available");
+        return { repoHold, hasUpdates, page: H.page({ statusLoaded: true, sourcesLoaded: !!sources, hasUpdates, error: "",
+            state: status.state, request: status.request, automatic: { prepare: true }, repoHold }) };
+    };
+    // A cached answer from before the hold, or no check yet, keeps the calm wait.
+    for (const sources of [null, open(900), open(999)]) {
+        const view = software(deployment, sources);
+        assert.deepEqual(view.repoHold, { kind: "snapshot", reason: "Canary failed" });
+        assert.equal(view.page, "held");
+        assert.equal(H.autoPrepare(view.hasUpdates, { prepare: true }, deployment.state, false), false);
+    }
+    // "Check again" (a check made after the hold) finds the channel open.
+    const cleared = software(deployment, open(1001));
+    assert.equal(H.holdCleared(deployment, open(1001)), true);
+    assert.equal(cleared.repoHold, null);
+    assert.equal(cleared.page, "available");
+    assert.equal(H.autoPrepare(cleared.hasUpdates, { prepare: true }, deployment.state, false), true,
+        "the held preparation's target may be prepared again");
+    assert.equal(H.autoPrepare(cleared.hasUpdates, { prepare: false }, deployment.state, false), false);
+    const actions = H.capabilities(deployment, false, true, H.scope(open(1001), ["upstream", "cybexos"]));
+    assert.equal(actions.prepare, true);
+    assert.equal(actions.discard, true, "a held preparation can be dismissed");
+    assert.equal(software(deployment, { ...open(1001), upstream: { state: "current" } }).page, "current");
+    // Without both times a clean check wins; an older status without finishedAt uses updatedAt.
+    assert.equal(H.repoHold({ ...deployment, finishedAt: undefined, updatedAt: undefined }, open(1)), null);
+    assert.equal(H.repoHold({ ...deployment, finishedAt: undefined }, { ...open(1001), checkedAt: undefined }), null);
+    assert.deepEqual(H.repoHold({ ...deployment, finishedAt: undefined }, open(1001)), { kind: "snapshot", reason: "Canary failed" });
+    // A check that still holds, or never loaded cleanly, keeps it; so does a rebuild hold.
+    for (const sources of [{ ...open(2000), hold: { active: true, reason: "Still held" } },
+        { ...open(2000), upstream: { state: "held", reason: "Still held" } },
+        { ...open(2000), upstream: { state: "unreachable" } }])
+        assert.equal(H.repoHold(deployment, sources).kind, "snapshot");
+    const rebuild = { ...deployment, hold: null, rebuildHold: { active: true, reason: "titlebars waits for Hyprland" } };
+    assert.deepEqual(H.repoHold(rebuild, open(2000)), { kind: "rebuild", reason: "titlebars waits for Hyprland" });
+    assert.equal(software(rebuild, open(2000)).page, "held");
+
+    const updates = read("Common/Updates.qml");
+    assert.match(updates, /readonly property bool heldPreparation: deployment\.state === "held"/);
+    assert.match(updates, /function retryHold\(\) \{[\s\S]*?if \(heldPreparation\) preparedTarget = "";\s*refreshStatus\(\);\s*check\(true\);/);
+    assert.match(updates, /!\(\(repoHold \|\| heldPreparation\) && deployment\.request\.action === "stage"\)/);
+    assert.match(updates, /nixosPending \|\| repoHold \|\| heldPreparation \? "" : deployment\.error/);
+});
+
 test("Arch Linux updates read as one source, with its own component", () => {
     for (const scope of ["both", "upstream", "cybexos"])
         assert.equal(H.scopeLabel(scope, "arch"), "Arch Linux and Cybex OS");
@@ -177,6 +231,86 @@ test("Software Update gates the NixOS-only choices on the base's capabilities", 
     assert.match(view, /"Restart to finish installing the update"/);
     for (const file of ["SoftwareUpdate/UpdateView.qml", "SoftwareUpdate/TechnicalDetails.qml"])
         assert.match(read(file), /separateSources/, file);
+});
+
+test("Software installs Arch Linux apps by their pacman package, and Flathub's through Flathub", () => {
+    // Software.qml: the queue carries each app's package; the change stages packages.
+    const software = read("Common/Software.qml");
+    assert.match(software, /let nextCatalogue = Helpers\.deliveries\(value\);/);
+    assert.match(software, /nextCatalogue = Object\.assign\(\{\}, nextCatalogue,/, "a preview merge keeps the deliveries");
+    assert.match(software, /root\.queue = Helpers\.prune\(root\.queue, nextCatalogue\);/);
+    assert.match(software, /function queued\(attribute\) \{ return Helpers\.queued\(queue, attribute, packageOf\(attribute\)\); \}/);
+    assert.match(software, /key !== attribute \? \{ package: key \} : \{\}/, "NixOS items keep their old shape");
+    assert.match(software, /function toggleInstall\(attribute\) \{\s*if \(!attribute \|\| queueFrozen \|\| viaFlathubOnly\(attribute, "install"\)\)/);
+    assert.match(software, /function toggleRemove\(attribute\) \{\s*if \(!attribute \|\| queueFrozen \|\| viaFlathubOnly\(attribute, "remove"\)\)/);
+    assert.match(software, /const request = Helpers\.change\(catalogue\.desired, queue\);/);
+    assert.match(software, /return Helpers\.changed\(deployment, apps\);/);
+    assert.match(software, /function viaFlathub\(app\) \{ return !!app && !app\.installed && !!flathubApp\(Helpers\.flathubOf\(app\)\); \}/);
+    // AppPage: an Arch app from Flathub gets Flathub's own Install and Open instead of the queue's action.
+    const page = read("Software/AppPage.qml");
+    assert.match(page, /readonly property bool archFlathub: OsBase\.arch && \(Helpers\.archFlathub\(app\)/);
+    assert.match(page, /readonly property bool flathubDirect: archFlathub && app\.installed !== true && Helpers\.flathubId\(Helpers\.flathubOf\(app\)\)/);
+    assert.match(page, /AppAction \{\s*id: primaryAction\s*objectName: "softwareAppPrimary"\s*visible: primaryAction\.mode !== "none" && !root\.flathubDirect/);
+    assert.match(page, /FlathubAction \{\s*id: flathubAction\s*objectName: "softwareAppFlathubInstall"\s*visible: root\.flathubDirect && flathubAction\.mode !== "none"\s*(?:\/\/[^\n]*\s*)*entry: root\.flathubDirect \? primaryAction\.flathubEntry : null/);
+    assert.match(page, /onTriggered: Software\.toggleRemove\(root\.app\.attribute\)/, "Remove asks by attribute; Software stages the package");
+    assert.match(page, /code: root\.archFlathub \? Helpers\.flathubOf\(root\.app\)\s*: \(OsBase\.arch \? root\.app\.archPackage : ""\) \|\| root\.app\.attribute/);
+    const words = untranslated(page);
+    assert.match(words, /if \(archFlathub\)\s*return "From Flathub, an app store for Linux\./);
+    // Updates: a Flathub app updates in Software's Updates tab; a system app with Software Update.
+    assert.match(words, /label: "Updates"\s*(?:\/\/[^\n]*\s*)?value: root\.archFlathub \|\| root\.viaFlathub \? "In Software's Updates tab"\s*: "With Software Update"/);
+    // AppAction: in flight by attribute (flowChange is in attribute space), and a Flathub app that
+    // cannot install here (Flathub off, proprietary apps off, no build) is Unavailable.
+    const action = read("Software/AppAction.qml");
+    assert.match(action, /&& Software\.flowChange\.installs\.includes\(attribute\)/);
+    assert.doesNotMatch(action, /flowChange\.installs\.includes\(Helpers\.packageKey/);
+    assert.match(action, /readonly property string flathubMode: \["off", "unfree", "unsupported", "unavailable"\]\.includes\(flathubState\)\s*\? "unavailable" : flathubState/);
+    assert.match(words, /"Flathub isn't available on this computer\."\s*: flathubAction\.mode === "unfree" \? "Proprietary apps are turned off on this computer\."\s*: flathubAction\.mode === "unsupported" \? "Flathub doesn't offer this app for this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
+});
+
+// One binding of a QML file, as the text after `name:` up to the next
+// line at the item's own indentation.
+function binding(source, name) {
+    const match = source.match(new RegExp(`^    (?:readonly property \\w+ )?${name}: ([^]*?)(?=\\n    \\S)`, "m"));
+    assert.ok(match, name);
+    return match[1];
+}
+
+test("an Arch app page's Flathub action judges the app by its licence and build, as Flathub's worker does", () => {
+    // AppPage's FlathubAction takes AppAction's entry, never a bare {id, name}.
+    const page = read("Software/AppPage.qml");
+    assert.match(page, /entry: root\.flathubDirect \? primaryAction\.flathubEntry : null/);
+    assert.doesNotMatch(page, /entry: [^\n]*\(\{ id: Helpers\.flathubOf\(root\.app\), name: root\.app\.name \|\| "" \}\)/);
+    const entryExpression = binding(read("Software/AppAction.qml"), "flathubEntry");
+    const button = read("Software/FlathubAction.qml");
+    const status = { enabled: true, available: true };
+    // AppAction's entry for an Arch Flathub app, then FlathubAction's own
+    // mode, text and enabled with the real Software.flathubMode.
+    function pageAction(app, proprietary) {
+        const entry = vm.runInNewContext("(" + entryExpression + ")",
+            { app, archFlathub: true, flathubId: SoftwareHelpers.flathubOf(app), Software: { flathub: { proprietary } } });
+        const context = vm.createContext({ entry, I18n: { tr: text => text, format: (text, args) => text.replace("%1", args[0]) },
+            Software: { flathubBusy: false, flathubMode: value => SoftwareHelpers.flathubMode(value, null, null, status) } });
+        for (const name of ["mode", "text", "enabled"])
+            context[name] = vm.runInContext("(" + binding(button, name) + ")", context);
+        return context;
+    }
+    const spotify = { id: "spotify", attribute: "spotify", archPackage: null, delivery: "flathub", name: "Spotify",
+        appstream: "com.spotify.Client", free: false, installed: false, unavailable: "flathub" };
+    assert.deepEqual(["mode", "text", "enabled"].map(key => pageAction(spotify, false)[key]), ["unfree", "Unavailable", false],
+        "proprietary apps off: flathub.py would refuse the install");
+    assert.deepEqual(["mode", "text", "enabled"].map(key => pageAction(spotify, true)[key]), ["install", "Install", true]);
+    const free = Object.assign({}, spotify, { free: true });
+    assert.equal(pageAction(free, false).mode, "install");
+    assert.deepEqual(["mode", "text", "enabled"].map(key => pageAction(Object.assign({}, free, { supported: false }), true)[key]),
+        ["unsupported", "Unavailable", false]);
+    assert.equal(pageAction(Object.assign({}, free, { unavailable: "unsupported" }), true).mode, "unsupported");
+    assert.equal(pageAction(Object.assign({}, free, { unavailable: "unfree" }), true).mode, "unfree");
+    // The reason under it says why, in words the Flathub page already uses.
+    const words = untranslated(page);
+    assert.match(words, /color: root\.blocked && !root\.viaFlathub && !\(root\.flathubDirect && Software\.flathubOn\s*&& !\["unfree", "unsupported"\]\.includes\(flathubAction\.mode\)\)/);
+    const flathubPage = untranslated(read("Software/FlathubPage.qml"));
+    for (const reason of ["Proprietary apps are turned off on this computer.", "Flathub doesn't offer this app for this computer."])
+        assert.ok(flathubPage.includes(`"${reason}"`), reason);
 });
 
 test("Settings speak Arch Linux's words where they differ", () => {
@@ -238,6 +372,50 @@ print(json.dumps({"base": region.base(), "supported": region.supported_locales($
     const region = read("scripts/system_settings_region.py");
     assert.match(region, /^ARCH_APPLY_TIMEOUT = 180$/m);
     assert.match(region, /\[ARCH_PKEXEC, ARCH_REGION, '--payload', json\.dumps\(payload\)\],\s*capture_output=True, text=True, timeout=ARCH_APPLY_TIMEOUT\)/);
+});
+
+// RegionDrafts' handler for a finished request, run against a stand-in root.
+function regionCompleted() {
+    const source = read("Settings/RegionDrafts.qml");
+    const start = source.indexOf("function onCompleted(result) {");
+    assert.ok(start >= 0);
+    let depth = 0, end = source.indexOf("{", start);
+    for (let index = end; index < source.length; index++) {
+        if (source[index] === "{") depth++;
+        else if (source[index] === "}" && --depth === 0) { end = index; break; }
+    }
+    return new Function("root", "result", source.slice(source.indexOf("{", start) + 1, end));
+}
+
+test("an immediate Arch Linux region change settles the drafts at the applied values", () => {
+    const onCompleted = regionCompleted();
+    const drafts = () => ({ timezone: "Europe/Amsterdam", originalTimezone: "Etc/UTC", locale: "nl_NL.UTF-8",
+        originalLocale: "en_US.UTF-8", prepared: { timezone: "Asia/Tokyo" },
+        service: { request: { action: "stage", changes: [{ field: "timezone", value: "Europe/Amsterdam" },
+            { field: "locale", value: "nl_NL.UTF-8" }] } } });
+    const arch = drafts();
+    onCompleted(arch, { success: true, staged: false, applied: true, reloginRequired: true });
+    assert.deepEqual([arch.timezone, arch.originalTimezone, arch.locale, arch.originalLocale],
+        ["Europe/Amsterdam", "Europe/Amsterdam", "nl_NL.UTF-8", "nl_NL.UTF-8"], "the rows keep the applied values, clean");
+    assert.deepEqual(arch.prepared, {}, "no preview holds an applied change");
+    // Only the field the request carried becomes the original.
+    const zone = drafts();
+    zone.service.request.changes = [{ field: "timezone", value: "Europe/Amsterdam" }];
+    onCompleted(zone, { success: true, staged: false, applied: true });
+    assert.deepEqual([zone.originalTimezone, zone.originalLocale, zone.locale], ["Europe/Amsterdam", "en_US.UTF-8", "nl_NL.UTF-8"]);
+    // NixOS prepares a preview: the drafts return to the running values until the restart.
+    const nixos = drafts();
+    onCompleted(nixos, { success: true, staged: true });
+    assert.deepEqual([nixos.timezone, nixos.originalTimezone, nixos.locale, nixos.originalLocale],
+        ["Etc/UTC", "Etc/UTC", "en_US.UTF-8", "en_US.UTF-8"]);
+    assert.deepEqual(nixos.prepared, { timezone: "Europe/Amsterdam", locale: "nl_NL.UTF-8" });
+    // A failure or another action leaves everything as it was.
+    for (const [request, result] of [["stage", { success: false }], ["refresh", { success: true, staged: false, applied: true }]]) {
+        const value = drafts();
+        value.service.request.action = request;
+        onCompleted(value, result);
+        assert.deepEqual(value, { ...drafts(), service: value.service });
+    }
 });
 
 test("pointer downloads on Arch Linux go through the updater's verified installer", t => {

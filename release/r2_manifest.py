@@ -199,16 +199,18 @@ def build_arch_manifest(*, channel, serial, db_sha256, packages, db_sig_sha256=N
 
 
 def sign_arch_manifest(manifest, *, key_id=DEFAULT_KEY_ID, private_key_path=DEFAULT_KEY_PATH,
-                       keys=TRUSTED_KEYS, now=None):
+                       keys=TRUSTED_KEYS, now=None, require_db_sig=True):
     """Verify the exact signed envelope with the updater before publication."""
     if key_id == ARCH_CANARY_KEY_ID:
         raise Failure('A canary key cannot sign Arch generations')
     data = sign_manifest(manifest, key_id, private_key_path)
-    verify_arch_manifest(data, channel=manifest['channel'], keys=keys, now=now)
+    verify_arch_manifest(data, channel=manifest['channel'], keys=keys, now=now,
+                         require_db_sig=require_db_sig)
     return data
 
 
 def build_arch_hold(*, channel, serial, hold, reason=None, tested_snapshot_url=None,
+                    last_tested_snapshot_url=None, tested_repo_url=None, last_tested_repo_url=None,
                     issued_at=None, expires_at=None):
     if issued_at is None:
         issued_at = datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -220,6 +222,12 @@ def build_arch_hold(*, channel, serial, hold, reason=None, tested_snapshot_url=N
         'issuedAt': issued_at, 'expiresAt': expires_at, 'hold': hold, 'reason': reason,
         'testedSnapshotUrl': tested_snapshot_url,
     }
+    if hold and last_tested_snapshot_url is not None:
+        record['lastTestedSnapshotUrl'] = last_tested_snapshot_url
+    if tested_repo_url is not None:
+        record['testedRepoUrl'] = tested_repo_url
+    if last_tested_repo_url is not None:
+        record['lastTestedRepoUrl'] = last_tested_repo_url
     _validate_arch_hold(record, channel)
     return record
 

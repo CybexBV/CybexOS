@@ -74,11 +74,23 @@ QtObject {
         function onCompleted(result) {
             if (root.service.request.action !== "stage" || !result.success)
                 return;
-            // The preview now carries these values; the drafts are settled.
-            // The running system keeps its old ones until the restart.
             const prepared = {};
             for (const change of root.service.request.changes)
                 prepared[change.field] = change.value;
+            if (result.staged === false && result.applied === true) {
+                // Arch Linux applied them at once (system_settings_region
+                // apply_arch): the running system has these values now, so
+                // they are the originals and the rows keep showing them. No
+                // preview holds them. The refreshed snapshot follows.
+                root.prepared = ({});
+                if (prepared.timezone !== undefined)
+                    root.originalTimezone = prepared.timezone;
+                if (prepared.locale !== undefined)
+                    root.originalLocale = prepared.locale;
+                return;
+            }
+            // The preview now carries these values; the drafts are settled.
+            // The running system keeps its old ones until the restart.
             root.prepared = prepared;
             root.timezone = root.originalTimezone;
             root.locale = root.originalLocale;

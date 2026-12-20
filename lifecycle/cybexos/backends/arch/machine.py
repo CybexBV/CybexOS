@@ -1,6 +1,7 @@
 """Schema v1 `/etc/cybexos/machine.json` validator and idempotent Arch root reconciler."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ from typing import Any
 
 from ... import paths, trust
 from ...common import Failure, atomic, parse, read
+from . import boot as arch_boot
 from . import software as arch_software
 
 MANAGED_HEADER = '# Managed by Cybex OS (cybexos-system-apply). Do not edit directly.\n'
@@ -68,8 +70,142 @@ VALID_FEATURES = frozenset({
     'assistant',
     'localNetworkServices',
     'fingerprint',
+    'flathub',
 })
+FEATURE_PACKAGES: dict[str, str] = {
+    'developer': 'cybexos-feature-developer',
+    'docker': 'cybexos-feature-docker',
+    'podman': 'cybexos-feature-podman',
+    'steam': 'cybexos-feature-steam',
+    'tailscale': 'cybexos-feature-tailscale',
+    'connectedWidgets': 'cybexos-feature-connected-widgets',
+    'localNetworkServices': 'cybexos-feature-lan-discovery',
+    'assistant': 'cybexos-assistant',
+}
+EXTRA_KERNEL_PARAMS_LIMIT = 16
+FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES = (
+    'root=',
+    'rootflags=',
+    'rootfstype=',
+    'init=',
+    'rdinit=',
+    'initrd=',
+    'boot_image=',
+    'resume=',
+    'resume_offset=',
+    'lsm=',
+    'apparmor=',
+    'security=',
+    'selinux=',
+    'lockdown=',
+    'mitigations=',
+    'enforcing=',
+    'rd.luks',
+    'luks.',
+    'cryptdevice=',
+    'cryptkey=',
+    'module.sig_enforce=',
+    'rd.break',
+    'rd.shell',
+    'rd.emergency',
+    'systemd.debug_shell',
+    'systemd.debug-shell',
+    'rd.systemd.debug_shell',
+    'rd.systemd.debug-shell',
+    'systemd.unit=',
+    'rd.systemd.unit=',
+    'systemd.mask=',
+    'rd.systemd.mask=',
+    'systemd.wants=',
+    'rd.systemd.wants=',
+    'systemd.mount-extra',
+    'systemd.swap-extra',
+    'spectre_v2=',
+    'pti=',
+    'nokaslr',
+)
+FORBIDDEN_EXTRA_KERNEL_PARAM_EXACT = frozenset({
+    'single',
+    'rescue',
+    'emergency',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    's',
+    'ro',
+    'rw',
+    'root',
+    'rootflags',
+    'rootfstype',
+    'init',
+    'rdinit',
+    'initrd',
+    'boot_image',
+    'resume',
+    'resume_offset',
+    'cryptdevice',
+    'cryptkey',
+    'lsm',
+    'security',
+    'apparmor',
+    'selinux',
+    'enforcing',
+    'lockdown',
+    'module.sig_enforce',
+    'mitigations',
+    'rd.break',
+    'rd.shell',
+    'rd.emergency',
+    'systemd.debug_shell',
+    'systemd.debug-shell',
+    'rd.systemd.debug_shell',
+    'rd.systemd.debug-shell',
+    'init=/bin/sh',
+    'nosmt',
+    'nokaslr',
+    'selinux=0',
+    'apparmor=0',
+})
+MANAGED_FEATURES_REL = Path('etc/cybexos/managed-features.json')
+DEFAULT_MANAGED_FEATURES_PATH = Path('/var/lib/cybexos/managed-features.json')
 XPS_HAPTIC_SKUS = frozenset({'0DB9', '0DBA'})
+
+
+def validate_extra_kernel_params(params: Any) -> list[str]:
+    """Validate and deduplicate extra kernel parameters (shared with `cybexos-install`)."""
+    if not isinstance(params, (list, tuple)):
+        raise Failure('extraKernelParams must be a list of kernel parameters.')
+    if len(params) > EXTRA_KERNEL_PARAMS_LIMIT:
+        raise Failure(
+            f'Too many extra kernel parameters (maximum {EXTRA_KERNEL_PARAMS_LIMIT}).'
+        )
+    cleaned: list[str] = []
+    for param in params:
+        if (not isinstance(param, str) or len(param) > 256
+                or not arch_boot.KERNEL_PARAM_RE.fullmatch(param)
+                or param.startswith('=')):
+            raise Failure(f'Invalid kernel parameter in extraKernelParams: {param!r}')
+        low = param.lower()
+        if (low in FORBIDDEN_EXTRA_KERNEL_PARAM_EXACT
+                or any(low.startswith(prefix) for prefix in FORBIDDEN_EXTRA_KERNEL_PARAM_PREFIXES)):
+            raise Failure(
+                f'Kernel parameter is not allowed in extraKernelParams: {param!r}'
+            )
+        if param not in cleaned:
+            cleaned.append(param)
+    return cleaned
+
+
+@contextlib.contextmanager
+def _public_umask(mask: int = 0o022):
+    """Temporarily apply a public umask (0022) while writing candidate root files/dirs."""
+    previous = os.umask(mask)
+    try:
+        yield
+    finally:
+        os.umask(previous)
 
 # Hardware system unit -> list of (wants_dir, unit_name, unit_path_in_usr) entries.
 HARDWARE_SYSTEM_UNIT_TARGETS: dict[str, tuple[tuple[str, str, str], ...]] = {
@@ -316,6 +452,7 @@ def validate_machine_config(
         'assistant': True,
         'localNetworkServices': False,
         'fingerprint': True,
+        'flathub': True,
     }
     for key, val in raw_features.items():
         if type(val) is not bool:
@@ -410,6 +547,9 @@ def validate_machine_config(
     if not isinstance(version, str) or not re.fullmatch(r'[0-9A-Za-z.+-]{1,64}', version):
         raise Failure(f'Invalid version in machine.json: {version!r}')
 
+    raw_extra_params = raw.get('extraKernelParams', [])
+    extra_kernel_params = validate_extra_kernel_params(raw_extra_params)
+
     return {
         'schema': 1,
         'hostname': hostname,
@@ -436,6 +576,7 @@ def validate_machine_config(
         },
         'sshPorts': ssh_ports,
         'cybexosRepoUrl': repo_url,
+        'extraKernelParams': extra_kernel_params,
         'version': version,
     }
 
@@ -649,7 +790,262 @@ def kernel_params(
                 continue
             if _profile_option_enabled(cfg, opt_name, bool(opt_spec.get('default', True))):
                 params.extend(opt_spec['kernelParams'])
+    for extra in cfg.get('extraKernelParams') or []:
+        params.append(extra)
     return list(dict.fromkeys(params))
+
+
+def desired_system_packages(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> list[str]:
+    """Compute the canonical sorted list of feature, GPU, and hardware profile packages for `cfg`."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    validated = validate_machine_config(cfg, profiles_doc=doc)
+    features = validated['features']
+    hw = validated['hardware']
+    steam = bool(features.get('steam', False))
+
+    wanted: set[str] = {
+        pkg for feature, pkg in FEATURE_PACKAGES.items()
+        if features.get(feature, False)
+    }
+
+    gpu_catalog = doc.get('gpuVendors') or {}
+    drivers = doc.get('drivers') or {}
+    vendors = hw.get('gpuVendors')
+    vendor_keys = vendors if isinstance(vendors, list) else ['unknown']
+
+    for vendor in vendor_keys:
+        spec = gpu_catalog.get(vendor) or {}
+        if not isinstance(spec, dict):
+            continue
+        if vendor == 'nvidia':
+            wanted.update(p for p in (spec.get('packages') or []) if isinstance(p, str) and p)
+            without_driver = spec.get('withoutDriver') or {}
+            if isinstance(without_driver, dict):
+                if hw['nvidia']:
+                    # Retain NVIDIA firmware packages even when the NVIDIA driver is enabled
+                    # (cybexos-hardware-nvidia-open depends on linux-firmware-nvidia).
+                    wanted.update(
+                        p for p in (without_driver.get('packages') or [])
+                        if isinstance(p, str) and p.startswith('linux-firmware-')
+                    )
+                else:
+                    wanted.update(
+                        p for p in (without_driver.get('packages') or [])
+                        if isinstance(p, str) and p
+                    )
+                    if steam:
+                        wanted.update(
+                            p for p in (without_driver.get('steamPackages') or [])
+                            if isinstance(p, str) and p
+                        )
+            continue
+        wanted.update(p for p in (spec.get('packages') or []) if isinstance(p, str) and p)
+        if steam:
+            wanted.update(
+                p for p in (spec.get('steamPackages') or []) if isinstance(p, str) and p
+            )
+
+    if hw['nvidia']:
+        if hw['nvidiaOpen']:
+            nv_open = drivers.get('nvidia-open') or {}
+            nv_pkg = nv_open.get('package') or 'cybexos-hardware-nvidia-open'
+            if isinstance(nv_pkg, str) and nv_pkg:
+                wanted.add(nv_pkg)
+            wanted.add('linux-firmware-nvidia')
+            wanted.update(
+                p for p in (nv_open.get('packages') or []) if isinstance(p, str) and p
+            )
+            if hw['nvidiaPrime']['enable']:
+                prime = nv_open.get('prime') or {}
+                wanted.update(
+                    p for p in (prime.get('packages') or []) if isinstance(p, str) and p
+                )
+            if steam:
+                wanted.update(
+                    p for p in (nv_open.get('steamPackages') or []) if isinstance(p, str) and p
+                )
+        else:
+            nv580 = drivers.get('nvidia-580') or {}
+            if nv580.get('available') is False:
+                raise Failure(
+                    nv580.get('reason')
+                    or 'Legacy NVIDIA 580 driver is not available on Arch Linux.'
+                )
+            nv_pkg = nv580.get('package')
+            if isinstance(nv_pkg, str) and nv_pkg:
+                wanted.add(nv_pkg)
+            wanted.add('linux-firmware-nvidia')
+            wanted.update(
+                p for p in (nv580.get('packages') or []) if isinstance(p, str) and p
+            )
+            if steam:
+                wanted.update(
+                    p for p in (nv580.get('steamPackages') or []) if isinstance(p, str) and p
+                )
+
+    _, profile_spec = resolve_hardware_profile(validated, doc)
+    if isinstance(profile_spec, dict):
+        pkg = profile_spec.get('package')
+        if isinstance(pkg, str) and pkg:
+            wanted.add(pkg)
+        wanted.update(
+            p for p in (profile_spec.get('packages') or []) if isinstance(p, str) and p
+        )
+        for opt_name, opt_spec in (profile_spec.get('options') or {}).items():
+            if not isinstance(opt_spec, dict) or not opt_spec.get('packages'):
+                continue
+            if _profile_option_enabled(validated, opt_name, bool(opt_spec.get('default', True))):
+                wanted.update(p for p in opt_spec['packages'] if isinstance(p, str) and p)
+
+    return sorted(wanted)
+
+
+def desired_machine_packages(
+    cfg: dict[str, Any],
+    *,
+    profiles_doc: dict[str, Any] | None = None,
+) -> set[str]:
+    """Compute feature, GPU, and hardware packages declared by a validated `machine.json`."""
+    return set(desired_system_packages(cfg, profiles_doc=profiles_doc))
+
+
+def machine_package_delta(
+    current_cfg: dict[str, Any] | None,
+    target_cfg: dict[str, Any],
+    *,
+    installed: set[str] | None = None,
+    profiles_doc: dict[str, Any] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Return `(to_add, to_remove)` feature/hardware packages between two machine configs."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    cur_desired = (
+        desired_machine_packages(current_cfg, profiles_doc=doc)
+        if current_cfg is not None else set()
+    )
+    tgt_desired = desired_machine_packages(target_cfg, profiles_doc=doc)
+    added = tgt_desired - cur_desired
+    removed = cur_desired - tgt_desired
+    if installed is not None:
+        to_add = sorted(pkg for pkg in added if pkg not in installed)
+        to_remove = sorted(pkg for pkg in removed if pkg in installed)
+    else:
+        to_add = sorted(added)
+        to_remove = sorted(removed)
+    return to_add, to_remove
+
+
+def read_managed_features(
+    path: str | Path = DEFAULT_MANAGED_FEATURES_PATH,
+) -> set[str] | None:
+    """Read Cybex-managed feature/hardware package ownership, or None if uninitialized."""
+    target = Path(path)
+    if not target.is_file() or target.is_symlink():
+        return None
+    try:
+        data = read(target)
+    except (Failure, OSError):
+        return None
+    if (not isinstance(data, dict) or data.get('schema') != 1
+            or not isinstance(data.get('packages'), list)):
+        return None
+    return {
+        pkg for pkg in data['packages']
+        if isinstance(pkg, str) and arch_software.PKG_NAME_RE.fullmatch(pkg)
+    }
+
+
+def write_managed_features(
+    packages: set[str] | list[str] | tuple[str, ...] | str | Path,
+    path: str | Path | set[str] | list[str] | tuple[str, ...] = DEFAULT_MANAGED_FEATURES_PATH,
+) -> list[str]:
+    """Atomically write validated Cybex-managed feature/hardware package ownership.
+
+    Accepts both `(packages, path)` and `(path, packages)` (as well as keyword
+    arguments `path=..., packages=...`) so both the installer and updater can
+    seed `<root>/etc/cybexos/managed-features.json` and
+    `/var/lib/cybexos/managed-features.json` cleanly.
+    """
+    if isinstance(packages, (str, Path)):
+        if isinstance(path, (str, Path)):
+            raise Failure('write_managed_features requires a package list.')
+        target_path = Path(packages)
+        pkg_items = path
+    else:
+        if not isinstance(path, (str, Path)):
+            raise Failure('write_managed_features requires a valid destination path.')
+        target_path = Path(path)
+        pkg_items = packages
+    clean = arch_software.validate_package_names(sorted(set(pkg_items)))
+    atomic(target_path, {'schema': 1, 'packages': clean}, 0o644)
+    return clean
+
+
+def sync_managed_features_from_root(
+    root: str | Path,
+    state_path: str | Path = DEFAULT_MANAGED_FEATURES_PATH,
+) -> list[str] | None:
+    """Restore `/var/lib/cybexos/managed-features.json` from `<root>/etc/cybexos/managed-features.json`."""
+    loaded = read_managed_features(Path(root) / MANAGED_FEATURES_REL)
+    if loaded is None:
+        return None
+    return write_managed_features(loaded, state_path)
+
+
+def cybexos_feature_meta_packages(
+    profiles_doc: dict[str, Any] | None = None,
+) -> set[str]:
+    """Return Cybex-owned meta-packages declared across features and hardware profiles."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    meta: set[str] = set(FEATURE_PACKAGES.values())
+    for spec in (doc.get('profiles') or {}).values():
+        if isinstance(spec, dict) and isinstance(spec.get('package'), str) and spec['package']:
+            meta.add(spec['package'])
+    for drv in (doc.get('drivers') or {}).values():
+        if isinstance(drv, dict) and isinstance(drv.get('package'), str) and drv['package']:
+            meta.add(drv['package'])
+    return {
+        pkg for pkg in meta
+        if pkg.startswith(('cybexos-feature-', 'cybexos-hardware-')) or pkg == 'cybexos-assistant'
+    }
+
+
+def reconcile_feature_packages(
+    target_cfg: dict[str, Any],
+    *,
+    current_cfg: dict[str, Any] | None = None,
+    installed: set[str],
+    managed: set[str] | None = None,
+    selected_software: set[str] | None = None,
+    profiles_doc: dict[str, Any] | None = None,
+) -> tuple[list[str], list[str], list[str]]:
+    """Compute `(to_add, to_remove, next_managed)` without removing unrelated user packages."""
+    doc = profiles_doc if profiles_doc is not None else load_hardware_profiles()
+    desired = desired_machine_packages(target_cfg, profiles_doc=doc)
+    installed_set = set(installed)
+    user_selected = set(selected_software or ())
+    meta_pkgs = cybexos_feature_meta_packages(doc)
+
+    to_add = sorted(pkg for pkg in desired if pkg not in installed_set)
+    if managed is not None:
+        prev_managed = set(managed)
+    elif current_cfg is not None:
+        prev_managed = (
+            (desired_machine_packages(current_cfg, profiles_doc=doc) & installed_set)
+            | (meta_pkgs & installed_set)
+        )
+    else:
+        prev_managed = meta_pkgs & installed_set
+
+    to_remove = sorted(
+        pkg for pkg in (prev_managed - desired)
+        if pkg in installed_set and pkg not in user_selected
+    )
+    next_managed = sorted((prev_managed & desired) | set(to_add) | (desired & meta_pkgs))
+    return to_add, to_remove, next_managed
 
 
 def render_nftables_conf(cfg: dict[str, Any]) -> str:
@@ -1371,6 +1767,7 @@ def _cybexos_metadata_files(
             'efiDir': '/efi',
             'menu': '/efi/EFI/CybexOS/grub.cfg',
             'environment': '/efi/EFI/CybexOS/grubenv',
+            'lock': '/var/lib/cybexos/boot.lock',
         },
         'etc/cybexos/release.json': {
             'schema': 1,
@@ -1419,6 +1816,92 @@ def apply_machine_config(
     release_version = _installed_cybexos_version(root_path) or cfg['version']
     written: list[str] = []
 
+    with _public_umask(0o022):
+        return _apply_machine_config_inner(
+            root_path, cfg, profiles_doc, profile_id, profile_spec,
+            effective_kernel, release_version, written,
+        )
+
+
+def _ensure_localtime_symlink(root_path: Path, timezone: str) -> str:
+    """Point `<root>/etc/localtime` at the validated zoneinfo file for `timezone`."""
+    tz = timezone.strip()
+    if (not tz or tz.startswith('/') or '..' in tz.split('/')
+            or not re.fullmatch(r'[A-Za-z0-9._+/:-]+', tz)):
+        raise Failure(f'Invalid timezone "{timezone}".')
+    zoneinfo_root = root_path / 'usr/share/zoneinfo'
+    if zoneinfo_root.is_dir() and not (zoneinfo_root / tz).is_file():
+        raise Failure(f'Unknown timezone "{tz}" in target root.')
+    etc_dir = _safe_path(root_path, 'etc')
+    etc_dir.mkdir(parents=True, exist_ok=True)
+    dest = etc_dir / 'localtime'
+    target = f'../usr/share/zoneinfo/{tz}'
+    if dest.is_symlink():
+        if os.readlink(dest) != target:
+            dest.unlink()
+            os.symlink(target, dest)
+    elif dest.is_dir():
+        raise Failure(f'{dest} is a directory; cannot link /etc/localtime.')
+    else:
+        if dest.exists():
+            dest.unlink()
+        os.symlink(target, dest)
+    return '/etc/localtime'
+
+
+def _ensure_locale_gen(root_path: Path, locale: str) -> str:
+    """Uncomment/enable `locale` (and `en_US.UTF-8` fallback) in `<root>/etc/locale.gen`."""
+    target = _safe_path(root_path, 'etc/locale.gen')
+    cleaned = locale.strip()
+    normalized = re.sub(r'\.utf-?8(?=@|$)', '.UTF-8', cleaned, flags=re.IGNORECASE)
+    locales_to_enable: list[str] = []
+    if normalized and normalized.upper() not in ('C', 'POSIX', 'C.UTF-8', 'C.UTF8'):
+        locales_to_enable.append(normalized)
+    if 'en_US.UTF-8' not in locales_to_enable:
+        locales_to_enable.append('en_US.UTF-8')
+
+    lines = (
+        target.read_text(encoding='utf-8', errors='replace').splitlines()
+        if target.is_file() else []
+    )
+    changed = False
+    for loc in locales_to_enable:
+        entry = f'{loc} UTF-8'
+        found = False
+        out: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped == entry:
+                found = True
+                out.append(line)
+                continue
+            uncommented = stripped.lstrip('#').strip()
+            if uncommented == entry and not found:
+                found = True
+                changed = True
+                out.append(entry)
+                continue
+            out.append(line)
+        if not found:
+            out.append(entry)
+            changed = True
+        lines = out
+
+    if changed or not target.is_file():
+        atomic(target, ('\n'.join(lines) + '\n').encode('utf-8'), 0o644)
+    return '/etc/locale.gen'
+
+
+def _apply_machine_config_inner(
+    root_path: Path,
+    cfg: dict[str, Any],
+    profiles_doc: dict[str, Any],
+    profile_id: str | None,
+    profile_spec: dict[str, Any] | None,
+    effective_kernel: str | None,
+    release_version: str,
+    written: list[str],
+) -> dict[str, Any]:
     # Pacman config + DBPath & DKMS root-subvolume symlinks.
     written.append(_write_managed(root_path, 'etc/pacman.conf', render_pacman_conf(cfg), 0o644))
     _ensure_pacman_db_symlink(root_path)
@@ -1438,9 +1921,11 @@ def apply_machine_config(
         root_path, 'etc/mkinitcpio.d/linux.preset', render_mkinitcpio_preset(), 0o644,
     ))
 
-    # Hostname / locale / vconsole baseline.
+    # Hostname / timezone / locale / vconsole baseline.
     written.append(_write_managed(root_path, 'etc/hostname', cfg['hostname'] + '\n', 0o644))
+    written.append(_ensure_localtime_symlink(root_path, cfg['timezone']))
     written.append(_write_managed(root_path, 'etc/locale.conf', f'LANG={cfg["locale"]}\n', 0o644))
+    written.append(_ensure_locale_gen(root_path, cfg['locale']))
     written.append(
         _write_managed(root_path, 'etc/vconsole.conf', f'KEYMAP={cfg["keyboard"]}\n', 0o644),
     )
@@ -1479,6 +1964,7 @@ def apply_machine_config(
     splash_dropin = _safe_path(
         root_path, 'etc/systemd/system/cybexos-splash-quit.socket.d/cybexos-user.conf',
     )
+    splash_handoff = _safe_path(root_path, 'etc/cybexos/splash-handoff')
     if cfg['autoLogin'] and cfg['encrypted']:
         written.append(_write_managed(
             root_path,
@@ -1492,11 +1978,19 @@ def apply_machine_config(
             MANAGED_HEADER + f'[Socket]\nSocketUser={cfg["primaryUser"]}\n',
             0o644,
         ))
+        written.append(_write_managed(
+            root_path,
+            'etc/cybexos/splash-handoff',
+            'enabled\n',
+            0o644,
+        ))
     else:
         if keyring_dropin.is_file():
             keyring_dropin.unlink()
         if splash_dropin.is_file():
             splash_dropin.unlink()
+        if splash_handoff.is_file():
+            splash_handoff.unlink()
 
     # Background update cadence timer drop-in.
     cadence_dropin = _safe_path(
@@ -1513,13 +2007,14 @@ def apply_machine_config(
             0o644,
         ))
 
-    # Feature marker files consumed by cybexos-personal-init.
-    for feature_key, marker_rel in (
-        ('proprietary', 'etc/cybexos/proprietary-enabled'),
-        ('developer', 'etc/cybexos/developer-enabled'),
+    # Feature marker files consumed by cybexos-personal-init and flathub.py.
+    for feature_key, marker_rel, default_enabled in (
+        ('proprietary', 'etc/cybexos/proprietary-enabled', False),
+        ('developer', 'etc/cybexos/developer-enabled', False),
+        ('flathub', 'etc/cybexos/flathub-enabled', True),
     ):
         marker_path = _safe_path(root_path, marker_rel)
-        if cfg['features'].get(feature_key, False):
+        if cfg['features'].get(feature_key, default_enabled):
             written.append(_write_managed(root_path, marker_rel, 'enabled\n', 0o644))
         elif marker_path.is_file():
             marker_path.unlink()
@@ -1613,3 +2108,6 @@ def apply_machine_config(
         'kernelParams': kernel_params(cfg, profiles_doc=profiles_doc),
         'configDigest': config_digest,
     }
+
+
+reconcile_root = apply_machine_config

@@ -24,16 +24,70 @@ state=${CYBEXOS_STATE_DIR:-/var/lib/cybexos}
 [[ -d $state ]] || exit 0
 
 pending=$state/pending.json
+journal=$state/arch-boot-journal.json
 status=$state/status.json
 stale=$state/staged-stale.json
 
-if [[ -s $pending ]]; then
-  echo "==> Cybex OS has an update waiting for a restart ($pending)." >&2
-  echo "    Changes pacman makes now would be left behind when the computer restarts into it." >&2
+blocked_reason=''
+if [[ -e $pending || -L $pending ]]; then
+  blocked_reason="Cybex OS has an update waiting for a restart ($pending)."
+elif [[ -e $journal || -L $journal ]]; then
+  blocked_reason="Cybex OS has an unrecovered boot journal ($journal)."
+elif [[ -e $status || -L $status ]]; then
+  if [[ ! -s $status || ! -r $status ]]; then
+    blocked_reason="Cybex OS update status is unreadable ($status)."
+  else
+    status_checked=0
+    if command -v python3 >/dev/null 2>&1; then
+      status_state=$(python3 -I -c '
+import json, sys
+def unique(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            sys.exit(2)
+        out[k] = v
+    return out
+try:
+    with open(sys.argv[1], "rb") as fh:
+        doc = json.load(fh, object_pairs_hook=unique)
+except Exception:
+    sys.exit(2)
+if not isinstance(doc, dict):
+    sys.exit(2)
+print(doc.get("state", ""))
+' "$status" 2>/dev/null)
+      rc=$?
+      if (( rc == 0 )); then
+        status_checked=1
+        if [[ $status_state == recovery-failed ]]; then
+          blocked_reason="Cybex OS update recovery has not been verified yet ($status)."
+        fi
+      elif (( rc == 2 )); then
+        status_checked=1
+        blocked_reason="Cybex OS update status is unreadable ($status)."
+      fi
+    fi
+    if (( status_checked == 0 )); then
+      # Fallback when python3 is absent or broken (exit != 0, 2): verify basic JSON object
+      # framing and check for recovery-failed without blocking pacman from repairing Python.
+      trimmed=$(tr -d '\r\n\t ' <"$status")
+      if [[ $trimmed != \{*\} ]]; then
+        blocked_reason="Cybex OS update status is unreadable ($status)."
+      elif grep -Eq '"state"[[:space:]]*:[[:space:]]*"recovery-failed"' "$status"; then
+        blocked_reason="Cybex OS update recovery has not been verified yet ($status)."
+      fi
+    fi
+  fi
+fi
+
+if [[ -n $blocked_reason ]]; then
+  echo "==> $blocked_reason" >&2
+  echo "    Changes pacman makes now would be left behind when the computer restarts or recovers." >&2
   if [[ ${CYBEXOS_ALLOW_PACMAN:-} == 1 ]]; then
     echo "    CYBEXOS_ALLOW_PACMAN=1: continuing anyway." >&2
   else
-    echo "    Restart first, or discard the update (cybex update discard), then run pacman again." >&2
+    echo "    Restart first, run 'sudo cybexos-admin recover', or discard with 'cybex update discard'." >&2
     echo "    To continue anyway: sudo CYBEXOS_ALLOW_PACMAN=1 pacman ..." >&2
     exit 1
   fi

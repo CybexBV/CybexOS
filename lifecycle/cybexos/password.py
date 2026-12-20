@@ -147,7 +147,33 @@ def _require_not_awaiting_arch_boot(pending_path=None):
     if not paths.is_arch():
         return
     target = PENDING if pending_path is None else Path(pending_path)
+    state_dir = target.parent
+    journal = state_dir / 'arch-boot-journal.json'
+    status_file = state_dir / 'status.json'
     if not target.exists() and not target.is_symlink():
+        if journal.exists() or journal.is_symlink():
+            raise Failure(
+                'An unrecovered boot journal is present. '
+                'Recover the system update state before changing your password.'
+            )
+        if status_file.exists() or status_file.is_symlink():
+            try:
+                status_doc = read(status_file)
+            except (Failure, OSError):
+                raise Failure(
+                    'The system update status could not be read. '
+                    'Complete recovery (`sudo cybexos-admin recover`) before changing your password.'
+                ) from None
+            if not isinstance(status_doc, dict):
+                raise Failure(
+                    'The system update status is unreadable. '
+                    'Complete recovery (`sudo cybexos-admin recover`) before changing your password.'
+                )
+            if status_doc.get('state') == 'recovery-failed':
+                raise Failure(
+                    'System update recovery has not been verified yet. '
+                    'Complete recovery (`sudo cybexos-admin recover`) before changing your password.'
+                )
         return
     try:
         pending = read(target)
@@ -169,6 +195,10 @@ def _require_not_awaiting_arch_boot(pending_path=None):
             'A system update is waiting for a restart. Restart your computer first, '
             'then change your password so your login and disk encryption stay in sync.'
         )
+    raise Failure(
+        'A pending or unrecovered system update state is present. '
+        'Restart your computer or recover the pending update before changing your password.'
+    )
 
 
 def change(user, current, new, *, metadata=None, pending_path=None, operation_lock=None):

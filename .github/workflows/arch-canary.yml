@@ -17,11 +17,12 @@ on:
         description: 'Target Arch channel manifest for hold state'
         type: choice
         options:
+          - both
           - beta
           - stable
-        default: beta
+        default: both
       apply_hold:
-        description: 'Run arch/repo/publish-repo --write-hold/--clear-hold when canary signing credentials exist'
+        description: 'Run arch/repo/publish-repo --hold-only when canary signing credentials exist'
         type: boolean
         default: true
 
@@ -35,10 +36,14 @@ concurrency:
 
 jobs:
   canary:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON((github.event_name == 'schedule' || inputs.channel == 'both') && '["beta","stable"]' || inputs.channel == 'stable' && '["stable"]' || '["beta"]') }}
     runs-on: [self-hosted, linux, x64, cybexos-isolated]
     env:
       GH_TOKEN: ${{ github.token }}
-      CANARY_CHANNEL: ${{ inputs.channel || 'beta' }}
+      CANARY_CHANNEL: ${{ matrix.channel }}
       APPLY_HOLD: ${{ github.event_name == 'schedule' && 'true' || inputs.apply_hold && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -73,42 +78,104 @@ jobs:
           echo "date=$snapshot_date" >> "$GITHUB_OUTPUT"
           echo "url=https://archive.archlinux.org/repos/$snapshot_date" >> "$GITHUB_OUTPUT"
 
+      - name: Build the shared ISO and prepare the VM workspace
+        id: prepare
+        run: |
+          set -euo pipefail
+          staging=$(mktemp -d "$RUNNER_TEMP/cybexos-arch-canary-XXXXXX")
+          echo "staging=$staging" >> "$GITHUB_OUTPUT"
+          mkdir -p "$staging/vm" "$staging/tmp" "$staging/xdg"
+          chmod 700 "$staging/xdg"
+          nix build .#iso -L --out-link "$staging/iso-result"
+          image=$(echo "$staging"/iso-result/iso/*.iso)
+          test -f "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # Only the offline-signed manifest is cached. Verify it again before
+      # fetching any generation files from the signed repoUrl.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/arch-canary-${{ matrix.channel }}
+          key: arch-canary-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: arch-canary-${{ matrix.channel }}-
+
+      - name: Verify the channel and find the last passing Arch snapshot
+        id: baseline
+        env:
+          STAGING: ${{ steps.prepare.outputs.staging }}
+          SNAPSHOT_URL: ${{ steps.snapshot.outputs.url }}
+        run: |
+          set -euo pipefail
+          # Check /arch/channels/<channel>-hold.json and <channel>.json.
+          # Discovery or verification errors stop before any hold decision.
+          PYTHONPATH=arch/tests:lifecycle python3 -B - >> "$GITHUB_OUTPUT" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          from cybexos import trust
+          from vm_harness import prepare_canary_baseline
+
+          channel = os.environ['CANARY_CHANNEL']
+          staging = Path(os.environ['STAGING'])
+          try:
+              url = prepare_canary_baseline(
+                  staging, channel, os.environ['SNAPSHOT_URL'],
+                  Path(os.environ['RUNNER_TEMP']) / f'arch-canary-{channel}',
+              )
+              candidate = trust.verify_arch_manifest(
+                  (staging / 'candidate.json').read_bytes(), channel=channel, keys=dict(trust.TRUSTED_KEYS),
+              )
+          except Exception as error:
+              print(f'Canary setup failed: {error}', file=sys.stderr)
+              sys.exit(2)
+          print(f'url={url}')
+          print(f"repo={candidate['repoUrl']}")
+          PY
+
       - name: Stage and trial-boot Arch update in disposable KVM VM
-        id: vm
+        id: canary_test
         env:
           SNAPSHOT_URL: ${{ steps.snapshot.outputs.url }}
+          BASELINE_URL: ${{ steps.baseline.outputs.url }}
+          STAGING: ${{ steps.prepare.outputs.staging }}
+          IMAGE: ${{ steps.prepare.outputs.image }}
         run: |
           set -euo pipefail
           # Keep the VM canary step isolated from signing credentials.
           unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY \
             CYBEXOS_R2_ENDPOINT CYBEXOS_R2_ACCESS_KEY_ID CYBEXOS_R2_SECRET_ACCESS_KEY \
             CYBEXOS_SIGNING_KEY GPG_AGENT_INFO GNUPGHOME
+          export TMPDIR="$STAGING/tmp"
+          export XDG_RUNTIME_DIR="$STAGING/xdg"
+          export AGENT_RESOURCE_WORKSPACE="$STAGING/vm"
 
-          staging=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cybexos-arch-canary-XXXXXX")
-          trap 'rm -rf "$staging"' EXIT
-          mkdir -p "$staging/vm" "$staging/tmp" "$staging/xdg"
-          chmod 700 "$staging/xdg"
-          export TMPDIR="$staging/tmp"
-          export XDG_RUNTIME_DIR="$staging/xdg"
-          export AGENT_RESOURCE_WORKSPACE="$staging/vm"
-
-          nix build .#iso -L --out-link "$staging/iso-result"
-          image=$(echo "$staging"/iso-result/iso/*.iso)
-          test -f "$image"
-
+          baseline=()
+          if [ -n "$BASELINE_URL" ]; then
+            baseline=(--baseline-repo-dir "$STAGING/baseline/repo" --baseline-snapshot-url "$BASELINE_URL")
+          fi
+          result=0
           nix develop -c python3 -B arch/tests/test_transactional_vm.py \
-            --iso "$image" \
+            --iso "$IMAGE" \
             --case encrypted \
             --mode canary --canary-channel "$CANARY_CHANNEL" \
+            --canary-manifest "$STAGING/candidate.json" "${baseline[@]}" \
             --mirror-url "$SNAPSHOT_URL" \
-            --work-dir "$staging/vm" \
+            --work-dir "$STAGING/vm" \
             --require-kvm \
-            --output "$RUNNER_TEMP/canary-evidence.json"
+            --output "$STAGING/canary-evidence.json" || result=$?
+          # Exit 1 is a candidate failure, including a day-zero install or boot.
+          # Exit 2 is a runner or baseline failure and leaves the hold alone.
+          if [ "$result" -le 1 ] && [ -s "$STAGING/canary-evidence.json" ]; then
+            echo "reported=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$result"
 
       - name: Update signed canary hold record and report canary result
-        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
+        id: publish
+        if: ${{ !cancelled() && steps.canary_test.outputs.reported == 'true' && (steps.canary_test.outcome == 'failure' || steps.canary_test.outcome == 'success') }}
         env:
-          VM_OUTCOME: ${{ steps.vm.outcome }}
+          VM_OUTCOME: ${{ steps.canary_test.outcome }}
+          TESTED_REPO_URL: ${{ steps.baseline.outputs.repo }}
           SNAPSHOT_DATE: ${{ steps.snapshot.outputs.date }}
           SNAPSHOT_URL: ${{ steps.snapshot.outputs.url }}
           CANARY_SIGNING_KEY: ${{ secrets.CYBEXOS_CANARY_SIGNING_KEY }}
@@ -131,13 +198,15 @@ jobs:
             umask 077
             printf '%s\n' "$CANARY_SIGNING_KEY" > "$key_file"
             unset CANARY_SIGNING_KEY
-            local action=(--clear-hold)
+            local action
             if [ "$mode" = set ]; then
-              action=(--write-hold "$hold_reason")
+              action=(--hold-only --mode set --hold-reason "$hold_reason")
+            else
+              action=(--hold-only --mode clear --tested-snapshot-url "$SNAPSHOT_URL/\$repo/os/\$arch"
+                      --tested-repo-url "$TESTED_REPO_URL")
             fi
             python3 -I -B arch/repo/publish-repo \
               --channel "$CANARY_CHANNEL" "${action[@]}" \
-              --tested-snapshot-url "https://archive.archlinux.org/repos/${SNAPSHOT_DATE}/\$repo/os/\$arch" \
               --key-id arch-canary-1 --key "$key_file" --approve-signing >/dev/null
           )
 
@@ -151,15 +220,17 @@ jobs:
           if [ "$VM_OUTCOME" = success ]; then
             if [ "$have_signer" = true ]; then
               run_publish_hold clear
+              echo "cleared=true" >> "$GITHUB_OUTPUT"
             else
               echo "Canary passed. No signed hold record was changed." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            python3 -I -B scripts/github-issue close --label arch-canary \
+            python3 -I -B scripts/github-issue close --label "arch-canary-$CANARY_CHANNEL" \
               --comment "Arch canary passed for snapshot $SNAPSHOT_DATE ($SNAPSHOT_URL). Hold cleared."
             exit 0
           fi
 
+          test "$VM_OUTCOME" = failure
           if [ "$have_signer" = true ]; then
             run_publish_hold set
             hold_applied=true
@@ -174,7 +245,7 @@ jobs:
               echo "Canary signing credentials are not configured on this runner. Apply the circuit-breaker hold with the canary signer:"
               echo
               echo '```bash'
-              echo "arch/repo/publish-repo --channel $CANARY_CHANNEL --key-id arch-canary-1 --write-hold \"$hold_reason\" --tested-snapshot-url '$SNAPSHOT_URL/\$repo/os/\$arch' --approve-signing"
+              echo "arch/repo/publish-repo --channel $CANARY_CHANNEL --key-id arch-canary-1 --hold-only --mode set --hold-reason \"$hold_reason\" --approve-signing"
               echo '```'
             fi
             echo
@@ -183,9 +254,34 @@ jobs:
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } > "$RUNNER_TEMP/canary-failure.md"
 
-          python3 -I -B scripts/github-issue open --label arch-canary \
-            --title "Arch canary failed for $SNAPSHOT_DATE" \
+          python3 -I -B scripts/github-issue open --label "arch-canary-$CANARY_CHANNEL" \
+            --title "Arch canary failed on $CANARY_CHANNEL for $SNAPSHOT_DATE" \
             --body-file "$RUNNER_TEMP/canary-failure.md"
+
+      - name: Remember the exact signed generation that passed
+        if: steps.publish.outputs.cleared == 'true'
+        id: remember
+        env:
+          STAGING: ${{ steps.prepare.outputs.staging }}
+          SNAPSHOT_DATE: ${{ steps.snapshot.outputs.date }}
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/arch-canary-$CANARY_CHANNEL"
+          rm -rf -- "$cache"
+          mkdir -p "$cache"
+          cp "$STAGING/candidate.json" "$cache/${SNAPSHOT_DATE//\//-}.json"
+
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        if: steps.remember.outcome == 'success'
+        with:
+          path: ${{ runner.temp }}/arch-canary-${{ matrix.channel }}
+          key: arch-canary-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Remove the disposable VM workspace
+        if: ${{ always() && steps.prepare.outputs.staging != '' }}
+        env:
+          STAGING: ${{ steps.prepare.outputs.staging }}
+        run: rm -rf -- "$STAGING" "$RUNNER_TEMP/arch-canary-$CANARY_CHANNEL"
 
       - name: Keep what this runner built
         if: ${{ !cancelled() }}

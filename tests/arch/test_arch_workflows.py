@@ -16,8 +16,9 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,6 +97,92 @@ class ArchWorkflowContractTests(unittest.TestCase):
         self.assertNotIn('git push', text)
         self.assertNotIn('gh workflow run', text)
 
+    def test_daily_canary_passes_verified_baseline_and_only_reports_candidate_outcomes(self):
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        setup, trial = text.split('id: canary_test', 1)
+        self.assertIn('actions/cache/restore@', setup)
+        self.assertIn('url = prepare_canary_baseline(', setup)
+        self.assertIn("channel = os.environ['CANARY_CHANNEL']", setup)
+        self.assertIn('BASELINE_URL: ${{ steps.baseline.outputs.url }}', trial)
+        self.assertIn('if: steps.publish.outputs.cleared ==', trial)
+        self.assertIn('actions/cache/save@', trial)
+        script = textwrap.dedent(trial.split('run: |', 1)[1].split('      - name:', 1)[0])
+        self.assertNotIn('secrets.', script)
+        fake_nix = """
+        nix() {
+            printf '%s\n' "$@"
+            echo '{}' > "$STAGING/canary-evidence.json"
+            return "$CODE"
+        }
+        """
+        for baseline in ('', 'https://archive.archlinux.org/repos/2026/12/18'):
+            for code in (0, 1, 2):
+                with self.subTest(baseline=baseline, code=code), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / 'outputs'
+                    output.touch()
+                    env = dict(os.environ, STAGING=tmp, IMAGE='test.iso', BASELINE_URL=baseline,
+                               SNAPSHOT_URL='https://archive.archlinux.org/repos/2026/12/19',
+                               CANARY_CHANNEL='beta', CODE=str(code), GITHUB_OUTPUT=str(output))
+                    result = subprocess.run(['bash', '-c', fake_nix + script], env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(output.read_text().strip(), 'reported=true' if code < 2 else '')
+                    args = result.stdout.splitlines()
+                    self.assertEqual(args[args.index('--canary-channel') + 1], 'beta')
+                    self.assertEqual(args[args.index('--canary-manifest') + 1], tmp + '/candidate.json')
+                    for flag, value in (('--baseline-repo-dir', tmp + '/baseline/repo'),
+                                        ('--baseline-snapshot-url', baseline)):
+                        if baseline:
+                            self.assertEqual(args[args.index(flag) + 1], value)
+                        else:
+                            self.assertNotIn(flag, args)
+
+    def test_canary_setup_exports_only_verified_generation_and_exits_two_on_failure(self):
+        with patch.object(sys, 'path', [str(ROOT / 'lifecycle'), *sys.path]):
+            from cybexos import trust
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        setup = text.split("<<'PY'", 1)[1].split('\n          PY\n', 1)[0]
+        repo = 'https://download.cybex.net/arch/beta/gen/23/x86_64/'
+        harness = MagicMock()
+        harness.prepare_canary_baseline.return_value = 'previous'
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, vm_harness=harness),
+              patch.dict(os.environ, STAGING=tmp, RUNNER_TEMP=tmp, CANARY_CHANNEL='beta', SNAPSHOT_URL='target'),
+              patch.object(trust, 'verify_arch_manifest', return_value={'repoUrl': repo}) as verify,
+              patch('builtins.print') as output):
+            (Path(tmp) / 'candidate.json').write_bytes(b'pinned candidate')
+            exec(textwrap.dedent(setup), {})
+            self.assertEqual(verify.call_args.args[0], b'pinned candidate')
+            self.assertEqual(verify.call_args.kwargs['channel'], 'beta')
+            output.assert_any_call('repo=' + repo)
+            for step in (verify, harness.prepare_canary_baseline):
+                output.reset_mock()
+                step.side_effect = RuntimeError('unavailable')
+                with self.assertRaises(SystemExit) as failure:
+                    exec(textwrap.dedent(setup), {})
+                self.assertEqual(failure.exception.code, 2)
+                self.assertEqual(output.call_count, 1)
+                self.assertIs(output.call_args.kwargs['file'], sys.stderr)
+
+    def test_canary_signer_only_passes_generation_on_clear(self):
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        self.assertIn('TESTED_REPO_URL: ${{ steps.baseline.outputs.repo }}', text)
+        function = text.split('id: publish', 1)[1].split('run: |', 1)[1].split('have_signer=false', 1)[0]
+        repo = 'https://download.cybex.net/arch/beta/gen/23/x86_64/'
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, RUNNER_TEMP=tmp, CANARY_CHANNEL='beta', CANARY_SIGNING_KEY='fixture',
+                       GITHUB_RUN_ID='1', SNAPSHOT_DATE='2026/12/19', TESTED_REPO_URL=repo,
+                       SNAPSHOT_URL='https://archive.archlinux.org/repos/2026/12/19')
+            for mode in ('clear', 'set'):
+                script = 'python3() { printf "%s\\n" "$@" >&2; }\n' + textwrap.dedent(function)
+                result = subprocess.run(['bash', '-c', script + '\nrun_publish_hold ' + mode],
+                                        env=env, text=True, capture_output=True, check=True)
+                args = result.stderr.splitlines()
+                self.assertEqual(args[args.index('--mode') + 1], mode)
+                if mode == 'clear':
+                    self.assertEqual(args[args.index('--tested-repo-url') + 1], repo)
+                else:
+                    self.assertNotIn('--tested-repo-url', args)
+
     def test_arch_canary_yml_never_triggers_nixos_publishes_release_or_pushes_main(self):
         text = (WORKFLOWS / 'arch-canary.yml').read_text(encoding='utf-8')
         self.assertIn('name: Arch canary', text)
@@ -109,12 +196,26 @@ class ArchWorkflowContractTests(unittest.TestCase):
         self.assertIn('--mode canary', text)
         self.assertIn('--require-kvm', text)
         self.assertIn('arch/repo/publish-repo', text)
-        self.assertIn('--write-hold', text)
+        self.assertIn('default: both', text)
+        self.assertIn('fail-fast: false', text)
+        self.assertIn("""github.event_name == 'schedule' || inputs.channel == 'both') && '["beta","stable"]'""", text)
+        self.assertIn('CANARY_CHANNEL: ${{ matrix.channel }}', text)
+        self.assertIn('--label "arch-canary-$CANARY_CHANNEL"', text)
+        self.assertEqual([p.name for p in WORKFLOWS.glob('arch*.yml') if 'schedule:' in p.read_text()],
+                         ['arch-canary.yml'])
+        setup, trial = text.split('id: canary_test', 1)
+        self.assertIn('nix build .#iso', setup)
+        self.assertNotIn('nix build', trial)
+        self.assertIn("steps.canary_test.outcome == 'failure'", trial)
+        self.assertIn("steps.canary_test.outcome == 'success'", trial)
+        self.assertIn("steps.canary_test.outputs.reported == 'true'", trial)
+        self.assertIn('if [ "$result" -le 1 ] && [ -s "$STAGING/canary-evidence.json" ]', trial)
+        self.assertIn('test "$VM_OUTCOME" = failure', trial)
         self.assertIn('--key-id arch-canary-1', text)
         self.assertNotIn('cybexos-release-1', text)
-        self.assertIn(r'--tested-snapshot-url "https://archive.archlinux.org/repos/${SNAPSHOT_DATE}/\$repo/os/\$arch"', text)
-        self.assertIn("github.event_name == 'schedule'", text)
-        self.assertIn('--clear-hold', text)
+        self.assertIn('--hold-only --mode set --hold-reason "$hold_reason")', text)
+        self.assertIn(r'--hold-only --mode clear --tested-snapshot-url "$SNAPSHOT_URL/\$repo/os/\$arch"', text)
+        self.assertEqual(text.count('--tested-snapshot-url'), 1)
         self.assertIn('scripts/github-issue', text)
         # Strictly decoupled from NixOS releases and main branch.
         self.assertNotIn('gh workflow run', text)
@@ -132,6 +233,8 @@ class DualBaseQualificationCLITests(unittest.TestCase):
         default_args = parser.parse_args(['/tmp/cybexos.iso'])
         self.assertEqual(default_args.base, 'nixos')
         self.assertIsNone(default_args.arch_repo_dir)
+        self.assertIsNone(default_args.arch_channels_dir)
+        self.assertIsNone(default_args.arch_test_keys)
         self.assertIsNone(default_args.arch_mirror_url)
         self.assertEqual(default_args.case, 'both')
         self.assertEqual(default_args.scenario, 'lifecycle')
@@ -140,12 +243,16 @@ class DualBaseQualificationCLITests(unittest.TestCase):
             '/tmp/cybexos.iso',
             '--base', 'arch',
             '--arch-repo-dir', '/tmp/repo',
+            '--arch-channels-dir', '/tmp/channels',
+            '--arch-test-keys', '/tmp/keys',
             '--arch-mirror-url', 'https://archive.archlinux.org/repos/2026/12/19',
             '--case', 'encrypted',
             '--scenario', 'install',
         ])
         self.assertEqual(arch_args.base, 'arch')
         self.assertEqual(arch_args.arch_repo_dir, Path('/tmp/repo'))
+        self.assertEqual(arch_args.arch_channels_dir, Path('/tmp/channels'))
+        self.assertEqual(arch_args.arch_test_keys, Path('/tmp/keys'))
         self.assertEqual(
             arch_args.arch_mirror_url, 'https://archive.archlinux.org/repos/2026/12/19',
         )
@@ -165,8 +272,9 @@ class DualBaseQualificationCLITests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='cybexos-qi-repo-') as tmp:
             repo_dir = Path(tmp)
             (repo_dir / 'cybexos.db').write_bytes(b'ARCH-REPO-DB')
-            proxy = qi.start_arch_repo_proxy(repo_dir=repo_dir)
+            proxy = qi.start_arch_repo_proxy(repo_dir=repo_dir, channels_dir=repo_dir)
             self.assertIsNotNone(proxy)
+            self.assertEqual(proxy.channels_dir, repo_dir.resolve())
             with proxy as srv:
                 context = ssl.create_default_context(cafile=str(srv.ca_path))
                 with urllib.request.urlopen(srv.host_url + '/repo/cybexos.db', timeout=5, context=context) as resp:
@@ -179,6 +287,8 @@ class DualBaseQualificationCLITests(unittest.TestCase):
         default_args = parser.parse_args(['run', '/tmp/prev.iso'])
         self.assertEqual(default_args.base, 'nixos')
         self.assertIsNone(default_args.arch_repo_dir)
+        self.assertIsNone(default_args.arch_channels_dir)
+        self.assertIsNone(default_args.arch_test_keys)
         self.assertIsNone(default_args.arch_mirror_url)
         self.assertEqual(default_args.to, 'HEAD')
 
@@ -186,16 +296,43 @@ class DualBaseQualificationCLITests(unittest.TestCase):
             'run', '/tmp/prev.iso',
             '--base', 'arch',
             '--arch-repo-dir', '/tmp/arch-staging',
+            '--arch-channels-dir', '/tmp/channels',
+            '--arch-test-keys', '/tmp/keys',
             '--arch-mirror-url', 'https://archive.archlinux.org/repos/2026/12/19',
         ])
         self.assertEqual(arch_args.base, 'arch')
         self.assertEqual(arch_args.arch_repo_dir, Path('/tmp/arch-staging'))
+        self.assertEqual(arch_args.arch_channels_dir, Path('/tmp/channels'))
+        self.assertEqual(arch_args.arch_test_keys, Path('/tmp/keys'))
         self.assertEqual(
             arch_args.arch_mirror_url, 'https://archive.archlinux.org/repos/2026/12/19',
         )
 
         both_args = parser.parse_args(['run', '/tmp/prev.iso', '--base', 'both'])
         self.assertEqual(both_args.base, 'both')
+
+    def test_arch_vm_helpers_receive_the_proxy_and_keys_before_login(self):
+        qi = _load_script('qualify_installations_test', 'scripts/qualify-installations')
+        qu = _load_script('qualify_upgrade_test', 'scripts/qualify-upgrade')
+        proxy, keys = MagicMock(), Path('/tmp/keys')
+        for upgrade in (False, True):
+            harness, transactional = MagicMock(), MagicMock()
+            with (self.subTest(upgrade=upgrade),
+                  patch.object(qi, '_load_arch_module', side_effect=[harness, transactional]),
+                  patch.object(qi, 'start_arch_repo_proxy', return_value=proxy) as start):
+                if upgrade:
+                    qu.arch_upgrade(qi, Path('qa.iso'), Path('/tmp'), {}, repo_dir=Path('repo'),
+                                    channels_dir=Path('channels'), test_keys=keys, mirror_url=None,
+                                    memory_gib=8, cpus=4)
+                    self.assertEqual(start.call_args.kwargs['channels_dir'], Path('channels'))
+                else:
+                    qi.qualify_arch(Path('qa.iso'), True, Path('/tmp'), repo_proxy=proxy, test_keys=keys)
+                self.assertIs(harness.ArchVM.call_args.kwargs['test_server'], proxy)
+                self.assertEqual(harness.ArchVM.call_args.kwargs['test_keys'], keys)
+                install_args = transactional.install_arch_from_iso.call_args.kwargs
+                self.assertIs(install_args['repo_server'], proxy)
+                self.assertTrue(install_args['rolling'])
+                self.assertTrue(install_args['encrypted'])
 
 
 class ReleasePublishArchGateTests(unittest.TestCase):

@@ -4,7 +4,8 @@
 Live publication requires --approve-signing. Keep this worker and its checkout
 separate from recipe execution. For offline rehearsal use --dry-run --key KEY
 [--keys PUBLIC_KEY_MAP] [--previous SIGNED_CHANNEL]. The signed envelope goes to
-stdout. Hold changes use only the separate canary signer and hold endpoint.
+stdout. The canary signer controls only --hold-only records. A bundle can
+set or clear a separate offline emergency hold, preserved by default.
 """
 import argparse
 import os
@@ -24,7 +25,8 @@ builder = runpy.run_path(str(HERE / 'build-repo'))
 
 from cybexos.common import Failure, parse  # noqa: E402
 from cybexos.trust import (  # noqa: E402
-    ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, TRUSTED_KEYS, _arch_hold_publication, _arch_publication,
+    ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, TRUSTED_KEYS, _arch_generation, _arch_hold_publication, _arch_publication,
+    arch_snapshot_date,
 )
 from r2_manifest import (  # noqa: E402
     CANARY_KEY_PATH, DEFAULT_KEY_ID, DEFAULT_KEY_PATH, R2Client, build_arch_hold,
@@ -116,6 +118,8 @@ def generation(channel, serial):
 def publish(args, work):
     client, previous, etag = None, None, None
     canary = args.bundle is None
+    if not canary and not args.dry_run and not ARCH_CANARY_KEYS and not args.allow_unprovisioned_canary:
+        raise Failure('Provision arch-canary-1.pub before publishing or pass --allow-unprovisioned-canary')
     suffix = '-hold' if canary else ''
     channel_key = f'arch/channels/{args.channel}{suffix}.json'
     keys = ARCH_CANARY_KEYS if canary else TRUSTED_KEYS
@@ -127,24 +131,62 @@ def publish(args, work):
     else:
         client = R2Client(load_r2_config())
         previous, etag = client.read_channel(channel_key)
-    verify = _arch_hold_publication if canary else _arch_publication
-    old = verify(previous, channel=args.channel, keys=keys) if previous is not None else None
+    require_db_sig = not (args.dry_run and args.allow_unsigned_db)
+    if previous is None:
+        old = None
+    elif canary:
+        old = _arch_hold_publication(previous, channel=args.channel, keys=keys)
+    else:
+        old = _arch_publication(
+            previous, channel=args.channel, keys=keys, require_db_sig=require_db_sig,
+        )
     serial = old['serial'] + 1 if old else 1
     objects = {}
     if canary:
-        record = build_arch_hold(channel=args.channel, serial=serial, hold=not args.clear_hold,
-                                 reason=args.write_hold, tested_snapshot_url=args.tested_snapshot_url)
+        prev_url = (old.get('testedSnapshotUrl') or old.get('lastTestedSnapshotUrl')) if old else None
+        prev_repo = (old.get('testedRepoUrl') or old.get('lastTestedRepoUrl')) if old else None
+        tested_repo_url = args.tested_repo_url
+        if args.mode == 'clear' and not tested_repo_url and client is not None:
+            # Default a manual live clear to the verified active offline channel's repoUrl
+            # so a human clear never drops the passing generation identity.
+            live_channel_raw, _ = client.read_channel(f'arch/channels/{args.channel}.json')
+            if live_channel_raw is None:
+                raise Failure(
+                    f'Live arch/channels/{args.channel}.json not found; supply --tested-repo-url.'
+                )
+            live_channel = _arch_publication(
+                live_channel_raw, channel=args.channel, keys=TRUSTED_KEYS,
+            )
+            tested_repo_url = live_channel['repoUrl']
+            sys.stderr.write(
+                f'publish-repo: defaulting --tested-repo-url to active {args.channel} '
+                f'generation {tested_repo_url}\n'
+            )
+        record = build_arch_hold(channel=args.channel, serial=serial, hold=args.mode == 'set',
+                                 reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url,
+                                 tested_repo_url=tested_repo_url, last_tested_snapshot_url=prev_url,
+                                 last_tested_repo_url=prev_repo if args.mode == 'set' else None)
+        if (args.mode == 'clear' and prev_url
+                and arch_snapshot_date(args.tested_snapshot_url) < arch_snapshot_date(prev_url)):
+            raise Failure('Cannot publish a tested snapshot older than the previous hold record')
         data = sign_arch_hold(record, key_id=args.key_id, keys=keys,
                               private_key_path=args.key or CANARY_KEY_PATH)
     else:
         metadata, objects = prepare(args.bundle, work, args.gpg_key)
+        if require_db_sig and not metadata.get('db_sig_sha256'):
+            raise Failure('A signed pacman database is required. Supply --gpg-key.')
         while client and client.head_object(generation(args.channel, serial) + 'cybexos.db')[0]:
             serial += 1
         reason = old['holdReason'] if old else None
+        if args.offline_hold:
+            reason = args.hold_reason
+        elif args.clear_offline_hold:
+            reason = None
         manifest = build_arch_manifest(channel=args.channel, serial=serial, **metadata,
                                        hold=reason is not None, hold_reason=reason)
         data = sign_arch_manifest(manifest, key_id=args.key_id, keys=keys,
-                                  private_key_path=args.key or DEFAULT_KEY_PATH)
+                                  private_key_path=args.key or DEFAULT_KEY_PATH,
+                                  require_db_sig=require_db_sig)
     if client:
         for filename, path in objects.items():
             client.put_object(generation(args.channel, serial) + filename, path.read_bytes(),
@@ -152,6 +194,18 @@ def publish(args, work):
                               cache_control='public, max-age=31536000, immutable',
                               condition={'if-none-match': '*'})
         if not canary:
+            # Archive the exact offline envelope before replacing it, including
+            # generations published before canary provenance was introduced.
+            if old:
+                number = _arch_generation(old['repoUrl'], args.channel)
+                archive = generation(args.channel, number) + 'manifest.json'
+                saved, _ = client.read_channel(archive)
+                if saved is None:
+                    client.put_object(archive, previous, content_type='application/json; charset=utf-8',
+                                      cache_control='public, max-age=31536000, immutable',
+                                      condition={'if-none-match': '*'})
+                elif saved != previous:
+                    raise Failure('Archived generation differs from the signed channel')
             # Snapshot the watcher's ETag before committing the channel. A slow
             # publisher cannot overwrite a newer publisher's inventory.
             inventory = f'arch/{args.channel}/build-manifest.json'
@@ -175,15 +229,26 @@ def main():
     parser.add_argument('--channel', choices=['beta', 'stable'], required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--bundle', type=Path, help='complete unsigned repository bundle')
+    action.add_argument('--hold-only', action='store_true', help='publish a canary record')
     action.add_argument('--write-hold', metavar='REASON')
-    parser.add_argument('--tested-snapshot-url')
     action.add_argument('--clear-hold', action='store_true')
+    parser.add_argument('--mode', choices=['set', 'clear'], help='required with --hold-only')
+    parser.add_argument('--tested-snapshot-url', help='required when clearing a canary hold')
+    parser.add_argument('--tested-repo-url', help='offline generation that passed the canary')
+    offline = parser.add_mutually_exclusive_group()
+    offline.add_argument('--offline-hold', action='store_true')
+    offline.add_argument('--clear-offline-hold', action='store_true')
+    parser.add_argument('--hold-reason', help='required when setting a hold')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--previous', type=Path, help='dry-run signed channel to advance')
     parser.add_argument('--keys', type=Path, help='dry-run public key map')
     parser.add_argument('--key', type=Path)
     parser.add_argument('--key-id')
     parser.add_argument('--gpg-key', help='GPG key for pacman package and database signatures')
+    parser.add_argument('--allow-unprovisioned-canary', action='store_true',
+                        help='explicitly allow a live bundle before the canary public key is pinned')
+    parser.add_argument('--allow-unsigned-db', action='store_true',
+                        help='allow unsigned test fixtures with --dry-run --bundle only')
     parser.add_argument('--approve-signing', action='store_true')
     args = parser.parse_args()
     if not args.dry_run and (args.previous or args.keys):
@@ -192,14 +257,38 @@ def main():
         parser.error('Supply --approve-signing or rehearse with --dry-run --key TEST_KEY')
     if args.bundle:
         args.key_id = args.key_id or DEFAULT_KEY_ID
-        if args.tested_snapshot_url or args.key_id == ARCH_CANARY_KEY_ID:
+        if (args.mode or args.tested_snapshot_url is not None
+                or args.tested_repo_url is not None or args.key_id == ARCH_CANARY_KEY_ID):
             parser.error('A repository generation cannot use the canary signer or snapshot')
+        if args.allow_unsigned_db and not args.dry_run:
+            parser.error('--allow-unsigned-db requires --dry-run. Live bundles require --gpg-key.')
+        if not args.gpg_key and not args.allow_unsigned_db:
+            parser.error('Supply --gpg-key or use --dry-run --allow-unsigned-db for test fixtures')
+        setting_hold = args.offline_hold
     else:
         args.key_id = args.key_id or ARCH_CANARY_KEY_ID
+        if args.offline_hold or args.clear_offline_hold or args.allow_unsigned_db:
+            parser.error('Offline holds and unsigned databases require --bundle')
         if args.key_id != ARCH_CANARY_KEY_ID or args.gpg_key:
             parser.error('Hold records require the canary key alone')
-    if args.write_hold is not None and not args.write_hold.strip():
-        parser.error('A hold needs a reason')
+        if not args.hold_only:
+            if args.mode or args.hold_reason is not None:
+                parser.error('Use --hold-only with --mode and --hold-reason')
+            args.mode = 'clear' if args.clear_hold else 'set'
+            args.hold_reason = args.write_hold
+        if not args.mode:
+            parser.error('--hold-only requires --mode set or clear')
+        setting_hold = args.mode == 'set'
+        if setting_hold and args.tested_snapshot_url is not None:
+            parser.error('--mode set cannot advertise a --tested-snapshot-url')
+        if setting_hold and args.tested_repo_url is not None:
+            parser.error('--tested-repo-url requires --mode clear')
+        if not setting_hold and not args.tested_snapshot_url:
+            parser.error('--mode clear requires --tested-snapshot-url')
+    if setting_hold and not (args.hold_reason or '').strip():
+        parser.error('Setting a hold requires --hold-reason')
+    if not setting_hold and args.hold_reason is not None:
+        parser.error('--hold-reason requires --offline-hold or --hold-only --mode set')
     with tempfile.TemporaryDirectory() as work:
         sys.stdout.buffer.write(publish(args, Path(work)))
 

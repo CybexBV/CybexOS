@@ -943,49 +943,52 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
         vm.stop()
 
 
-def arch_upgrade(harness, iso, base_dir, evidence, *, repo_dir, mirror_url, memory_gib, cpus):
-    """Install Arch from `iso` and run an Arch-to-Arch upgrade via a local HTTP staging proxy."""
+def arch_upgrade(harness, iso, base_dir, evidence, *, repo_dir, mirror_url, memory_gib, cpus,
+                 channels_dir=None, test_keys=None):
+    """Install Arch from `iso` and run an Arch-to-Arch upgrade via a local HTTPS staging proxy."""
     steps = evidence.setdefault('steps', {})
     vm_harness = harness._load_arch_module('cybexos_arch_vm_harness', ROOT / 'arch/tests/vm_harness.py')
     transactional = harness._load_arch_module(
         'cybexos_arch_transactional', ROOT / 'arch/tests/test_transactional_vm.py',
     )
-    proxy = harness.start_arch_repo_proxy(repo_dir=repo_dir, mirror_url=mirror_url)
+    repo_proxy = harness.start_arch_repo_proxy(repo_dir=repo_dir, mirror_url=mirror_url,
+                                               channels_dir=channels_dir, rolling=True, work_dir=base_dir)
     started = time.monotonic()
     with vm_harness.VMWorkspace(base_dir, prefix='arch-upgrade-') as ws:
         disk = ws.disks_dir / 'system.qcow2'
         vm_harness.create_qcow2(disk, size='40G', env=ws.child_env())
-        if proxy is not None:
-            proxy.start()
+        if repo_proxy is not None:
+            repo_proxy.start()
         try:
             with vm_harness.ArchVM(
                 ws, disk, iso=iso, memory_mib=memory_gib * 1024, cpus=cpus,
+                test_server=repo_proxy, test_keys=test_keys,
             ) as vm:
                 vm.start()
                 vm.login(live=True)
                 steps['archInstall'] = transactional.install_arch_from_iso(
-                    vm, encrypted=False, password=harness.PASSWORD, repo_server=proxy,
+                    vm, encrypted=True, password=harness.PASSWORD, repo_server=repo_proxy, rolling=True,
                 )
                 vm.poweroff()
                 vm.iso = None
                 vm.start()
-                vm.login(encrypted=False, password=harness.PASSWORD)
-                steps['bootLayout'] = transactional.gate_boot_layout(vm, encrypted=False)
+                vm.login(encrypted=True, password=harness.PASSWORD)
+                steps['bootLayout'] = transactional.gate_boot_layout(vm, encrypted=True)
                 steps['rollingUpgrade'] = transactional.gate_rolling_upgrade_confirm(
-                    vm, encrypted=False, password=harness.PASSWORD, repo_server=proxy,
+                    vm, encrypted=True, password=harness.PASSWORD, repo_server=repo_proxy,
                 )
             evidence['result'] = 'passed'
             evidence['scope'] = (
                 'Arch-to-Arch transactional upgrade in a disposable UEFI VM through a local '
-                'HTTP staging repo/mirror proxy: snapshot staging, trial boot, health check '
+                'HTTPS staging repo/mirror proxy: snapshot staging, trial boot, health check '
                 'and confirmation; no physical hardware'
             )
         except Exception as error:
             evidence.update(result='failed', error=str(error)[-6000:])
         finally:
-            if proxy is not None:
-                evidence['archProxyRequests'] = proxy.summary()
-                proxy.stop()
+            if repo_proxy is not None:
+                evidence['archProxyRequests'] = repo_proxy.summary()
+                repo_proxy.stop()
     evidence['minutes'] = round((time.monotonic() - started) / 60, 1)
     return evidence
 
@@ -1011,6 +1014,8 @@ def run(args):
             arch_upgrade(
                 harness, iso, Path(temporary), evidence,
                 repo_dir=getattr(args, 'arch_repo_dir', None),
+                channels_dir=getattr(args, 'arch_channels_dir', None),
+                test_keys=getattr(args, 'arch_test_keys', None),
                 mirror_url=getattr(args, 'arch_mirror_url', None),
                 memory_gib=args.memory_gib, cpus=args.cpus,
             )
@@ -1050,6 +1055,8 @@ def run(args):
             arch_upgrade(
                 harness, iso, base, arch_ev,
                 repo_dir=getattr(args, 'arch_repo_dir', None),
+                channels_dir=getattr(args, 'arch_channels_dir', None),
+                test_keys=getattr(args, 'arch_test_keys', None),
                 mirror_url=getattr(args, 'arch_mirror_url', None),
                 memory_gib=args.memory_gib, cpus=args.cpus,
             )
@@ -1072,7 +1079,9 @@ def build_parser():
     upgrade_command.add_argument('--base', choices=('nixos', 'arch', 'both'), default='nixos',
                                  help='Base operating system to upgrade (default: nixos)')
     upgrade_command.add_argument('--arch-repo-dir', type=Path, default=None,
-                                 help='Local staging [cybexos] repository directory served over HTTP for Arch upgrade tests')
+                                 help='Local staging [cybexos] repository directory served over HTTPS for Arch upgrade tests')
+    upgrade_command.add_argument('--arch-channels-dir', type=Path, help='Local signed Arch channel manifests')
+    upgrade_command.add_argument('--arch-test-keys', type=Path, help='VM-only public keys for local Arch channels')
     upgrade_command.add_argument('--arch-mirror-url', default=None,
                                  help='Upstream Arch mirror snapshot URL proxied to the guest during Arch upgrade tests')
     upgrade_command.add_argument('--from', dest='source', default='',

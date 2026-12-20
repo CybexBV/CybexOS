@@ -83,6 +83,101 @@ test("the queue toggles requests and stages one declaration from today's choices
         { attribute: "git", action: "remove" }], catalogue).map(row => row.attribute), ["darktable", "hello"]);
 });
 
+// On Arch Linux (lifecycle/cybexos/backends/arch/software.py) the catalogue
+// names each app's pacman package (archPackage) and how it arrives
+// (delivery); the machine's choices (desired) hold pacman names.
+const zed = { id: "zed", attribute: "zed-editor", archPackage: "zed", delivery: "native", name: "Zed",
+    installed: true, owner: "software", unavailable: "" };
+const office = { id: "libreoffice", attribute: "libreoffice", archPackage: "libreoffice-fresh", delivery: "native",
+    name: "LibreOffice", installed: false, unavailable: "" };
+const vscode = { id: "vscode", attribute: "vscode", archPackage: null, delivery: "flathub", name: "Visual Studio Code",
+    appstream: "com.visualstudio.code", flathub: "com.visualstudio.code", free: false, installed: false, unavailable: "" };
+
+test("on Arch Linux a mapped app is queued, pruned and staged by its pacman package", () => {
+    assert.equal(H.packageKey(zed), "zed");
+    assert.equal(H.packageKey(office), "libreoffice-fresh");
+    assert.equal(H.packageKey(vscode), "vscode", "no Arch package: the attribute");
+    assert.equal(H.packageKey(apps[0]), "gimp", "NixOS: the attribute is the package");
+    assert.equal(H.packageKey(null), "");
+    // Remove Zed: the staged change takes zed itself out of the machine's choices.
+    let queue = H.toggle([], { attribute: "zed-editor", action: "remove", package: "zed" });
+    assert.equal(H.queued(queue, "zed-editor", "zed"), "remove");
+    assert.equal(H.queued(queue, "zed", "zed"), "remove", "the same package, asked for by its pacman name");
+    assert.equal(H.queued(queue, "zed"), "remove");
+    assert.deepEqual(H.change(["dbeaver", "zed"], queue), { packages: ["dbeaver"], previous: ["dbeaver", "zed"] });
+    // A refresh keeps the removal while zed is still chosen, and drops it once it is not.
+    const catalogue = { desired: ["dbeaver", "zed"], apps: [zed, office, vscode] };
+    assert.deepEqual(H.prune(queue, catalogue), queue);
+    assert.deepEqual(H.prune(queue, { desired: ["dbeaver"], apps: [zed] }), [], "removed by another session");
+    // Install LibreOffice: staged as libreoffice-fresh; once chosen, never queued again.
+    queue = H.toggle([], { attribute: "libreoffice", action: "install", package: "libreoffice-fresh" });
+    assert.deepEqual(H.change(["zed"], queue).packages, ["libreoffice-fresh", "zed"]);
+    assert.deepEqual(H.prune(queue, catalogue), queue);
+    assert.deepEqual(H.prune(queue, { desired: ["libreoffice-fresh"], apps: [office] }), [], "already chosen");
+    assert.deepEqual(H.prune([{ attribute: "zed-editor", action: "install", package: "zed" }],
+        { desired: ["zed"], apps: [{ ...zed, installed: false }] }), [], "chosen by its pacman name, before it shows as installed");
+    assert.deepEqual(H.prune([{ attribute: "zed-editor", action: "install" }], { desired: ["zed"], apps: [{ ...zed, installed: false }] }),
+        [], "a request without its package reads it from the catalogue");
+    // One request per package, whichever name asked for it.
+    assert.deepEqual(H.toggle(queue, { attribute: "libreoffice-fresh", action: "install" }), [], "the same request again takes it off");
+    assert.deepEqual(H.toggle(queue, { attribute: "libreoffice-fresh", action: "remove" }).map(row => [row.attribute, row.action]),
+        [["libreoffice-fresh", "remove"]], "a different request replaces it");
+    assert.deepEqual(H.withAll(queue, [{ attribute: "libreoffice-fresh", action: "install" }]), queue);
+    // After a shell restart the change reads back by package, and names each mapped app once, by its
+    // attribute (QueueBar's chips, AppAction's Installing…), never by its pacman name as well.
+    assert.deepEqual(H.changed({ software: { packages: ["dbeaver", "libreoffice-fresh"], previous: ["dbeaver", "zed"] } }, [zed, office]),
+        { installs: ["libreoffice"], removals: ["zed-editor"] });
+    assert.deepEqual(H.changed({ software: { packages: ["libreoffice-fresh", "meld", "zed"], previous: [] } }, [zed, office, vscode]),
+        { installs: ["libreoffice", "meld", "zed-editor"], removals: [] }, "a package no app maps to keeps its own name");
+    assert.deepEqual(H.changed({ software: { packages: ["zed"], previous: [] } }, [zed, { ...zed, id: "zed-2", attribute: "zed-2" }]),
+        { installs: ["zed-2", "zed-editor"], removals: [] }, "two apps with one package both read as in flight");
+    assert.deepEqual(H.changed({ software: { packages: ["constructor", "toString"], previous: [] } }, [zed]),
+        { installs: ["constructor", "toString"], removals: [] });
+    assert.deepEqual(H.changed({ software: { packages: ["gimp", "git"], previous: ["git", "hello"] } }, apps),
+        { installs: ["gimp"], removals: ["hello"] }, "NixOS reads exactly as before");
+    // Search: a repository result an app already shows by its pacman name is not listed again.
+    assert.deepEqual(H.morePackages([{ attribute: "zed" }, { attribute: "zed-editor" }, { attribute: "hello" }], [zed])
+        .map(row => row.attribute), ["hello"]);
+    assert.deepEqual(H.searchApps([office], [], "fresh").map(app => app.id), ["libreoffice"], "its pacman name matches");
+});
+
+test("on Arch Linux an app from Flathub never joins the install queue", () => {
+    assert.equal(H.archFlathub(vscode), true);
+    assert.equal(H.archFlathub(zed), false);
+    assert.equal(H.archFlathub(apps[0]), false, "NixOS apps say nothing about delivery");
+    assert.equal(H.archFlathub({ attribute: "google-chrome", delivery: "vendor" }), false);
+    // A job's option has no delivery: no Arch package and no vendor recipe means Flathub.
+    assert.equal(H.archFlathub({ attribute: "vscode", archPackage: null, vendorRecipe: null }), true);
+    assert.equal(H.archFlathub({ attribute: "google-chrome", archPackage: null, vendorRecipe: "chrome" }), false);
+    assert.equal(H.archFlathub({ attribute: "vscode" }), false, "a NixOS option");
+    assert.equal(H.flathubOf(vscode), "com.visualstudio.code");
+    assert.equal(H.flathubOf({ appstream: "org.gimp.GIMP" }), "org.gimp.GIMP");
+    assert.equal(H.flathubOf({ flathub: "com.example.Spec", appstream: "com.example.App" }), "com.example.Spec");
+    assert.equal(H.flathubOf(null), "");
+    // Until installed it reads as unavailable to the queue; the machine's own answer is left as it was.
+    const catalogue = { schema: 1, desired: ["zed"], apps: [vscode, zed, office] };
+    const shown = H.deliveries(catalogue);
+    assert.equal(shown.apps[0].unavailable, "flathub");
+    assert.equal(shown.apps[1], zed, "other apps are the same objects");
+    assert.equal(vscode.unavailable, "");
+    assert.deepEqual(H.collection({ apps: ["vscode", "zed", "libreoffice"] }, H.index(shown.apps, "id")).missing.map(app => app.id),
+        ["libreoffice"], "Install all adds pacman's apps only");
+    assert.equal(H.deliveries({ ...catalogue, apps: [{ ...vscode, installed: true }] }).apps[0].unavailable, "");
+    const nixos = { schema: 1, desired: [], apps };
+    assert.equal(H.deliveries(nixos), nixos, "a NixOS catalogue is returned as it is");
+    // An older queue's native install of it is dropped on refresh.
+    assert.deepEqual(H.prune([{ attribute: "vscode", action: "install" }], catalogue), []);
+    assert.deepEqual(H.prune([{ attribute: "vscode", action: "install" }], shown), []);
+    // A job's option from Flathub arrives from Flathub, or not at all; never as a pacman install.
+    const option = { id: "vscode", name: "VS Code", desktop: "code.desktop", attribute: "vscode", archPackage: null,
+        vendorRecipe: null, flathub: "com.visualstudio.code", flathubDesktop: "com.visualstudio.code.desktop", free: false,
+        unavailable: "" };
+    assert.equal(H.roleOption(option, () => false, { flathubOn: true }).source, "flathub");
+    assert.equal(H.roleOption(option, () => false, { flathubOn: false }).source, "unavailable");
+    const nixosOption = { ...option, archPackage: undefined, vendorRecipe: undefined };
+    assert.equal(H.roleOption(nixosOption, () => false, { flathubOn: true }).source, "vendor", "NixOS: from its maker");
+});
+
 test("the queue's download prefers checked plans and reports blocked apps", () => {
     const byAttribute = H.index(apps, "attribute");
     const queue = [{ attribute: "gimp", action: "install" }, { attribute: "krita", action: "install" },

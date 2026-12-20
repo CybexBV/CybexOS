@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # Whiz's agent service (desktop/assistant), as nix/packages/assistant.nix and
 # the cybexos-assistant user service of nix/modules/desktop.nix. Installing
-# this package is the Arch form of features.assistant.
+# this package is the Arch form of features.assistant. python3 -s keeps the
+# user's own site-packages (~/.local/lib) out of it, as cybexos-lifecycle.
 pkgname=cybexos-assistant
 pkgver=1.0.71
 pkgrel=1
@@ -31,7 +32,7 @@ package() {
   python -m compileall -q -s "$pkgdir" -p / --invalidation-mode unchecked-hash "$lib"
   cat >"$pkgdir/usr/bin/cybexos-assistant" <<'WRAPPER'
 #!/bin/sh
-PYTHONPATH=/usr/lib/cybexos/assistant PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -m cybexos_assistant "$@"
+PYTHONPATH=/usr/lib/cybexos/assistant PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -s -m cybexos_assistant "$@"
 WRAPPER
   chmod 755 "$pkgdir/usr/bin/cybexos-assistant"
 

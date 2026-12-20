@@ -18,6 +18,9 @@ depends=(
   'gptfdisk' 'util-linux' 'shadow' 'libxcrypt' 'systemd' 'dbus' 'procps-ng' 'iproute2'
   'curl' 'gnupg' 'openssl' 'bubblewrap' 'grub' 'efibootmgr' 'mkinitcpio' 'dkms'
   'binutils' 'zstd' 'git'
+  # Software Update's unprivileged check (check_updates) reads Arch's pending
+  # updates through fakeroot, without root.
+  'fakeroot'
 )
 makedepends=('git' 'python')
 # Releases build the tagged source. CI (arch/repo/build-repo --local-source)

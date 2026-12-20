@@ -228,7 +228,7 @@ test("Control Center keeps pending system changes and errors reachable without a
 });
 
 test("finished failures can be dismissed; a pending generation cannot", () => {
-    for (const state of ["failed", "interrupted", "rolled-back"])
+    for (const state of ["failed", "interrupted", "rolled-back", "held"])
         assert.equal(H.capabilities({ state, transaction: "id" }, false, true, "").discard, true, state);
     for (const state of ["awaiting-boot", "awaiting-login", "recovery-failed", "done", "idle"])
         assert.equal(H.capabilities({ state, transaction: "id" }, false, true, "").discard, false, state);
@@ -330,6 +330,10 @@ test("background preparation is requested for each new target, never over a pers
     assert.equal(H.autoPrepare(true, { prepare: true }, "failed", true, true), false);
     for (const state of ["ready", "stale", "failed", "rolled-back", "awaiting-boot", "building"])
         assert.equal(H.autoPrepare(true, { prepare: true }, state, false), false, state);
+    // An Arch preparation a hold stopped: only once the hold has cleared (hasUpdates).
+    assert.equal(H.autoPrepare(true, { prepare: true }, "held", false), true);
+    assert.equal(H.autoPrepare(false, { prepare: true }, "held", false), false);
+    assert.equal(H.autoPrepare(true, { prepare: true }, "held", true), false);
     // A prepared update may be prepared again; the unit decides whether.
     assert.equal(H.autoPrepare(true, { prepare: true }, "ready", false, false, true), true);
     assert.equal(H.autoPrepare(true, { prepare: true }, "ready", true, false, true), false);

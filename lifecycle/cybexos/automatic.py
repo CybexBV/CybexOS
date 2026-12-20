@@ -25,6 +25,8 @@ RETRY_SECONDS = 24 * 3600
 # Default background update cadence per OS base.
 NIXOS_CADENCE_SECONDS = 6 * 3600
 ARCH_CADENCE_SECONDS = 7 * 24 * 3600
+# Tolerance subtracted from >=24h cadences so RandomizedDelaySec=2h does not skip runs.
+CADENCE_JITTER_SECONDS = 3 * 3600
 # A prepared update is prepared again for newer NixOS packages alone (the
 # Nixpkgs revision a release was checked with, left out of a preview) only
 # once it is this old, so a review doesn't keep being rebuilt. A new Cybex OS
@@ -184,8 +186,9 @@ def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=me
         return {'skipped': 'request'}
     default_wait = ARCH_CADENCE_SECONDS if paths.is_arch() else 0
     effective_cadence = default_wait if cadence is None else cadence
+    jitter = CADENCE_JITTER_SECONDS if effective_cadence >= 24 * 3600 else 0
     if (effective_cadence and last.get('at') and not own_failure and not held and not prepared
-            and now() - last.get('at', 0) < effective_cadence):
+            and now() - last.get('at', 0) < effective_cadence - jitter):
         return {'skipped': 'cadence'}
     if is_metered():
         return {'skipped': 'metered'}

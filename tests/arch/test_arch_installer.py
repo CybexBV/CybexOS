@@ -14,7 +14,9 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import stat
 import struct
 import sys
 import tempfile
@@ -40,6 +42,7 @@ PASSWORD = 'private-arch-password'
 KERNEL = '6.18.2-arch1-1'
 HYPRLAND_BUILD_ID = '0123456789abcdef0123456789abcdef01234567'
 VERIFIED = installer.ARCH_VERIFIED_REPO.lstrip('/')
+SNAPSHOT = 'https://archive.archlinux.org/repos/2026/12/17/$repo/os/$arch'
 
 
 def sha(data):
@@ -86,6 +89,17 @@ def hardware(**changes):
     return value
 
 
+def declaration(candidate, facts):
+    """The machine.json the installer writes for this plan and hardware."""
+    return installer.arch_machine(candidate, facts, PROFILES, channel='stable', version='2.0.3')
+
+
+def desired(candidate, facts):
+    """What the updater reconciles the same machine.json to (machine.desired_system_packages)."""
+    return arch_machine.desired_system_packages(
+        arch_machine.validate_machine_config(declaration(candidate, facts), profiles_doc=PROFILES), profiles_doc=PROFILES)
+
+
 def gpg_status(primary=FINGERPRINT, kind='GOODSIG'):
     return ('[GNUPG:] NEWSIG\n'
             f'[GNUPG:] KEY_CONSIDERED {primary} 0\n'
@@ -112,10 +126,10 @@ def pacman_package(root, name, version):
 
 
 def verified_repo(bootstrap, db=DB):
-    """The verified [cybexos] database arch_prepare leaves in the bootstrap."""
-    directory = Path(bootstrap) / VERIFIED
-    directory.mkdir(parents=True, exist_ok=True)
+    """The verified [cybexos] database arch_prepare leaves in the bootstrap, public for pacman's download user."""
+    directory = installer.arch_public_chain(Path(bootstrap) / VERIFIED, bootstrap)
     (directory / 'cybexos.db').write_bytes(db)
+    (directory / 'cybexos.db').chmod(0o644)
     return directory
 
 
@@ -131,11 +145,16 @@ def inner(args):
 class Runner:
     """Records every command; fakes what the installation reads back."""
 
-    def __init__(self, workspace=None, target=None, *, status=None, db=DB, keyring=KEYRING, keep=None, vendor_fails=()):
+    def __init__(self, workspace=None, target=None, *, status=None, db=DB, keyring=KEYRING, keep=None, vendor_fails=(),
+                 locales=True):
         self.calls, self.workspace, self.target, self.keep = [], workspace, target, keep
+        self.locales = locales
         self.status = gpg_status() if status is None else status
         self.db, self.keyring, self.vendor_fails = db, keyring, set(vendor_fails)
         self.at_pacstrap = None
+        self.mirrorlist_at_pacstrap = None
+        # The locales locale-gen built from the new root's /etc/locale.gen.
+        self.generated = []
 
     def commands(self):
         return [inner(args) for args, _ in self.calls]
@@ -172,11 +191,20 @@ class Runner:
         elif name == 'pacstrap':
             self.at_pacstrap = {'dkms': os.readlink(self.target / 'var/lib/dkms'),
                                 'pacman': os.readlink(self.target / 'var/lib/pacman')}
+            mirrorlist = Path(args[args.index('cybexos-arch') + 1]) / 'etc/pacman.d/mirrorlist'
+            self.mirrorlist_at_pacstrap = mirrorlist.read_text() if mirrorlist.is_file() else None
             self.pacstrap(Path(args[args.index('cybexos-arch') + 1]))
         elif command[:2] == ['env', 'CYBEXOS_STAGING=1'] and command[3] == 'install':
             if command[4] in self.vendor_fails:
                 raise CommandFailure(command[2], 1, 'download has SHA-256 0000, expected 1111')
             pacman_package(self.target, {'chrome': 'google-chrome'}.get(command[4], command[4]), '1.0-1')
+        elif name == 'locale-gen':
+            listed = self.target / 'etc/locale.gen'
+            self.generated = [line.split()[0] for line in (listed.read_text() if listed.is_file() else '').splitlines()
+                              if self.locales and line.strip() and not line.lstrip().startswith('#')]
+        elif command[:2] == ['locale', '-a']:
+            # glibc's spelling: en_US.UTF-8 lists as en_US.utf8.
+            return 'C\nC.utf8\nPOSIX\n' + ''.join(name.replace('.UTF-8', '.utf8') + '\n' for name in self.generated)
         elif name == 'useradd':
             with (self.target / 'etc/passwd').open('a') as passwd:
                 passwd.write(f'{command[-1]}:x:{os.getuid()}:{os.getgid()}::/home/{command[-1]}:/usr/bin/fish\n')
@@ -237,6 +265,62 @@ class PlanTests(unittest.TestCase):
             with self.subTest(candidate=candidate), self.assertRaises(Failure):
                 installer.validate(candidate)
 
+    def test_a_binding_may_name_the_canary_s_hold_serial_and_tested_snapshot(self):
+        bound = binding(holdSerial=3, testedSnapshotUrl=SNAPSHOT)
+        self.assertEqual(installer.validate(plan(arch=bound))['arch'], bound)
+        for invalid in (binding(holdSerial=0), binding(holdSerial='3'), binding(holdSerial=True),
+                        binding(testedSnapshotUrl='https://archive.archlinux.org/repos/last/$repo/os/$arch'),
+                        binding(testedSnapshotUrl='https://mirror.example/repos/2026/12/17/$repo/os/$arch')):
+            with self.subTest(binding=invalid), self.assertRaises(Failure):
+                installer.validate(plan(arch=invalid))
+
+    def test_extra_kernel_parameters_add_to_the_boot_entry_and_never_replace_cybex_os_s_own(self):
+        self.assertEqual(installer.validate(plan(extraKernelParams=['console=ttyS0,115200n8']))['extraKernelParams'],
+                         ['console=ttyS0,115200n8'])
+        nixos = {key: value for key, value in plan().items() if key not in ('base', 'software')}
+        with self.assertRaisesRegex(Failure, 'missing or unknown fields'):
+            installer.validate({**nixos, 'extraKernelParams': ['console=ttyS0']})
+        self.assertEqual(installer.arch_extra_kernel_params(plan(serialConsole=True, extraKernelParams=['loglevel=7']),
+                                                            {'CYBEXOS_EXTRA_KERNEL_PARAMS': ' console=ttyS0,115200n8\tdebug '}),
+                         ['console=tty0', 'console=ttyS0,115200n8', 'debug', 'loglevel=7'])
+        self.assertEqual(installer.arch_extra_kernel_params(plan(), {}), [])
+        for param in ('root=/dev/sda1', 'init=/bin/sh', 'lsm=landlock', 'apparmor=0', 'rootflags=subvol=@', 'rw',
+                      'ROOT=/dev/sda1', 'mitigations=off', 'S', 'module.sig_enforce=0', 'lockdown=none',
+                      'rd.luks.name=x=y', 'systemd.unit=emergency.target', 'systemd.debug_shell', 'single', '1',
+                      'console=tty0;reboot', 'quiet splash', '$(reboot)', '"console"', '', '=x'):
+            with self.subTest(param=param), self.assertRaisesRegex(Failure, 'not allowed|Invalid'):
+                installer.arch_extra_kernel_params(plan(extraKernelParams=[param]), {})
+            with self.subTest(param=param), self.assertRaises(Failure):
+                installer.validate(plan(extraKernelParams=[param]))
+        with self.assertRaisesRegex(Failure, 'not allowed'):
+            installer.arch_extra_kernel_params(plan(), {'CYBEXOS_EXTRA_KERNEL_PARAMS': 'console=ttyS0 init=/bin/sh'})
+        with self.assertRaisesRegex(Failure, 'Too many'):
+            installer.arch_extra_kernel_params(plan(extraKernelParams=[f'loglevel{n}=1' for n in range(17)]), {})
+        with self.assertRaises(Failure):
+            installer.validate(plan(extraKernelParams='console=ttyS0'))
+        for invalid in ([7], [['console=ttyS0']], [None]):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(Failure, 'Invalid extra kernel parameters'):
+                installer.arch_extra_kernel_params(plan(extraKernelParams=invalid), {})
+
+    def test_extra_kernel_parameters_are_checked_by_machine_json_s_own_validator(self):
+        # One check for the installer and every later root (machine.json's extraKernelParams).
+        with patch.object(arch_machine, 'validate_extra_kernel_params', side_effect=lambda params: list(params)) as check:
+            self.assertEqual(installer.arch_extra_kernel_params(plan(serialConsole=True, extraKernelParams=['loglevel=7']),
+                                                                {'CYBEXOS_EXTRA_KERNEL_PARAMS': 'console=ttyS0,115200n8'}),
+                             ['console=tty0', 'console=ttyS0,115200n8', 'loglevel=7'])
+        check.assert_called_once_with(['console=tty0', 'console=ttyS0,115200n8', 'loglevel=7'])
+        with patch.object(arch_machine, 'validate_extra_kernel_params', side_effect=Failure('Refused parameter: quiet.')), \
+                self.assertRaisesRegex(Failure, r'not allowed \(Refused parameter: quiet\): .*Nothing has been erased\.$'):
+            installer.arch_extra_kernel_params(plan(extraKernelParams=['quiet']), {})
+        for param in ('root=/dev/sda1', 'init=/bin/sh', 'lsm=landlock', 'apparmor=0', 'security=none', 'selinux=0',
+                      'lockdown=none', 'mitigations=off', 'rd.luks.name=x=y', 'rd.break', 'rd.shell', 'systemd.debug_shell',
+                      'systemd.unit=rescue.target', 'single', 'rescue', 'emergency', '1', 's'):
+            with self.subTest(param=param):
+                with self.assertRaises(Failure):
+                    arch_machine.validate_extra_kernel_params([param])
+                with self.assertRaisesRegex(Failure, 'not allowed.*Nothing has been erased'):
+                    installer.arch_extra_kernel_params(plan(extraKernelParams=[param]), {})
+
     def test_the_review_token_binds_the_base_and_the_repository_generation(self):
         reviewed = plan(arch=binding())
         with patch.object(installer.random_secrets, 'token_urlsafe', return_value='random'):
@@ -285,6 +369,9 @@ class PrepareTests(unittest.TestCase):
         self.workspace = self.root / 'workspace'
         etc = patch.object(installer, 'ETC', self.root / 'etc')
         etc.start(); self.addCleanup(etc.stop)
+        environment = patch.dict(os.environ)
+        environment.start(); self.addCleanup(environment.stop)
+        os.environ.pop('CYBEXOS_TEST_CA_FILE', None)
 
     def prepare(self, run, **changes):
         return installer.arch_prepare(run, binding(**changes), manifest(), self.workspace)
@@ -357,6 +444,72 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, 'lists no cybexos-keyring'):
             installer.arch_prepare(Runner(self.workspace), binding(), without, self.workspace)
 
+    def test_the_verified_repository_is_readable_by_pacman_s_download_user_under_a_private_umask(self):
+        # pacstrap reads file:///var/lib/cybexos-install/repo as DownloadUser (alpm), after the disk is erased.
+        signed = manifest(dbSigSha256=sha(b'signature'))
+        previous = os.umask(0o077)
+        try:
+            bootstrap = installer.arch_prepare(Runner(self.workspace), binding(), signed, self.workspace)
+        finally:
+            os.umask(previous)
+        for relative in ('', 'var', 'var/lib', 'var/lib/cybexos-install', VERIFIED):
+            with self.subTest(path='/' + relative):
+                self.assertEqual(stat.S_IMODE((bootstrap / relative).stat().st_mode), 0o755)
+        for name in ('cybexos.db', 'cybexos.db.sig'):
+            with self.subTest(name=name):
+                self.assertEqual(stat.S_IMODE((bootstrap / VERIFIED / name).stat().st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(self.workspace.stat().st_mode), 0o700, 'the workspace around the bootstrap stays private')
+        self.assertEqual(installer.arch_check_repo_access(bootstrap, signed), bootstrap / VERIFIED)
+
+    def test_a_verified_repository_pacman_s_download_user_cannot_read_is_refused(self):
+        bootstrap = self.root / 'bootstrap'
+        bootstrap.mkdir()
+        directory = verified_repo(bootstrap)
+        self.assertEqual(installer.arch_check_repo_access(bootstrap, manifest()), directory)
+        for path, mode in ((bootstrap, 0o700), (bootstrap / 'var/lib', 0o751), (bootstrap / 'var/lib/cybexos-install', 0o711),
+                           (directory, 0o700), (directory / 'cybexos.db', 0o600)):
+            shown = '/' + ('' if path == bootstrap else str(path.relative_to(bootstrap)))
+            with self.subTest(path=shown):
+                original = stat.S_IMODE(path.stat().st_mode)
+                path.chmod(mode)
+                try:
+                    with self.assertRaisesRegex(Failure, "download user cannot read the verified Cybex OS repository: the "
+                                                f"bootstrap's {re.escape(shown)} has mode {mode:04o}.*Nothing has been erased"):
+                        installer.arch_check_repo_access(bootstrap, manifest())
+                finally:
+                    path.chmod(original)
+        # The database signature the manifest vouches for must be readable too, and a link is never followed.
+        with self.assertRaisesRegex(Failure, 'cybexos.db.sig has mode 0000'):
+            installer.arch_check_repo_access(bootstrap, manifest(dbSigSha256=sha(b'signature')))
+        (directory / 'cybexos.db').rename(directory / 'real.db')
+        (directory / 'cybexos.db').symlink_to('real.db')
+        with self.assertRaisesRegex(Failure, 'cybexos.db has mode'):
+            installer.arch_check_repo_access(bootstrap, manifest(), outcome='Stopped.')
+
+    def test_a_test_certificate_authority_is_trusted_by_the_bootstrap_right_before_pacman_downloads(self):
+        ca = self.root / 'qa-ca.pem'
+        ca.write_text('-----BEGIN CERTIFICATE-----\nQA\n-----END CERTIFICATE-----\n')
+        run = Runner(self.workspace)
+        previous = os.umask(0o077)
+        try:
+            with patch.dict(os.environ, {'CYBEXOS_TEST_CA_FILE': str(ca)}):
+                bootstrap = self.prepare(run)
+        finally:
+            os.umask(previous)
+        anchor = bootstrap / 'etc/ca-certificates/trust-source/anchors/qa-ca.pem'
+        self.assertEqual(anchor.read_bytes(), ca.read_bytes())
+        self.assertEqual(stat.S_IMODE(anchor.stat().st_mode), 0o644)
+        isolated = [inner(args) for args, _ in run.calls if args[0] == 'unshare']
+        self.assertEqual(isolated, [['pacman-key', '--init'], ['pacman-key', '--populate'], ['update-ca-trust'],
+                                    ['pacman', '-Sy', '--noconfirm', 'archlinux-keyring']])
+        (self.root / 'not.pem').write_text('not a certificate')
+        for value in (str(self.root / 'missing.pem'), str(self.root), str(self.root / 'not.pem')):
+            with self.subTest(value=value), patch.dict(os.environ, {'CYBEXOS_TEST_CA_FILE': value}):
+                run = Runner(self.workspace)
+                with self.assertRaisesRegex(Failure, 'CYBEXOS_TEST_CA_FILE must name a PEM certificate file. Nothing has been erased'):
+                    self.prepare(run)
+                self.assertFalse(any(command[0] in ('update-ca-trust', 'pacman') for command in run.commands()))
+
     def test_a_mounted_workspace_is_never_deleted(self):
         with patch.object(installer, 'arch_mounted_below', return_value=True), \
                 self.assertRaisesRegex(Failure, 'has a mounted filesystem'):
@@ -414,20 +567,151 @@ class MirrorTests(unittest.TestCase):
                                             'repoUrl': 'https://download.cybex.net/arch/stable/gen/9/x86_64/'})
         self.assertNotIn('arch', plan(), 'the requested plan is left as it was')
 
-    def test_a_held_or_unverifiable_channel_is_refused(self):
+    def test_review_binds_the_canary_s_hold_serial_and_tested_snapshot(self):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-review-')
+        self.addCleanup(directory.cleanup)
+        signed = manifest(serial=9, holdSerial=4, testedSnapshotUrl=SNAPSHOT, testedSnapshotDate='2026-12-17')
+        with patch.object(installer, 'ensure_network'), patch.object(installer, 'arch_manifest', return_value=signed), \
+                patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('CYBEXOS_ARCH_MIRROR', None)
+            reviewed = installer.arch_review(plan(), hardware(), Runner(), channel='stable', workspace=Path(directory.name))
+        self.assertEqual(reviewed['arch'], {'channel': 'stable', 'serial': 9, 'holdSerial': 4, 'testedSnapshotUrl': SNAPSHOT,
+                                            'repoUrl': 'https://download.cybex.net/arch/stable/gen/9/x86_64/',
+                                            'mirror': 'https://geo.mirror.pkgbuild.com/$repo/os/$arch'})
+        with patch.object(installer, 'known_timezone', return_value=True):
+            self.assertEqual(installer.validate(reviewed), reviewed)
+        with patch.object(installer, 'ensure_network') as network, \
+                self.assertRaisesRegex(Failure, 'not allowed'):
+            installer.arch_review(plan(extraKernelParams=['init=/bin/sh']), hardware(), Runner(), channel='stable',
+                                  workspace=Path(directory.name))
+        network.assert_not_called()
+
+    def channel_state(self, state=None, *, keys=None, error=None):
         directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-manifest-')
         self.addCleanup(directory.cleanup)
-        fetcher = Mock()
-        fetcher.return_value.get.return_value = b'signed'
-        held = manifest(hold=True, holdReason='Canary failed to boot')
-        with patch('cybexos.trust.Fetcher', fetcher), patch('cybexos.trust.verify_arch_manifest', return_value=held), \
-                self.assertRaisesRegex(Failure, 'on hold: Canary failed to boot. Install NixOS'):
-            installer.arch_manifest('stable', directory.name)
-        self.assertEqual(fetcher.return_value.get.call_args.args[0], 'https://download.cybex.net/arch/channels/stable.json')
-        with patch('cybexos.trust.Fetcher', fetcher), \
-                patch('cybexos.trust.verify_arch_manifest', side_effect=Failure('Invalid Arch manifest signature')), \
-                self.assertRaisesRegex(Failure, 'not available: Invalid Arch manifest signature. Nothing has been erased'):
-            installer.arch_manifest('stable', directory.name, minimum=7)
+        fetch = Mock(side_effect=error) if error else Mock(return_value=state)
+        with patch('cybexos.trust.fetch_arch_channel_state', fetch, create=True), \
+                patch('cybexos.trust.active_arch_canary_keys', Mock(return_value=keys or {}), create=True):
+            try:
+                return installer.arch_manifest('stable', directory.name, minimum=7, minimum_hold=3,
+                                               minimum_snapshot_date='2026-12-16')
+            finally:
+                self.fetch = fetch
+
+    def test_the_channel_and_its_canary_hold_record_are_fetched_and_verified_together(self):
+        signed = manifest(holdSerial=4, testedSnapshotUrl=SNAPSHOT, testedSnapshotDate='2026-12-17')
+        self.assertEqual(self.channel_state(signed, keys={'arch-canary-1': 'key'}), signed)
+        self.assertEqual(self.fetch.call_args.kwargs, {'channel': 'stable', 'min_serial': 7, 'min_hold_serial': 3,
+                                                       'min_snapshot_date': '2026-12-16'})
+        self.assertEqual(self.fetch.call_args.args[0].cache.name, 'cache')
+        # The channel alone, as fetch_arch_channel_state returns it only when a test medium allows an
+        # unprovisioned canary (CYBEXOS_ALLOW_UNPROVISIONED_CANARY=1): no hold record to require.
+        self.assertEqual(self.channel_state(manifest()), manifest())
+
+    def test_a_held_unverifiable_or_unheld_channel_is_refused(self):
+        with self.assertRaisesRegex(Failure, 'on hold: Canary failed to boot. Install NixOS.*Nothing has been erased'):
+            self.channel_state(manifest(hold=True, holdReason='Canary failed to boot'))
+        # The canary's own hold, merged into the channel by fetch_arch_channel_state.
+        with self.assertRaisesRegex(Failure, 'on hold: Snapshot 2026-12-18 broke Hyprland. Install NixOS'):
+            self.channel_state(manifest(hold=True, holdReason='Snapshot 2026-12-18 broke Hyprland.', holdSerial=5,
+                                        testedSnapshotUrl=None), keys={'arch-canary-1': 'key'})
+        with self.assertRaisesRegex(Failure, "canary's signed hold record is missing.*Nothing has been erased"):
+            self.channel_state(manifest(), keys={'arch-canary-1': 'key'})
+        for reason in ('Signed Arch stable canary hold record is unavailable (HTTP 404).', 'Arch manifest has expired',
+                       'Invalid Arch manifest signature'):
+            with self.subTest(reason=reason), \
+                    self.assertRaisesRegex(Failure, 'not available: .*Nothing has been erased'):
+                self.channel_state(error=Failure(reason), keys={'arch-canary-1': 'key'})
+
+
+class ChannelStateTests(unittest.TestCase):
+    """arch_manifest through the updater's own verification (trust.fetch_arch_channel_state), with test keys."""
+
+    def setUp(self):
+        import subprocess
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-channel-')
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        keys = {}
+        for name, key_id in (('release', 'test-arch-1'), ('canary', 'arch-canary-1')):
+            private = self.root / f'{name}.pem'
+            subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', private], check=True, capture_output=True)
+            keys[key_id] = subprocess.run(['openssl', 'pkey', '-in', private, '-pubout'], check=True, capture_output=True,
+                                          text=True).stdout
+        (self.root / 'keys.json').write_text(json.dumps(keys))
+        environment = patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(self.root / 'keys.json')})
+        environment.start(); self.addCleanup(environment.stop)
+        self.files = {}
+        files = self.files
+
+        class Fetcher:
+            def __init__(self, cache, max_age=0):
+                self.cache = Path(cache)
+
+            def get(self, url, limit=0, accept='application/json', max_age=None):
+                from cybexos import trust
+                if url not in files:
+                    raise trust.EndpointNotFound(f'404: {url}')
+                return files[url]
+        fetcher = patch('cybexos.trust.Fetcher', Fetcher)
+        fetcher.start(); self.addCleanup(fetcher.stop)
+
+    def publish(self, *, serial=7, hold=None, hold_serial=4, snapshot=SNAPSHOT, expires=24 * 3600, issued=-3600):
+        import datetime
+        from cybexos import trust
+        now = datetime.datetime.now(datetime.UTC)
+        stamp = lambda seconds: (now + datetime.timedelta(seconds=seconds)).strftime('%Y-%m-%dT%H:%M:%SZ')  # noqa: E731
+        signed = manifest(serial=serial, publishedAt=stamp(-3600), expiresAt=stamp(6 * 24 * 3600), dbSigSha256=sha(b'sig'),
+                          repoUrl=f'{trust.ARCH_BASE}/stable/gen/{serial}/x86_64/')
+        self.files[f'{trust.ARCH_BASE}/channels/stable.json'] = trust.sign_manifest(signed, 'test-arch-1', self.root / 'release.pem')
+        record = {'schema': 1, 'kind': 'arch-hold', 'channel': 'stable', 'serial': hold_serial, 'issuedAt': stamp(issued),
+                  'expiresAt': stamp(expires), 'hold': bool(hold), 'reason': hold or None, 'testedSnapshotUrl': snapshot}
+        self.files[f'{trust.ARCH_BASE}/channels/stable-hold.json'] = trust.sign_manifest(
+            record, trust.ARCH_CANARY_KEY_ID, self.root / 'canary.pem')
+
+    def test_an_open_channel_names_its_hold_serial_and_tested_snapshot(self):
+        self.publish()
+        state = installer.arch_manifest('stable', self.root / 'workspace', minimum=7, minimum_hold=4,
+                                        minimum_snapshot_date='2026-12-17')
+        self.assertEqual((state['serial'], state['hold'], state['holdSerial'], state['testedSnapshotUrl'],
+                          state['testedSnapshotDate']), (7, False, 4, SNAPSHOT, '2026-12-17'))
+        bound = installer.arch_channel_binding('stable', state, 'https://geo.mirror.pkgbuild.com/$repo/os/$arch')
+        self.assertEqual((bound['holdSerial'], bound['testedSnapshotUrl']), (4, SNAPSHOT))
+
+    def test_a_canary_hold_or_a_missing_expired_or_older_record_refuses_before_erasing(self):
+        from cybexos import trust
+        cases = [({'hold': 'Snapshot broke Hyprland.', 'snapshot': None}, {}, 'on hold: Snapshot broke Hyprland. Install NixOS'),
+                 ({'expires': -60, 'issued': -7200}, {}, 'not available: .*expired'),
+                 ({'hold_serial': 3}, {'minimum_hold': 4}, 'not available: .*rollback'),
+                 ({'snapshot': SNAPSHOT.replace('12/17', '12/15')}, {'minimum_snapshot_date': '2026-12-16'},
+                  'not available: .*backwards')]
+        for published, minimums, message in cases:
+            with self.subTest(message=message):
+                self.publish(**published)
+                with self.assertRaisesRegex(Failure, message + '.*Nothing has been erased'):
+                    installer.arch_manifest('stable', self.root / 'workspace', **minimums)
+        self.publish()
+        del self.files[f'{trust.ARCH_BASE}/channels/stable-hold.json']
+        with self.assertRaisesRegex(Failure, r'not available: .*hold record is unavailable \(HTTP 404\).*Nothing has been erased'):
+            installer.arch_manifest('stable', self.root / 'workspace')
+
+
+    def test_without_an_active_canary_key_the_channel_alone_is_refused_unless_a_test_medium_allows_it(self):
+        from cybexos import trust
+        keys = json.loads((self.root / 'keys.json').read_text())
+        del keys[trust.ARCH_CANARY_KEY_ID]
+        (self.root / 'release-only.json').write_text(json.dumps(keys))
+        self.publish()
+        with patch.dict(os.environ, {'CYBEXOS_TRUST_KEYS': str(self.root / 'release-only.json')}), \
+                patch.object(trust, 'ARCH_CANARY_KEYS', {}), \
+                patch.object(trust, 'RUNTIME_KEYS_PATH', self.root / 'no-runtime-keys.json'):
+            os.environ.pop('CYBEXOS_ALLOW_UNPROVISIONED_CANARY', None)
+            with self.assertRaisesRegex(Failure, 'not available: .*Nothing has been erased'):
+                installer.arch_manifest('stable', self.root / 'workspace')
+            os.environ['CYBEXOS_ALLOW_UNPROVISIONED_CANARY'] = '1'
+            state = installer.arch_manifest('stable', self.root / 'workspace')
+        self.assertEqual((state['serial'], state['hold']), (7, False))
+        self.assertNotIn('holdSerial', installer.arch_channel_binding('stable', state, installer.ARCH_MIRROR))
 
 
 class GeneratedFileTests(unittest.TestCase):
@@ -494,18 +778,57 @@ class GeneratedFileTests(unittest.TestCase):
                           nvidiaPrime={'enable': True, 'nvidiaBusId': 'PCI:1:0:0', 'amdgpuBusId': 'PCI:6:0:0', 'intelBusId': ''},
                           support={'profileId': 'hp-zbook-ultra-g1a', 'status': 'experimental'})
         steam = plan(features={**plan()['features'], 'steam': True})
-        packages = installer.arch_packages(steam, nvidia, PROFILES, ['zed'], cpuinfo=cpu)
+        packages = installer.arch_packages(declaration(steam, nvidia), PROFILES, ['zed'], cpuinfo=cpu)
         for name in ('base', 'linux', 'linux-firmware', 'btrfs-progs', 'cybexos-system', 'cybexos-desktop',
                      'cybexos-lifecycle', 'amd-ucode', 'cybexos-feature-developer', 'cybexos-feature-docker',
-                     'cybexos-feature-steam', 'cybexos-assistant', 'cybexos-hardware-nvidia-open', 'switcheroo-control',
-                     'vulkan-radeon', 'lib32-vulkan-radeon', 'lib32-nvidia-utils', 'cybexos-hardware-hp-zbook-ultra-g1a', 'zed'):
+                     'cybexos-feature-steam', 'cybexos-assistant', 'cybexos-hardware-nvidia-open',
+                     'linux-firmware-nvidia', 'switcheroo-control', 'vulkan-radeon', 'lib32-vulkan-radeon',
+                     'lib32-nvidia-utils', 'cybexos-hardware-hp-zbook-ultra-g1a', 'zed'):
             self.assertIn(name, packages)
-        for name in ('intel-ucode', 'cybexos-feature-podman', 'linux-firmware-nvidia', 'linux-lts'):
+        for name in ('intel-ucode', 'cybexos-feature-podman', 'linux-lts'):
             self.assertNotIn(name, packages)
         self.assertEqual(len(packages), len(set(packages)))
-        plain = installer.arch_packages(plan(), hardware(gpuVendors=None), PROFILES, cpuinfo=cpu)
+        plain = installer.arch_packages(declaration(plan(), hardware(gpuVendors=None)), PROFILES, cpuinfo=cpu)
         self.assertIn('intel-media-driver', plain, 'unknown graphics get the Intel media driver, as on NixOS')
         self.assertNotIn('cybexos-feature-steam', plain)
+
+    def test_installed_packages_are_the_ones_every_update_reconciles_to(self):
+        """pacstrap installs exactly machine.desired_system_packages for features, graphics and hardware."""
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-cpu-')
+        self.addCleanup(directory.cleanup)
+        cpu = Path(directory.name) / 'cpuinfo'
+        cpu.write_text('processor\t: 0\nvendor_id\t: GenuineIntel\n')
+        base = set(installer.ARCH_BASE_PACKAGES) | {'intel-ucode'}
+        prime = {'enable': True, 'nvidiaBusId': 'PCI:1:0:0', 'amdgpuBusId': 'PCI:6:0:0', 'intelBusId': ''}
+        machines = {
+            'amd': hardware(gpuVendors=['amd']),
+            'intel': hardware(gpuVendors=['intel']),
+            'unknown graphics': hardware(gpuVendors=None),
+            'nvidia with prime': hardware(nvidia=True, gpuVendors=['amd', 'nvidia'], nvidiaPrime=prime),
+            'nvidia alone': hardware(nvidia=True, gpuVendors=['nvidia']),
+            # The updater resolves a profile from the SKU or the ZBook flag whatever the support status says.
+            'xps by sku, not qualified': hardware(xps=True, sku='0E54', support={'profileId': None, 'status': 'generic'}),
+            'zbook, not qualified': hardware(zbookUltraG1a=True, gpuVendors=['amd'],
+                                             support={'profileId': 'hp-zbook-ultra-g1a', 'status': 'detected'}),
+        }
+        for profile in PROFILES['profiles']:
+            machines[profile] = hardware(support={'profileId': profile, 'status': 'experimental'})
+        for steam in (False, True):
+            features = plan(features={**plan()['features'], 'steam': steam, 'podman': True, 'tailscale': True})
+            for name, facts in machines.items():
+                with self.subTest(machine=name, steam=steam):
+                    wanted = desired(features, facts)
+                    packages = installer.arch_packages(declaration(features, facts), PROFILES, ['zed'], cpuinfo=cpu)
+                    self.assertEqual(set(packages) - base - {'zed'}, set(wanted))
+                    self.assertEqual(installer.arch_system_packages(declaration(features, facts), PROFILES), list(wanted))
+                    self.assertEqual(len(packages), len(set(packages)))
+        # The cases the installer used to get wrong: a profile option's packages and an unqualified XPS.
+        self.assertIn('intel-lpmd', desired(plan(), machines['dell-xps-13-dx13260-ptl']))
+        self.assertIn('cybexos-hardware-dell-xps-2026',
+                      installer.arch_packages(declaration(plan(), machines['xps by sku, not qualified']), PROFILES, cpuinfo=cpu))
+        steam = plan(features={**plan()['features'], 'steam': True})
+        for name in ('lib32-vulkan-radeon', 'lib32-nvidia-utils', 'cybexos-hardware-nvidia-open', 'switcheroo-control'):
+            self.assertIn(name, desired(steam, machines['nvidia with prime']), name)
 
     def test_proprietary_applications_and_vendor_only_apps_come_from_vendor_recipes(self):
         recipes = {'chrome': 'chrome', 'google-chrome': 'chrome', '1password': '1password',
@@ -574,6 +897,13 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(run.calls, [])
 
 
+    def test_a_newer_serial_is_a_new_generation_even_behind_one_mirrored_address(self):
+        mirrored = binding(repoUrl='https://proxy.ci.example/cybexos/')
+        self.assertEqual(installer.arch_same_state(mirrored, dict(mirrored)), mirrored)
+        with self.assertRaisesRegex(Failure, 'newer generation since your review.*Nothing has been erased'):
+            installer.arch_same_state(mirrored, {**mirrored, 'serial': 8})
+
+
 class InstallTests(unittest.TestCase):
     """A whole Arch installation against the fake runner: its commands and the files it writes."""
 
@@ -589,12 +919,16 @@ class InstallTests(unittest.TestCase):
         # apply_machine_config runs after the presets: remember how many commands came first.
         self.apply = Mock(side_effect=lambda *args, **kwargs: setattr(self, 'applied_after', len(self.run.calls)) or {})
 
-    def install(self, candidate, hardware_facts=None, *, verified_db=DB, environment=None, **runner):
+    def install(self, candidate, hardware_facts=None, *, verified_db=DB, environment=None, signed=None, private_repo=False,
+                **runner):
         bootstrap = self.workspace / 'root.x86_64'
+        self.signed = Mock(side_effect=list(signed)) if signed else Mock(return_value=manifest())
 
         def prepare(run, chosen, signed, workspace):
             (bootstrap / 'etc').mkdir(parents=True, exist_ok=True)
             verified_repo(bootstrap, verified_db)
+            if private_repo:
+                (bootstrap / VERIFIED).chmod(0o700)
             self.prepared = (chosen, signed['serial'])
             return bootstrap
 
@@ -606,7 +940,7 @@ class InstallTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(installer, 'check_platform'), patch.object(installer, 'detect', return_value=hardware_facts or hardware()), \
                 patch.object(installer, 'support_lines', return_value=[]), patch.object(installer, 'ensure_network'), \
-                patch.object(installer, 'arch_manifest', return_value=manifest()), \
+                patch.object(installer, 'arch_manifest', self.signed), \
                 patch.object(installer, 'arch_prepare', side_effect=prepare), patch.object(installer, 'disk_guard') as guard, \
                 patch.object(installer, 'layout', return_value={'espGiB': 16, 'minimumDiskGiB': 64}), \
                 patch.object(installer, 'mkdtemp', side_effect=temporary), \
@@ -727,6 +1061,15 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(installation['arch']['appsLater'], ['bruno'])
         self.assertEqual(installation['arch']['vendorApps'], ['chrome', '1password', 'claude-code', 'chatgpt'])
         self.assertEqual(json.loads((state / 'software-selected.json').read_text()), {'schema': 1, 'packages': ['dbeaver', 'meld', 'zed']})
+        # Cybex OS's own feature and hardware packages, recorded for the root (a rollback to root 1) and in /var.
+        managed = sorted(desired(plan(arch=binding()), hardware()))
+        self.assertIn('cybexos-feature-docker', managed)
+        self.assertNotIn('zed', managed, 'apps are Software\'s, not managed features')
+        for path in (kept / 'etc/cybexos/managed-features.json', state / 'managed-features.json'):
+            self.assertEqual(json.loads(path.read_text()), {'schema': 1, 'packages': managed}, path)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644, path)
+            self.assertEqual(arch_machine.read_managed_features(path), set(managed), path)
+        self.assertTrue(set(managed) <= set(pacstrap), 'every managed package was installed')
         self.assertEqual(json.loads((state / 'arch-manifest-state.json').read_text())['channels'], {'stable': 7})
         self.assertFalse((state / 'arch-boot-journal.json').exists())
         self.assertFalse(self.temporary.exists(), 'the unmounted workspace is removed')
@@ -812,10 +1155,14 @@ class InstallTests(unittest.TestCase):
 
     def test_the_kernel_release_follows_arch_s_linux_package_version(self):
         for version, release in (('6.18.2.arch1-1', '6.18.2-arch1-1'), ('6.19.arch1-1', '6.19.0-arch1-1'),
-                                 ('6.19.10.arch2-3', '6.19.10-arch2-3')):
+                                 ('6.19.10.arch2-3', '6.19.10-arch2-3'), ('6.18.2.arch1-1.1', '6.18.2-arch1-1.1'),
+                                 ('1:6.18.2.arch1-2', '6.18.2-arch1-2')):
             with self.subTest(version=version):
                 self.assertEqual(installer.arch_kernel_release(version), release)
-        for version in ('6.18.2.zen1-1', '6.18.2-1', '', None, '6.18.2.arch1'):
+        from cybexos.backends.arch.staging import _expected_stock_kernel_releases
+        self.assertIn(installer.arch_kernel_release('6.18.2.arch1-1.1'), _expected_stock_kernel_releases('6.18.2.arch1-1.1'),
+                      "a point rebuild reads as the updater's staging reads it")
+        for version in ('6.18.2.zen1-1', '6.18.2-1', '', None, '6.18.2.arch1', '6.18.2.arch1-1.', '6.18.2.arch1-1.a'):
             with self.subTest(version=version):
                 self.assertIsNone(installer.arch_kernel_release(version))
 
@@ -828,6 +1175,167 @@ class InstallTests(unittest.TestCase):
         with patch.object(Runner, 'pacstrap', pacstrap), self.assertRaisesRegex(Failure, "Arch's Hyprland is newer"):
             self.install(plan())
         self.assertFalse(any(command[0] == 'useradd' for command in self.run.commands()))
+
+
+    def test_pacstrap_installs_the_tested_snapshot_and_the_root_records_both_signed_serials(self):
+        newer = SNAPSHOT.replace('2026/12/17', '2026/12/18')
+        reviewed = manifest(holdSerial=4, testedSnapshotUrl=SNAPSHOT, testedSnapshotDate='2026-12-17')
+        current = manifest(holdSerial=5, testedSnapshotUrl=newer, testedSnapshotDate='2026-12-18')
+        self.install(plan(arch=binding(holdSerial=4, testedSnapshotUrl=SNAPSHOT)), signed=[reviewed, current])
+        first, second = self.signed.call_args_list
+        self.assertEqual(first.kwargs, {'minimum': 7, 'minimum_hold': 4})
+        self.assertEqual(second.kwargs, {'minimum': 7, 'minimum_hold': 4, 'minimum_snapshot_date': '2026-12-17'})
+        # The bootstrap came from Arch's ordinary mirror; its packages from the snapshot the canary tested.
+        self.assertEqual(self.prepared[0]['mirror'], 'https://geo.mirror.pkgbuild.com/$repo/os/$arch')
+        self.assertEqual(self.run.mirrorlist_at_pacstrap, f'Server = {newer}\n')
+        kept = self.keep
+        self.assertEqual((kept / 'etc/pacman.d/mirrorlist').read_text(), 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n')
+        state = json.loads((kept / 'var/lib/cybexos/arch-manifest-state.json').read_text())
+        self.assertEqual((state['channels'], state['holdChannels'], state['testedSnapshotDates']),
+                         ({'stable': 7}, {'stable': 5}, {'stable': '2026-12-18'}))
+        installation = json.loads((kept / 'var/lib/cybexos/installation.json').read_text())
+        self.assertEqual((installation['arch']['holdSerial'], installation['arch']['testedSnapshotUrl']), (5, newer))
+        # Root 1 keeps its own copy of Software's choices for a rollback; /var is shared by every root.
+        selected = {'schema': 1, 'packages': ['dbeaver', 'meld', 'zed']}
+        self.assertEqual(json.loads((kept / 'etc/cybexos/software-selected.json').read_text()), selected)
+        self.assertEqual(json.loads((kept / 'var/lib/cybexos/software-selected.json').read_text()), selected)
+
+    def test_a_chosen_arch_mirror_also_serves_pacstrap(self):
+        mirror = 'https://proxy.ci.example/arch/$repo/os/$arch'
+        signed = manifest(holdSerial=4, testedSnapshotUrl=SNAPSHOT, testedSnapshotDate='2026-12-17')
+        self.install(plan(), environment={'CYBEXOS_ARCH_MIRROR': mirror}, signed=[signed, signed])
+        self.assertEqual(self.run.mirrorlist_at_pacstrap, f'Server = {mirror}\n')
+        self.assertEqual((self.keep / 'etc/pacman.d/mirrorlist').read_text(), f'Server = {mirror}\n')
+
+    def test_without_a_canary_record_the_state_records_only_the_channel(self):
+        self.install(plan())
+        state = json.loads((self.keep / 'var/lib/cybexos/arch-manifest-state.json').read_text())
+        self.assertEqual(set(state), {'schema', 'channels', 'updatedAt'})
+        self.assertEqual(self.run.mirrorlist_at_pacstrap, 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n')
+        self.assertNotIn('extraKernelParams', json.loads((self.keep / 'etc/cybexos/machine.json').read_text()))
+
+    def test_a_hold_or_a_changed_channel_after_the_downloads_stops_before_the_disk_is_erased(self):
+        signed = manifest(holdSerial=4, testedSnapshotUrl=SNAPSHOT, testedSnapshotDate='2026-12-17')
+        older = manifest(holdSerial=4, testedSnapshotUrl=SNAPSHOT.replace('12/17', '12/16'), testedSnapshotDate='2026-12-16')
+        cases = [(Failure('Arch Linux updates are on hold: canary failed. Install NixOS or try again later. '
+                          'Nothing has been erased.'), 'on hold'),
+                 (manifest(serial=8, holdSerial=4, testedSnapshotUrl=SNAPSHOT), 'newer generation'),
+                 (manifest(), 'hold record is missing or older'),
+                 (older, 'snapshot the canary tested is missing or older')]
+        for second, message in cases:
+            with self.subTest(message=message):
+                self.prepared = None
+                with self.assertRaisesRegex(Failure, message):
+                    self.install(plan(), signed=[signed, second])
+                commands = self.run.commands()
+                self.assertIsNotNone(self.prepared, 'the downloads ran before the second check')
+                self.assertFalse(any(command[0] in ('sgdisk', 'cryptsetup', 'mkfs.btrfs', 'mkfs.vfat', 'mount')
+                                     for command in commands), 'no disk was touched')
+                self.assertEqual(self.signed.call_count, 2)
+                self.assertFalse(self.workspace.exists())
+
+    def test_the_chosen_locale_is_generated_and_checked_in_the_new_root(self):
+        self.install(plan(locale='de_DE.UTF-8'))
+        commands = self.run.commands()
+        generate, listed = commands.index(['locale-gen']), commands.index(['locale', '-a'])
+        # After apply_machine_config wrote locale.conf, inside the new root, before the boot image.
+        self.assertGreaterEqual(generate, self.applied_after)
+        self.assertEqual(listed, generate + 1)
+        self.assertLess(listed, commands.index(['mkinitcpio', '-P']))
+        locale_gen = next(args for args, _ in self.run.calls if inner(args) == ['locale-gen'])
+        self.assertEqual(locale_gen[:2], ['unshare', '--mount'])
+        self.assertEqual(locale_gen[locale_gen.index('cybexos-arch') + 2:],
+                         [str(self.temporary / 'target'), 'arch-chroot', '/mnt', 'locale-gen'])
+        self.assertIn('de_DE.UTF-8 UTF-8', (self.keep / 'etc/locale.gen').read_text())
+        self.assertEqual(self.run.generated, ['de_DE.UTF-8'])
+
+    def test_a_locale_the_new_root_did_not_generate_stops_the_installation(self):
+        with self.assertRaisesRegex(Failure, 'The new root did not generate the locale en_US.UTF-8'):
+            self.install(plan(), locales=False)
+        self.assertFalse(any(command[0] in ('useradd', 'mkinitcpio', 'grub-mkstandalone') for command in self.run.commands()))
+        self.assertEqual(installer.arch_locale_name('en_US.UTF-8'), 'en_US.utf8')
+        self.assertEqual(installer.arch_locale_name('sr_RS.UTF-8@latin'), 'sr_RS.utf8@latin')
+        self.assertEqual(installer.arch_locale_name('C'), 'C')
+
+    def test_a_verified_repository_pacman_cannot_read_stops_before_the_disk_is_erased(self):
+        with self.assertRaisesRegex(Failure, "download user cannot read.*cybexos-install/repo has mode 0700.*Nothing has been erased"):
+            self.install(plan(), private_repo=True)
+        self.assertFalse(any(command[0] in ('sgdisk', 'cryptsetup', 'mkfs.btrfs', 'mkfs.vfat', 'mount', 'pacstrap')
+                             for command in self.run.commands()), 'no disk was touched')
+        self.assertFalse(self.workspace.exists())
+
+    def test_a_newer_generation_behind_a_mirrored_repository_stops_before_the_disk_is_erased(self):
+        with self.assertRaisesRegex(Failure, 'newer generation since your review'):
+            self.install(plan(), environment={'CYBEXOS_ARCH_REPO_URL': 'https://proxy.ci.example/cybexos'},
+                         signed=[manifest(serial=7), manifest(serial=8)])
+        self.assertEqual(self.signed.call_count, 2)
+        self.assertFalse(any(command[0] in ('sgdisk', 'cryptsetup', 'mkfs.btrfs', 'mkfs.vfat', 'mount')
+                             for command in self.run.commands()), 'no disk was touched')
+
+    def test_extra_kernel_parameters_reach_machine_json_and_root_1_s_boot_entry(self):
+        self.install(plan(serialConsole=True), environment={'CYBEXOS_EXTRA_KERNEL_PARAMS': 'console=ttyS0,115200n8 loglevel=7'})
+        machine = json.loads((self.keep / 'etc/cybexos/machine.json').read_text())
+        self.assertEqual(machine['extraKernelParams'], ['console=tty0', 'console=ttyS0,115200n8', 'loglevel=7'])
+        snapshot = json.loads((self.keep / 'efi/cybexos/snapshots/1.json').read_text())
+        params = snapshot['kernelParams']
+        self.assertEqual(params[-3:], ['console=tty0', 'console=ttyS0,115200n8', 'loglevel=7'])
+        self.assertEqual(len(params), len(set(params)))
+        self.assertIn('lsm=landlock,lockdown,yama,integrity,apparmor,bpf', params)
+        self.assertIn('console=ttyS0,115200n8', (self.keep / 'efi/EFI/CybexOS/grub.cfg').read_text())
+
+    def test_a_reserved_extra_kernel_parameter_stops_before_any_command(self):
+        with self.assertRaisesRegex(Failure, 'not allowed.*Nothing has been erased'):
+            self.install(plan(), environment={'CYBEXOS_EXTRA_KERNEL_PARAMS': 'console=ttyS0 root=/dev/sdb2'})
+        self.assertEqual(self.run.calls, [])
+        self.signed.assert_not_called()
+
+    def test_public_system_directories_are_0755_under_the_installer_s_private_umask(self):
+        previous = os.umask(0o077)
+        try:
+            self.install(plan())
+            self.assertEqual(os.umask(0o077), 0o077, "the installer's private umask returns afterwards")
+        finally:
+            os.umask(previous)
+        for relative in ('', 'usr', 'usr/lib', 'usr/lib/sysimage', 'usr/lib/sysimage/pacman', 'usr/lib/sysimage/dkms',
+                         'var', 'var/lib', 'var/log', 'var/cache/pacman/pkg', 'home', 'etc', 'etc/cybexos',
+                         'var/lib/cybexos'):
+            with self.subTest(path='/' + relative):
+                self.assertEqual(stat.S_IMODE((self.keep / relative).stat().st_mode), 0o755)
+        for relative in ('home/tester/.config', 'home/tester/.config/cybexos'):
+            with self.subTest(path='/' + relative):
+                self.assertEqual(stat.S_IMODE((self.keep / relative).stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((self.keep / 'home/tester/.config/cybexos/input.json').stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((self.keep / 'etc/crypttab.initramfs').stat().st_mode), 0o600)
+        self.assertIn('umask 022', installer.ARCH_ISOLATE)
+
+    def test_mkdir_public_creates_only_missing_directories_0755(self):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-arch-public-')
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / 'var').mkdir(mode=0o700)
+        (root / 'var').chmod(0o1777)
+        previous = os.umask(0o077)
+        try:
+            installer.mkdir_public(root / 'var/lib/sysimage/pacman', root)
+        finally:
+            os.umask(previous)
+        self.assertEqual(stat.S_IMODE((root / 'var').stat().st_mode), 0o1777, 'an existing directory keeps its mode')
+        for relative in ('var/lib', 'var/lib/sysimage', 'var/lib/sysimage/pacman'):
+            self.assertEqual(stat.S_IMODE((root / relative).stat().st_mode), 0o755)
+        (root / 'file').write_text('')
+        with self.assertRaisesRegex(Failure, 'not a directory'):
+            installer.mkdir_public(root / 'file/below', root)
+
+    def test_a_public_directory_pacstrap_left_private_stops_the_installation(self):
+        original = Runner.pacstrap
+
+        def private(runner, bootstrap):
+            original(runner, bootstrap)
+            (runner.target / 'usr/lib').chmod(0o700)
+        with patch.object(Runner, 'pacstrap', private), \
+                self.assertRaisesRegex(Failure, r"/usr/lib is not readable by everyone \(mode 0700\)"):
+            self.install(plan())
+        self.assertFalse(any(command[0] in ('systemctl', 'useradd', 'grub-mkstandalone') for command in self.run.commands()))
 
 
 class GraphicalArchTests(unittest.TestCase):

@@ -2,6 +2,8 @@
 # Change the login and disk password together (desktop/password), as
 # nix/packages/password.nix. The privileged worker is cybexos-lifecycle's
 # cybexos-password-worker, reached through polkit (org.cybexos.password).
+# python3 -s keeps the user's own site-packages (~/.local/lib) out of the
+# dialog that handles their password, as cybexos-lifecycle.
 pkgname=cybexos-password
 pkgver=1.0.71
 pkgrel=1
@@ -26,7 +28,7 @@ package() {
   cat >"$pkgdir/usr/bin/cybexos-password" <<'WRAPPER'
 #!/bin/sh
 CYBEXOS_PASSWORD_WORKER=/usr/bin/cybexos-password-worker PYTHONDONTWRITEBYTECODE=1 \
-  exec /usr/bin/python3 /usr/lib/cybexos/cybexos-password.py "$@"
+  exec /usr/bin/python3 -s /usr/lib/cybexos/cybexos-password.py "$@"
 WRAPPER
   chmod 755 "$pkgdir/usr/bin/cybexos-password"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

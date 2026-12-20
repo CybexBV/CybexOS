@@ -164,8 +164,11 @@ def wait_for_update(request_id=None, *, previous_tx=None, target_states=None, pr
             progress.update(phase, status.get('progress'))
 
             req_state = req.get('state') if isinstance(req, dict) else None
-            if req_state == 'failed' and state not in ('failed', 'interrupted', 'stale', 'recovery-failed'):
-                error = req.get('error') or 'The operation failed.'
+            if req_state == 'failed' and (
+                state not in terminal
+                or state not in ('failed', 'interrupted', 'stale', 'recovery-failed')
+            ):
+                error = req.get('error') or status.get('error') or 'The operation failed.'
                 progress.finish()
                 raise Failure(error)
 
@@ -275,7 +278,9 @@ def resolve_transaction(prefix=None):
     raise Failure(f'No deployment found starting with "{prefix}".')
 
 
-def _apply_ready_status(status, *, assume_yes=False, prompt_text='Apply this change now?', style=None):
+def _apply_ready_status(
+    status, *, assume_yes=False, prompt_text='Apply this change now?', etc_conflict=None, style=None,
+):
     """Show the prepared review highlights, confirm with the user, and apply."""
     style = style or fmt.Style()
     body = fmt.format_highlights(
@@ -296,10 +301,16 @@ def _apply_ready_status(status, *, assume_yes=False, prompt_text='Apply this cha
     if not tx or not token:
         raise Failure('The prepared change has no valid review token. Prepare it again.')
     print(style.dim('Applying change (administrator authorization may be required)…'))
-    accepted = run_privileged('apply', tx, token)
-    result = wait_for_update(accepted.get('requestId'), target_states=('awaiting-boot', 'awaiting-login', 'done', 'failed', 'rolled-back', 'recovery-failed'))
+    accepted = run_privileged('apply', tx, token, *([etc_conflict] if etc_conflict else []))
+    result = wait_for_update(
+        accepted.get('requestId'),
+        target_states=(
+            'awaiting-boot', 'awaiting-login', 'done',
+            'failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed',
+        ),
+    )
     state = result.get('state')
-    if state in ('failed', 'rolled-back', 'recovery-failed'):
+    if state in ('failed', 'interrupted', 'stale', 'rolled-back', 'recovery-failed'):
         raise Failure(result.get('error') or result.get('phase') or 'Applying the change failed.')
     if state == 'awaiting-boot':
         print(style.ok('✓ Ready.') + ' Restart when convenient to finish.')
@@ -312,7 +323,9 @@ def _apply_ready_status(status, *, assume_yes=False, prompt_text='Apply this cha
     return result
 
 
-def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=None):
+def interactive_update(
+    *, scope=None, assume_yes=False, stage_only=False, etc_conflict=None, style=None,
+):
     """Guided `cybex update`: check, stage with live progress, review, confirm, apply."""
     from . import cli
     style = style or fmt.Style()
@@ -341,7 +354,10 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
         if stage_only:
             print(fmt.format_update_status(current, style=style))
             return
-        _apply_ready_status(current, assume_yes=assume_yes, prompt_text='Apply this update now?', style=style)
+        _apply_ready_status(
+            current, assume_yes=assume_yes, prompt_text='Apply this update now?',
+            etc_conflict=etc_conflict, style=style,
+        )
         return
 
     chosen_scope = scope
@@ -372,7 +388,8 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
         if has_vendor:
             print(f'{style.ok("Update available:")} Cybex OS {vendor.get("installed", "")} → {style.ok(vendor.get("available", ""))}')
         elif has_upstream:
-            print(style.ok('NixOS package updates available.'))
+            print(style.ok('Arch package updates available.' if paths.is_arch()
+                           else 'NixOS package updates available.'))
         elif has_apps:
             names = ', '.join(f'{u.get("title", u.get("name", ""))} {u.get("available", "")}'.strip()
                               for u in (apps.get('updates') or [])[:4])
@@ -383,7 +400,7 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
 
     print(style.dim(f'Preparing {chosen_scope} update (administrator authorization required)…'))
     previous_tx = current.get('transaction')
-    accepted = run_privileged('stage', chosen_scope)
+    accepted = run_privileged('stage', chosen_scope, *([etc_conflict] if etc_conflict else []))
     prepared = wait_for_update(accepted.get('requestId'), previous_tx=previous_tx)
     if prepared.get('state') == 'idle':
         print(style.ok('✓ ' + (prepared.get('phase') or 'Already up to date.')))
@@ -404,7 +421,10 @@ def interactive_update(*, scope=None, assume_yes=False, stage_only=False, style=
             print()
         print(style.ok('✓ Prepared.') + " Run 'cybex update' to apply, or 'cybex update discard' to cancel.")
         return
-    _apply_ready_status(prepared, assume_yes=assume_yes, prompt_text='Apply this update now?', style=style)
+    _apply_ready_status(
+        prepared, assume_yes=assume_yes, prompt_text='Apply this update now?',
+        etc_conflict=etc_conflict, style=style,
+    )
 
 
 # ---- `cybex status` ---------------------------------------------------------
@@ -552,17 +572,44 @@ def collect_status():
 
 # ---- `cybex apps` -----------------------------------------------------------
 
+def _catalogue_path():
+    """Base-aware path to the shipped software catalogue."""
+    return paths.share_dir() / 'software' / 'catalogue.json'
+
+
+def _native_source_name():
+    """Display source label for native packages on the active OS base."""
+    return 'arch' if paths.is_arch() else 'nix'
+
+
 def _resolve_catalogue_app(query):
-    """Match a curated catalogue app by ID, attribute, or case-insensitive name."""
+    """Match a curated catalogue app by ID, attribute, name (or Arch package on Arch)."""
     from . import software
     try:
-        _, apps = software.shipped_catalogue(software.SHIPPED)
+        _, apps = software.shipped_catalogue(_catalogue_path().parent)
     except (Failure, OSError):
         return None
     needle = query.casefold()
     for key in ('id', 'attribute', 'name'):
         for app in apps:
             if str(app.get(key, '')).casefold() == needle:
+                return app
+    if paths.is_arch():
+        from .backends.arch import software as arch_software
+        sw_src = _catalogue_path().parent
+        mapping = arch_software.load_arch_mapping(sw_src)
+        vendor_recipes = arch_software.load_vendor_recipes()
+        apps_spec = arch_software.load_arch_apps_spec(sw_src)
+        for app in apps:
+            entry = arch_software.resolve_catalogue_entry(
+                app,
+                source=sw_src,
+                mapping=mapping,
+                vendor_recipes=vendor_recipes,
+                apps_spec=apps_spec,
+            )
+            pkg = entry.get('package')
+            if isinstance(pkg, str) and pkg.casefold() == needle:
                 return app
     return None
 
@@ -571,17 +618,71 @@ def _normalize_source(source):
     return 'nix' if source == 'arch' else source
 
 
+def _resolve_arch_target(name, source, matched):
+    """Resolve a catalogue or direct app query on Arch into ('flathub'|'nix', target_id, label)."""
+    from . import flathub
+    from .backends.arch import software as arch_software
+    sw_src = _catalogue_path().parent
+    mapping = arch_software.load_arch_mapping(sw_src)
+    vendor_recipes = arch_software.load_vendor_recipes()
+    apps_spec = arch_software.load_arch_apps_spec(sw_src)
+    if matched:
+        resolved = arch_software.resolve_catalogue_entry(
+            matched,
+            source=sw_src,
+            mapping=mapping,
+            vendor_recipes=vendor_recipes,
+            apps_spec=apps_spec,
+        )
+        label = matched.get('name') or name
+        if resolved['delivery'] == 'flathub':
+            fh_id = resolved['flathub']
+            if source == 'nix':
+                detail = f' ({fh_id})' if fh_id else ''
+                raise Failure(
+                    f"'{label}' is delivered via Flathub on Arch Linux{detail}. "
+                    "Use '--source flathub' or omit '--source'."
+                )
+            if fh_id and flathub.valid_id(fh_id):
+                return ('flathub', fh_id, label)
+            raise Failure(f"'{label}' is not available on Arch Linux.")
+        if resolved['package']:
+            return ('nix', resolved['package'], label)
+        raise Failure(f"'{label}' is not available on Arch Linux.")
+
+    kind, pkg_name, _ = arch_software.resolve_software_item(name, mapping, vendor_recipes)
+    if kind in ('pacman', 'vendor') and pkg_name:
+        return ('nix', pkg_name, name)
+    if kind == 'unavailable' and source != 'nix':
+        spec = apps_spec.get(name.casefold(), '')
+        if spec.startswith('flathub:'):
+            fh_id = spec.split(':', 1)[1].strip()
+            if flathub.valid_id(fh_id):
+                return ('flathub', fh_id, name)
+    raise Failure(f"Could not find app '{name}'. Run 'cybex apps search {name}' to search.")
+
+
 def _resolve_install_target(name, source):
     """Classify an app target into ('flathub', id, label) or ('nix', attr, label)."""
     from . import flathub, software
     source = _normalize_source(source)
     if source == 'flathub':
-        if not flathub.valid_id(name):
-            raise Failure(f"'{name}' is not a valid Flathub app ID (for example org.gimp.GIMP). Run 'cybex apps search {name}'.")
-        return ('flathub', name, name)
+        if flathub.valid_id(name):
+            return ('flathub', name, name)
+        if paths.is_arch():
+            matched = _resolve_catalogue_app(name)
+            if matched:
+                from .backends.arch import software as arch_software
+                entry = arch_software.resolve_catalogue_entry(matched, source=_catalogue_path().parent)
+                fh_id = entry.get('flathub') or matched.get('appstream')
+                if fh_id and flathub.valid_id(fh_id):
+                    return ('flathub', fh_id, matched.get('name') or name)
+        raise Failure(f"'{name}' is not a valid Flathub app ID (for example org.gimp.GIMP). Run 'cybex apps search {name}'.")
     if source == 'auto' and flathub.valid_id(name):
         return ('flathub', name, name)
     matched = _resolve_catalogue_app(name)
+    if paths.is_arch():
+        return _resolve_arch_target(name, source, matched)
     if matched:
         return ('nix', matched['attribute'], matched.get('name') or matched['attribute'])
     if software.ATTRIBUTE.fullmatch(name):
@@ -671,7 +772,7 @@ def handle_apps(args, *, json_mode=False, style=None):
                 for p in inv.get('packages') or []
             )
             info = {
-                'source': 'nix',
+                'source': _native_source_name(),
                 'name': matched.get('name') or label,
                 'attribute': target_id,
                 'version': pkg.get('version', ''),
@@ -724,7 +825,7 @@ def handle_apps(args, *, json_mode=False, style=None):
         if nix_targets:
             inv = _native_inventory()
             current_desired = list(inv.get('desired') or [])
-            wanted_attrs = [tid for tid, _ in nix_targets]
+            wanted_attrs = list(dict.fromkeys(tid for tid, _ in nix_targets))
             to_add = [attr for attr in wanted_attrs if attr not in current_desired]
             if not to_add:
                 if json_mode:
@@ -744,7 +845,8 @@ def handle_apps(args, *, json_mode=False, style=None):
                     if reason == 'unfree':
                         problems.append(f'{attr}: proprietary package (enable cybexos.features.proprietary first)')
                     elif reason == 'missing':
-                        problems.append(f"{attr}: not found in this machine's NixOS packages")
+                        pkg_label = 'Arch' if paths.is_arch() else 'NixOS'
+                        problems.append(f"{attr}: not found in this machine's {pkg_label} packages")
                     else:
                         problems.append(f'{attr}: {reason}')
                 elif pkg.get('state') == 'compiles':
@@ -792,7 +894,46 @@ def handle_apps(args, *, json_mode=False, style=None):
                 fh_remove.append(fh_by_name[raw.casefold()])
                 continue
             matched = _resolve_catalogue_app(raw)
-            attr = matched['attribute'] if matched else raw
+            if paths.is_arch():
+                from .backends.arch import software as arch_software
+                sw_src = _catalogue_path().parent
+                mapping = arch_software.load_arch_mapping(sw_src)
+                vendor_recipes = arch_software.load_vendor_recipes()
+                apps_spec = arch_software.load_arch_apps_spec(sw_src)
+                arch_fh_id = None
+                if matched:
+                    entry = arch_software.resolve_catalogue_entry(
+                        matched,
+                        source=sw_src,
+                        mapping=mapping,
+                        vendor_recipes=vendor_recipes,
+                        apps_spec=apps_spec,
+                    )
+                    if entry['delivery'] == 'flathub':
+                        arch_fh_id = entry['flathub']
+                        attr = matched['attribute']
+                    else:
+                        attr = entry['package'] or matched['attribute']
+                else:
+                    kind, pkg_name, _ = arch_software.resolve_software_item(
+                        raw, mapping, vendor_recipes,
+                    )
+                    attr = pkg_name if kind in ('pacman', 'vendor') and pkg_name else raw
+                    if kind == 'unavailable':
+                        spec = apps_spec.get(raw.casefold(), '')
+                        if spec.startswith('flathub:'):
+                            arch_fh_id = spec.split(':', 1)[1].strip() or None
+                if source in ('auto', 'flathub') and arch_fh_id:
+                    if arch_fh_id in fh_system:
+                        raise Failure(
+                            f"'{raw}' is installed for every account on this computer, not from Software. "
+                            f"Remove it with 'flatpak uninstall --system {arch_fh_id}'."
+                        )
+                    if arch_fh_id in fh_installed:
+                        fh_remove.append(arch_fh_id)
+                        continue
+            else:
+                attr = matched['attribute'] if matched else raw
             if source in ('auto', 'nix') and attr in current_desired:
                 nix_remove.append(attr)
                 continue

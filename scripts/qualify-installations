@@ -1792,16 +1792,17 @@ def _load_arch_module(name, path):
     return module
 
 
-def start_arch_repo_proxy(repo_dir=None, mirror_url=None):
-    """Create a local HTTP staging repo/mirror proxy for pre-publish Arch ISO testing."""
-    if repo_dir is None and not mirror_url:
+def start_arch_repo_proxy(repo_dir=None, mirror_url=None, *, channels_dir=None, rolling=False, work_dir=None):
+    """Create a local HTTPS staging repo/mirror proxy for pre-publish Arch ISO testing."""
+    if repo_dir is None and channels_dir is None and not mirror_url and not rolling:
         return None
     harness = _load_arch_module('cybexos_arch_vm_harness', ROOT / 'arch/tests/vm_harness.py')
-    return harness.LocalArchRepoServer(repo_dir=repo_dir, mirror_url=mirror_url)
+    return harness.LocalArchRepoServer(repo_dir=repo_dir, mirror_url=mirror_url,
+                                       channels_dir=channels_dir, work_dir=work_dir)
 
 
 def qualify_arch(iso, encrypted, base_dir, lifecycle=True, evidence=None, *, applications='minimal',
-                 screenshots=None, display=(1280, 800), target='virtio', repo_proxy=None):
+                 screenshots=None, display=(1280, 800), target='virtio', repo_proxy=None, test_keys=None):
     """Install Arch Linux from the shared live ISO in a disposable UEFI VM and run Arch gates."""
     del applications, target
     evidence = {} if evidence is None else evidence
@@ -1814,11 +1815,12 @@ def qualify_arch(iso, encrypted, base_dir, lifecycle=True, evidence=None, *, app
     with harness.VMWorkspace(base_dir, prefix=prefix) as ws:
         disk = ws.disks_dir / 'system.qcow2'
         harness.create_qcow2(disk, size='40G', env=ws.child_env())
-        with harness.ArchVM(ws, disk, iso=iso, display=display) as vm:
+        with harness.ArchVM(ws, disk, iso=iso, display=display,
+                            test_server=repo_proxy, test_keys=test_keys) as vm:
             vm.start()
             vm.login(live=True)
             milestones['archInstall'] = transactional.install_arch_from_iso(
-                vm, encrypted=encrypted, password=PASSWORD, repo_server=repo_proxy,
+                vm, encrypted=encrypted, password=PASSWORD, repo_server=repo_proxy, rolling=lifecycle,
             )
             vm.poweroff()
             vm.iso = None
@@ -2038,7 +2040,9 @@ def build_parser():
     parser.add_argument('--base', choices=('nixos', 'arch', 'both'), default='nixos',
                         help='Base operating system to qualify from the shared ISO (default: nixos)')
     parser.add_argument('--arch-repo-dir', type=Path, default=None,
-                        help='Local staging [cybexos] repository directory served over HTTP for pre-publish Arch testing')
+                        help='Local staging [cybexos] repository directory served over HTTPS for pre-publish Arch testing')
+    parser.add_argument('--arch-channels-dir', type=Path, help='Local signed Arch channel manifests')
+    parser.add_argument('--arch-test-keys', type=Path, help='VM-only public keys for local Arch channels')
     parser.add_argument('--arch-mirror-url', default=None,
                         help='Upstream Arch mirror snapshot URL proxied to the guest during Arch testing')
     parser.add_argument('--case', choices=('plain', 'encrypted', 'both'), default='both')
@@ -2069,7 +2073,9 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix='cybexos-qualification-', dir=args.work_dir) as temporary, ExitStack() as stack:
         repo_proxy = None
         if 'arch' in bases:
-            proxy = start_arch_repo_proxy(args.arch_repo_dir, args.arch_mirror_url)
+            proxy = start_arch_repo_proxy(args.arch_repo_dir, args.arch_mirror_url,
+                                          channels_dir=args.arch_channels_dir,
+                                          rolling=args.scenario == 'lifecycle', work_dir=Path(temporary))
             if proxy is not None:
                 repo_proxy = stack.enter_context(proxy)
         for os_base in bases:
@@ -2088,7 +2094,8 @@ def main(argv=None):
                     else:
                         qualify_arch(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
                                      applications=args.applications, screenshots=screenshots,
-                                     display=args.display, target=args.disk, repo_proxy=repo_proxy)
+                                     display=args.display, target=args.disk, repo_proxy=repo_proxy,
+                                     test_keys=args.arch_test_keys)
                 except Exception as error:
                     evidence.update(result='failed', error=str(error))
                 if args.output:

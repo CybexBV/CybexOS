@@ -259,7 +259,14 @@ class PasswordArchGuardTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_arch_allows_password_change_when_idle_and_uses_usr_bin_passwd(self):
+        # Any existing pending.json on Arch fails closed; idle means the file is absent.
         atomic(self.pending, {'state': 'done'})
+        with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(self.arch_release)}):
+            with self.assertRaises(Failure):
+                password.change(
+                    'tester', 'old-password', 'new-password', metadata=self.metadata
+                )
+        self.pending.unlink()
         with patch.dict(os.environ, {'CYBEXOS_RELEASE_FILE': str(self.arch_release)}):
             result = password.change(
                 'tester', 'old-password', 'new-password', metadata=self.metadata
@@ -555,10 +562,22 @@ class ArchNeutralModuleTests(unittest.TestCase):
                 '/usr/bin/cybexos-request',
             )
 
+            fake_backend.recover.return_value = {'state': 'idle', 'journal': {'skipped': 'recovery-failed'}}
             with patch.object(os, 'geteuid', return_value=0), \
-                 patch.object(sys, 'argv', ['cybexos-admin', 'recover']):
+                 patch.object(sys, 'argv', ['cybexos-admin', 'recover']), \
+                 patch('builtins.print') as mock_print:
                 cli.admin()
             fake_backend.recover.assert_called_once_with()
+            self.assertEqual(json.loads(mock_print.call_args.args[0])['state'], 'idle')
+
+            # NixOS run_update rejects Arch-only --etc-conflict arguments cleanly without TypeError.
+            nix_state = self.root / 'nix-run-update'
+            rid = '9' * 32
+            atomic(nix_state / 'requests' / f'{rid}.json', {'action': 'apply', 'arguments': ['a' * 32, 'b' * 64, 'keep-mine']})
+            atomic(nix_state / 'request-status' / f'{rid}.json', {'state': 'queued'}, 0o644)
+            fake_nix = SimpleNamespace(state=nix_state, request_context={})
+            with self.assertRaisesRegex(Failure, 'only supported on Arch Linux'):
+                cli.run_update(fake_nix, rid)
 
     def test_cybexos_health_system_mode_on_arch_does_not_require_booted_system(self):
         fake_bin = self.root / 'bin'

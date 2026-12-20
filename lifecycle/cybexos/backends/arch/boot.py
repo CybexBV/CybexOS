@@ -45,7 +45,7 @@ GRUB_EFI_REL = GRUB_DIR_REL / 'grubx64.efi'
 FALLBACK_EFI_REL = FALLBACK_DIR_REL / 'BOOTX64.EFI'
 
 BOOT_JOURNAL_DEFAULT = Path('/var/lib/cybexos/arch-boot-journal.json')
-LOCK_DEFAULT = Path('/run/cybexos-boot.lock')
+LOCK_DEFAULT = Path('/var/lib/cybexos/boot.lock')
 CLOSING_CFG_DEFAULT = Path('/usr/share/cybexos/boot/closing.cfg')
 
 ENTRY_PREFIX = 'cybexos-arch-'
@@ -77,6 +77,7 @@ GRUB_STANDALONE_MODULES = (
     'reboot',
     'efi_gop',
     'efi_uga',
+    'efifwsetup',
     'sleep',
 )
 
@@ -93,8 +94,9 @@ menuentry 'Shut down' --class power {
 """
 
 _EMBEDDED_STANDALONE_CFG = """search --no-floppy --file --set=root /EFI/CybexOS/grub.cfg
-set prefix=($root)/EFI/CybexOS
-configfile $prefix/grub.cfg
+set cybexos_dir=($root)/EFI/CybexOS
+export cybexos_dir
+configfile $cybexos_dir/grub.cfg
 """
 
 
@@ -388,7 +390,7 @@ def _entry_block(manifest: dict[str, Any], *, entry_name: str, icon: str, indent
     lines = [
         f'{indent}menuentry {title} --class {icon} --id {entry_name} {{',
         f'{indent}  set {PENDING}=pending',
-        f'{indent}  save_env -f $prefix/grubenv {PENDING}',
+        f'{indent}  save_env -f $cybexos_dir/grubenv {PENDING}',
         f'{indent}  linux /cybexos/blobs/{manifest["kernelBlob"]} {cmdline}',
         f'{indent}  initrd /cybexos/blobs/{manifest["initrdBlob"]}',
         f'{indent}}}',
@@ -449,14 +451,18 @@ def generate_grub_cfg(
     selected_current = entry_id(current['id'])
     parts = [
         '# Generated directly by Cybex OS for Arch Linux. Do not edit manually.',
-        'if [ -s $prefix/grubenv ]; then',
-        '  load_env -f $prefix/grubenv',
+        'if [ -z "${cybexos_dir}" ]; then',
+        '  set cybexos_dir=($root)/EFI/CybexOS',
+        'fi',
+        'export cybexos_dir',
+        'if [ -s $cybexos_dir/grubenv ]; then',
+        '  load_env -f $cybexos_dir/grubenv',
         'fi',
         '',
         'if [ "${next_entry}" ]; then',
         '  set default="${next_entry}"',
         '  set next_entry=',
-        '  save_env -f $prefix/grubenv next_entry',
+        '  save_env -f $cybexos_dir/grubenv next_entry',
         '  set boot_once=true',
         'elif [ "${saved_entry}" ]; then',
         '  set default="${saved_entry}"',
@@ -506,22 +512,33 @@ def generate_grub_cfg(
     def _validate(temp_path: str) -> None:
         if not check_script:
             return
-        checker = grub_script_check or shutil.which('grub-script-check')
-        if not checker:
-            raise Failure('grub-script-check is missing; grub.cfg was not updated.')
-        if run is not None:
-            try:
-                run(checker, temp_path, timeout=30)
-            except (CommandFailure, OSError) as error:
-                raise Failure('Generated Arch grub.cfg failed syntax validation.') from error
-        else:
-            res = subprocess.run([checker, temp_path], capture_output=True, text=True, timeout=30)
-            if res.returncode != 0:
-                detail = (res.stdout + res.stderr).strip()[-1000:]
-                raise Failure(f'Generated Arch grub.cfg failed syntax validation: {detail}')
+        validate_grub_cfg(temp_path, grub_script_check=grub_script_check, run=run)
 
     replace(efi / GRUB_CFG_REL, content.encode('utf-8'), check=_validate if check_script else None)
     return content
+
+
+def validate_grub_cfg(
+    path: str | Path,
+    *,
+    grub_script_check: str | None = None,
+    run: Any = None,
+) -> None:
+    """Validate a GRUB configuration file using `grub-script-check` or an injected runner."""
+    if run is not None:
+        checker = grub_script_check or shutil.which('grub-script-check') or 'grub-script-check'
+        try:
+            run(checker, str(path), timeout=30)
+        except (CommandFailure, Failure, OSError) as error:
+            raise Failure('Generated Arch grub.cfg failed syntax validation.') from error
+        return
+    checker = grub_script_check or shutil.which('grub-script-check')
+    if not checker:
+        raise Failure('grub-script-check is missing; grub.cfg was not updated.')
+    res = subprocess.run([checker, str(path)], capture_output=True, text=True, timeout=30)
+    if res.returncode != 0:
+        detail = (res.stdout + res.stderr).strip()[-1000:]
+        raise Failure(f'Generated Arch grub.cfg failed syntax validation: {detail}')
 
 
 @contextlib.contextmanager

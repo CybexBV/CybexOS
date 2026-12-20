@@ -237,6 +237,7 @@ def json_or_text(output):
 PACMAN_DATABASES = ('/usr/lib/sysimage/pacman', '/var/lib/pacman')
 CONFLICT_SUFFIX = '.cybexos-conflict'
 CONFLICT_LIMIT = 100
+ETC_CONFLICTS = '/var/lib/cybexos/etc-conflicts.json'
 
 
 def conflict_files(root='/etc'):
@@ -247,6 +248,26 @@ def conflict_files(root='/etc'):
         if len(found) >= CONFLICT_LIMIT:
             break
     return sorted(found)[:CONFLICT_LIMIT]
+
+
+def open_etc_conflicts(path=None):
+    """Arch: open /etc configuration conflicts from /var/lib/cybexos/etc-conflicts.json."""
+    doc = json_or_text(read(ETC_CONFLICTS if path is None else path))
+    if not isinstance(doc, dict) or not isinstance(doc.get('conflicts'), list):
+        return []
+    entries = []
+    for item in doc['conflicts']:
+        if isinstance(item, dict):
+            live = item.get('livePath') or item.get('path')
+            if isinstance(live, str) and live.strip():
+                proposed = item.get('proposedPath') or item.get('conflictFile') or ''
+                if isinstance(proposed, str) and proposed.strip():
+                    entries.append(f'{live.strip()} (proposed: {proposed.strip()})')
+                else:
+                    entries.append(live.strip())
+        elif isinstance(item, str) and item.strip():
+            entries.append(item.strip())
+    return sorted(set(entries))[:CONFLICT_LIMIT]
 
 
 def arch_system():
@@ -275,6 +296,8 @@ def arch_system():
     described = (f"valid; settings: {', '.join(sorted(machine)) or 'none'}" if isinstance(machine, dict)
                  else 'missing or not valid JSON')
     sections.append(f'## /etc/cybexos/machine.json\n{described}')
+    open_conflicts = open_etc_conflicts()
+    sections.append(f'## Open /etc conflicts ({ETC_CONFLICTS})\n' + ('\n'.join(open_conflicts) or 'none'))
     conflicts = conflict_files()
     sections.append(f'## Unmerged configuration ({CONFLICT_SUFFIX})\n' + ('\n'.join(conflicts) or 'none'))
     return '\n\n'.join(sections) + '\n'

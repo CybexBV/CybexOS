@@ -199,6 +199,38 @@ class PackageRecipes(unittest.TestCase):
         text = (PACKAGES / 'cybexos-lifecycle/PKGBUILD').read_text()
         self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/bin/$name', text)
         self.assertNotRegex(text, r'exec /usr/bin/python3 (?!-s )')
+        # Software Update's unprivileged check runs pacman through fakeroot.
+        self.assertIn('fakeroot', self.info['cybexos-lifecycle']['depends'])
+
+    def test_every_python_program_a_package_installs_ignores_user_site_packages(self):
+        # Each /usr/bin/python3 a recipe writes (a wrapper's exec, a rewritten
+        # shebang) and each Python program arch/ ships runs with -s, -I or -S.
+        isolated = r'/usr/bin/python3 -[A-Za-z]*[sIS][A-Za-z]*\b'
+        found = {}
+        for recipe in recipes():
+            text = (recipe / 'PKGBUILD').read_text()
+            for line in text.splitlines():
+                if line.lstrip().startswith('#') or not re.search(r'/usr/bin/python3\b', line):
+                    continue
+                found.setdefault(recipe.name, []).append(line)
+                with self.subTest(recipe=recipe.name, line=line.strip()):
+                    self.assertRegex(line, isolated)
+        for name in ('cybexos-lifecycle', 'cybexos-assistant', 'cybexos-password', 'cybexos-lid-guard',
+                     'cybexos-encryption-check'):
+            self.assertIn(name, found, f'{name} writes no python3 wrapper the check can see')
+        text = (PACKAGES / 'cybexos-assistant/PKGBUILD').read_text()
+        self.assertIn('exec /usr/bin/python3 -s -m cybexos_assistant "$@"', text)
+        self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/cybexos-password.py "$@"',
+                      (PACKAGES / 'cybexos-password/PKGBUILD').read_text())
+        self.assertIn("sed -i '1s|^#!.*$|#!/usr/bin/python3 -s|'", (PACKAGES / 'cybexos-lid-guard/PKGBUILD').read_text())
+        for path in python_files()[1:]:
+            if 'tests' in path.relative_to(ARCH).parts:
+                continue
+            with path.open() as stream:
+                head = stream.readline()
+            if head.startswith('#!'):
+                with self.subTest(program=str(path.relative_to(ARCH))):
+                    self.assertRegex(head, isolated)
 
     def test_sources_are_pinned(self):
         for name, info in self.info.items():
@@ -364,6 +396,81 @@ class Pacman(unittest.TestCase):
         guard = (SYSTEM / 'pacman/hooks/95-cybexos-unmanaged-pacman.hook').read_text()
         self.assertIn('Target = *', guard)
         self.assertIn('AbortOnFail', guard)
+
+    def test_pacman_guard_blocks_empty_and_dangling_pending(self):
+        script = SYSTEM / 'bin/cybexos-pacman-guard'
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / 'state'
+            state.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith('CYBEXOS_')}
+            env['CYBEXOS_STATE_DIR'] = str(state)
+
+            # Empty (0-byte) pending.json fails closed!
+            (state / 'pending.json').write_bytes(b'')
+            res_empty = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_empty.returncode, 1)
+            (state / 'pending.json').unlink()
+
+            # Dangling symlink pending.json fails closed!
+            os.symlink(state / 'nonexistent', state / 'pending.json')
+            res_link = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_link.returncode, 1)
+
+            # Explicit override allows proceeding.
+            res_allow = subprocess.run(
+                [str(script)], env=env | {'CYBEXOS_ALLOW_PACMAN': '1'},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(res_allow.returncode, 0)
+            (state / 'pending.json').unlink()
+
+            # Stray or dangling arch-boot-journal.json fails closed!
+            os.symlink(state / 'nonexistent-journal', state / 'arch-boot-journal.json')
+            res_journal = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_journal.returncode, 1)
+            (state / 'arch-boot-journal.json').unlink()
+
+            # recovery-failed, empty, corrupt, duplicate-key, non-dict, and dangling status.json fail closed!
+            for label, content in (
+                ('recovery-failed', '{"state": "recovery-failed"}\n'),
+                ('duplicate-keys', '{"state": "recovery-failed", "state": "idle"}\n'),
+                ('empty', ''),
+                ('corrupt', '{corrupt'),
+                ('non-dict', '[]\n'),
+            ):
+                with self.subTest(status_case=label):
+                    (state / 'status.json').write_text(content)
+                    res_bad = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+                    self.assertEqual(res_bad.returncode, 1)
+            (state / 'status.json').unlink()
+            os.symlink(state / 'missing-status', state / 'status.json')
+            res_dangling_st = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_dangling_st.returncode, 1)
+            (state / 'status.json').unlink()
+
+            (state / 'status.json').write_text('{"state": "idle"}\n')
+            res_idle = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertEqual(res_idle.returncode, 0)
+
+            # Broken python3 (exit 127) falls back cleanly: allows valid idle status so pacman can
+            # repair Python, while still blocking recovery-failed and malformed status framing!
+            fake_bin = Path(tmp) / 'broken-py-bin'
+            fake_bin.mkdir()
+            fake_py = fake_bin / 'python3'
+            fake_py.write_text('#!/bin/sh\nexit 127\n')
+            fake_py.chmod(0o755)
+            broken_env = env | {'PATH': f'{fake_bin}:{env.get("PATH", "")}'}
+            res_broken_idle = subprocess.run([str(script)], env=broken_env, capture_output=True, text=True)
+            self.assertEqual(res_broken_idle.returncode, 0)
+            for label, content in (
+                ('fallback-recovery-failed', '{"state": "recovery-failed"}\n'),
+                ('fallback-corrupt', '{corrupt'),
+                ('fallback-array', '[]\n'),
+            ):
+                with self.subTest(broken_py_case=label):
+                    (state / 'status.json').write_text(content)
+                    res_fb = subprocess.run([str(script)], env=broken_env, capture_output=True, text=True)
+                    self.assertEqual(res_fb.returncode, 1)
 
 
 class Generator(unittest.TestCase):
