@@ -22,7 +22,7 @@ on:
           - stable
         default: both
       apply_hold:
-        description: 'Run arch/repo/publish-repo --hold-only when canary signing credentials exist'
+        description: 'Require a signed safety record upload after the VM check'
         type: boolean
         default: true
 
@@ -41,6 +41,8 @@ jobs:
       matrix:
         channel: ${{ fromJSON((github.event_name == 'schedule' || inputs.channel == 'both') && '["beta","stable"]' || inputs.channel == 'stable' && '["stable"]' || '["beta"]') }}
     runs-on: [self-hosted, linux, x64, cybexos-isolated]
+    # Only main may use this environment's dedicated R2 credentials.
+    environment: arch-canary
     env:
       GH_TOKEN: ${{ github.token }}
       CANARY_CHANNEL: ${{ matrix.channel }}
@@ -180,7 +182,7 @@ jobs:
           SNAPSHOT_URL: ${{ steps.snapshot.outputs.url }}
           CANARY_SIGNING_KEY: ${{ secrets.CYBEXOS_CANARY_SIGNING_KEY }}
           CYBEXOS_R2_ENDPOINT: ${{ secrets.CYBEXOS_R2_ENDPOINT }}
-          CYBEXOS_R2_BUCKET: ${{ secrets.CYBEXOS_R2_BUCKET }}
+          CYBEXOS_R2_BUCKET: cybexos-downloads
           R2_ACCESS_KEY_ID: ${{ secrets.CYBEXOS_R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.CYBEXOS_R2_SECRET_ACCESS_KEY }}
         run: |
@@ -221,9 +223,12 @@ jobs:
             if [ "$have_signer" = true ]; then
               run_publish_hold clear
               echo "cleared=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "Canary passed. No signed hold record was changed." >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$APPLY_HOLD" = false ]; then
+              echo "Canary passed. Upload disabled for this run." >> "$GITHUB_STEP_SUMMARY"
               exit 0
+            else
+              echo "::error::Arch $CANARY_CHANNEL passed but its safety record was not renewed. Check the canary signing key and arch-canary environment R2 secrets."
+              exit 1
             fi
             python3 -I -B scripts/github-issue close --label "arch-canary-$CANARY_CHANNEL" \
               --comment "Arch canary passed for snapshot $SNAPSHOT_DATE ($SNAPSHOT_URL). Hold cleared."
