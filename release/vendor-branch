@@ -33,7 +33,7 @@ for change in changes:
     fields = [change['file'], change['title'], change['to'], change['notes']]
     if any(not isinstance(field, str) or not field.strip() or '\t' in field or '\n' in field for field in fields):
         sys.exit(f'release/vendor-branch: incomplete change {change!r}')
-    if not re.fullmatch(r'nix/packages/[\w.-]+(/[\w.-]+)*', change['file']) or '..' in change['file']:
+    if not re.fullmatch(r'nix/packages/[\w.-]+(/[\w.-]+)*|arch/vendor/ardia\.json', change['file']) or '..' in change['file']:
         sys.exit(f"release/vendor-branch: unexpected pin file {change['file']}")
     print('\t'.join(fields))
 EOF

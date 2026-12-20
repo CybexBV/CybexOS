@@ -5,8 +5,8 @@ Packages Nixpkgs maintains update with each machine's Nixpkgs. The ones below
 are pinned in this repository, so they only move when it does:
 
   auto    the vendor-updates workflow updates the pin, verifies it and puts
-          it on the vendor-update branch for the next release: Brave Origin
-          (its stable releases carry security fixes)
+          it on the vendor-update branch for the next release: Brave Origin and
+          Ardia (their stable releases carry security fixes)
           and the agent CLIs Codex and Claude Code (the vendors' own builds,
           so an update never waits for NixOS's build farm).
   report  shown in the workflow's report when upstream is ahead, for a person
@@ -107,11 +107,54 @@ def nix_version(path):
 
 
 class ReleaseJson:
-    """An auto pin recorded in a release.json beside its Nix recipe."""
+    """An auto pin recorded in a JSON file with a version field."""
     mode = 'auto'
 
     def pinned(self):
         return json.loads((ROOT / self.file).read_text())['version']
+
+
+def browser_download(repository, version, release, asset_name):
+    """Match the browser maker's SHA-256 to GitHub's digest of the upload."""
+    assets = {asset['name']: asset for asset in release.get('assets', [])}
+    if asset_name not in assets or asset_name + '.sha256' not in assets:
+        raise SystemExit(f'vendor-pins: {repository} {version} has no {asset_name} with a checksum')
+    asset = assets[asset_name]
+    # Two independent statements of the same digest: GitHub's, computed at
+    # upload, and the checksum file the vendor publishes beside the package.
+    digest = (asset.get('digest') or '').removeprefix('sha256:')
+    published = fetch_text(assets[asset_name + '.sha256']['browser_download_url']).split()
+    if not re.fullmatch('[0-9a-f]{64}', digest) or not published or published[0] != digest:
+        raise SystemExit(f'vendor-pins: {asset_name} checksums disagree or are missing')
+    url = f'https://github.com/{repository}/releases/download/v{version}/{asset_name}'
+    if asset.get('browser_download_url') != url:
+        raise SystemExit(f'vendor-pins: unexpected download location for {asset_name}')
+    return url, digest
+
+
+class Ardia(ReleaseJson):
+    name = 'ardia'
+    title = 'Ardia'
+    file = 'arch/vendor/ardia.json'
+    repository = 'ardia-browser/ardia'
+    checks = ['packages.x86_64-linux.ardia']
+
+    def latest(self):
+        release = github(f'/repos/{self.repository}/releases/latest')
+        tag = release['tag_name']
+        if release.get('prerelease') or release.get('draft') or not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+            raise SystemExit(f'vendor-pins: unexpected Ardia release {tag!r}')
+        return {'version': tag[1:], 'release': release}
+
+    def update(self, latest):
+        version = latest['version']
+        asset = f'Ardia-{version}-linux-x64.tar.xz'
+        url, digest = browser_download(self.repository, version, latest['release'], asset)
+        # NixOS and Arch share one pin. Preserve the package and installation rules.
+        record = json.loads((ROOT / self.file).read_text())
+        record.update(version=version, url=url, sha256=digest)
+        record['source'].update(tag='v' + version, checksumAsset=asset + '.sha256')
+        return {'record': record, 'notes': f'Ardia moves to {version}, its latest stable browser release.'}
 
 
 class Brave(ReleaseJson):
@@ -138,19 +181,7 @@ class Brave(ReleaseJson):
         if not re.fullmatch(r'\d+\.\d+\.\d+', version):
             raise SystemExit(f'vendor-pins: unexpected Brave version {version!r}')
         asset_name = f'brave-origin_{version}_amd64.deb'
-        assets = {asset['name']: asset for asset in release.get('assets', [])}
-        if asset_name not in assets or asset_name + '.sha256' not in assets:
-            raise SystemExit(f'vendor-pins: Brave {version} has no {asset_name} with a checksum')
-        asset = assets[asset_name]
-        # Two independent statements of the same digest: GitHub's, computed at
-        # upload, and the checksum file Brave publishes beside the package.
-        digest = (asset.get('digest') or '').removeprefix('sha256:')
-        published = fetch_text(assets[asset_name + '.sha256']['browser_download_url']).split()
-        if not re.fullmatch('[0-9a-f]{64}', digest) or not published or published[0] != digest:
-            raise SystemExit(f'vendor-pins: {asset_name} checksums disagree or are missing')
-        url = f'https://github.com/brave/brave-browser/releases/download/v{version}/{asset_name}'
-        if asset.get('browser_download_url') != url:
-            raise SystemExit(f'vendor-pins: unexpected download location for {asset_name}')
+        url, digest = browser_download('brave/brave-browser', version, release, asset_name)
         record = {'version': version, 'chromium': latest['chromium'], 'url': url, 'hash': sri(digest)}
         chromium = f" (Chromium {latest['chromium']})" if latest['chromium'] else ''
         return {'record': record,
@@ -273,6 +304,7 @@ class GitHubRelease:
 
 PINS = [
     Brave(),
+    Ardia(),
     Codex(),
     ClaudeCode(),
     GitHubRelease('t3-code', 'T3 Code', 'pingdotgg/t3code', 'nix/packages/t3-code.nix',

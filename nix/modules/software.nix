@@ -46,6 +46,18 @@ in {
       message = "Software selection ${entry.attribute} is excluded by another systemPackages definition. Preserve that declaration and resolve the conflict explicitly.";
     }) selected;
     environment.systemPackages = map (entry: entry.package) selected;
+    # Like Chromium, Ardia needs user namespaces for its sandbox. Its launcher
+    # checks the exact profile name and executable before starting the browser.
+    security.apparmor.policies.ardia = lib.mkIf (lib.elem "ardia" cfg.software.packages) {
+      profile = ''
+        abi <abi/4.0>,
+        include <tunables/global>
+        profile ardia ${cfg.software.optionalPackages.ardia}/lib/ardia/ardia flags=(unconfined) {
+          userns,
+          include if exists <local/ardia>
+        }
+      '';
+    };
     # Schema 1 grows only by fields: `origins` lists "software", "cybexos",
     # "nixos" and/or "personal"; `managedElsewhere` (any origin but Software)
     # stays for older readers.

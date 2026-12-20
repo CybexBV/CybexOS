@@ -23,7 +23,7 @@
     "nftables", "networkmanager", "python", "hyprland", "hyprlock", "hypridle", "hyprsunset",
     "xdg-desktop-portal-hyprland", "qt6-base", "qt6-declarative", "aquamarine", "hyprutils",
     "hyprlang", "hyprcursor", "hyprgraphics", "google-chrome", "1password", "spotify", "chatgpt",
-    "chatgpt-desktop", "claude-code", "claude-code-bin", "ipu75xa-camera-bins", "brave-origin"
+    "chatgpt-desktop", "claude-code", "claude-code-bin", "ipu75xa-camera-bins", "brave-origin", "ardia"
   ],
   "gplCorrespondingSource": [
     "omawrite", "voxtype-cybexos", "quickshell-cybexos", "wayfreeze", "bibata-cursors"

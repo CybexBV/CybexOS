@@ -55,6 +55,8 @@ class VendorPinTests(unittest.TestCase):
                              ('brave', {'version': '1.99.55', 'url': 'old', 'hash': 'old'})):
             (self.root / 'nix/packages' / name).mkdir(parents=True)
             (self.root / 'nix/packages' / name / 'release.json').write_text(json.dumps(record) + '\n')
+        (self.root / 'arch/vendor').mkdir(parents=True)
+        shutil.copy2(ROOT / 'arch/vendor/ardia.json', self.root / 'arch/vendor/ardia.json')
         patch = mock.patch.object(pins, 'ROOT', self.root)
         patch.start()
         self.addCleanup(patch.stop)
@@ -108,6 +110,31 @@ class VendorPinTests(unittest.TestCase):
 
     def record(self, name):
         return json.loads((self.root / 'nix/packages' / name / 'release.json').read_text())
+
+    def test_ardia_updates_only_the_verified_stable_pin_for_both_bases(self):
+        pin = self.pin('ardia')
+        recipe = self.root / pin.file
+        original = json.loads(recipe.read_text())
+        asset = 'Ardia-2.0.1-linux-x64.tar.xz'
+        url = f'https://github.com/ardia-browser/ardia/releases/download/v2.0.1/{asset}'
+        digest = 'bc' * 32
+        page = self.pages['/repos/ardia-browser/ardia/releases/latest'] = {
+            'tag_name': 'v2.0.1-nightly.1',
+            'assets': [{'name': asset, 'digest': 'sha256:' + digest, 'browser_download_url': url},
+                       {'name': asset + '.sha256', 'browser_download_url': url + '.sha256'}]}
+        with self.assertRaisesRegex(SystemExit, 'unexpected Ardia release'):
+            pin.latest()
+        page['tag_name'] = 'v2.0.1'
+        self.files[url + '.sha256'] = b'0' * 64
+        with self.assertRaisesRegex(SystemExit, 'checksums disagree'):
+            pins.update(['ardia'])
+        self.assertEqual(json.loads(recipe.read_text()), original)
+        self.files[url + '.sha256'] = f'{digest}  {asset}'.encode()
+        change, = pins.update(['ardia'])
+        self.assertEqual(change['checks'], ['packages.x86_64-linux.ardia'])
+        original.update(version='2.0.1', sha256=digest, url=url)
+        original['source'].update(tag='v2.0.1', checksumAsset=asset + '.sha256')
+        self.assertEqual(json.loads(recipe.read_text()), original)
 
     def test_codex_follows_stable_releases_only(self):
         self.serve_codex([codex_release('0.169.0-alpha.7', prerelease=True), dict(codex_release('0.168.0'), draft=True),
@@ -176,6 +203,7 @@ class VendorPinTests(unittest.TestCase):
 
     def test_status_reports_every_pin_behind_upstream(self):
         self.pages['/repos/brave/brave-browser/releases?per_page=100'] = []
+        self.pages['/repos/ardia-browser/ardia/releases/latest'] = {'tag_name': 'v2.0.1'}
         for name in ('t3-code', 'omawrite', 'folio'):
             pin = self.pin(name)
             patch = mock.patch.object(pin, 'pinned', return_value='1.0.0')
@@ -328,6 +356,15 @@ class VendorBranchTests(unittest.TestCase):
         self.assertEqual(self.git('show', 'origin/' + branch + ':VERSION'), '1.0.27\n')
         self.assertEqual(self.git('ls-remote', '--tags', 'origin'), '')
         self.assertFalse(self.log.exists())
+
+    def test_shared_ardia_recipe_is_an_allowed_pin(self):
+        recipe = 'arch/vendor/ardia.json'
+        (self.work / 'arch/vendor').mkdir(parents=True)
+        (self.work / recipe).write_text('{"version":"2.0.1"}')
+        self.changes.write_text(json.dumps([{'file': recipe, 'title': 'Ardia', 'to': '2.0.1', 'notes': 'Update Ardia.'}]))
+        result = self.branch('--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Update Ardia to 2.0.1', result.stdout)
 
     def test_dry_run_pushes_nothing(self):
         self.both()
