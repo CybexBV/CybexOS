@@ -461,7 +461,7 @@ def mcp_overrides(mcp):
     return ["-c", f"{key}.command={toml_string(argv[0])}",
             "-c", f"{key}.args=[{', '.join(toml_string(arg) for arg in argv[1:])}]",
             "-c", f"{key}.env={table}",
-            "-c", f"{key}.tool_timeout_sec=900",
+            "-c", f"{key}.tool_timeout_sec={desktop.AGENT_TOOL_TIMEOUT}",
             "-c", f'{key}.default_tools_approval_mode="approve"']
 
 

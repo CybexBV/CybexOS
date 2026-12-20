@@ -7,8 +7,8 @@ import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 
 // Where a question is typed or spoken. Enter sends, Shift+Enter breaks the
 // line and Esc closes (a recording is cancelled first). While listening, the
-// field becomes a level meter; Voxtype transcribes once the key or button is
-// released, and the words land here — sent straight away for push-to-talk.
+// microphone levels drive a ribbon. Partial words are local, and only the
+// final transcript can be sent or added to the draft.
 //
 // A new conversation offers History, suggestions and the three most recent
 // conversations. A continued one (Reply, or a row in History) shows its
@@ -25,9 +25,10 @@ AssistantSurface {
     id: root
 
     property real room: 400
+    objectName: "assistantComposer"
     readonly property bool continuing: Assistant.continuing !== ""
     readonly property var thread: Assistant.thread
-    // As many of the three as fit in the room on this side of the character.
+    // Keep suggestions compact. The full list is available in History.
     readonly property real recentRowHeight: Theme.scaled(38)
     readonly property real baseHeight: header.height + field.height + suggestionFlow.height
         + (agentLine.visible ? agentLine.height : 0) + (attached.visible ? attached.height + root.spacing : 0)
@@ -62,12 +63,14 @@ AssistantSurface {
     // The agent, model and effort picker under the field.
     property bool pickerOpen: false
     onVisibleChanged: {
+        if (visible && Assistant.focusRequested)
+            Qt.callLater(root.focusInput);
         menuOpen = false;
         pickerOpen = false;
     }
 
     readonly property bool listening: Assistant.listening
-    // The microphone's level, which the character's ring follows too.
+    readonly property bool voice: listening || transcribing
     readonly property real level: listening ? peaks.peak : 0
     readonly property bool transcribing: Assistant.transcribing
     // The one suggestion that fits the moment, first, with why it is there.
@@ -95,7 +98,7 @@ AssistantSurface {
             : I18n.format("%1 minutes ago", [minutes]);
     }
 
-    // The newest notification of the last hour that is not Whiz's own, for
+    // The newest notification of the last hour that is not the assistant's own, for
     // "Explain the latest notification".
     readonly property var lastNotification: {
         const latest = (Notifs.entries || []).find(entry => !AssistantHelpers.ownNotification(entry.appName)
@@ -106,7 +109,7 @@ AssistantSurface {
             ? latest : null;
     }
 
-    // First questions that show what Whiz does on this desktop: point at a
+    // First questions that show what the assistant does on this desktop: point at a
     // setting, explain what just happened, check the computer, find an app.
     // None of them changes anything until the person says so.
     readonly property var suggestions: {
@@ -121,7 +124,7 @@ AssistantSurface {
         return root.situational ? [root.situational].concat(list.slice(0, 3)) : list;
     }
 
-    // The latest notification goes with the question, as its own Ask Whiz
+    // The latest notification goes with the question, as its own Ask Cybex
     // button sends it (Notifs.qml).
     function explainNotification() {
         const entry = root.lastNotification;
@@ -137,8 +140,26 @@ AssistantSurface {
     }
 
     function focusInput() {
-        if (!root.listening && !Assistant.setupRequired)
+        if (!root.visible)
+            return;
+        if (root.voice)
+            microphone.forceActiveFocus();
+        else if (!Assistant.setupRequired)
             input.forceActiveFocus();
+    }
+
+    Component.onCompleted: {
+        if (Assistant.focusRequested)
+            Qt.callLater(root.focusInput);
+    }
+
+    onVoiceChanged: {
+        if (voice) {
+            menuOpen = false;
+            pickerOpen = false;
+        }
+        if (Assistant.focusRequested)
+            Qt.callLater(root.focusInput);
     }
 
     AssistantSetup {
@@ -181,7 +202,7 @@ AssistantSurface {
         id: header
         width: parent.width
         height: Theme.scaled(28)
-        visible: !root.listening
+        visible: !root.voice
 
         AssistantButton {
             id: backButton
@@ -201,7 +222,7 @@ AssistantSurface {
             anchors.right: headerActions.left
             anchors.rightMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
-            text: !root.continuing ? I18n.tr("New conversation")
+            text: !root.continuing ? I18n.tr("Ask Cybex")
                 : Assistant.continuingRow ? Assistant.continuingRow.title
                 : root.thread ? root.thread.title || "" : ""
             textFormat: Text.PlainText
@@ -245,7 +266,6 @@ AssistantSurface {
             }
 
             AssistantButton {
-                visible: root.continuing
                 glyph: "close"
                 accessibleName: I18n.tr("Close")
                 controlHeight: Theme.scaled(28)
@@ -264,7 +284,7 @@ AssistantSurface {
         width: Math.min(Theme.scaled(232), root.width - root.padding * 2)
         x: root.padding + headerActions.x + moreButton.x + moreButton.width - width
         y: root.padding + header.height + Theme.scaled(4)
-        visible: root.continuing && root.menuOpen && !root.listening
+        visible: root.continuing && root.menuOpen && !root.voice
         fill: Theme.menuBg
         radius: root.innerRadius
         padding: Theme.scaled(5)
@@ -400,7 +420,7 @@ AssistantSurface {
         readonly property var turns: root.thread ? root.thread.turns || [] : []
         readonly property string agent: root.thread ? root.thread.agent || "" : ""
         width: parent.width
-        visible: root.continuing && root.thread !== null && !root.listening && !Assistant.setupRequired
+        visible: root.continuing && root.thread !== null && !root.voice && !Assistant.setupRequired
         // The answers' height, taken up once the list has laid them out: laid
         // out from the bottom, the list places them by its own height, so a
         // height bound straight to its content height fed back into itself.
@@ -517,7 +537,7 @@ AssistantSurface {
                 offersFix: exchange.latest
             }
 
-            // What he did for it, folded until asked for.
+            // What the assistant did for it, folded until asked for.
             AssistantSteps {
                 width: parent.width
                 blockRadius: root.innerRadius
@@ -526,7 +546,7 @@ AssistantSurface {
                 turnId: exchange.modelData.id || ""
             }
 
-            // Still running: quiet words and Whiz's three dots.
+            // Still running: quiet words and the assistant's three dots.
             Row {
                 visible: exchange.active
                 spacing: Theme.scaled(8)
@@ -561,7 +581,7 @@ AssistantSurface {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("Whiz is working on this…")
+                    text: I18n.tr("Working…")
                     color: Theme.textLow
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
@@ -715,6 +735,93 @@ AssistantSurface {
         }
     }
 
+    // The microphone is never implicit. A tap can return dictated words
+    // to the editable field, or send them through the selected provider.
+    Column {
+        id: microphone
+        width: parent.width
+        visible: root.voice
+        spacing: Theme.scaled(5)
+        Keys.onEscapePressed: Assistant.cancelListening()
+        Keys.onReturnPressed: if (Assistant.voiceLatched) Assistant.stopListening(true)
+        Keys.onEnterPressed: if (Assistant.voiceLatched) Assistant.stopListening(true)
+
+        Item {
+            width: parent.width
+            height: Theme.scaled(30)
+            Row {
+                anchors.left: parent.left
+                anchors.right: cancelVoice.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.scaled(7)
+                Sym {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: root.listening ? "mic" : "graphic_eq"
+                    size: Theme.iconMedium
+                    color: Theme.accentText
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.listening ? I18n.tr("Listening") : I18n.tr("Transcribing…")
+                    color: Theme.accentText
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.control
+                    font.weight: Theme.weightMedium
+                    Accessible.role: Accessible.StaticText
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.listening
+                    text: AssistantHelpers.elapsedLabel(Assistant.now - Assistant.listenStartedAt)
+                    color: Theme.textLow
+                    font.family: Theme.fontNumeric
+                    font.pixelSize: Theme.typography.metadata
+                }
+            }
+            AssistantButton {
+                id: cancelVoice
+                anchors.right: parent.right
+                glyph: "close"
+                label: microphone.width > Theme.scaled(330) ? I18n.tr("Cancel") : ""
+                accessibleName: I18n.tr("Cancel the recording")
+                color: "transparent"
+                onTriggered: Assistant.cancelListening()
+            }
+        }
+
+        AssistantVisualizer {
+            x: -root.padding + 1
+            width: parent.width + root.padding * 2 - 2
+            height: Theme.scaled(84)
+            visible: root.listening
+            level: root.level
+            running: root.listening
+        }
+
+        Item {
+            id: previewViewport
+            objectName: "assistantPreviewViewport"
+            width: parent.width
+            height: Math.min(previewText.implicitHeight, 3 * previewMetrics.lineSpacing)
+            visible: previewText.text !== ""
+            clip: true
+            FontMetrics { id: previewMetrics; font: previewText.font }
+            Text {
+                id: previewText
+                objectName: "assistantPreview"
+                width: parent.width
+                anchors.bottom: parent.bottom
+                text: [Assistant.draft.trim(), Assistant.preview].filter(Boolean).join(" ")
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignLeft
+                wrapMode: Text.Wrap
+                color: Theme.textHi
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.display
+            }
+        }
+    }
+
     // ---- what goes with the question ----------------------------------------------
     // The screenshot and the chips, as the reply shows them. They stay while
     // listening: push-to-talk sends at once, and they go with what is said.
@@ -723,6 +830,45 @@ AssistantSurface {
         width: parent.width
         blockRadius: root.innerRadius
         visible: hasAny && !Assistant.setupRequired
+    }
+
+    Item {
+        width: parent.width
+        visible: root.listening
+        height: Theme.scaled(34)
+
+        AssistantButton {
+            id: typeInstead
+            anchors.left: parent.left
+            glyph: "edit"
+            label: parent.width > Theme.scaled(370) ? I18n.tr("Type instead") : ""
+            accessibleName: I18n.tr("Edit before sending")
+            color: "transparent"
+            onTriggered: Assistant.stopListening(false)
+        }
+        Text {
+            anchors.left: typeInstead.right
+            anchors.leftMargin: Theme.scaled(6)
+            anchors.right: sendVoice.left
+            anchors.rightMargin: Theme.scaled(10)
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            text: I18n.format("Text to %1", [Assistant.askAgentLabel])
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.textMid
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
+        }
+        AssistantButton {
+            id: sendVoice
+            anchors.right: parent.right
+            label: Assistant.voiceLatched ? I18n.tr("Ask Cybex") : I18n.tr("Release to send")
+            glyph: "arrow_upward"
+            controlHeight: parent.height
+            primary: true
+            onTriggered: Assistant.stopListening(true)
+        }
     }
 
     // What a short conversation lacks to hold the open picker above the field.
@@ -735,13 +881,13 @@ AssistantSurface {
     // ---- the field ---------------------------------------------------------------
     Rectangle {
         id: field
-        visible: !Assistant.setupRequired
+        visible: !Assistant.setupRequired && !root.voice
         width: parent.width
         height: Math.max(Theme.scaled(40), inputArea.height + Theme.scaled(16))
         radius: root.innerRadius
         color: Theme.well
         border.width: 1
-        border.color: input.activeFocus || root.listening ? Theme.accent : Theme.hairline
+        border.color: input.activeFocus ? Theme.accent : Theme.hairline
 
         Behavior on border.color {
             ColorAnimation { duration: Theme.chipFadeDuration }
@@ -754,13 +900,12 @@ AssistantSurface {
             anchors.right: buttons.left
             anchors.rightMargin: Theme.scaled(6)
             anchors.verticalCenter: parent.verticalCenter
-            height: root.listening || root.transcribing ? Theme.scaled(28)
-                : Math.min(Theme.scaled(110), Math.max(Theme.scaled(22), input.contentHeight))
+            height: Math.min(Theme.scaled(110), Math.max(Theme.scaled(22), input.contentHeight))
 
             Flickable {
                 id: inputFlick
                 anchors.fill: parent
-                visible: !root.listening && !root.transcribing
+                visible: !root.voice
                 contentWidth: width
                 contentHeight: Math.max(height, input.contentHeight)
                 clip: true
@@ -822,7 +967,7 @@ AssistantSurface {
                         visible: input.text === ""
                         width: parent.width
                         text: !Assistant.connected ? I18n.tr("The assistant service is not running.")
-                            : root.continuing ? I18n.tr("Reply to Whiz…")
+                            : root.continuing ? I18n.tr("Reply…")
                             : I18n.tr("Ask Cybex OS anything…")
                         elide: Text.ElideRight
                         color: Theme.textFaint
@@ -831,75 +976,6 @@ AssistantSurface {
                 }
             }
 
-            // Listening: the red dot, the level and the time so far.
-            Row {
-                anchors.fill: parent
-                visible: root.listening
-                spacing: Theme.scaled(8)
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.scaled(8)
-                    height: width
-                    radius: width / 2
-                    color: Theme.red
-
-                    SequentialAnimation on opacity {
-                        running: root.listening && !Theme.reducedMotion
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.35; duration: 600 }
-                        NumberAnimation { to: 1; duration: 600 }
-                    }
-                }
-
-                AssistantVisualizer {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - timer.width - Theme.scaled(24)
-                    height: parent.height
-                    level: root.level
-                    running: root.listening
-                }
-
-                Text {
-                    id: timer
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: AssistantHelpers.elapsedLabel(Assistant.now - Assistant.listenStartedAt)
-                    color: Theme.textLow
-                    font.family: Theme.fontNumeric
-                    font.pixelSize: Theme.typography.metadata
-                    font.features: Theme.tabularNumberFeatures
-                }
-            }
-
-            Row {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.transcribing
-                spacing: Theme.scaled(8)
-
-                Sym {
-                    id: transcribingSpinner
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "progress_activity"
-                    size: Theme.iconMedium
-                    color: Theme.accentText
-
-                    RotationAnimator on rotation {
-                        running: root.transcribing && !Theme.reducedMotion
-                        from: 0
-                        to: 360
-                        duration: 900
-                        loops: Animation.Infinite
-                    }
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("Transcribing…")
-                    color: Theme.textMid
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                }
-            }
         }
 
         Row {
@@ -912,7 +988,7 @@ AssistantSurface {
 
             AssistantAgentButton {
                 id: agentButton
-                visible: !root.listening && !root.transcribing
+                visible: !root.voice
                 open: root.pickerOpen
                 onTriggered: {
                     root.menuOpen = false;
@@ -924,7 +1000,7 @@ AssistantSurface {
             }
 
             AssistantButton {
-                visible: Settings.assistantScreenContext && !root.listening && !root.transcribing
+                visible: Settings.assistantScreenContext && !root.voice
                 glyph: "photo"
                 accessibleName: Assistant.screenAttached ? I18n.tr("Remove the screenshot")
                     : I18n.tr("Attach the screen")
@@ -934,35 +1010,25 @@ AssistantSurface {
             }
 
             AssistantButton {
-                visible: Assistant.voiceAvailable && !root.transcribing
-                glyph: root.listening ? "stop" : "mic"
-                accessibleName: root.listening ? I18n.tr("Stop recording")
-                    : I18n.tr("Talk instead of typing")
-                color: root.listening ? Theme.redBgSoft : "transparent"
-                danger: root.listening
-                onTriggered: Assistant.toggleMicrophone()
-            }
-
-            AssistantButton {
-                visible: root.listening || root.transcribing
-                glyph: "close"
-                accessibleName: I18n.tr("Cancel the recording")
+                visible: Assistant.voiceAvailable
+                glyph: "mic"
+                accessibleName: I18n.tr("Talk instead of typing")
                 color: "transparent"
-                onTriggered: Assistant.cancelListening()
+                onTriggered: Assistant.toggleMicrophone()
             }
 
             // Always there, as in the reply's field; it sends once there is
             // something to send.
             AssistantButton {
                 objectName: "assistantComposerSend"
-                visible: !root.listening && !root.transcribing
+                visible: !root.voice
                 glyph: "arrow_upward"
                 primary: true
                 accessibleName: I18n.tr("Send")
-                // As Enter: while Whiz works, a question still goes alongside
+                // As Enter: while the assistant works, a question still goes alongside
                 // or waits Up next, until one already waits beside a second.
                 enabled: Assistant.draft.trim() !== "" && Assistant.connected && Assistant.attachmentsReady
-                    && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
+                    && !Assistant.appOnly && !(Assistant.busy && Assistant.queue !== null && Assistant.sideBusy)
                 onTriggered: Assistant.send()
             }
         }
@@ -977,7 +1043,7 @@ AssistantSurface {
         x: root.width - root.padding - width
         y: root.pickerAbove ? root.padding + field.y - root.popupGap - height
             : root.padding + field.y + field.height + root.popupGap
-        visible: root.pickerOpen && !Assistant.setupRequired && !root.listening
+        visible: root.pickerOpen && !Assistant.setupRequired && !root.voice
         radius: Theme.assistantPopupRadius
         continuing: root.continuing
         maximumHeight: root.pickerAbove
@@ -994,7 +1060,7 @@ AssistantSurface {
         width: parent.width
         spacing: Theme.scaled(6)
         visible: Assistant.draft === "" && !root.continuing
-            && !root.listening && !root.transcribing && Assistant.connected && !Assistant.setupRequired
+            && !root.voice && Assistant.connected && !Assistant.setupRequired
 
         Repeater {
             model: root.suggestions
@@ -1007,8 +1073,30 @@ AssistantSurface {
                 height: Theme.scaled(26)
                 radius: height / 2
                 color: chipMouse.containsMouse ? Theme.chipHover : Theme.chip
-                border.width: moment ? 1 : 0
-                border.color: chip.modelData.warn ? Theme.amber : Theme.accentText
+                activeFocusOnTab: true
+                border.width: activeFocus ? Theme.focusRingWidth : moment ? 1 : 0
+                border.color: activeFocus ? Theme.focusRing : chip.modelData.warn ? Theme.amber : Theme.accentText
+                Accessible.onPressAction: activate()
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                        activate();
+                        event.accepted = true;
+                    }
+                }
+                function activate() {
+                    if (chip.moment)
+                        Assistant.useSituation();
+                    if (chip.modelData.check)
+                        Assistant.checkSystem();
+                    else if (chip.modelData.notification)
+                        root.explainNotification();
+                    else if (chip.modelData.update)
+                        Assistant.askAboutUpdate();
+                    else if (chip.modelData.screen)
+                        Assistant.askAboutScreen(chip.modelData.text);
+                    else
+                        Assistant.send(chip.modelData.text);
+                }
                 Accessible.role: Accessible.Button
                 Accessible.name: chip.modelData.text
                 Accessible.description: chip.modelData.reason || ""
@@ -1042,20 +1130,7 @@ AssistantSurface {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (chip.moment)
-                            Assistant.useSituation();
-                        if (chip.modelData.check)
-                            Assistant.checkSystem();
-                        else if (chip.modelData.notification)
-                            root.explainNotification();
-                        else if (chip.modelData.update)
-                            Assistant.askAboutUpdate();
-                        else if (chip.modelData.screen)
-                            Assistant.askAboutScreen(chip.modelData.text);
-                        else
-                            Assistant.send(chip.modelData.text);
-                    }
+                    onClicked: chip.activate()
                 }
             }
         }
@@ -1084,7 +1159,7 @@ AssistantSurface {
     // ---- the last three conversations ---------------------------------------------------
     Column {
         width: parent.width
-        visible: !root.continuing && root.recent.length > 0 && !root.listening
+        visible: !root.continuing && root.recent.length > 0 && !root.voice
             && !root.transcribing && Assistant.connected && !Assistant.setupRequired
         spacing: 0
 
@@ -1139,31 +1214,43 @@ AssistantSurface {
         onTriggered: Assistant.fix("service")
     }
 
+    Claim { active: root.visible && !Keybindings.loaded; onClaimed: Keybindings.refresh() }
+
     // ---- how to talk ------------------------------------------------------------------
     Item {
         id: agentLine
         width: parent.width
         height: Theme.scaled(22)
         // Nothing to say takes no room.
-        visible: !Assistant.setupRequired && hint.text !== ""
+        visible: !Assistant.setupRequired && !root.voice && hint.text !== ""
 
         Text {
             id: hint
             anchors.left: parent.left
             anchors.leftMargin: Theme.scaled(2)
-            anchors.right: parent.right
+            anchors.right: provider.left
+            anchors.rightMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: Assistant.notice !== "" ? Assistant.notice
-                : Assistant.busy ? I18n.tr("Whiz is still working on another question.")
+                : Assistant.busy ? I18n.tr("Another question is in progress.")
                 // The logo says who continues; the keys are as in a new box.
-                : root.continuing && !root.listening && !root.transcribing ? ""
-                : root.listening ? (Assistant.voiceLatched ? I18n.tr("Tap the microphone to send")
-                    : I18n.tr("Release to send · Esc cancels"))
-                : root.transcribing ? ""
-                : Assistant.voiceAvailable ? I18n.tr("Hold Super+I to talk")
+                : root.continuing ? ""
+                : Assistant.voiceAvailable && Assistant.talkShortcut !== ""
+                    ? I18n.format("Hold %1 to talk", [Assistant.talkShortcut])
                 : I18n.tr("Enter sends · Esc closes")
             color: Assistant.notice !== "" ? Theme.textMid : Theme.textFaint
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
+        }
+
+        Text {
+            id: provider
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: Assistant.askAgentLabel
+            textFormat: Text.PlainText
+            color: Theme.textMid
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.metadata
         }
@@ -1190,6 +1277,6 @@ AssistantSurface {
     PwNodePeakMonitor {
         id: peaks
         node: Pipewire.defaultAudioSource
-        enabled: root.listening
+        enabled: root.listening && Dictation.recording
     }
 }

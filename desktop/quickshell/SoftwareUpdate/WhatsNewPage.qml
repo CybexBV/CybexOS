@@ -4,7 +4,6 @@ import "../Common"
 import "../Common/UpdatesHelpers.js" as Helpers
 import "../Common/NotesHelpers.js" as NotesHelpers
 import "../Common/ExternalUrl.js" as ExternalUrl
-import "../Assistant" as AssistantUi
 
 // What's new in a kept Cybex OS release: its release notes and important
 // changes, as the update's review showed them, read from the worker's
@@ -14,7 +13,6 @@ Item {
     id: root
 
     property var release: ({ version: "", notes: "", components: [] })
-    property string pose: "happy"
 
     // The shell's Markdown, its links in the accent; release notes never
     // load images or raw HTML.
@@ -38,14 +36,31 @@ Item {
             y: Theme.scaled(16)
             spacing: Theme.scaled(10)
 
-            // Decorative: the heading says it.
-            AssistantUi.Wiz {
-                objectName: "updateWiz"
+            // Decorative: the heading says it. The same tile as the
+            // status pages' (StatusPage), in the accent.
+            Rectangle {
+                id: statusIcon
+                objectName: "updateStatusIcon"
+                readonly property string glyph: "sparkles"
+                readonly property string tone: "accent"
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Theme.scaled(112)
+                width: Theme.scaled(64)
                 height: width
-                pose: root.pose
+                radius: width / 2
+                color: Theme.accentBgSoft
                 Accessible.ignored: true
+
+                Sym {
+                    anchors.centerIn: parent
+                    name: statusIcon.glyph
+                    size: Theme.scaled(30)
+                    color: Theme.accentText
+                }
+            }
+
+            Item {
+                width: 1
+                height: Theme.scaled(4)
             }
 
             Text {

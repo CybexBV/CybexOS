@@ -142,8 +142,8 @@ def format_help(*, installed=True, release_version='', style=None):
             ('region', 'Timezone and language settings'),
         ]),
         ('AI', [
-            ('ask', 'Ask Whiz from the terminal'),
-            ('assistant', 'Whiz on the desktop: status, show, hide'),
+            ('ask', 'Ask Cybex from the terminal'),
+            ('assistant', 'Ask Cybex on the desktop: status, show, hide'),
             ('agent', 'Open your coding CLI (Claude Code or Codex)'),
         ]),
     ])
@@ -710,7 +710,7 @@ def format_assistant_status(data, *, style=None):
     shell's choice of agent lives in its settings, not here."""
     style = style or Style()
     # Only a running service answers `hello`; cybex reports one that doesn't.
-    lines = [f'{style.bold("Cybex OS Assistant (Whiz):")} {style.ok("running")}']
+    lines = [f'{style.bold("Ask Cybex:")} {style.ok("running")}']
     agents = data.get('agents')
     ready = False
     if isinstance(agents, dict) and agents:

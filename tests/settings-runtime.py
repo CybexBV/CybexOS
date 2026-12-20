@@ -66,10 +66,10 @@ class Audit:
     # Views the audit names, as the 2026-10 pages and tabs hold them: About
     # became Home, Keyboard shortcuts a Keyboard tab, Storage & cleanup the
     # Disk space and Recovery points tabs of Backup & storage, and Dictation
-    # the second tab of Assistant (Whiz is its first).
+    # the second tab of Assistant (Ask Cybex is its first).
     VIEWS = {'about': ('home', ''), 'shortcuts': ('keyboard', 'shortcuts'), 'keyboard': ('keyboard', 'layouts'),
              'storage': ('backup', 'storage'), 'recovery': ('backup', 'recovery'), 'backup': ('backup', 'backups'),
-             'assistant': ('assistant', 'wiz'), 'dictation': ('assistant', 'dictation')}
+             'assistant': ('assistant', 'ask'), 'dictation': ('assistant', 'dictation')}
     KINDS = {'bar': 'ModulesPage', 'shortcuts': 'ShortcutsPage', 'storage': 'StoragePage', 'recovery': 'StoragePage',
              'about': 'HomePage', 'dictation': 'DictationPage'}
 

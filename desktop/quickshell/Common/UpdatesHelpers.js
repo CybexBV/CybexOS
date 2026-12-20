@@ -283,40 +283,42 @@ function problem(m) {
     return "check";
 }
 
-// Whiz on a status page, in the pose language every surface shares
-// (docs/assistant.md): checking thinks, installing brews, your move waits
-// with the amber star, a question listens, good news is happy, a failure is
-// sorry and nothing to do sleeps; something new is idle with his star lit. A
-// kept release gets a thumbs-up (proud). The review of a prepared update
-// ("ready") has no character, so it gets none here either.
-function statusPose(page, problem, confirmFailed, kept) {
-    const still = pose => ({ pose: pose, unread: false });
+// The status page's icon: one still outline glyph for how things stand,
+// drawn on a tile in the page's tone (UpdateView's info().tone). Checking
+// and work in progress keep their own glyph, since the progress bar under
+// the heading already moves; nothing here animates. The review of a
+// prepared update ("ready") has a page of its own and no icon.
+function statusIcon(page, problem, confirmFailed) {
     switch (page) {
     case "checking":
-    case "finishing":
+        return "refresh";
     case "held":
-        return still("thinking");
-    case "current":
-        return still(kept ? "proud" : "happy");
-    case "whats-new":
-        return still("proud");
-    case "available":
-        return { pose: "idle", unread: true };
-    case "preparing":
-    case "installing":
-    case "recovering":
-        return still("brewing");
-    case "restart":
     case "waiting":
-        return still("needs-input");
+        return "clock";
+    case "current":
+        return "circle-check";
+    case "whats-new":
+        return "sparkles";
+    case "available":
+        return "circle-arrow-up";
+    case "preparing":
+        return "download";
+    case "installing":
+    case "finishing":
+        return "settings";
+    case "recovering":
+        return "arrow-back-up";
+    case "restart":
+        return "power";
     case "confirm":
-        return still(confirmFailed ? "needs-input" : "listening");
+        return confirmFailed ? "alert-triangle" : "help-circle";
     case "unavailable":
-        return still("asleep");
+        return "info-circle";
     case "problem":
-        return still(["interrupted", "stale"].includes(problem) ? "needs-input" : "sorry");
+        return problem === "rolled-back" ? "arrow-back-up"
+            : ["interrupted", "stale"].includes(problem) ? "alert-triangle" : "alert-circle";
     }
-    return still("idle");
+    return "circle-arrow-up";
 }
 
 // The Cybex OS release a person has kept: a confirmed update that moved
@@ -571,7 +573,7 @@ function downloadSize(bytes) {
 
 if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
-    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, confirmFailed, problem, statusPose, keptRelease,
+    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
     summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
 };

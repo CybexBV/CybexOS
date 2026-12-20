@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-""""Show me where" in the real Settings window, under a private headless Sway:
-the assistant's settings_show tool (Common/AssistantTools.qml) opens Settings
-at a row and a small Whiz points at it (Settings/SettingsGuide.qml). Never
-touches a session, the user's config or the host.
+"""Show in Settings in the real Settings window, under a private headless Sway:
+Ask Cybex's settings_show tool (Common/AssistantTools.qml) opens Settings at
+a row, scrolls to it and a focus ring marks it (Settings/SettingsGuide.qml).
+Never touches a session, the user's config or the host.
 
 Run through nix develop with grim and wtype on PATH, e.g.
   nix develop -c nix shell nixpkgs#grim nixpkgs#wtype -c python3 -B tests/settings-guide.py
 
 It checks the tool's answer and its failures (a row this computer does not
 show among them); that every row of the search index with a key or an
-anchor is found and pointed at, and a row with neither opens its page and
-tab without him; that a row on a page's second tab opens on that tab and a
-row found by its search anchor is pointed at like a keyed one; that Whiz
-stands at the row and
-covers neither its label nor its control at a wide and a narrow window, for
-a row near the top and the bottom of a page, inside a folded Advanced group
-and in a widget's dialog; that a second call moves him; that reduced motion
-puts him there at once; that he holds still once settled; and that each way
-of ending works: changing the setting, leaving the page, closing Settings,
-another jump, the row going away and the time running out. The same fakes
+anchor is found and marked, and a row with neither opens its page and tab
+without a ring; that a row on a page's second tab opens on that tab and a
+row found by its search anchor is marked like a keyed one; that the ring
+surrounds the row, in view, at a wide and a narrow window, for a row near
+the top and the bottom of a page, inside a folded Advanced group and in a
+widget's dialog; that a second call moves it; that reduced motion draws it
+at once; that it holds still once settled; that a keyboard user lands on the
+row's control; and that each way of ending works: changing the setting,
+leaving the page, closing Settings, another jump, the row going away and the
+time running out. The same fakes
 as tests/settings-pages.py stand in for cybex, hyprctl and the pointer
 tools. Only the PNG screenshots survive, and only in
 CYBEXOS_SETTINGS_SCREENSHOTS when it is set.
@@ -63,6 +63,11 @@ TEST_IPC = '''
     function guideItem() {
         return shell.findNamed(guideSettings.contentItem.parent || guideSettings.contentItem, "settingsGuide");
     }
+    function guideContains(item, ancestor) {
+        for (let node = item; node; node = node.parent)
+            if (node === ancestor) return true;
+        return false;
+    }
     property var toolAnswer: null
     IpcHandler {
         target: "guide-test"
@@ -75,28 +80,31 @@ TEST_IPC = '''
         function answer(): string { return JSON.stringify(shell.toolAnswer); }
         function state(): string {
             const guide = shell.guideItem();
-            const figure = guide ? shell.findNamed(guide, "settingsGuideWiz") : null;
+            const frame = guide ? shell.findNamed(guide, "settingsGuideFrame") : null;
+            const marker = guide ? shell.findNamed(guide, "settingsGuideMarker") : null;
             const ring = guide ? shell.findNamed(guide, "settingsGuideRing") : null;
             const measured = guide ? guide.measure() : null;
             const window = guideSettings.contentItem;
-            const box = figure ? figure.mapToItem(guide, 0, 0) : null;
+            const at = ring ? ring.mapToItem(guide, 0, 0) : null;
             const row = guide && guide.row ? guide.row : null;
+            const control = guide ? guide.focusedControl : null;
             return JSON.stringify({
                 key: Settings.guideKey, state: Settings.guideState, ended: Settings.guideEnded,
                 page: Settings.page, tab: Settings.tab, open: Settings.panelOpen,
                 shown: guide ? guide.shown : false, leaving: guide ? guide.leaving : false,
                 inView: guide ? guide.inView : false, inOverlay: guide ? guide.parent === guide.overlay : false,
-                spot: guide ? guide.spot : null,
-                wiz: figure ? { x: box.x, y: box.y, width: figure.width, height: figure.height,
-                    opacity: figure.opacity, visible: figure.visible, pose: figure.pose, facing: figure.facing,
-                    animating: figure.animating } : null,
-                ring: ring ? { visible: ring.visible, width: ring.width, height: ring.height } : null,
-                row: measured ? measured.row : null, label: measured ? measured.label : null,
-                controls: measured ? measured.controls : [], area: measured ? measured.area : null,
+                ring: ring && frame ? { x: at.x, y: at.y, width: ring.width, height: ring.height,
+                    visible: frame.visible && ring.visible, opacity: ring.opacity * frame.opacity,
+                    animating: marker.animating } : null,
+                row: measured ? measured.row : null, viewport: measured ? measured.viewport : null,
                 highlighted: row && row.highlighted !== undefined ? row.highlighted : null,
                 rowVisible: row ? row.visible : false,
+                focus: control ? { inRow: !!(row && shell.guideContains(control, row)), active: control.activeFocus,
+                    focus: control.focus } : null,
+                keyboard: FocusModality.keyboard, windowActive: guideSettings.active,
                 windowWidth: window.width, windowHeight: window.height });
         }
+        function keyboard(on: bool): void { FocusModality.keyboard = on; }
         function setValue(key: string, json: string): void { Settings.set(key, JSON.parse(json)); }
         function toggle(key: string): void { Settings.set(key, !Settings[key]); }
         function showPage(id: string): void { Settings.page = id; }
@@ -137,7 +145,7 @@ def main():
         runtime, home = Path(runtime_directory), base / 'home'
         (runtime / 'cybexos').mkdir()
         (home / '.config/cybexos/hypr').mkdir(parents=True)
-        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 31, 'wall': '', 'assistantShown': False}))
+        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 31, 'wall': ''}))
         (home / 'doctor.json').write_text(json.dumps(PAGES.DOCTOR))
         (home / 'maintenance.json').write_text(json.dumps(PAGES.MAINTENANCE))
         shell = base / 'runtime/quickshell'
@@ -159,7 +167,7 @@ def main():
         assert laptop in battery.read_text()
         battery.write_text(battery.read_text().replace(laptop, 'readonly property bool isLaptop: false'))
 
-        # The handle of every row of the search index that Whiz can point at.
+        # The handle of every row of the search index the guide can mark.
         pointable = json.loads(subprocess.run(
             ['node', '-e', 'const { load } = require(process.argv[1]); const G = load("SettingsGuide.js");'
              ' process.stdout.write(JSON.stringify(load("SettingsSearchData.js").ROWS'
@@ -249,42 +257,35 @@ def main():
             print(target)
 
         def show(key):
-            """settings_show for KEY, through the shell's own tool; its answer once he points."""
+            """settings_show for KEY, through the shell's own tool; its answer once the ring marks it."""
             ipc('guide-test', 'point', key)
             reply = wait(answer, f'settings_show {key} answered')
             return reply
 
         def pointing(key, label):
-            """Whiz settled at KEY's row: in the area, clear of its label and controls."""
+            """The ring settled around KEY's row, with the row in view."""
             s = wait(lambda: (s := state()).get('state') == 'pointing' and s.get('key') == key
-                     and s.get('wiz') and s['wiz']['opacity'] == 1 and not s['wiz']['animating'] and s,
-                     f'Whiz settled at {key} ({label})', 12)
-            wiz, spot = s['wiz'], s['spot']
-            assert s['inView'] and wiz['visible'] and wiz['pose'] == 'pointing', s
-            assert spot['fits'], (label, s)
-            assert wiz['facing'] == spot['facing'], s
-            box = {k: wiz[k] for k in ('x', 'y', 'width', 'height')}
-            for rect in [s['label']] + s['controls']:
-                if rect:
-                    assert not intersects(box, rect), (label, 'covers', rect, s)
-            area = s['area']
-            assert area['x'] - 1 <= box['x'] and box['x'] + box['width'] <= area['x'] + area['width'] + 1, (label, s)
-            assert area['y'] - 1 <= box['y'] and box['y'] + box['height'] <= area['y'] + area['height'] + 1, (label, s)
-            # Next to the row: within his own size of it.
-            row = s['row']
-            assert box['x'] < row['x'] + row['width'] + box['width'] and box['x'] + 2 * box['width'] > row['x'], s
-            assert box['y'] < row['y'] + row['height'] + box['height'] and box['y'] + 2 * box['height'] > row['y'], s
-            assert s['ring']['visible'], s
-            if s['label']:
-                assert s['highlighted'] is True, 'the row stays lit while he points'
+                     and s.get('ring') and s['ring']['visible'] and s['ring']['opacity'] == 1
+                     and not s['ring']['animating'] and s,
+                     f'the ring settled at {key} ({label})', 12)
+            ring, row, viewport = s['ring'], s['row'], s['viewport']
+            assert s['inView'], (label, s)
+            # Around the row, a few pixels clear of it on every side.
+            assert ring['x'] < row['x'] and ring['y'] < row['y'], (label, s)
+            assert ring['x'] + ring['width'] > row['x'] + row['width'], (label, s)
+            assert ring['y'] + ring['height'] > row['y'] + row['height'], (label, s)
+            assert row['x'] - ring['x'] <= 8 and row['y'] - ring['y'] <= 8, (label, s)
+            # The row's first line is in the page's viewport: it was scrolled to.
+            line = row['y'] + min(row['height'], 40) / 2
+            assert viewport['y'] <= line <= viewport['y'] + viewport['height'], (label, s)
             return s
 
         def ended(reason):
-            wait(lambda: (s := state()).get('ended') == reason and s.get('key') == '' and s,
-                     f'the guide ended: {reason}')
-            # He leaves: nothing of him is left once he has gone.
-            return wait(lambda: (s := state()).get('wiz') is None and not s.get('shown') and s,
-                        f'Whiz gone after {reason}')
+            wait(lambda: (s := state()).get('state') != 'finding' and s.get('ended') == reason
+                 and s.get('key') == '' and s, f'the guide ended: {reason}')
+            # The ring goes: nothing of it is left once it has faded.
+            return wait(lambda: not (s := state()).get('shown') and not (s.get('ring') or {}).get('visible') and s,
+                        f'the ring gone after {reason}')
 
         try:
             (base / 'sway.conf').write_text('output HEADLESS-1 mode 1440x900\nseat seat0 fallback true\n'
@@ -306,9 +307,14 @@ def main():
             ipc('guide-test', 'point', 'glass')
             failed = wait(answer, 'the unknown key refused')
             assert failed == {'ok': False, 'error': 'There is no setting called glass. Use settings_search to find one.'}, failed
-            ipc('guide-test', 'point', 'assistantShown')
+            ipc('guide-test', 'point', 'idleInhibitUntilMs')
             failed = wait(answer, 'a key without a row refused')
-            assert not failed['ok'] and 'Settings has no row for assistantShown' in failed['error'], failed
+            assert not failed['ok'] and 'Settings has no row for idleInhibitUntilMs' in failed['error'], failed
+            # The retired character's state is no setting at all.
+            ipc('guide-test', 'point', 'assistantShown')
+            failed = wait(answer, 'a retired key refused')
+            assert failed == {'ok': False, 'error': 'There is no setting called assistantShown. '
+                                                    'Use settings_search to find one.'}, failed
             assert state()['open'] is False, 'nothing opened for them'
 
             # A row on a tabbed page opens on its own tab, not the page's first:
@@ -324,7 +330,7 @@ def main():
                 s = pointing(key, f'{page} {tab}'.strip())
                 assert (s['page'], s['tab']) == (page, tab), s
             # Every row of the index with a key or an anchor is found and
-            # pointed at, on whichever page, tab or dialog holds it (the
+            # marked, on whichever page, tab or dialog holds it (the
             # Wallpaper page among them, which does not scroll).
             for handle in pointable:
                 reply = show(handle)
@@ -346,17 +352,19 @@ def main():
             assert state()['ended'] == 'missing', state()
 
             # A row with neither a key nor an anchor: Settings opens its page
-            # and tab without Whiz, and the answer says so and where to look.
-            # A guide that was pointing on that page ends.
+            # and tab without a ring, and the answer says so and where to look.
+            # A guide that was marking a row on that page ends.
             assert show('shortcuts-add')['ok']
-            pointing('shortcuts-add', 'before a row he cannot point at')
+            pointing('shortcuts-add', 'before a row the guide cannot mark')
             reply = show('keyboard:hand-written-shortcuts')
-            assert reply == {'ok': True, 'result': {
+            assert reply['ok'], reply
+            note = reply['result'].pop('note')
+            assert reply['result'] == {
                 'row': 'keyboard:hand-written-shortcuts', 'label': 'Hand-written shortcuts', 'page': 'Keyboard',
                 'tab': 'Shortcuts', 'group': 'Keyboard shortcuts', 'widget': '',
-                'where': 'Keyboard › Shortcuts › Hand-written shortcuts', 'shown': False,
-                'note': 'Settings is open on Keyboard › Shortcuts, but Whiz cannot point at this row there. '
-                        'Tell the person where to look on that page: Keyboard shortcuts › Hand-written shortcuts.'}}, reply
+                'where': 'Keyboard › Shortcuts › Hand-written shortcuts', 'shown': False}, reply
+            assert note.startswith('Settings is open on Keyboard › Shortcuts, but ') and \
+                note.endswith('Keyboard shortcuts › Hand-written shortcuts.') and 'Whiz' not in note, note
             s = ended('other')
             assert (s['open'], s['page'], s['tab'], s['state']) == (True, 'keyboard', 'shortcuts', ''), s
             # From a closed window, on a page's first tab when it is the row's.
@@ -365,30 +373,29 @@ def main():
             reply = show('keyboard:keyboard-layouts')
             assert reply['ok'] and reply['result']['shown'] is False, reply
             s = wait(lambda: (s := state()).get('open') and s, 'Settings open on Keyboard')
-            assert (s['page'], s['tab'], s['key'], s['wiz']) == ('keyboard', 'layouts', '', None), s
+            assert (s['page'], s['tab'], s['key'], s['shown']) == ('keyboard', 'layouts', '', False), s
             ipc('guide-test', 'close')
 
             # A row near the top of a page, in a wide window: the answer says
-            # where it is in Settings' words, and Whiz stands in the margin
-            # before the label, pointing at it.
+            # where it is in Settings' words, and the ring marks the row.
             reply = show('glassEnabled')
             assert reply['ok'], reply
             result = reply['result']
             assert (result['where'], result['page'], result['label'], result['shown']) == \
                 ('Appearance › Glass effect', 'Appearance', 'Glass effect', True), result
             wide = pointing('glassEnabled', 'wide, near the top')
-            assert wide['page'] == 'appearance' and wide['spot']['name'] == 'left', wide['spot']
+            assert wide['page'] == 'appearance', wide
             screenshot('01-wide-glass-effect.png')
 
-            # Changing that setting ends it; he leaves.
+            # Changing that setting ends it; the ring fades.
             ipc('guide-test', 'toggle', 'glassEnabled')
             ended('changed')
 
-            # Inside the folded "Advanced text options": it unfolds and he points there.
+            # Inside the folded "Advanced text options": it unfolds and the ring marks it.
             reply = show('shellFontSize')
             assert reply['ok'] and reply['result']['label'] == 'Base font size', reply
             pointing('shellFontSize', 'inside Advanced')
-            # A second call moves the same Whiz to another row of the page.
+            # A second call moves the ring to another row of the page.
             reply = show('themeMode')
             assert reply['ok'], reply
             moved = pointing('themeMode', 'moved on the same page')
@@ -398,7 +405,7 @@ def main():
             reply = show('pointerHideIdle')
             assert reply['ok'], reply
             bottom = pointing('pointerHideIdle', 'near the bottom of the page')
-            assert bottom['row']['y'] > bottom['area']['y'] + bottom['area']['height'] / 3, bottom
+            assert bottom['row']['y'] > bottom['viewport']['y'] + bottom['viewport']['height'] / 3, bottom
 
             # Leaving the page ends it.
             ipc('guide-test', 'showPage', 'wallpaper')
@@ -411,7 +418,7 @@ def main():
             ended('other')
 
             # A narrow window, in the dark theme: the rail folds to icons and
-            # rows stack; he still finds a spot clear of the row's own parts.
+            # rows stack; the ring still surrounds the whole row.
             ipc('guide-test', 'setValue', 'themeMode', json.dumps('dark'))
             resize(560, 640)
             for key in ('glassEnabled', 'themeMode', 'shellFontSize', 'accent', 'pointerHideIdle', 'clock24'):
@@ -419,16 +426,15 @@ def main():
                 assert reply['ok'], reply
                 pointing(key, 'narrow window')
             show('glassEnabled')
-            narrow = pointing('glassEnabled', 'narrow window')
+            pointing('glassEnabled', 'narrow window')
             screenshot('02-narrow-dark-glass-effect.png')
-            assert narrow['spot']['name'] in ('gap', 'above', 'below', 'left', 'right'), narrow['spot']
 
             # Closing Settings ends it.
             ipc('guide-test', 'close')
             ended('closed')
 
-            # Wide again, light: a row in a widget's dialog. He stands over
-            # the dialog, and closing the dialog ends the guide.
+            # Wide again, light: a row in a widget's dialog. The ring draws
+            # over the dialog, and closing the dialog ends the guide.
             ipc('guide-test', 'setValue', 'themeMode', json.dumps('light'))
             reply = show('drawerWidth')
             assert reply['ok'] and 'Control Center' in reply['result']['where'], reply
@@ -439,11 +445,12 @@ def main():
             ipc('guide-test', 'closeDialogs')
             ended('gone')
 
-            # Scrolled out of view he waits unseen, and comes back with the row.
+            # Scrolled out of view the ring waits unseen, and comes back with the row.
             assert show('pointerHideIdle')['ok']
             pointing('pointerHideIdle', 'before scrolling')
             ipc('guide-test', 'scrollPage', '0')
-            wait(lambda: not state().get('inView'), 'Whiz hidden with the row scrolled away')
+            wait(lambda: not (s := state()).get('inView') and not s['ring']['visible'] and s,
+                 'the ring hidden with the row scrolled away')
             assert state()['state'] == 'pointing'
 
             # The time runs out.
@@ -453,11 +460,27 @@ def main():
             ended('time')
             ipc('guide-test', 'timeout', '30000')
 
-            # Reduced motion: he is simply there, still, from the first frame.
+            # Page loading itself can change focus. Set each modality after
+            # loading and move between controls on that same page.
+            assert show('notifDuration')['ok']
+            pointing('notifDuration', 'the page loaded')
+            ipc('guide-test', 'keyboard', 'true')
+            assert show('notifPosition')['ok']
+            s = pointing('notifPosition', 'keyboard user')
+            focus = s['focus']
+            assert focus and focus['inRow'] and focus['focus'], s
+            assert focus['active'] or not s['windowActive'], s
+            ipc('guide-test', 'keyboard', 'false')
+            assert show('notifDuration')['ok']
+            s = pointing('notifDuration', 'pointer user')
+            assert not s['keyboard'] and s['focus'] is None, s
+
+            # Reduced motion: the ring is simply there, still, from the first frame.
             ipc('guide-test', 'setValue', 'reducedMotion', 'true')
             assert show('glassEnabled')['ok']
-            s = wait(lambda: (s := state()).get('state') == 'pointing' and s.get('wiz') and s, 'reduced motion')
-            assert s['wiz']['opacity'] == 1 and not s['wiz']['animating'], s
+            s = wait(lambda: (s := state()).get('state') == 'pointing' and s.get('ring') and s['ring']['visible']
+                     and s, 'reduced motion')
+            assert s['ring']['opacity'] == 1 and not s['ring']['animating'], s
             ipc('guide-test', 'close')
             ended('closed')
 

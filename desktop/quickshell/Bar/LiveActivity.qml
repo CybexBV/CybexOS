@@ -15,9 +15,9 @@ QtObject {
 
     readonly property bool recordingOn: Recorder.active
     readonly property bool dictationDownload: Dictation.download === "running"
-    readonly property bool dictationOn: Dictation.sessionActive || Dictation.busy || dictationDownload
-    readonly property bool assistantWaiting: Assistant.available && Assistant.waiting
-    readonly property bool assistantWorking: Assistant.available && (Assistant.busy || Assistant.sideBusy)
+    readonly property bool dictationOn: Dictation.sessionActive || (Dictation.busy && !Assistant.listening && !Assistant.transcribing) || dictationDownload
+    readonly property bool assistantWaiting: Assistant.available && Assistant.waiting && !Assistant.present
+    readonly property bool assistantWorking: Assistant.available && (Assistant.busy || Assistant.sideBusy) && !Assistant.present
     readonly property bool updateRunning: Updates.runActive
     readonly property bool updateReady: !Updates.runActive && Updates.ready
     readonly property bool reminderSoon: Reminders.count > 0 && Reminders.nextDueLabel !== ""
@@ -58,24 +58,38 @@ QtObject {
             list.push({
                 kind: "assistant-wait",
                 tone: "amber",
-                glyph: "auto_awesome",
+                glyph: "graphic_eq",
                 label: I18n.tr("Needs answer"),
                 tooltip: I18n.tr("Assistant is waiting for your reply"),
                 blink: false,
                 pulse: false
             });
         } else if (assistantWorking) {
-            const step = Assistant.turn && Assistant.turn.step ? String(Assistant.turn.step) : "";
+            const app = ((Assistant.turn && Assistant.turn.installs) || []).find(item =>
+                item.state === "installing" || item.state === "removing");
+            const step = app ? (app.state === "removing" ? I18n.format("Removing %1…", [app.app.name])
+                : I18n.format("Installing %1…", [app.app.name]))
+                : Assistant.turn && Assistant.turn.step ? String(Assistant.turn.step) : "";
             list.push({
                 kind: "assistant-busy",
                 tone: "accent",
-                glyph: "auto_awesome",
+                glyph: "graphic_eq",
                 label: step !== "" ? step : I18n.tr("Working"),
                 tooltip: step !== ""
                     ? I18n.format("Assistant: %1 · Click to open", [step])
                     : I18n.tr("Assistant is working · Click to open"),
                 blink: false,
                 pulse: true
+            });
+        } else if (Assistant.available && !Assistant.present && (Assistant.unread || Assistant.attentionConversation !== "")) {
+            list.push({
+                kind: "assistant-ready",
+                tone: "accent",
+                glyph: "graphic_eq",
+                label: Assistant.unread ? I18n.tr("Reply ready") : I18n.tr("Check routine"),
+                tooltip: I18n.tr("Ask Cybex"),
+                blink: false,
+                pulse: false
             });
         }
         if (updateRunning) {
@@ -143,7 +157,7 @@ QtObject {
             Recorder.toggle("region");
         } else if (current.kind === "dictation") {
             Dictation.toggle();
-        } else if (current.kind === "assistant-wait" || current.kind === "assistant-busy") {
+        } else if (current.kind === "assistant-wait" || current.kind === "assistant-busy" || current.kind === "assistant-ready") {
             Assistant.toggleWork(host.outputName);
         } else if (current.kind === "update-run" || current.kind === "update-ready") {
             Updates.show();

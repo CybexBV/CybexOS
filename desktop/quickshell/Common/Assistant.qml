@@ -7,11 +7,12 @@ import Quickshell.Services.Notifications
 import "AssistantHelpers.js" as AssistantHelpers
 import "AssistantTurnViews.js" as AssistantTurnViews
 import "AgentModels.js" as AgentModels
+import "KeybindEditor.js" as KeybindEditor
 
 // The shell's side of the Cybex OS Assistant (docs/assistant.md). The
 // cybexos-assistant user service owns the agent processes and every turn, so
 // a reload of this shell never ends one; this singleton is its client. It
-// owns what only the desktop can know: where the character stands, whether
+// owns what only the desktop can know: where the panel opens, whether
 // its box is open, push-to-talk through Voxtype, and the one screenshot a
 // question may carry.
 Singleton {
@@ -34,11 +35,10 @@ Singleton {
     // A question asked while the main one runs, answered alongside; it may
     // only look (docs/assistant.md).
     property var side: null
-    // The question waiting until Whiz is free ("Up next"), or null.
+    // The question waiting until the assistant is free ("Up next"), or null.
     property var queue: null
     property var routines: []
-    // The conversation a routine found something in: Whiz's star is amber
-    // until it is opened.
+    // A routine finding that still needs attention.
     property string attentionConversation: ""
     // Bumped whenever the change log changes, so Settings reloads it.
     property int changesRevision: 0
@@ -88,7 +88,7 @@ Singleton {
 
     // Without the service nothing runs or waits. `turn`, `side` and `queue`
     // keep its last word until it is back (hello), so each of these asks
-    // `connected` first: a stopped service leaves no working box, no wisp and
+    // `connected` first: a stopped service leaves no working panel and
     // nothing drawing behind.
     readonly property bool busy: connected && AssistantHelpers.active(turn)
     readonly property bool sideBusy: connected && AssistantHelpers.active(side)
@@ -116,96 +116,35 @@ Singleton {
     property var deletedConversation: null
     property bool confirmingClear: false
 
-    // ---- presence and placement --------------------------------------------
-    // The character is out unless game mode wants the screen to itself.
-    readonly property bool shown: available && Settings.assistantShown && !GameMode.active
-    // Hidden, he vanishes in a puff of smoke: the window stays this long for
-    // it to play (shell.qml's LazyLoader, AssistantWindow), longer than the
-    // poof itself. Not when he may not move: then he goes at once.
-    property bool leaving: false
-
-    onShownChanged: {
-        if (shown) {
-            leave.stop();
-            leaving = false;
-        } else if (!Theme.reducedMotion && !Activity.idle) {
-            leaving = true;
-            leave.restart();
-        }
-    }
-
-    Timer {
-        id: leave
-        interval: 700
-        onTriggered: root.leaving = false
-    }
-
-    // His display: the one his workspace is on now (it may have been moved
-    // there), else where he was left, else the focused one.
-    readonly property ShellScreen screen: Screens.byName(workspaceOutput)
-        ?? Screens.byName(Settings.assistantScreen) ?? Screens.focused
+    // Panel placement lasts for this invocation. Nothing appears on login.
+    property string output: ""
+    property int workspace: 0
+    property var panelArea: null
+    readonly property bool shown: available && !GameMode.active
+        && (composing || historyOpen || replyOpen || (busy && workingOpen))
+    readonly property ShellScreen screen: Screens.byName(workspaceOutput) ?? Screens.byName(output) ?? Screens.focused
     readonly property string screenName: screen ? screen.name : ""
-
-    // ---- his workspace (docs/assistant.md) ---------------------------------
-    // He stays on the Hyprland workspace he was called to
-    // (Settings.assistantWorkspace), unless assistantAllWorkspaces. Called
-    // from another workspace (show), he comes over; carried to one in a drag,
-    // he stays there. A window full screen on his workspace hides him too,
-    // until he is called over it or it ends. `shown` says he is out at all,
-    // `here` that his display shows his workspace, `present` both: he is on
-    // screen. Away, his window stays loaded but draws nothing
-    // (AssistantWindow.qml).
-    readonly property string workspaceOutput: Settings.assistantAllWorkspaces ? ""
-        : DesktopWorkspaces.outputOf(Settings.assistantWorkspace)
-    // The workspace his display shows; 0 without Hyprland.
+    readonly property string workspaceOutput: DesktopWorkspaces.outputOf(workspace)
     readonly property int screenWorkspace: screen ? DesktopWorkspaces.activeWorkspaceId(screen.name) : 0
-    readonly property bool onWorkspace: dragging || AssistantHelpers.onWorkspace(
-        Settings.assistantAllWorkspaces, Settings.assistantWorkspace, screenWorkspace)
+    readonly property bool workspaceVisible: AssistantHelpers.onWorkspace(
+        false, workspace, screenWorkspace)
     readonly property bool fullscreenHere: AssistantHelpers.fullscreenOn(Hyprland.toplevels.values, screenWorkspace)
-    // Called over a full-screen window, he stays until it is no longer full
-    // screen.
     property bool overFullscreen: false
-    readonly property bool here: onWorkspace && (!fullscreenHere || overFullscreen || dragging)
+    readonly property bool here: workspaceVisible && (!fullscreenHere || overFullscreen)
     readonly property bool present: shown && here
-    // show() is bringing him over from elsewhere: he arrives in his puff of
-    // smoke rather than fading back in.
-    property bool arriving: false
-
     onFullscreenHereChanged: {
         if (!fullscreenHere)
             overFullscreen = false;
     }
-    onScreenWorkspaceChanged: settleWorkspace()
     onPresentChanged: {
-        if (present) {
-            openUnseenReply();
-        } else {
-            // The keyboard goes back to the windows on screen.
+        if (!present) {
             focusRequested = false;
-            statusShown = false;
-        }
-    }
-
-    Connections {
-        target: Settings
-
-        function onLoadedChanged() {
-            root.settleWorkspace();
-        }
-
-        // Turned off, on every workspace becomes this one: the one he is
-        // seen on now.
-        function onAssistantAllWorkspacesChanged() {
-            if (!Settings.assistantAllWorkspaces)
-                root.claimWorkspace(root.screenName);
+            cancelListening();
         }
     }
 
     // Hyprland gives a window's full-screen state only in its toplevel's IPC
     // object, read afresh on request: after anything that can change it.
-    // Also while he is hidden, so that show() knows whether he is called over
-    // a full-screen window; a stale "no" would let him go again moments
-    // after he came.
     readonly property var fullscreenEvents: ["fullscreen", "openwindow", "closewindow", "movewindowv2", "workspacev2"]
     Connections {
         target: Hyprland
@@ -222,59 +161,10 @@ Singleton {
         onTriggered: Hyprland.refreshToplevels()
     }
 
-    // Out, but not on a workspace yet (a new account, or one from before he
-    // kept to one): the one his display shows now.
-    function settleWorkspace() {
-        if (Settings.loaded && Settings.assistantShown && !Settings.assistantAllWorkspaces
-                && !AssistantHelpers.knownWorkspace(Settings.assistantWorkspace))
-            claimWorkspace(screenName);
-    }
-
-    // He stays on the workspace that display shows now.
-    function claimWorkspace(outputName) {
-        const id = DesktopWorkspaces.activeWorkspaceId(outputName);
-        if (AssistantHelpers.knownWorkspace(id) && id !== Settings.assistantWorkspace)
-            Settings.set("assistantWorkspace", id);
-    }
-
-    // His menu's Move to workspace: he goes there, on its display, and the
-    // person stays where they are.
-    function moveToWorkspace(id) {
-        if (!AssistantHelpers.knownWorkspace(id))
-            return;
-        const output = DesktopWorkspaces.outputOf(id);
-        if (output !== "" && output !== Settings.assistantScreen && Screens.byName(output))
-            Settings.set("assistantScreen", output);
-        Settings.set("assistantWorkspace", id);
-        if (Settings.assistantAllWorkspaces)
-            Settings.set("assistantAllWorkspaces", false);
-    }
-
-    function setAllWorkspaces(on) {
-        Settings.set("assistantAllWorkspaces", !!on);
-    }
-
-    // Back in view (out again, on his workspace again, the full-screen window
-    // gone): the answer that finished meanwhile opens, as it would have.
-    function openUnseenReply() {
-        if (unread && hasReply && !busy && Settings.assistantTuck === "") {
-            unread = false;
-            replyOpen = true;
-            if (turn && turn.status === "completed")
-                magicEvent("reply");
-        }
-    }
-    // Where he takes the pointer at rest on that output, in its coordinates
-    // (AssistantWindow's hitArea): the notification toasts keep clear of it
-    // (NotifPolicy.assistantClearance).
-    readonly property var restingArea: screen ? AssistantHelpers.restingHitArea(
-        restingPlace(screen.width, screen.height), characterSize, Settings.assistantTuck, screen.width,
-        Theme.scaled(AssistantHelpers.HIT_PAD), Theme.scaled(AssistantHelpers.TUCK_MIN_TARGET)) : null
-
     // ---- box state -----------------------------------------------------------
     // The composer: a new conversation, or `continuing` with its transcript.
     property bool composing: false
-    // The box was opened by the keyboard or a click, so it takes the keyboard.
+    // The panel takes keyboard focus only on request.
     property bool focusRequested: false
     // What the field of the conversation in view holds: the composer's and
     // the reply's, which continue the same one. Each conversation keeps its
@@ -285,100 +175,23 @@ Singleton {
     property string draftKey: ""
     // The standalone question waiting in the field behind sign-in (startTurn).
     property string setupQuestion: ""
-    // The working box's own field, to ask something else while he works
-    // (AssistantWorking.qml), and what Ask Whiz attached to it. Both go with
+    // The working box's own field, to ask something else during a task
+    // (AssistantWorking.qml), and what Ask Cybex attached to it. Both go with
     // that question only; unsent when the work ends, they move to a new
     // conversation's draft (onBusyChanged).
     property string asideDraft: ""
     property var asideAttachments: []
-    // Whether that field takes a question now: not while he waits on a
+    // Whether that field takes a question now: not while the agent waits on a
     // decision, nor while one runs alongside with another up next.
-    readonly property bool canAskAside: !waiting && !(queue !== null && sideBusy)
-    // While he works the box stays closed, so it never covers the person's
-    // work: he shows he is busy, and the clock in the bar says what he does.
-    // A click on him or Super+I opens it (progress, Stop, a question
-    // meanwhile) and closes it again. It opens by itself while he waits for
-    // an answer (AssistantWindow.showWorking) and when an answer alongside is
-    // ready; the reply opens when he is done.
+    readonly property bool appOnly: busy && AssistantHelpers.appWorking(turn)
+        && turn.status !== "running" && turn.status !== "waiting"
+    readonly property bool canAskAside: !appOnly && !waiting && !(queue !== null && sideBusy)
+    // Minimise only the view. A background turn keeps running in the clock.
     property bool workingOpen: false
     property bool replyOpen: false
     property bool unread: false
-    property bool celebrating: false
     property string notice: ""
-    property bool dragging: false
-    // The status line under him while the pointer rests on him.
-    property bool statusShown: false
-    // He has stepped aside for a pointer passing across him and lets its
-    // clicks through (AssistantWindow.qml; reported by `status`).
-    property bool faded: false
-    readonly property bool failed: turn !== null && turn.status === "failed" && replyOpen
-
-    // A file or image is held over the character, about to be dropped on him.
-    property bool fileOver: false
-    // Widgets the reply on screen offered and its button has added since.
     property var addedWidgets: []
-    // The reply in view offers something to act on: he points at it. A
-    // widget is on offer until it is on the bar, as the shell itself knows
-    // (Common/UserPlugins): added from Settings or with `cybex plugin
-    // enable`, or before the shell last started, it is not offered again.
-    readonly property bool replyOffers: replyOpen && !composing && !historyOpen && !busy
-        && AssistantHelpers.replyOffers(turn, Updates.deployment, addedWidgets,
-            UserPlugins.enabledWidgets.map(widget => widget.id))
-
-    readonly property var characterState: ({
-        connected: root.connected, listening: root.listening, waiting: root.waiting,
-        busy: root.busy, transcribing: root.transcribing, dragging: root.dragging,
-        speaking: root.speaking, celebrating: root.celebrating, failed: root.failed,
-        composing: root.composing || root.historyOpen, step: root.turn ? root.turn.step || "" : "",
-        stepKind: root.turn ? root.turn.stepKind : undefined,
-        refused: !!(root.turn && root.turn.refused),
-        took: root.turn && root.turn.finishedAt ? root.turn.finishedAt - (root.turn.startedAt || 0) : 0,
-        attention: root.attentionConversation !== "", fileOver: root.fileOver,
-        drowsy: root.drowsy, offers: root.replyOffers
-    })
-    readonly property string pose: AssistantHelpers.characterPose(characterState)
-    // The wisp beside him: someone works alongside or waits behind him. A
-    // second question answered in the side lane, a question waiting as Up
-    // next, or a routine's run (which takes the main lane). It keeps him
-    // drawing, so only while that work really runs or waits, and never
-    // without the service: asleep, he draws nothing.
-    readonly property bool helper: connected && (sideBusy || queue !== null || (busy && !!turn.routine))
-    // Tucked behind the right edge he faces left, so his star still shows;
-    // picked up, he turns back.
-    readonly property int facing: Settings.assistantTuck === "right" && !dragging ? -1 : 1
-    // Whiz stands on his own and needs the room: Small, Medium (the 88 he
-    // always had) or Large (Settings: assistantSize). His window, snap zones,
-    // tuck and box all follow it.
-    readonly property real characterSize: Theme.scaled(({ small: 72, medium: 88, large: 112 })[Settings.assistantSize] || 88)
-
-    // ---- drowsy --------------------------------------------------------------
-    // After a long while in which nobody used the assistant (no hover, click,
-    // question, box or drag) he gets drowsy; anything of that kind wakes him
-    // (stir). Never while something is going on or waits for the person: a
-    // question running, alongside or Up next, a reply not yet seen, a routine's
-    // finding. One timer, started afresh whenever he is used.
-    property int drowsyAfter: AssistantHelpers.DROWSY_AFTER_MS
-    property bool drowsy: false
-    readonly property bool quiet: shown && connected && !busy && !sideBusy && queue === null && !listening
-        && !transcribing && !speaking && !celebrating && !dragging && !fileOver && !unread
-        && attentionConversation === "" && !capturing
-    onQuietChanged: {
-        if (!quiet)
-            drowsy = false;
-    }
-
-    function stir() {
-        drowsy = false;
-        if (dozing.running)
-            dozing.restart();
-    }
-
-    Timer {
-        id: dozing
-        interval: root.drowsyAfter
-        running: root.quiet && !root.drowsy
-        onTriggered: root.drowsy = true
-    }
 
     // ---- voice ---------------------------------------------------------------
     // Voxtype runs on every installation; Dictation watches its state for us.
@@ -388,10 +201,50 @@ Singleton {
     // A tap on the microphone latches it; a held key or press does not.
     property bool voiceLatched: false
     property bool sendAfterTranscript: false
+    // The shortcut can be released before Voxtype acknowledges start.
+    property string pendingVoiceCommand: ""
     // The recording ended without a stop from here (see onStateChanged).
     property bool endedByDaemon: false
     property double listenStartedAt: 0
-    readonly property string transcriptPath: scratchDir + "/voice.txt"
+    // Only the final transcript may be sent. A fresh path per recording
+    // prevents a late preview or final file from a cancelled session leaking.
+    property string transcriptPath: ""
+    property string preview: ""
+
+    FileView {
+        id: liveWords
+        path: root.listening && Dictation.state !== "idle" ? root.transcriptPath + ".live" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            if (root.listening && path === root.transcriptPath + ".live")
+                root.preview = text().trim();
+        }
+    }
+
+    Timer {
+        interval: 300
+        repeat: true
+        running: root.listening && Dictation.state !== "idle"
+        onTriggered: liveWords.reload()
+    }
+
+    // A cancelled recording can still write its last partial words while
+    // Voxtype shuts down. Remove its files again when the daemon is idle.
+    property string cancelledRecording: ""
+
+    function removeTranscript(path) {
+        if (path !== "")
+            Quickshell.execDetached(["rm", "-f", "--", path, path + ".live", path + ".done", path + ".wav"]);
+    }
+
+    function clearRecording() {
+        preview = "";
+        transcriptCheck.stop();
+        removeTranscript(transcriptPath);
+        transcriptPath = "";
+    }
 
     // ---- screen context ------------------------------------------------------
     property bool capturing: false
@@ -446,6 +299,15 @@ Singleton {
     property int speechCount: 0
 
     // ---- Super+I --------------------------------------------------------------
+    // The launcher, Welcome, the panel and Settings all use the current
+    // bindings. An unbound action must not advertise its old shortcut.
+    function shortcutLabel(action) {
+        const keys = Keybindings.keysFor(action);
+        return keys.length ? KeybindEditor.display(keys[0]).join("+") : "";
+    }
+
+    readonly property string talkShortcut: shortcutLabel("shell.assistant")
+    readonly property string selectionShortcut: shortcutLabel("shell.assistant-selection")
     property bool shortcutHolding: false
 
     // ---- the system check ------------------------------------------------------
@@ -456,101 +318,62 @@ Singleton {
         I18n.tr("Check this computer for missing drivers and other problems.")
 
     signal focusComposer()
-    // Visual cues for AssistantWindow's wand arc:
-    // "reply", "approval", "send", "receive", "drop", "summon".
-    signal magicEvent(string kind)
 
-    // ---- presence ------------------------------------------------------------
-    // Out on the workspace that output shows (his own display's without one).
-    // Called by the person he also comes over a full-screen window there; not
-    // when `automatic` (a question waiting while he was hidden).
-    function show(outputName, automatic) {
+    function placePanel(outputName) {
+        const target = Screens.byName(outputName) ?? Screens.focused;
+        output = target ? target.name : "";
+        workspace = DesktopWorkspaces.activeWorkspaceId(output);
+        overFullscreen = fullscreenHere;
+    }
+
+    function show(outputName) {
         if (!available)
             return;
-        const movedScreen = !!(outputName && outputName !== Settings.assistantScreen && Screens.byName(outputName));
-        const movedHere = !present && Settings.assistantShown && !here;
-        arriving = !present;
-        if (movedScreen)
-            moveTo(outputName, Settings.assistantX, Settings.assistantY);
-        else if (Settings.assistantScreen === "" && screen)
-            Settings.set("assistantScreen", screen.name);
-        if (!Settings.assistantAllWorkspaces)
-            claimWorkspace(outputName && Screens.byName(outputName) ? outputName : screenName);
-        if (!automatic && fullscreenHere)
-            overFullscreen = true;
-        Settings.set("assistantShown", true);
-        Qt.callLater(() => { root.arriving = false; });
-        // Brought back for a reply that finished while it was away.
-        if (unread && hasReply && !busy) {
-            unread = false;
-            replyOpen = true;
-            if (turn && turn.status === "completed")
-                magicEvent("reply");
-        } else if (!automatic && (movedScreen || movedHere) && Settings.assistantTuck === "") {
-            magicEvent("summon");
+        placePanel(outputName);
+        if (!shown)
+            openFresh(true, true);
+        else if (composing || historyOpen) {
+            focusRequested = true;
+            focusComposer();
         }
     }
 
     function hide() {
-        if (listening)
-            cancelListening();
         closeBox();
         overFullscreen = false;
-        Settings.set("assistantShown", false);
     }
 
-    // The bar's button: hidden while he is on screen, else out here, also
-    // when he was out on another workspace.
     function toggleShown(outputName) {
-        if (present)
+        if (present && (!outputName || screenName === outputName))
             hide();
         else
             show(outputName);
     }
 
-    // The clock's live activity (Bar/LiveActivity.qml): what he is doing, in
-    // his working box, brought here if he is not on screen; again, it closes.
     function toggleWork(outputName) {
-        untuck();
-        if (!present) {
-            show(outputName);
-            workingOpen = true;
-        } else {
-            workingOpen = !workingOpen;
+        if (workingOpen && present && !composing && !historyOpen) {
+            hide();
+            return;
         }
+        placePanel(outputName);
+        closeHistory();
+        closeComposer();
+        openFresh(true, true);
     }
 
-    // Called up (Super+I, the launcher, History): out here, unless he is
-    // already on screen on some display.
     function bringOut() {
-        if (!Settings.assistantShown || !here)
-            show(Screens.focused ? Screens.focused.name : "");
-    }
-
-    // Where the character rests on an output this size: AssistantWindow puts
-    // him there, and the welcome guide's hand-off flies him there.
-    function restingPlace(width, height) {
-        const reserve = Settings.position === "top" ? Theme.barHeight + Theme.barTopMargin : 0;
-        return AssistantHelpers.placement({ x: Settings.assistantX, y: Settings.assistantY },
-            { width: width, height: height }, characterSize, reserve);
-    }
-
-    function moveTo(outputName, x, y) {
-        if (outputName !== Settings.assistantScreen)
-            Settings.set("assistantScreen", outputName);
-        if (x !== Settings.assistantX)
-            Settings.set("assistantX", Math.round(x));
-        if (y !== Settings.assistantY)
-            Settings.set("assistantY", Math.round(y));
+        if (!present)
+            placePanel(Screens.focused ? Screens.focused.name : "");
     }
 
     // ---- the box -------------------------------------------------------------
-    function openComposer(withFocus) {
+    function openComposer(withFocus, placed) {
         if (!available)
             return;
-        bringOut();
+        if (!placed)
+            bringOut();
         // While a question runs, the box is its pill; another conversation
-        // can still be read (and answered once Whiz is free).
+        // can still be read (and answered once the assistant is free).
         if (busy && (continuing === "" || continuing === busyConversation)) {
             workingOpen = true;
             return;
@@ -564,12 +387,11 @@ Singleton {
 
     // Opened by a click, a tap of Super+I or the launcher: a new conversation,
     // unless the last one still needs the person (opensLastConversation).
-    // Hovering opens the box as it was left instead (AssistantWindow.qml).
-    function openFresh(withFocus) {
+    function openFresh(withFocus, placed) {
         if (!available)
             return;
-        bringOut();
-        untuck();
+        if (!placed)
+            bringOut();
         // A routine's finding comes first: its conversation opens.
         if (attentionConversation !== "" && !busy) {
             const id = attentionConversation;
@@ -590,18 +412,20 @@ Singleton {
                 unread = false;
                 closeComposer();
                 replyOpen = true;
-                if (turn && turn.status === "completed")
-                    magicEvent("reply");
+                focusRequested = !!withFocus;
+                if (withFocus)
+                    focusComposer();
             }
             return;
         }
         startNew();
-        openComposer(withFocus);
+        openComposer(withFocus, true);
     }
 
     // The next question starts a new conversation. Its draft keeps its words,
     // chips and screenshot; only the focused window's chip is taken afresh.
     function startNew() {
+        cancelListening();
         continuing = "";
         thread = null;
         historyOpen = false;
@@ -618,16 +442,15 @@ Singleton {
     }
 
     function toggleComposer() {
-        if ((composing || historyOpen) && focusRequested && !listening)
+        if ((composing || historyOpen) && present && focusRequested && !listening)
             closeBox();
         else if (busy && present && !composing && !historyOpen) {
-            // While he works, Super+I opens the working box to ask something
+            // During a task, Super+I opens the working box to ask something
             // else meanwhile, and closes it again.
             if (workingOpen && focusRequested) {
                 workingOpen = false;
                 focusRequested = false;
             } else {
-                untuck();
                 workingOpen = true;
                 focusRequested = true;
                 focusComposer();
@@ -645,18 +468,12 @@ Singleton {
         notice = "";
     }
 
-    // The empty box a hover opened closes again once the pointer leaves.
-    function hoverEnded() {
-        if (composing && !focusRequested && draft.trim() === "" && !listening
-                && !transcribing && !screenAttached && !capturing)
-            closeComposer();
-    }
-
-    // A click elsewhere: History closes with the rest of the box.
     function focusLost() {
-        if (historyOpen)
+        focusRequested = false;
+        if (!listening && !transcribing) {
             closeHistory();
-        hoverEnded();
+            closeComposer();
+        }
     }
 
     function closeReply() {
@@ -666,6 +483,9 @@ Singleton {
     }
 
     function closeBox() {
+        if (listening || transcribing)
+            cancelListening();
+        workingOpen = false;
         closeComposer();
         closeReply();
         closeHistory();
@@ -677,74 +497,18 @@ Singleton {
         closeBox();
         Updates.closeWhatsNew();
         // Release the overlay's focus and input region before showing the
-        // review window. The turn stays available on the character.
+        // review window. The turn stays available in history.
         Qt.callLater(Updates.show);
     }
 
-    // His menu's New question: an empty box for a new conversation, also
-    // over a reply not yet seen. While a question runs, its box, as a click.
+    // Start clean unless there is still a decision or a job in progress.
     function newQuestion() {
-        untuck();
         if (busy) {
             openFresh(true);
             return;
         }
         startNew();
         openComposer(true);
-    }
-
-    // When a click on him last opened something: a second click right after
-    // it (a habitual double click) leaves that open (clickIgnored).
-    property double clickOpenedAt: 0
-
-    function characterClicked() {
-        stir();
-        const now = Date.now();
-        if (AssistantHelpers.clickIgnored(clickOpenedAt, now, Application.styleHints.mouseDoubleClickInterval))
-            return;
-        clickOpenedAt = 0;
-        if (Settings.assistantTuck !== "") {
-            untuck();
-            clickOpenedAt = now;
-            return;
-        }
-        if (attentionConversation !== "" && !busy) {
-            openFresh(true);
-            clickOpenedAt = now;
-            return;
-        }
-        if (unread && hasReply) {
-            unread = false;
-            closeComposer();
-            closeHistory();
-            replyOpen = true;
-            if (turn && turn.status === "completed")
-                magicEvent("reply");
-            clickOpenedAt = now;
-            return;
-        }
-        unread = false;
-        if (historyOpen) {
-            closeBox();
-            return;
-        }
-        if (busy && !composing) {
-            workingOpen = !workingOpen;
-            if (workingOpen)
-                clickOpenedAt = now;
-            return;
-        }
-        if (composing && focusRequested && draft.trim() === "")
-            closeComposer();
-        else if (composing) {
-            // The box a hover opened takes the keyboard, as it was, and a
-            // double click's second click leaves it open.
-            openComposer(true);
-            clickOpenedAt = now;
-        } else {
-            openFresh(true);
-            clickOpenedAt = now;
-        }
     }
 
     // Continues the conversation of the answer on screen.
@@ -944,6 +708,7 @@ Singleton {
         if (!available)
             return;
         bringOut();
+        cancelListening();
         historyOpen = true;
         confirmingClear = false;
         focusRequested = true;
@@ -977,9 +742,11 @@ Singleton {
 
     // A row in History or under the suggestions.
     function openConversation(id) {
+        cancelListening();
         closeHistory();
         replyOpen = false;
         if (busy && id === busyConversation) {
+            bringOut();
             // Its question is still running: the pill shows it.
             continuing = id;
             composing = false;
@@ -1105,7 +872,10 @@ Singleton {
         interval: AssistantHelpers.HOLD_MS
         onTriggered: {
             if (root.voiceAvailable && !root.busy) {
-                root.openComposer(false);
+                root.closeHistory();
+                if (!root.composing && !root.replyOpen)
+                    root.startNew();
+                root.openComposer(true);
                 root.startListening(false);
             } else {
                 root.shortcutHolding = false;
@@ -1121,7 +891,7 @@ Singleton {
     function send(text, aside) {
         const prompt = String(text === undefined ? draft : text).trim();
         // Sending empties the field it came from: the draft, unless the words
-        // came from elsewhere (asked alongside, Ask Whiz).
+        // came from elsewhere (asked alongside, Ask Cybex).
         startTurn(prompt, { aside: aside === true,
             fromDraft: !aside && (text === undefined || prompt === draft.trim()) });
     }
@@ -1130,20 +900,19 @@ Singleton {
     // as for send; `how.again`: Try again's question, with what it was
     // first asked with ({ agent, model, effort, fast }) and without chips
     // or a screenshot (the service deleted the first ones);
-    // `how.standalone`: a question of its own from elsewhere (Ask Whiz, the
+    // `how.standalone`: a question of its own from elsewhere (Ask Cybex, the
     // system check), in a new conversation, which carries nothing the new
     // question's draft holds: the person never saw it go.
     // An aside or a standalone question leaves the conversation in view and
     // its draft as they are.
     function startTurn(prompt, how) {
-        stir();
         const aside = how.aside === true;
         const again = how.again || null;
         const standalone = how.standalone === true;
         const fromDraft = how.fromDraft === true && !standalone;
         // What is attached goes only with the draft's own question.
         const carries = !aside && !again && !standalone;
-        if (prompt === "" || (busy && queue !== null && sideBusy))
+        if (appOnly || prompt === "" || (busy && queue !== null && sideBusy))
             return;
         if (!connected) {
             notice = I18n.tr("The assistant service is not running.");
@@ -1210,7 +979,7 @@ Singleton {
             fast: asked.fast,
             conversation: continued,
             screenshot: shot,
-            // Each image says whether it is a screenshot Whiz took of the
+            // Each image says whether it is a screenshot the assistant took of the
             // desktop; a pasted or dropped picture is the person's own.
             attachments: sent.map(item => Object.assign({ kind: item.kind, label: item.label, path: item.path || "",
                 text: item.text || "" }, item.kind === "image" ? { screenshot: item.screenshot === true } : {})),
@@ -1232,18 +1001,16 @@ Singleton {
         composing = false;
         focusRequested = false;
         replyOpen = false;
-        workingOpen = false;
+        workingOpen = true;
         unread = false;
         closeHistory();
-        if (!aside && !standalone && present && Settings.assistantTuck === "")
-            magicEvent("send");
-        else if (standalone && Settings.assistantTuck === "")
-            magicEvent("receive");
         const wasBusy = busy;
         request("turn.start", params, (result, error) => {
             if (error) {
+                if (!root.busy)
+                    root.workingOpen = false;
                 root.notice = error.code === -32001
-                    ? I18n.tr("Whiz is still working on another question.")
+                    ? I18n.tr("Another question is in progress.")
                     : error.message || I18n.tr("The assistant could not start.");
                 // A conversation deleted meanwhile: the question starts a new one.
                 const gone = error.code === -32002;
@@ -1290,7 +1057,7 @@ Singleton {
                     root.setDraftFor(owner, prompt);
                 if (lost)
                     root.notice = I18n.tr("That conversation was deleted. Ask the question again in a new one.");
-                // The working box stays while Whiz works on another question
+                // The working box stays while the assistant works on another question
                 // in the conversation in view.
                 if (!root.busy || (root.continuing !== "" && root.continuing !== root.busyConversation))
                     root.composing = true;
@@ -1300,7 +1067,7 @@ Singleton {
             }
             if (result.queued) {
                 root.queue = result.queued;
-                root.notice = I18n.tr("Up next: Whiz asks this once he is free.");
+                root.notice = I18n.tr("Queued until the current task finishes.");
                 return;
             }
             if (result.turn)
@@ -1309,7 +1076,7 @@ Singleton {
                 root.adoptSide(result.turn);
                 return;
             }
-            // The box reopened by a hover continues this conversation.
+            // The reply continues this conversation.
             root.continuing = result.turn ? result.turn.conversation || "" : "";
             root.thread = null;
             root.adopt(result.turn);
@@ -1356,7 +1123,7 @@ Singleton {
         startTurn(systemCheckQuestion, { standalone: true });
     }
 
-    // `cybexos-runtime ipc assistant ask` and the launcher's Ask Whiz: a
+    // `cybexos-runtime ipc assistant ask` and the launcher's Ask Cybex: a
     // question of its own, in a new conversation, without the chips or
     // screenshot a draft holds.
     function ask(text) {
@@ -1454,7 +1221,7 @@ Singleton {
             if (error)
                 root.notice = error.message;
             else if (result.waiting)
-                root.notice = I18n.tr("Whiz runs it as soon as he is free.");
+                root.notice = I18n.tr("The routine will run when the current task finishes.");
         });
     }
 
@@ -1479,7 +1246,7 @@ Singleton {
     }
 
     // Continues the same Claude Code or Codex session in Kitty, for work that
-    // outgrows a box under a character: the conversation given, else the
+    // outgrows the panel: the conversation given, else the
     // answer's.
     function handoff(id) {
         const conversation = id || (turn ? turn.conversation || "" : "");
@@ -1628,8 +1395,14 @@ Singleton {
             refreshAuth();
             return;
         }
-        if (!voiceAvailable || listening || transcribing || busy)
+        if (!voiceAvailable || listening || transcribing || busy || voiceStartGuard.running)
             return;
+        if (Dictation.busy || Dictation.sessionActive) {
+            notice = I18n.tr("Finish dictation first.");
+            return;
+        }
+        voiceStartGuard.restart();
+        transcriptPath = scratchDir + "/voice-" + Date.now() + ".txt";
         listening = true;
         endedByDaemon = false;
         voiceLatched = latched === true;
@@ -1645,6 +1418,29 @@ Singleton {
         transcriptTimeout.stop();
     }
 
+    Timer {
+        id: voiceStartGuard
+        interval: 4000
+        onTriggered: {
+            const cancelled = root.pendingVoiceCommand === "cancel";
+            root.pendingVoiceCommand = "";
+            if (cancelled) {
+                root.removeTranscript(root.cancelledRecording);
+                root.cancelledRecording = "";
+            } else {
+                root.cancelListening();
+                root.notice = I18n.tr("The microphone stopped. Try again.");
+            }
+        }
+    }
+
+    function finishRecording(command) {
+        if (voiceStartGuard.running)
+            pendingVoiceCommand = command;
+        else
+            Quickshell.execDetached(["voxtype", "record", command]);
+    }
+
     function stopListening(sendWhenDone) {
         if (!listening)
             return;
@@ -1652,7 +1448,7 @@ Singleton {
         voiceLatched = false;
         transcribing = true;
         sendAfterTranscript = sendWhenDone === true;
-        Quickshell.execDetached(["voxtype", "record", "stop"]);
+        finishRecording("stop");
         Dictation.refresh();
         transcriptTimeout.restart();
         transcriptCheck.restart();
@@ -1665,7 +1461,10 @@ Singleton {
         transcribing = false;
         voiceLatched = false;
         transcriptTimeout.stop();
-        Quickshell.execDetached(["voxtype", "record", "cancel"]);
+        if (voiceStartGuard.running || Dictation.state !== "idle")
+            cancelledRecording = transcriptPath;
+        finishRecording("cancel");
+        clearRecording();
     }
 
     function toggleMicrophone() {
@@ -1680,6 +1479,20 @@ Singleton {
         target: Dictation
 
         function onStateChanged() {
+            if (Dictation.state === "idle" && root.cancelledRecording !== "") {
+                root.removeTranscript(root.cancelledRecording);
+                root.cancelledRecording = "";
+            }
+            if (voiceStartGuard.running && Dictation.state !== "idle") {
+                voiceStartGuard.stop();
+                const pending = root.pendingVoiceCommand;
+                root.pendingVoiceCommand = "";
+                if (pending !== "") {
+                    root.finishRecording(pending);
+                    if (pending === "stop")
+                        transcriptCheck.restart();
+                }
+            }
             if (root.listening && Dictation.state === "transcribing") {
                 // Voxtype ended the recording itself, at its length limit:
                 // the words still arrive, for the person to send.
@@ -1690,8 +1503,7 @@ Singleton {
                 transcriptTimeout.restart();
             } else if (root.transcribing && Dictation.state === "idle") {
                 transcript.reload();
-            } else if (root.listening && Dictation.state === "idle"
-                    && Date.now() - root.listenStartedAt > 1500) {
+            } else if (root.listening && Dictation.state === "idle" && !voiceStartGuard.running) {
                 // A live recording that Voxtype ended at its length limit goes
                 // straight back to idle with its words on disk; a dropped one
                 // (a device error, or Voxtype restarting) leaves none.
@@ -1711,7 +1523,7 @@ Singleton {
         id: transcriptCheck
         interval: 1500
         onTriggered: {
-            if (root.transcribing && Dictation.state === "idle")
+            if (root.transcribing && Dictation.state === "idle" && !voiceStartGuard.running)
                 transcript.reload();
         }
     }
@@ -1725,11 +1537,11 @@ Singleton {
     }
 
     function transcribed(words) {
-        if (!transcribing)
+        if (!transcribing || voiceStartGuard.running || Dictation.state !== "idle")
             return;
         transcribing = false;
         transcriptTimeout.stop();
-        Quickshell.execDetached(["rm", "-f", "--", transcriptPath, transcriptPath + ".wav"]);
+        clearRecording();
         const dropped = endedByDaemon;
         endedByDaemon = false;
         if (words === "") {
@@ -1749,14 +1561,15 @@ Singleton {
         onTriggered: {
             if (root.transcribing) {
                 root.transcribing = false;
+                root.clearRecording();
                 root.notice = I18n.tr("Transcription took too long.");
             }
         }
     }
 
     // ---- screen context ----------------------------------------------------------
-    // One screenshot of the display the character is on, taken with the
-    // character hidden; it travels with the next question only.
+    // One screenshot of the display the panel is on, taken with the
+    // panel hidden; it travels with the next question only.
     function attachScreen() {
         if (!Settings.assistantScreenContext || capturing || screenName === "" || !askReady)
             return;
@@ -1793,7 +1606,7 @@ Singleton {
     }
 
     // Long enough for the compositor to present a frame without the
-    // character before grim reads the output.
+    // panel before grim reads the output.
     Timer {
         id: captureDelay
         interval: 160
@@ -1808,7 +1621,7 @@ Singleton {
         }
     }
 
-    // The character stays hidden while capturing, so a capture that hangs
+    // The panel stays hidden while capturing, so a capture that hangs
     // must not hide it for good.
     Timer {
         id: captureTimeout
@@ -1921,7 +1734,7 @@ Singleton {
         attachments = [];
     }
 
-    // The focused window's app and title, as Whiz's box opens over it. The box
+    // The focused window's app and title, as the assistant panel opens over it. The box
     // is a layer, not a window, so the focus is still the person's window.
     function attachWindow() {
         const chip = windowChip();
@@ -1967,7 +1780,7 @@ Singleton {
         }
     }
 
-    // Files dropped on Whiz or the box. Images travel as pictures, copied to
+    // Files dropped on the panel. Images travel as pictures, copied to
     // the scratch folder the service empties; anything else as text, which
     // the service reads and refuses when it is not.
     function attachUrls(urls) {
@@ -1976,7 +1789,7 @@ Singleton {
         if (paths.length === 0)
             return;
         // A file dropped on the open reply joins that conversation. Dropped
-        // on him while he works, it waits with the draft of the conversation
+        // on the panel during a task, it waits with the draft of the conversation
         // at work, for the next question there, whatever is in view; the
         // working box shows no chips and a question asked in it carries none
         // (send).
@@ -2018,8 +1831,6 @@ Singleton {
             notice = I18n.tr("Attached to your next question in this conversation.");
         if (chips.length === 0)
             return;
-        if (Settings.assistantTuck === "")
-            magicEvent("drop");
         fileSizes.owner = owner;
         fileSizes.chips = chips;
         fileSizes.running = false;
@@ -2161,21 +1972,20 @@ Singleton {
         }
     }
 
-    // "Ask Whiz" from a notification, Software Update or the system check:
+    // "Ask Cybex" from a notification, Software Update or the system check:
     // the box opens with what that place knows attached and the question
     // typed, ready to send or change. Nothing is sent yet.
     // It is a new question, as New question opens one, never the last
     // conversation, and it keeps every unsent draft: other conversations'
     // stay with them, and words already in a new one's field stay above it.
-    // While he works it lands in the working box's own field, which is the
+    // During a task it lands in the working box's own field, which is the
     // one in view; when that cannot take it, it waits in a new conversation.
     function askWith(question, item) {
         if (!available)
             return;
         bringOut();
-        untuck();
-        // While he works the question lands in the working box: it opens.
-        workingOpen = true;
+        // During a task the question lands in the working box: it opens.
+        workingOpen = busy;
         if (busy && canAskAside) {
             closeComposer();
             closeHistory();
@@ -2192,7 +2002,7 @@ Singleton {
             attach(item);
         draft = AssistantTurnViews.withQuestion(draft, question);
         if (busy) {
-            notice = I18n.tr("Your question waits in a new conversation until Whiz is free.");
+            notice = I18n.tr("Your question is saved in a new conversation.");
             return;
         }
         openComposer(true);
@@ -2228,7 +2038,7 @@ Singleton {
         }
     }
 
-    // Whether Ask Whiz may be offered: the service can take a question now.
+    // Whether Ask Cybex may be offered: the service can take a question now.
     readonly property bool canAsk: available && connected && !GameMode.active
 
     // ---- the suggestion that fits the moment --------------------------------------------
@@ -2285,7 +2095,7 @@ Singleton {
         }
     }
 
-    // The update that failed, for Ask Whiz: what Software Update knows of it.
+    // The update that failed, for Ask Cybex: what Software Update knows of it.
     function updateFailureText() {
         const deployment = Updates.deployment || {};
         return [I18n.format("State: %1", [deployment.state || ""]),
@@ -2300,41 +2110,6 @@ Singleton {
             label: Updates.projectVersion !== "" ? I18n.format("Update · %1", [Updates.projectVersion])
                 : I18n.tr("Software Update"),
             detail: I18n.tr("failed"), text: updateFailureText() });
-    }
-
-    // ---- tucked behind an edge -------------------------------------------------------
-    function tuckTo(side) {
-        if (Settings.assistantTuck !== side)
-            Settings.set("assistantTuck", side);
-        closeBox();
-    }
-
-    // Back out from behind the edge, standing just inside it.
-    function untuck() {
-        const side = Settings.assistantTuck;
-        if (side === "")
-            return;
-        Settings.set("assistantTuck", "");
-        if (screen)
-            moveTo(screen.name, side === "left" ? AssistantHelpers.EDGE * 2
-                : screen.width - characterSize - AssistantHelpers.EDGE * 2, Settings.assistantY);
-    }
-
-    // ---- what resting the pointer on him shows ---------------------------------------
-    readonly property var status: {
-        if (!connected)
-            return { title: I18n.tr("Asleep"), detail: I18n.tr("The assistant service is not running") };
-        if (waiting)
-            return { title: I18n.tr("Waiting for you"), detail: approvals.length > 0 ? approvals[0].title || "" : "" };
-        if (busy)
-            return { title: I18n.tr("Working"), detail: turn ? turn.prompt || "" : "" };
-        if (attentionConversation !== "") {
-            const row = conversations.find(entry => entry.id === attentionConversation);
-            return { title: I18n.tr("A routine found something"), detail: row ? row.title : "" };
-        }
-        if (unread && hasReply)
-            return { title: I18n.tr("Reply ready"), detail: turn ? turn.prompt || "" : "" };
-        return { title: I18n.tr("Ask me anything"), detail: "" };
     }
 
     // ---- desktop tools ---------------------------------------------------------------
@@ -2429,12 +2204,8 @@ Singleton {
         }
     }
 
-    // Whether the box would be in view on the screen the person is using:
-    // he is on screen (out, on the workspace shown, no full-screen window or
-    // game over him) and not tucked behind an edge.
     function boxInView() {
-        return present && Settings.assistantTuck === ""
-            && (!Screens.focused || !screen || Screens.focused.name === screen.name);
+        return present && !capturing && (!Screens.focused || !screen || Screens.focused.name === screen.name);
     }
 
     // ---- streamed words --------------------------------------------------------------
@@ -2498,6 +2269,10 @@ Singleton {
     // Takes the service's snapshot of the current turn, and reacts to the
     // moment it finishes.
     function adopt(next) {
+        const wasVisible = boxInView();
+        // Replacing a running turn with its result briefly hides the
+        // working panel. Keep its keyboard only for a visible reply.
+        const hadFocus = wasVisible && workingOpen && focusRequested;
         if (next)
             dropDeltas(next.id);
         const previous = turn;
@@ -2506,25 +2281,24 @@ Singleton {
             addedWidgets = [];
         if (!next)
             return;
-        const wasActive = previous !== null && previous.id === next.id && AssistantHelpers.active(previous);
+        const same = previous !== null && previous.id === next.id;
+        const wasActive = same && AssistantHelpers.active(previous);
+        if (same && AssistantHelpers.finished(previous) && appOnly) {
+            workingOpen = replyOpen;
+            replyOpen = false;
+            return;
+        }
         if (next.status === "waiting" && !(previous && previous.id === next.id && previous.status === "waiting")) {
             if (AssistantHelpers.notifies(Settings.assistantNotify, "waiting", boxInView(), 0))
                 notifyTurn(next, "waiting");
-            // A question nobody can see waits forever; bring the character
-            // out. On another workspace he stays there: the notification and
-            // the bar's clock say he waits.
-            untuck();
-            if (!Settings.assistantShown)
-                show(Screens.focused ? Screens.focused.name : "", true);
-            if (present && Settings.assistantTuck === "")
-                magicEvent("approval");
         }
         if (!wasActive || !AssistantHelpers.finished(next))
             return;
         // Its transcript now has the answer.
         if (next.conversation === continuing)
             thread = null;
-        if (next.status === "stopped") {
+        const appFinished = AssistantHelpers.appWorking(previous);
+        if (next.status === "stopped" && !appFinished) {
             // The stopped question back in its field, unless words were typed
             // there meanwhile (Try again leaves the field as it was).
             if (draftOf(next.conversation || "").trim() === "")
@@ -2533,50 +2307,44 @@ Singleton {
                 ? I18n.tr("Stopped. Undo reverts what it had changed.")
                 : I18n.tr("Stopped. Nothing was changed.");
             replyOpen = (next.undo && next.undo.length > 0) || (next.text || "") !== "";
+            workingOpen = false;
             composing = !replyOpen;
             return;
         }
-        if (!next.routine && AssistantHelpers.notifies(Settings.assistantNotify, "finished", boxInView(),
+        if (!next.routine && appFinished && !wasVisible && Settings.assistantNotify !== "never") {
+            const item = (next.installs || []).find(current => (previous.installs || []).some(old =>
+                old.id === current.id && (old.state === "installing" || old.state === "removing")));
+            if (item) {
+                const name = item.app.name || item.app.id;
+                const text = item.undoError || item.error || (item.state === "undone"
+                    ? I18n.format("%1 removed", [name]) : I18n.format("%1 is ready", [name]));
+                notifyTurn(Object.assign({}, next, { text: text, error: text, prompt: name,
+                    status: item.undoError || item.error ? "failed" : "completed" }), "finished");
+            }
+        } else if (!next.routine && AssistantHelpers.notifies(Settings.assistantNotify, "finished", wasVisible,
                 (next.finishedAt || 0) - (next.startedAt || 0)))
             notifyTurn(next, "finished");
         // A routine's run reports through routine.finished instead.
         if (next.routine) {
+            workingOpen = false;
             replyOpen = false;
             return;
         }
-        // Not on screen (hidden, on another workspace, under a full-screen
-        // window) or tucked behind an edge, he gets the dot instead: the reply
-        // opens when he is back in view (openUnseenReply) or clicked.
-        unread = !present || Settings.assistantTuck !== "";
+        // Background work never interrupts the current window or reads aloud.
+        unread = !workingOpen || !here || GameMode.active || historyOpen || composing;
         replyOpen = !unread;
         workingOpen = false;
-        if (next.status === "completed") {
-            celebrating = true;
-            celebrateTimer.restart();
-            if (!unread)
-                magicEvent("reply");
-            if (Settings.assistantSpeak && !unread)
-                speak();
-        }
-    }
-
-    Timer {
-        id: celebrateTimer
-        interval: 2400
-        onTriggered: root.celebrating = false
+        if (replyOpen && hadFocus)
+            focusRequested = true;
+        if (!appFinished && next.status === "completed" && Settings.assistantSpeak && !unread)
+            speak();
     }
 
     // The side lane's question: shown in the working box under the main one.
     function adoptSide(next) {
         if (next)
             dropDeltas(next.id);
-        const previous = side;
         side = next || null;
-        // An answer alongside is ready while he still works: the working box
-        // opens to show it.
-        if (next && busy && previous && previous.id === next.id && AssistantHelpers.active(previous)
-                && AssistantHelpers.finished(next))
-            workingOpen = true;
     }
 
     function dismissSide() {
@@ -2585,9 +2353,6 @@ Singleton {
     }
 
     // ---- notifications (docs/assistant.md) ----------------------------------------------
-    // Whiz's notification poses, wherever this base installs Cybex OS's shared files.
-    readonly property string posesDir: OsBase.shareDir + "/wiz/notify/"
-
     function notifyTurn(snapshot, moment) {
         const actions = [];
         if (moment === "finished") {
@@ -2598,16 +2363,15 @@ Singleton {
         }
         actions.push("--action=open=" + I18n.tr("Open"));
         const failed = snapshot.status === "failed";
-        const title = moment === "waiting" ? I18n.tr("Whiz needs your answer")
-            : failed ? I18n.format("Whiz could not finish: %1", [snapshot.prompt || ""])
+        const title = moment === "waiting" ? I18n.tr("Ask Cybex needs your answer")
+            : failed ? I18n.format("Could not finish: %1", [snapshot.prompt || ""])
             : I18n.format("Done: %1", [snapshot.prompt || ""]);
         const card = (snapshot.approvals || [])[0];
         const body = moment === "waiting" ? (card ? card.title || "" : I18n.tr("A question is waiting for you."))
             : failed ? snapshot.error || "" : String(snapshot.text || "").replace(/\s+/g, " ").slice(0, 160);
-        const pose = moment === "waiting" ? "needs-input" : failed ? "sorry" : "finished";
         turnNotice.conversation = snapshot.conversation || "";
         turnNotice.running = false;
-        turnNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME, "--icon=" + posesDir + pose + ".png",
+        turnNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME, "--icon=dialog-information",
             "--urgency=" + (moment === "waiting" ? "critical" : "normal")].concat(actions, [title, body]);
         turnNotice.running = true;
     }
@@ -2631,20 +2395,14 @@ Singleton {
     function noticeAction(action, conversation) {
         if (action === "open") {
             if (turn && turn.conversation === conversation && (busy || (hasReply && unread))) {
-                show(Screens.focused ? Screens.focused.name : "");
-                untuck();
-                if (busy)
-                    workingOpen = true;
-                else {
-                    unread = false;
-                    replyOpen = true;
-                    if (turn && turn.status === "completed")
-                        magicEvent("reply");
-                }
+                placePanel(Screens.focused ? Screens.focused.name : "");
+                closeHistory();
+                closeComposer();
+                openFresh(true, true);
             } else if (conversation !== "") {
                 if (attentionConversation === conversation)
                     attentionConversation = "";
-                show(Screens.focused ? Screens.focused.name : "");
+                placePanel(Screens.focused ? Screens.focused.name : "");
                 openConversation(conversation);
             }
         } else if (action.indexOf("add:") === 0) {
@@ -2664,7 +2422,7 @@ Singleton {
         routineNotice.conversation = conversation;
         routineNotice.running = false;
         routineNotice.command = ["notify-send", "--app-name=" + AssistantHelpers.NOTIFY_APP_NAME,
-            "--icon=" + posesDir + (params.attention ? "needs-input" : "finished") + ".png",
+            "--icon=dialog-information",
             "--action=open=" + I18n.tr("Open"),
             params.attention ? I18n.format("%1: something needs you", [routine.title || I18n.tr("Routine")])
                 : I18n.format("%1: all is well", [routine.title || I18n.tr("Routine")]),
@@ -2717,20 +2475,16 @@ Singleton {
         });
     }
 
-    // Opening or closing the box, and typing in it, is using him. The reply
+    // The reply
     // on screen answers in its own conversation: its field is that one's
     // draft, whatever was in view before (an aside, History).
     onReplyOpenChanged: {
-        stir();
         if (replyOpen && !composing && !historyOpen)
             followReply();
     }
-    onHistoryOpenChanged: stir()
-    onDraftChanged: stir()
 
     // Recheck on opening: the person may have signed in or out in a terminal.
     onComposingChanged: {
-        stir();
         if (composing && connected)
             refreshAuth();
         if (composing && continuing !== "" && thread === null)

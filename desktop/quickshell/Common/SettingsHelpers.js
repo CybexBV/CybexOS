@@ -232,7 +232,7 @@ var NOTE_CODEX_EFFORTS = NOTE_CODEX_EFFORT_CHOICES.map(
 var NOTE_CLAUDE_EFFORTS = NOTE_CLAUDE_EFFORT_CHOICES.map(
     function(choice) { return choice.value; });
 
-// The Cybex OS Assistant (docs/assistant.md). "auto" follows the `cybex agent`
+// Ask Cybex, the Cybex OS assistant (docs/assistant.md). "auto" follows the `cybex agent`
 // default when it is one of the two, else whichever is installed. The model
 // and effort lists are the same catalog; "default" leaves the choice to the
 // agent's own configuration. A saved model the list no longer has (a vendor
@@ -243,15 +243,15 @@ var ASSISTANT_AGENTS = ["auto", "claude", "codex"];
 var ASSISTANT_CLAUDE_EFFORTS = ["default"].concat(NOTE_CLAUDE_EFFORTS);
 var ASSISTANT_CODEX_EFFORTS = ["default"].concat(NOTE_CODEX_EFFORTS);
 var ASSISTANT_HISTORY = ["month", "forever", "session"];
-// When Whiz says a question finished or needs an answer (notifications):
-// only while the box is closed, always, or never.
+// When Ask Cybex says a question finished or needs an answer
+// (notifications): only while its panel is closed, always, or never.
 var ASSISTANT_NOTIFY = ["closed", "always", "never"];
-// What resting the pointer on Whiz does: a status line, the box, or nothing.
-var ASSISTANT_HOVER = ["status", "open", "nothing"];
-// How big Whiz stands on the desktop (Assistant.characterSize).
-var ASSISTANT_SIZE = ["small", "medium", "large"];
-// The screen edge Whiz is tucked behind; "" when he stands free.
-var ASSISTANT_TUCK = ["", "left", "right"];
+// What the retired desktop character kept in shell.json: its size, hover,
+// fade, tuck, position, workspace and whether it was out. Ask Cybex is a
+// panel with none of these; a save drops them from the file.
+var RETIRED_KEYS = ["assistantSize", "assistantHover", "assistantFade", "assistantTuck",
+    "assistantTuckHintSeen", "assistantShown", "assistantScreen", "assistantX", "assistantY",
+    "assistantWorkspace", "assistantAllWorkspaces"];
 
 // Group kinds that rest on a visible pill fill rather than transparent
 // furniture. Cluster.qml reads this so the decision lives beside the map.
@@ -514,37 +514,15 @@ function defaults() {
         // Off until enabled: the screen button attaches a screenshot only
         // to the question it was pressed for.
         assistantScreenContext: false,
-        // How long Whiz keeps conversations (cybexos_assistant/history.py):
+        // How long Ask Cybex keeps conversations (cybexos_assistant/history.py):
         // "month" (30 days), "forever", or "session" (never saved to disk).
         assistantHistory: "month",
         // A notification for a question that finished or needs an answer
-        // while the box was not on screen (ASSISTANT_NOTIFY).
+        // while the panel was not on screen (ASSISTANT_NOTIFY).
         assistantNotify: "closed",
-        // Resting the pointer on Whiz shows his status; a click opens the box.
-        assistantHover: "status",
-        // He fades and lets clicks through while the pointer works under him.
-        assistantFade: true,
         // The focused window's app and title go with a new question, as a
         // chip the person can remove.
         assistantWindowContext: true,
-        assistantTuck: "",
-        // The first tuck says where he went (AssistantWindow's tuck hint),
-        // once per person, not once per session.
-        assistantTuckHintSeen: false,
-        // His size: small, medium (the 88 points he always had) or large.
-        assistantSize: "medium",
-        // Where the character was left. Runtime state, persisted so a shell
-        // reload or a new session finds it there; -1 is the default corner.
-        assistantShown: false,
-        assistantScreen: "",
-        assistantX: -1,
-        assistantY: -1,
-        // The Hyprland workspace he stays on, by id; 0 until he is first
-        // placed on one. Runtime state, as where he stands.
-        assistantWorkspace: 0,
-        // On every workspace of his display instead of the one he was
-        // called to.
-        assistantAllWorkspaces: false,
         // The pointer: a theme's directory name ("" for the installation's
         // own), its size and hand, and when Hyprland hides it.
         pointerTheme: "",
@@ -1217,18 +1195,7 @@ function merge(raw) {
         assistantScreenContext: boolIn(parsed.assistantScreenContext, d.assistantScreenContext),
         assistantHistory: enumIn(parsed.assistantHistory, ASSISTANT_HISTORY, d.assistantHistory),
         assistantNotify: enumIn(parsed.assistantNotify, ASSISTANT_NOTIFY, d.assistantNotify),
-        assistantHover: enumIn(parsed.assistantHover, ASSISTANT_HOVER, d.assistantHover),
-        assistantFade: boolIn(parsed.assistantFade, d.assistantFade),
         assistantWindowContext: boolIn(parsed.assistantWindowContext, d.assistantWindowContext),
-        assistantTuck: enumIn(parsed.assistantTuck, ASSISTANT_TUCK, d.assistantTuck),
-        assistantTuckHintSeen: boolIn(parsed.assistantTuckHintSeen, d.assistantTuckHintSeen),
-        assistantSize: enumIn(parsed.assistantSize, ASSISTANT_SIZE, d.assistantSize),
-        assistantShown: boolIn(parsed.assistantShown, d.assistantShown),
-        assistantScreen: textIn(parsed.assistantScreen, 64, d.assistantScreen),
-        assistantX: intIn(parsed.assistantX, -1, 32768, 1, d.assistantX),
-        assistantY: intIn(parsed.assistantY, -1, 32768, 1, d.assistantY),
-        assistantWorkspace: intIn(parsed.assistantWorkspace, -2147483648, 2147483647, 1, d.assistantWorkspace),
-        assistantAllWorkspaces: boolIn(parsed.assistantAllWorkspaces, d.assistantAllWorkspaces),
         pointerTheme: pointerThemeIn(parsed.pointerTheme),
         pointerSize: enumIn(parsed.pointerSize, POINTER_SIZE_IDS, d.pointerSize),
         pointerLeftHanded: boolIn(parsed.pointerLeftHanded, d.pointerLeftHanded),
@@ -1315,7 +1282,11 @@ function rebaseDocuments(base, desired, current, path) {
 // A retired widget's layout entries and options are not a newer schema's
 // fields to carry along: they belong to a widget this shell no longer has.
 // A widget that became a plugin keeps its options for the plugin to import.
+// The retired character's keys (RETIRED_KEYS) go the same way.
 function dropRetired(document) {
+    RETIRED_KEYS.forEach(function(key) {
+        delete document[key];
+    });
     if (document.mods && typeof document.mods === "object") {
         ["left", "center", "right"].forEach(function(col) {
             if (Array.isArray(document.mods[col]) || document.mods[col] instanceof Array)
@@ -1360,6 +1331,7 @@ var exported = {
     PALETTE_MODES: PALETTE_MODES,
     MODULE_IDS: MODULE_IDS,
     RETIRED_MODULE_IDS: RETIRED_MODULE_IDS,
+    RETIRED_KEYS: RETIRED_KEYS,
     PLUGIN_WIDGET_IDS: PLUGIN_WIDGET_IDS,
     MODULE_GROUPS: MODULE_GROUPS,
     NOTIFICATION_GROUPS: NOTIFICATION_GROUPS,

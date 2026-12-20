@@ -383,7 +383,7 @@ Singleton {
             unsnooze(current.sourceKey);
             return;
         }
-        if (action.kind === "ask-wiz") {
+        if (action.kind === "ask-cybex") {
             const summary = current.displaySummary || current.summary || "";
             Assistant.askWith(I18n.format("Why did this happen: “%1”?", [summary]), { kind: "text",
                 label: I18n.format("Notification · %1", [current.displayAppName || current.appName || ""]),
@@ -421,12 +421,12 @@ Singleton {
             return [];
         // Every sender action: the card shows two and keeps the rest under More.
         let result = entry.live ? Helpers.senderActions(entry.actions) : [];
-        // Something went wrong: Whiz can be asked about it (docs/assistant.md).
+        // Something went wrong: Ask Cybex can explain it (docs/assistant.md).
         // (A singleton the notification tests do not load.)
         if (typeof Assistant !== "undefined" && Assistant.canAsk && !AssistantHelpers.ownNotification(entry.appName)
                 && AssistantHelpers.looksLikeFailure(entry.summary,
                 entry.body, entry.urgency === NotificationUrgency.Critical))
-            result.unshift({ kind: "ask-wiz", text: I18n.tr("Ask Whiz") });
+            result.unshift({ kind: "ask-cybex", text: I18n.tr("Ask Cybex") });
         if (!entry.restored) {
             for (const code of (entry.codes || []).slice(0, 2))
                 result.push({ kind: "copy-code", text: I18n.tr("Copy verification code"), value: code });

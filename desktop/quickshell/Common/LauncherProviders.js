@@ -936,7 +936,7 @@ function groupLabels(rows) {
     return labels;
 }
 
-// ---- Ask Whiz ------------------------------------------------------------
+// ---- Ask Cybex -----------------------------------------------------------
 // A plain Apps query that matches nothing is offered to the assistant as a
 // question: one row, never under a prefix or in a prompt, which keep their
 // own empty states. It is offered only while the assistant can take a
@@ -953,8 +953,10 @@ function askRows(query, assistant) {
     return [{
         providerId: "assistant",
         kind: "ask",
-        title: "Ask Whiz",
-        // The quoted line under the title. The question goes as typed.
+        title: "Ask Cybex",
+        glyph: "assistant",
+        // The question on one line; the launcher shows why it is offered
+        // instead (LauncherProviders.qml). The question goes as typed.
         subtitle: oneLine(question).slice(0, ASK_PREVIEW_LIMIT),
         question: question,
         highlight: false

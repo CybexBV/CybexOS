@@ -13,6 +13,9 @@ FINAL = ("completed", "stopped", "failed")
 STOPPED_MESSAGE = "The person stopped this request."
 DECLINED_MESSAGE = ("The person declined this action. Do not retry it; explain what you wanted "
                     "to do so they can decide.")
+INSTALL_DECLINED_MESSAGE = ("The person chose not to install {name} now (Not now on its review card). Do "
+                            "not install or propose it again unless they ask; say in one sentence that "
+                            "nothing was installed.")
 LOOK_ONLY_MESSAGE = ("This question may only look, because another one is still running. Say in one "
                      "sentence what you would change and stop; Cybex OS asks it again, with changes "
                      "allowed, when the other one is done.")
@@ -31,6 +34,22 @@ def looks(decision):
     return decision.action == "allow" and not decision.paths and not decision.step and not decision.changes
 
 
+def installs_shown(installs, changes):
+    """The turn's installs as the shell shows them: an install whose change
+    was undone since reads "undone", and `undoable` follows its change row
+    (changes.py), so Undo is offered only while Undo can work."""
+    rows = {row.get("id"): row for row in changes or []}
+    shown = []
+    for install in installs:
+        item = dict(install, app=dict(install.get("app") or {}))
+        row = rows.get(install.get("change"))
+        item["undoable"] = bool(row and row.get("undoable")) and install.get("state") == "done"
+        if row is not None and row.get("status") == "undone" and install.get("state") == "done":
+            item["state"] = "undone"
+        shown.append(item)
+    return shown
+
+
 class Turn:
     def __init__(self, identifier, agent, prompt, home, memory, publish, screenshot=False,
                  approval_policy="always", conversation=None, lane="main", look_only=False, routine=None,
@@ -42,7 +61,7 @@ class Turn:
         self.prompt = prompt
         self.status = "running"
         self.step = "Thinking"
-        # What kind of work the step is (steps.KINDS), for the character.
+        # What kind of work the step is (steps.KINDS), for the shell to show.
         self.step_kind = steps.THINK
         # A tool request was refused by the ownership rules (policy.deny).
         self.refused = False
@@ -76,8 +95,12 @@ class Turn:
         self.needs_change = False
         # A routine's verdict: whether its findings need the person.
         self.attention = None
-        # "What Whiz did": one entry per tool (steps.py).
+        # "What the assistant did": one entry per tool (steps.py).
         self.steps = []
+        # Apps the person approved on a review card, with how each install
+        # went (desktop_tools.py): the card that follows Review.
+        self.installs = []
+        self.suggested_setting = ""
         # Routines this question created, for the reply's card.
         self.routines = []
         self._publish = publish
@@ -99,6 +122,8 @@ class Turn:
             "undo": sorted({row.get("path") or "~/.config/cybexos/shell.json" for row in changes
                             if row.get("undoable") and row.get("kind") in ("setting", "file", "plugin")}),
             "changes": changes, "steps": list(self.steps), "routines": list(self.routines),
+            "suggestedSetting": self.suggested_setting,
+            "installs": installs_shown(self.installs, changes),
             "plugins": list(self.plugins), "staged": self.staged, "screenshot": self.screenshot,
             "resumable": resumable, "conversation": self.conversation, "lane": self.lane,
             "lookOnly": self.look_only, "needsChange": self.needs_change,

@@ -4,8 +4,6 @@ import "Common"
 import "Common/LauncherNavigation.js" as Navigation
 import "Common/LauncherProviders.js" as ProviderHelpers
 import "Common/Monogram.js" as Monogram
-import "Common/WandArcHelpers.js" as WandArcHelpers
-import "Assistant"
 import "Popovers"
 
 // The command palette: a large query field, the All · Apps · Files ·
@@ -43,9 +41,6 @@ Surface {
     readonly property int resultIconSize: Theme.scaled(34)
     // A selected clipboard image grows its row to show the picture under it.
     readonly property int previewRowHeight: rowHeight * 4
-    // Whiz's row, when nothing matched, has room for him and two lines.
-    readonly property int askRowHeight: Theme.scaled(58)
-    readonly property int askWizSize: Theme.scaled(52)
     readonly property int fullHeight: padding * 2 + tabHeight + searchHeight
         + visibleRows * rowHeight + listPad * 2 + footHeight
     property int selected: 0
@@ -60,10 +55,9 @@ Surface {
     readonly property bool argumentMode: LauncherProviders.argumentMode
     readonly property var selectedRow: rows[selected] || null
     readonly property bool selectedPreview: !!(selectedRow && selectedRow.thumbnail)
-    // Nothing matched: Whiz's row comes first, and the All tab may still
-    // offer the words to Files under him.
+    // Nothing matched: the Ask Cybex row comes first, and the All tab may
+    // still offer the words to Files under it.
     readonly property bool asking: rows.length > 0 && rows[0].kind === "ask"
-    readonly property string askQuote: asking ? rows[0].subtitle : ""
     readonly property string searchPlaceholder: argumentMode
         ? (pendingAction.argument ? I18n.tr(pendingAction.argument.placeholder) : I18n.tr("Search web apps"))
         : ({
@@ -551,8 +545,7 @@ Surface {
             anchors.topMargin: root.rows.length > 0 ? root.listPad : 0
             width: root.splitPreviewActive ? root.listColumnWidth : parent.width
             height: Math.min(Math.min(root.visibleRows * root.rowHeight, root.rows.length * root.rowHeight
-                    + (root.selectedPreview ? root.previewRowHeight - root.rowHeight : 0)
-                    + (root.asking ? root.askRowHeight - root.rowHeight : 0)),
+                    + (root.selectedPreview ? root.previewRowHeight - root.rowHeight : 0)),
                 root.availableHeight > 0 ? Math.max(0, root.availableHeight - root.padding * 2 - root.tabHeight - root.searchHeight - root.footHeight - root.listPad * 2) : root.visibleRows * root.rowHeight)
             clip: true
 
@@ -622,8 +615,8 @@ Surface {
                 // Only the selected image shows its picture; every other row
                 // keeps the single-line height.
                 readonly property bool previewing: isSelected && !!modelData.thumbnail
-                // Nothing matched, and this row offers the query to Whiz, who
-                // is drawn over it (below).
+                // Nothing matched, and this row offers the query to Ask Cybex:
+                // its mark on an accent tile and the Enter key at its end.
                 readonly property bool asking: modelData.kind === "ask"
                 readonly property string iconUrl: modelData.thumbnail
                     ? modelData.thumbnail : LauncherProviders.iconSource(modelData.icon)
@@ -641,8 +634,7 @@ Surface {
                     ? "" : String(modelData.subtitle || "")
                 readonly property var keys: LauncherProviders.shortcutKeys(modelData)
                 width: resultList.width
-                height: asking ? root.askRowHeight
-                    : previewing ? root.previewRowHeight : root.rowHeight
+                height: previewing ? root.previewRowHeight : root.rowHeight
 
                 // The selected result lies on a soft accent wash with an accent
                 // rule at its leading edge, so it reads at a glance without a
@@ -657,7 +649,7 @@ Surface {
                 }
 
                 Rectangle {
-                    visible: resultRow.isSelected && !resultRow.asking
+                    visible: resultRow.isSelected
                     x: 0
                     y: Math.round((Math.min(parent.height, root.rowHeight) - height) / 2)
                     width: Theme.scaled(3)
@@ -668,7 +660,6 @@ Surface {
 
                 Item {
                     id: resultIcon
-                    visible: !resultRow.asking
                     x: Theme.scaled(14)
                     y: Math.round((root.rowHeight - height) / 2)
                     width: root.resultIconSize
@@ -689,7 +680,8 @@ Surface {
                         visible: resultRow.iconUrl === "" || iconImage.status === Image.Error
                         anchors.fill: parent
                         radius: Theme.scaled(9)
-                        color: resultRow.showsMonogram ? resultRow.monogram.fill : Theme.chip
+                        color: resultRow.showsMonogram ? resultRow.monogram.fill
+                            : resultRow.asking ? Theme.accentBgSoft : Theme.chip
 
                         Sym {
                             anchors.centerIn: parent
@@ -697,7 +689,8 @@ Surface {
                             name: resultRow.modelData.glyph || root.provider.glyph
                             size: Theme.iconMedium
                             animateColor: false
-                            color: resultRow.isSelected ? Theme.textHi : Theme.textMid
+                            color: resultRow.asking ? Theme.accentText
+                                : resultRow.isSelected ? Theme.textHi : Theme.textMid
                         }
 
                         Text {
@@ -722,7 +715,6 @@ Surface {
                 }
 
                 Column {
-                    visible: !resultRow.asking
                     x: resultIcon.x + resultIcon.width + Theme.scaled(12)
                     y: Math.round((root.rowHeight - height) / 2)
                     width: Math.max(0, parent.width - x - Theme.scaled(14)
@@ -755,10 +747,9 @@ Surface {
                 // The keys that open this row today (read from the live
                 // keybindings), else an action's group ("Capture"), or
                 // "Action" where one joins the All results; a pin glyph on a
-                // pinned clipboard entry.
+                // pinned clipboard entry; Enter on the Ask Cybex row.
                 Row {
                     id: trailing
-                    visible: !resultRow.asking
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.scaled(14)
                     y: Math.round((root.rowHeight - height) / 2)
@@ -782,6 +773,12 @@ Surface {
                         font.pixelSize: Theme.typography.metadata
                         font.weight: Theme.weightMedium
                         color: Theme.textDim
+                    }
+
+                    Keycap {
+                        visible: resultRow.asking
+                        anchors.verticalCenter: parent.verticalCenter
+                        label: "Enter" // i18n: untranslated (key name)
                     }
 
                     Sym {
@@ -824,17 +821,6 @@ Surface {
                     }
                 }
             }
-        }
-
-        // Whiz over the list's one row when nothing matched, the row under
-        // him keeping the highlight and the pointer. He outlives the row:
-        // every key rebuilds the list, and typing on past a miss must not
-        // rebuild him with it.
-        Loader {
-            active: root.asking
-            width: resultList.width
-            height: root.askRowHeight
-            sourceComponent: AskWiz {}
         }
 
         // The fade spans most of a row, so a list that goes on below reads
@@ -962,122 +948,6 @@ Surface {
             font.pixelSize: Theme.typography.metadata
             font.weight: Theme.weightMedium
             color: Theme.textDim
-        }
-    }
-
-    // ---- Ask Whiz --------------------------------------------------------
-    // The launcher's one two-line row: a query nothing matched, offered to
-    // the assistant (LauncherProviders.askRows). Whiz is curious beside his
-    // name, hands out for what is handed to him, the query is quoted under
-    // it, and Enter hands it over. His hands move once as the row appears,
-    // then he holds still but for a blink; nothing loops while the launcher
-    // is open.
-    component AskWiz: Item {
-        id: askRow
-
-        // One quick horizontal spark across the row the first time a search
-        // misses; never loops while the user keeps typing.
-        Timer {
-            id: askCastTimer
-            interval: 45
-            running: true
-            onTriggered: {
-                if (!askRow.visible || askRow.width <= 0 || askWiz.width <= 0 || enterKey.width <= 0)
-                    return;
-                const spec = WandArcHelpers.directArc({
-                    charRect: { x: askWiz.x, y: askWiz.y, width: askWiz.width, height: askWiz.height },
-                    targetPoint: { x: enterKey.x + enterKey.width * 0.5, y: enterKey.y + enterKey.height * 0.5 },
-                    cardRect: { x: 0, y: 0, width: askRow.width, height: askRow.height },
-                    origin: "star",
-                    facing: 1,
-                    lift: Theme.scaled(7),
-                    sweepDir: 2,
-                    margin: Theme.scaled(12),
-                    rig: WizArt.wiz
-                });
-                if (askArc.cast(spec, { color: Theme.accent, radius: Theme.rowRadius, duration: 720 }))
-                    askWiz.nudgeStar();
-            }
-        }
-
-        // A touch below the middle: his hat's tip reaches higher above the
-        // middle than his feet reach below it.
-        Wiz {
-            id: askWiz
-            x: Theme.scaled(4)
-            y: Math.round((parent.height - height) / 2) + Theme.scaled(2)
-            width: root.askWizSize
-            height: root.askWizSize
-            pose: "curious"
-        }
-
-        Column {
-            x: askWiz.x + askWiz.width + Theme.scaled(6)
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, enterKey.x - x - Theme.scaled(10))
-            spacing: Theme.scaled(1)
-
-            Text {
-                width: parent.width
-                text: I18n.tr("Ask Whiz")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.heading
-                font.weight: Theme.weightMedium
-                color: Theme.textHi
-                elide: Text.ElideRight
-            }
-
-            // The quoted query; its closing mark stays after the ellipsis.
-            Row {
-                width: parent.width
-
-                Text {
-                    width: Math.min(implicitWidth, parent.width - closingQuote.implicitWidth)
-                    text: "“" + root.askQuote
-                    textFormat: Text.PlainText
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    color: Theme.textDim
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    id: closingQuote
-                    text: "”"
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    color: Theme.textDim
-                }
-            }
-        }
-
-        Rectangle {
-            id: enterKey
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(12)
-            anchors.verticalCenter: parent.verticalCenter
-            width: enterLabel.implicitWidth + Theme.scaled(12)
-            height: Theme.scaled(20)
-            radius: Theme.scaled(5)
-            color: "transparent"
-            border.width: 1
-            border.color: Theme.hairline
-
-            Text {
-                id: enterLabel
-                anchors.centerIn: parent
-                text: "Enter" // i18n: untranslated (key name)
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightMedium
-                color: Theme.textDim
-            }
-        }
-
-        AssistantMagicArc {
-            id: askArc
-            objectName: "launcherAskArc"
-            z: 5
         }
     }
 }

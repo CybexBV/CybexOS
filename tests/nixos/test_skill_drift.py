@@ -298,7 +298,8 @@ class Guard(unittest.TestCase):
         self.assertEqual(installed['source'], '.')
         self.assertEqual(installed['runtime/quickshell'], 'desktop/quickshell')
         self.assertEqual(installed['defaults/prompt.json'], 'assets/EDM115-newline2.omp.json')
-        self.assertIn('wiz/notify', installed)
+        # Folders the phase only makes (mkdir -p) count as installed too.
+        self.assertIsNone(installed['fastfetch'])
         self.assertIsNone(installed['skill/VERSION'])
 
 if __name__ == '__main__':

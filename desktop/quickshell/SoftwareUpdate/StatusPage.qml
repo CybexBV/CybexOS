@@ -2,18 +2,17 @@ import QtQuick
 import QtQuick.Controls as Controls
 import "../Common"
 import "../Common/Format.js" as Format
-import "../Common/WandArcHelpers.js" as WandArcHelpers
-import "../Assistant" as AssistantUi
 
-// A centred status: Whiz showing how things stand, what is happening, and
+// A centred status: an icon for how things stand, what is happening, and
 // what to do next. The page's buttons, facts and choices follow as its own
 // content; its primary button carries the tone.
 Flickable {
     id: root
 
-    // Whiz's pose (UpdatesHelpers.statusPose), and whether his star stays lit for news.
-    property string pose: "idle"
-    property bool unread: false
+    // The status glyph (UpdatesHelpers.statusIcon) and the page's tone
+    // (accent, ok, warn, error or neutral), which tints its tile.
+    property string glyph: "circle-arrow-up"
+    property string tone: "neutral"
     property string title: ""
     property string body: ""
     property bool busy: false
@@ -21,65 +20,6 @@ Flickable {
     property real progress: -1
     property string progressLabel: ""
     default property alias content: extra.data
-
-    // Single wand gesture when a busy phase starts: curves around the heading
-    // to light up the progress bar briefly, then settles to 0 fps.
-    readonly property string busyCastKey: visible && busy ? title : ""
-    property string lastCastKey: ""
-
-    function scheduleProgressCast() {
-        if (busyCastKey === "") {
-            lastCastKey = "";
-            castDelay.stop();
-            progressArc.stopCast();
-            return;
-        }
-        if (busyCastKey !== lastCastKey) {
-            lastCastKey = busyCastKey;
-            castDelay.restart();
-        }
-    }
-
-    onBusyCastKeyChanged: scheduleProgressCast()
-    Component.onCompleted: scheduleProgressCast()
-
-    Timer {
-        id: castDelay
-        interval: 90
-        onTriggered: {
-            if (!root.visible || !root.busy || track.width <= 0 || updateWiz.width <= 0)
-                return;
-            const charRect = {
-                x: column.x + updateWiz.x,
-                y: column.y + updateWiz.y,
-                width: updateWiz.width,
-                height: updateWiz.height
-            };
-            const targetRect = {
-                x: column.x + track.x,
-                y: column.y + track.y,
-                width: track.width,
-                height: track.height
-            };
-            const entryFrac = root.progress >= 0
-                ? Math.max(0.18, Math.min(0.86, root.progress))
-                : 0.58;
-            const spec = WandArcHelpers.flankedArc({
-                charRect: charRect,
-                targetRect: targetRect,
-                origin: "wand",
-                aim: "below",
-                facing: 1,
-                stageWidth: root.width,
-                flankOffset: Theme.scaled(86),
-                entryFrac: entryFrac,
-                sweepDir: 3,
-                rig: WizArt.wiz
-            });
-            if (progressArc.cast(spec, { color: Theme.accent, radius: track.radius, duration: 1220 }))
-                updateWiz.flickWandCast(1);
-        }
-    }
 
     contentWidth: width
     contentHeight: Math.max(height, column.implicitHeight + Theme.scaled(64))
@@ -99,18 +39,39 @@ Flickable {
         y: Math.max(Theme.scaled(32), Math.round((root.contentHeight - implicitHeight) * 0.42))
         spacing: Theme.scaled(10)
 
-        // Decorative, as the icon he replaces was: the heading says it.
-        AssistantUi.Wiz {
-            id: updateWiz
-            objectName: "updateWiz"
+        // Decorative: the heading says it. Still, in every state: the
+        // progress bar below is what moves while work runs.
+        Rectangle {
+            id: statusIcon
+            objectName: "updateStatusIcon"
+            readonly property string glyph: root.glyph
+            readonly property string tone: root.tone
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Theme.scaled(128)
+            width: Theme.scaled(64)
             height: width
-            pose: root.pose
-            unread: root.unread
-            // The ring round his star fills with a measured fraction only.
-            progress: root.progress
+            radius: width / 2
+            color: statusIcon.tone === "ok" ? Theme.okBg
+                : statusIcon.tone === "warn" ? Theme.amberBg
+                : statusIcon.tone === "error" ? Theme.redBg
+                : statusIcon.tone === "accent" ? Theme.accentBgSoft
+                : Theme.chip
             Accessible.ignored: true
+
+            Sym {
+                anchors.centerIn: parent
+                name: statusIcon.glyph
+                size: Theme.scaled(30)
+                color: statusIcon.tone === "ok" ? Theme.ok
+                    : statusIcon.tone === "warn" ? Theme.amber
+                    : statusIcon.tone === "error" ? Theme.redText
+                    : statusIcon.tone === "accent" ? Theme.accentText
+                    : Theme.textMid
+            }
+        }
+
+        Item {
+            width: 1
+            height: Theme.scaled(4)
         }
 
         Text {
@@ -189,11 +150,5 @@ Flickable {
             topPadding: Theme.scaled(12)
             spacing: Theme.scaled(14)
         }
-    }
-
-    AssistantUi.AssistantMagicArc {
-        id: progressArc
-        objectName: "updateProgressArc"
-        z: 5
     }
 }

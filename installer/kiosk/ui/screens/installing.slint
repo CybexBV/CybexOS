@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store, StageRow } from "../store.slint";
 import { Kicker, Heading, Lead, Btn, Card, Mark } from "../widgets.slint";
-import { Wiz } from "../wiz.slint";
+import { Status } from "shared.slint";
 
 // ── installing ───────────────────────────────────────────────────────────────
 
@@ -136,26 +136,34 @@ export component InstallingScreen inherits Rectangle {
             }
         }
     }
-    stage-card := Card {
+    // Level with the column's first line; its header says whether the
+    // installation runs or waits for the network to come back.
+    Card {
         x: 680px;
-        y: 206px;
+        y: 128px;
         width: 536px;
-        height: steps.preferred-height + 12px;
+        height: steps.preferred-height + 22px;
         steps := VerticalLayout {
             x: 26px;
-            y: 6px;
+            y: 16px;
             width: parent.width - 52px;
             alignment: start;
+            HorizontalLayout {
+                height: 30px;
+                Kicker {
+                    text: "PROGRESS";
+                    vertical-alignment: center;
+                }
+                Status {
+                    state: Store.install-waiting ? 3 : 1;
+                    text: Store.install-waiting ? "waiting for a network" : "installing";
+                }
+            }
             for stage[i] in Store.stages: StageLine {
                 data: stage;
                 number: i + 1;
                 first: i == 0;
             }
         }
-    }
-    Wiz {
-        x: 1126px - self.width / 2;
-        y: stage-card.y - self.feet;
-        pose: Store.install-pose;
     }
 }

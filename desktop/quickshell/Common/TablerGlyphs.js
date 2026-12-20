@@ -15,7 +15,7 @@ var ALIASES = {
     "arrow_downward": "arrow-down",
     "arrow_forward": "arrow-right",
     "arrow_upward": "arrow-up",
-    "assistant": "sparkles",
+    "assistant": "wave-sine",
     "attach_file": "paperclip",
     "attachment": "paperclip",
     "auto_awesome": "sparkles",

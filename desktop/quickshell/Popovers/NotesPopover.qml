@@ -2,8 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/NotesHelpers.js" as NotesHelpers
-import "../Common/WandArcHelpers.js" as WandArcHelpers
-import "../Assistant"
 import "../Common/PanelRegistryData.js" as PanelRegistry
 
 // A compact two-state Markdown notebook. Draft text belongs to this view;
@@ -40,7 +38,7 @@ Surface {
         : Notes.titleError(editingId)
     readonly property bool editorTitleActionVisible: editingId !== ""
         && Settings.modOpts.notes.titleProvider !== "off"
-    // No notes at all: Whiz, one line and "Write a note" stand in for the
+    // No notes at all: an icon, one line and "Write a note" stand in for the
     // list, and take over from the header's Add.
     readonly property bool empty: Notes.ready && Notes.count === 0
     readonly property string statusText: Notes.error !== "" ? Notes.error
@@ -430,49 +428,9 @@ Surface {
                         - (overviewStatus.visible
                             ? overviewStatus.height + overviewColumn.spacing : 0))) : 0
                 clip: true
-                readonly property bool emptyShown: root.visible && !root.editing && root.empty
-                property bool emptyCastDone: false
                 Accessible.role: Accessible.StaticText
                 Accessible.name: I18n.tr("No notes yet")
                 Accessible.description: I18n.tr("Jot down a thought, a list or a link.")
-
-                onEmptyShownChanged: {
-                    if (!emptyShown) {
-                        emptyCastDone = false;
-                        emptyCastTimer.stop();
-                        emptyArc.stopCast();
-                    }
-                }
-
-                // Subtle downward wand glint onto "Write a note" once when the
-                // empty popover opens; settles cleanly to 0 fps.
-                Timer {
-                    id: emptyCastTimer
-                    interval: 110
-                    running: emptyState.emptyShown && !emptyState.emptyCastDone
-                    onTriggered: {
-                        emptyState.emptyCastDone = true;
-                        if (!emptyState.emptyShown || emptyWiz.width <= 0 || writeButton.width <= 0)
-                            return;
-                        const wPos = emptyWiz.mapToItem(emptyState, 0, 0);
-                        const bPos = writeButton.mapToItem(emptyState, 0, 0);
-                        const spec = WandArcHelpers.flankedArc({
-                            charRect: { x: wPos.x, y: wPos.y, width: emptyWiz.width, height: emptyWiz.height },
-                            targetRect: { x: bPos.x, y: bPos.y, width: writeButton.width, height: writeButton.height },
-                            origin: "wand",
-                            aim: "aside",
-                            facing: 1,
-                            stageWidth: emptyState.width,
-                            flankOffset: Theme.scaled(34),
-                            entryEdge: "right",
-                            sweepDir: 3,
-                            margin: Theme.scaled(20),
-                            rig: WizArt.wiz
-                        });
-                        if (emptyArc.cast(spec, { color: Theme.accent, radius: writeButton.radius, duration: 780 }))
-                            emptyWiz.flickWandCast(0);
-                    }
-                }
 
                 Column {
                     id: emptyColumn
@@ -480,14 +438,22 @@ Surface {
                     width: parent.width
                     spacing: Theme.scaled(8)
 
-                    // Pointing down at Write a note: look here.
-                    Wiz {
-                        id: emptyWiz
-                        objectName: "notesEmptyWiz"
+                    // Decorative: the line under it says it.
+                    Rectangle {
+                        objectName: "notesEmptyIcon"
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Theme.scaled(64)
-                        height: Theme.scaled(64)
-                        pose: "pointing"
+                        width: Theme.iconLarge + Theme.scaled(20)
+                        height: width
+                        radius: width / 2
+                        color: Theme.chip
+                        Accessible.ignored: true
+
+                        Sym {
+                            anchors.centerIn: parent
+                            name: "sticky_note_2"
+                            size: Theme.iconLarge
+                            color: Theme.textMid
+                        }
                     }
 
                     Text {
@@ -516,12 +482,6 @@ Surface {
                         Accessible.name: I18n.tr("Write a note")
                         onTriggered: root.beginNew()
                     }
-                }
-
-                AssistantMagicArc {
-                    id: emptyArc
-                    objectName: "notesEmptyArc"
-                    z: 5
                 }
             }
 

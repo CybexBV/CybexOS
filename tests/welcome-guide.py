@@ -11,7 +11,6 @@ The real cybexos-assistant service runs beside the shell with a scripted
 fixture report, and 1Password and Google Chrome are desktop entries for
 recording scripts; Chrome's sign-in is a Local State file written as Chrome
 writes it.
-The assistant's own Whiz is probed through the LazyLoader that holds it.
 No installed desktop is modified. Only requested screenshots survive
 teardown; failed logs are printed inline.
 """
@@ -49,7 +48,7 @@ ACTIONS = {
     'windows.overview': ('Windows', 'Overview', ['SUPER + TAB'], ['SUPER + TAB']),
     'workspaces.switch.1': ('Workspaces', 'Switch to workspace 1', ['SUPER + 1'], ['SUPER + 1']),
     'workspaces.switch.2': ('Workspaces', 'Switch to workspace 2', ['SUPER + 2'], ['SUPER + 2']),
-    # Remapped, so Hello's bubble proves it names the key from Keybindings.
+    # Remapped, so Hello's Ask Cybex card proves it names the key from Keybindings.
     'shell.assistant': ('Shell', 'Assistant', ['SUPER + A'], ['SUPER + I']),
 }
 FAKE_HYPRCTL = r'''#!/usr/bin/env python3
@@ -154,14 +153,9 @@ SYSTEM_CHECK = 'Check this computer for missing drivers and other problems.'
 TEST_IPC = '''
     // What the guide asked Hyprland to close, which this compositor cannot.
     property var testClosed: []
-    // Every hand-off state, and each time the assistant's Whiz was told to land.
-    property var testHandOff: []
-    property int testArrivals: 0
     Connections {
         target: Welcome
         function onCloseWindows(addresses) { shell.testClosed = shell.testClosed.concat(addresses); }
-        function onHandOffChanged() { shell.testHandOff = shell.testHandOff.concat([Welcome.handOff]); }
-        function onAssistantArrived() { shell.testArrivals = shell.testArrivals + 1; }
     }
     function testFind(item, predicate) {
         if (!item) return null;
@@ -175,10 +169,6 @@ TEST_IPC = '''
     function testItem(name) {
         return shell.testFind(welcomeWindow.contentItem, item => item.objectName === name);
     }
-    function testWiz(name) {
-        const item = shell.testItem(name);
-        return item ? {pose: item.pose, visible: item.visible, live: item.live, snoring: item.snoring} : null;
-    }
     // The frames the guide's own window draws, counted while asked.
     property int testFrames: 0
     property bool testCounting: false
@@ -186,15 +176,6 @@ TEST_IPC = '''
         target: welcomeWindow.contentItem ? welcomeWindow.contentItem.Window.window : null
         enabled: shell.testCounting
         function onFrameSwapped() { shell.testFrames++; }
-    }
-    // The assistant's own Whiz, where AssistantWindow draws him.
-    function testCorner() {
-        const window = assistantLoader.item;
-        if (!window) return null;
-        const wiz = shell.testFind(window.contentItem, item => item.dragPoint !== undefined);
-        return {window: window.visible, visible: wiz ? wiz.visible : false, live: wiz ? wiz.live : false,
-            x: wiz ? wiz.x : -1, y: wiz ? wiz.y : -1, size: wiz ? wiz.width : 0,
-            resting: Assistant.restingPlace(window.width, window.height)};
     }
     IpcHandler {
         target: "welcome-test"
@@ -262,6 +243,7 @@ TEST_IPC = '''
             return seen;
         }
         function closeComposer(): void { Assistant.closeComposer(); }
+        function closeBox(): void { Assistant.closeBox(); }
         function state(): string {
             const view = shell.testItem("welcomeView");
             const step = shell.testItem("welcomeWallpaperStep");
@@ -270,13 +252,16 @@ TEST_IPC = '''
             const origin = view ? view.mapToItem(null, 0, 0) : {x: 0, y: 0};
             const keys = {};
             for (const id of ACTION_IDS) keys[id] = Keybindings.keysFor(id);
-            const bubble = shell.testItem("helloBubble");
+            const ask = shell.testItem("helloAskCybex");
+            const checkIcon = shell.testItem("readyCheckIcon");
+            const tryQuestion = shell.testItem("readyTryQuestion");
             return JSON.stringify({grid: shell.testItem("wallpaperGrid") !== null, tab: step ? step.tab : "",
                 selected: OnlineWallpapers.selected ? OnlineWallpapers.selected.fileName || "" : "",
                 wall: Settings.wall, current: Wallpaper.current, peeking: view ? view.peeking : false,
                 zoom: TestGuide.Kiosk.zoom, mapped: welcomeWindow.contentItem ? welcomeWindow.contentItem.visible : false,
                 view: view ? {x: origin.x, y: origin.y, width: view.width, height: view.height} : null,
                 search: search ? search.text : null, searchFocus: search ? search.activeFocus : false,
+                talkShortcut: Assistant.talkShortcut, selectionShortcut: Assistant.selectionShortcut,
                 keysLoaded: Keybindings.loaded, watchers: SystemSettings.keybindings.watchers, keys: keys,
                 paletteMode: Settings.paletteMode, paletteReady: TestCommon.Palette.ready, paletteBusy: TestCommon.Palette.busy,
                 paletteError: TestCommon.Palette.error, paletteActive: Theme.paletteActive,
@@ -286,12 +271,11 @@ TEST_IPC = '''
                 themePaletteActive: Theme.themePaletteActive,
                 themeMode: Settings.themeMode, closed: shell.testClosed,
                 requests: OnlineWallpapers.requestTimes.length, firstName: Welcome.firstName,
-                wiz: {hello: shell.testWiz("helloWiz"), connect: shell.testWiz("connectWiz"),
-                    ready: shell.testWiz("readyWiz"), flyer: shell.testWiz("welcomeFlyer")},
-                bubble: bubble ? bubble.plainText : null, corner: shell.testCorner(),
-                handOffs: shell.testHandOff, arrivals: shell.testArrivals,
-                flight: {x: welcomeWindow.flightTo.x, y: welcomeWindow.flightTo.y,
-                    size: welcomeWindow.flightSize, scale: welcomeWindow.flightScale}});
+                ask: ask && ask.visible ? ask.plainText : null,
+                checkIcon: checkIcon ? checkIcon.glyph : null,
+                tryQuestion: tryQuestion ? tryQuestion.visible : false,
+                // Ask Cybex is open: a new question, or the last reply still unseen.
+                asking: Assistant.composing || Assistant.replyOpen});
         }
     }
 '''
@@ -397,7 +381,6 @@ class Session:
         entry = shell / 'shell.qml'
         text = entry.read_text().replace('import "Common"\n', 'import "Common"\nimport "Common" as TestCommon\nimport "Welcome" as TestGuide\n')
         assert text.count('    WelcomeWindow {}\n') == 1
-        assert text.count('        id: assistantLoader\n') == 1
         entry.write_text(text.replace('    WelcomeWindow {}\n', '    WelcomeWindow { id: welcomeWindow }\n'
             + TEST_IPC.replace('const keys = {};', ids + '\n            const keys = {};'), 1))
         path = shell / 'Welcome/WelcomeView.qml'
@@ -634,24 +617,16 @@ def main():
             assert (rect['width'], rect['height']) == (1434, 896) and (rect['x'], rect['y']) == (3, 2), rect
             first = session.capture(shots, 'welcome-hello-en.png', settle=.3)
 
-            # Whiz perches on the card, hat lifted, then stands at ease. He
-            # names the assistant's key as Keybindings has it (remapped here).
-            probe = session.probe()
-            assert probe['wiz']['hello']['pose'] == 'greeting' and probe['wiz']['hello']['live'], probe['wiz']
-            assert probe['wiz']['hello']['snoring'] is False, probe['wiz']
-            hello = (f"Hi {probe['firstName']}, I’m Whiz. I’ll walk you through the rest. Afterwards I live in the "
-                     'corner of your screen: press Super + A to talk to me.')
-            session.wait(lambda: session.probe().get('bubble') == hello, 'Whiz names the assistant key')
-            session.capture(shots, 'welcome-hello-wiz-en.png', settle=.2)
-            session.wait(lambda: session.probe()['wiz']['hello']['pose'] == 'idle', 'the greeting ends', timeout=6)
-            # One Whiz at a time: the assistant's own Whiz, shown now, stays
-            # hidden and still while the guide covers the screen.
-            assert probe['corner'] is None, probe['corner']
-            session.call('assistant', 'show')
-            corner = session.wait(lambda: (c := session.probe().get('corner')) and c['window'] and c, 'assistant window')
-            time.sleep(.5)
-            corner = session.probe()['corner']
-            assert not corner['visible'] and not corner['live'], corner
+            # Hello says where Ask Cybex is once the guide is done, with the
+            # assistant's key as Keybindings has it (remapped here). Nothing
+            # on the step moves once it is up.
+            session.wait(lambda: (session.probe().get('ask') or '').startswith('Ask Cybex. Super + A. Tap to type'),
+                         'Hello names the Ask Cybex key')
+            session.capture(shots, 'welcome-hello-ask-en.png', settle=.2)
+            time.sleep(1)
+            drawn = session.frames(1)
+            assert drawn <= 3, f'Hello drew {drawn} frames in 1 s with nothing moving'
+            # While the guide covers the screen, the assistant's surfaces stay hidden.
             assert session.state()['coversAssistant']
 
             # A fresh installation shows a plain background, the theme's base
@@ -662,9 +637,8 @@ def main():
             assert not (session.home / 'Pictures/Wallpapers').exists()
             session.call('welcome-test', 'aside')
             session.wait(lambda: session.state().get('aside') and not session.probe().get('mapped'), 'guide steps aside')
-            # Aside, the guide's Whiz is gone and the assistant's is back.
-            session.wait(lambda: (c := session.probe()['corner'])['visible'] and c['live'], 'the assistant Whiz while aside')
-            assert not session.state()['coversAssistant'] and not session.probe()['wiz']['hello']['live']
+            # Aside, nothing covers the assistant's surfaces.
+            assert not session.state()['coversAssistant']
             behind = session.capture(shots, 'welcome-aside-en.png')
             width, height = Image.open(behind).size
             strip = (8, int(height * .3), int(width * .25), int(height * .7))
@@ -675,7 +649,7 @@ def main():
             assert region_difference(first, behind, strip) > 15, 'the guide must cover the desktop'
             assert session.ipc('open', '') == 'ok'
             session.wait(lambda: not session.state().get('aside') and session.guide_rect(), 'open resumes the guide')
-            session.wait(lambda: not session.probe()['corner']['visible'], 'the assistant Whiz hidden again')
+            session.wait(lambda: session.state()['coversAssistant'], 'the guide covers the assistant again')
 
             assert not session.probe()['paletteActive']
             assert session.probe()['paletteError'] == ''
@@ -688,22 +662,16 @@ def main():
                     session.wait(lambda: session.state()['connect']
                                  == {'password': 'available', 'google': 'available', 'assistant': 'required'},
                                  'Connect offers 1Password, Google and the assistant sign-in')
-                    # Signed out, the assistant's Whiz sleeps on its card, and
-                    # snores: his z's rise beside his hat, here and nowhere
-                    # else, so the step draws all the time while he sleeps.
-                    session.wait(lambda: session.probe()['wiz']['connect']['pose'] == 'asleep', 'Whiz asleep')
-                    connect = session.probe()['wiz']['connect']
-                    assert connect['snoring'] is True and connect['live'], connect
-                    # Past the step's own fade, which is over within a second:
-                    # after that nothing else on Connect moves.
+                    # Past the step's own fade, which is over within a second,
+                    # nothing on Connect moves: Ask Cybex's card has an icon.
                     time.sleep(2)
                     drawn = session.frames(1)
-                    assert drawn > 30, f'Connect drew {drawn} frames in 1 s while Whiz snores'
+                    assert drawn <= 3, f'Connect drew {drawn} frames in 1 s with nothing moving'
                 if step == 'finish':
                     session.wait(lambda: session.state()['doctor']['attention']
                                  == ['graphics:suggestion', 'firmware-updates:suggestion'], 'the system check report')
-                    # Two suggestions: he waits for the person on the system check.
-                    session.wait(lambda: session.probe()['wiz']['ready']['pose'] == 'needs-input', 'Whiz on Ready')
+                    # Two suggestions: the system check's icon asks for a look.
+                    session.wait(lambda: session.probe().get('checkIcon') == 'alert-triangle', 'the check needs a look')
                 if step == 'wallpaper':
                     session.wait(lambda: (p := session.probe()).get('grid') and p.get('tab') == 'online', 'Wallhaven first')
                 if step == 'shortcuts':
@@ -848,7 +816,6 @@ def main():
             session.call('welcome-test', 'windowEvent', 'openwindow', '2c3d,1,google-chrome,Claude')
             session.call('welcome-test', 'windowEvent', 'openwindow', '4e5f,1,1password,Unlock 1Password')
             assert session.state()['connect']['assistant'] == 'signing-in', session.state()
-            assert session.probe()['wiz']['connect']['pose'] == 'listening', session.probe()['wiz']
             # 1Password's closewindow arriving late does not bring the guide
             # back over the sign-in page: it stands aside for the sign-in now.
             session.call('welcome-test', 'windowEvent', 'closewindow', 'c5d6')
@@ -859,8 +826,6 @@ def main():
                          'the guide comes back once the assistant is signed in', timeout=40)
             assert session.state()['step'] == 'connect'
             assert session.state()['connectWindows'] == ['2c3d', '4e5f'], session.state()
-            # Signed in, he wakes up happy.
-            session.wait(lambda: session.probe()['wiz']['connect']['pose'] == 'happy', 'Whiz awake')
             session.capture(shots, 'welcome-connect-ready-en.png')
             # Ready: the check's findings, and the assistant asked about them.
             session.ipc('open', 'finish')
@@ -899,43 +864,37 @@ def main():
             session.call('welcome-test', 'launcher', 'false')
             session.wait(lambda: not session.state().get('aside'), 'the guide resumes after the launcher')
             assert session.state()['step'] == 'shortcuts'
-            # So is the assistant's box that Super+I opens: his Whiz shows with it.
+            # So is the Ask Cybex box that Super+I opens.
             session.call('assistant', 'compose')
-            session.wait(lambda: session.state().get('aside') and session.probe()['corner']['visible'],
+            session.wait(lambda: session.state().get('aside') and not session.state()['coversAssistant'],
                          'the assistant box makes the guide step aside')
+            assert session.probe()['talkShortcut'] == 'Super+A', session.probe()
+            assert not session.probe()['selectionShortcut'], session.probe()
             session.call('welcome-test', 'closeComposer')
             session.wait(lambda: not session.state().get('aside'), 'the guide resumes after the assistant box')
-            session.wait(lambda: not session.probe()['corner']['visible'], 'the assistant Whiz hidden again')
+            session.wait(lambda: session.state()['coversAssistant'], 'the guide covers the assistant again')
 
-            # Enter activates the primary action with initial page focus. Whiz
-            # hops from Ready to the assistant's corner as the guide fades,
-            # and the assistant's own Whiz lands there.
+            # Enter activates the primary action with initial page focus: the
+            # guide simply closes. Signed in, Ready also offers a first question.
             session.ipc('open', 'finish')
-            session.wait(lambda: (w := session.probe()['wiz']['ready']) and w['visible'] and w['live'], 'Ready Whiz')
-            assert not session.probe()['corner']['visible'], 'one Whiz at a time'
+            session.wait(lambda: session.probe().get('tryQuestion'), 'Try a question on Ready')
             session.call('welcome-test', 'focusRoot')
-            finishing = session.start(['wtype', '-s', '400', '-k', 'Return', '-s', '100'], 'finish-key.log')
-            time.sleep(.75)
-            session.capture(shots, 'welcome-handoff-en.png', settle=0)
-            assert finishing.wait(timeout=10) == 0, 'wtype failed'
+            session.key('-k', 'Return')
             session.wait(lambda: session.state().get('status') == 'completed', 'Finish')
             assert not session.state()['open']
-            session.wait(lambda: session.state()['handOff'] == '' and session.probe()['arrivals'] == 1, 'the hand-off')
-            probe = session.probe()
-            assert probe['handOffs'] == ['flying', 'landed', ''], probe['handOffs']
-            corner = probe['corner']
-            resting = (corner['resting']['x'], corner['resting']['y'])
-            assert corner['visible'] and corner['live'] and (round(corner['x']), round(corner['y'])) == resting, corner
-            assert (probe['flight']['x'], probe['flight']['y']) == resting, probe['flight']
-            assert abs(probe['flight']['size'] * probe['flight']['scale'] - corner['size']) < .5, probe['flight']
-            assert not session.state()['coversAssistant'] and session.probe().get('mapped') is False
-            landed = session.capture(shots, 'welcome-landed-en.png', settle=1.6)
-            wiz_box = (resting[0], resting[1], resting[0] + round(corner['size']), resting[1] + round(corner['size']))
-            landed_diff = region_difference(landed, Image.new('RGB', Image.open(landed).size, '#1a1917'), wiz_box)
-            assert landed_diff > 5, f'the assistant Whiz shows in his corner (difference {landed_diff:.2f})'
+            session.wait(lambda: session.probe().get('mapped') is False, 'the guide closes')
+            assert not session.state()['coversAssistant']
             # Leaving for the desktop closes what Connect opened, and only that.
             assert session.probe()['closed'] == ['c5d6', 'd5e6', '2c3d', '4e5f'], session.probe()
             assert session.state()['connectWindows'] == [], session.state()
+            # "Try a question" finishes too, and opens Ask Cybex.
+            assert session.ipc('open', 'finish') == 'ok'
+            session.wait(lambda: session.probe().get('tryQuestion'), 'Ready again')
+            assert session.call('welcome-test', 'press', 'readyTryQuestion') == 'true'
+            session.wait(lambda: session.state().get('status') == 'completed' and session.probe().get('asking'),
+                         'Try a question opens Ask Cybex')
+            assert not session.state()['open']
+            session.call('welcome-test', 'closeBox')
             session.wait(lambda: session.probe().get('watchers') == 0, 'Keybindings claim released on close')
             session.ipc('open', '')
             assert session.state()['step'] == 'hello'
@@ -1089,9 +1048,8 @@ def main():
             session.call('welcome-test', 'focusGrid')
             session.key('-k', 'Escape')
             session.wait(lambda: session.state().get('status') == 'dismissed', 'Escape dismiss')
-            # Closed any other way, the assistant's Whiz simply reappears.
-            session.wait(lambda: session.probe()['corner']['visible'], 'the assistant Whiz after dismissal')
-            assert session.probe()['arrivals'] == 1 and session.state()['handOff'] == ''
+            # Closed any other way, nothing covers the assistant any more.
+            session.wait(lambda: not session.state()['coversAssistant'], 'the assistant uncovered after dismissal')
             session.wait(lambda: session.state_path.exists() and json.loads(session.state_path.read_text()).get('status') == 'dismissed', 'saved dismissal')
             session.start_shell('qs-restart.log')
             time.sleep(1)
@@ -1168,18 +1126,14 @@ def main():
             session.ipc('reset')
             session.wait(lambda: not session.state_path.exists(), 'reset')
             assert sentinel.read_text() == 'keep'
-            # With reduced motion there is no flight: the guide closes and the
-            # assistant's Whiz is simply there, still.
+            # With reduced motion Ready finishes the same way.
             session.patch_settings(reducedMotion=True)
             assert session.ipc('open', 'finish') == 'ok'
-            session.wait(lambda: (w := session.probe()['wiz']['ready']) and w['visible'] and not w['live'], 'a still Ready Whiz')
+            session.wait(lambda: session.probe().get('checkIcon') is not None, 'Ready without motion')
             session.call('welcome-test', 'focusRoot')
             session.key('-k', 'Return')
             session.wait(lambda: session.state().get('status') == 'completed' and session.probe().get('mapped') is False,
                          'Finish without motion')
-            probe = session.probe()
-            assert probe['handOffs'] == [] and probe['arrivals'] == 1, probe
-            assert probe['corner']['visible'] and not probe['corner']['live'], probe['corner']
             session.patch_settings(reducedMotion=False)
             session.env['CYBEXOS_WELCOME'] = '0'
             session.start_shell('qs-disabled.log')
@@ -1187,11 +1141,11 @@ def main():
             assert not session.state()['open'], 'environment suppression'
             session.check_logs()
             print(json.dumps({'plainBackgroundDifference': round(default_diff, 2),
-                              'peekDifference': round(peek_diff, 2), 'applied': applied['wall'],
-                              'landedWizDifference': round(landed_diff, 2)}))
-            print('PASS: Whiz (Hello greeting and bubble with the remapped assistant key, asleep/listening/happy on Connect, '
-                  'needs-input on Ready, the assistant Whiz hidden while the guide covers and back aside, for Super+I '
-                  'and after dismissal, the hand-off flight landing on his resting place, none with reduced motion), '
+                              'peekDifference': round(peek_diff, 2), 'applied': applied['wall']}))
+            print('PASS: Ask Cybex (Hello\'s card with the remapped assistant key, Hello and Connect drawing nothing '
+                  'once still, the system check\'s icon on Ready, the assistant covered while the guide shows and '
+                  'uncovered aside, for Super+I and after dismissal, Finish closing the guide, Try a question '
+                  'opening Ask Cybex, and Finish with reduced motion), '
                   'fresh-install plain background behind the full-screen guide, installer zoom at four '
                   'output sizes, first login, all seven steps, Connect (1Password aside and return on its window closing, its tick once an account appears, '
                   'Chrome opened on its sign-in settings, aside and return on its window closing, its tick from Local State, Resume closing it, '

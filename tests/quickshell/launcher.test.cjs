@@ -66,10 +66,9 @@ test("the app directory keeps every match in a fixed scrolling viewport", () => 
     assert.doesNotMatch(appRows, /slice\(0, root\.maxResults\)/,
         "the provider must not discard apps below the first viewport");
     // At most six two-line rows tall; a selected clipboard image adds its
-    // preview inside that viewport rather than growing the card, as Whiz's
-    // taller row does.
+    // preview inside that viewport rather than growing the card.
     assert.match(results,
-        /height:\s*Math\.min\(Math\.min\(root\.visibleRows \* root\.rowHeight, root\.rows\.length \* root\.rowHeight\s*\+ \(root\.selectedPreview \? root\.previewRowHeight - root\.rowHeight : 0\)\s*\+ \(root\.asking \? root\.askRowHeight - root\.rowHeight : 0\)\),/);
+        /height:\s*Math\.min\(Math\.min\(root\.visibleRows \* root\.rowHeight, root\.rows\.length \* root\.rowHeight\s*\+ \(root\.selectedPreview \? root\.previewRowHeight - root\.rowHeight : 0\)\),/);
     assert.match(view, /fullHeight: padding \* 2 \+ tabHeight \+ searchHeight\s*\+ visibleRows \* rowHeight \+ listPad \* 2 \+ footHeight/,
         "the window's fixed envelope must hold the whole card");
     assert.match(results, /interactive:\s*contentHeight > height/);
@@ -329,7 +328,7 @@ test("the password-manager hint keeps a secret out of the history", () => {
     assert.ok(store.indexOf("CLIPBOARD_STATE") < store.indexOf("exec cliphist"));
 });
 
-test("a plain query nothing matches offers Ask Whiz, reading the assistant only then", () => {
+test("a plain query nothing matches offers Ask Cybex, reading the assistant only then", () => {
     const providers = read("Common/LauncherProviders.qml");
     const rows = providers.slice(providers.indexOf("readonly property var rows:"),
         providers.indexOf("readonly property bool busy:"));
@@ -340,7 +339,7 @@ test("a plain query nothing matches offers Ask Whiz, reading the assistant only 
     assert.ok(rows.indexOf("if (root.argumentMode)") < rows.indexOf("askRows"));
     assert.equal((rows.match(/askRows/g) || []).length, 1);
     assert.match(plain,
-        /return \(matches\.length > 0 \? matches\s*: ProviderHelpers\.askRows\(root\.term, root\.assistantState\(\)\)\)\.concat\(files\);/,
+        /return \(matches\.length > 0 \? matches\s*: ProviderHelpers\.askRows\(root\.term, root\.assistantState\(\)\)\.map\(row => Object\.assign\(\{\}, row, \{\s*title: "Ask Cybex",\s*subtitle: "No matching apps or actions"\s*\}\)\)\)\.concat\(files\);/,
         "a list of matches must not depend on the assistant's state");
     const state = providers.match(/function assistantState\(\) \{[\s\S]*?\n    \}/)?.[0] ?? "";
     for (const name of ["available", "connected", "busy", "screenAttached", "capturing"])
@@ -348,7 +347,7 @@ test("a plain query nothing matches offers Ask Whiz, reading the assistant only 
     assert.match(state, /away: GameMode\.active/);
 });
 
-test("Ask Whiz closes the launcher, then asks as Super+I and Enter would", () => {
+test("Ask Cybex closes the launcher, then asks as Super+I and Enter would", () => {
     const providers = read("Common/LauncherProviders.qml");
     const shell = read("shell.qml");
     const activate = providers.slice(providers.indexOf("function activate(row"),
@@ -379,40 +378,26 @@ test("Ask Whiz closes the launcher, then asks as Super+I and Enter would", () =>
     assert.doesNotMatch(ask, /attachScreen|askAboutScreen|screenPath|screenshot/);
 });
 
-test("the Ask Whiz row shows a listening Whiz, the quoted query and the Enter key", () => {
+test("the Ask Cybex row is an ordinary row: its mark on an accent tile, why it is offered, and Enter", () => {
     const view = read("LauncherView.qml");
     const results = view.slice(view.indexOf("// ---- Results"),
         view.indexOf("// ---- Empty state"));
-    const askRow = view.slice(view.indexOf("component AskWiz: Item"));
+    const delegate = results.slice(results.indexOf("delegate:"));
 
-    assert.match(view, /import "Assistant"/);
     assert.match(view, /readonly property bool asking: rows\.length > 0 && rows\[0\]\.kind === "ask"/);
-    assert.match(view, /askRowHeight: Theme\.scaled\(58\)/);
-    assert.match(view, /askWizSize: Theme\.scaled\(52\)/);
-    // The ordinary row stays single-line. Whiz exists only while his row is
-    // listed, drawn over it rather than in the delegate: every key rebuilds
-    // the delegates, and must not rebuild him.
-    assert.match(results, /height: asking \? root\.askRowHeight\s*: previewing \? root\.previewRowHeight : root\.rowHeight/);
-    assert.equal((view.match(/visible: !resultRow\.asking/g) || []).length, 3,
-        "the icon, the title lines and the trailing keys step aside for Whiz's row");
-    const delegate = results.slice(results.indexOf("delegate:"), results.indexOf("// Whiz over the list"));
-    assert.ok(delegate.length > 0);
-    assert.doesNotMatch(delegate, /AskWiz|\bWiz \{/);
-    assert.match(results,
-        /Loader \{\s*active: root\.asking\s*width: resultList\.width\s*height: root\.askRowHeight\s*sourceComponent: AskWiz \{\}/);
-    assert.match(view, /readonly property string askQuote: asking \? rows\[0\]\.subtitle : ""/);
-
-    // Curious, hands out for what is handed to him: a pose that moves once
-    // as it arrives, then holds still.
-    assert.match(askRow, /Wiz \{[\s\S]*?width: root\.askWizSize[\s\S]*?pose: "curious"/);
-    assert.equal(load("WizRig.js").light("curious", false), "ready", "his star lit, not at work");
-    assert.doesNotMatch(askRow, /recording:|animated:/,
-        "he never loops, and keeps the shared motion gate");
-    assert.match(askRow, /text: "Ask Whiz"/);
-    // A typed "<b>" is shown, not interpreted.
-    assert.match(askRow, /text: "“" \+ root\.askQuote\s*textFormat: Text\.PlainText[\s\S]*?elide: Text\.ElideRight/);
-    assert.match(askRow, /id: closingQuote\s*text: "”"/);
-    assert.match(askRow, /text: "Enter" \/\/ i18n: untranslated \(key name\)/);
+    // No character, no arc, nothing drawn over the list: the delegate draws
+    // the row as it draws every other, at the same height.
+    assert.doesNotMatch(view, /Wiz|MagicArc|WandArc|import "Assistant"|askRowHeight/);
+    assert.match(results, /height: previewing \? root\.previewRowHeight : root\.rowHeight/);
+    assert.doesNotMatch(results, /visible: !resultRow\.asking/);
+    assert.match(delegate, /: resultRow\.asking \? Theme\.accentBgSoft : Theme\.chip/);
+    assert.match(delegate, /color: resultRow\.asking \? Theme\.accentText/);
+    assert.match(delegate, /Keycap \{\s*visible: resultRow\.asking[\s\S]*?label: "Enter" \/\/ i18n: untranslated \(key name\)/);
+    // Its title and line come from the provider, translated; a typed "<b>"
+    // never reaches the row, which shows why it is offered instead.
+    const row = load("LauncherProviders.js").askRows("<b>printer</b>", { available: true, connected: true })[0];
+    assert.equal(row.glyph, "assistant");
+    assert.equal(row.highlight, false, "the title is escaped, never highlighted");
 });
 
 test("launcher match highlights use the contrast-checked accent text token", () => {

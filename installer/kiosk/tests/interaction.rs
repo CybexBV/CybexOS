@@ -12,7 +12,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 thread_local! {
     // Slint's clock stands still unless a test advances it, so timers and
-    // Whiz's motion run only when a test asks for them.
+    // the activity tick run only when a test asks for them.
     static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
@@ -309,10 +309,10 @@ fn network_panel_stays_available_while_installation_waits_for_reconnection() {
     draw(&surface);
     assert_eq!(store.get_sheet(), "wifi", "a background snapshot closed network recovery");
     assert_eq!(store.get_stages().row_data(3).unwrap().detail, state.message);
-    assert_eq!(store.get_install_pose(), "thinking", "Whiz should check while the network is away");
+    assert!(store.get_install_waiting(), "the stage card should say it waits for the network");
     state.message = "Connection restored. Resuming installation…".into();
     app.borrow_mut().apply_state(state);
-    assert_eq!(store.get_install_pose(), "brewing");
+    assert!(!store.get_install_waiting());
 }
 
 /// Frames drawn while Slint's clock runs `ms` milliseconds ahead.
@@ -402,38 +402,40 @@ fn an_accepted_test_build_never_reads_as_a_verified_release() {
     let (check, row) = release(false, "setup");
     assert_eq!((check.value.as_str(), check.detail.as_str(), check.state), ("Cybex OS ", "Bundled installation source, verified", 0));
     assert!(!row.warn && row.detail == "bundled installation source, verified");
-    assert_eq!(store.get_check_pose(), "happy");
+    assert_eq!((store.get_check_summary().as_str(), store.get_check_state()), ("ready to install", 0));
     // An unreleased build after consent keeps its warning on the welcome
-    // check and on the review, but Whiz does not ask again.
+    // check and on the review, but the check's header does not ask again.
     let (check, row) = release(true, "setup");
     assert!(check.value.starts_with("Test build"));
     assert_eq!(check.state, 3);
-    assert_eq!(store.get_check_pose(), "happy");
+    assert_eq!((store.get_check_summary().as_str(), store.get_check_state()), ("ready to install", 0));
     assert!(row.warn && row.value.starts_with("NixOS · Test build") && row.detail.contains("unreleased"));
     let (_, row) = release(true, "review");
     assert!(row.warn);
 }
 
 #[test]
-fn wiz_moves_only_while_he_checks_or_works_and_never_under_a_sheet() {
+fn the_screens_say_where_they_stand_and_only_the_activity_tick_moves() {
     use cybexos_installer::protocol::Disk;
     let (ui, app, surface) = setup();
     let store = ui.global::<Store>();
-    // Verifying the medium: the runes circle his hat, 25 frames a second.
+    let status = |store: &Store| (store.get_check_summary().to_string(), store.get_check_state());
+    // Verifying the medium: the check's header says so, and only the 1 Hz
+    // activity tick repaints, under a sheet too.
     app.borrow_mut().apply_state(State {
         phase: "loading".into(),
         ..State::default()
     });
     draw(&surface);
-    assert_eq!(store.get_check_pose(), "thinking");
-    assert!(frames_over(&surface, 1000) >= 20, "thinking should loop");
-    // A sheet over him holds him still; only the 1 Hz activity tick repaints.
+    assert_eq!(status(&store), ("checking…".into(), 1));
+    let checking = frames_over(&surface, 3000);
+    assert!((1..=4).contains(&checking), "checking drew {checking} frames in 3 s");
     store.invoke_open_sheet("keyboard".into());
     draw(&surface);
-    assert!(frames_over(&surface, 2000) <= 3, "Whiz moved under a sheet");
+    assert!(frames_over(&surface, 2000) <= 3, "something moved under a sheet");
     store.invoke_close_sheet();
     draw(&surface);
-    // Every check passed: happy, and still, with no blinks.
+    // Every check passed: ready, and nothing repaints.
     let mut ready = State {
         phase: "setup".into(),
         memory: 16 << 30,
@@ -448,33 +450,53 @@ fn wiz_moves_only_while_he_checks_or_works_and_never_under_a_sheet() {
     ready.network.connected = true;
     app.borrow_mut().apply_state(ready.clone());
     draw(&surface);
-    assert_eq!(store.get_check_pose(), "happy");
-    assert_eq!(frames_over(&surface, 10_000), 0, "a happy Whiz should hold still");
-    // Offline is your move: blinks and a few pulses, not a loop.
+    assert_eq!(status(&store), ("ready to install".into(), 0));
+    assert_eq!(frames_over(&surface, 10_000), 0, "a finished check should hold still");
+    // Offline is your move: said once, not animated.
     ready.network.connected = false;
-    app.borrow_mut().apply_state(ready);
+    app.borrow_mut().apply_state(ready.clone());
     draw(&surface);
-    assert_eq!(store.get_check_pose(), "needs-input");
-    let waiting = frames_over(&surface, 20_000);
-    assert!(waiting > 0 && waiting < 200, "needs-input drew {waiting} frames in 20 s");
-    // Installing: he stirs his brew, sorry after a failure.
+    assert_eq!(status(&store), ("needs a network".into(), 3));
+    assert_eq!(frames_over(&surface, 20_000), 0, "a waiting question should hold still");
+    // A warning and a problem are counted; the problem leads.
+    ready.network.connected = true;
+    ready.memory = 4 << 30;
+    app.borrow_mut().apply_state(ready.clone());
+    assert_eq!(status(&store), ("1 warning".into(), 3));
+    ready.hardware.insert("blockers".into(), serde_json::json!(["No packaged NVIDIA driver supports all detected GPUs"]));
+    app.borrow_mut().apply_state(ready);
+    assert_eq!(status(&store), ("1 problem".into(), 4));
+    // Installing: the stage card says it runs; the elapsed time and the
+    // activity tick change once a second at most.
     app.borrow_mut().apply_state(State {
         phase: "installing".into(),
         stage: 2,
         ..State::default()
     });
     draw(&surface);
-    assert_eq!(store.get_install_pose(), "brewing");
-    assert!(frames_over(&surface, 1000) >= 20, "brewing should loop");
-    let mut failed = State {
-        phase: "error".into(),
-        error: "The installation download service could not be reached.".into(),
-        ..State::default()
+    assert!(!store.get_install_waiting());
+    let installing = frames_over(&surface, 3000);
+    assert!(installing <= 4, "installing drew {installing} frames in 3 s");
+    // Stopped: the icon beside the text says what stopped it, a Tabler
+    // name the screen can draw (Icons.tabler draws nothing for others).
+    let icons = include_str!("../ui/icons.slint");
+    let stopped = |phase: &str, secure_boot: bool| {
+        let mut state = State {
+            phase: phase.into(),
+            error: "The installation download service could not be reached.".into(),
+            ..State::default()
+        };
+        state.firmware.uefi = true;
+        state.firmware.secure_boot = secure_boot;
+        app.borrow_mut().apply_state(state);
+        assert_eq!(store.get_screen(), "stopped");
+        let icon = store.get_stop_icon().to_string();
+        assert!(icons.contains(&format!("if (name == \"{icon}\")")), "{icon} is not in ui/icons.slint");
+        icon
     };
-    failed.firmware.uefi = true;
-    app.borrow_mut().apply_state(failed);
-    assert_eq!(store.get_screen(), "stopped");
-    assert_eq!(store.get_stop_pose(), "sorry");
+    assert_eq!(stopped("error", false), "alert-triangle");
+    assert_eq!(stopped("error", true), "device-desktop-cog");
+    assert_eq!(stopped("cancelled", false), "info-circle");
 }
 
 #[test]
@@ -922,24 +944,25 @@ fn focus_rings_show_after_keys_and_hide_after_clicks() {
 }
 
 #[test]
-fn reduced_motion_holds_wiz_still_and_keeps_progress_readable() {
+fn reduced_motion_stops_the_activity_tick_and_keeps_progress_readable() {
     let (ui, app, surface) = setup();
     let store = ui.global::<Store>();
     app.borrow_mut().apply_state(State { phase: "loading".into(), ..State::default() });
     draw(&surface);
-    assert!(frames_over(&surface, 1000) >= 20, "thinking should loop");
+    assert!(frames_over(&surface, 3000) >= 2, "the activity marks should blink while checking");
     store.invoke_toggle_reduced_motion();
     assert!(store.get_reduced_motion());
     draw(&surface);
-    // Only the once-a-second status may repaint.
-    assert!(frames_over(&surface, 3000) <= 3, "Whiz moved with reduced motion on");
+    let still = frames_over(&surface, 3000);
+    assert!(still <= 1, "the activity marks blinked with reduced motion on ({still} frames)");
+    assert_eq!(store.get_check_summary(), "checking…", "the words still say what happens");
     app.borrow_mut().apply_state(State { phase: "installing".into(), stage: 2, ..State::default() });
     draw(&surface);
-    assert!(frames_over(&surface, 3000) <= 4, "the brew moved with reduced motion on");
-    assert_eq!(store.get_install_pose(), "brewing", "the pose still says what happens");
+    assert!(frames_over(&surface, 3000) <= 4, "the installation blinked with reduced motion on");
+    assert_eq!(store.get_stages().row_data(1).unwrap().state, 1, "the current stage still shows");
     store.invoke_toggle_reduced_motion();
     draw(&surface);
-    assert!(frames_over(&surface, 1000) >= 20, "brewing should loop again");
+    assert!(frames_over(&surface, 3000) >= 2, "the activity marks should blink again");
 }
 
 // ── the base system: NixOS or Arch Linux (2026-12-19) ───────────────────────

@@ -277,7 +277,7 @@ def main():
         runtime, home = Path(runtime_directory), base / 'home'
         (runtime / 'cybexos').mkdir()
         (home / '.config/cybexos/hypr').mkdir(parents=True)
-        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 31, 'wall': '', 'assistantShown': False}))
+        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 31, 'wall': ''}))
         (home / 'doctor.json').write_text(json.dumps(DOCTOR))
         (home / 'maintenance.json').write_text(json.dumps(MAINTENANCE))
         shell = base / 'runtime/quickshell'
@@ -457,7 +457,7 @@ def main():
             for page, tab in (('appearance', None), ('wallpaper', None), ('bar', None), ('workspaces', None),
                               ('notifications', None), ('plugins', None), ('displays', None), ('sound', None),
                               ('network', None), ('touchpad', None), ('keyboard', 'layouts'), ('power', None),
-                              ('security', None), ('accounts', None), ('assistant', 'wiz'), ('applications', None),
+                              ('security', None), ('accounts', None), ('assistant', 'ask'), ('applications', None),
                               ('region', None), ('backup', 'backups')):
                 show(page, tab)
             # Online accounts: Settings' own picker, then GOA's dialog for the
@@ -567,9 +567,9 @@ def main():
             wait(lambda: state().get('tab') == 'storage', 'Disk space tab')
             screenshot('03-backup-disk.png')
 
-            # Assistant holds Whiz and Dictation; the old dictation link opens its tab.
-            show('assistant', 'wiz')
-            screenshot('assistant-whiz.png')
+            # Assistant holds Ask Cybex and Dictation; the old dictation link opens its tab.
+            show('assistant', 'ask')
+            screenshot('assistant-ask-cybex.png')
             ipc('settings-test', 'showTab', 'assistant', 'dictation')
             wait(lambda: state().get('tab') == 'dictation', 'Assistant › Dictation tab')
             screenshot('assistant-dictation.png')

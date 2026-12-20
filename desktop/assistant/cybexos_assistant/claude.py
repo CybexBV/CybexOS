@@ -109,7 +109,7 @@ class ClaudeAgent:
         self.received = 0
         env = dict(self.env if self.env is not None else os.environ)
         # An app install through the desktop tools can take minutes.
-        env.setdefault("MCP_TOOL_TIMEOUT", "900000")
+        env.setdefault("MCP_TOOL_TIMEOUT", str(desktop.AGENT_TOOL_TIMEOUT * 1000))
         self.process = await asyncio.create_subprocess_exec(
             *command, cwd=self.home, env=env, stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True)

@@ -173,7 +173,7 @@ class Decision:
         self.message = message
         self.card = card
         self.step = step
-        # The step's kind for the character (steps.KINDS); "" keeps the current one.
+        # The step's kind for the shell to show (steps.KINDS); "" keeps the current one.
         self.step_kind = step_kind
         self.paths = list(paths)
         # What an "always" answer remembers for the rest of the conversation.

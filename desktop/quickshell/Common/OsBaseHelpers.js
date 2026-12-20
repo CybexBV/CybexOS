@@ -29,7 +29,7 @@ var ARCH_CAPABILITIES = {
 // Names people read, and where each base keeps the machine's own settings.
 var LABELS = { nixos: "NixOS", arch: "Arch Linux" };
 var MACHINE_CONFIG = { nixos: "/etc/nixos", arch: "/etc/cybexos/machine.json" };
-// Cybex OS's shared, read-only files (Software's catalogue, Whiz's sounds):
+// Cybex OS's shared, read-only files (Software's catalogue and the like):
 // the selected NixOS system's profile, or what pacman installed on Arch.
 var SHARE_DIR = { nixos: "/run/current-system/sw/share/cybexos", arch: "/usr/share/cybexos" };
 

@@ -62,9 +62,10 @@ The stable top-level setting families are:
   their options: `modOpts.clock.pollMins`, `modOpts.weather.pollMins` and
   `modOpts.updates.pollMins`; there is no global polling cap.
 - The assistant: the `assistant*` keys (agent, models, efforts, tool
-  permissions, history, speech, placement). They belong to the person:
-  Whiz's own `settings_set` tool refuses every `assistant*` key by design, and
-  he does not edit them in the file either. See [Whiz](assistant.md).
+  permissions, history, speech, notifications, context). They belong to the
+  person: the assistant's own `settings_set` tool refuses every `assistant*`
+  key by design, and it does not edit them in the file either. See
+  [Ask Cybex](assistant.md).
 
 The interface language is not a `shell.json` key: it follows the session's
 locale (Settings → Region & language, or `cybex region set --locale`).
@@ -73,7 +74,7 @@ Always consult the active `merge()` and option validators for exact accepted
 values. Arrays such as `mods` and `drawerTabs` are complete ordered structures,
 not partial patches. Do not set or lower the `v` field manually.
 
-## When you are Whiz
+## When you are the assistant
 
 Use the typed desktop tools instead of editing the file: `settings_search`
 finds the row and its key, `settings_get` reads values, and `settings_set`

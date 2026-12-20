@@ -115,22 +115,13 @@ Singleton {
     // none, wallhaven or library.
     readonly property string wallpaperSource: Settings.wall === "" ? "none"
         : /^wallhaven-/.test(Settings.wall) ? "wallhaven" : "library"
-    // ---- One Whiz at a time ----------------------------------------------------
-    // While the full-screen guide shows, its own Whiz is the only one: the
-    // assistant's stays hidden (AssistantWindow). WelcomeWindow keeps this
-    // current, its hand-off included.
+    // While the full-screen guide covers the screen, the assistant's own
+    // surfaces stay hidden (AssistantWindow, NotificationToasts).
+    // WelcomeWindow keeps this current.
     property bool coversAssistant: false
-    // "Start using Cybex OS" hands Whiz over to his corner: "flying" while the
-    // guide's Whiz hops from Ready to the assistant's resting place, "landed"
-    // for the moment the assistant's own Whiz takes over there.
-    property string handOff: ""
     signal present()
     // WelcomeWindow closes these through Hyprland and stays up until they are gone.
     signal closeWindows(var addresses)
-    // Finishing: WelcomeWindow plays the hand-off, if it can, before the guide goes.
-    signal finishing()
-    // The assistant's Whiz is back in his corner after the hand-off, to land there.
-    signal assistantArrived()
     onAsideChanged: {
         if (aside) return;
         connectAside = "";
@@ -310,22 +301,20 @@ Singleton {
         if (notify) Notifs.send({appName: "Cybex OS", summary: I18n.tr("Welcome guide"),
             body: I18n.tr("You can finish setting up any time: open the launcher and search for Welcome.")});
     }
-    function finish() {
+    // `ask`: Ready's "Try a question" opens Ask Cybex once the guide is gone.
+    function finish(ask) {
         closeConnectWindows(true);
         changed(Object.assign({}, document, {status: "completed"}));
-        // Hello promised that Whiz lives in the corner afterwards: he goes
-        // there, on this display unless he already has a place.
-        if (Assistant.available)
-            Assistant.show(Settings.assistantScreen === "" ? screenName : "");
-        finishing();
         open = false;
         aside = false;
         closeSheet();
         saveNow();
+        if (ask === true && Assistant.available)
+            Qt.callLater(() => Assistant.openFresh(true));
     }
     function status() {
         return JSON.stringify({open: open, aside: aside, sheet: sheet, leaving: leaving, status: document.status, step: step,
-            coversAssistant: coversAssistant, handOff: handOff,
+            coversAssistant: coversAssistant,
             steps: steps, checklist: checklist, connectWindows: connectWindows.map(window => window.address), connect: {
                 password: !passwordAvailable ? "unavailable" : passwordSignedIn ? "ready" : passwordOpened ? "opened" : "available",
                 google: !googleAvailable ? "unavailable" : googleSignedIn ? "ready" : googleOpened ? "opened" : "available",

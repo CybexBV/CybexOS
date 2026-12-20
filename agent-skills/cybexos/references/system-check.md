@@ -1,9 +1,9 @@
 # System check
 
 `cybex doctor --json` is a read-only snapshot of this computer: no root, no
-network, no writes. Whiz runs it with his `doctor_run` tool, which returns the
-same report. Run it first, then explain the result in plain words,
-most important first. `problem` needs attention, `suggestion` is worth doing,
+network, no writes. The assistant runs it with its `doctor_run` tool, which
+returns the same report. Run it first, then explain the result in plain
+words, most important first. `problem` needs attention, `suggestion` is worth doing,
 `info` and `unknown` are context, not faults. Keep a reply that will be read
 aloud to the problems and suggestions. A finding is not hardware
 qualification: never say a device, driver or model is qualified or fully
@@ -133,8 +133,8 @@ downloaded. `facts.updates` lists `{name, vendor, from, to, needsReboot}`.
 Device firmware is part of the regular Software Update app
 (`cybexos-software-update`): checking refreshes fwupd's signed metadata, and
 a firmware update uses the same **Prepare update → Install update** steps, on
-its own or after an operating system update. From a terminal or as Whiz,
-`cybex update stage firmware` prepares it; review the devices and versions in
+its own or after an operating system update. From a terminal or as the
+assistant, `cybex update stage firmware` prepares it; review the devices and versions in
 `cybex update status`, then apply the reviewed transaction with `cybex update
 apply TRANSACTION REVIEW_TOKEN`. Keep external power connected. Firmware
 writes are outside Nix generations and are not undone by a rollback; capsule

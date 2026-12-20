@@ -42,6 +42,10 @@ Singleton {
             case "settings_search": return respond(search(String(args.query || "")));
             case "settings_get": return respond(read(args.keys));
             case "settings_set": return setValue(args.key, args.value, respond, fail);
+            case "settings_suggest": {
+                const row = Guide.rowFor(SearchData.ROWS, args.row);
+                return row ? respond(guidePlace(row)) : fail("Choose a row from settings_search.");
+            }
             case "settings_show": return showSetting(String(args.row || ""), respond, fail);
             case "wallpaper_set": return setWallpaper(args, respond, fail);
             case "app_open": return openApp(String(args.app || ""), respond, fail);
@@ -122,9 +126,8 @@ Singleton {
 
     // ---- showing ----------------------------------------------------------------
     // settings_show ("Show me where"): Settings opens at the row and its own
-    // small Whiz points at it (Settings.showGuide). It answers once he stands
-    // there, with where the row is in the words the window shows, or fails
-    // when the window found no such row; the failures are for the agent, so
+    // focus ring marks the row once it has scrolled into view.
+    // Failures are for the agent, so
     // they stay English. A row with neither a key nor an anchor cannot be
     // found on its page: Settings opens that page, and the answer says so
     // (`shown` false) and where on it to look. Nothing changes, so nothing is
@@ -155,16 +158,16 @@ Singleton {
             guideDeadline.stop();
         }
         if (!Guide.pointable(row)) {
-            Settings.showGuide(row);
+            Settings.showGuide(row, Assistant.screenName);
             const place = guidePlace(row);
             const page = [place.page, place.tab, place.widget].filter(part => part !== "").join(" › ");
             const spot = (place.group !== "" && place.group !== place.label ? place.group + " › " : "") + place.label;
             return respond(Object.assign(place, { shown: false,
-                note: "Settings is open on " + page + ", but Whiz cannot point at this row there. "
+                note: "Settings is open on " + page + ", but this row could not be highlighted. "
                     + "Tell the person where to look on that page: " + spot + "." }));
         }
         guideWaiting = { serial: -1, row: row, respond: respond, fail: fail };
-        Settings.showGuide(row);
+        Settings.showGuide(row, Assistant.screenName);
         guideWaiting.serial = Settings.guideSerial;
         guideDeadline.restart();
         checkGuide();
@@ -185,7 +188,7 @@ Singleton {
         } else if (Settings.guideState === "") {
             guideWaiting = null;
             guideDeadline.stop();
-            waiting.fail("Settings was closed or left before Whiz could point at the row.");
+            waiting.fail("Settings was closed or left before the row could be highlighted.");
         }
     }
 

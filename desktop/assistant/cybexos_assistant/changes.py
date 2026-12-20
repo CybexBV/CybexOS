@@ -1,4 +1,4 @@
-"""Everything Whiz changed, so any of it can be undone later (docs/assistant.md).
+"""Everything the assistant changed, so any of it can be undone later (docs/assistant.md).
 
 A turn's file snapshots (policy.Snapshots) become entries when it finishes:
 
@@ -12,8 +12,8 @@ removed ("routine"), and a system change staged for review ("system", which
 Software Update owns and undoes).
 
 An entry can be undone while what it changed still holds its value: a
-preference still has the value Whiz gave it, a file still has the content Whiz
-left. A later entry that touched the same thing blocks it ("undo that
+preference still has the value the assistant gave it, a file still has the
+content the assistant left. A later entry that touched the same thing blocks it ("undo that
 first"); a change made since by anyone else leaves it as it is ("changed
 since"). Pre-images of files are kept on disk beside the log (0700, files
 0600), so Undo survives a restart of the service.
@@ -40,9 +40,8 @@ MAX_ENTRIES = 1000
 MAX_BLOB = policy.MAX_SNAPSHOT
 SETTINGS_FILE = ".config/cybexos/shell.json"
 PLUGINS = ".local/share/cybexos/plugins"
-# Where the character stands (his display, place and workspace), how his box
-# is shown, whether his tuck hint was seen, and the file's schema number:
-# runtime state, not something a person would undo.
+# Ignore the schema number and retired placement keys in older snapshots.
+# Undo must never restore obsolete desktop state.
 RUNTIME_KEYS = frozenset({"v", "assistantShown", "assistantScreen", "assistantX", "assistantY", "assistantWorkspace",
                           "assistantTuck", "assistantTuckHintSeen"})
 ENTRY = re.compile(r"^ch-[0-9a-f]{16}$")

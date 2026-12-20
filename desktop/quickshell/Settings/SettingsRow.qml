@@ -43,7 +43,7 @@ Item {
     property color labelColor: Theme.textMid
     property string settingKey: ""
     // A search destination for a row without a settings key
-    // (SettingsSearchData.js `anchor`): search and Whiz's guide find it by this.
+    // (SettingsSearchData.js `anchor`): search and Show in Settings find it by this.
     property string searchAnchor: ""
     property string resetLabel: label
     property bool dirty: settingKey !== ""
@@ -93,12 +93,10 @@ Item {
     readonly property real contentRight: width - undoWidth
     readonly property real labelTextHeight: labelText.implicitHeight
     readonly property var stored: settingKey === "" ? undefined : Settings[settingKey]
-    // A search jump flashes the row; Whiz's guide keeps it lit while he
-    // points at it (SettingsGuide.qml).
-    readonly property bool highlighted: (settingKey !== ""
-        && (Settings.highlightKey === settingKey || Settings.guideKey === settingKey))
-        || (searchAnchor !== ""
-        && (Settings.highlightKey === searchAnchor || Settings.guideKey === searchAnchor))
+    // A search jump, or Show in Settings, flashes the row; the guide's ring
+    // then marks it while it lasts (SettingsGuide.qml).
+    readonly property bool highlighted: (settingKey !== "" && Settings.highlightKey === settingKey)
+        || (searchAnchor !== "" && Settings.highlightKey === searchAnchor)
 
     // Breathing room above and below the control line, inside the row, so the
     // divider between two rows has space on both sides.
@@ -116,25 +114,6 @@ Item {
     function commit(value) {
         if (root.settingKey !== "")
             Settings.set(root.settingKey, value);
-    }
-
-    // What Settings' guide must not stand on, in this row's coordinates: the
-    // label as drawn and every control the row adds, with the changed mark
-    // and the reset chip while the row is changed. The rest of the row is
-    // free: the gutter, the air between label and control, the hint line.
-    function guideParts() {
-        const base = [wash, divider, mark, labelText, hintLine, undoColumn];
-        const rect = item => ({ x: item.x, y: item.y, width: item.width, height: item.height });
-        const label = { x: labelText.x, y: labelText.y,
-            width: Math.min(labelText.width, labelText.contentWidth), height: labelText.height };
-        const controls = [];
-        for (const child of children) {
-            if (base.indexOf(child) === -1 && child.visible && child.width > 0 && child.height > 0)
-                controls.push(rect(child));
-        }
-        if (dirty)
-            controls.push(rect(mark), rect(undoColumn));
-        return { label: label, controls: controls };
     }
 
     function requestReset() {

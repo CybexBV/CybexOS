@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 
-// "What Whiz did" under an answer: the service records one line per tool he
+// "What the assistant did" under an answer: the service records one line per tool it
 // used (desktop/assistant/cybexos_assistant/steps.py, at most 60), folded
 // behind a quiet "N steps" toggle that opens the numbered list, each step's
 // file, command or place beside it in grey. The reply shows it; an answer in
@@ -32,7 +32,7 @@ Column {
         x: -Theme.scaled(6)
         glyph: root.open ? "expand_less" : "expand_more"
         label: root.count === 1 ? I18n.tr("1 step") : I18n.format("%1 steps", [root.count])
-        accessibleName: root.open ? I18n.tr("Hide what Whiz did") : I18n.tr("Show what Whiz did")
+        accessibleName: root.open ? I18n.tr("Hide steps") : I18n.tr("Show steps")
         controlHeight: Theme.scaled(26)
         color: "transparent"
         onTriggered: root.open = !root.open

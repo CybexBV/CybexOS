@@ -198,12 +198,12 @@ daily on a GitHub-hosted runner:
     documentation publishes it) has signed both release manifests. The
     package build checks the unpacked executable against the signed
     `manifest.json` as well.
-  - Codex and Claude Code are the agent CLIs Whiz drives. Both are Cybex OS
+  - Codex and Claude Code are the agent CLIs Ask Cybex drives. Both are Cybex OS
     packages built from those prebuilt downloads, never compiled on the
     computer, so an update does not wait for NixOS's build farm. Their check,
     `checks.x86_64-linux.agent-clis`, runs both offline: their versions,
-    Codex's bundled tools and its app-server answering Whiz's `initialize`,
-    and every Claude Code option Whiz passes.
+    Codex's bundled tools and its app-server answering the assistant's
+    `initialize`, and every Claude Code option the assistant passes.
 
   One run updates every pin that is behind (`scripts/vendor-pins update
   NAME...`, all or none), builds the packages, runs `nix flake check

@@ -67,7 +67,7 @@ in pkgs.testers.runNixOSTest {
     systemd.tmpfiles.rules = [
       "d /home/tester/.config 0700 tester users -"
       "d /home/tester/.config/cybexos 0700 tester users -"
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31,"assistantShown":false}''
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31}''
       "d /home/tester/.config/cybexos/hypr 0700 tester users -"
       ''f /home/tester/.config/cybexos/hypr/user.lua 0600 tester users - hl.config({ cursor = { no_hardware_cursors = true } }) hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 2 })''
     ];

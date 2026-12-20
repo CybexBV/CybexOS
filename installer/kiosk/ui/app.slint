@@ -1,9 +1,8 @@
 // Cybex OS installer screen: one window, drawn by Slint's software renderer
 // straight to KMS/DRM. The 1280×800 canvas is zoomed to the panel by the Rust
 // side and centred when the panel's aspect ratio differs. Flat by design: no
-// blur, no shadows, and no animation beyond a 1 Hz activity tick and Whiz
-// (wiz.slint), who moves in small, pre-drawn steps; Reduce motion in the menu
-// stops both (Store.reduced-motion).
+// blur, no shadows, and no animation beyond a 1 Hz activity tick; Reduce
+// motion in the menu stops it (Store.reduced-motion).
 
 import "../assets/fonts/SpaceGrotesk-Regular.ttf";
 import "../assets/fonts/SpaceGrotesk-Medium.ttf";
@@ -14,12 +13,12 @@ import "../assets/fonts/JetBrainsMono-Bold.ttf";
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, StageRow, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered, WizArt } from "store.slint";
+import { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, StageRow, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered } from "store.slint";
 import { Icon, SlotIcon, Chip, Kicker, PressArea } from "widgets.slint";
 import { WelcomeScreen, SystemScreen, DiskScreen, AccountScreen, SoftwareScreen, ReviewScreen, InstallingScreen, DoneScreen, StoppedScreen, FailedScreen } from "screens.slint";
 import { WifiSheet, KeyboardSheet, LanguageSheet, BaseSheet, ToolsMenu, LogSheet, AppsSheet, GpuSheet, TimezoneSheet } from "sheets.slint";
 
-export { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, StageRow, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered, WizArt }
+export { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, StageRow, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered }
 
 component Steps inherits HorizontalLayout {
     in property <int> current;

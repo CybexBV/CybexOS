@@ -551,7 +551,7 @@ def interactive(release, base='nixos'):
         else:
             print('Every app is')
             print('prebuilt, so nothing compiles here. Add or remove apps later in Software.')
-        print('Always included: Firefox, Files, LocalSend, Codex, the Whiz assistant and')
+        print('Always included: Firefox, Files, LocalSend, Codex, Ask Cybex and')
         print('terminal tools, plus Google Chrome, 1Password and Claude Code with')
         print('proprietary applications.\n')
         profiles = [profile['id'] for profile in catalogue['profiles']

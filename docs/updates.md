@@ -148,21 +148,12 @@ column. Times such as
 menubar does. Release notes are prose: at most 72 characters a line, at
 `Theme.proseLineHeight`, in the interface font.
 
-Whiz, the assistant's character, heads every status page in the pose language
-he uses everywhere ([the assistant](assistant.md)); `UpdatesHelpers.statusPose`
-maps the page to it. He thinks while checking and while finishing after the
-restart, brews (stirs his cauldron) while preparing, installing or
-restoring, and waits with his star amber when the next step is the person's:
-a restart or shutdown, a confirmation that failed, an interrupted or outdated
-preparation. While the page measures how far it is (a download whose size
-is known, or the firmware's percent), a ring round his star fills with the
-progress bar; otherwise there is no ring. He listens
-when the app asks whether everything works, is happy when the system is up to
-date, is sorry after a failure, a rollback or an unreachable source, and
-sleeps in the live session. An available update shows him idle with his
-star lit. He never speaks, and stays out of the review of what changes, the
-menubar icon and notifications. The page's primary button carries its tone:
-amber after a warning or failure, when the next step is the person's.
+Each status page says what is happening in its heading: checking,
+preparing, installing, restoring, finishing after the restart, waiting for
+the person, up to date, or failed. While the page measures how far it is (a
+download whose size is known, or the firmware's percent), a progress bar
+fills; otherwise it shows none. The page's primary button carries its
+tone: amber after a warning or failure, when the next step is the person's.
 
 Preparation downloads and builds a candidate without activating it. The ready
 page then lists what people recognise first:
@@ -209,8 +200,7 @@ dismissed.
 
 When a confirmed update, kept by the person or by automatic confirmation,
 moved Cybex OS to a new version, the up-to-date page reads **You're on Cybex OS
-VERSION**. Whiz gives a thumbs-up and sparkles once as the page comes into
-view and settles into happy, and **What's new** opens a page in the same
+VERSION**, and **What's new** opens a page in the same
 window with that release's notes and its important changes (component
 versions, old to new).
 **Back** or Escape returns. Notes render as Markdown without images or raw
@@ -346,7 +336,7 @@ change (`stage local`), and channel and automatic policy changes stay behind
 Reading is the same: `cybex update history` and `cybex update log ID` run a
 helper of their own, `cybexos-update-records`, which only lists deployments and
 prints one build log. Its polkit action (`org.cybexos.update-records`) asks no
-password in an active local session of a `wheel` member, so Whiz can look into
+password in an active local session of a `wheel` member, so Ask Cybex can look into
 an update problem without a prompt per command; anyone else authenticates as
 administrator. Build logs can hold private module diagnostics: they reach only
 that administrator, never world-readable status.
@@ -633,7 +623,7 @@ computer by design:
   package list reaches (Voxtype with its dictation patch, the automatic-login
   encryption check: the internal `cybexos.updates.ownBuilds`). These include
   Codex and Claude Code, the agent CLIs
-  Whiz drives: Cybex OS packages the vendors' own release builds and keeps
+  Ask Cybex drives: Cybex OS packages the vendors' own release builds and keeps
   them current itself ([vendor updates](releasing.md#vendor-updates)),
   so they do not wait for NixOS's build farm and do not update themselves;
 - unfree vendor downloads, which NixOS never caches: Google Chrome,

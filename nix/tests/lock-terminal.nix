@@ -1,6 +1,7 @@
-# A signed-in Cybex OS desktop: the lock screen shows no Whiz beside its
-# password field, and Whiz is in kitty, the default terminal, when fastfetch is
-# typed at its fish prompt.
+# A signed-in Cybex OS desktop: the lock screen draws no picture beside its
+# password field, and fastfetch typed at kitty's fish prompt (the default
+# terminal) shows the Cybex OS logo in braille. The system carries no
+# assistant character's pictures.
 #
 # The session locks as it does itself (cybexos-session-lock.service runs
 # `cybexos-runtime exec hyprlock`), first with the lock screen the shell's
@@ -76,13 +77,12 @@ pkgs.testers.runNixOSTest {
     # The first sign-in's welcome guide would cover the terminal.
     time.sleep(5)
     user("cybexos-runtime ipc welcome close")
-    machine.fail("test -e /run/current-system/sw/share/cybexos/wiz/lock")
-    machine.succeed("test -s /run/current-system/sw/share/cybexos/wiz/terminal/idle.png")
+    machine.fail("test -e /run/current-system/sw/share/cybexos/wiz")
 
     # ---- the lock screen ---------------------------------------------------
-    # Right of the field, where Whiz used to sleep: the field ends at x 790 in
-    # a 1280x800 output. Nothing there may be his hat band's brand red.
-    WIZ = (790, 360, 875, 460)
+    # Right of the field, which ends at x 790 in a 1280x800 output: no
+    # picture there, so none of the brand red one would show.
+    BESIDE = (790, 360, 875, 460)
     RED = (0xDC, 0x1E, 0x37)
     themed = "/home/tester/.local/state/cybexos/theme/hyprlock.conf"
     machine.wait_until_succeeds(f"test -s {themed}", timeout=120)
@@ -96,9 +96,9 @@ pkgs.testers.runNixOSTest {
         rendered = machine.succeed(f"cat /run/user/{uid}/cybexos/hyprlock.conf")
         (out / f"{name}.conf").write_text(rendered)
         assert "image {" not in rendered and "wiz" not in rendered.lower(), rendered
-        band = pixels(name, WIZ, RED, 40)
-        machine.log(f"{name}: {band} hat band pixels right of the field")
-        assert band == 0, f"{name}: Whiz is still beside the field ({band} pixels)"
+        band = pixels(name, BESIDE, RED, 40)
+        machine.log(f"{name}: {band} brand red pixels right of the field")
+        assert band == 0, f"{name}: a picture is beside the field ({band} pixels)"
         machine.send_chars("qualification-only\n")
         wait(lambda: not locked(), 30)
         time.sleep(1)
@@ -175,11 +175,12 @@ pkgs.testers.runNixOSTest {
     machine.send_chars("fastfetch\n")
     time.sleep(8)
     machine.screenshot("terminal-kitty")
-    # Whiz's hat crown, a colour the braille logo does not use, in the left
-    # part of the window, where the logo is.
-    crown = pixels("terminal-kitty", (0, 0, 640, 800), (0x35, 0x3A, 0x43), 6)
-    machine.log(f"terminal-kitty: {crown} hat crown pixels")
-    assert crown > 200, f"Whiz is not in kitty's fastfetch ({crown} pixels)"
+    # The braille logo's brand red mark (its colour 2, the default config's
+    # #DC1E37), at the logo's right end, about 66 columns in. The prompt's
+    # pink and the info's green and blue keys are far from it.
+    mark = pixels("terminal-kitty", (0, 0, 900, 800), RED, 40)
+    machine.log(f"terminal-kitty: {mark} brand red logo pixels")
+    assert mark > 20, f"the braille logo is not in kitty's fastfetch ({mark} pixels)"
 
     # ---- where the mark sits -------------------------------------------------
     # kitty draws the mark at its own size from the left of its cell, so Cybex

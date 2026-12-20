@@ -332,8 +332,8 @@ test("normalizeModOpts clamps, snaps, and validates option values", () => {
             ["en", "off"], `${primary} / ${secondary}`);
     }
     const vocabulary = H.normalizeModOpts({ indicators: {
-        dictationVocabulary: "Cybex,\n\tHyprland  Whiz", dictationLiveText: "yes", dictationPrompted: 1 } }).indicators;
-    assert.equal(vocabulary.dictationVocabulary, "Cybex, Hyprland Whiz");
+        dictationVocabulary: "Cybex,\n\tHyprland  Audacity", dictationLiveText: "yes", dictationPrompted: 1 } }).indicators;
+    assert.equal(vocabulary.dictationVocabulary, "Cybex, Hyprland Audacity");
     assert.equal(vocabulary.dictationLiveText, true);
     assert.equal(vocabulary.dictationPrompted, false);
     assert.equal(H.normalizeModOpts({ indicators: { dictationVocabulary: "x".repeat(401) } })
@@ -841,28 +841,23 @@ test("schema-30 adds the assistant's button before the right side's notification
     assert.equal(appended[1], "assistant");
 });
 
-test("assistant preferences are validated and runtime placement is bounded", () => {
+test("assistant preferences are validated and the retired character's state is dropped", () => {
     const d = H.defaults();
     assert.deepEqual([d.assistantAgent, d.assistantClaudeModel, d.assistantCodexModel,
-        d.assistantSpeak, d.assistantScreenContext, d.assistantShown,
-        d.assistantScreen, d.assistantX, d.assistantY],
-        ["auto", "default", "default", false, false, false, "", -1, -1]);
+        d.assistantSpeak, d.assistantScreenContext, d.assistantNotify, d.assistantWindowContext],
+        ["auto", "default", "default", false, false, "closed", true]);
     const merged = H.merge({ v: 30, assistantAgent: "codex", assistantClaudeModel: "sonnet",
         assistantCodexModel: "gpt-5.6-sol", assistantSpeak: true, assistantScreenContext: true,
-        assistantShown: true, assistantScreen: "DP-1",
-        assistantX: 812.4, assistantY: 64 });
+        assistantNotify: "never", assistantWindowContext: false });
     assert.equal(merged.assistantAgent, "codex");
     assert.equal(merged.assistantClaudeModel, "sonnet");
     assert.equal(merged.assistantCodexModel, "gpt-5.6-sol");
     assert.equal(merged.assistantSpeak, true);
     assert.equal(merged.assistantScreenContext, true);
-    assert.equal(merged.assistantShown, true);
-    assert.equal(merged.assistantScreen, "DP-1");
-    assert.equal(merged.assistantX, 812);
-    assert.equal(merged.assistantY, 64);
+    assert.equal(merged.assistantNotify, "never");
+    assert.equal(merged.assistantWindowContext, false);
     const invalid = H.merge({ v: 30, assistantAgent: "gemini", assistantClaudeModel: "gpt-5.6-sol",
-        assistantScreenContext: "yes", assistantScreen: "a\nb",
-        assistantX: -50, assistantY: 1e9 });
+        assistantScreenContext: "yes", assistantNotify: "sometimes", assistantWindowContext: "no" });
     assert.equal(invalid.assistantAgent, "auto");
     assert.equal(invalid.assistantClaudeModel, "default", "each agent takes only its own models");
     // Effort per agent ("none" is Codex's alone) and Codex's Fast tier.
@@ -880,11 +875,24 @@ test("assistant preferences are validated and runtime placement is bounded", () 
     const old = H.merge({ v: 30, assistantExpanded: true, assistantExpandedWidth: 800 });
     assert.ok(!("assistantExpanded" in old) && !("assistantExpandedWidth" in old));
     assert.ok(!("assistantCharacter" in H.merge({ v: 30, assistantCharacter: "mark" })),
-        "Whiz is the only character; a saved choice is ignored");
+        "no character to choose; a saved choice is ignored");
     assert.equal(invalid.assistantScreenContext, false, "screen context needs an explicit true");
-    assert.equal(invalid.assistantScreen, "");
-    assert.equal(invalid.assistantX, -1);
-    assert.equal(invalid.assistantY, 32768);
+    assert.equal(invalid.assistantNotify, "closed");
+    assert.equal(invalid.assistantWindowContext, true);
+    // Ask Cybex is a panel: the character's size, hover, fade, tuck, place
+    // and workspace are no settings, and a save drops them from the file.
+    const character = { v: 36, assistantSize: "large", assistantHover: "open", assistantFade: false,
+        assistantTuck: "left", assistantTuckHintSeen: true, assistantShown: true, assistantScreen: "DP-1",
+        assistantX: 812, assistantY: 64, assistantWorkspace: 3, assistantAllWorkspaces: true };
+    assert.deepEqual(Object.keys(character).filter(key => key !== "v").sort(), H.RETIRED_KEYS.slice().sort());
+    const kept = H.merge(character);
+    for (const key of H.RETIRED_KEYS) {
+        assert.ok(!(key in d), `${key} has no default`);
+        assert.ok(!(key in kept), `${key} is not read`);
+    }
+    const written = JSON.parse(H.serializeDocument(kept, character, []));
+    for (const key of H.RETIRED_KEYS)
+        assert.ok(!(key in written), `${key} is dropped on save`);
     // Conversations are kept 30 days unless chosen otherwise.
     assert.equal(d.assistantHistory, "month");
     for (const value of ["forever", "session", "month"])

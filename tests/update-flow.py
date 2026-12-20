@@ -37,7 +37,7 @@ HIGHLIGHTS = {'schema': 1,
     'tools': [{'name': 'hello', 'kind': 'updated', 'before': '1', 'after': '2'}],
     'background': 213, 'sizeChange': 40000000}
 # A kept Cybex OS release as the worker's completed record keeps it.
-NOTES = ('## Highlights\n- **Whiz** now shows how an update is going.\n'
+NOTES = ('## Highlights\n- **Status icons** now show how an update is going.\n'
          '- Software Update opens [What\'s New](https://example.com/notes) after an update is kept.\n'
          '![screenshot](https://example.com/never-fetched.png)\n\n'
          '## Fixes\n- The menubar clock no longer skips a minute.')
@@ -195,7 +195,7 @@ IPC = '''
             const elapsed = shell.updateItem("updateElapsed");
             const progress = shell.updateItem("updateProgress");
             const view = shell.updateItem("updateView");
-            const wiz = shell.updateItem("updateWiz");
+            const icon = shell.updateItem("updateStatusIcon");
             const notes = shell.updateItem("updateReleaseNotes");
             const chip = shell.updateItem("updateTestIndicator");
             const rect = chip ? chip.mapToItem(null, 0, 0) : null;
@@ -213,8 +213,7 @@ IPC = '''
                     dark: Theme.dark} : null,
                 primary: primary ? {label: primary.text, enabled: primary.enabled, amber: primary.attention} : null,
                 body: view ? view.current.body : null,
-                wiz: wiz ? {pose: wiz.pose, unread: wiz.unread, progress: wiz.progress} : null,
-                stance: view ? view.wiz.pose : null, celebrated: view ? view.celebrated : null,
+                icon: icon ? {glyph: icon.glyph, tone: icon.tone} : null,
                 whatsNew: Updates.whatsNew ? Updates.whatsNew.version : null, announced: Updates.announced,
                 assistantReply: Assistant.replyOpen,
                 assistantReview: reviewRect ? {x: reviewRect.x, y: reviewRect.y} : null,
@@ -306,9 +305,9 @@ class Session(welcome.Session):
     def toasts(self):
         return self.records('notify.jsonl')
 
-    def pose(self):
-        wiz = self.state().get('wiz') or {}
-        return wiz.get('pose'), wiz.get('unread')
+    def icon(self):
+        icon = self.state().get('icon') or {}
+        return icon.get('glyph'), icon.get('tone')
 
 
 def process_guard(runtime=None):
@@ -392,14 +391,14 @@ def main():
                     and title['dark'] == (mode == 'dark') and title['color'] == title['expected'],
                     mode + ' readable title')
                 shot('software-update-available-' + mode + '.png')
-            # Something new: Whiz idles with his star lit; the accent button.
-            assert session.pose()==('idle',True) and not session.state()['primary']['amber'], session.state()
+            # Something new: the accent icon and button.
+            assert session.icon()==('circle-arrow-up','accent') and not session.state()['primary']['amber'], session.state()
 
-            # Checking: Whiz thinks while the sources are checked.
+            # Checking: a still icon while the sources are checked; the bar moves.
             session.fixture(checkDelay=8)
             session.status(state='idle', installedIdentity='moved-lock')
             session.wait(lambda:session.state().get('page')=='checking','checking for updates')
-            assert session.pose()==('thinking',False), session.state()
+            assert session.icon()==('refresh','neutral'), session.state()
             shot('software-update-checking.png')
             session.fixture(checkDelay=0)
             session.status(state='idle')
@@ -473,7 +472,7 @@ def main():
             # that nothing is needed from the person.
             assert 'opencode' not in state['body'] and 'A newer update is waiting for NixOS to finish building' in state['body'], state
             assert "you don't need to do anything" in state['body'], state
-            assert session.pose()==('happy',False), state
+            assert session.icon()==('circle-check','ok'), state
             shot('software-update-packages-pending.png')
             session.start_shell('qs-waiting-reloaded.log')
             session.wait(lambda:session.state().get('window') and session.state().get('page')=='current'
@@ -487,7 +486,7 @@ def main():
             state = session.state()
             assert 'opencode-2.2.5' in state['body'] and not state['failureText'], state
             assert state['primary']['label']=='Check again' and state['primary']['enabled'], state
-            assert session.pose()==('needs-input',False), state
+            assert session.icon()==('clock','warn'), state
             shot('software-update-waiting.png')
             session.fixture(sources=sources)
             session.status(**held, automatic={'prepare':True, 'confirm':True})
@@ -514,10 +513,8 @@ def main():
             session.status(state='building',transaction='a'*32,elapsedSeconds=294,progress=telemetry)
             session.wait(lambda:session.state().get('activity')=='Compiling window manager','compilation progress')
             assert session.state()['elapsed']=='Elapsed: 4:54', session.state()
-            assert session.pose()==('brewing',False), session.state()
+            assert session.icon()==('download','accent'), session.state()
             assert session.state()['progress']=='In progress' and session.state()['buildLog'], session.state()
-            # Nothing measured: no ring round his star.
-            assert session.state()['wiz']['progress']==-1, session.state()
             session.call('updates','close')
             session.wait(lambda:not session.state().get('window'),'preparing app closed')
             session.call('updates','open')
@@ -526,8 +523,6 @@ def main():
             telemetry['components'] = []
             session.status(state='building',transaction='a'*32,elapsedSeconds=300,progress=telemetry)
             session.wait(lambda:session.state().get('progress')=='25%','measured download progress')
-            # The ring round Whiz's star fills with the same fraction.
-            assert session.state()['wiz']['progress']==0.25, session.state()
             shot('software-update-progress.png')
             session.status(state='idle')
             session.wait(lambda:session.state().get('page')=='available','preparation fixture reset')
@@ -566,7 +561,7 @@ def main():
             assert state['title']['text'] == 'An update is ready to install', state
             assert session.calls()[-1]==['stage','upstream'], session.calls()
             assert not state['details'], 'technical details start collapsed'
-            assert state['wiz'] is None, 'the review of what changes has no character'
+            assert state['icon'] is None, 'the review of what changes has no status icon'
             shot('software-update-ready.png')
             session.trigger('updatePrimary')
             session.trigger('updatePrimary')
@@ -575,12 +570,12 @@ def main():
             assert session.calls()[-1]==['apply','a'*32,'b'*64], session.calls()
             assert session.state()['primary']['label']=='Restart now', session.state()
             assert not session.state()['indicator']
-            assert session.pose()==('needs-input',False) and session.state()['primary']['amber'], session.state()
+            assert session.icon()==('power','warn') and session.state()['primary']['amber'], session.state()
             # Activation restarts the shell with its changed user unit. The app
             # reopens in the replacement shell and follows the update to its result.
             session.status(state='activating',transaction='a'*32,phase='Activating under supervision')
             session.wait(lambda:session.state().get('page')=='installing','installing')
-            assert session.pose()==('brewing',False), session.state()
+            assert session.icon()==('settings','accent'), session.state()
             # Installing names its stage, as preparing does.
             assert session.state()['activity']=='Installing the new version and checking it…', session.state()
             shot('software-update-installing.png')
@@ -620,14 +615,14 @@ def main():
             # After the restart the signed-in desktop confirms automatically.
             session.status(state='awaiting-login',transaction='a'*32)
             session.wait(lambda:session.state().get('page')=='finishing','automatic confirmation')
-            assert session.pose()==('thinking',False), session.state()
+            assert session.icon()==('settings','accent'), session.state()
             session.wait(lambda:['--no-ask-password','start','--no-block','cybexos-update-confirm.service'] in session.units(),
                 'confirmation unit started', timeout=40)
             failed = {'id':'d'*32,'action':'confirm','state':'failed','error':'Hyprland health failed'}
             session.status(state='awaiting-login',transaction='a'*32,request=failed)
             session.wait(lambda:session.state().get('page')=='confirm','failed confirmation asks')
             assert session.state()['primary']['label']=='Keep this version', session.state()
-            assert session.pose()==('needs-input',False) and session.state()['primary']['amber'], session.state()
+            assert session.icon()==('alert-triangle','warn') and session.state()['primary']['amber'], session.state()
             shot('software-update-confirm.png')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('state')=='done','manual confirmation')
@@ -636,7 +631,7 @@ def main():
             session.status(state='awaiting-login', automatic={'prepare':False,'confirm':False},
                 **release('1.0.0-beta.20', '1.0.0-beta.21', 'a'*32))
             session.wait(lambda:session.state().get('page')=='confirm','manual confirmation policy')
-            assert session.pose()==('listening',False) and not session.state()['primary']['amber'], session.state()
+            assert session.icon()==('help-circle','accent') and not session.state()['primary']['amber'], session.state()
             # The decision names both versions, as its buttons do.
             assert session.state()['trial']==['Cybex OS 1.0.0-beta.21','Cybex OS 1.0.0-beta.20'], session.state()
             shot('software-update-confirm-ask.png')
@@ -646,7 +641,7 @@ def main():
                 and not any(arg.startswith('--action=') for arg in toast)], session.toasts()
 
             # Kept with the app open: the up-to-date page names the release and
-            # offers What's New. Whiz celebrates once, then settles. No toast.
+            # offers What's New. No toast.
             current = {'upstream':{'state':'current'},'cybexos':{'state':'current'}}
             session.fixture(sources=current)
             toasts = len(session.toasts())
@@ -659,9 +654,7 @@ def main():
                 and (session.state().get('title') or {}).get('text')=="You're on Cybex OS 1.0.0-beta.21", 'kept release')
             state = session.state()
             assert state['primary']=={'label':"What's new",'enabled':True,'amber':False}, state
-            assert state['stance']=='proud', state
-            session.wait(lambda:session.state().get('celebrated')=='kept 1.0.0-beta.21','Whiz celebrates the kept release')
-            session.wait(lambda:session.pose()==('happy',False),'Whiz settles into happy')
+            assert session.icon()==('circle-check','ok'), state
             assert len(session.toasts())==toasts, ('an open app shows the kept release, not a toast', session.toasts()[toasts:])
             record = session.home/'.local/state/cybexos/software-update.json'
             assert json.loads(record.read_text())=={'schema':1,'announced':'1.0.0-beta.21'}, record.read_text()
@@ -673,10 +666,9 @@ def main():
                 "What's New")
             state = session.state()
             assert state['title']['text']=="What's new in Cybex OS 1.0.0-beta.21" and state['back'] and state['close'], state
-            assert state['stance']=='proud' and 'Whiz' in state['notes'] and 'https://example.com/notes' in state['notes'], state
+            assert session.icon()==('sparkles','accent') and 'Status icons' in state['notes'], state
+            assert 'https://example.com/notes' in state['notes'], state
             assert 'never-fetched' not in state['notes'], 'release notes never load images'
-            session.wait(lambda:session.state().get('celebrated')=='whats-new 1.0.0-beta.21' and session.pose()==('happy',False),
-                "Whiz celebrates What's New")
             shot('software-update-whats-new.png')
             session.trigger('updateBack')
             session.wait(lambda:not session.state().get('whatsNew') and session.state().get('page')=='current',
@@ -714,7 +706,7 @@ def main():
                 and (session.state().get('title') or {}).get('text')=='Your system is up to date','up to date')
             assert not session.state()['indicator'] and session.state()['automaticToggle'], session.state()
             assert session.state()['primary'] is None, 'NixOS packages alone have no What\'s New'
-            assert session.pose()==('happy',False) and session.state()['stance']=='happy', session.state()
+            assert session.icon()==('circle-check','ok'), session.state()
             assert not session.state()['restartSuggested'], session.state()
 
             # An update that needed no restart suggests one, without blocking
@@ -779,11 +771,11 @@ def main():
             session.wait(lambda:session.state().get('page')=='problem' and 'offline' in session.state().get('error',''),'discovery error')
             assert not session.state()['indicator']
             assert session.state()['title']['text']=="Couldn't check for updates", session.state()
-            assert session.pose()==('sorry',False), session.state()
+            assert session.icon()==('alert-circle','warn'), session.state()
             session.status(state='recovery-failed',transaction='a'*32,error='Recovery interrupted')
             session.wait(lambda:session.state().get('state')=='recovery-failed','recovery action')
             assert session.state()['primary']['label']=='Try restoring again', session.state()
-            assert session.pose()==('sorry',False) and session.state()['primary']['amber'], session.state()
+            assert session.icon()==('alert-circle','error') and session.state()['primary']['amber'], session.state()
             # The restored machine has its original identity. Even when the
             # switch was missed between polls, discard the previous offer.
             session.fixture(sources={'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
@@ -798,7 +790,7 @@ def main():
             session.call('update-test', 'statusOnly')
             session.wait(lambda:session.state().get('state')=='rolled-back','rolled back')
             assert session.state()['primary']['label']=='OK', session.state()
-            assert session.pose()==('sorry',False) and session.state()['primary']['amber'], session.state()
+            assert session.icon()==('arrow-back-up','warn') and session.state()['primary']['amber'], session.state()
             shot('software-update-rolled-back.png')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('state')=='idle','dismissed')
@@ -809,7 +801,7 @@ def main():
             for name in ('stale', 'interrupted'):
                 session.status(state=name, transaction='a'*32)
                 session.wait(lambda:session.state().get('state')==name and session.state().get('primary'), name)
-                assert session.pose()==('needs-input',False) and session.state()['primary']['amber'], session.state()
+                assert session.icon()==('alert-triangle','warn') and session.state()['primary']['amber'], session.state()
             shot('software-update-interrupted.png')
             # An app-only update with unchanged boot hides the restart badge,
             # names App updates in Technical details, and re-checks on its own
@@ -851,7 +843,7 @@ def main():
             session.fixture(sources=sources)
             session.status(state='unavailable', available=False)
             session.wait(lambda:session.state().get('page')=='unavailable','updates after installation')
-            assert session.pose()==('asleep',False), session.state()
+            assert session.icon()==('info-circle','neutral'), session.state()
             shot('software-update-unavailable.png')
 
             # Firmware uses the same review/install flow, including when the
@@ -875,7 +867,7 @@ def main():
                 'percent':42, 'requests':[{'id':'bios','kind':'immediate','message':'Reconnect the device.'}]})
             session.wait(lambda:session.state().get('page')=='installing' and session.state().get('firmwareRequests')==1
                 and session.state().get('progress')=='42%', 'firmware progress and instructions inside the app')
-            assert session.pose()==('brewing',False) and session.state()['wiz']['progress']==0.42, session.state()
+            assert session.icon()==('settings','accent'), session.state()
             session.start_shell('qs-firmware.log')
             session.wait(lambda:session.state().get('window') and session.state().get('firmwareRequests')==1,
                 'firmware instructions survive shell restart')
@@ -883,7 +875,7 @@ def main():
             session.wait(lambda:session.state().get('page')=='restart' and session.state().get('primary',{}).get('label')=='Shut down now',
                 'firmware full shutdown requirement')
             assert not session.state()['indicator'], session.state()
-            assert session.pose()==('needs-input',False) and session.state()['primary']['amber'], session.state()
+            assert session.icon()==('power','warn') and session.state()['primary']['amber'], session.state()
 
             # Closing the app forgets it: neither a later shell restart nor
             # another session's marker reopens it.
@@ -907,8 +899,8 @@ def main():
                   'shell restart, durable package waits without duplicate indicators, newer-candidate discovery, '
                   'readable review, install once, reopening after the activation restart, restart '
                   '(also from Control Center, confirmed in its session row), '
-                  'automatic and manual confirmation, Whiz\'s pose on every status page, a kept release with Whiz '
-                  'celebrating and What\'s New, one toast whose action opens What\'s New and is never repeated, '
+                  'automatic and manual confirmation, a still status icon in the page\'s tone on every status page, '
+                  'a kept release and What\'s New, one toast whose action opens What\'s New and is never repeated, '
                   'NixOS packages alone just up to date, '
                   'automatic download policy and single background request, discovery error, recovery, dismissal '
                   'firmware-only review, graphical device progress, instructions and shutdown requirement, '

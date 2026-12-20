@@ -223,7 +223,7 @@ def main():
         runtime, home = Path(runtime_directory), base / 'home'
         (runtime / 'cybexos').mkdir()
         (home / '.config/cybexos/hypr').mkdir(parents=True)
-        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 30, 'wall': '', 'assistantShown': False}))
+        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 30, 'wall': ''}))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)
         native = base / 'native'

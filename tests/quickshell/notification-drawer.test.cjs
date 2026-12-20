@@ -385,7 +385,7 @@ test("the toast overlay applies the guide rule and draws an edge over dark windo
     assert.match(toasts, /Theme\.surfaceBorderWidth > 0 \? Theme\.surfaceBorderColor : Theme\.stroke/);
 });
 
-// ---- the assistant's character ---------------------------------------------
+// ---- the assistant panel ---------------------------------------------
 
 // A 1920×1080 output "one"; the toast surface top-right, 414 wide, its list
 // starting 58 px down (a 46 px bar and 12 of padding) and allowed to run to
@@ -395,7 +395,7 @@ const column = (over = {}) => Object.assign({ screen: "one", left: 1506, right: 
 const him = (area, over = {}) => Object.assign({ shown: true, screen: "one", area }, over);
 const clear = (assistant, over) => P.assistantClearance(assistant, column(over), 20, 120);
 
-test("toasts keep off the assistant's character on his output", () => {
+test("toasts keep off the assistant panel on its output", () => {
     const corner = { x: 1790, y: 64, width: 100, height: 100 };   // his default top-right place
     const middle = { x: 1790, y: 500, width: 100, height: 100 };
     const rows = [
@@ -431,21 +431,13 @@ test("toasts keep off the assistant's character on his output", () => {
 
 test("the toast surface takes its band from the assistant rule", () => {
     const toasts = read("NotificationToasts.qml");
-    // Only while he is on screen: out, and on the workspace his display shows.
-    assert.match(toasts, /shown: Assistant\.present && !Welcome\.coversAssistant,\s*screen: Assistant\.screenName,\s*area: Assistant\.restingArea/);
+    assert.match(toasts, /shown: Assistant\.present && Assistant\.panelArea !== null,\s*screen: Assistant\.screenName,\s*area: Assistant\.panelArea/);
     assert.match(toasts, /NotifPolicy\.assistantClearance\(toasts\.assistant, \{[\s\S]*?\}, root\.listPad \+ root\.shadowRoom, Theme\.scaled\(NotifPolicy\.ASSISTANT_MIN_ROOM\)\)/);
     assert.match(toasts, /left: root\.onLeft \? 0 : root\.outputWidth - root\.implicitWidth,\s*right: root\.onLeft \? root\.implicitWidth : root\.outputWidth,/);
     assert.match(toasts, /band\.end - band\.start \+ listPad \* 2 \+ shadowRoom\)/, "the surface ends where the band does");
-    // His rectangle at rest is the one his window takes the pointer in.
-    const A = load("AssistantHelpers.js");
-    const place = { x: 1808, y: 70 };
-    assert.deepEqual(A.restingHitArea(place, 88, "", 1920, 6, 40), A.hitArea(place, 88, "", 1920, 6, 40));
-    assert.deepEqual(A.restingHitArea(place, 88, "right", 1920, 6, 40),
-        A.hitArea({ x: A.tuckedX("right", 88, 1920), y: 70 }, 88, "right", 1920, 6, 40));
-    const assistant = read("Common/Assistant.qml");
-    assert.match(assistant, /readonly property var restingArea: screen \? AssistantHelpers\.restingHitArea\(\s*restingPlace\(screen\.width, screen\.height\), characterSize, Settings\.assistantTuck, screen\.width,\s*Theme\.scaled\(AssistantHelpers\.HIT_PAD\), Theme\.scaled\(AssistantHelpers\.TUCK_MIN_TARGET\)\) : null/);
     const window = read("AssistantWindow.qml");
-    assert.match(window, /AssistantHelpers\.hitArea\(\{ x: character\.x, y: character\.y \}, root\.size, root\.tuck,\s*root\.width, Theme\.scaled\(AssistantHelpers\.HIT_PAD\), Theme\.scaled\(AssistantHelpers\.TUCK_MIN_TARGET\)\)/);
+    assert.ok(window.includes('property: "panelArea"'));
+    assert.ok(window.includes('root.visible ? Qt.rect(dock.x, dock.y, dock.width, dock.height) : null'));
 });
 
 test("notification close and group buttons answer to a 32 px target", () => {

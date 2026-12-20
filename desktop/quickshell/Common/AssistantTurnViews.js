@@ -1,4 +1,4 @@
-// Pure rules for how one answer reads around Whiz's box (docs/assistant.md):
+// Pure rules for how one answer reads around the assistant panel (docs/assistant.md):
 // the latest lines of an answer still streaming in, the drafts kept per
 // conversation, and what a finished answer offers. Shared by QML and Node
 // tests, so no Qt APIs.
@@ -185,7 +185,7 @@ function widgetOnBar(id, added, enabled) {
     return (added || []).indexOf(id) !== -1 || (enabled || []).indexOf(id) !== -1;
 }
 
-// A question asked from elsewhere (Ask Whiz) into a field that may already
+// A question asked from elsewhere (Ask Cybex) into a field that may already
 // hold the person's own words: both stay, the question after a blank line,
 // and the same question asked again is not added twice.
 function withQuestion(field, question) {
@@ -201,7 +201,7 @@ function withQuestion(field, question) {
 }
 
 // Whether `list` holds an attachment carrying the same thing as `item`:
-// Ask Whiz from the same place twice attaches it once.
+// Ask Cybex from the same place twice attaches it once.
 function holdsSame(list, item) {
     return !!item && (list || []).some(function(entry) {
         return entry.kind === item.kind && String(entry.label || "") === String(item.label || "")

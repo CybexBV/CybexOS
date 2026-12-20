@@ -15,11 +15,12 @@ description without a group is listed under Other. Several bindings with the
 same description show as alternatives, and numbered bindings such as
 `Switch to workspace 1` to `10` are shown as one row.
 
-`Super+I` (**Shell: Assistant**) talks to the Cybex OS Assistant: tap it to
-type a question, or hold it, speak, and release to send. While Whiz works, a
-tap opens his box to ask something else meanwhile. `Super+Shift+I`
-(**Shell: Ask the assistant about the selection**) opens the box with the
-selected text attached. See [Cybex OS Assistant](assistant.md).
+`Super+I` (**Shell: Assistant**) opens Ask Cybex, the Cybex OS Assistant: tap
+it to type a question, or hold it, speak, and release to send. While a
+question runs, a tap opens the panel with its progress and a field to ask
+something else meanwhile. `Super+Shift+I` (**Shell: Ask the assistant about
+the selection**) opens the panel with the selected text attached. See
+[Cybex OS Assistant](assistant.md).
 
 `F9` or `Super+Ctrl+X` (**Dictation: Start or stop dictation**) dictates into
 the focused window: your words appear while you speak and are typed when you
