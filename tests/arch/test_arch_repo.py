@@ -376,7 +376,13 @@ class Signing(unittest.TestCase):
                '--keys', keys, '--hold-only']
         clear = [*cmd, '--mode', 'clear', '--tested-snapshot-url']
         previous = self.root / 'previous-hold'
-        previous.write_bytes(subprocess.check_output([*clear, SNAPSHOT]))
+        repo = 'https://download.cybex.net/arch/beta/gen/17/x86_64/'
+        previous.write_bytes(subprocess.check_output([*clear, SNAPSHOT, '--tested-repo-url', repo]))
+        passed = trust.verify_arch_hold(previous.read_bytes(), channel='beta', keys=self.canary_keys)
+        self.assertEqual(passed['testedRepoUrl'], repo)
+        invalid = subprocess.run([*cmd, '--mode', 'set', '--hold-reason', 'failed',
+                                  '--tested-repo-url', repo], capture_output=True)
+        self.assertEqual(invalid.returncode, 2)
         for holds in range(3):
             if holds:
                 previous.write_bytes(subprocess.check_output([
@@ -386,6 +392,8 @@ class Signing(unittest.TestCase):
                 self.assertTrue(held['hold'])
                 self.assertIsNone(held['testedSnapshotUrl'])
                 self.assertEqual(held['lastTestedSnapshotUrl'], SNAPSHOT)
+                self.assertEqual(held['lastTestedRepoUrl'], repo)
+                self.assertNotIn('testedRepoUrl', held)
             for day in (18, 19, 20):
                 url = SNAPSHOT.replace('/19/', f'/{day}/')
                 result = subprocess.run([*clear, url, '--previous', previous], capture_output=True)
@@ -400,6 +408,32 @@ class Signing(unittest.TestCase):
                         record = trust.verify_arch_hold(result.stdout, channel='beta', keys=self.canary_keys)
                         self.assertEqual((record['serial'], record['testedSnapshotUrl']), (2 + holds, url))
                         self.assertNotIn('lastTestedSnapshotUrl', record)
+                        self.assertNotIn('lastTestedRepoUrl', record)
+                        self.assertNotIn('testedRepoUrl', record)
+
+    def test_passing_generation_is_strictly_scoped_and_never_selects_the_machine_repo(self):
+        prefix = 'https://download.cybex.net/arch/beta/gen/'
+        repo = prefix + '12345678901234567890/x86_64'
+        clear = r2_manifest.build_arch_hold(channel='beta', serial=1, hold=False,
+                                            tested_snapshot_url=SNAPSHOT, tested_repo_url=repo)
+        held = r2_manifest.build_arch_hold(channel='beta', serial=2, hold=True, reason='failed',
+                                           last_tested_snapshot_url=SNAPSHOT, last_tested_repo_url=repo + '/')
+        for record, field, wrong in ((clear, 'testedRepoUrl', 'lastTestedRepoUrl'),
+                                     (held, 'lastTestedRepoUrl', 'testedRepoUrl')):
+            merged = trust.merge_arch_hold(self.manifest, record)
+            self.assertEqual(merged['repoUrl'], self.manifest['repoUrl'])
+            self.assertNotIn(field, merged)
+            self.assertNotIn(wrong, merged)
+            with self.assertRaises(Failure):
+                trust.merge_arch_hold(self.manifest, record | {wrong: repo})
+            for url in (None, 42, repo.replace('https:', 'http:'), repo.replace('beta', 'stable'),
+                        repo.replace('download.', 'other.'), repo + '//', repo + '?x', repo + '#x',
+                        prefix + '0/x86_64', prefix + '01/x86_64', prefix + '1/aarch64',
+                        prefix + '1' * 21 + '/x86_64', prefix + '1/../2/x86_64'):
+                with self.subTest(field=field, url=url), self.assertRaises(Failure):
+                    trust.merge_arch_hold(self.manifest, record | {field: url})
+        with self.assertRaises(Failure):
+            trust.merge_arch_hold(self.manifest, held | {'lastTestedSnapshotUrl': None})
 
     def test_canary_key_cannot_sign_repositories_or_releases_even_in_combined_key_map(self):
         combined = self.keys | self.canary_keys
@@ -456,7 +490,8 @@ class Signing(unittest.TestCase):
         client.read_channel.side_effect = lambda _: (
             (client.put_object.call_args.args[1], 'new') if client.put_object.called else (previous, 'old'))
         args = SimpleNamespace(channel='beta', bundle=None, key=self.canary, key_id='arch-canary-1',
-                               dry_run=False, mode='set', hold_reason='failed', tested_snapshot_url=None)
+                               dry_run=False, mode='set', hold_reason='failed', tested_snapshot_url=None,
+                               tested_repo_url=None)
         with patch.dict(publish.__globals__, ARCH_CANARY_KEYS=self.canary_keys, load_r2_config=dict,
                         R2Client=lambda _: client, prepare=Mock(side_effect=AssertionError)):
             data = publish(args, self.root)
@@ -546,16 +581,19 @@ class Signing(unittest.TestCase):
         newer = trust.sign_manifest(manifest | {
             'serial': 18, 'repoUrl': manifest['repoUrl'].replace('/17/', '/18/'),
         }, 'arch-2', self.key)
-        clear = r2_manifest.build_arch_hold(channel='beta', serial=90, hold=False, tested_snapshot_url=SNAPSHOT)
+        clear = r2_manifest.build_arch_hold(channel='beta', serial=90, hold=False, tested_snapshot_url=SNAPSHOT,
+                                            tested_repo_url=manifest['repoUrl'])
         held = r2_manifest.build_arch_hold(channel='beta', serial=91, hold=True, reason='failed',
-                                           last_tested_snapshot_url=SNAPSHOT)
+                                           last_tested_snapshot_url=SNAPSHOT, last_tested_repo_url=manifest['repoUrl'])
         previous = trust.sign_manifest(clear, 'arch-canary-1', self.canary)
         history = trust.sign_manifest(held, 'arch-canary-1', self.canary)
         target = SNAPSHOT.replace('/19/', '/20/')
         cache = self.root / 'cache'
         cache.mkdir()
 
-        def download(url, **kwargs):
+        def download(request, **kwargs):
+            self.assertEqual(request.get_header('User-agent'), 'CybexOS-Updater/1')
+            url = request.full_url
             self.assertTrue(url.startswith(manifest['repoUrl']))
             response = io.BytesIO(blobs[url.rsplit('/', 1)[1]])
             response.url = url
@@ -564,19 +602,46 @@ class Signing(unittest.TestCase):
         with (patch.dict(trust.TRUSTED_KEYS, self.keys), patch.dict(trust.ARCH_CANARY_KEYS, self.canary_keys),
               patch.object(trust.Fetcher, 'get') as fetch,
               patch('urllib.request.urlopen', side_effect=download) as get):
-            def prepare(name, channel_data, hold_data, url=target):
-                fetch.side_effect = [channel_data, hold_data]
+            def prepare(name, channel_data, hold_data, url=target, archive=None):
+                fetch.side_effect = [channel_data, hold_data, archive]
                 return vm_harness.prepare_canary_baseline(self.root / name, 'beta', url, cache)
 
             self.assertEqual(prepare('day-zero', signed, trust.EndpointNotFound('404')), '')
+            initial_hold = r2_manifest.build_arch_hold(channel='beta', serial=1, hold=True, reason='failed')
+            self.assertEqual(prepare('held-day-zero', signed,
+                                     trust.sign_manifest(initial_hold, 'arch-canary-1', self.canary)), '')
             self.assertEqual(prepare('same', signed, previous, SNAPSHOT), '')
+            self.assertEqual(prepare('held-same', newer, history, SNAPSHOT), '')
             with self.assertRaises(Failure):
                 prepare('invalid-hold', signed, signed)
             with self.assertRaises(Failure):
                 prepare('invalid-repo', history, previous)
+            with self.assertRaisesRegex(vm_harness.HarnessError, 'predates'):
+                prepare('older', signed, previous, SNAPSHOT.replace('/19/', '/18/'))
+            legacy = {}
+            for record, field in ((held, 'lastTestedRepoUrl'), (clear, 'testedRepoUrl')):
+                legacy[field] = trust.sign_manifest({k: v for k, v in record.items() if k != field},
+                                                    'arch-canary-1', self.canary)
+                with self.assertRaisesRegex(vm_harness.BaselineError, 'Missing repository identity'):
+                    prepare('legacy-' + field, newer, legacy[field])
+            for name, archive in (('missing', trust.EndpointNotFound('404')), ('wrong', newer),
+                                  ('unsigned', b'{}'), ('canary-signed', history)):
+                with self.subTest(name=name), self.assertRaises(vm_harness.BaselineError):
+                    prepare(name, newer, history, archive=archive)
             get.assert_not_called()
-            self.assertEqual(prepare('fallback', signed, previous), SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX))
+            root = SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX)
+            self.assertEqual(prepare('same-generation', signed, previous), root)
+            self.assertEqual(prepare('held-same-generation', signed, history), root)
+            for name, record in (('rebuild', previous), ('held-rebuild', history)):
+                self.assertEqual(prepare(name, newer, record, archive=signed), root)
+                fetch.assert_called_with(manifest['repoUrl'] + 'manifest.json')
+                self.assertEqual((self.root / name / 'baseline/channels/beta.json').read_bytes(), signed)
+            (cache / '2026-12-19.json').write_bytes(newer)
+            self.assertEqual(prepare('stale-cache', newer, history, archive=signed), root)
+            self.assertEqual((self.root / 'stale-cache/baseline/channels/beta.json').read_bytes(), signed)
             (cache / '2026-12-19.json').write_bytes(signed)
+            for field, record in legacy.items():
+                self.assertEqual(prepare('legacy-cached-' + field, newer, record), root)
             self.assertEqual(prepare('held', newer, history), SNAPSHOT.removesuffix(vm_harness.MIRROR_SUFFIX))
             baseline = self.root / 'held/baseline'
             self.assertEqual((self.root / 'held/candidate.json').read_bytes(), newer)
@@ -590,8 +655,35 @@ class Signing(unittest.TestCase):
             with self.assertRaisesRegex(vm_harness.HarnessError, 'digest mismatch'):
                 prepare('corrupt', newer, history)
             (cache / '2026-12-19.json').write_bytes(history)
-            with self.assertRaises(Failure):
+            with self.assertRaises(vm_harness.BaselineError):
                 prepare('bad-cache', newer, history)
+
+    def test_baseline_requests_identify_the_updater_and_download_failures_stop_the_trial(self):
+        from arch.tests import vm_harness
+        manifest = self.manifest | {'hold': False, 'holdReason': None,
+                                    'publishedAt': '2020-01-01T00:00:00Z', 'expiresAt': '2099-01-01T00:00:00Z'}
+        hold = r2_manifest.build_arch_hold(channel='beta', serial=1, hold=False,
+                                           tested_snapshot_url=SNAPSHOT, tested_repo_url=manifest['repoUrl'])
+        objects = {
+            'beta.json': trust.sign_manifest(manifest, 'arch-2', self.key),
+            'beta-hold.json': trust.sign_manifest(hold, 'arch-canary-1', self.canary),
+        }
+
+        def download(request, **kwargs):
+            self.assertEqual(request.get_header('User-agent'), 'CybexOS-Updater/1')
+            url = request.full_url
+            if url.endswith('/cybexos.db'):
+                raise OSError('download interrupted')
+            response = io.BytesIO(objects[url.rsplit('/', 1)[1]])
+            response.url = url
+            response.headers = {}
+            return response
+
+        with (patch.dict(trust.TRUSTED_KEYS, self.keys), patch.dict(trust.ARCH_CANARY_KEYS, self.canary_keys),
+              patch('urllib.request.urlopen', side_effect=download) as get,
+              self.assertRaisesRegex(vm_harness.BaselineError, 'download interrupted')):
+            vm_harness.prepare_canary_baseline(self.root, 'beta', SNAPSHOT.replace('/19/', '/20/'), self.root)
+        self.assertEqual(get.call_count, 3)
 
     def test_trial_replaces_only_the_hold_in_the_disposable_guest(self):
         from arch.tests import vm_harness
@@ -643,14 +735,23 @@ class Signing(unittest.TestCase):
             client.reset_mock()
             client.put_object.side_effect = None
             client.head_object.side_effect = [(True, 1, 'reserved'), (False, 0, ''), (True, 1, 'prior')]
-            client.read_channel.side_effect = lambda _: (
-                (client.put_object.call_args.args[1], '"v7"') if client.put_object.called
-                else (previous, '"v5"'))
+
+            def read_channel(key):
+                if key.endswith('/manifest.json'):
+                    return None, None
+                if client.put_object.called:
+                    return client.put_object.call_args.args[1], '"v7"'
+                return previous, '"v5"'
+            client.read_channel.side_effect = read_channel
             signed = publish(args, self.root)
         calls = {call.args[0]: call for call in client.put_object.call_args_list}
         self.assertEqual(calls['arch/channels/beta.json'].kwargs['condition'], {'if-match': '"v5"'})
         self.assertEqual(calls['arch/beta/build-manifest.json'].kwargs['condition'], {'if-match': 'prior'})
         self.assertEqual(calls['arch/beta/gen/7/x86_64/build-manifest.json'].args[1], b'fixture')
+        archive = 'arch/beta/gen/5/x86_64/manifest.json'
+        self.assertEqual(calls[archive].args[1], previous)
+        self.assertEqual(calls[archive].kwargs['condition'], {'if-none-match': '*'})
+        self.assertLess(list(calls).index(archive), list(calls).index('arch/channels/beta.json'))
         current = trust.verify_arch_manifest(signed, channel='beta', keys=self.keys)
         self.assertEqual(current['serial'], 7)
         self.assertTrue(current['hold'])

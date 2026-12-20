@@ -137,6 +137,52 @@ class ArchWorkflowContractTests(unittest.TestCase):
                         else:
                             self.assertNotIn(flag, args)
 
+    def test_canary_setup_exports_only_verified_generation_and_exits_two_on_failure(self):
+        with patch.object(sys, 'path', [str(ROOT / 'lifecycle'), *sys.path]):
+            from cybexos import trust
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        setup = text.split("<<'PY'", 1)[1].split('\n          PY\n', 1)[0]
+        repo = 'https://download.cybex.net/arch/beta/gen/23/x86_64/'
+        harness = MagicMock()
+        harness.prepare_canary_baseline.return_value = 'previous'
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, vm_harness=harness),
+              patch.dict(os.environ, STAGING=tmp, RUNNER_TEMP=tmp, CANARY_CHANNEL='beta', SNAPSHOT_URL='target'),
+              patch.object(trust, 'verify_arch_manifest', return_value={'repoUrl': repo}) as verify,
+              patch('builtins.print') as output):
+            (Path(tmp) / 'candidate.json').write_bytes(b'pinned candidate')
+            exec(textwrap.dedent(setup), {})
+            self.assertEqual(verify.call_args.args[0], b'pinned candidate')
+            self.assertEqual(verify.call_args.kwargs['channel'], 'beta')
+            output.assert_any_call('repo=' + repo)
+            for step in (verify, harness.prepare_canary_baseline):
+                output.reset_mock()
+                step.side_effect = RuntimeError('unavailable')
+                with self.assertRaises(SystemExit) as failure:
+                    exec(textwrap.dedent(setup), {})
+                self.assertEqual(failure.exception.code, 2)
+                self.assertEqual(output.call_count, 1)
+                self.assertIs(output.call_args.kwargs['file'], sys.stderr)
+
+    def test_canary_signer_only_passes_generation_on_clear(self):
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        self.assertIn('TESTED_REPO_URL: ${{ steps.baseline.outputs.repo }}', text)
+        function = text.split('id: publish', 1)[1].split('run: |', 1)[1].split('have_signer=false', 1)[0]
+        repo = 'https://download.cybex.net/arch/beta/gen/23/x86_64/'
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, RUNNER_TEMP=tmp, CANARY_CHANNEL='beta', CANARY_SIGNING_KEY='fixture',
+                       GITHUB_RUN_ID='1', SNAPSHOT_DATE='2026/12/19', TESTED_REPO_URL=repo,
+                       SNAPSHOT_URL='https://archive.archlinux.org/repos/2026/12/19')
+            for mode in ('clear', 'set'):
+                script = 'python3() { printf "%s\\n" "$@" >&2; }\n' + textwrap.dedent(function)
+                result = subprocess.run(['bash', '-c', script + '\nrun_publish_hold ' + mode],
+                                        env=env, text=True, capture_output=True, check=True)
+                args = result.stderr.splitlines()
+                self.assertEqual(args[args.index('--mode') + 1], mode)
+                if mode == 'clear':
+                    self.assertEqual(args[args.index('--tested-repo-url') + 1], repo)
+                else:
+                    self.assertNotIn('--tested-repo-url', args)
+
     def test_arch_canary_yml_never_triggers_nixos_publishes_release_or_pushes_main(self):
         text = (WORKFLOWS / 'arch-canary.yml').read_text(encoding='utf-8')
         self.assertIn('name: Arch canary', text)

@@ -36,9 +36,12 @@ try:
 except ImportError:  # pragma: no cover - optional for unit tests without VM execution
     pexpect = None  # type: ignore[assignment]
 
+VM_EOF = (EOFError, pexpect.EOF) if pexpect else (EOFError,)
+
 DEFAULT_PASSWORD = 'Cybexos8!'
 DEFAULT_USERNAME = 'cybexqa'
 ARCHIVE = 'https://archive.archlinux.org/repos/'
+CANARY_USER_AGENT = 'CybexOS-Updater/1'
 MIRROR_SUFFIX = '/$repo/os/$arch'
 UNIX_PATH_SAFE_LIMIT = 100
 
@@ -83,6 +86,14 @@ KEY_MAP = {
 
 class HarnessError(RuntimeError):
     """Base error for Arch VM harness operations."""
+
+
+class InfraError(HarnessError):
+    """The host or VM harness failed before a guest result was available."""
+
+
+class BaselineError(InfraError):
+    """The previous passing installation could not be prepared or verified."""
 
 
 class GuestCommandError(HarnessError):
@@ -613,7 +624,7 @@ def prepare_canary_baseline(staging: Path, channel: str, mirror_url: str, cache:
     from cybexos import trust
 
     target = archive_snapshot(mirror_url)
-    fetcher = trust.Fetcher(staging / 'fetch')
+    fetcher = trust.Fetcher(staging / 'fetch', user_agent=CANARY_USER_AGENT)
     prefix = f'{trust.ARCH_BASE}/channels/{channel}'
     raw = fetcher.get(prefix + '.json')
     candidate = trust.verify_arch_manifest(raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
@@ -633,19 +644,43 @@ def prepare_canary_baseline(staging: Path, channel: str, mirror_url: str, cache:
     if archive_snapshot(previous) > target:
         raise HarnessError('Requested snapshot predates the last passing canary')
 
-    # Hold and generation serials are independent. Keep the offline envelope
-    # from the matching pass across generation changes and consecutive holds.
+    passed_repo = hold.get('lastTestedRepoUrl' if hold['hold'] else 'testedRepoUrl')
+    try:
+        _materialize_baseline(staging, channel, cache, previous, passed_repo, candidate, raw, fetcher)
+    except BaselineError:
+        raise
+    except Exception as error:
+        raise BaselineError(f'Cannot reconstruct the passing Arch baseline: {error}') from error
+    return archive_snapshot(previous)
+
+
+def _materialize_baseline(staging, channel, cache, previous, passed_repo, candidate, raw, fetcher):
+    from cybexos import trust
+
+    # A same-day rerun may have passed a different generation since the cache
+    # was saved. The signed pair takes precedence over that stale cache.
     cached = cache / f'{trust.arch_snapshot_date(previous)}.json'
-    manifest = candidate
+    manifest = None
     if cached.is_file():
-        raw = cached.read_bytes()
-        manifest = trust.verify_arch_manifest(raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
-        if (manifest['hold'] or manifest['serial'] > candidate['serial']
-                or manifest['publishedAt'] > hold['issuedAt']):
-            raise HarnessError('Invalid baseline repository generation')
-    elif candidate['publishedAt'] > hold['issuedAt']:
-        # A newer publication cannot be the generation that passed.
-        return ''
+        cached_raw = cached.read_bytes()
+        cached_manifest = trust.verify_arch_manifest(cached_raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
+        if not passed_repo or cached_manifest['repoUrl'].rstrip('/') == passed_repo.rstrip('/'):
+            manifest, raw = cached_manifest, cached_raw
+    if manifest is None:
+        if not passed_repo:
+            raise BaselineError('Missing repository identity for the last passing Arch snapshot')
+        repo_url = passed_repo.rstrip('/')
+        if repo_url == candidate['repoUrl'].rstrip('/'):
+            manifest = candidate
+        else:
+            # build-manifest.json is unsigned. Only the archived offline
+            # envelope can authenticate the old database and package hashes.
+            raw = fetcher.get(repo_url + '/manifest.json')
+            manifest = trust.verify_arch_manifest(raw, channel=channel, keys=dict(trust.TRUSTED_KEYS))
+            if manifest['repoUrl'].rstrip('/') != repo_url:
+                raise BaselineError('Archived generation differs from the last passing repository')
+    if manifest['hold'] or manifest['serial'] > candidate['serial']:
+        raise BaselineError('Invalid baseline repository generation')
     baseline = staging / 'baseline'
     repo = baseline / 'repo'
     repo.mkdir(parents=True)
@@ -654,15 +689,15 @@ def prepare_canary_baseline(staging: Path, channel: str, mirror_url: str, cache:
     for name, expected in hashes.items():
         url = manifest['repoUrl'].rstrip('/') + '/' + name
         path = repo / name
-        with urllib.request.urlopen(url, timeout=120) as response, path.open('xb') as dest:
+        request = urllib.request.Request(url, headers={'User-Agent': CANARY_USER_AGENT})
+        with urllib.request.urlopen(request, timeout=120) as response, path.open('xb') as dest:
             trust.https(response.url, trust.HOSTS)
             shutil.copyfileobj(response, dest)
         with path.open('rb') as src:
             if hashlib.file_digest(src, 'sha256').hexdigest() != expected:
-                raise HarnessError(f'Baseline digest mismatch for {name}')
+                raise BaselineError(f'Baseline digest mismatch for {name}')
     create_canary_trial(baseline, channel, previous)
     (baseline / 'channels' / f'{channel}.json').write_bytes(raw)
-    return archive_snapshot(previous)
 
 
 def create_canary_trial(output: Path, channel: str, mirror_url: str, *, serial: int = 1) -> None:
@@ -953,6 +988,12 @@ class ArchVM:
         )
 
     def start(self) -> None:
+        try:
+            self._spawn()
+        except Exception as error:
+            raise InfraError(f'Cannot start QEMU: {error}') from error
+
+    def _spawn(self) -> None:
         if pexpect is None:
             raise HarnessError('pexpect is required to spawn QEMU VMs (run inside nix develop)')
         if self.process is not None:

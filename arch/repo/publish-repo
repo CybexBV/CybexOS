@@ -25,7 +25,7 @@ builder = runpy.run_path(str(HERE / 'build-repo'))
 
 from cybexos.common import Failure, parse  # noqa: E402
 from cybexos.trust import (  # noqa: E402
-    ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, TRUSTED_KEYS, _arch_hold_publication, _arch_publication,
+    ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, TRUSTED_KEYS, _arch_generation, _arch_hold_publication, _arch_publication,
     arch_snapshot_date,
 )
 from r2_manifest import (  # noqa: E402
@@ -144,9 +144,11 @@ def publish(args, work):
     objects = {}
     if canary:
         prev_url = (old.get('testedSnapshotUrl') or old.get('lastTestedSnapshotUrl')) if old else None
+        prev_repo = (old.get('testedRepoUrl') or old.get('lastTestedRepoUrl')) if old else None
         record = build_arch_hold(channel=args.channel, serial=serial, hold=args.mode == 'set',
                                  reason=args.hold_reason, tested_snapshot_url=args.tested_snapshot_url,
-                                 last_tested_snapshot_url=prev_url)
+                                 tested_repo_url=args.tested_repo_url, last_tested_snapshot_url=prev_url,
+                                 last_tested_repo_url=prev_repo if args.mode == 'set' else None)
         if (args.mode == 'clear' and prev_url
                 and arch_snapshot_date(args.tested_snapshot_url) < arch_snapshot_date(prev_url)):
             raise Failure('Cannot publish a tested snapshot older than the previous hold record')
@@ -175,6 +177,18 @@ def publish(args, work):
                               cache_control='public, max-age=31536000, immutable',
                               condition={'if-none-match': '*'})
         if not canary:
+            # Archive the exact offline envelope before replacing it, including
+            # generations published before canary provenance was introduced.
+            if old:
+                number = _arch_generation(old['repoUrl'], args.channel)
+                archive = generation(args.channel, number) + 'manifest.json'
+                saved, _ = client.read_channel(archive)
+                if saved is None:
+                    client.put_object(archive, previous, content_type='application/json; charset=utf-8',
+                                      cache_control='public, max-age=31536000, immutable',
+                                      condition={'if-none-match': '*'})
+                elif saved != previous:
+                    raise Failure('Archived generation differs from the signed channel')
             # Snapshot the watcher's ETag before committing the channel. A slow
             # publisher cannot overwrite a newer publisher's inventory.
             inventory = f'arch/{args.channel}/build-manifest.json'
@@ -203,6 +217,7 @@ def main():
     action.add_argument('--clear-hold', action='store_true')
     parser.add_argument('--mode', choices=['set', 'clear'], help='required with --hold-only')
     parser.add_argument('--tested-snapshot-url', help='required when clearing a canary hold')
+    parser.add_argument('--tested-repo-url', help='offline generation that passed the canary')
     offline = parser.add_mutually_exclusive_group()
     offline.add_argument('--offline-hold', action='store_true')
     offline.add_argument('--clear-offline-hold', action='store_true')
@@ -219,6 +234,8 @@ def main():
                         help='allow unsigned test fixtures with --dry-run --bundle only')
     parser.add_argument('--approve-signing', action='store_true')
     args = parser.parse_args()
+    if args.tested_repo_url is not None and not (args.hold_only and args.mode == 'clear'):
+        parser.error('--tested-repo-url requires --hold-only --mode clear')
     if not args.dry_run and (args.previous or args.keys):
         parser.error('Live publication uses the pinned keys and current R2 channel')
     if not args.approve_signing and not (args.dry_run and args.key):

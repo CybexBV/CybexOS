@@ -307,6 +307,8 @@ class QMPAndSerialTests(unittest.TestCase):
             (fw / 'OVMF_VARS.fd').write_bytes(b'VARS')
             with vm_harness.VMWorkspace(base / 'work') as ws:
                 vm = vm_harness.ArchVM(ws, ws.disks_dir / 'sys.qcow2', ovmf_dir=fw)
+                with patch.object(vm, '_spawn', side_effect=OSError('no KVM')), self.assertRaises(tvm.InfraError):
+                    vm.start()
                 fake = FakeProcess([('hello\n', '0'), ('bad\n', '42')])
                 with self.assertRaises(vm_harness.GuestCommandError):
                     with vm:
@@ -411,8 +413,8 @@ class LocalRepoServerTests(unittest.TestCase):
                 self.assertEqual(read('/repo/cybexos.db'), 'candidate')
                 self.assertEqual(read('/arch/stable/gen/1/x86_64/cybexos.db'), 'baseline')
                 self.assertEqual(read('/arch/stable/gen/2/x86_64/cybexos.db'), 'candidate')
-                vm.run_stdout.side_effect = tvm.HarnessError('installation failed')
-                with self.assertRaises(tvm.HarnessError):
+                vm.run_stdout.side_effect = tvm.GuestCommandError('cybexos-install', 1, 'installation failed')
+                with self.assertRaises(tvm.BaselineError):
                     tvm.install_arch_from_iso(vm, encrypted=False, repo_server=srv, rolling=True)
                 self.assertEqual(read('/arch/channels/stable.json'), 'candidate')
 
@@ -531,8 +533,9 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
         for paired in (False, True):
             extra = (['--baseline-repo-dir', 'old/repo', '--baseline-snapshot-url', baseline]
                      if paired else [])
-            for phase in ('ovmf', 'kvm', 'iso', 'plan', 'install', 'first-boot', 'boot-layout',
-                          'baseline', 'rolling-upgrade-confirm', 'pass'):
+            infrastructure = ('ovmf', 'kvm', 'iso', 'plan', 'installer-eof', 'installer-io',
+                              'installer-lost', 'restart', 'boot-eof', 'boot-dead', 'baseline', 'trial-io')
+            for phase in (*infrastructure, 'install', 'first-boot', 'boot-layout', 'rolling-upgrade-confirm', 'pass'):
                 with (self.subTest(phase=phase, paired=paired),
                       patch.object(tvm, 'create_canary_trial'),
                       patch.object(tvm, 'LocalArchRepoServer') as server,
@@ -560,13 +563,28 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                     elif phase == 'plan':
                         vm.upload_file.side_effect = error
                     elif phase == 'install':
+                        vm.run_stdout.side_effect = tvm.GuestCommandError('cybexos-install', 5, phase)
+                    elif phase == 'installer-eof':
+                        vm.run_stdout.side_effect = tvm.VM_EOF[-1](phase)
+                    elif phase == 'installer-io':
+                        vm.run_stdout.side_effect = OSError(phase)
+                    elif phase == 'installer-lost':
                         vm.run_stdout.side_effect = error
+                    elif phase == 'restart':
+                        vm.start.side_effect = [None, error]
+                    elif phase == 'boot-eof':
+                        vm.login.side_effect = [None, tvm.VM_EOF[-1](phase)]
+                    elif phase == 'boot-dead':
+                        vm.process.isalive.return_value = False
+                        vm.login.side_effect = [None, TimeoutError(phase)]
                     elif phase == 'first-boot':
-                        vm.login.side_effect = [None, error]
+                        vm.login.side_effect = [None, TimeoutError(phase)]
                     elif phase == 'boot-layout':
                         boot.side_effect = error
                     elif phase == 'baseline':
                         rolling.side_effect = tvm.BaselineError('bad baseline')
+                    elif phase == 'trial-io':
+                        rolling.side_effect = OSError(phase)
                     elif phase == 'rolling-upgrade-confirm':
                         rolling.side_effect = error
                     result = tvm.main(argv + extra)
@@ -577,12 +595,33 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                         self.assertIn('cybexos-install --plan-file', vm.run_stdout.call_args.args[0])
                     if phase == 'pass':
                         self.assertEqual(result, 0)
-                    elif phase in ('ovmf', 'kvm', 'iso', 'plan') or (paired and phase != 'rolling-upgrade-confirm'):
+                    elif phase in infrastructure or (paired and phase != 'rolling-upgrade-confirm'):
                         self.assertEqual(result, 2)
                     else:
                         self.assertEqual(result, 1)
                         case = json.loads(output.call_args.args[0])['cases']['encrypted']
-                        self.assertEqual(case['failedGate'], 'rolling-upgrade-confirm' if phase == 'baseline' else phase)
+                        self.assertEqual(case['failedGate'], phase)
+
+    def test_pre_stage_failures_are_distinct_from_a_rejected_stage_command(self):
+        target = vm_harness.ARCHIVE + '2026/12/19'
+        for phase in ('sources', 'automatic', 'fixture', 'identity', 'root', 'packages', 'status', 'stage'):
+            vm = Mock(fresh_install=True)
+            server = Mock(baseline_repo_dir=None if phase == 'fixture' else Path('old'),
+                          baseline_url=target.replace('/19', '/18'), mirror_url=target)
+            error = tvm.GuestCommandError(phase, 1, 'failed')
+            with (self.subTest(phase=phase), patch.object(tvm, 'configure_guest_staging_sources') as sources,
+                  patch.object(tvm, 'install_upgrade_fixture') as fixture,
+                  patch.object(tvm, 'check_baseline') as identity, patch.object(tvm, 'active_root_id') as root,
+                  patch.object(tvm, 'installed_packages') as packages, patch.object(tvm, 'read_status') as status):
+                if phase == 'stage':
+                    vm.run_stdout.side_effect = ['', '', 'kernel', error]
+                else:
+                    {'sources': sources, 'automatic': vm.run_stdout, 'fixture': fixture, 'identity': identity,
+                     'root': root, 'packages': packages, 'status': status}[phase].side_effect = error
+                with self.assertRaises(tvm.GuestCommandError if phase == 'stage' else tvm.BaselineError):
+                    tvm.gate_rolling_upgrade_confirm(vm, encrypted=True, password='qa', repo_server=server)
+                self.assertEqual(any('cybex update stage' in c.args[0] for c in vm.run_stdout.call_args_list),
+                                 phase == 'stage')
 
     def test_canary_installs_pinned_baseline_then_stages_the_real_channel_generation(self):
         target = vm_harness.ARCHIVE + '2026/12/19'
@@ -646,21 +685,40 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
         script = vm.run_json.call_args.args[0].split("\n", 1)[1].removesuffix('\nPY')
         with (patch('urllib.request.urlopen', side_effect=lambda *a, **k: io.BytesIO(b'target')) as fetch,
               patch.object(Path, 'open', side_effect=lambda *a: io.BytesIO(b'old')) as db,
-              patch('subprocess.check_output', return_value='core linux 2-1 [installed]\n') as pacman,
+              patch('subprocess.check_output', return_value='core linux 2-1 [installed]\nextra git 3-1\n') as pacman,
               patch('builtins.print') as output):
             with self.assertRaisesRegex(SystemExit, 'sync database differs'):
                 exec(script, {})
             pacman.assert_not_called()
             db.side_effect = lambda *a: io.BytesIO(b'target')
             exec(script, {})
-            self.assertEqual(json.loads(output.call_args.args[0]), {'linux': '2-1'})
-            self.assertEqual([c.args[0] for c in fetch.call_args_list[-2:]],
+            self.assertEqual(json.loads(output.call_args.args[0]), {'linux': '2-1', 'git': '3-1'})
+            self.assertEqual([c.args[0].full_url for c in fetch.call_args_list[-2:]],
                              [target + f'/{repo}/os/x86_64/{repo}.db' for repo in ('core', 'extra')])
+            self.assertEqual(fetch.call_args.args[0].get_header('User-agent'), 'CybexOS-Updater/1')
         before = {tvm.TRIAL_PACKAGE: '0-1', 'linux': '1-1'}
+        vm.run_stdout.return_value = '1'
         for after in ({tvm.TRIAL_PACKAGE: '2-1'}, {'linux': '3-1'}, {'linux': '1-1'}):
             vm.run_json.side_effect = [after, {'linux': '2-1'}]
-            with self.assertRaisesRegex(tvm.HarnessError, 'version increased'):
+            with self.assertRaisesRegex(tvm.HarnessError, 'Arch upgrade missing for linux'):
                 tvm.upgraded_package(vm, before, archive_url=target)
+
+    def test_archive_requires_every_newer_package_and_accepts_a_verified_quiet_day(self):
+        vm = Mock()
+        target = vm_harness.ARCHIVE + '2026/12/19'
+        before = {'git': '1-1', 'linux': '1-1', tvm.TRIAL_PACKAGE: '1-1'}
+        synced = {'git': '2-1', 'linux': '2-1'}
+        vm.run_stdout.return_value = '1'
+        vm.run_json.side_effect = [before | {'git': '2-1'}, synced]
+        with self.assertRaisesRegex(tvm.HarnessError, 'missing for linux'):
+            tvm.upgraded_package(vm, before, archive_url=target)
+        vm.run_json.side_effect = [before | synced, synced]
+        self.assertEqual(tvm.upgraded_package(vm, before, archive_url=target)['name'], 'git')
+        vm.run_stdout.return_value = '-1'
+        for after in (before, before | {tvm.TRIAL_PACKAGE: '2-1'}):
+            vm.run_json.side_effect = [after, {'git': '1-1', 'linux': '0-9'}]
+            self.assertEqual(tvm.upgraded_package(vm, before, archive_url=target),
+                             {'verifiedArchive': target, 'availableUpgrades': 'none'})
 
     def test_trial_requires_an_upgrade_of_an_existing_package(self):
         vm = Mock()

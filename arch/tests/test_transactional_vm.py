@@ -26,10 +26,15 @@ if str(HERE) not in sys.path:
 
 from vm_harness import (  # noqa: E402
     ARCHIVE,
+    CANARY_USER_AGENT,
     DEFAULT_PASSWORD,
     DEFAULT_USERNAME,
     MIRROR_SUFFIX,
+    VM_EOF,
     ArchVM,
+    BaselineError,
+    GuestCommandError,
+    InfraError,
     HarnessError,
     LocalArchRepoServer,
     VMWorkspace,
@@ -160,7 +165,10 @@ def wait_update_state(
 
 
 def request_stage(vm: ArchVM, scope: str = 'local') -> str | None:
-    previous = read_status(vm).get('transaction')
+    try:
+        previous = read_status(vm).get('transaction')
+    except Exception as error:
+        raise BaselineError(f'Cannot read pre-stage update status: {error}') from error
     vm.run_stdout(f'cybex update stage {shlex.quote(scope)} --json', timeout=180)
     return str(previous) if previous else None
 
@@ -277,8 +285,12 @@ def install_arch_from_iso(
                 f'3< <(printf %s {shlex.quote(secrets)})',
                 timeout=10800,
             )
-        except Exception as error:
+        except GuestCommandError as error:
+            if rolling and repo_server and repo_server.baseline_repo_dir:
+                raise BaselineError(f'Cannot install the passing baseline: {error}') from error
             raise InstallError(str(error)) from error
+        except Exception as error:
+            raise InfraError(f'Installer did not return a guest exit status: {error}') from error
     result = {'result': 'passed', 'base': 'arch', 'encrypted': encrypted}
     if rolling and repo_server is not None:
         result['baselineUrl'] = repo_server.baseline_url
@@ -380,10 +392,6 @@ def gate_boot_layout(vm: ArchVM, *, encrypted: bool) -> dict[str, Any]:
 TRIAL_PACKAGE = 'cybexos-boot-theme'
 
 
-class BaselineError(HarnessError):
-    """A failure before staging cannot establish that the candidate is bad."""
-
-
 def install_upgrade_fixture(vm: ArchVM) -> None:
     """Repackage the installed, data-only boot theme as an older VM-only generation."""
     # Staging regenerates pacman.conf from machine.json. The upgrade must come
@@ -441,22 +449,33 @@ import hashlib, json, pathlib, subprocess, urllib.request
 for repo in ('core', 'extra'):
     path = pathlib.Path('/usr/lib/sysimage/pacman/sync') / (repo + '.db')
     url = {target!r} + '/' + repo + '/os/x86_64/' + path.name
-    with urllib.request.urlopen(url, timeout=120) as response, path.open('rb') as db:
+    request = urllib.request.Request(url, headers={{'User-Agent': {CANARY_USER_AGENT!r}}})
+    with urllib.request.urlopen(request, timeout=120) as response, path.open('rb') as db:
         if hashlib.file_digest(response, 'sha256').digest() != hashlib.file_digest(db, 'sha256').digest():
             raise SystemExit('Pacman sync database differs from ' + url)
 lines = subprocess.check_output(['pacman', '-Sl', 'core', 'extra'], text=True).splitlines()
-print(json.dumps({{name: version for _, name, version, *status in map(str.split, lines) if status}}))
+# Include packages that were installed before staging but disappeared in the trial.
+print(json.dumps({{name: version for _, name, version, *_ in map(str.split, lines)}}))
 PY""", timeout=300)
 
 
 def upgraded_package(vm: ArchVM, before: dict[str, str], *, fixture: bool = False,
                      archive_url: str | None = None) -> dict[str, str]:
-    """Prove a package present in the old root actually advanced in the trial."""
+    """Check all available Arch upgrades, or require the day-zero fixture to advance."""
     after = installed_packages(vm)
     if archive_url:
         synced = synced_arch_packages(vm, archive_url)
-        after = {name: version for name, version in after.items()
-                 if name != TRIAL_PACKAGE and synced.get(name) == version}
+        upgrade = None
+        for name in sorted(before.keys() & synced.keys()):
+            old, target = before[name], synced[name]
+            if old == target or int(vm.run_stdout(shlex.join(['vercmp', target, old]), timeout=30)) <= 0:
+                continue
+            if after.get(name) != target:
+                raise HarnessError(f'Arch upgrade missing for {name}: expected {target}, got {after.get(name)}')
+            if upgrade is None:
+                upgrade = {'name': name, 'before': old, 'after': target}
+        # A quiet day still proves that pacman synced both target databases.
+        return upgrade or {'verifiedArchive': archive_url, 'availableUpgrades': 'none'}
     if fixture:
         if before.get(TRIAL_PACKAGE) != '0-1' or after.get(TRIAL_PACKAGE) in (None, '0-1'):
             raise HarnessError('The VM baseline boot theme did not upgrade')
@@ -515,24 +534,24 @@ def gate_rolling_upgrade_confirm(
     screenshots: Path | None = None,
 ) -> dict[str, Any]:
     """Gate 2: Stage & apply a rolling upgrade, trial-boot into new root, confirm saved_entry."""
-    configure_guest_staging_sources(vm, repo_server)
-    vm.run_stdout('cybex update automatic prepare off --json', timeout=60)
-    vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
+    try:
+        configure_guest_staging_sources(vm, repo_server)
+        vm.run_stdout('cybex update automatic prepare off --json', timeout=60)
+        vm.run_stdout('cybex update automatic confirm off --json', timeout=60)
 
-    fixture = vm.fresh_install and repo_server is not None and repo_server.baseline_repo_dir is None
-    if fixture:
-        try:
+        fixture = vm.fresh_install and repo_server is not None and repo_server.baseline_repo_dir is None
+        if fixture:
             install_upgrade_fixture(vm)
-        except Exception as error:
-            raise BaselineError(f'Cannot install the baseline upgrade probe: {error}') from error
-    archive_url = None
-    if repo_server is not None and repo_server.baseline_repo_dir is not None:
-        if repo_server.baseline_url < repo_server.mirror_url:
-            archive_url = repo_server.mirror_url
-        check_baseline(vm, repo_server)
-    before_root = active_root_id(vm)
-    before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
-    before_packages = installed_packages(vm)
+        archive_url = None
+        if repo_server is not None and repo_server.baseline_repo_dir is not None:
+            if repo_server.baseline_url < repo_server.mirror_url:
+                archive_url = repo_server.mirror_url
+            check_baseline(vm, repo_server)
+        before_root = active_root_id(vm)
+        before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
+        before_packages = installed_packages(vm)
+    except Exception as error:
+        raise BaselineError(f'Cannot prepare the rolling baseline: {error}') from error
 
     scope = 'both' if repo_server is not None else 'upstream'
     previous_tx = request_stage(vm, scope)
@@ -978,6 +997,16 @@ def resolve_gates(args: argparse.Namespace) -> list[str]:
     return list(CANARY_GATES if args.mode == 'canary' else GATE_ORDER)
 
 
+def check_vm_failure(vm: ArchVM, error: Exception) -> None:
+    """A live guest timeout can fail a trial. Losing QEMU cannot."""
+    if isinstance(error, InfraError):
+        raise error
+    if (isinstance(error, VM_EOF)
+            or (isinstance(error, OSError) and not isinstance(error, TimeoutError))
+            or (vm.process is not None and not vm.process.isalive())):
+        raise InfraError(f'Lost the QEMU guest: {error}') from error
+
+
 def run_case(
     args: argparse.Namespace,
     *,
@@ -1014,17 +1043,21 @@ def run_case(
         ) as vm:
             if iso is not None:
                 vm.start()
-                vm.login(live=True)
+                try:
+                    vm.login(live=True)
+                except Exception as error:
+                    raise InfraError(f'Cannot boot or log in to the live ISO: {error}') from error
                 evidence['install'] = install_arch_from_iso(
                     vm, encrypted=encrypted, repo_server=repo_server,
                     rolling=bool(args.baseline_repo_dir) or 'rolling-upgrade-confirm' in gates,
                 )
                 vm.poweroff()
                 vm.iso = None
+            vm.start()
             try:
-                vm.start()
                 vm.login(encrypted=encrypted, username=DEFAULT_USERNAME, password=DEFAULT_PASSWORD)
             except Exception as error:
+                check_vm_failure(vm, error)
                 evidence.update(result='failed', failedGate='first-boot', error=str(error)[-6000:])
                 return evidence
             for gate in gates:
@@ -1034,8 +1067,7 @@ def run_case(
                         repo_server=repo_server, screenshots=screenshots,
                     ))
                 except Exception as error:
-                    if isinstance(error, BaselineError) and args.baseline_repo_dir:
-                        raise
+                    check_vm_failure(vm, error)
                     evidence.update(result='failed', failedGate=gate, error=str(error)[-6000:])
                     return evidence
             evidence['result'] = 'passed'

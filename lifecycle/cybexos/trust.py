@@ -347,9 +347,18 @@ ARCH_HOLD_FIELDS = {
 }
 
 
+def _arch_generation(url, channel):
+    prefix = f'{ARCH_BASE}/{channel}/gen/'
+    match = (re.fullmatch(re.escape(prefix) + r'([1-9][0-9]{0,19})/x86_64/?', url)
+             if isinstance(url, str) else None)
+    if not match:
+        raise Failure('Invalid Arch repository generation URL')
+    return int(match[1])
+
+
 def _validate_arch_hold(record, channel):
     if (not isinstance(record, dict)
-            or (set(record) - {'lastTestedSnapshotUrl'}) != ARCH_HOLD_FIELDS
+            or (set(record) - {'lastTestedSnapshotUrl', 'testedRepoUrl', 'lastTestedRepoUrl'}) != ARCH_HOLD_FIELDS
             or type(record['schema']) is not int or record['schema'] != 1
             or record['kind'] != 'arch-hold' or channel not in ('stable', 'beta')
             or record['channel'] != channel or type(record['serial']) is not int
@@ -372,6 +381,12 @@ def _validate_arch_hold(record, channel):
                 raise Failure('Invalid Arch canary last tested snapshot URL')
         elif last_snapshot is not None:
             raise Failure('Invalid Arch canary last tested snapshot URL')
+    for field in ('testedRepoUrl', 'lastTestedRepoUrl'):
+        if field in record:
+            if (field == 'lastTestedRepoUrl') != record['hold'] or (
+                    record['hold'] and not record.get('lastTestedSnapshotUrl')):
+                raise Failure('Invalid Arch canary generation provenance')
+            _arch_generation(record[field], channel)
     if _arch_timestamp(record['issuedAt']) >= _arch_timestamp(record['expiresAt']):
         raise Failure('Invalid Arch canary freshness window')
 
@@ -496,11 +511,7 @@ def _arch_publication(data, *, channel, keys, require_db_sig=True):
             or (not manifest['hold'] and reason is not None)):
         raise Failure('Invalid Arch hold information')
     # A hold changes the serial while keeping the same immutable generation.
-    prefix = f'{ARCH_BASE}/{channel}/gen/'
-    url = manifest['repoUrl']
-    match = (re.fullmatch(re.escape(prefix) + r'([1-9][0-9]{0,19})/x86_64/?', url)
-             if isinstance(url, str) else None)
-    if not match or int(match[1]) > serial:
+    if _arch_generation(manifest['repoUrl'], channel) > serial:
         raise Failure('Invalid Arch repository generation URL')
     if not _arch_hash(manifest['dbSha256']) or (
             not _arch_hash(manifest['dbSigSha256'])
@@ -532,8 +543,9 @@ def _arch_publication(data, *, channel, keys, require_db_sig=True):
 
 
 class Fetcher:
-    def __init__(self, cache, max_age=0):
+    def __init__(self, cache, max_age=0, *, user_agent='CybexOS-updater/1'):
         self.cache = Path(cache)
+        self.user_agent = user_agent
         self.cache.mkdir(parents=True, exist_ok=True)
         # Seconds an earlier answer is used again without revalidating.
         self.max_age = max_age
@@ -548,7 +560,7 @@ class Fetcher:
         if (body.exists() and isinstance(fetched, (int, float)) and not isinstance(fetched, bool)
                 and 0 <= now - fetched < (self.max_age if max_age is None else max_age)):
             return body.read_bytes()
-        headers = {'User-Agent': 'CybexOS-updater/1', 'Accept': accept}
+        headers = {'User-Agent': self.user_agent, 'Accept': accept}
         if old.get('etag') and body.exists():
             headers['If-None-Match'] = old['etag']
         import http.client

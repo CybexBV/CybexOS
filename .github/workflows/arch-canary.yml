@@ -110,15 +110,26 @@ jobs:
           # Discovery or verification errors stop before any hold decision.
           PYTHONPATH=arch/tests:lifecycle python3 -B - >> "$GITHUB_OUTPUT" <<'PY'
           import os
+          import sys
           from pathlib import Path
+          from cybexos import trust
           from vm_harness import prepare_canary_baseline
 
           channel = os.environ['CANARY_CHANNEL']
-          url = prepare_canary_baseline(
-              Path(os.environ['STAGING']), channel, os.environ['SNAPSHOT_URL'],
-              Path(os.environ['RUNNER_TEMP']) / f'arch-canary-{channel}',
-          )
+          staging = Path(os.environ['STAGING'])
+          try:
+              url = prepare_canary_baseline(
+                  staging, channel, os.environ['SNAPSHOT_URL'],
+                  Path(os.environ['RUNNER_TEMP']) / f'arch-canary-{channel}',
+              )
+              candidate = trust.verify_arch_manifest(
+                  (staging / 'candidate.json').read_bytes(), channel=channel, keys=dict(trust.TRUSTED_KEYS),
+              )
+          except Exception as error:
+              print(f'Canary setup failed: {error}', file=sys.stderr)
+              sys.exit(2)
           print(f'url={url}')
+          print(f"repo={candidate['repoUrl']}")
           PY
 
       - name: Stage and trial-boot Arch update in disposable KVM VM
@@ -164,6 +175,7 @@ jobs:
         if: ${{ !cancelled() && steps.canary_test.outputs.reported == 'true' && (steps.canary_test.outcome == 'failure' || steps.canary_test.outcome == 'success') }}
         env:
           VM_OUTCOME: ${{ steps.canary_test.outcome }}
+          TESTED_REPO_URL: ${{ steps.baseline.outputs.repo }}
           SNAPSHOT_DATE: ${{ steps.snapshot.outputs.date }}
           SNAPSHOT_URL: ${{ steps.snapshot.outputs.url }}
           CANARY_SIGNING_KEY: ${{ secrets.CYBEXOS_CANARY_SIGNING_KEY }}
@@ -190,7 +202,8 @@ jobs:
             if [ "$mode" = set ]; then
               action=(--hold-only --mode set --hold-reason "$hold_reason")
             else
-              action=(--hold-only --mode clear --tested-snapshot-url "$SNAPSHOT_URL/\$repo/os/\$arch")
+              action=(--hold-only --mode clear --tested-snapshot-url "$SNAPSHOT_URL/\$repo/os/\$arch"
+                      --tested-repo-url "$TESTED_REPO_URL")
             fi
             python3 -I -B arch/repo/publish-repo \
               --channel "$CANARY_CHANNEL" "${action[@]}" \
