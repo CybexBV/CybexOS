@@ -21,7 +21,7 @@ SettingsPage {
             title: I18n.tr("Default applications")
             SettingsHint { width: parent.width; text: I18n.tr("Applies immediately to your account, choosing among the apps already installed. Your own shortcuts and explicit editor overrides keep their choices.") }
             Repeater {
-                model: [{id:"browser", label:"Web browser"}, {id:"terminal", label:"Terminal"},
+                model: [{id:"browser", label:"Web browser"}, {id:"password", label:"Password manager"}, {id:"terminal", label:"Terminal"},
                     {id:"editor", label:"Text editor"}, {id:"files", label:"File manager"},
                     {id:"mail", label:"Email"}, {id:"music", label:"Music player"},
                     {id:"video", label:"Video player"}, {id:"pdf", label:"PDF viewer"},
@@ -32,11 +32,22 @@ SettingsPage {
                     width: parent.width
                     label: I18n.tr(modelData.label)
                     searchAnchor: "applications-" + modelData.id
-                    model: role.choices || []
+                    model: (role.choices || []).map(choice => choice.value === "none.desktop"
+                        ? { value: choice.value, label: I18n.tr("None") } : choice)
                     current: role.selected || ""
                     enabled: !DefaultApplications.busy && model.length > 0
                     hint: role.unavailable ? I18n.tr("Your saved application is unavailable. An available fallback is used until you choose another.") : ""
                     onPicked: value => DefaultApplications.select(modelData.id, value)
+                }
+            }
+            ValueRow {
+                width: parent.width
+                visible: DefaultApplications.extensionUrl !== ""
+                label: I18n.tr("Password manager extension")
+                SettingsAction {
+                    text: I18n.tr("Add to browser…")
+                    enabled: !DefaultApplications.busy
+                    onTriggered: DefaultApplications.openExtension()
                 }
             }
             SettingsHint { width: parent.width; visible: DefaultApplications.error !== ""; text: DefaultApplications.error; tone: "error" }

@@ -720,10 +720,9 @@ QA_PROPRIETARY''', timeout=900).strip().splitlines()[-1])
         # Software and Settings own the default; browsers must not take it on start.
         if expected and found['browserPolicy'] is not False:
             problems.append('Chrome default-browser policy is ' + json.dumps(found['browserPolicy']))
-        # 1Password stays installed; Claude in Chrome and ChatGPT arrive and can be turned off.
+        # No password extension is forced on all accounts. The agent extensions can be turned off.
         agents = {'fcoeoabgfenejglbffodgkkbkcdhcgfn': 'normal_installed', 'hehggadaopoacecdllhhajmbjkdcmajg': 'normal_installed'}
-        if expected and (not any(entry.startswith('aeblfdkhhhdcdjpifhhbdiojplfjncoa;') for entry in found['forced'])
-                         or found['extensions'] != agents):
+        if found['forced'] or found['extensions'] != (agents if expected else {}):
             problems.append('Chrome extension policy is ' + json.dumps({'forced': found['forced'], 'extensions': found['extensions']}))
         if found['onePassword'] != expected:
             problems.append('1Password is ' + ('missing' if expected else 'installed'))

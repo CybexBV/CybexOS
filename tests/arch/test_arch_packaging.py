@@ -25,12 +25,12 @@ GENERATOR = SYSTEM / 'generators/cybexos-boot-ordering-generator'
 ALLOWLIST = json.loads((ARCH / 'repo/allowlist.json').read_text())
 
 # Never built into [cybexos] or hosted on R2 (AGENTS.md).
-PROPRIETARY = {
+VENDOR_ONLY = {
     'google-chrome', 'google-chrome-stable', '1password', 'spotify', 'chatgpt', 'chatgpt-desktop',
-    'claude-code', 'claude-code-bin', 'ipu75xa-camera-bins', 'brave-origin',
+    'claude-code', 'claude-code-bin', 'ipu75xa-camera-bins', 'brave-origin', 'ardia',
 }
-PROPRIETARY_HOSTS = ('dl.google.com', 'downloads.1password.com', 'downloads.claude.ai',
-                     'oaistatic.com', 'spotify.com', 'brave-browser/releases')
+VENDOR_HOSTS = ('dl.google.com', 'downloads.1password.com', 'downloads.claude.ai',
+                     'oaistatic.com', 'spotify.com', 'brave-browser/releases', 'ardia-browser/ardia/releases')
 # Arch's own packages a [cybexos] package may never stand in for.
 SHADOWED = {'hyprland', 'qt6-base', 'qt6-declarative', 'linux', 'systemd', 'pacman', 'aquamarine',
             'hyprutils', 'hyprlang', 'hyprcursor', 'hyprgraphics', 'quickshell-git'}
@@ -145,7 +145,7 @@ class PackageRecipes(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(info['pkgname'], name)
                 self.assertIn(name, allowed)
-                self.assertNotIn(name, forbidden | PROPRIETARY)
+                self.assertNotIn(name, forbidden | VENDOR_ONLY)
 
     def test_metadata(self):
         for name, info in self.info.items():
@@ -263,10 +263,10 @@ class PackageRecipes(unittest.TestCase):
             with self.subTest(name):
                 for key in (*RELATIONS, 'optdepends'):
                     names = {bare_name(r) for r in info.get(key, [])}
-                    self.assertFalse(names & PROPRIETARY, f'{key}: {names & PROPRIETARY}')
+                    self.assertFalse(names & VENDOR_ONLY, f'{key}: {names & VENDOR_ONLY}')
                 for source in info.get('source', []):
-                    self.assertFalse(any(h in source for h in PROPRIETARY_HOSTS), source)
-                for host in PROPRIETARY_HOSTS:
+                    self.assertFalse(any(h in source for h in VENDOR_HOSTS), source)
+                for host in VENDOR_HOSTS:
                     self.assertNotIn(host, text)
         for path in PACKAGES.rglob('*'):
             self.assertFalse(path.suffix in ('.deb', '.AppImage', '.rpm') and path.is_file(), path)
@@ -692,6 +692,11 @@ class Vendor(unittest.TestCase):
     def setUpClass(cls):
         cls.tool = runpy.run_path(str(VENDOR / 'cybexos-vendor-install'))
 
+    def test_browser_policy_leaves_password_extensions_to_each_account(self):
+        policy = json.loads((SYSTEM / 'browser/policies.json').read_text())
+        self.assertNotIn('ExtensionInstallForcelist', policy)
+        self.assertEqual(set(policy['ExtensionSettings']), {'fcoeoabgfenejglbffodgkkbkcdhcgfn', 'hehggadaopoacecdllhhajmbjkdcmajg'})
+
     def test_native_onepassword_keeps_the_visible_launcher_and_browser_helper(self):
         recipe = self.tool['load_recipes']((VENDOR,))['1password']
         self.assertEqual(self.tool['package_version'](recipe), recipe['version'] + '-2')
@@ -718,12 +723,43 @@ class Vendor(unittest.TestCase):
             with self.assertRaisesRegex(self.tool['Failure'], 'OnePassword.desktop is missing'):
                 layout(recipe, None, missing)
 
+    def test_ardia_keeps_the_browser_and_private_action_under_pacman(self):
+        recipe = self.tool['load_recipes']((VENDOR,))['ardia']
+        self.assertFalse(recipe['proprietary'])
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        def extract(*args):
+            self.assertEqual(args, ('bsdtar', '-xf', 'ardia.tar.xz', '-C', str(work / 'pkg'),
+                                    '--exclude=ardia/lib/ardia/chrome-sandbox', '--',
+                                    'ardia/lib', 'ardia/share/applications', 'ardia/share/icons'))
+            tree = work / 'pkg/ardia'
+            for binary in ('ardia', 'ardia-launch'):
+                write(tree / 'lib/ardia' / binary, 'binary')
+            write(tree / 'share/icons/hicolor/256x256/apps/ardia.png', 'icon')
+            write(tree / 'share/applications/ardia.desktop',
+                  '[Desktop Entry]\nExec=ardia %U\nIcon=ardia\nStartupWMClass=ardia\n')
+
+        layout = self.tool['lay_out']
+        with mock.patch.dict(layout.__globals__, run=extract):
+            pkg = layout(recipe, 'ardia.tar.xz', work)
+        entry = configparser.ConfigParser(interpolation=None)
+        entry.read(pkg / 'usr/share/applications/ardia.desktop')
+        self.assertEqual(entry['Desktop Entry']['Exec'], '/usr/bin/ardia %U')
+        self.assertEqual(entry['Desktop Entry']['Actions'], 'new-private-window;')
+        self.assertEqual(entry['Desktop Action new-private-window']['Exec'], '/usr/bin/ardia --incognito')
+        self.assertIn('exec /usr/lib/ardia/ardia-launch "$@"', (pkg / 'usr/bin/ardia').read_text())
+        self.assertEqual((pkg / 'usr/lib/ardia/package-manager').read_text(), 'pacman\n')
+        self.assertNotIn('setuid', recipe['install'])
+        profile = (pkg / 'etc/apparmor.d/cybexos.ardia').read_text()
+        self.assertIn('profile ardia /usr/lib/ardia/ardia ', profile)
+        self.assertIn('userns,', profile)
+
     def test_recipes_are_pinned_and_never_built_into_the_repository(self):
         allowed = set(ALLOWLIST['allowedPackages'])
         forbidden = set(ALLOWLIST['forbiddenPackages'])
         recipes = self.tool['load_recipes']((VENDOR,))
         ids = {r['id'] for r in recipes.values()}
-        self.assertEqual(ids, {'chrome', '1password', 'claude-code', 'brave-origin', 'chatgpt'})
+        self.assertEqual(ids, {'chrome', '1password', 'claude-code', 'brave-origin', 'chatgpt', 'ardia'})
         for recipe in {id(r): r for r in recipes.values()}.values():
             with self.subTest(recipe['id']):
                 self.assertTrue(recipe['url'].startswith('https://'))

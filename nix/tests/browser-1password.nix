@@ -12,7 +12,7 @@
 # host must start through the NixOS setgid helper, accept each browser's
 # executable and reach the running app, and the entries must match the ones
 # this 1Password writes. Chrome, Chromium and Brave read the same policy
-# file: 1Password installed for good, Claude in Chrome and ChatGPT added
+# file: no forced password manager, Claude in Chrome and ChatGPT added
 # and free to turn off, and Chrome's own policy page lists it.
 #
 # The guide's 1Password card counts the accounts in 1Password's own database:
@@ -35,9 +35,8 @@
 # and once the guide is back any new window steps it aside again, so the
 # check finishes the sign-in only after the prompt is up, as a person would.
 #
-# Test-only settings: SDDM signs the user in directly; once the shipped
-# policy is checked, the browsers get it without 1Password's forced install
-# (the VM has no network for the store extension), and the probe carries the
+# Test-only settings: SDDM signs the user in directly. The VM has no
+# network for the store extension, so the probe carries the
 # store extension's public key, which gives an unpacked extension the same
 # id. Google Chrome ignores --load-extension, so the probe reaches it through
 # the DevTools pipe, as browser automation loads one.
@@ -191,8 +190,12 @@ in pkgs.testers.runNixOSTest {
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
-  nodes.machine = { ... }: {
+  nodes.machine = { config, ... }: {
     imports = [ module ];
+    assertions = [ {
+      assertion = (config.programs.firefox.policies.ExtensionSettings or { }) == { };
+      message = "Firefox must leave password extensions to each account.";
+    } ];
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = true; steam = false; docker = false; }; };
     # Not what this checks, and its snap download made the check fail
     # whenever a runner couldn't reach api.snapcraft.io (2026-11-11).
@@ -214,7 +217,6 @@ in pkgs.testers.runNixOSTest {
   };
   testScript = ''
     import json
-    import shlex
 
     HOST = "com.1password.1password.json"
     CLAUDE_HOST = "com.anthropic.claude_code_browser_extension.json"
@@ -289,12 +291,12 @@ in pkgs.testers.runNixOSTest {
     machine.succeed("test -e /run/current-system/sw/share/applications/brave-browser.desktop")
     assert "brave-origin" in json.loads(machine.succeed("cat /etc/cybexos/software.json"))["selected"]
 
-    # One policy file for Chrome, Chromium and Brave: 1Password is installed
-    # for good, Claude in Chrome and ChatGPT arrive and can be turned off.
+    # No password manager is imposed on every account. Claude in Chrome
+    # and ChatGPT arrive and can be turned off.
     policies = [json.loads(machine.succeed(f"cat /etc/{root}/policies/managed/cybexos.json")) for root in POLICY_ROOTS]
     assert policies[0] == policies[1] == policies[2], policies
     policy = policies[0]
-    assert policy["ExtensionInstallForcelist"] == [f"{ONEPASSWORD};{WEB_STORE}"], policy
+    assert "ExtensionInstallForcelist" not in policy, policy
     assert policy["ExtensionSettings"] == {
         extension: {"installation_mode": "normal_installed", "update_url": WEB_STORE} for extension in AGENTS}, policy
     assert (policy["DefaultBrowserSettingEnabled"], policy["RestoreOnStartup"], policy["SpellcheckLanguage"]) == (False, 1, ["en"]), policy
@@ -317,13 +319,6 @@ in pkgs.testers.runNixOSTest {
     assert claude == host(f"/etc/chromium/native-messaging-hosts/{CLAUDE_HOST}"), claude
     assert claude["allowed_origins"] == ["chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn/"], claude
     assert "--chrome-native-host" in machine.succeed(f"cat {claude['path']}"), claude
-
-    # The probe takes the store extension's id, which the VM cannot fetch:
-    # from here on the browsers get the policy without the forced install.
-    probe_policy = json.dumps({key: value for key, value in policy.items() if key != "ExtensionInstallForcelist"})
-    for root in POLICY_ROOTS:
-        machine.succeed(f"rm /etc/{root}/policies/managed/cybexos.json"
-                        f" && echo {shlex.quote(probe_policy)} > /etc/{root}/policies/managed/cybexos.json")
 
     # Brave Origin finds the host, 1Password accepts the browser, and the app answers.
     user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"${launchBrave}\")'")
