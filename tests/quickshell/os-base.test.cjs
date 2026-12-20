@@ -76,11 +76,10 @@ test("OsBase is a singleton reading the release record, overridable like the upd
     assert.match(source, /readonly property string shareDir: Helpers\.shareDir\(base\)/);
 });
 
-test("Software's catalogue and Whiz's notification poses come from the base's shared files", () => {
+test("Software's catalogue comes from the base's shared files, and nothing names NixOS's path", () => {
     const software = read("Common/Software.qml");
     assert.match(software, /readonly property string shippedDirectory: OsBase\.shareDir \+ "\/software"/);
     const assistant = read("Common/Assistant.qml");
-    assert.match(assistant, /readonly property string posesDir: OsBase\.shareDir \+ "\/wiz\/notify\/"/);
     for (const [file, source] of [["Common/Software.qml", software], ["Common/Assistant.qml", assistant]])
         assert.doesNotMatch(source, /\/run\/current-system\/sw\/share\/cybexos/, file);
 });
@@ -154,7 +153,7 @@ test("Arch Linux's update waits are calm pages, not problems", () => {
     assert.equal(H.page({ ...base, state: "awaiting-boot", repoHold: { kind: "snapshot" } }), "restart",
         "a prepared restart still comes first");
     assert.notEqual(H.page({ ...base, state: "idle" }), "held", "no hold, no wait");
-    assert.deepEqual(H.statusPose("held", false, false, false), H.statusPose("checking", false, false, false));
+    assert.equal(H.statusIcon("held", "check", false), H.statusIcon("waiting", "check", false), "a hold waits, as a package does");
 });
 
 test("a check after a snapshot hold that finds the channel open leaves the held page", () => {

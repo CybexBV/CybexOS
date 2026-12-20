@@ -13,7 +13,7 @@ const MIN = 60 * 1000;
 
 test("only settings the search index can name are recorded", () => {
     assert.deepEqual(R.record([], ROWS, "clock24", true, false, 1), [{ key: "clock24", before: true, after: false, at: 1 }]);
-    assert.equal(R.record([], ROWS, "assistantX", 10, 20, 1).length, 0, "bookkeeping has no row to show");
+    assert.equal(R.record([], ROWS, "panelScreenName", "DP-1", "DP-2", 1).length, 0, "bookkeeping has no row to show");
     const same = [];
     assert.equal(R.record(same, ROWS, "clock24", true, true, 1), same, "no change, no entry");
 });

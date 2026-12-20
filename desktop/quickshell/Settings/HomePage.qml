@@ -135,7 +135,7 @@ SettingsPage {
         case "audio": return I18n.tr("Sound…");
         case "time": return I18n.tr("Region…");
         }
-        return Assistant.connected ? I18n.tr("Ask the assistant") : "";
+        return Assistant.connected ? I18n.tr("Ask Cybex") : "";
     }
 
     function show(target, tab, key) {

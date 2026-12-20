@@ -3,20 +3,19 @@ import QtQuick
 import QtQuick.Controls as Controls
 import "../Common"
 import "../Common/SettingsGuide.js" as Guide
-import "../Common/WandArcHelpers.js" as WandArcHelpers
-import "../Assistant" as AssistantUi
 
-// "Show me where" (docs/assistant.md): while Settings.guideKey names a row,
-// a small Whiz stands beside it and points at it, and a ring marks the row.
-// The assistant's settings_show starts a guide (Settings.showGuide); it ends
-// when the person changes that setting, leaves the page, closes Settings or
-// Settings.guideTimeout passes, and here when the row goes away.
+// Show in Settings (docs/assistant.md): while Settings.guideKey names a row,
+// a focus ring marks that row on its page. Ask Cybex's settings_show starts
+// a guide (Settings.showGuide); it ends when the person changes that
+// setting, leaves the page, closes Settings or Settings.guideTimeout passes,
+// and here when the row goes away.
 //
-// He arrives (a short drop and a landing), then holds the pointing pose
-// still: once he has settled nothing animates and no frame is drawn for him
-// until something moves the row. Reduced motion puts him there at once.
-// Common/SettingsGuide.js chooses where he stands so he never covers the
-// row's label or control. Nothing of him exists between guides.
+// The page scrolls the row into view itself (SettingsPage.revealHighlight,
+// from the highlightKey the guide sets). The ring settles onto the row once,
+// with a soft halo that fades, then holds still: nothing animates or redraws
+// until something moves the row. Reduced motion draws it in place at once.
+// For a keyboard user the row's first control takes focus, so the setting
+// is one key away and a screen reader reads it.
 //
 // The layer lies over the whole Settings view, under its palette and the
 // review sheet; for a row in a widget's dialog it moves to the window's
@@ -26,24 +25,28 @@ Item {
 
     // The Settings view this guide belongs to: where rows are looked for.
     required property Item view
-    readonly property int size: Theme.scaled(48)
     readonly property bool motion: !Theme.reducedMotion && !Activity.idle
     readonly property Item overlay: Controls.Overlay.overlay
+    // Air between the row's edge and the ring, and how far past the page's
+    // sides the ring may draw (the row's wash reaches past them too).
+    readonly property int pad: Theme.scaled(4)
+    readonly property int bleed: Theme.scaled(8)
 
-    // The row being pointed at, the page it scrolls in, and Whiz's spot.
+    // The row being marked, the page it scrolls in, and the ring's frame.
     property Item row: null
     property Item page: null
     readonly property SettingsPage scrolling: page as SettingsPage
-    property var spot: null
     property var ring: null
-    property var area: null
-    // Whiz is on screen (arriving, pointing or moving), or on his way out.
+    property var viewport: null
+    // The ring is on screen, or on its way out.
     property bool shown: false
     property bool leaving: false
-    // The row is in view: out of view (scrolled away), he waits unseen.
+    // The row is in view: scrolled away, the ring waits unseen.
     property bool inView: true
     property int tries: 0
     property var lastRect: null
+    // The row's control a keyboard user was moved to, if any.
+    property Item focusedControl: null
 
     parent: row && inOverlay(row) ? overlay : view
     anchors.fill: parent
@@ -75,8 +78,23 @@ Item {
         return null;
     }
 
-    // The scrolling page that holds the row: its viewport is where he may
-    // stand. A page that does not scroll (Wallpaper) is the view's page
+    // The first control of the row a keyboard can reach: a switch, picker,
+    // field or button, in reading order.
+    function firstControl(item) {
+        for (const child of item.children) {
+            if (!child.visible || !child.enabled)
+                continue;
+            if (child.activeFocusOnTab)
+                return child;
+            const hit = firstControl(child);
+            if (hit)
+                return hit;
+        }
+        return null;
+    }
+
+    // The scrolling page that holds the row: its viewport is where the ring
+    // may draw. A page that does not scroll (Wallpaper) is the view's page
     // itself, the item its page loader holds.
     function pageOf(item: Item): Item {
         for (let node = item ? item.parent : null; node; node = node.parent) {
@@ -97,25 +115,12 @@ Item {
     function measure() {
         if (!row || !page)
             return null;
-        const rowRect = mapped(row, { x: 0, y: 0, width: row.width, height: row.height });
-        const settingsRow = row as SettingsRow;
-        const parts = settingsRow ? settingsRow.guideParts() : null;
         const topInset = scrolling ? scrolling.topInset : 0;
         const bottomInset = scrolling ? scrolling.bottomInset : 0;
-        const top = mapped(page, { x: 0, y: topInset, width: page.width,
-            height: Math.max(0, page.height - topInset - bottomInset) });
-        // He may stand in the page's margin, a little above its top edge and
-        // out to the gutter on either side, never over the rail or header.
-        const pad = Theme.panelPadding;
         return {
-            size: root.size,
-            tips: Guide.tips(WizArt.wiz),
-            row: rowRect,
-            label: parts ? mapped(row, parts.label) : null,
-            controls: parts ? parts.controls.map(rect => mapped(row, rect)) : [rowRect],
-            viewport: top,
-            area: { x: top.x - pad, y: top.y - Theme.scaled(8), width: top.width + pad * 2,
-                height: top.height + Theme.scaled(8) + pad }
+            row: mapped(row, { x: 0, y: 0, width: row.width, height: row.height }),
+            viewport: mapped(page, { x: 0, y: topInset, width: page.width,
+                height: Math.max(0, page.height - topInset - bottomInset) })
         };
     }
 
@@ -123,14 +128,13 @@ Item {
         const input = measure();
         if (!input)
             return;
-        const line = input.label ? input.label.y + input.label.height / 2
-            : input.row.y + Math.min(input.row.height, root.size) / 2;
-        inView = line >= input.viewport.y && line <= input.viewport.y + input.viewport.height;
-        area = input.area;
-        ring = { x: input.row.x - Theme.scaled(6), y: input.row.y - Theme.scaled(2),
-            width: input.row.width + Theme.scaled(12), height: input.row.height + Theme.scaled(4) };
-        ringFrame.viewport = input.viewport;
-        spot = Guide.place(input);
+        viewport = input.viewport;
+        // A settings row is read along its control line; any other
+        // destination (a group, a gallery) along its first row's height.
+        const settingsRow = row as SettingsRow;
+        const line = settingsRow ? settingsRow.lineHeight : Theme.panelRowHeight;
+        ring = Guide.ring(input.row, input.viewport, root.pad, line);
+        inView = ring.inView;
     }
 
     function schedulePlace() {
@@ -142,8 +146,15 @@ Item {
         lastRect = null;
         tries = 0;
         finder.restart();
+        // A ring already up leaves its old row at once; it lands on the new
+        // one when that is found.
+        departing.stop();
+        shown = false;
+        leaving = false;
         row = null;
         page = null;
+        ring = null;
+        focusedControl = null;
     }
 
     // Looked for every 100 ms until the row is there and has stopped moving
@@ -182,69 +193,43 @@ Item {
     }
 
     function show() {
-        // A Whiz made by this call enters as he loads (onLoaded).
-        const figure = wizLoader.item as Figure;
-        const moving = figure !== null && shown && !leaving;
+        // Moving to another row, the ring is drawn there afresh.
         leaving = false;
-        // Moving to another row, he glides there rather than jumping.
-        if (moving && motion)
-            figure.gliding = true;
         place();
         shown = true;
-        lively.restart();
-        if (moving)
-            figure.glide();
-        else if (figure)
-            figure.enter();
+        marker.arrive();
+        // A keyboard user lands on the setting itself.
+        focusedControl = null;
+        if (Theme.focusVisible) {
+            const control = firstControl(row);
+            if (control) {
+                control.forceActiveFocus(Qt.OtherFocusReason);
+                focusedControl = control;
+            }
+        }
         Settings.guideShown();
     }
 
     function hide() {
         finder.stop();
-        guideArc.stopCast();
         if (!shown)
             return;
         leaving = true;
-        if (motion && wizLoader.item)
-            (wizLoader.item as Figure).leave();
+        if (motion)
+            departing.restart();
         else
             gone();
     }
 
     function gone() {
-        guideArc.stopCast();
+        departing.stop();
         shown = false;
         leaving = false;
         row = null;
         page = null;
-        spot = null;
-    }
-
-    function guideArcSpec() {
-        if (!spot || !ring || !area)
-            return null;
-        const spec = WandArcHelpers.settingsArc({
-            spot: spot,
-            ringRect: ring,
-            rig: WizArt.wiz
-        });
-        if (!spec)
-            return null;
-        spec.x -= area.x;
-        spec.y -= area.y;
-        return spec;
-    }
-
-    function castAtRow() {
-        if (!motion || !shown || leaving || !inView)
-            return;
-        const spec = guideArcSpec();
-        if (!spec)
-            return;
-        const figure = wizLoader.item as Figure;
-        if (figure)
-            figure.flick();
-        guideArc.cast(spec, { color: Theme.accent, radius: Theme.rowRadius, duration: 1080, trackLive: true });
+        ring = null;
+        viewport = null;
+        focusedControl = null;
     }
 
     Connections {
@@ -262,7 +247,7 @@ Item {
             begin();
     }
 
-    // What moves the row on screen moves him with it.
+    // What moves the row on screen moves the ring with it.
     Connections {
         target: root.page
         enabled: root.page !== null
@@ -296,155 +281,93 @@ Item {
             Settings.endGuide("gone");
     }
 
-    // His arrival and any move run for a moment; then he holds still.
-    Timer {
-        id: lively
-        interval: 3200
+    NumberAnimation {
+        id: departing
+        target: frame
+        property: "opacity"
+        to: 0
+        duration: 160
+        easing.type: Easing.OutQuad
+        onFinished: root.gone()
     }
 
-    // The ring that marks the row while he points at it, kept inside the
-    // page's viewport so it never runs over the tabs or the header.
+    // The ring, kept inside the page's viewport so it never runs over the
+    // tabs or the header.
     Item {
-        id: ringFrame
-        property var viewport: null
-        visible: root.shown && root.ring !== null && viewport !== null
-        x: viewport ? viewport.x - Theme.scaled(8) : 0
-        y: viewport ? viewport.y : 0
-        width: viewport ? viewport.width + Theme.scaled(16) : 0
-        height: viewport ? viewport.height : 0
+        id: frame
+        objectName: "settingsGuideFrame"
+        visible: root.shown && root.ring !== null && root.viewport !== null && root.inView
+        x: root.viewport ? root.viewport.x - root.bleed : 0
+        y: root.viewport ? root.viewport.y : 0
+        width: root.viewport ? root.viewport.width + root.bleed * 2 : 0
+        height: root.viewport ? root.viewport.height : 0
         clip: true
-        opacity: root.leaving ? 0 : 1
-        Behavior on opacity { enabled: root.motion; NumberAnimation { duration: Theme.chipFadeDuration } }
-
-        Rectangle {
-            objectName: "settingsGuideRing"
-            x: root.ring ? root.ring.x - ringFrame.x : 0
-            y: root.ring ? root.ring.y - ringFrame.y : 0
-            width: root.ring ? root.ring.width : 0
-            height: root.ring ? root.ring.height : 0
-            radius: Theme.rowRadius
-            color: "transparent"
-            border.width: Theme.scaled(2)
-            border.color: Theme.accent
-        }
-    }
-
-    Loader {
-        id: wizLoader
-        active: root.shown
-        sourceComponent: Figure {}
-        onLoaded: (item as Figure).enter()
-    }
-
-    // Wand cast from Whiz into the highlighted row, clipped to the page area so
-    // it never crosses the Settings header or sidebar rail.
-    Item {
-        id: arcClip
-        visible: root.shown && !root.leaving && root.inView && root.area !== null
-        x: root.area ? root.area.x : 0
-        y: root.area ? root.area.y : 0
-        width: root.area ? root.area.width : 0
-        height: root.area ? root.area.height : 0
-        clip: true
-
-        AssistantUi.AssistantMagicArc {
-            id: guideArc
-            visible: arcClip.visible
-            streamSpec: guideArc.casting ? root.guideArcSpec() : null
-        }
-    }
-
-    component Figure: Item {
-        id: figure
-        objectName: "settingsGuideWiz"
-        readonly property var spot: root.spot
-        // The drop he arrives with, and how far he has faded in.
-        property real drop: 0
-        property bool gliding: false
-        property alias pose: wiz.pose
-        property alias facing: wiz.facing
-        // Whether he animates now: only while he arrives, moves or leaves.
-        readonly property bool animating: wiz.animated
-        x: spot ? spot.x : 0
-        y: (spot ? spot.y : 0) + drop
-        width: root.size
-        height: root.size
-        visible: root.inView
-        opacity: 0
         Accessible.ignored: true
 
-        Behavior on x { enabled: figure.gliding; NumberAnimation { duration: 320; easing.type: Easing.InOutCubic } }
-        Behavior on y { enabled: figure.gliding; NumberAnimation { duration: 320; easing.type: Easing.InOutCubic } }
+        Item {
+            id: marker
+            objectName: "settingsGuideMarker"
+            // How far the ring still stands off the row as it settles.
+            property real spread: 0
+            x: (root.ring ? root.ring.x - frame.x : 0) - spread
+            y: (root.ring ? root.ring.y - frame.y : 0) - spread
+            width: (root.ring ? root.ring.width : 0) + spread * 2
+            height: (root.ring ? root.ring.height : 0) + spread * 2
+            // Still once it has settled: no frame drawn while it holds.
+            readonly property bool animating: arriving.running || departing.running
 
-        function enter() {
-            departing.stop();
-            if (!root.motion) {
-                drop = 0;
-                opacity = 1;
-                return;
-            }
-            arriving.restart();
-        }
-
-        function glide() {
-            if (!root.motion)
-                return;
-            gliding = true;
-            settle.restart();
-        }
-
-        function leave() {
-            arriving.stop();
-            departing.restart();
-        }
-
-        function flick() {
-            wiz.flickWandCast(spot ? (spot.aside ? 0 : spot.boxAbove ? -1 : 1) : 0);
-        }
-
-        SequentialAnimation {
-            id: arriving
-            ScriptAction { script: { figure.drop = -Theme.scaled(14); figure.opacity = 0; } }
-            ParallelAnimation {
-                NumberAnimation { target: figure; property: "drop"; to: 0; duration: 220; easing.type: Easing.InQuad }
-                NumberAnimation { target: figure; property: "opacity"; to: 1; duration: 160 }
-            }
-            ScriptAction {
-                script: {
-                    wiz.arrive();
-                    root.castAtRow();
+            function arrive() {
+                departing.stop();
+                frame.opacity = 1;
+                if (!root.motion) {
+                    arriving.stop();
+                    spread = 0;
+                    halo.opacity = 0;
+                    ringRect.opacity = 1;
+                    return;
                 }
+                arriving.restart();
             }
-        }
 
-        SequentialAnimation {
-            id: departing
-            ParallelAnimation {
-                NumberAnimation { target: figure; property: "drop"; to: -Theme.scaled(10); duration: 220; easing.type: Easing.OutQuad }
-                NumberAnimation { target: figure; property: "opacity"; to: 0; duration: 220 }
+            // A soft wash outside the ring as it lands, gone once it settles.
+            Rectangle {
+                id: halo
+                anchors.fill: parent
+                anchors.margins: -Theme.scaled(3)
+                radius: ringRect.radius + Theme.scaled(3)
+                color: "transparent"
+                border.width: Theme.scaled(4)
+                border.color: Theme.accentAlpha(0.22)
+                opacity: 0
             }
-            ScriptAction { script: root.gone() }
-        }
 
-        Timer {
-            id: settle
-            interval: 340
-            onTriggered: {
-                figure.gliding = false;
-                wiz.arrive();
-                root.castAtRow();
+            Rectangle {
+                id: ringRect
+                objectName: "settingsGuideRing"
+                anchors.fill: parent
+                radius: Theme.rowRadius + root.pad
+                color: "transparent"
+                border.width: Theme.focusRingWidth
+                border.color: Theme.accent
+                antialiasing: true
             }
-        }
 
-        AssistantUi.Wiz {
-            id: wiz
-            anchors.fill: parent
-            pose: "pointing"
-            aside: figure.spot ? figure.spot.aside : true
-            boxAbove: figure.spot ? figure.spot.boxAbove : false
-            facing: figure.spot ? figure.spot.facing : 1
-            // Still once he has settled: no frame drawn while he points.
-            animated: root.motion && (lively.running || figure.gliding || arriving.running || departing.running)
+            SequentialAnimation {
+                id: arriving
+                ScriptAction {
+                    script: {
+                        marker.spread = Theme.scaled(8);
+                        ringRect.opacity = 0;
+                        halo.opacity = 0;
+                    }
+                }
+                ParallelAnimation {
+                    NumberAnimation { target: marker; property: "spread"; to: 0; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: ringRect; property: "opacity"; to: 1; duration: 180 }
+                    NumberAnimation { target: halo; property: "opacity"; to: 1; duration: 180 }
+                }
+                NumberAnimation { target: halo; property: "opacity"; to: 0; duration: 520; easing.type: Easing.OutQuad }
+            }
         }
     }
 }

@@ -41,7 +41,7 @@ function guideIds() {
     return [...ids].sort();
 }
 
-// Hello names the assistant's key only when the assistant is on this system.
+// Hello names Ask Cybex's key only when the assistant is on this system.
 const GATED = {'shell.assistant': 'assistant'};
 
 test('every action ID the welcome guide uses exists in the ungated vendor catalog', () => {
@@ -67,8 +67,9 @@ test('Hello names the assistant\'s own key, and only with the assistant', () => 
     }
     const hello = read('Welcome/HelloStep.qml');
     assert.match(hello, /Keybindings\.loaded \? Keybindings\.keysFor\("shell\.assistant"\) : \["SUPER \+ I"\]/);
-    // Without the assistant Whiz does not mention it, nor its key.
-    assert.match(hello, /if \(!Assistant\.available\)\s*return I18n\.format\("Hi %1, I’m Whiz\. I’ll walk you through the rest\.", \[name\]\);/);
+    // Without the assistant its card, and so its key, stays off the step.
+    assert.match(hello, /id: askCard\s*objectName: "helloAskCybex"[\s\S]*?visible: Assistant\.available/);
+    assert.match(hello, /model: root\.shortcutParts/);
     assert.match(hello, /Claim \{ active: root\.visible && Assistant\.available && !Keybindings\.loaded; onClaimed: Keybindings\.refresh\(\) \}/);
 });
 

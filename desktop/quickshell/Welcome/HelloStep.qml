@@ -3,9 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../Common"
-import "../Assistant" as Character
 import "../Common/KeybindEditor.js" as Editor
-import "../Common/WandArcHelpers.js" as WandArcHelpers
 
 // Hello, in the installer's welcome-screen composition: the kicker, the
 // headline and the lead on the left with what comes next, and a card on the
@@ -13,9 +11,9 @@ import "../Common/WandArcHelpers.js" as WandArcHelpers
 // so nothing is asked twice. Change opens an installer-style sheet, or steps
 // aside to Settings for the network.
 //
-// Whiz perches on that card, lifts his hat and says hello: the one place he
-// speaks. With the assistant on this system he says where to find him once
-// the guide is done, with its shortcut as the keybindings have it.
+// With the assistant on this system, a card above it says where to find
+// Ask Cybex once the guide is done, with its shortcut as the keybindings
+// have it. Nothing on the step moves.
 Item {
     id: root
     readonly property var region: SystemSettings.region.snapshot
@@ -63,52 +61,16 @@ Item {
         }
     }
 
-    // ---- Whiz ------------------------------------------------------------------
-    // The step exists while the guide is closed too, so the greeting counts
-    // from when it is on screen.
-    property bool greeting: true
-    property bool helloCastDone: false
-    Timer { interval: 2500; running: root.visible && root.greeting; onTriggered: root.greeting = false }
-    onVisibleChanged: {
-        if (!visible) {
-            helloCastDone = false;
-            helloArc.stopCast();
-        }
-    }
-    Timer {
-        id: helloCastTimer
-        interval: 160
-        running: root.visible && root.greeting && !root.helloCastDone
-        onTriggered: {
-            root.helloCastDone = true;
-            if (!root.visible || bubble.width <= 0 || helloWiz.width <= 0)
-                return;
-            const spec = WandArcHelpers.directArc({
-                charRect: { x: helloWiz.x, y: helloWiz.y, width: helloWiz.width, height: helloWiz.height },
-                targetPoint: { x: bubble.x + bubble.width, y: bubble.y + bubble.height * 0.45 },
-                cardRect: { x: bubble.x, y: bubble.y, width: bubble.width, height: bubble.height },
-                origin: "star",
-                facing: 1,
-                lift: Kiosk.px(20),
-                sweepDir: 3,
-                rig: WizArt.wiz
-            });
-            if (helloArc.cast(spec, { color: Kiosk.accent, radius: bubble.radius, dark: true, duration: 820 }))
-                helloWiz.nudgeStar();
-        }
-    }
-    // One read for the keycap, once on screen; the default key until it arrives.
+    // ---- Ask Cybex -------------------------------------------------------------
+    // One read for the keycaps, once on screen; the default key until it arrives.
     Claim { active: root.visible && Assistant.available && !Keybindings.loaded; onClaimed: Keybindings.refresh() }
     readonly property var assistantKeys: Keybindings.loaded ? Keybindings.keysFor("shell.assistant") : ["SUPER + I"]
-    readonly property string shortcut: assistantKeys.length > 0 ? Editor.display(assistantKeys[0]).join(" + ") : ""
-    function escaped(text) { return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-    function hello(name, keys) {
-        if (!Assistant.available)
-            return I18n.format("Hi %1, I’m Whiz. I’ll walk you through the rest.", [name]);
-        if (root.shortcut === "")
-            return I18n.format("Hi %1, I’m Whiz. I’ll walk you through the rest. Afterwards I live in the corner of your screen.", [name]);
-        return I18n.format("Hi %1, I’m Whiz. I’ll walk you through the rest. Afterwards I live in the corner of your screen: press %2 to talk to me.", [name, keys]);
-    }
+    readonly property var shortcutParts: assistantKeys.length > 0 ? Editor.display(assistantKeys[0]) : []
+    readonly property string shortcut: shortcutParts.join(" + ")
+    // Tap to type, hold to talk when dictation can listen; without a key,
+    // the launcher still takes a question.
+    readonly property string askHint: root.shortcut === "" ? I18n.tr("Type a question in the launcher.")
+        : Assistant.voiceAvailable ? I18n.tr("Tap to type. Hold to talk.") : I18n.tr("Tap to type a question.")
     FileView {
         path: "/etc/hostname"
         printErrors: false
@@ -215,11 +177,80 @@ Item {
         }
     }
 
+    // Where Ask Cybex is once the guide is done, as the mockup's guide card:
+    // its mark, the name and how to use it, the keys on the right.
+    KioskCard {
+        id: askCard
+        objectName: "helloAskCybex"
+        // Read as one: the name, its keys and how to use it.
+        readonly property string plainText: [I18n.tr("Ask Cybex"), root.shortcut, root.askHint]
+            .filter(part => part !== "").join(". ") // i18n: untranslated (separator)
+        visible: Assistant.available
+        x: Kiosk.px(746)
+        y: Kiosk.px(60)
+        width: Kiosk.px(470)
+        height: Kiosk.px(80)
+        color: Kiosk.card2
+        Accessible.role: Accessible.StaticText
+        Accessible.name: plainText
+        Rectangle {
+            id: askBadge
+            x: Kiosk.px(18)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Kiosk.px(44)
+            height: width
+            radius: width / 2
+            color: Kiosk.accentTint
+            KioskIcon { anchors.centerIn: parent; name: "assistant"; designSize: 22; color: Kiosk.accent }
+        }
+        Column {
+            anchors.left: askBadge.right
+            anchors.leftMargin: Kiosk.px(14)
+            anchors.right: askKeys.left
+            anchors.rightMargin: Kiosk.px(14)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Kiosk.px(2)
+            KioskText {
+                width: parent.width
+                text: I18n.tr("Ask Cybex")
+                size: 17
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+            KioskText {
+                width: parent.width
+                text: root.askHint
+                size: 14
+                tone: "fog"
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+        }
+        Row {
+            id: askKeys
+            anchors.right: parent.right
+            anchors.rightMargin: Kiosk.px(18)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Kiosk.px(4)
+            Repeater {
+                model: root.shortcutParts
+                delegate: Row {
+                    id: part
+                    required property string modelData
+                    required property int index
+                    spacing: Kiosk.px(4)
+                    KioskText { anchors.verticalCenter: parent.verticalCenter; visible: part.index > 0; text: "+"; size: 13; tone: "faint" } // i18n: untranslated (key separator)
+                    KioskKeycap { anchors.verticalCenter: parent.verticalCenter; small: true; text: part.modelData }
+                }
+            }
+        }
+    }
+
     KioskCard {
         id: installed
         x: Kiosk.px(746)
-        // Low enough for Whiz to stand on it under the top bar.
-        y: Kiosk.px(164)
+        y: askCard.visible ? askCard.y + askCard.height + Kiosk.px(16) : Kiosk.px(60)
         width: Kiosk.px(470)
         height: card.implicitHeight
         Column {
@@ -335,80 +366,5 @@ Item {
                 }
             }
         }
-    }
-
-    // What he says, to his left above the card, its tail pointing at him.
-    Rectangle {
-        id: bubble
-        objectName: "helloBubble"
-        readonly property string plainText: root.hello(Welcome.firstName, root.shortcut)
-        // His eyes, where the tail points, kept off the rounded corners.
-        readonly property real tailY: Math.max(radius + tail.reach, Math.min(height - radius - tail.reach,
-            helloWiz.y + helloWiz.height * helloWiz.layout.eyes[1] / 120 - y))
-        x: Kiosk.px(746)
-        y: installed.y - Kiosk.px(18) - height
-        width: Kiosk.px(326)
-        height: words.implicitHeight + Kiosk.px(30)
-        radius: Kiosk.px(18)
-        color: Kiosk.card2
-        border.width: Math.max(1, Kiosk.px(1))
-        border.color: Kiosk.line2
-        Accessible.role: Accessible.StaticText
-        Accessible.name: plainText
-        KioskText {
-            id: words
-            x: Kiosk.px(18)
-            y: Kiosk.px(15)
-            width: parent.width - Kiosk.px(36)
-            textFormat: Text.RichText
-            // The shortcut in the accent's mono, as keys are written here, on one line.
-            text: root.hello(root.escaped(Welcome.firstName), "<span style=\"font-family: '" + Kiosk.mono
-                + "'; font-weight: 500; color: " + Kiosk.accent + ";\">"
-                + root.escaped(root.shortcut).replace(/ /g, "&nbsp;") + "</span>") // i18n: untranslated (markup)
-            size: 15
-            lineHeight: 1.12
-            wrapMode: Text.WordWrap
-            Accessible.ignored: true
-        }
-        // A square turned on its corner, clipped to the half outside the
-        // bubble, whose fill covers the bubble's border where they meet.
-        Item {
-            id: tail
-            readonly property real reach: Kiosk.px(10)
-            readonly property real edge: bubble.border.width
-            x: bubble.width - edge
-            y: bubble.tailY - reach
-            width: edge + reach
-            height: reach * 2
-            clip: true
-            Rectangle {
-                width: tail.reach * Math.SQRT2
-                height: width
-                x: tail.edge - width / 2
-                y: tail.reach - height / 2
-                rotation: 45
-                antialiasing: true
-                color: Kiosk.card2
-                border.width: tail.edge
-                border.color: Kiosk.line2
-            }
-        }
-    }
-
-    // On the card's top edge, his feet on it: hat lifted for a moment, then at ease.
-    Character.Wiz {
-        id: helloWiz
-        objectName: "helloWiz"
-        width: Kiosk.px(140)
-        height: width
-        x: Kiosk.px(1140) - width / 2
-        y: installed.y - height * helloWiz.layout.ground[1] / 120
-        pose: root.greeting ? "greeting" : "idle"
-    }
-
-    Character.AssistantMagicArc {
-        id: helloArc
-        objectName: "helloMagicArc"
-        z: 10
     }
 }

@@ -1,61 +1,21 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Assistant" as Character
-import "../Common/WandArcHelpers.js" as WandArcHelpers
 
 // Ready, as the installer's done screen: the headline, three cards that
 // recap the choices, what the system check found, and the optional extras
 // as pills. Each extra opens its Settings page and the guide steps aside; a
-// tick shows what the live backends report as done. Whiz stands in the
-// system check's card and shows how it went; finishing hands him over to
-// the assistant's corner (WelcomeWindow).
+// tick shows what the live backends report as done. The system check's
+// card shows how it went with a still status icon.
 //
 // Each finding names where it is fixed, as Settings' Home does: Software
 // Update for firmware, its Settings page for disk space, battery, sound and
-// the clock. Drivers and the rest have no page of their own; Ask Whiz, the
+// the clock. Drivers and the rest have no page of their own; Ask Cybex, the
 // card's secondary action, takes those (2026-11-24 review: the only action
-// was "Connect the assistant", and Ready had two blue buttons).
+// was "Connect the assistant", and Ready had two blue buttons). Signed in,
+// "Try a question" finishes the guide and opens Ask Cybex.
 Item {
     id: root
-    readonly property Character.Wiz perch: wiz
-    // Warm amber cast toward Ask Whiz only when the system check finishes with
-    // findings; checking and clean results stay completely calm.
-    readonly property bool askReady: visible && !check.waiting && !check.failed
-        && check.count > 0 && askButton.visible && Welcome.handOff === ""
-    property bool askCastDone: false
-    onAskReadyChanged: {
-        if (!askReady) {
-            askCastDone = false;
-            askCastTimer.stop();
-            finishArc.stopCast();
-        }
-    }
-    Timer {
-        id: askCastTimer
-        interval: 160
-        running: root.askReady && !root.askCastDone
-        onTriggered: {
-            root.askCastDone = true;
-            if (!root.askReady || wiz.width <= 0 || askButton.width <= 0)
-                return;
-            const wPos = wiz.mapToItem(root, 0, 0);
-            const bPos = askButton.mapToItem(root, 0, 0);
-            const btnRect = { x: bPos.x, y: bPos.y, width: askButton.width, height: askButton.height };
-            const spec = WandArcHelpers.directArc({
-                charRect: { x: wPos.x, y: wPos.y, width: wiz.width, height: wiz.height },
-                targetPoint: { x: btnRect.x + btnRect.width * 0.5, y: btnRect.y },
-                cardRect: btnRect,
-                origin: "star",
-                facing: 1,
-                lift: Kiosk.px(34),
-                sweepDir: 2,
-                rig: WizArt.wiz
-            });
-            if (finishArc.cast(spec, { color: Kiosk.amber, radius: askButton.radius, dark: true, duration: 920 }))
-                wiz.flickWandCast(0);
-        }
-    }
     readonly property var labels: ({webapps: I18n.tr("Web apps"),
         fingerprint: I18n.tr("Fingerprint"), security: I18n.tr("Security keys"), backup: I18n.tr("Backups"),
         accounts: I18n.tr("Online accounts")})
@@ -77,10 +37,10 @@ Item {
         case "audio": return I18n.tr("Sound…");
         case "time": return I18n.tr("Region…");
         }
-        // A finding no page fixes (a graphics driver, say) gets Whiz on its
-        // own row once he is signed in, rather than a blank row end
+        // A finding no page fixes (a graphics driver, say) gets Ask Cybex on
+        // its own row once it is signed in, rather than a blank row end
         // (2026-11-24 review, round 2).
-        return Assistant.agentReady ? I18n.tr("Ask Whiz") : "";
+        return Assistant.agentReady ? I18n.tr("Ask Cybex") : "";
     }
     function openPlace(id) {
         if (id === "firmware-updates") {
@@ -221,7 +181,7 @@ Item {
         Item { width: 1; height: Kiosk.px(22) }
         // What the system check found, in the shell's own words, so it reads
         // the same without an AI account: the findings, each with the place
-        // that fixes it, and Ask Whiz for all of them. The guide steps aside
+        // that fixes it, and Ask Cybex for all of them. The guide steps aside
         // for either.
         KioskCard {
             id: check
@@ -234,24 +194,31 @@ Item {
             height: Math.max(Kiosk.px(104), checkBody.implicitHeight + Kiosk.px(36))
             Accessible.role: Accessible.Grouping
             Accessible.name: I18n.tr("System check")
-            // In the card, where its icon would be: he thinks while the
-            // check runs, is sorry when it could not, happy when all is well
-            // and waits for you when there is something to look at.
-            Character.Wiz {
-                id: wiz
-                objectName: "readyWiz"
-                x: Kiosk.px(10)
-                y: Kiosk.px(4)
-                width: Kiosk.px(96)
+            // How it went, still: searching while the check runs, a warning
+            // when it could not run or found something, a tick when all is well.
+            Rectangle {
+                id: checkIcon
+                objectName: "readyCheckIcon"
+                readonly property string glyph: check.waiting ? "search"
+                    : check.failed || check.count > 0 ? "alert-triangle" : "circle-check"
+                readonly property bool warn: !check.waiting && (check.failed || check.count > 0)
+                x: Kiosk.px(24)
+                y: Kiosk.px(24)
+                width: Kiosk.px(56)
                 height: width
-                // The hand-off's Whiz takes his place.
-                visible: Welcome.handOff === ""
-                pose: check.waiting ? "thinking" : Doctor.report === null ? "sorry"
-                    : check.count === 0 ? "happy" : "needs-input"
+                radius: width / 2
+                color: checkIcon.warn ? Kiosk.amberTint : Kiosk.accentTint
+                Accessible.ignored: true
+                KioskIcon {
+                    anchors.centerIn: parent
+                    name: checkIcon.glyph
+                    designSize: 26
+                    color: checkIcon.warn ? Kiosk.amber : check.waiting ? Kiosk.fog : Kiosk.accent
+                }
             }
             Column {
                 id: checkBody
-                x: Kiosk.px(118)
+                x: Kiosk.px(100)
                 y: Kiosk.px(18)
                 width: parent.width - x - Kiosk.px(22)
                 Item {
@@ -298,9 +265,9 @@ Item {
                             objectName: "readyAskAssistant"
                             visible: Assistant.agentReady && check.count > 0
                             small: true
-                            icon: "sparkles"
-                            text: I18n.tr("Ask Whiz")
-                            Accessible.description: I18n.tr("Whiz explains what the check found and helps fix it.")
+                            icon: "assistant"
+                            text: I18n.tr("Ask Cybex")
+                            Accessible.description: I18n.tr("Ask Cybex explains what the check found and helps fix it.")
                             enabled: !Assistant.busy
                             onClicked: {
                                 Welcome.stepAside(false);
@@ -424,6 +391,15 @@ Item {
                 text: I18n.tr("Back")
                 onClicked: Welcome.move(-1)
             }
+            // Signed in: the guide's last word is a first question.
+            KioskButton {
+                objectName: "readyTryQuestion"
+                visible: Assistant.agentReady
+                text: I18n.tr("Try a question")
+                icon: "assistant"
+                Accessible.description: I18n.tr("Finishes the guide and opens Ask Cybex.")
+                onClicked: Welcome.finish(true)
+            }
             KioskButton {
                 kind: "primary"
                 text: I18n.tr("Start using Cybex OS")
@@ -442,11 +418,5 @@ Item {
             tone: "red"
             wrapMode: Text.WordWrap
         }
-    }
-
-    Character.AssistantMagicArc {
-        id: finishArc
-        objectName: "finishMagicArc"
-        z: 10
     }
 }

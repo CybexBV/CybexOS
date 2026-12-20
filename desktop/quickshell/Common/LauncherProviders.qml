@@ -77,7 +77,7 @@ Singleton {
     readonly property string webAppsError: WebApps.error
     // argv of the catalogue command waiting for the launcher to fade out.
     property var pendingCommand: []
-    // The question for Whiz waiting for the same.
+    // The question for Ask Cybex waiting for the same.
     property string pendingQuestion: ""
 
     // Each visible app's row fields and search text, read from the desktop
@@ -259,7 +259,7 @@ Singleton {
             // default apps and a few everyday actions. A typed query ranks
             // apps and up to three clearly matching actions together, so the
             // best match is first. One that matches nothing is offered to
-            // Whiz as a question; the assistant's state is read only then, so
+            // Ask Cybex as a question; the assistant's state is read only then, so
             // it never rebuilds a list of matches. A last row offers the same
             // words to the Files tab, which searches only when chosen.
             if (root.term === "")
@@ -272,7 +272,10 @@ Singleton {
                 tag: I18n.tr("Files")
             })] : [];
             return (matches.length > 0 ? matches
-                : ProviderHelpers.askRows(root.term, root.assistantState())).concat(files);
+                : ProviderHelpers.askRows(root.term, root.assistantState()).map(row => Object.assign({}, row, {
+                    title: I18n.tr("Ask Cybex"),
+                    subtitle: I18n.tr("No matching apps or actions")
+                }))).concat(files);
         }
         }
     }
@@ -935,7 +938,7 @@ Singleton {
         }
     }
 
-    // ---- Ask Whiz ---------------------------------------------------------
+    // ---- Ask Cybex --------------------------------------------------------
     // What the assistant can take now (ProviderHelpers.askRows, askHandoff).
     function assistantState() {
         return {

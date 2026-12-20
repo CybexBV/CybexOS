@@ -998,8 +998,8 @@ PopoutPanel {
     }
 
     // ---- overlays --------------------------------------------------------
-    // Whiz pointing at the row the assistant was asked about ("Show me
-    // where"), under the palette and the review sheet.
+    // The ring on the row Ask Cybex was asked about (Show in Settings),
+    // under the palette and the review sheet.
     SettingsGuide {
         objectName: "settingsGuide"
         view: root

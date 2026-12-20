@@ -140,18 +140,7 @@ Singleton {
     property bool assistantScreenContext: defaults.assistantScreenContext
     property string assistantHistory: defaults.assistantHistory
     property string assistantNotify: defaults.assistantNotify
-    property string assistantHover: defaults.assistantHover
-    property bool assistantFade: defaults.assistantFade
     property bool assistantWindowContext: defaults.assistantWindowContext
-    property string assistantTuck: defaults.assistantTuck
-    property bool assistantTuckHintSeen: defaults.assistantTuckHintSeen
-    property string assistantSize: defaults.assistantSize
-    property bool assistantShown: defaults.assistantShown
-    property string assistantScreen: defaults.assistantScreen
-    property int assistantX: defaults.assistantX
-    property int assistantY: defaults.assistantY
-    property int assistantWorkspace: defaults.assistantWorkspace
-    property bool assistantAllWorkspaces: defaults.assistantAllWorkspaces
     property string pointerTheme: defaults.pointerTheme
     property string pointerSize: defaults.pointerSize
     property bool pointerLeftHanded: defaults.pointerLeftHanded
@@ -254,9 +243,9 @@ Singleton {
         { id: "accounts", group: "System", label: I18n.tr("Online accounts"), glyph: "account_circle",
             description: I18n.tr("Connected accounts and calendar access"), system: true },
         { id: "assistant", group: "System", label: I18n.tr("Assistant"), glyph: "assistant",
-            description: I18n.tr("Agent, sign-in, voice, screen context, character and dictation"),
+            description: I18n.tr("Ask Cybex, permissions, voice, routines and dictation"),
             tabs: [
-                { id: "wiz", label: I18n.tr("Whiz"), description: I18n.tr("Agent, sign-in, voice, screen context and character") },
+                { id: "ask", label: I18n.tr("Ask Cybex"), description: I18n.tr("Agent, sign-in, permissions, voice, screen context and routines") },
                 { id: "dictation", label: I18n.tr("Dictation"), description: I18n.tr("Speech model, words, tidy-up and history") }
             ] },
         { id: "applications", group: "System", label: I18n.tr("Applications"), glyph: "apps",
@@ -400,15 +389,10 @@ Singleton {
         power: ["idleLockMins", "idleScreenOffMins", "idleSuspendMins",
             "idleSuspendBatteryOnly", "idleInhibitMode", "idleInhibitUntilMs"],
         region: ["clock24", "unit"],
-        // Where the character stands, whether it is out and whether its tuck
-        // hint was seen are runtime state, reset with the page as idle
-        // inhibition is with Power.
         assistant: ["assistantAgent", "assistantApprovalPolicy", "assistantClaudeModel", "assistantCodexModel",
             "assistantClaudeEffort", "assistantCodexEffort", "assistantCodexFast",
-            "assistantSpeak", "assistantScreenContext", "assistantHistory", "assistantNotify", "assistantHover",
-            "assistantFade", "assistantWindowContext",
-            "assistantTuck", "assistantSize", "assistantShown", "assistantScreen", "assistantX", "assistantY",
-            "assistantWorkspace", "assistantAllWorkspaces", "assistantTuckHintSeen"],
+            "assistantSpeak", "assistantScreenContext", "assistantHistory", "assistantNotify",
+            "assistantWindowContext"],
         backup: [],
         keyboard: [],
         home: []
@@ -451,17 +435,17 @@ Singleton {
         highlightKey = key;
     }
 
-    // ---- Show me where (docs/assistant.md) ----------------------------------
-    // The assistant's settings_show: Settings opens at one row of the search
-    // index (SettingsSearchData.ROWS) and, when the row has a key or an
-    // anchor to find it by, a small Whiz points at it
+    // ---- Show in Settings (docs/assistant.md) -------------------------------
+    // Ask Cybex's settings_show: Settings opens at one row of the search
+    // index (SettingsSearchData.ROWS), scrolls to it and, when the row has a
+    // key or an anchor to find it by, a focus ring marks it
     // (Settings/SettingsGuide.qml) until the person changes that setting,
     // leaves its page or tab, closes Settings or guideTimeout passes. One
-    // guide at a time; another call moves him. `guideState` is "" (none),
-    // "finding" (the window looks for the row), "pointing" or "missing" (the
-    // row is not on this computer's page); `guideEnded` says why the last
-    // one ended: changed, page, closed, time, other (another jump), gone (the
-    // row went away) or missing.
+    // guide at a time; another call moves the ring. `guideState` is ""
+    // (none), "finding" (the window looks for the row), "pointing" (the ring
+    // marks it) or "missing" (the row is not on this computer's page);
+    // `guideEnded` says why the last one ended: changed, page, closed, time,
+    // other (another jump), gone (the row went away) or missing.
     //
     // Long enough to read the answer and find the window; tests shorten it.
     property int guideTimeout: 30000
@@ -479,9 +463,9 @@ Singleton {
         return Object.prototype.hasOwnProperty.call(defaults, key) ? JSON.stringify(root[key]) : "";
     }
 
-    // Returns whether Whiz will point. A row with neither a key nor an anchor
-    // cannot be found on its page: its page (and tab, or widget dialog)
-    // opens without him, and a guide that was running ends.
+    // Returns whether the row will be marked. A row with neither a key nor an
+    // anchor cannot be found on its page: its page (and tab, or widget
+    // dialog) opens without a ring, and a guide that was running ends.
     function showGuide(row) {
         const key = row.key || row.anchor || "";
         guideStarting = true;
@@ -511,7 +495,7 @@ Singleton {
         return true;
     }
 
-    // The window found the row and Whiz stands beside it: the time runs from here.
+    // The window found the row and the ring marks it: the time runs from here.
     function guideShown() {
         if (guideKey === "")
             return;

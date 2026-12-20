@@ -1,9 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Assistant" as Character
 import "../Common/AssistantHelpers.js" as AssistantHelpers
-import "../Common/WandArcHelpers.js" as WandArcHelpers
 
 // Connect offers the chosen password manager first, Google sign-in when
 // Chrome is the default browser, then the assistant. The guide returns when
@@ -11,10 +9,6 @@ import "../Common/WandArcHelpers.js" as WandArcHelpers
 // Ticks come from live state only: the agent's sign-in, whether 1Password
 // has an account, counted in its own database, and whether Chrome's profile
 // is signed in to Google, from its Local State.
-//
-// The assistant's card shows Whiz himself: asleep until the agent is signed
-// in, attentive while it signs in, happy once it has, sorry when its state
-// could not be checked.
 //
 // Continue is the step's one primary button; the cards' buttons are
 // secondary, and "Recommended" marks the assistant (2026-11-24 review: four
@@ -37,58 +31,8 @@ Item {
         ? I18n.format("%1 or %2", [root.agentNames[0], root.agentNames[1]]) : root.agentNames[0] || ""
     readonly property bool signingIn: Assistant.signingIn !== ""
     readonly property bool authUnknown: Assistant.agentInstalled && (Assistant.agents[Assistant.agent] || {}).auth === "unknown"
-    readonly property string wizPose: !Assistant.connected || root.installed.length === 0 ? "asleep"
-        : Assistant.agentReady ? "happy"
-        : root.signingIn || (Assistant.authChecking && root.authUnknown) ? "listening"
-        : root.authUnknown ? "sorry" : "asleep"
-    property bool sawUnready: false
-    function checkWakeCast() {
-        if (!visible) {
-            wakeCastTimer.stop();
-            connectArc.stopCast();
-            return;
-        }
-        if (wizPose !== "happy") {
-            sawUnready = true;
-            wakeCastTimer.stop();
-            connectArc.stopCast();
-        } else if (sawUnready) {
-            sawUnready = false;
-            wakeCastTimer.restart();
-        }
-    }
-    onWizPoseChanged: checkWakeCast()
-    onVisibleChanged: checkWakeCast()
-    Timer {
-        id: wakeCastTimer
-        interval: 120
-        onTriggered: {
-            const wizItem = assistantCard.wizItem;
-            const markItem = assistantCard.statusMark;
-            if (!root.visible || root.wizPose !== "happy" || !wizItem || !markItem
-                    || !assistantCard.visible || assistantCard.width <= 0)
-                return;
-            const wPos = wizItem.mapToItem(root, 0, 0);
-            const mPos = markItem.mapToItem(root, 0, 0);
-            const cPos = assistantCard.mapToItem(root, 0, 0);
-            const spec = WandArcHelpers.directArc({
-                charRect: { x: wPos.x, y: wPos.y, width: wizItem.width, height: wizItem.height },
-                targetPoint: { x: mPos.x + markItem.width * 0.5, y: mPos.y + markItem.height * 0.5 },
-                cardRect: { x: cPos.x, y: cPos.y, width: assistantCard.width, height: assistantCard.height },
-                origin: "star",
-                facing: 1,
-                lift: Kiosk.px(18),
-                sweepDir: 2,
-                rig: WizArt.wiz
-            });
-            if (connectArc.cast(spec, { color: Kiosk.accent, radius: assistantCard.radius, dark: true, duration: 880 })) {
-                wizItem.flickWandCast(0);
-                wizItem.arrive();
-            }
-        }
-    }
     Claim { active: root.visible; onClaimed: EthernetState.acquire(); onReleased: EthernetState.release() }
-    Component.onCompleted: { Assistant.refreshAuth(); Welcome.refreshPassword(); Welcome.refreshGoogle(); checkWakeCast(); }
+    Component.onCompleted: { Assistant.refreshAuth(); Welcome.refreshPassword(); Welcome.refreshGoogle(); }
     // A sign-in finished in 1Password or Chrome while the guide is showing
     // shows up too: Chrome saves its Local State some seconds later.
     Timer {
@@ -113,16 +57,12 @@ Item {
         property string title: ""
         property string body: ""
         property string glyph: ""
-        // A Whiz pose: the card shows him instead of its icon badge.
-        property string character: ""
         property string status: ""
         // accent (done), amber (needs something) or fog (waiting).
         property string statusTone: "fog"
         property string statusGlyph: ""
         property bool recommended: false
         default property alias actions: actionRow.data
-        readonly property var wizItem: wizLoader.item
-        readonly property Item statusMark: statusIcon
         readonly property real contentHeight: texts.implicitHeight + actionRow.height + Kiosk.px(28 * 2 + 24)
         Column {
             id: texts
@@ -132,19 +72,13 @@ Item {
             Row {
                 width: parent.width
                 spacing: Kiosk.px(16)
-                // The icon badge, or the room Whiz stands in: the kicker and
-                // title move right, the text below starts under his feet.
-                Item {
+                Rectangle {
                     id: badge
-                    width: Kiosk.px(card.character !== "" ? 64 : 48)
-                    height: Kiosk.px(card.character !== "" ? 68 : 48)
-                    Rectangle {
-                        visible: card.character === ""
-                        anchors.fill: parent
-                        radius: Kiosk.px(14)
-                        color: Kiosk.accentTint
-                        KioskIcon { anchors.centerIn: parent; name: card.glyph; designSize: 24; color: Kiosk.accent }
-                    }
+                    width: Kiosk.px(48)
+                    height: width
+                    radius: Kiosk.px(14)
+                    color: Kiosk.accentTint
+                    KioskIcon { anchors.centerIn: parent; name: card.glyph; designSize: 24; color: Kiosk.accent }
                 }
                 Column {
                     width: parent.width - badge.width - parent.spacing
@@ -219,22 +153,6 @@ Item {
             anchors.bottomMargin: Kiosk.px(28)
             width: card.width - Kiosk.px(56)
             spacing: Kiosk.px(12)
-        }
-        // Whiz in the card's top-left corner. Asleep, he snores: his own z's
-        // rise beside his hat (Whiz.snoring, asked for only here; everywhere
-        // else they stand still). With reduced motion they stand still too.
-        Loader {
-            id: wizLoader
-            active: card.character !== ""
-            x: Kiosk.px(8)
-            y: Kiosk.px(6)
-            width: Kiosk.px(104)
-            height: width
-            sourceComponent: Character.Wiz {
-                objectName: "connectWiz"
-                pose: card.character
-                snoring: true
-            }
         }
     }
 
@@ -380,10 +298,10 @@ Item {
             visible: Assistant.available
             width: cards.cardWidth
             height: cards.cardHeight
-            character: root.wizPose
+            glyph: "assistant"
             recommended: true
             kicker: root.kicker("assistant", I18n.tr("AI assistant"))
-            title: I18n.tr("Cybex OS Assistant")
+            title: I18n.tr("Ask Cybex")
             // Names only the agents this computer offers.
             body: I18n.format("Sign in with %1. Your assistant can then check this computer for missing drivers and other problems, and fix what it finds once you agree.",
                 [root.agentPhrase])
@@ -489,11 +407,5 @@ Item {
             text: I18n.tr("Review installation in Software…")
             onClicked: Welcome.showSoftware()
         }
-    }
-
-    Character.AssistantMagicArc {
-        id: connectArc
-        objectName: "connectMagicArc"
-        z: 10
     }
 }

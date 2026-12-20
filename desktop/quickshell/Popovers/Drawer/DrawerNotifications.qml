@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Services.Notifications
 import "../../Common"
 import "../../Common/NotifPolicy.js" as NotifPolicy
-import "../../Assistant"
 
 // The drawer's Notifications tab: the recent hour's cards, an EARLIER block
 // for the rest, newest first, and the Focus switch — the same Focus as the
@@ -305,7 +304,7 @@ Column {
 
             // One message per state (2026-11-24 review): how many are new,
             // or "Nothing new" over older ones. An empty list says it once,
-            // under Whiz, so the header stays quiet.
+            // in its empty state, so the header stays quiet.
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: text !== ""
@@ -398,42 +397,17 @@ Column {
             delegate: HistoryRow {}
         }
 
-        // Nothing kept at all: Whiz rests where the cards would be, asleep
-        // while Focus holds notifications back, over one line. Idle he holds
-        // still between a blink or a glance, so an open, empty centre draws
-        // next to nothing.
-        Loader {
-            active: Notifs.count === 0
-            visible: active
-            width: parent.width
-
-            sourceComponent: Item {
-                implicitHeight: emptyColumn.implicitHeight + Theme.scaled(20)
-
-                Column {
-                    id: emptyColumn
-                    anchors.centerIn: parent
-                    width: parent.width
-                    spacing: Theme.scaled(4)
-
-                    Wiz {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Theme.scaled(64)
-                        height: Theme.scaled(64)
-                        pose: Notifs.dnd ? "asleep" : "idle"
-                    }
-
-                    Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: I18n.tr("You're all caught up.")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.primary
-                        font.weight: Theme.weightMedium
-                        color: Theme.textMid
-                    }
-                }
-            }
+        // Nothing kept at all: the drawer's one empty state (DrawerEmptyState)
+        // where the cards would be. With Focus on, it says new ones arrive
+        // quietly and offers to turn Focus off.
+        DrawerEmptyState {
+            objectName: "notificationsEmpty"
+            visible: Notifs.count === 0
+            glyph: Notifs.dnd ? "notifications_off" : "notifications"
+            title: I18n.tr("You're all caught up.")
+            detail: Notifs.dnd ? I18n.tr("Focus is on. New notifications arrive quietly.") : ""
+            actionText: Notifs.dnd ? I18n.tr("Turn off Focus") : ""
+            onAction: Notifs.setDnd(false)
         }
 
         Item {
@@ -468,7 +442,7 @@ Column {
         }
     }
 
-    // Nothing kept, nothing to say or clear: Whiz's empty state ends the tab.
+    // Nothing kept, nothing to say or clear: the empty state ends the tab.
     DrawerFooter {
         visible: Notifs.count > 0
         info: Notifs.count === 0 ? ""

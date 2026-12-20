@@ -49,15 +49,11 @@ Scope {
 
     onGuideChanged: retireUnderGuide()
 
-    // ---- the assistant (NotifPolicy.assistantClearance) -------------------
-    // He rests where toasts appear, on the same overlay layer: on his output
-    // the stack keeps off where he takes the pointer, so a toast neither
-    // covers him nor takes his clicks. Hidden, or stood in for by the guide's
-    // own character, he needs no room.
+    // On small displays a bottom corner toast can overlap the open panel.
     readonly property var assistant: ({
-        shown: Assistant.present && !Welcome.coversAssistant,
+        shown: Assistant.present && Assistant.panelArea !== null,
         screen: Assistant.screenName,
-        area: Assistant.restingArea
+        area: Assistant.panelArea
     })
 
     // The windows below never draw these; retiring them waits a turn so the
@@ -104,7 +100,7 @@ Scope {
             readonly property int outputWidth: root.modelData.screen ? root.modelData.screen.width : 0
             readonly property int outputHeight: root.modelData.screen ? root.modelData.screen.height : 0
             // The list's band, as distances from the surface's edge, kept off
-            // the assistant's character on this output. The surface adds the
+            // the assistant panel on this output. The surface adds the
             // list's padding and the shadow room around it.
             readonly property var band: NotifPolicy.assistantClearance(toasts.assistant, {
                 screen: root.screenName,
@@ -152,7 +148,7 @@ Scope {
             }
             // PanelWindow.margins is a Quickshell group qmllint cannot resolve. The
             // card carries its own stable 10px edge gutter; these margins only clear
-            // a bar on the same edge, the guide, or the assistant's character.
+            // a bar on the same edge, the guide, or the assistant panel.
             // qmllint disable unqualified
             margins.top: root.onTop ? root.band.start - root.listPad : 0
             margins.bottom: !root.onTop ? root.band.start - root.listPad : 0

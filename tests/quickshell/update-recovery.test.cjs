@@ -1,6 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { load } = require("./shell.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
+const { load, shellDir } = require("./shell.cjs");
+const read = file => fs.readFileSync(path.join(shellDir, file), "utf8");
 const H = load("UpdatesHelpers.js");
 const available = { upstream: { state: "available", available: "new revision" }, cybexos: { state: "unavailable" } };
 
@@ -424,39 +427,41 @@ test("release notes, sizes and labels stay short and honest", () => {
     assert.equal(H.sizeChange(1000), "", "a rounding error is not a size change");
 });
 
-test("Whiz shows each status page in the pose language every surface shares", () => {
-    const pose = (page, problem = "check", confirmFailed = false, kept = false) =>
-        H.statusPose(page, problem, confirmFailed, kept).pose;
-    assert.equal(pose("checking"), "thinking");
-    assert.equal(pose("current"), "happy");
-    assert.equal(pose("current", "check", false, true), "proud", "a kept release gets a thumbs-up");
-    assert.equal(pose("whats-new"), "proud");
-    assert.deepEqual(H.statusPose("available", "check", false, false), { pose: "idle", unread: true },
-        "something new is idle with the star lit, as for a reply not yet seen");
-    // Installing, in the shared language, is brewing.
-    for (const page of ["preparing", "installing", "recovering"])
-        assert.equal(pose(page), "brewing", page);
-    assert.equal(pose("restart"), "needs-input", "restart and shut down are the person's move");
-    assert.equal(pose("waiting"), "needs-input", "an unavailable package waits rather than signalling failure");
-    assert.equal(pose("finishing"), "thinking");
-    assert.equal(pose("confirm"), "listening", "Does everything work? asks");
-    assert.equal(pose("confirm", "check", true), "needs-input", "a failed confirmation waits for a decision");
-    for (const problem of ["rolled-back", "failed", "recovery-failed", "check", "status"])
-        assert.equal(pose("problem", problem), "sorry", problem);
+test("each status page shows one still icon for how things stand", () => {
+    const icon = (page, problem = "check", confirmFailed = false) => H.statusIcon(page, problem, confirmFailed);
+    assert.equal(icon("checking"), "refresh");
+    assert.equal(icon("current"), "circle-check");
+    assert.equal(icon("whats-new"), "sparkles");
+    assert.equal(icon("available"), "circle-arrow-up");
+    assert.equal(icon("preparing"), "download");
+    for (const page of ["installing", "finishing"])
+        assert.equal(icon(page), "settings", page);
+    assert.equal(icon("recovering"), "arrow-back-up");
+    assert.equal(icon("restart"), "power", "restart and shut down are the person's move");
+    assert.equal(icon("waiting"), "clock", "an unavailable package waits rather than signalling failure");
+    assert.equal(icon("held"), icon("waiting"));
+    assert.equal(icon("confirm"), "help-circle", "Does everything work? asks");
+    assert.equal(icon("confirm", "check", true), "alert-triangle", "a failed confirmation waits for a decision");
+    assert.equal(icon("problem", "rolled-back"), "arrow-back-up");
+    for (const problem of ["failed", "recovery-failed", "check", "status"])
+        assert.equal(icon("problem", problem), "alert-circle", problem);
     for (const problem of ["interrupted", "stale"])
-        assert.equal(pose("problem", problem), "needs-input", problem);
-    assert.equal(pose("unavailable"), "asleep");
-    const states = load("WizRig.js").STATES;
+        assert.equal(icon("problem", problem), "alert-triangle", problem);
+    assert.equal(icon("unavailable"), "info-circle");
+    // Every glyph is in the bundled icon font.
+    const tabler = load("TablerGlyphs.js");
     for (const page of ["checking", "current", "available", "preparing", "installing", "restart", "finishing",
-        "confirm", "recovering", "problem", "unavailable", "whats-new", "ready", "waiting"]) {
-        const value = H.statusPose(page, "check", false, false);
-        assert.ok(states.includes(value.pose), page + ": " + value.pose);
-        assert.equal(value.unread, page === "available", page);
-    }
+        "confirm", "recovering", "problem", "unavailable", "whats-new", "ready", "waiting", "held"])
+        assert.ok(tabler.has(H.statusIcon(page, "check", false)), page);
+    // Nothing on a status page moves but its progress bar, which stops with reduced motion.
+    const status = read("SoftwareUpdate/StatusPage.qml");
+    assert.doesNotMatch(status + read("SoftwareUpdate/WhatsNewPage.qml"), /Wiz|MagicArc|WandArc/);
+    assert.match(status, /objectName: "updateStatusIcon"/);
+    assert.match(status, /running: track\.visible && sweep\.visible && !Theme\.reducedMotion/);
 });
 
 const keptRecord = { state: "done", changeKind: "update", scope: "cybexos", transaction: "a".repeat(32),
-    installedVersion: "1.0.0-beta.20", availableVersion: "1.0.0-beta.21", notes: "## Highlights\n- Whiz",
+    installedVersion: "1.0.0-beta.20", availableVersion: "1.0.0-beta.21", notes: "## Highlights\n- Status icons",
     highlights: { schema: 1, components: [{ id: "cybexos", before: "1.0.0-beta.20", after: "1.0.0-beta.21" },
         { id: "kernel", before: "6.12.55", after: "6.12.58" }], apps: [], tools: [], background: 3, sizeChange: 0 } };
 
@@ -464,7 +469,7 @@ test("a kept Cybex OS release keeps its notes and important changes", () => {
     const kept = H.keptRelease(keptRecord);
     assert.equal(kept.version, "1.0.0-beta.21");
     assert.equal(kept.previous, "1.0.0-beta.20");
-    assert.equal(kept.notes, "## Highlights\n- Whiz");
+    assert.equal(kept.notes, "## Highlights\n- Status icons");
     assert.deepEqual(kept.components.map(row => row.id), ["cybexos", "kernel"]);
     assert.equal(H.keptRelease({ ...keptRecord, scope: "both" }).version, "1.0.0-beta.21");
     assert.deepEqual(H.keptRelease({ ...keptRecord, highlights: null, notes: undefined }).components, [],
@@ -494,12 +499,12 @@ test("each kept release is announced once", () => {
 });
 
 test("release notes render as Markdown that never fetches anything", () => {
-    const notes = "## Highlights\n- **Whiz** joins Software Update ![wiz](https://example.com/wiz.png)\n"
+    const notes = "## Highlights\n- **Status icons** join Software Update ![shot](https://example.com/shot.png)\n"
         + "- See [the docs](https://example.com/docs) or <https://example.com/x>\n"
         + "<img src=\"https://example.com/track.gif\"><b>bold</b>\n![ref][logo]\n\n[logo]: https://example.com/logo.png";
     const value = H.releaseNotes(notes);
-    assert.doesNotMatch(value, /wiz\.png|track\.gif|<img|<b>|!\[/);
-    assert.match(value, /^#### Highlights\n- \*\*Whiz\*\* joins Software Update/,
+    assert.doesNotMatch(value, /shot\.png|track\.gif|<img|<b>|!\[/);
+    assert.match(value, /^#### Highlights\n- \*\*Status icons\*\* join Software Update/,
         "headings stay under the page's own heading");
     assert.equal(H.releaseNotes("# One\n### Three\n####### seven\n#hashtag"), "#### One\n#### Three\n####### seven\n#hashtag");
     assert.match(value, /\[the docs\]\(https:\/\/example\.com\/docs\)/);

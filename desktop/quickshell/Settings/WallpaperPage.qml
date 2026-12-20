@@ -42,7 +42,7 @@ Item {
             anchors.bottom: options.top
             anchors.bottomMargin: Theme.settingsGroupSpacing
             label: I18n.tr("Current")
-            // Where search and Whiz's guide land for the wallpaper itself.
+            // Where search and Show in Settings land for the wallpaper itself.
             searchAnchor: "wall"
             // The readable name, then the file itself.
             hint: Settings.wall !== "" ? WallpaperNames.label(Settings.wall, false) + " · " + Settings.wall : I18n.tr("Cybex OS default")

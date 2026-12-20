@@ -309,7 +309,7 @@ function bodyLineLimit(limit, hasButtons) {
 }
 
 // Which actions may take a button slot, best first. The sender's own come
-// first; the shell's verification-code, Ask Whiz and link shortcuts fill a
+// first; the shell's verification-code, Ask Cybex and link shortcuts fill a
 // free slot. Snoozing is never the next step, so it always waits under More.
 function actionRank(action) {
     var kind = action && action.kind;
@@ -317,7 +317,7 @@ function actionRank(action) {
         return 0;
     if (kind === "copy-code")
         return 1;
-    if (kind === "ask-wiz")
+    if (kind === "ask-cybex")
         return 2;
     if (kind === "link")
         return 3;

@@ -749,7 +749,7 @@ SettingsPage {
                 dirty: page.dirty("dictationPolishAgent")
                 hintTone: page.agentStatus.available && page.agentStatus.auth === "ready" ? "info" : "warning"
                 hint: !page.agentStatus.available ? I18n.format("%1 is not installed. Until it is, dictations get basic tidy-up.", [page.agentLabel])
-                    : page.agentStatus.auth !== "ready" ? I18n.format("%1 is not signed in (Assistant → Whiz). Until it is, dictations get basic tidy-up.", [page.agentLabel])
+                    : page.agentStatus.auth !== "ready" ? I18n.format("%1 is not signed in (Assistant → Ask Cybex). Until it is, dictations get basic tidy-up.", [page.agentLabel])
                     : I18n.tr("Uses your own account, with a small, fast model and no tools.")
                 onPicked: value => page.setOpt("dictationPolishAgent", value)
                 onResetRequested: page.resetOpt("dictationPolishAgent")

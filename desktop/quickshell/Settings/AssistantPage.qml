@@ -6,11 +6,11 @@ import "../Common/AssistantHelpers.js" as AssistantHelpers
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "../Common/SettingsSearchData.js" as SettingsSearchData
 
-// Assistant: who answers, what it may see and hear, how it behaves on the
-// desktop, everything it changed and the routines it runs
-// (docs/assistant.md). The agents keep their own sign-in and settings; this
-// page chooses the agent and the assistant's tool permissions. Screen context
-// and spoken replies are off until switched on here.
+// Assistant → Ask Cybex: who answers, what it may do, see and hear,
+// everything it changed and the routines it runs (docs/assistant.md). The
+// agents keep their own sign-in and settings; this page chooses the agent
+// and Ask Cybex's permissions. Screen context and spoken replies are off
+// until switched on here.
 SettingsPage {
     id: page
     pageReset: true
@@ -60,8 +60,8 @@ SettingsPage {
         }
     }
 
-    // The models Whiz's picker offers too (AgentModels.js): the agent's own
-    // default first, and a saved name the list does not have as itself.
+    // The models the agents offer (AgentModels.js): the agent's own default
+    // first, and a saved name the list does not have as itself.
     function modelChoices(agent, current) {
         return AssistantHelpers.modelChoices(agent, current).map(choice => ({ value: choice.value,
             label: choice.value === "default"
@@ -165,23 +165,21 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Assistant")
+            title: I18n.tr("Ask Cybex")
 
             ValueRow {
                 width: parent.width
                 label: I18n.tr("Status")
                 value: !Settings.assistantConfigured ? I18n.tr("Not part of this installation")
-                    : Assistant.connected && Assistant.setupRequired ? I18n.tr("Sign in to set up the assistant")
-                    : Assistant.connected ? (Assistant.present || (Settings.assistantShown && Assistant.onWorkspace)
-                        ? I18n.tr("Ready, on screen") : Settings.assistantShown ? I18n.tr("Ready, on another workspace")
-                        : I18n.tr("Ready, hidden"))
+                    : Assistant.connected && Assistant.setupRequired ? I18n.tr("Sign in to set up Ask Cybex")
+                    : Assistant.connected ? (Assistant.busy ? I18n.tr("Working on a question") : I18n.tr("Ready"))
                     : I18n.tr("The assistant service is not running")
                 dotColor: Assistant.connected ? Theme.ok : Theme.textFaint
 
                 SettingsAction {
                     visible: Settings.assistantConfigured && Assistant.connected
-                    text: Assistant.present ? I18n.tr("Hide") : I18n.tr("Show")
-                    onTriggered: Assistant.toggleShown(Settings.panelScreenName)
+                    text: I18n.tr("Open")
+                    onTriggered: Assistant.openComposer(true)
                 }
                 SettingsAction {
                     visible: Settings.assistantConfigured && !Assistant.connected
@@ -191,9 +189,9 @@ SettingsPage {
             }
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("Click the character or tap Super+I to type. Hold Super+I to talk, and release to send. Super+Shift+I asks about the selected text.")
+                text: I18n.tr("Tap Super+I to type a question. Hold Super+I to talk, and release to send. Super+Shift+I asks about the selected text.")
             }
-            // The read-only `cybex doctor` report, and the assistant asked
+            // The read-only `cybex doctor` report, and Ask Cybex asked
             // about it (docs/system-check.md).
             ValueRow {
                 width: parent.width
@@ -208,7 +206,7 @@ SettingsPage {
                 Component.onCompleted: Doctor.refreshIfStale()
 
                 SettingsAction {
-                    text: I18n.tr("Ask the assistant")
+                    text: I18n.tr("Ask Cybex")
                     enabled: Assistant.connected && !Assistant.busy
                     onTriggered: Assistant.checkSystem()
                 }
@@ -238,12 +236,19 @@ SettingsPage {
             }
             PickerRow {
                 width: parent.width
-                label: I18n.tr("Tool permissions")
+                label: I18n.tr("Permissions")
                 settingKey: "assistantApprovalPolicy"
                 model: [
                     { value: "always", label: I18n.tr("Always allow") },
                     { value: "ask", label: I18n.tr("Ask first") }
                 ]
+                hint: Settings.assistantApprovalPolicy === "ask"
+                    ? I18n.tr("Ask Cybex asks before it runs a command or changes a file.")
+                    : I18n.tr("Ask Cybex goes ahead without asking. What it changes is listed under Changes Ask Cybex made.")
+            }
+            SettingsHint {
+                width: parent.width
+                text: I18n.tr("Installing or removing a Flathub app and closing a window always ask first, whichever you choose.")
             }
             ValueRow {
                 width: parent.width
@@ -300,10 +305,6 @@ SettingsPage {
                 disabledReason: Assistant.agents.codex && Assistant.agents.codex.fast === false
                     ? I18n.tr("Fast needs Codex signed in with ChatGPT.") : ""
             }
-            SettingsHint {
-                width: parent.width
-                text: I18n.tr("Whiz's model button changes these for one conversation.")
-            }
         }
 
         SettingsGroup {
@@ -356,36 +357,10 @@ SettingsPage {
 
             PickerRow {
                 width: parent.width
-                label: I18n.tr("Whiz’s size")
-                settingKey: "assistantSize"
-                model: [
-                    { value: "small", label: I18n.tr("Small") },
-                    { value: "medium", label: I18n.tr("Medium") },
-                    { value: "large", label: I18n.tr("Large") }
-                ]
-            }
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Show on all workspaces")
-                settingKey: "assistantAllWorkspaces"
-                description: I18n.tr("When off, Whiz stays on the workspace where you called him. Super+I or the bar’s button brings him to the one you are on.")
-            }
-            PickerRow {
-                width: parent.width
-                label: I18n.tr("When the pointer rests on Whiz")
-                settingKey: "assistantHover"
-                model: [
-                    { value: "status", label: I18n.tr("Show status") },
-                    { value: "open", label: I18n.tr("Open the box") },
-                    { value: "nothing", label: I18n.tr("Nothing") }
-                ]
-            }
-            PickerRow {
-                width: parent.width
-                label: I18n.tr("Notify when Whiz finishes")
+                label: I18n.tr("Notify when an answer is ready")
                 settingKey: "assistantNotify"
                 model: [
-                    { value: "closed", label: I18n.tr("When the box is closed") },
+                    { value: "closed", label: I18n.tr("When Ask Cybex is closed") },
                     { value: "always", label: I18n.tr("Always") },
                     { value: "never", label: I18n.tr("Never") }
                 ]
@@ -393,12 +368,6 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: I18n.tr("Questions that take longer than 20 seconds, and every question waiting for your answer.")
-            }
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Fade while working under Whiz")
-                settingKey: "assistantFade"
-                description: I18n.tr("When the pointer sweeps over him, he fades and clicks go to the window underneath. Resting on him brings him back.")
             }
             SwitchRow {
                 width: parent.width
@@ -410,12 +379,12 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Changes Whiz made")
+            title: I18n.tr("Changes Ask Cybex made")
             property string searchAnchor: "assistant-changes"
 
             SettingsHint {
                 width: parent.width
-                text: page.changes.length === 0 ? I18n.tr("Nothing yet. Every preference, file, widget, app and routine Whiz changes is listed here and can be undone.")
+                text: page.changes.length === 0 ? I18n.tr("Nothing yet. Every preference, file, widget, app and routine Ask Cybex changes is listed here and can be undone.")
                     : I18n.tr("Undo restores what was there before. A change that something later changed again waits for that to be undone first.")
             }
 
@@ -485,7 +454,7 @@ SettingsPage {
 
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("Questions Whiz asks on a schedule while you're logged in. A routine only looks and reports; fixes wait for you in its conversation. Ask Whiz for one (“every Monday morning, check this computer”) or add one here.")
+                text: I18n.tr("Questions Ask Cybex runs on a schedule while you're logged in. A routine only looks and reports; fixes wait for you in its conversation. Ask for one (“every Monday morning, check this computer”) or add one here.")
             }
 
             Repeater {
@@ -654,7 +623,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Screen context")
                 settingKey: "assistantScreenContext"
-                description: I18n.tr("Adds a screen button to the box. It sends one screenshot of the display the assistant is on, without the assistant, with that question only, and deletes it afterwards.")
+                description: I18n.tr("Adds a screen button to Ask Cybex. It sends one screenshot of the display you are using, without Ask Cybex on it, with that question only, and deletes it afterwards.")
             }
             ValueRow {
                 width: parent.width

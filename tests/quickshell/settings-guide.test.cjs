@@ -1,7 +1,7 @@
-// "Show me where": where Settings' guide puts the small Whiz beside a row
-// (Common/SettingsGuide.js), and how the pieces around it are wired: the
-// assistant's settings_show tool, the guide's state in Settings and the row
-// that stays marked while he points.
+// Show in Settings: the ring Settings' guide draws around a row
+// (Common/SettingsGuide.js), and how the pieces around it are wired: Ask
+// Cybex's settings_show tool, the guide's state in Settings and the ring
+// that marks the row.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -9,116 +9,39 @@ const path = require("node:path");
 const { load, shellDir } = require("./shell.cjs");
 
 const G = load("SettingsGuide.js");
-const W = load("WizRig.js");
-const tips = G.tips(W);
 const read = name => fs.readFileSync(path.join(shellDir, name), "utf8");
 
-const SIZE = 48;
-const intersects = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width
-    && a.y < b.y + b.height && b.y < a.y + a.height;
-// The tip of his wand in layer pixels, for a placed spot.
-function tipOf(spot) {
-    const t = spot.aside ? tips.aside : spot.boxAbove ? tips.up : tips.down;
-    const fx = spot.facing > 0 ? t.x : 1 - t.x;
-    return { x: spot.x + fx * spot.width, y: spot.y + t.y * spot.height };
-}
-
-// A switch row as Settings lays it out: the label at the gutter's edge, the
-// switch at the right, the reset column after it.
-function switchRow(x, y, width, labelWidth = 84) {
-    return {
-        row: { x, y, width, height: 44 },
-        label: { x: x + 18, y: y + 12, width: labelWidth, height: 20 },
-        controls: [{ x: x + width - 28 - 50, y: y + 8, width: 48, height: 28 }]
-    };
-}
-
-function place(row, area, extra = {}) {
-    return G.place(Object.assign({ size: SIZE, tips, area }, row, extra));
-}
-
-function assertClear(spot, row) {
-    for (const rect of [row.label].concat(row.controls).filter(Boolean))
-        assert.ok(!intersects(spot, rect), `${spot.name} covers ${JSON.stringify(rect)}`);
-}
-
-test("with room before the row he stands there and points at the label", () => {
-    const row = switchRow(120, 200, 640);
-    const spot = place(row, { x: 0, y: 0, width: 900, height: 600 });
-    assert.equal(spot.name, "left");
-    assert.equal(spot.fits, true);
-    assert.deepEqual([spot.facing, spot.aside], [1, true]);
-    assertClear(spot, row);
-    const tip = tipOf(spot);
-    assert.ok(tip.x < row.label.x && tip.x > row.label.x - 12, JSON.stringify(tip));
-    assert.ok(Math.abs(tip.y - (row.label.y + row.label.height / 2)) <= 1, JSON.stringify(tip));
-    // His box stays before the label: the gutter, not the words.
-    assert.ok(Math.abs(spot.x + spot.width - (row.label.x - G.GAP)) <= 1);
+test("the ring stands just clear of the row on every side", () => {
+    const row = { x: 120, y: 200, width: 640, height: 44 };
+    const viewport = { x: 100, y: 60, width: 700, height: 500 };
+    const ring = G.ring(row, viewport, 4, 44);
+    assert.deepEqual([ring.x, ring.y, ring.width, ring.height], [116, 196, 648, 52]);
+    assert.equal(ring.inView, true);
 });
 
-test("without room before it he stands between the label and its control", () => {
-    const row = switchRow(0, 200, 400);
-    const spot = place(row, { x: 0, y: 0, width: 400, height: 600 });
-    assert.equal(spot.name, "gap");
-    assertClear(spot, row);
-    const tip = tipOf(spot);
-    assert.ok(tip.x < row.controls[0].x && tip.x > row.controls[0].x - 12, "he points at the switch");
+test("a row is in view while its control line is, however tall its hint", () => {
+    const viewport = { x: 0, y: 100, width: 600, height: 400 };
+    // A tall row whose first line is just inside the top edge: in view.
+    assert.equal(G.ring({ x: 0, y: 80, width: 600, height: 120 }, viewport, 4, 44).inView, true);
+    // Its first line above the top edge, the rest still showing: out of view.
+    assert.equal(G.ring({ x: 0, y: 40, width: 600, height: 120 }, viewport, 4, 44).inView, false);
+    // Below the bottom edge.
+    assert.equal(G.ring({ x: 0, y: 490, width: 600, height: 44 }, viewport, 4, 44).inView, false);
+    // A destination shorter than a line is read along its middle.
+    assert.equal(G.ring({ x: 0, y: 95, width: 600, height: 20 }, viewport, 4, 44).inView, true);
+    // No line height given: the whole destination's middle.
+    assert.equal(G.ring({ x: 0, y: 0, width: 600, height: 300 }, viewport, 4, 0).inView, true);
 });
 
-test("a label that runs into a wide control sends him over or under the row", () => {
-    // A slider from the end of the label column to the reset column.
-    const row = {
-        row: { x: 0, y: 300, width: 400, height: 44 },
-        label: { x: 18, y: 312, width: 130, height: 20 },
-        controls: [{ x: 150, y: 308, width: 222, height: 28 }]
-    };
-    const area = { x: 0, y: 0, width: 400, height: 600 };
-    const above = place(row, area);
-    assert.equal(above.name, "above");
-    assert.equal(above.boxAbove, false, "he points down at the row");
-    assertClear(above, row);
-    // Near the top of the page there is no room above it: under it, pointing up.
-    const top = { row: Object.assign({}, row.row, { y: 4 }), label: Object.assign({}, row.label, { y: 16 }),
-        controls: [Object.assign({}, row.controls[0], { y: 12 })] };
-    const below = place(top, area);
-    assert.equal(below.name, "below");
-    assert.equal(below.boxAbove, true);
-    assertClear(below, top);
-    assert.ok(below.y >= top.row.y + top.row.height);
-});
-
-test("a destination that is not a settings row is kept clear whole", () => {
-    const group = { row: { x: 100, y: 100, width: 500, height: 160 }, label: null,
-        controls: [{ x: 100, y: 100, width: 500, height: 160 }] };
-    const spot = place(group, { x: 0, y: 0, width: 800, height: 600 });
-    assert.equal(spot.name, "left");
-    assertClear(spot, group);
-    assert.ok(Math.abs(tipOf(spot).y - (100 + SIZE / 2)) <= 1, "he points at its first line");
-});
-
-test("the right-hand margin is used when only it has room", () => {
-    const row = switchRow(0, 200, 400);
-    // A label that reaches the switch, and room after the row.
-    row.label.width = 300;
-    const spot = place(row, { x: 0, y: 220, width: 520, height: 60 });
-    assert.equal(spot.name, "right");
-    assert.equal(spot.facing, -1);
-    assertClear(spot, row);
-    const tip = tipOf(spot);
-    assert.ok(tip.x > 400 && tip.x < 412, JSON.stringify(tip));
-});
-
-test("when nothing fits he covers as little as he can and stays in the area", () => {
-    // A label across the whole row, and less than his height above and below it.
-    const row = { row: { x: 0, y: 30, width: 200, height: 40 }, label: { x: 0, y: 30, width: 200, height: 40 },
-        controls: [] };
-    const area = { x: 0, y: 0, width: 200, height: 100 };
-    const spot = place(row, area);
-    assert.equal(spot.fits, false);
-    assert.ok(spot.x >= 0 && spot.y >= 0 && spot.x + spot.width <= 200 && spot.y + spot.height <= 100);
-    // Over or under the row, where he covers only an edge of it.
-    assert.ok(["above", "below"].includes(spot.name), spot.name);
-    assert.ok(spot.overlap <= 18 * 48, String(spot.overlap));
+test("nothing of the retired character is left in Settings", () => {
+    const guide = read("Settings/SettingsGuide.qml");
+    assert.doesNotMatch(guide, /Wiz|Whiz|Wand|WandArc|AssistantMagicArc|pose|\.\.\/Assistant/);
+    assert.doesNotMatch(read("Common/SettingsGuide.js"), /Whiz|wand|tips|SPOTS/);
+    assert.doesNotMatch(read("Settings/SettingsRow.qml"), /guideParts|Whiz/);
+    for (const name of ["Settings/AssistantPage.qml", "Settings/SettingsView.qml", "Settings/HomePage.qml",
+        "Settings/DictationPage.qml", "Common/Settings.qml", "Common/SettingsSearchData.js",
+        "Common/SettingsHelpers.js"])
+        assert.doesNotMatch(read(name), /\bWhiz\b|\bWiz\b/, name);
 });
 
 test("settings_show is a shell tool the assistant service lists and the shell carries out", () => {
@@ -157,7 +80,8 @@ test("every row of the index has one handle, and the handle finds it again", () 
     assert.equal(G.handle(ROWS.find(row => row.label === "Keyboard layouts")), "keyboard:keyboard-layouts");
     assert.equal(G.rowFor(ROWS, ""), null);
     assert.equal(G.rowFor(ROWS, "glass"), null);
-    assert.equal(G.rowFor(ROWS, "assistantShown"), null, "a key no row shows names no row");
+    assert.equal(G.rowFor(ROWS, "assistantSpeak").key, "assistantSpeak");
+    assert.equal(G.rowFor(ROWS, "panelScreenName"), null, "a name no row shows names no row");
 });
 
 test("settings_search gives every row of the index a handle settings_show takes", () => {
@@ -213,10 +137,11 @@ test("only a known key that is not the assistant's own can be changed", () => {
     assert.match(TOOLS, /return Guide\.searchResult\(SearchData\.ROWS, query, SettingsHelpers\.defaults\(\), key => Settings\[key\],\s*key => blockedKey\(key\)\);/);
 });
 
-test("a row Whiz cannot point at opens its page and says so", () => {
+test("a row the guide cannot mark opens its page and says so", () => {
     const show = TOOLS.match(/function showSetting\(text, respond, fail\) \{[\s\S]*?\n    \}/)[0];
     assert.match(show, /const row = Guide\.rowFor\(SearchData\.ROWS, text\);/);
     assert.match(show, /if \(!Guide\.pointable\(row\)\) \{\s*Settings\.showGuide\(row\);[\s\S]*?return respond\(Object\.assign\(place, \{ shown: false,\s*note: "Settings is open on " \+ page/);
+    assert.doesNotMatch(show, /Whiz/);
     const guide = read("Common/Settings.qml").match(/function showGuide\(row\) \{[\s\S]*?\n    \}/)[0];
     // The page opens first, then a row with neither key nor anchor ends any guide and stops there.
     assert.match(guide, /showPanel\(row\.page, "", key, row\.tab \|\| ""\);\s*\}\s*if \(key === ""\) \{\s*guideStarting = false;\s*endGuide\("other"\);\s*return false;/);
@@ -233,7 +158,7 @@ test("the guide opens the row's own tab, not the one the page would choose", () 
     // Every row on a tabbed page names one of its tabs, so the guide never
     // falls back to the first.
     const { ROWS } = load("SettingsSearchData.js");
-    const tabbed = { keyboard: ["layouts", "shortcuts"], assistant: ["wiz", "dictation"],
+    const tabbed = { keyboard: ["layouts", "shortcuts"], assistant: ["ask", "dictation"],
         backup: ["backups", "recovery", "storage"] };
     for (const entry of ROWS.filter(entry => !entry.widget && tabbed[entry.page]))
         assert.ok(tabbed[entry.page].includes(entry.tab), `${entry.label} names its tab`);
@@ -250,14 +175,18 @@ test("a guide ends on a change, a page or tab left, Settings closed, another jum
     assert.match(settings, /onRevisionChanged: \{[\s\S]*?endGuide\("changed"\);/);
     assert.match(settings, /onHighlightKeyChanged: \{[\s\S]*?endGuide\("other"\);/);
     assert.match(settings, /onTriggered: root\.endGuide\("time"\)/);
-    // The row stays lit while he points, after the search flash has gone,
-    // whether Settings finds it by its key or by its search anchor.
+    // The row flashes as a search jump does; then only the ring marks it,
+    // and only while a guide is.
     const row = read("Settings/SettingsRow.qml");
-    assert.match(row, /highlighted: \(settingKey !== ""\s*&& \(Settings\.highlightKey === settingKey \|\| Settings\.guideKey === settingKey\)\)/);
-    assert.match(row, /\|\| \(searchAnchor !== ""\s*&& \(Settings\.highlightKey === searchAnchor \|\| Settings\.guideKey === searchAnchor\)\)/);
-    // Still once settled, and only there while a guide is.
+    assert.match(row, /highlighted: \(settingKey !== "" && Settings\.highlightKey === settingKey\)/);
+    assert.doesNotMatch(row, /guideKey/);
+    const settings2 = read("Common/Settings.qml").match(/function showGuide\(row\) \{[\s\S]*?\n    \}/)[0];
+    assert.match(settings2, /highlightKey = "";\s*highlightKey = key;/, "the page scrolls to the row");
     const guide = read("Settings/SettingsGuide.qml");
-    assert.match(guide, /animated: root\.motion && \(lively\.running/);
-    assert.match(guide, /active: root\.shown/);
-    assert.match(guide, /pose: "pointing"/);
+    assert.match(guide, /visible: root\.shown && root\.ring !== null && root\.viewport !== null && root\.inView/);
+    assert.match(guide, /border\.width: Theme\.focusRingWidth/);
+    // It settles once, then holds still; reduced motion draws it at once.
+    assert.match(guide, /if \(!root\.motion\) \{[\s\S]*?spread = 0;[\s\S]*?return;\s*\}\s*arriving\.restart\(\);/);
+    // A keyboard user lands on the setting's own control.
+    assert.match(guide, /if \(Theme\.focusVisible\) \{\s*const control = firstControl\(row\);\s*if \(control\) \{\s*control\.forceActiveFocus/);
 });

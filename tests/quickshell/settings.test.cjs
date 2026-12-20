@@ -398,7 +398,7 @@ test("the rail is Home and three labeled groups of six, and the palette searches
     // so a renamed key, page or tab cannot leave a row jumping nowhere.
     const schemaKeys = Object.keys(load("SettingsHelpers.js").defaults());
     const tabs = { keyboard: ["layouts", "shortcuts"], backup: ["backups", "recovery", "storage"],
-        assistant: ["wiz", "dictation"] };
+        assistant: ["ask", "dictation"] };
     const { ROWS, ACTIONS } = load("SettingsSearchData.js");
     assert.ok(ROWS.length >= 30, "the search index must cover the workspace");
     for (const row of ROWS.concat(ACTIONS.filter(entry => entry.page))) {

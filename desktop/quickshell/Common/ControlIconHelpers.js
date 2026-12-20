@@ -45,7 +45,7 @@ var FEATURED = [
     "md-chip", "md-leaf", "md-weather_night", "md-white_balance_sunny", "md-skull",
     "md-crown", "md-diamond_stone", "md-atom", "md-coffee", "md-orbit", "md-alien",
     "md-robot", "md-snowflake", "md-infinity", "md-bug", "md-hexagon", "md-cube_outline",
-    "md-feather", "md-wizard_hat", "md-pirate", "md-sword", "md-shield", "md-flask",
+    "md-feather", "md-telescope", "md-pirate", "md-sword", "md-shield", "md-flask",
     "md-music", "md-gamepad_variant", "md-cog", "md-penguin", "md-duck", "md-owl",
     "md-butterfly", "md-tree", "md-mushroom", "md-anchor", "md-compass", "md-earth",
     "md-lightbulb", "linux-tux", "linux-nixos", "linux-debian", "linux-fedora", "md-apple",

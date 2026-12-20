@@ -38,39 +38,9 @@ Item {
 
     onPageChanged: problemDetails = false
 
-    // Whiz (UpdatesHelpers.statusPose). A kept release is proud: a thumbs-up
-    // and a sparkle once as the Kept page, or What's New, comes into view,
-    // then he settles into happy.
-    readonly property var wiz: Helpers.statusPose(whatsNew ? "whats-new" : page, problem,
-        Helpers.confirmFailed(deployment.state, deployment.request), kept !== null)
-    readonly property string celebration: !service.appOpen ? ""
-        : whatsNew ? "whats-new " + service.whatsNew.version
-        : kept ? "kept " + kept.version : ""
-    property string celebrated: ""
-    property bool celebrating: false
-    readonly property string pose: wiz.pose === "proud" && !celebrating ? "happy" : wiz.pose
-
-    function celebrateOnce() {
-        if (celebration !== "" && celebration !== celebrated) celebrate.restart();
-        else celebrate.stop();
-    }
-    onCelebrationChanged: celebrateOnce()
-    Component.onCompleted: celebrateOnce()
-    // The window maps first, so the nod is seen.
-    Timer {
-        id: celebrate
-        interval: 300
-        onTriggered: {
-            root.celebrated = root.celebration;
-            root.celebrating = true;
-            settle.restart();
-        }
-    }
-    Timer {
-        id: settle
-        interval: 1800
-        onTriggered: root.celebrating = false
-    }
+    // The status page's icon (UpdatesHelpers.statusIcon), tinted by its tone.
+    readonly property string statusGlyph: Helpers.statusIcon(page, problem,
+        Helpers.confirmFailed(deployment.state, deployment.request))
 
     // "Cybex OS 1.0.26", "NixOS 26.05 · 27 Oct 2026", "Linux kernel 6.12.58".
     function identity(id, value) {
@@ -315,7 +285,6 @@ Item {
         anchors.topMargin: header.height
         visible: root.whatsNew
         release: root.service.whatsNew || ({ version: "", notes: "", components: [] })
-        pose: root.pose
     }
 
     StatusPage {
@@ -323,8 +292,8 @@ Item {
         anchors.fill: parent
         anchors.topMargin: header.height
         visible: root.page !== "ready" && !root.whatsNew
-        pose: root.pose
-        unread: root.wiz.unread
+        glyph: root.statusGlyph
+        tone: root.current.tone
         busy: root.current.busy
         title: root.current.title
         body: root.current.body
@@ -814,13 +783,14 @@ Item {
                     else root.service.prepare();
                 }
             }
-            // Something went wrong: Whiz can be asked about it, with what
+            // Something went wrong: Ask Cybex can explain it, with what
             // Software Update knows attached (docs/assistant.md).
             UpdateButton {
-                objectName: "updateAskWiz"
+                objectName: "updateAskCybex"
                 visible: root.page === "problem" && Assistant.canAsk
-                glyph: "auto_awesome"
-                text: I18n.tr("Ask Whiz about this")
+                glyph: "assistant"
+                text: I18n.tr("Ask about this")
+                Accessible.name: I18n.tr("Ask Cybex about this")
                 onTriggered: {
                     root.service.close();
                     Assistant.askAboutUpdate();
