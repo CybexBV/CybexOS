@@ -312,7 +312,7 @@ def main():
                     POINTER_FIXTURES.theme(icons, name, shapes=('default',))
         POINTER_FIXTURES.theme(home / '.local/share/icons', 'MyPointer', index='[Icon Theme]\nName=My Pointer\n')
         machine = base / 'pointers.json'
-        machine.write_text(json.dumps({'v': 1, 'default': {'theme': 'Bibata-Modern-Classic', 'size': 24},
+        machine.write_text(json.dumps({'v': 1, 'default': {'theme': 'Adwaita', 'size': 24},
             'downloads': {theme['package']: '/nix/store/' + 'a' * 32 + '-' + theme['package'].replace('.', '-')
                           for theme in catalogue['themes'] if not theme.get('bundled')}}))
         (base / 'bin').mkdir()
@@ -614,10 +614,13 @@ def main():
             assert themes['MyPointer'] == ['yours', True, False], themes
             assert themes['WhiteSur-cursors'] == ['download', False, True], themes
             # The session started without one, so the installation's pointer is applied once.
-            wait(lambda: pointer().get('applied') == 'Bibata-Modern-Classic 24', 'the default pointer applied')
+            wait(lambda: pointer().get('applied') == 'Adwaita 24', 'the default pointer applied')
             ipc('settings-test', 'highlight', 'pointerTheme')
             time.sleep(1.5)
-            screenshot('13-pointer.png')
+            screenshot('13-pointer-adwaita.png')
+            ipc('settings-test', 'pickPointer', 'Bibata-Modern-Classic')
+            wait(lambda: pointer().get('applied') == 'Bibata-Modern-Classic 24 explicit', 'previous default selected')
+            screenshot('13-pointer-bibata.png')
             ipc('settings-test', 'setValue', 'pointerSize', json.dumps('largest'))
             ipc('settings-test', 'setValue', 'pointerLeftHanded', json.dumps(True))
             wait(lambda: pointer().get('applied') == 'Bibata-Modern-Classic-Right 64 explicit', 'left-handed, largest')
@@ -649,7 +652,7 @@ def main():
             screenshot('15-pointer-yours.png')
             for key, value in (('pointerTheme', ''), ('pointerSize', 'default'), ('pointerLeftHanded', False)):
                 ipc('settings-test', 'setValue', key, json.dumps(value))
-            wait(lambda: pointer().get('applied') == 'Bibata-Modern-Classic 24', 'back to the default pointer')
+            wait(lambda: pointer().get('applied') == 'Adwaita 24', 'back to the default pointer')
             assert not record.exists(), 'the installation default needs no record'
 
             # Back walks the pages visited since Settings opened.

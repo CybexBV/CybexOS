@@ -300,7 +300,7 @@ without Apply, and the next login starts with it.
     reopened.
   - A terminal, or another application, already open passes the pointer from
     when it started to what it starts, until the next login.
-  - The login screen keeps Bibata Modern Classic: it is system configuration.
+  - The login screen keeps Adwaita.
 - **Scripting.** `cybexos-runtime ipc pointer` provides:
   - `status`;
   - `use THEME`, which downloads the theme first when it is not on this

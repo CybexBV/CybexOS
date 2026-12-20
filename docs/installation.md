@@ -357,10 +357,10 @@ installer's **Calendar and online accounts** choice (the
 Online Accounts and Evolution Data Server, which give the clock its events. LAN
 discovery is enabled by default: Avahi browses and publishes local addresses,
 `.local` resolution is available, and the firewall admits the discovery and
-selected application ports. Bibata Modern Classic is the default pointer across
+selected application ports. Adwaita is the default pointer across
 the installed desktop, GTK/Qt/XWayland and SDDM. A person's own choice in
 Settings → Appearance → Pointer ([Settings](settings.md#pointer)) applies to their
-desktop from the next login on. The login screen keeps Bibata.
+desktop from the next login on. The login screen keeps Adwaita.
 
 The ISO retains its tested flake input sources. A fresh machine's first lock
 starts with that exact Nixpkgs revision and content hash, and its flake

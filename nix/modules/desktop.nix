@@ -46,7 +46,7 @@ let cfg = config.cybexos;
     sessionPath = "/run/current-system/sw";
     pointerDefaultSize = builtins.tryEval (lib.toInt (toString (config.environment.sessionVariables.XCURSOR_SIZE or "24")));
     pointerDefault = {
-      theme = toString (config.environment.sessionVariables.XCURSOR_THEME or "Bibata-Modern-Classic");
+      theme = toString (config.environment.sessionVariables.XCURSOR_THEME or "Adwaita");
       size = if pointerDefaultSize.success then pointerDefaultSize.value else 24;
     };
     plymouth = lib.getExe' config.boot.plymouth.package "plymouth";
@@ -297,7 +297,7 @@ in {
     environment.etc."cybexos/proprietary-enabled" = lib.mkIf cfg.features.proprietary { text = "enabled\n"; };
     environment.etc."cybexos/developer-enabled" = lib.mkIf cfg.features.developer { text = "enabled\n"; };
     environment.sessionVariables = {
-      XCURSOR_THEME = lib.mkDefault "Bibata-Modern-Classic";
+      XCURSOR_THEME = lib.mkDefault "Adwaita";
       XCURSOR_SIZE = lib.mkDefault "24";
       XCURSOR_PATH = lib.mkDefault "~/.icons:~/.local/share/icons:${pkgs.bibata-cursors}/share/icons:/run/current-system/sw/share/icons";
       # Additional Chromium/Electron applications Nixpkgs wraps (Google Chrome,
@@ -372,7 +372,7 @@ in {
       gtk-cursor-theme-size=${toString pointerDefault.size}
     '';
     services.displayManager.sddm.settings.Theme = {
-      CursorTheme = "Bibata-Modern-Classic";
+      CursorTheme = "Adwaita";
       CursorSize = 24;
     };
     programs.dconf.profiles.user.databases = [{

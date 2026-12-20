@@ -655,12 +655,12 @@ user = pwd.getpwuid(1000)
 prefix = ['runuser', '-u', user.pw_name, '--', 'env', 'XDG_RUNTIME_DIR=/run/user/1000',
           'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus']
 environment = subprocess.check_output(prefix + ['systemctl', '--user', 'show-environment'], text=True)
-assert 'XCURSOR_THEME=Bibata-Modern-Classic' in environment
+assert 'XCURSOR_THEME=Adwaita' in environment
 assert 'XCURSOR_SIZE=24' in environment
 pid = subprocess.check_output(prefix + ['systemctl', '--user', 'show', 'quickshell.service', '-p', 'MainPID', '--value'], text=True).strip()
 runtime = dict(part.split('=', 1) for part in pathlib.Path('/proc', pid, 'environ').read_text().split('\0') if '=' in part)
 schema_environment = [key + '=' + runtime[key] for key in ('XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR') if key in runtime]
-assert subprocess.check_output(prefix + schema_environment + ['gsettings', 'get', 'org.gnome.desktop.interface', 'cursor-theme'], text=True).strip() == "'Bibata-Modern-Classic'"
+assert subprocess.check_output(prefix + schema_environment + ['gsettings', 'get', 'org.gnome.desktop.interface', 'cursor-theme'], text=True).strip() == "'Adwaita'"
 subprocess.run(['systemctl', 'is-active', '--quiet', 'avahi-daemon.service'], check=True)
 subprocess.run(['systemctl', 'is-active', '--quiet', 'firewall.service'], check=True)
 assert '5353' in subprocess.check_output(['iptables-save'], text=True)
