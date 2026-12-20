@@ -114,20 +114,20 @@ Singleton {
     // The bar is the lighter glass; panels sit a step denser so copy stays
     // readable over a busy wallpaper.
     readonly property color glass: Qt.rgba(barBg.r, barBg.g, barBg.b,
-        dark ? 0.52 : 0.55)
+        dark ? 0.78 : 0.83)
     readonly property color glassPopout: Qt.rgba(popoutBg.r, popoutBg.g,
-        popoutBg.b, dark ? 0.72 : 0.80)
+        popoutBg.b, dark ? 0.89 : 0.93)
     readonly property color glassStrong: Qt.rgba(popBg.r, popBg.g, popBg.b,
-        dark ? 0.72 : 0.80)
+        dark ? 0.89 : 0.93)
     // Menus that float above a panel need to stay legible over it.
     readonly property color glassMenu: Qt.rgba(menuBg.r, menuBg.g, menuBg.b,
-        dark ? 0.88 : 0.92)
+        dark ? 0.95 : 0.97)
     // A dialog is the menubar unrolled rather than a card stacked on it, so it
     // takes the shell's deepest surface and lets the hairlines and the chip
     // fills below carry every group inside it. Denser than `glass` for the
     // same reason `glassStrong` is: it holds long copy over a busy wallpaper.
     readonly property color glassPanel: Qt.rgba(background.r, background.g,
-        background.b, dark ? 0.72 : 0.80)
+        background.b, dark ? 0.89 : 0.93)
     // Rendering uses semantic surface tokens. The raw glass colours above
     // remain the translucent variants; disabling glass swaps in opaque
     // references without making nested chip/tile fills opaque.
@@ -751,19 +751,19 @@ Singleton {
     readonly property var easeInCurve: [0.4, 0.0, 1.0, 1.0, 1.0, 1.0]
 
     // Hover tint and other pure colour cross-fades.
-    readonly property int chipFadeDuration: reducedMotion ? 0 : 160
+    readonly property int chipFadeDuration: reducedMotion ? 0 : 100
     // A control acknowledging a press (scale down and back).
-    readonly property int pressDuration: reducedMotion ? 0 : 180
+    readonly property int pressDuration: reducedMotion ? 0 : 130
     // Something growing or sliding inside the bar: a revealed tray, a
     // widening workspace pip, the media transport unfolding.
-    readonly property int expandDuration: reducedMotion ? 0 : 280
+    readonly property int expandDuration: reducedMotion ? 0 : 210
     // Surface-level colour changes — theme switch, accent change.
-    readonly property int surfaceDuration: reducedMotion ? 0 : 300
+    readonly property int surfaceDuration: reducedMotion ? 0 : 220
     // A panel entering: the transform moves while opacity eases, so the
-    // shape arrives a beat after the content becomes legible. 2026-11-24:
-    // 550 ms felt slow beside the 180 ms launcher; frequent surfaces now
-    // settle in about a third of a second.
-    readonly property int panelMotionDuration: reducedMotion ? 0 : 340
+    // shape arrives a beat after the content becomes legible.
+    readonly property int panelMotionDuration: reducedMotion ? 0 : 250
+    readonly property int overviewDuration: reducedMotion ? 0 : 250
+    readonly property int overviewFadeDuration: reducedMotion ? 80 : 160
     // The menubar arriving at the first start of a session (Bar.qml), once
     // the desktop's wallpaper is on screen: it fades in while settling the
     // last few pixels from its screen edge. Reduced motion keeps a short
@@ -771,25 +771,24 @@ Singleton {
     readonly property int barEntranceDuration: reducedMotion ? 120 : 320
     readonly property int barEntranceTravel: reducedMotion ? 0 : 6
     // Opacity only: kept short under reduced motion.
-    readonly property int panelFadeDuration: reducedMotion ? 120 : 220
-    readonly property int panelCloseDuration: reducedMotion ? 100 : 200
+    readonly property int panelFadeDuration: reducedMotion ? 80 : 165
+    readonly property int panelCloseDuration: reducedMotion ? 80 : 140
     // Cross-fade when one panel morphs into another in the same surface.
     readonly property int popoutContentFadeDuration: reducedMotion ? 0 : 150
     readonly property int popoutContentRevealDelay: reducedMotion ? 0 : 30
 
     // Bar popouts answer more quickly than modal surfaces. Opening and closing
-    // are directional; only an already-open card morphing between triggers
-    // keeps a small amount of overshoot.
-    readonly property int popoutOpenDuration: reducedMotion ? 0 : 250
-    readonly property int popoutCloseDuration: reducedMotion ? 0 : 165
-    readonly property int popoutMorphDuration: reducedMotion ? 0 : 320
+    // and switching between triggers settle without overshooting.
+    readonly property int popoutOpenDuration: reducedMotion ? 0 : 215
+    readonly property int popoutCloseDuration: reducedMotion ? 0 : 140
+    readonly property int popoutMorphDuration: reducedMotion ? 0 : 210
     readonly property int popoutFadeInDuration: reducedMotion ? 120 : 170
     readonly property int popoutFadeOutDuration: reducedMotion ? 90 : 120
     readonly property real popoutInitialScale: reducedMotion ? 1 : 0.975
     readonly property int popoutTravel: reducedMotion ? 0 : 10
     readonly property var popoutEnterCurve: [0.05, 0.7, 0.1, 1.0, 1.0, 1.0]
     readonly property var popoutExitCurve: easeInCurve
-    readonly property var popoutMorphCurve: [0.34, 1.18, 0.28, 1.0, 1.0, 1.0]
+    readonly property var popoutMorphCurve: easeOutCurve
 
     // The launcher is keyboard-critical and its warm content is usable while
     // the card enters. Keep its visual acknowledgment brisk and free of the

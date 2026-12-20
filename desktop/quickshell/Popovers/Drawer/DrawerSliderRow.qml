@@ -19,7 +19,14 @@ Item {
     property string detail: ""
     property string reason: ""
     property string recoveryText: ""
+    // The compact Control Center's row (Settings.compactControls): glyph,
+    // slider and reading on the drawer itself, without the capsule.
+    property bool plain: false
+    // A trailing chevron button that opens this control's details; "" for
+    // none. It is the button's accessible name.
+    property string detailsName: ""
     signal moved(real value)
+    signal details()
     signal recovery()
     signal iconClicked()
 
@@ -37,8 +44,8 @@ Item {
         width: parent.width
         height: Math.max(Theme.inlineActionHeight + Theme.scaled(4), Theme.scaled(38))
         radius: Theme.rowRadius + 2
-        color: Theme.chip
-        border.width: Theme.cardEdgeWidth
+        color: root.plain ? "transparent" : Theme.chip
+        border.width: root.plain ? 0 : Theme.cardEdgeWidth
         border.color: Theme.cardEdge
         clip: true
         opacity: root.ready ? 1 : 0.45
@@ -47,7 +54,7 @@ Item {
 
         // Soft dynamic accent progress wash ending cleanly at the slider knob.
         Rectangle {
-            visible: root.ready && root.level01 > 0.005
+            visible: !root.plain && root.ready && root.level01 > 0.005
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
@@ -65,7 +72,7 @@ Item {
 
         // Subtle luminous leading hairline aligned with the active slider knob.
         Rectangle {
-            visible: Theme.opticalEffects && root.ready && root.level01 > 0.02 && root.level01 < 0.99
+            visible: !root.plain && Theme.opticalEffects && root.ready && root.level01 > 0.02 && root.level01 < 0.99
             x: Math.max(capsule.radius, Math.min(capsule.width - 2, capsule.fillEdgeX - 1))
             anchors.top: parent.top
             anchors.bottom: parent.bottom
@@ -79,7 +86,7 @@ Item {
         Item {
             id: iconLane
             anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(8)
+            anchors.leftMargin: root.plain ? 0 : Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.iconLarge + Theme.scaled(8)
             height: Theme.iconLarge + Theme.scaled(8)
@@ -114,7 +121,8 @@ Item {
             id: sliderControl
             anchors.left: iconLane.right
             anchors.leftMargin: Theme.scaled(4)
-            anchors.right: readout.visible ? readout.left : parent.right
+            anchors.right: readout.visible ? readout.left
+                : detailsButton.visible ? detailsButton.left : parent.right
             anchors.rightMargin: readout.visible ? Theme.controlSpacing : Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             height: parent.height
@@ -128,8 +136,9 @@ Item {
         Text {
             id: readout
             visible: root.showValue
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(10)
+            anchors.right: detailsButton.visible ? detailsButton.left : parent.right
+            anchors.rightMargin: detailsButton.visible ? Theme.scaled(2)
+                : root.plain ? Theme.scaled(4) : Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(Theme.scaled(36), implicitWidth)
             horizontalAlignment: Text.AlignRight
@@ -140,6 +149,17 @@ Item {
             font.weight: Theme.weightSemibold
             font.features: Theme.tabularNumberFeatures
             color: root.ready ? Theme.textHi : Theme.textMid
+        }
+
+        DrawerIconButton {
+            id: detailsButton
+            visible: root.detailsName !== ""
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: "chevron_right"
+            glyphSize: Theme.iconSmall
+            accessibleName: root.detailsName
+            onClicked: root.details()
         }
     }
 

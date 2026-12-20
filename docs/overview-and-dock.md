@@ -9,31 +9,32 @@ list ship on; floating workspaces show the dock automatically.
 on the touchpad, and `cybexos-runtime ipc overview toggle` (also `open` and
 `close`), open the same overview.
 
-Every workspace that has windows is a tile, along with the workspace on screen
-now and one empty **New workspace** tile at the end. Each tile shows its
-windows as live thumbnails, placed and sized as they are on the monitor. The
-current workspace's number has the accent pill, as on the bar. Scratchpad and
-other special workspaces are not shown.
+A strip across the top shows the workspaces and their app icons. Select a
+workspace to see its windows at a larger size, in screen order. Click the
+selected workspace again to go there. The last tile creates a workspace.
+Scratchpads and special workspaces stay out of the strip.
 
-- Click a window, or select it and press `Enter`, to switch to it.
-- Arrow keys move the selection to the nearest window in that direction,
-  across workspaces. `Tab` and `Shift+Tab` step through windows in order.
-- Typing filters windows by title or application, ranked as the launcher's
-  `$` window search ranks them. Windows that do not match are dimmed.
-- Drag a thumbnail onto another tile to move the window there; dropping it
-  on **New workspace** moves it to the lowest unused workspace number. You
-  stay where you are.
-- Click an empty part of a tile to switch to that workspace.
-- With no windows open, the overview says so and offers **Open an app**
-  (`Enter`); the filter is hidden and **New workspace** is a small tile.
-- `Esc` clears the filter, then closes. `Super+Tab` or a click on the
-  background closes at once.
+- Click a window or press `Enter` to focus it. Middle-click closes it.
+- Arrow keys and `Tab` move between previews. Up from the top row reaches the
+  strip. Use Left and Right there, then Down to return to the previews.
+  `Page Up` and `Page Down` switch the workspace being previewed.
+- Type to search every workspace by title or application. Each result shows its
+  workspace. Escape clears the search first, then closes the overview.
+- Drag a preview to another workspace to move it. **New workspace** moves it
+  to the lowest unused workspace number.
+- On an empty desktop, **Open an app** opens the launcher.
 
-The overview draws the wallpaper behind the tiles instead of a blurred
-desktop, because a blur behind live captures would be recomputed every frame.
-Thumbnails capture only while the overview is open. When it closes, the view
-and every capture are released. Reduce motion (Settings → Appearance) keeps a
-short fade and drops the scale.
+Only the large previews use live captures. Choosing a window hands input back
+immediately as its preview glides into place. **Reduce motion** keeps a short
+fade and removes the glide.
+
+## Launcher
+
+`Super+Space` opens **All** with frequent apps, default apps and useful actions.
+Type to rank app and action matches together. **Apps** lists applications on
+their own. **Files** and the `/` prefix search by filename. Typing in **All**
+offers a link to search files after two characters and waits for you to choose
+it before searching your home folder.
 
 ## Dock
 
@@ -45,7 +46,9 @@ available in either case, and changing layout never changes your pins.
 
 It sits centred at the bottom of the screen and shows pinned apps first,
 then other running apps, with a line between them. A running app has a dot;
-the focused app has a wider accent mark.
+the focused app has a wider accent mark. The icons lift towards the pointer
+while the click targets stay still. Reduce motion, high contrast and power saver
+turn off the lift.
 
 - Click an app to open it, switch to its last-used window, or cycle through
   its windows when one is already focused.

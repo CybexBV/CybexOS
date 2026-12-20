@@ -48,6 +48,12 @@ def shell_ipc(arguments, timeout=SHELL_IPC_TIMEOUT):
             'cybexos-runtime ipc ' + arguments)
 
 
+def hardware_release_matches(release, identity):
+    """Check the NixOS inventory against the public fields of release.json."""
+    keys = ('version', 'revision', 'narHash', 'nixos', 'base')
+    return identity.get('base') == 'nixos' and release == {key: identity[key] for key in keys if key in identity}
+
+
 def check_installed_identity(media, installed, source):
     """Require the ISO's exact content identity after a bundled installation.
 
@@ -1864,7 +1870,7 @@ def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=
         evidence['isoReleaseIdentity'] = identity
         milestones['isoSourceIdentity'] = {'result': 'passed'}
         live_hardware = json.loads(vm.command('cybex hardware --json').strip())
-        if live_hardware['release'] != {key: identity[key] for key in ('version', 'revision', 'narHash', 'nixos') if key in identity}:
+        if not hardware_release_matches(live_hardware['release'], identity):
             raise RuntimeError('Hardware inventory has a different ISO source identity')
         if live_hardware['assessment']['blockers'] or not any(d.get('driver') and d['interfaces'] for d in live_hardware['assessment']['networkDevices']):
             raise RuntimeError('Live hardware assessment did not recognize the VM network driver')
@@ -1932,7 +1938,7 @@ print(json.dumps(lock['nodes'][lock['nodes'][lock['root']]['inputs']['cybexos']]
 QA_SOURCE''').strip())
         milestones['installedSourceIdentity'] = check_installed_identity(identity, installed_identity, installed_source)
         installed_hardware = json.loads(vm.command('cybex hardware --json').strip())
-        if (installed_hardware['release'] != {key: installed_identity[key] for key in ('version', 'revision', 'narHash', 'nixos') if key in installed_identity}
+        if (not hardware_release_matches(installed_hardware['release'], installed_identity)
                 or installed_hardware['assessment']['blockers']):
             raise RuntimeError('Installed hardware inventory differs from the checked installed source or has blockers')
         milestones['installedHardwareInventory'] = {'result': 'passed', 'kernel': installed_hardware['kernel'],

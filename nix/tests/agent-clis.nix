@@ -44,7 +44,7 @@ let
     spec = importlib.util.spec_from_loader(loader.name, loader)
     personal = importlib.util.module_from_spec(spec)
     loader.exec_module(personal)
-    personal.SKILL = sys.argv[2]
+    personal.skill_path = lambda: sys.argv[2]
     personal.link_skills(pathlib.Path.home(), pathlib.Path(sys.argv[2]).parent)
   '';
   skills = pkgs.writeText "agent-skills.py" ''
@@ -123,7 +123,7 @@ pkgs.runCommand "cybexos-agent-clis" { nativeBuildInputs = [ pkgs.python3 ]; } '
   # The skill links every login makes (cybexos-agent-skills.service).
   python3 -I ${links} ${../../lifecycle/bin/cybexos-personal-init} ${../../agent-skills/cybexos}
   for base in .agents .claude .codex; do
-    test -r "$HOME/$base/skills/cybexos/SKILL.md"
+    test -r "$HOME/$base/skills/cybexos/SKILL.md" || { echo "Unreadable skill under $base" >&2; exit 1; }
   done
   python3 -I ${skills} codex ${codex}/bin/codex
   python3 -I ${skills} claude ${claude-code}/bin/claude

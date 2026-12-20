@@ -9,8 +9,12 @@ import "../../Common"
 Row {
     id: root
 
+    // The compact Control Center's cards (Settings.compactControls): a
+    // larger round switch and a roomier card, as in the approved design.
+    property bool compact: false
+
     width: parent ? parent.width : 0
-    spacing: Theme.scaled(6)
+    spacing: compact ? Theme.scaled(8) : Theme.scaled(6)
 
     readonly property real cardWidth: Math.max(0, (width - spacing) / 2)
 
@@ -47,8 +51,10 @@ Row {
         signal toggled()
 
         width: root.cardWidth
-        height: Math.max(Theme.scaled(52), labels.implicitHeight + Theme.scaled(16))
-        radius: Theme.rowRadius + 2
+        height: root.compact
+            ? Math.max(Theme.scaled(64), labels.implicitHeight + Theme.scaled(24))
+            : Math.max(Theme.scaled(52), labels.implicitHeight + Theme.scaled(16))
+        radius: root.compact ? Theme.scaled(16) : Theme.rowRadius + 2
         color: Theme.chip
         border.width: Theme.cardEdgeWidth
         border.color: Theme.cardEdge
@@ -68,10 +74,12 @@ Row {
             anchors.left: parent.left
             anchors.leftMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.scaled(32)
-            height: Theme.scaled(32)
+            width: root.compact ? Theme.scaled(40) : Theme.scaled(32)
+            height: width
             radius: width / 2
             color: card.on ? Theme.accent : Theme.chipHover
+            border.width: Theme.focusWidth(activeFocus)
+            border.color: card.on ? Theme.accentFg : Theme.focusRing
 
             Behavior on color {
                 ColorAnimation { duration: Theme.chipFadeDuration }
@@ -99,7 +107,10 @@ Row {
                 enabled: card.canToggle
                 hoverEnabled: true
                 cursorShape: card.canToggle ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: card.toggled()
+                onClicked: {
+                    badge.forceActiveFocus();
+                    card.toggled();
+                }
             }
 
             activeFocusOnTab: card.canToggle
@@ -155,8 +166,11 @@ Row {
             color: openMouse.containsMouse ? Theme.textHi : Theme.textMid
         }
 
-        // Clicking the label/chevron half jumps straight into that tab.
+        // Clicking the label/chevron half jumps straight into that tab. It
+        // is its own button, so the keyboard reaches the details as well as
+        // the switch.
         Item {
+            id: openButton
             anchors.left: badge.right
             anchors.right: parent.right
             anchors.top: parent.top
@@ -177,6 +191,26 @@ Row {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: Popouts.openPanel(card.tabName, Popouts.island)
+            }
+
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: I18n.format("%1 details", [card.title])
+            Accessible.description: card.subtitle
+            Accessible.onPressAction: Popouts.openPanel(card.tabName, Popouts.island)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    Popouts.openPanel(card.tabName, Popouts.island);
+                    event.accepted = true;
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: card.radius
+                color: "transparent"
+                border.width: Theme.focusWidth(openButton.activeFocus)
+                border.color: Theme.focusRing
             }
         }
     }

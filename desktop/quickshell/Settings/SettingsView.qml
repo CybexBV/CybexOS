@@ -930,7 +930,9 @@ PopoutPanel {
                 Text {
                     visible: !root.compactNav
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Settings.undoAvailable ? I18n.format("%1 reset", [Settings.resetName(Settings.resetLabel)])
+                    text: Settings.undoAvailable
+                        ? (Settings.appliedValues ? I18n.format("%1 applied", [Settings.resetName(Settings.resetLabel)])
+                            : I18n.format("%1 reset", [Settings.resetName(Settings.resetLabel)]))
                         : Settings.newerSchema ? I18n.tr("Newer settings file · not saving")
                         : Settings.loadError ? I18n.tr("Could not read settings")
                         : Settings.saveError ? I18n.tr("Could not save settings")
@@ -949,7 +951,9 @@ PopoutPanel {
                 compact: root.compactNav
                 text: I18n.tr("Undo")
                 glyph: "undo"
-                Accessible.name: I18n.format("Undo %1 reset", [Settings.resetName(Settings.resetLabel)])
+                Accessible.name: Settings.appliedValues
+                    ? I18n.format("Undo %1 change", [Settings.resetName(Settings.resetLabel)])
+                    : I18n.format("Undo %1 reset", [Settings.resetName(Settings.resetLabel)])
                 onTriggered: Settings.undoReset()
             }
 

@@ -21,4 +21,5 @@ DrawerTile DrawerTile.qml
 DrawerArrival DrawerArrival.qml
 DrawerEmptyState DrawerEmptyState.qml
 DrawerMenu DrawerMenu.qml
+DrawerCompactHeader DrawerCompactHeader.qml
 singleton DrawerViewState DrawerViewState.qml

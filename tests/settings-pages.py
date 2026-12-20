@@ -146,6 +146,12 @@ TEST_IPC = '''
     function settingsRoot() { return pagesSettings.contentItem.parent || pagesSettings.contentItem; }
     IpcHandler {
         target: "settings-test"
+        function alpine(scene: string, artOnly: bool): void { Themes.applyAlpine(scene, artOnly); }
+        function undoTheme(): void { Settings.undoReset(); }
+        function appearance(): string {
+            return JSON.stringify([Settings.wall, Settings.theme, Settings.compactControls, Settings.glassEnabled,
+                Settings.iconStyle, Settings.barStyle, Settings.dock, Settings.reducedMotion, Settings.dockPinned]);
+        }
         function state(): string {
             const view = shell.settingsView();
             const palette = view ? shell.findNamed(view, "settingsPalette") : null;
@@ -581,6 +587,23 @@ def main():
             show('appearance')
             time.sleep(1)
             screenshot('05-appearance.png')
+
+            # Exercise the actual settings transaction and wallpaper decoder.
+            def appearance():
+                return json.loads(ipc('settings-test', 'appearance'))
+            previous = appearance()
+            ipc('settings-test', 'alpine', 'lake', 'true')
+            wait(lambda: appearance() == ['theme-alpine-lake.jpg', *previous[1:]], 'wallpaper alone')
+            ipc('settings-test', 'undoTheme')
+            wait(lambda: appearance() == previous, 'undo wallpaper')
+            ipc('settings-test', 'alpine', 'aurora', 'false')
+            wait(lambda: appearance() == ['theme-alpine-aurora.jpg', 'alpine-aurora', True, True,
+                                          'system', 'attached', *previous[6:]], 'Alpine desktop')
+            screenshot('05-alpine.png')
+            ipc('settings-test', 'undoTheme')
+            wait(lambda: appearance() == previous, 'undo entire desktop preset')
+            assert not any('Error decoding' in line and 'alpine' in line.lower()
+                           for line in (base / 'qs.log').read_text().splitlines())
 
             # Pointer: the gallery lists what is installed (the person's own
             # theme too) and what can be downloaded, and the pointer the

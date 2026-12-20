@@ -11,13 +11,29 @@ var PROVIDERS = [
     { id: "clipboard", prefix: ";", label: "CLIPBOARD", glyph: "content_paste", enter: "copy" },
     { id: "emoji", prefix: ":", label: "EMOJI", glyph: "mood", enter: "paste" },
     { id: "actions", prefix: "!", label: "ACTIONS", glyph: "bolt", enter: "run" },
-    { id: "apps", prefix: "", label: "APPS", glyph: "apps", enter: "launch" }
+    // The Apps tab: the application directory alone, without actions.
+    { id: "applications", prefix: "", label: "APPS", glyph: "apps", enter: "launch" },
+    // The default "All" tab keeps the id "apps" that IPC, Super+Space and
+    // the overview already ask for: apps and matching actions in one list.
+    { id: "apps", prefix: "", label: "ALL", glyph: "search", enter: "launch" }
 ];
 
-// These are the persistent, discoverable launcher tabs. The remaining
-// providers stay available as explicit keyboard prefixes, keeping the tab
-// strip compact without taking power-user routes away.
-var TAB_IDS = ["apps", "emoji", "clipboard", "actions"];
+// These are the persistent, discoverable launcher tabs, in display order:
+// All, Apps, Files, Actions, Emoji and History. The remaining providers stay
+// available as explicit keyboard prefixes. A typed prefix lights the tab it
+// belongs to ("/" Files, "!" Actions, ":" Emoji, ";" History).
+var TAB_IDS = ["apps", "applications", "files", "actions", "emoji", "clipboard"];
+
+// What Enter does on each provider's rows, for the launcher's key hint.
+var ENTER_LABELS = {
+    files: "Open", command: "Run", calculator: "Copy", web: "Search",
+    windows: "Switch", clipboard: "Paste", emoji: "Paste", actions: "Run",
+    applications: "Open", apps: "Open"
+};
+
+function enterLabel(providerId) {
+    return ENTER_LABELS[String(providerId || "")] || "Open";
+}
 
 // The Actions provider is a curated command palette. Every entry belongs to
 // one verb group; the groups keep the full list scannable and give the
@@ -134,6 +150,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "game-mode",
+        shortcut: "shell.game-mode",
         verb: "toggle",
         name: "Toggle game mode",
         subtitle: "Turn off effects and notifications while playing",
@@ -169,6 +186,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "screenshot-region",
+        shortcut: "capture.region",
         verb: "capture",
         name: "Screenshot a region or window",
         subtitle: "Drag a region or click a window",
@@ -179,6 +197,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "screenshot-fullscreen",
+        shortcut: "capture.screenshot-the-whole-screen",
         verb: "capture",
         name: "Screenshot the whole screen",
         subtitle: "Capture the focused monitor",
@@ -189,6 +208,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "screenshot-scroll",
+        shortcut: "capture.scrolling-screenshot",
         verb: "capture",
         name: "Take a scrolling screenshot",
         subtitle: "Capture a long page while it scrolls",
@@ -199,6 +219,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "screen-record",
+        shortcut: "capture.start-or-stop-screen-recording",
         verb: "capture",
         name: "Start or stop screen recording",
         subtitle: "Record a region of the screen",
@@ -209,6 +230,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "screen-record-webcam",
+        shortcut: "capture.record-with-webcam",
         verb: "capture",
         name: "Record with webcam",
         subtitle: "Record the screen with a webcam overlay",
@@ -219,6 +241,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "color-picker",
+        shortcut: "capture.pick-a-colour",
         verb: "capture",
         name: "Pick a colour",
         subtitle: "Copy the hex value of any pixel",
@@ -229,6 +252,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "screen-ocr",
+        shortcut: "capture.copy-text-or-qr-code-from-a-region",
         verb: "capture",
         name: "Copy text or QR code from a region",
         subtitle: "Recognize text or decode a QR code on screen",
@@ -239,6 +263,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "capture-studio",
+        shortcut: "capture.studio",
         verb: "capture",
         name: "Open Capture Studio",
         subtitle: "Screenshot, record, scan text or pick a colour",
@@ -249,6 +274,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "settings",
+        shortcut: "shell.settings",
         verb: "system",
         name: "Open Cybex OS Settings",
         subtitle: "Appearance, bar, widgets and system",
@@ -275,6 +301,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "overview",
+        shortcut: "windows.overview",
         verb: "system",
         name: "Show overview",
         subtitle: "See every window and workspace",
@@ -284,6 +311,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "ai-agent-launch",
+        shortcut: "apps.ai-agent",
         verb: "system",
         name: "Launch default AI agent",
         subtitle: "Open the selected coding agent in ~/Code",
@@ -302,6 +330,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "lock",
+        shortcut: "shell.lock",
         verb: "system",
         name: "Lock screen",
         subtitle: "Start Hyprlock",
@@ -310,6 +339,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "power",
+        shortcut: "shell.control-panel",
         verb: "system",
         name: "Open Control Center",
         subtitle: "Lock, suspend, log out, restart or shut down",
@@ -336,6 +366,9 @@ var BUILTIN_ACTIONS = [
         settingsKey: "recoveryPoints"
     }
 ];
+
+// `shortcut` names the binding id in desktop/hypr/bindings.lua that runs the
+// same thing; the launcher shows that binding's current keys beside the row.
 
 // Features an entry can require, keyed by the flags Settings.qml derives
 // from the installer's choices (quickshell.service sets them).
@@ -796,6 +829,90 @@ function blendRows(appRows, actions, query) {
     return apps.concat(blendedActionRows(actions, query, BLEND_LIMIT));
 }
 
+// The All tab ranks apps and the few clearly matching actions together, so
+// the best match is first and Enter takes it at once: "wall" puts "Shuffle
+// wallpaper" above an app that merely mentions walls. Apps win ties, and
+// each kind keeps its own order.
+function rankedBlendRows(appRows, actions, query) {
+    var apps = ((Array.isArray(appRows) || appRows instanceof Array) ? appRows : [])
+        .map(function(row, index) { return { row: row, kind: 0, index: index }; });
+    var blended = blendedActionRows(actions, query, BLEND_LIMIT)
+        .map(function(row, index) { return { row: row, kind: 1, index: index }; });
+    return apps.concat(blended).sort(function(a, b) {
+        return (Number(b.row.score) || 0) - (Number(a.row.score) || 0)
+            || a.kind - b.kind || a.index - b.index;
+    }).map(function(entry) { return entry.row; });
+}
+
+// An empty All tab suggests what people open most: apps they launched
+// before (by usage), then their default apps, then a few everyday actions.
+// Every suggestion is a real, installed entry; nothing is invented to fill
+// the list.
+var SUGGESTED_APP_LIMIT = 4;
+var SUGGESTED_ACTION_IDS = ["settings", "overview", "wallpaper-shuffle"];
+
+function suggestedRows(appRows, actions, preferredIds, limits) {
+    var options = limits || {};
+    var appLimit = options.apps === undefined ? SUGGESTED_APP_LIMIT : Math.max(0, Number(options.apps) || 0);
+    var apps = (Array.isArray(appRows) || appRows instanceof Array) ? appRows : [];
+    var preferred = ((Array.isArray(preferredIds) || preferredIds instanceof Array) ? preferredIds : [])
+        .map(function(id) { return String(id || "").replace(/\.desktop$/i, "").toLowerCase(); })
+        .filter(Boolean);
+    var chosen = [];
+    var taken = {};
+    var take = function(row) {
+        var key = String(row.appId || row.title);
+        if (chosen.length >= appLimit || taken[key])
+            return;
+        taken[key] = true;
+        chosen.push(row);
+    };
+    apps.filter(function(row) { return (Number(row.usage) || 0) > 0; })
+        .map(function(row, index) { return { row: row, index: index }; })
+        .sort(function(a, b) { return b.row.usage - a.row.usage || a.index - b.index; })
+        .forEach(function(entry) { take(entry.row); });
+    preferred.forEach(function(id) {
+        for (var i = 0; i < apps.length; i++) {
+            if (String(apps[i].appId || "") === id) {
+                take(apps[i]);
+                return;
+            }
+        }
+    });
+    var list = (Array.isArray(actions) || actions instanceof Array) ? actions : [];
+    var suggested = SUGGESTED_ACTION_IDS.map(function(id) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id)
+                return actionRow(list[i], 1, i, true);
+        }
+        return null;
+    }).filter(Boolean);
+    return chosen.concat(suggested);
+}
+
+// A typed All query of two characters or more ends with one row that takes
+// it to the Files tab. Files are searched only once that row is chosen (or
+// "/" is typed); the launcher never reads people's folders unasked.
+var FILE_SEARCH_MIN = 2;
+
+function fileSearchRow(query) {
+    var term = String(query || "").trim();
+    if (term.length < FILE_SEARCH_MIN)
+        return null;
+    return {
+        providerId: "file-search",
+        kind: "file-search",
+        titleFormat: "Search files for “%1”",
+        titleArgs: [term],
+        title: "Search files for “" + term + "”",
+        subtitle: "Look by name in your home folder",
+        glyph: "folder",
+        tag: "Files",
+        highlight: false,
+        value: term
+    };
+}
+
 // The group label each row starts, "" for none: "Apps" over the first app
 // and "Actions" over the first blended action, only while one list holds
 // both. A list of one kind is already named by its tab.
@@ -1114,6 +1231,14 @@ var exported = {
     actionRows: actionRows,
     blendedActionRows: blendedActionRows,
     blendRows: blendRows,
+    rankedBlendRows: rankedBlendRows,
+    SUGGESTED_APP_LIMIT: SUGGESTED_APP_LIMIT,
+    SUGGESTED_ACTION_IDS: SUGGESTED_ACTION_IDS,
+    suggestedRows: suggestedRows,
+    FILE_SEARCH_MIN: FILE_SEARCH_MIN,
+    fileSearchRow: fileSearchRow,
+    ENTER_LABELS: ENTER_LABELS,
+    enterLabel: enterLabel,
     groupLabels: groupLabels,
     ASK_PREVIEW_LIMIT: ASK_PREVIEW_LIMIT,
     askRows: askRows,

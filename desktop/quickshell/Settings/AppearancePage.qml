@@ -21,9 +21,10 @@ SettingsPage {
     // intentionally referenced rather than repeated here so a future palette
     // refresh cannot leave the active color without a selected swatch.
     readonly property var accentChoices: [Settings.defaults.accent,
-        "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
+        "#70afff", "#2864c7", "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
     readonly property var accentNames: {
-        const names = { "#9ecbeb": I18n.tr("Sky"), "#a992e0": I18n.tr("Lavender"), "#79b88b": I18n.tr("Sage"),
+        const names = { "#70afff": I18n.tr("Aurora blue"), "#2864c7": I18n.tr("Lake blue"),
+            "#9ecbeb": I18n.tr("Sky"), "#a992e0": I18n.tr("Lavender"), "#79b88b": I18n.tr("Sage"),
             "#d3b47e": I18n.tr("Sand"), "#e8837a": I18n.tr("Coral") };
         names[Settings.defaults.accent] = I18n.tr("Default");
         return names;
@@ -160,7 +161,72 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Alpine desktop")
+
+            AlpineGallery {
+                width: parent.width
+            }
+        }
+
+        SettingsGroup {
+            width: parent.width
             title: I18n.tr("Theme")
+
+            PickerRow {
+                width: parent.width
+                label: I18n.tr("Mode")
+                settingKey: "themeMode"
+                model: [
+                    { value: "dark", label: I18n.tr("Dark") },
+                    { value: "light", label: I18n.tr("Light") }
+                ]
+            }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Glass effect")
+                settingKey: "glassEnabled"
+                description: Settings.glassApplyError
+                    ? "Panels changed, but the compositor blur could not be updated"
+                    : "Translucent panels with background blur"
+                hintTone: Settings.glassApplyError ? "error" : "info"
+                disabledReason: Settings.highContrast
+                    ? "Off while High contrast is on" : ""
+            }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Optical effects")
+                settingKey: "opticalEffects"
+                description: I18n.tr("Subtle glass rims, lighting and surface transitions")
+                disabledReason: Settings.highContrast
+                    ? I18n.tr("Off while High contrast is on")
+                    : Activity.powerSaver
+                    ? I18n.tr("Paused while Power saver is on")
+                    : Theme.reducedMotion
+                    ? I18n.tr("Off while Reduce motion is on") : ""
+            }
+        }
+
+        SettingsGroup {
+            width: parent.width
+            title: I18n.tr("Accessibility")
+
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("High contrast")
+                settingKey: "highContrast"
+                description: I18n.tr("Solid panels and stronger borders")
+            }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Reduce motion")
+                settingKey: "reducedMotion"
+                description: I18n.tr("Turns off panel, reveal and hover animations")
+            }
+        }
+
+        SettingsGroup {
+            width: parent.width
+            title: I18n.tr("Colour themes")
 
             ThemeGallery {
                 id: themeGallery
@@ -226,38 +292,6 @@ SettingsPage {
                         }
                     }
                 }
-            }
-            PickerRow {
-                width: parent.width
-                label: I18n.tr("Mode")
-                settingKey: "themeMode"
-                model: [
-                    { value: "dark", label: I18n.tr("Dark") },
-                    { value: "light", label: I18n.tr("Light") }
-                ]
-            }
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Glass effect")
-                settingKey: "glassEnabled"
-                description: Settings.glassApplyError
-                    ? "Panels changed, but the compositor blur could not be updated"
-                    : "Translucent panels with background blur"
-                hintTone: Settings.glassApplyError ? "error" : "info"
-                disabledReason: Settings.highContrast
-                    ? "Off while High contrast is on" : ""
-            }
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Optical effects")
-                settingKey: "opticalEffects"
-                description: I18n.tr("Subtle glass rims, lighting and surface transitions")
-                disabledReason: Settings.highContrast
-                    ? I18n.tr("Off while High contrast is on")
-                    : Activity.powerSaver
-                    ? I18n.tr("Paused while Power saver is on")
-                    : Theme.reducedMotion
-                    ? I18n.tr("Off while Reduce motion is on") : ""
             }
         }
 
@@ -712,22 +746,5 @@ SettingsPage {
 
         PluginAppearance { width: parent.width }
 
-        SettingsGroup {
-            width: parent.width
-            title: I18n.tr("Accessibility")
-
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("High contrast")
-                settingKey: "highContrast"
-                description: I18n.tr("Solid panels and stronger borders")
-            }
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Reduce motion")
-                settingKey: "reducedMotion"
-                description: I18n.tr("Turns off panel, reveal and hover animations")
-            }
-        }
     }
 }

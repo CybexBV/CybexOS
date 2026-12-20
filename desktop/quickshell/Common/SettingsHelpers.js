@@ -488,6 +488,7 @@ function defaults() {
         drawerTabs: defaultDrawerTabs(),
         drawerOverview: defaultDrawerOverview(),
         drawerHover: "open",
+        compactControls: false,
         drawerWidth: 410,
         // The Control Center button's icon, and whether the fish prompt
         // shows it too (off: the prompt keeps the operating system's icon).
@@ -1189,6 +1190,7 @@ function merge(raw) {
         drawerTabs: normalizeDrawerTabs(parsed.drawerTabs),
         drawerOverview: normalizeDrawerOverview(parsed.drawerOverview),
         drawerHover: enumIn(parsed.drawerHover, DRAWER_HOVER_MODES, d.drawerHover),
+        compactControls: boolIn(parsed.compactControls, d.compactControls),
         drawerWidth: intIn(parsed.drawerWidth, 320, 480, 10, d.drawerWidth),
         controlIcon: controlIconIn(parsed.controlIcon, d.controlIcon),
         controlIconPrompt: boolIn(parsed.controlIconPrompt, d.controlIconPrompt),

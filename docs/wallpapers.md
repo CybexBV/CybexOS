@@ -6,12 +6,16 @@ setup also starts on Wallhaven and applies a selected tile immediately.
 Arrow keys move around the grid, Enter selects, Tab reaches the filters and
 preview actions, and Escape returns to the containing window.
 
-No wallpaper collection is bundled. Until you choose an image, the desktop,
-overview, previews and lock screen use a plain background: on the desktop, the
-theme's base colour. The wallpaper is on screen from the moment the boot splash
-leaves, before the shell has loaded ([branding](branding.md#from-the-splash-to-the-desktop)). Wallpaper colours
-are enabled by default and follow the image once you select one; an explicitly
-selected fixed palette remains fixed.
+Two original landscapes ship with Cybex OS. In **Settings → Appearance →
+Alpine desktop**, select **Wallpaper only**, then **Alpine lake** or **Aurora**.
+The shell copies that JPEG into your wallpaper folder. A matching copy is
+reused. If you already have a different file by that name, the new picture gets
+a number. Undo restores the previous choice and keeps the picture in My pictures.
+
+Until you choose an image, the desktop, overview, previews and lock screen use
+a plain background. The desktop uses the theme's base colour from the moment
+the boot splash leaves ([branding](branding.md#from-the-splash-to-the-desktop)).
+Choose **Wallpaper** as the accent source to follow the picture's colours.
 
 My pictures lists supported JPEG, PNG and WebP files in the configured folder
 (default `~/Pictures/Wallpapers`); it does not scan unrelated picture directories.

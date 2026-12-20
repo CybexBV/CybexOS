@@ -308,6 +308,12 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Behaviour")
 
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Compact Control Center")
+                settingKey: "compactControls"
+                description: I18n.tr("Show quick controls first, with more settings one click away")
+            }
             PickerRow {
                 width: parent.width
                 label: I18n.tr("Open on hover")

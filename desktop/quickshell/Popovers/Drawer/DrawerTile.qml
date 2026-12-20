@@ -22,6 +22,11 @@ Rectangle {
     id: root
 
     property string glyph: ""
+    // The compact Control Center's shape (Settings.compactControls): a
+    // circular knob that carries the on state, its name under it, and no
+    // tile behind them. Off keeps the square tile.
+    property bool round: false
+    readonly property real knobSize: Theme.scaled(44)
     property string label: ""
     // Anything the label does not already say, for the tooltip and
     // assistive technology ("Focus" silences notifications).
@@ -54,16 +59,19 @@ Rectangle {
     // The height its content asks for. The Overview grid gives every tile
     // in a row the tallest of these, so a label that wraps at a larger text
     // size never leaves its neighbours short.
-    readonly property real naturalHeight: Math.max(Theme.scaled(60),
-        tileContent.implicitHeight + Theme.controlSpacing * 2)
+    readonly property real naturalHeight: round
+        ? tileContent.implicitHeight + Theme.scaled(4) * 2
+        : Math.max(Theme.scaled(60), tileContent.implicitHeight + Theme.controlSpacing * 2)
     readonly property color ink: on ? Theme.accentFg : Theme.textMid
+    // A round tile's name sits on the drawer, not on the accent.
+    readonly property color labelInk: round ? (on ? Theme.textHi : Theme.textMid) : ink
     signal toggled()
 
     height: naturalHeight
     radius: 10
-    color: on ? Theme.accent : Theme.chip
+    color: round ? "transparent" : on ? Theme.accent : Theme.chip
     activeFocusOnTab: true
-    border.width: on ? 0 : Theme.cardEdgeWidth
+    border.width: on || round ? 0 : Theme.cardEdgeWidth
     border.color: Theme.cardEdge
     Accessible.role: Accessible.CheckBox
     Accessible.checked: on
@@ -97,7 +105,7 @@ Rectangle {
         ColorAnimation { duration: Theme.chipFadeDuration }
     }
 
-    scale: tileMouse.pressed && !Theme.reducedMotion ? 0.965 : 1.0
+    scale: tileMouse.pressed && !Theme.reducedMotion ? (round ? 0.94 : 0.965) : 1.0
 
     Behavior on scale {
         NumberAnimation {
@@ -123,22 +131,48 @@ Rectangle {
         width: Math.max(0, parent.width - Theme.scaled(4) * 2)
         spacing: Theme.iconTextSpacing
 
-        // The spinner while a change runs, a red mark while a failure shows.
-        Sym {
-            id: tileGlyph
+        // The glyph's room: the circular knob on a round tile, the glyph
+        // alone otherwise.
+        Rectangle {
+            id: knob
             anchors.horizontalCenter: parent.horizontalCenter
-            name: root.pending ? "progress_activity"
-                : root.failing ? "error" : root.glyph
-            size: Theme.iconLarge
-            color: root.failing && !root.on ? Theme.redText : root.ink
+            width: root.round ? root.knobSize : Theme.iconLarge
+            height: width
+            radius: width / 2
+            color: !root.round ? "transparent" : root.on ? Theme.accent : Theme.chipHover
+            border.width: root.round ? Theme.focusWidth(root.activeFocus) : 0
+            border.color: root.on ? Theme.accentFg : Theme.focusRing
 
-            RotationAnimator on rotation {
-                running: root.pending && root.visible && !Theme.reducedMotion
-                from: 0
-                to: 360
-                duration: 900
-                loops: Animation.Infinite
-                onRunningChanged: if (!running) tileGlyph.rotation = 0
+            Behavior on color {
+                ColorAnimation { duration: Theme.chipFadeDuration }
+            }
+
+            StateLayer {
+                visible: root.round
+                anchors.fill: parent
+                radius: parent.radius
+                hovered: tileMouse.containsMouse
+                pressed: tileMouse.pressed
+                tint: root.ink
+            }
+
+            // The spinner while a change runs, a red mark while a failure shows.
+            Sym {
+                id: tileGlyph
+                anchors.centerIn: parent
+                name: root.pending ? "progress_activity"
+                    : root.failing ? "error" : root.glyph
+                size: Theme.iconLarge
+                color: root.failing && !root.on ? Theme.redText : root.ink
+
+                RotationAnimator on rotation {
+                    running: root.pending && root.visible && !Theme.reducedMotion
+                    from: 0
+                    to: 360
+                    duration: 900
+                    loops: Animation.Infinite
+                    onRunningChanged: if (!running) tileGlyph.rotation = 0
+                }
             }
         }
 
@@ -156,7 +190,7 @@ Rectangle {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
             font.weight: root.on ? Theme.weightSemibold : Theme.weightMedium
-            color: root.failing ? "transparent" : root.ink
+            color: root.failing ? "transparent" : root.labelInk
 
             // A failure says so in the name's place and in the name's room,
             // so the row of tiles never grows for it.
@@ -170,13 +204,14 @@ Rectangle {
                 elide: Text.ElideRight
                 text: I18n.tr("Failed")
                 font: tileLabel.font
-                color: root.failing && !root.on ? Theme.redText : root.ink
+                color: root.failing && (!root.on || root.round) ? Theme.redText : root.labelInk
                 Accessible.ignored: true
             }
         }
     }
 
     StateLayer {
+        visible: !root.round
         anchors.fill: parent
         radius: parent.radius
         hovered: tileMouse.containsMouse
@@ -189,6 +224,7 @@ Rectangle {
     // inside the edge so a band of accent frames it, with a concentric
     // corner; off, it is the shared ring on the tile's own edge.
     Rectangle {
+        visible: !root.round
         readonly property real inset: root.on ? Theme.selectedBorderWidth : 0
         anchors.fill: parent
         anchors.margins: inset

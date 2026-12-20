@@ -29,6 +29,17 @@ class InstalledSourceIdentityTests(unittest.TestCase):
     path_source = {'type': 'path', 'path': '/nix/store/bundled-source', 'narHash': media['narHash']}
     installed = dict(media, revision='uncommitted')
 
+    def test_inventory_matches_the_base_and_source_on_the_medium_and_after_installation(self):
+        for source in (self.media, self.installed):
+            release = dict(source, base='nixos')
+            identity = dict(release, architecture='x86_64-linux', configurationApi=1)
+            self.assertTrue(qualification.hardware_release_matches(release, identity))
+            for wrong in (source, dict(release, base='arch'), dict(release, narHash='different'), identity):
+                with self.subTest(wrong=wrong):
+                    self.assertFalse(qualification.hardware_release_matches(wrong, identity))
+            arch = dict(release, base='arch')
+            self.assertFalse(qualification.hardware_release_matches(arch, arch))
+
     def test_committed_medium_keeps_exact_content_identity_through_a_bundled_path(self):
         evidence = qualification.check_installed_identity(self.media, self.installed, self.path_source)
         self.assertEqual(evidence['result'], 'passed')

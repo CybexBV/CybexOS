@@ -183,11 +183,11 @@ ones saved as "Wiz" as his own too (`OWN_APP_NAMES` in
   `--resume` lists are untouched. Settings → Assistant → Conversations shows
   the count and opens or clears the history too.
 - **Ask Whiz from the launcher.** When what you type in the launcher
-  (`Super+Space`) matches no app or action, its one row is **Ask Whiz**, with
+  (`Super+Space`) matches no app or action, the first row is **Ask Whiz**, with
   your words quoted under him. Enter or a click closes the launcher and asks
   them, as typing them into the box would; the character comes out if it was
   hidden. Without a signed-in agent the question waits in the box behind the
-  sign-in buttons. The row appears only for a plain query on the Apps list (a
+  sign-in buttons. The row appears only for a plain query on the All tab (a
   prefix such as `:` or `=` keeps its own results), and only while the
   assistant can answer: its service running, no other question in progress,
   and game mode off. Nothing about the screen is sent; if the box already
