@@ -125,34 +125,16 @@ stops it once its own wallpaper can draw. Without `swaybg`, or a runtime
 directory to say it runs in, nothing changes from before: black until the
 shell's wallpaper.
 
-<a id="wiz-in-the-terminal-not-on-the-password-screens"></a>
+### The terminal and the password screens
 
-### Whiz in the terminal, not on the password screens
+No character appears anywhere in Cybex OS: the brand is the Cybex mark and
+the logo assets above.
 
-Whiz, the assistant's character (docs/assistant.md), appears in the terminal
-as a still picture of a pose: `scripts/export-wiz` writes each pose at rest to
-`assets/wiz/<pose>.svg`, and the desktop package renders the ones it needs
-with librsvg at build time: idle for the terminal, and finished, needs-input
-and sorry for the assistant's notifications (thinking is rendered too, though
-no notification uses it today). He never speaks, and the
-boot logo stays the Cybex mark. The stills keep his glows (blurred eyes, the
-star and its halo, gradients), and librsvg 2.63 draws them as Chromium does
-(compared for every pose on 2026-11-26) but for one thing: it cuts off the
-glow of a turned shape, at 45 degrees all but a strip. So `WizRig.stillSVG`
-draws every glowing shape unturned, its turn carried into its points
-(`tests/quickshell/wiz-stills.test.cjs`).
-
-- **Terminal.** Typing a plain `fastfetch` at fish's prompt in kitty shows Whiz
-  (`idle`, his hands at rest and the star on his hat dim, 9 rows high) through
-  kitty's graphics protocol. The default
-  fastfetch config's logo is `$CYBEXOS_FASTFETCH_LOGO`, else the braille
-  logo; fish's `fastfetch` function sets it only when the config names it,
-  the shell runs in kitty itself, fastfetch writes to the terminal, there are
-  no arguments and `NO_COLOR` is unset. Where fastfetch cannot draw a picture
-  it would print the file as text, so other terminals, tmux, ssh, pipes and
-  `command fastfetch` keep the braille logo.
-- **Disk unlock and lock screen.** Neither shows Whiz (removed in November
-  2026). Plymouth's passphrase field sits 40 pixels under the logo, and
+- **Terminal.** `fastfetch` shows the braille Cybex logo
+  (`assets/brand/ascii`, installed under `share/cybexos/fastfetch`) in every
+  terminal, including kitty, tmux and ssh.
+- **Disk unlock and lock screen.** Neither shows a picture beyond the logo.
+  Plymouth's passphrase field sits 40 pixels under the logo, and
   hyprlock shows the clock, the date and the centred password field.
   hyprlock takes every size as the display's own pixels and never applies
   Hyprland's scale, so `cybexos-runtime` scales the layout when the session

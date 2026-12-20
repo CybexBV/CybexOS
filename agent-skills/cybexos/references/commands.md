@@ -142,11 +142,11 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
   or an OpenCode the person installed, which Cybex OS no longer bundles; `cybex agent
   get|set [opencode|claude|codex]|unset|list` shows or chooses the default,
   and `cybex agent prompt TEXT` starts it with a prompt.
-- `cybex ask [--agent auto|claude|codex] QUESTION`: ask Whiz from the terminal
-  and print his reply (the same as `cybex assistant ask`).
+- `cybex ask [--agent auto|claude|codex] QUESTION`: ask Ask Cybex from the
+  terminal and print its reply (the same as `cybex assistant ask`).
 - `cybex assistant status [--json]`, `cybex assistant show|hide|toggle`:
-  Whiz's service state, and putting him on or off the screen
-  ([Whiz, the assistant](assistant.md)).
+  the assistant service's state, and opening or closing the Ask Cybex panel
+  ([Ask Cybex, the assistant](assistant.md)).
 
 Read the error and transaction status before retrying. Interrupted staging
 retains the working system. Interrupted activation is recovered at boot. A trial

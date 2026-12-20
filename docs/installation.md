@@ -161,19 +161,10 @@ The flow is **Welcome → System → Disk → You → Software → Review → In
   log belongs to this boot only.
 - **Done** offers restart or power off; installation never reboots by itself.
 
-Whiz, the assistant's character, keeps the system check, the software choice,
-the installation and its outcome company without a word. The star on the tip
-of his hat is his status light, as on the desktop. While a check runs he
-thinks: runes circle his hat and the star twinkles. He peeks from under the
-brim with a hand raised, the star pulsing amber, while a check warns or fails
-or a question is open (a test build you accepted no longer counts) and while
-you choose your software: it is your move. He is happy once everything passes.
-While the disk is written he brews: he stirs a cauldron, bubbles rise and the
-star twinkles; while the worker waits for a lost connection he thinks instead.
-When it is done he nods and sparkles. A stop that needs you shows him waiting
-with the amber star, and a failure, sorry, with the star red. He stays off
-Disk, You and Review, so the erase warning keeps full attention, and holds
-still under the sheets and with reduced motion.
+The system check, the software choice, the installation and its outcome
+show their state in words, status marks and the progress bar; no character
+or mascot appears in the installer. A check that warns or fails, an open
+question, and a stop that needs you are marked amber; a failure is red.
 
 Before building the desktop, the installer explicitly copies already-built
 dependencies from the medium into the fresh machine's Nix store. This also
@@ -194,7 +185,7 @@ missing network. A
 failure after the disk was changed says so and opens the log. The menu (⋯) has
 the installation log, a recovery shell on tty2 (Alt+F1 returns), the text
 installer, restart into firmware settings, **Reduce motion** for this session
-(Whiz holds still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
+(animations hold still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
 and power off.
 
 If the installation target cannot be unmounted, the worker retains its workspace

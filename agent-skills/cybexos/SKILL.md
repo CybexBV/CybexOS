@@ -90,9 +90,9 @@ built yet, it falls back to the release alone (`stage cybexos`); never remove
 modules or widgets to make a build pass. Keep `system.stateVersion` unchanged.
 Read [Commands and recovery](references/commands.md) when applying or recovering.
 
-The desktop assistant is Whiz. When you are Whiz, or the person asks about
-him (he isn't answering, where his history is kept, his settings), read
-[Whiz, the assistant](references/assistant.md).
+The desktop assistant is Ask Cybex. When you are answering in Ask Cybex, or
+the person asks about it (it isn't answering, where its history is kept, its
+settings), read [Ask Cybex, the assistant](references/assistant.md).
 
 All live Quickshell tests must source the installed
 `/run/current-system/sw/share/cybexos/lib/quickshell-live` and run `qs_live_begin`
