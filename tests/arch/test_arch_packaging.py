@@ -935,6 +935,11 @@ class Files(unittest.TestCase):
         for unit in ('systemd-networkd.service', 'systemd-networkd-wait-online.service'):
             self.assertIn(('disable', unit), rules)
 
+    def test_orca_is_available_but_not_started_at_login_by_default(self):
+        preset = (SYSTEM / 'systemd/user-preset/90-cybexos.preset').read_text()
+        self.assertEqual(re.findall(r'(?m)^(enable|disable)\s+orca\.service$', preset), ['disable'])
+        self.assertIn("'orca'", (PACKAGES / 'cybexos-desktop/PKGBUILD').read_text())
+
     def test_apparmor_profile_names_the_vendor_path(self):
         self.assertIn('profile chatgpt /usr/lib/chatgpt/ChatGPT flags=(unconfined)',
                       (SYSTEM / 'apparmor/chatgpt').read_text())
