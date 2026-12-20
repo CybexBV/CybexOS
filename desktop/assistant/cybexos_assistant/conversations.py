@@ -30,6 +30,8 @@ class ConversationsMixin:
             shown = row.get("path") or "~/.config/cybexos/shell.json"
             (skipped if reason else restored).append(shown)
         self.publish_changes()
+        if self.queue or self.waiting_routines:
+            self._spawn(self._next())
         return {"restored": sorted(set(restored)), "skipped": sorted(set(skipped))}
 
     async def change_list(self, params):
@@ -64,6 +66,8 @@ class ConversationsMixin:
                 restored.append(identifier)
             status = {row["id"]: row for row in self.changes.summaries(self._exists)}
         self.publish_changes()
+        if self.queue or self.waiting_routines:
+            self._spawn(self._next())
         return {"restored": restored, "skipped": skipped}
 
     async def _undo_entry(self, entry):
@@ -80,15 +84,17 @@ class ConversationsMixin:
             for turn, install in shown:
                 install.update(state="removing", undoError="")
                 turn.updated()
+            reason = "The app change did not finish."
             try:
                 await self._flathub(action, app.get("id", ""), app.get("name") or app.get("id", ""))
                 reason = ""
             except DesktopError as error:
                 reason = str(error)
-            for _turn, install in shown:
-                install.update(state="done", undoError=reason)
-            if shown:
-                self._spawn(self._next())
+            except Exception:
+                LOG.exception("undoing app change failed")
+            finally:
+                for _turn, install in shown:
+                    install.update(state="done", undoError=reason)
         elif kind == "routine":
             data = (entry.get("routine") or {}).get("data")
             if entry.get("op") == "created":

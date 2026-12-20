@@ -287,8 +287,8 @@ class DesktopToolsMixin:
                 {"done": True, "installed": app["id"], "name": app["name"], "change": install["change"],
                  "note": "The card confirms installation and offers Open and Undo. Only add useful next steps, if any."},
                 ensure_ascii=False)}
-        hint = (" The card offers Try again; tell the person what went wrong in one sentence."
-                if install["retry"] else " Tell the person what went wrong in one sentence.")
+        hint = (" The card explains the error and offers Try again. Only add useful next steps."
+                if install["retry"] else " The card explains the error. Only add useful next steps.")
         return {"isError": True, "text": install["error"] + hint}
 
     async def _install_review(self, turn, arguments):

@@ -257,7 +257,7 @@ class InstallTest(ServiceTest):
         result = await call
         self.assertTrue(result["isError"])
         self.assertTrue(result["text"].startswith(UNREACHABLE), result["text"])
-        self.assertIn("The card offers Try again", result["text"])
+        self.assertIn("The card explains the error and offers Try again", result["text"])
         failed, turn = await self.install_state(lambda item: item["state"] == "failed")
         self.assertEqual((failed["error"], failed["retry"], failed["undoable"], failed["change"]),
                          (UNREACHABLE, True, False, None))
@@ -290,7 +290,8 @@ class InstallTest(ServiceTest):
         result = await call
         # cybex's own words, not its JSON.
         self.assertTrue(result["text"].startswith("Proprietary apps are turned off on this computer."), result)
-        self.assertIn("Tell the person what went wrong", result["text"])
+        self.assertIn("The card explains the error.", result["text"])
+        self.assertNotIn("Try again", result["text"])
         failed, turn = await self.install_state(lambda item: item["state"] == "failed")
         self.assertEqual((failed["error"], failed["retry"]),
                          ("Proprietary apps are turned off on this computer.", False))
@@ -410,6 +411,10 @@ class InstallTest(ServiceTest):
 
 
 class InstallToolTest(unittest.TestCase):
+    def test_agent_budget_leaves_room_for_approval_and_a_full_worker_run(self):
+        self.assertGreater(desktop.AGENT_TOOL_TIMEOUT, desktop.INSTALL_CALL_TIMEOUT)
+        self.assertGreaterEqual(desktop.INSTALL_CALL_TIMEOUT, desktop_tools.FLATHUB_TIMEOUT + 900)
+
     def test_the_install_tool_needs_a_reason_and_says_it_always_asks(self):
         spec = desktop.TOOLS["flatpak_install"]
         self.assertEqual(spec["schema"]["required"], ["id", "reason"])

@@ -29,6 +29,10 @@ from . import NAME
 
 
 SERVER = "cybexos"
+# A parked review, the full Flathub worker deadline and the final lookup
+# must fit inside both the MCP server and its caller's budget.
+INSTALL_CALL_TIMEOUT = 2100
+AGENT_TOOL_TIMEOUT = INSTALL_CALL_TIMEOUT + 30
 
 LOOK, CHANGE, ACT, INSTALL = "look", "change", "act", "install"
 
