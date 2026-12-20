@@ -442,10 +442,15 @@ Singleton {
         const app = appsByAttribute[attribute];
         if (!app || !Helpers.archFlathub(app))
             return false;
-        if (action === "install" && !app.installed && flathubOn && flathubMode({ id: Helpers.flathubOf(app) }) === "install")
-            installFlathub(Helpers.flathubOf(app), app.name);
+        const flathubId = Helpers.flathubOf(app);
+        const entry = { id: flathubId, name: app.name || "", free: app.free !== false,
+            supported: app.supported !== false && app.unavailable !== "unsupported",
+            unavailable: app.unavailable === "unfree" || (app.free === false && flathub.proprietary !== true)
+                ? "unfree" : "" };
+        if (action === "install" && !app.installed && flathubOn && flathubMode(entry) === "install")
+            installFlathub(flathubId, app.name);
         else if (action === "remove" && viaFlathub(app))
-            removeFlathub(Helpers.flathubOf(app), app.name);
+            removeFlathub(flathubId, app.name);
         return true;
     }
     function toggleInstall(attribute) {

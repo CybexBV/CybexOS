@@ -8,10 +8,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const vm = require("node:vm");
 const { execFileSync } = require("node:child_process");
 const { load, shellDir, untranslated } = require("./shell.cjs");
 const OsBase = load("OsBaseHelpers.js");
 const H = load("UpdatesHelpers.js");
+const SoftwareHelpers = load("SoftwareHelpers.js");
 
 const root = path.resolve(__dirname, "../..");
 const read = file => fs.readFileSync(path.join(shellDir, file), "utf8");
@@ -249,7 +251,7 @@ test("Software installs Arch Linux apps by their pacman package, and Flathub's t
     assert.match(page, /readonly property bool archFlathub: OsBase\.arch && \(Helpers\.archFlathub\(app\)/);
     assert.match(page, /readonly property bool flathubDirect: archFlathub && app\.installed !== true && Helpers\.flathubId\(Helpers\.flathubOf\(app\)\)/);
     assert.match(page, /AppAction \{\s*id: primaryAction\s*objectName: "softwareAppPrimary"\s*visible: primaryAction\.mode !== "none" && !root\.flathubDirect/);
-    assert.match(page, /FlathubAction \{\s*id: flathubAction\s*objectName: "softwareAppFlathubInstall"\s*visible: root\.flathubDirect && flathubAction\.mode !== "none"\s*entry: root\.flathubDirect \? \(\{ id: Helpers\.flathubOf\(root\.app\), name: root\.app\.name \|\| "" \}\) : null/);
+    assert.match(page, /FlathubAction \{\s*id: flathubAction\s*objectName: "softwareAppFlathubInstall"\s*visible: root\.flathubDirect && flathubAction\.mode !== "none"\s*(?:\/\/[^\n]*\s*)*entry: root\.flathubDirect \? primaryAction\.flathubEntry : null/);
     assert.match(page, /onTriggered: Software\.toggleRemove\(root\.app\.attribute\)/, "Remove asks by attribute; Software stages the package");
     assert.match(page, /code: root\.archFlathub \? Helpers\.flathubOf\(root\.app\)\s*: \(OsBase\.arch \? root\.app\.archPackage : ""\) \|\| root\.app\.attribute/);
     const words = untranslated(page);
@@ -262,7 +264,53 @@ test("Software installs Arch Linux apps by their pacman package, and Flathub's t
     assert.match(action, /&& Software\.flowChange\.installs\.includes\(attribute\)/);
     assert.doesNotMatch(action, /flowChange\.installs\.includes\(Helpers\.packageKey/);
     assert.match(action, /readonly property string flathubMode: \["off", "unfree", "unsupported", "unavailable"\]\.includes\(flathubState\)\s*\? "unavailable" : flathubState/);
-    assert.match(words, /"Flathub isn't available on this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
+    assert.match(words, /"Flathub isn't available on this computer\."\s*: flathubAction\.mode === "unfree" \? "Proprietary apps are turned off on this computer\."\s*: flathubAction\.mode === "unsupported" \? "Flathub doesn't offer this app for this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
+});
+
+// One binding of a QML file, as the text after `name:` up to the next
+// line at the item's own indentation.
+function binding(source, name) {
+    const match = source.match(new RegExp(`^    (?:readonly property \\w+ )?${name}: ([^]*?)(?=\\n    \\S)`, "m"));
+    assert.ok(match, name);
+    return match[1];
+}
+
+test("an Arch app page's Flathub action judges the app by its licence and build, as Flathub's worker does", () => {
+    // AppPage's FlathubAction takes AppAction's entry, never a bare {id, name}.
+    const page = read("Software/AppPage.qml");
+    assert.match(page, /entry: root\.flathubDirect \? primaryAction\.flathubEntry : null/);
+    assert.doesNotMatch(page, /entry: [^\n]*\(\{ id: Helpers\.flathubOf\(root\.app\), name: root\.app\.name \|\| "" \}\)/);
+    const entryExpression = binding(read("Software/AppAction.qml"), "flathubEntry");
+    const button = read("Software/FlathubAction.qml");
+    const status = { enabled: true, available: true };
+    // AppAction's entry for an Arch Flathub app, then FlathubAction's own
+    // mode, text and enabled with the real Software.flathubMode.
+    function pageAction(app, proprietary) {
+        const entry = vm.runInNewContext("(" + entryExpression + ")",
+            { app, archFlathub: true, flathubId: SoftwareHelpers.flathubOf(app), Software: { flathub: { proprietary } } });
+        const context = vm.createContext({ entry, I18n: { tr: text => text, format: (text, args) => text.replace("%1", args[0]) },
+            Software: { flathubBusy: false, flathubMode: value => SoftwareHelpers.flathubMode(value, null, null, status) } });
+        for (const name of ["mode", "text", "enabled"])
+            context[name] = vm.runInContext("(" + binding(button, name) + ")", context);
+        return context;
+    }
+    const spotify = { id: "spotify", attribute: "spotify", archPackage: null, delivery: "flathub", name: "Spotify",
+        appstream: "com.spotify.Client", free: false, installed: false, unavailable: "flathub" };
+    assert.deepEqual(["mode", "text", "enabled"].map(key => pageAction(spotify, false)[key]), ["unfree", "Unavailable", false],
+        "proprietary apps off: flathub.py would refuse the install");
+    assert.deepEqual(["mode", "text", "enabled"].map(key => pageAction(spotify, true)[key]), ["install", "Install", true]);
+    const free = Object.assign({}, spotify, { free: true });
+    assert.equal(pageAction(free, false).mode, "install");
+    assert.deepEqual(["mode", "text", "enabled"].map(key => pageAction(Object.assign({}, free, { supported: false }), true)[key]),
+        ["unsupported", "Unavailable", false]);
+    assert.equal(pageAction(Object.assign({}, free, { unavailable: "unsupported" }), true).mode, "unsupported");
+    assert.equal(pageAction(Object.assign({}, free, { unavailable: "unfree" }), true).mode, "unfree");
+    // The reason under it says why, in words the Flathub page already uses.
+    const words = untranslated(page);
+    assert.match(words, /color: root\.blocked && !root\.viaFlathub && !\(root\.flathubDirect && Software\.flathubOn\s*&& !\["unfree", "unsupported"\]\.includes\(flathubAction\.mode\)\)/);
+    const flathubPage = untranslated(read("Software/FlathubPage.qml"));
+    for (const reason of ["Proprietary apps are turned off on this computer.", "Flathub doesn't offer this app for this computer."])
+        assert.ok(flathubPage.includes(`"${reason}"`), reason);
 });
 
 test("Settings speak Arch Linux's words where they differ", () => {

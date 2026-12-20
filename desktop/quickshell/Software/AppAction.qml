@@ -31,7 +31,17 @@ SoftwareButton {
     readonly property bool archFlathub: OsBase.arch && !!app && !app.installed
         && (Helpers.archFlathub(app) || (verdict !== null && verdict.state === "unavailable" && verdict.reason === "flathub"))
         && Helpers.flathubId(flathubId)
-    readonly property var flathubEntry: archFlathub ? ({ id: flathubId, name: app.name || "" }) : null
+    // The app as a Flathub search result describes it (flathub.py), so
+    // Software.flathubMode judges it as Flathub's worker will: a proprietary
+    // app while proprietary apps are turned off is "unfree" (the worker
+    // refuses the install), and one Flathub has no build of for this
+    // computer is unsupported. The catalogue knows the licence; this
+    // computer's Flathub status knows whether proprietary apps are allowed.
+    // Software's own queue marker (unavailable "flathub") is not Flathub's.
+    readonly property var flathubEntry: archFlathub ? ({ id: flathubId, name: app.name || "", free: app.free !== false,
+        supported: app.supported !== false && app.unavailable !== "unsupported",
+        unavailable: app.unavailable === "unfree" || (app.free === false && Software.flathub.proprietary !== true)
+            ? "unfree" : "" }) : null
     // Flathub turned off or unreachable ("off"), proprietary apps turned off
     // ("unfree") or no build for this computer ("unsupported"): Unavailable,
     // never an action that does nothing.

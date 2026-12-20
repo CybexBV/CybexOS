@@ -56,6 +56,8 @@ PageScroll {
             return I18n.tr("Proprietary apps are turned off on this computer.");
         if (archFlathub)
             return Software.flathubLoaded && !Software.flathubOn ? I18n.tr("Flathub isn't available on this computer.")
+                : flathubAction.mode === "unfree" ? I18n.tr("Proprietary apps are turned off on this computer.")
+                : flathubAction.mode === "unsupported" ? I18n.tr("Flathub doesn't offer this app for this computer.")
                 : I18n.tr("On Arch Linux, this app comes from Flathub.");
         if (app.unavailable === "missing")
             return OsBase.arch ? I18n.tr("This app isn't in this computer's Arch Linux repositories.")
@@ -223,7 +225,10 @@ PageScroll {
                     id: flathubAction
                     objectName: "softwareAppFlathubInstall"
                     visible: root.flathubDirect && flathubAction.mode !== "none"
-                    entry: root.flathubDirect ? ({ id: Helpers.flathubOf(root.app), name: root.app.name || "" }) : null
+                    // AppAction's Flathub metadata (licence, build for this
+                    // computer), so a proprietary app reads Unavailable while
+                    // proprietary apps are turned off, never an Install that fails.
+                    entry: root.flathubDirect ? primaryAction.flathubEntry : null
                     big: true
                     // One primary per screen: the queue bar's Install, while it shows.
                     prominent: Software.queue.length === 0 && !Software.flowActive
@@ -245,7 +250,8 @@ PageScroll {
                 objectName: "softwareAppDownload"
                 width: parent.width
                 text: root.downloadLine()
-                color: root.blocked && !root.viaFlathub && !(root.flathubDirect && Software.flathubOn) ? Theme.amber : Theme.textDim
+                color: root.blocked && !root.viaFlathub && !(root.flathubDirect && Software.flathubOn
+                    && !["unfree", "unsupported"].includes(flathubAction.mode)) ? Theme.amber : Theme.textDim
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
                 horizontalAlignment: Text.AlignRight

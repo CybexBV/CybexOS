@@ -133,17 +133,26 @@ newer passwords survive it.
 `/var/lib/cybexos/pending.json` records an applied update until its trial
 boot is settled. If it is damaged or can't be read, the updater fails closed:
 the update shows `recovery-failed`, and password changes and new updates stay
-locked, because it can't tell which root's `/etc/shadow` is current. To
-recover by hand:
+locked, because it can't tell which root's `/etc/shadow` is current. The
+updater keeps the damaged original as `/var/lib/cybexos/pending.json.corrupt`
+and never overwrites a copy it kept before. `pending.json` itself is now only
+a lock it wrote. To recover by hand:
 
-1. Check that the running root is the one you want: `findmnt -no OPTIONS /`
-   names `subvol=/@roots/<id>`.
-2. Check that GRUB starts it by default: `saved_entry` in
-   `/efi/EFI/CybexOS/grubenv` names `cybexos-arch-<id>`. Otherwise pick the
-   wanted root in the boot menu and start again from step 1.
-3. Move the record aside, never delete it:
-   `sudo mv /var/lib/cybexos/pending.json /var/lib/cybexos/pending.json.corrupt`.
-   Keep `pending.json.corrupt` for a bug report.
+1. Check which root is running: `findmnt -n -o SOURCE /` ends in
+   `[/@roots/<id>]`.
+2. Check that GRUB starts that same root by default and has no trial boot
+   waiting: `sudo grub-editenv /efi/EFI/CybexOS/grubenv list` shows
+   `saved_entry=cybexos-generations>cybexos-arch-<id>`, with the `<id>` from
+   step 1, and `next_entry` is empty or missing. If either differs, restart
+   without choosing anything in the boot menu and start again from step 1. A
+   waiting trial boots once and is cleared; after that GRUB starts
+   `saved_entry`.
+3. Look at the kept original, if there is one:
+   `sudo ls -l /var/lib/cybexos/pending.json.corrupt*`. Keep it for a bug
+   report. Then move the lock aside under a name of its own:
+   `sudo mv -n /var/lib/cybexos/pending.json /var/lib/cybexos/pending.json.lock-stub`.
+   Never move it onto `pending.json.corrupt`: that would replace the original
+   with the lock.
 4. Password changes work again at once, and `cybex update stage both`
    prepares a fresh update.
 

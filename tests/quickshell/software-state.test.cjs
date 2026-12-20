@@ -121,7 +121,7 @@ function appAction(app, software = {}, extra = {}) {
         I18n: {tr: text => text, format: (text, args) => text.replace(/%(\d)/g, (_, n) => args[n - 1])},
         Software: Object.assign({
             previewed: false, loaded: true, checks: {}, queue: [], queueFrozen: false, phase: 'idle', blockReason: '',
-            flowChange: {installs: [], removals: []}, flathubBusy: false,
+            flowChange: {installs: [], removals: []}, flathubBusy: false, flathub: {proprietary: false},
             queued: () => '', flathubMode: () => 'install', viaFlathub: () => false, canOpenApp: () => true
         }, software)
     }, extra);
@@ -171,6 +171,61 @@ test('an Arch app from Flathub that cannot install here reads Unavailable, never
     assert.deepEqual([appAction(vscode, {flathubMode: () => 'open'}).text, appAction(vscode, {flathubMode: () => 'installing'}).text],
         ['Open', 'Installing…']);
     assert.equal(appAction(vscode, {flathubBusy: true}).enabled, false, 'another Flathub change is running');
+});
+
+test('an Arch app from Flathub is judged by its licence and build, as Flathub\'s worker judges it', () => {
+    const Helpers = require(path.join(shellDir, 'Common/SoftwareHelpers.js'));
+    const status = {enabled: true, available: true};
+    // Software.flathubMode as Software.qml calls it: the real helper, with
+    // nothing installed or changing.
+    const real = (proprietary, value = status) => ({flathub: {proprietary},
+        flathubMode: entry => Helpers.flathubMode(entry, null, null, value)});
+    const spotify = {id: 'spotify', attribute: 'spotify', archPackage: null, delivery: 'flathub', name: 'Spotify',
+        appstream: 'com.spotify.Client', flathub: 'com.spotify.Client', free: false, installed: false,
+        unavailable: 'flathub'};
+    const plain = entry => JSON.parse(JSON.stringify(entry));
+    // Proprietary apps turned off: Unavailable, never an Install that flathub.py refuses.
+    const off = appAction(spotify, real(false));
+    assert.deepEqual(plain(off.flathubEntry),
+        {id: 'com.spotify.Client', name: 'Spotify', free: false, supported: true, unavailable: 'unfree'});
+    assert.equal(Helpers.flathubMode(off.flathubEntry, null, null, status), 'unfree');
+    assert.deepEqual([off.flathubState, off.mode, off.text, off.enabled, off.adds, off.installsNow],
+        ['unfree', 'unavailable', 'Unavailable', false, false, false]);
+    // Proprietary apps allowed: Install, from Flathub, at once.
+    const on = appAction(spotify, real(true));
+    assert.equal(plain(on.flathubEntry).unavailable, '');
+    assert.deepEqual([on.flathubState, on.mode, on.text, on.enabled], ['install', 'install', 'Install', true]);
+    // A free app installs whatever the setting; Software's own queue marker is not Flathub's.
+    const flatseal = Object.assign({}, spotify, {id: 'flatseal', attribute: 'flatseal', name: 'Flatseal',
+        appstream: 'com.github.tchx84.Flatseal', flathub: 'com.github.tchx84.Flatseal', free: true});
+    assert.deepEqual(plain(appAction(flatseal, real(false)).flathubEntry),
+        {id: 'com.github.tchx84.Flatseal', name: 'Flatseal', free: true, supported: true, unavailable: ''});
+    assert.equal(appAction(flatseal, real(false)).text, 'Install');
+    // No build for this computer: unsupported, Unavailable.
+    for (const app of [Object.assign({}, flatseal, {supported: false}), Object.assign({}, flatseal, {unavailable: 'unsupported'})]) {
+        const action = appAction(app, real(true));
+        assert.equal(plain(action.flathubEntry).supported, false);
+        assert.equal(Helpers.flathubMode(action.flathubEntry, null, null, status), 'unsupported');
+        assert.deepEqual([action.flathubState, action.text, action.enabled], ['unsupported', 'Unavailable', false]);
+    }
+    // The catalogue's own "unfree" holds even with proprietary apps allowed.
+    const listed = appAction(Object.assign({}, flatseal, {unavailable: 'unfree'}), real(true));
+    assert.deepEqual([listed.flathubState, listed.text], ['unfree', 'Unavailable']);
+    // Flathub turned off still reads off first.
+    assert.equal(appAction(spotify, real(true, {enabled: false, available: true})).flathubState, 'off');
+    // Installed from Flathub: Open, whatever the licence.
+    const opened = appAction(spotify, {flathub: {proprietary: false},
+        flathubMode: entry => Helpers.flathubMode(entry, {id: entry.id, installation: 'user'}, null, status)});
+    assert.deepEqual([opened.mode, opened.text, opened.enabled], ['open', 'Open', true]);
+    // NixOS: no Flathub entry; a proprietary app reads as it always has.
+    const nixos = {OsBase: {arch: false}};
+    const vscode = {id: 'vscode', attribute: 'vscode', name: 'Visual Studio Code', appstream: 'com.visualstudio.code',
+        free: false, installed: false, unavailable: ''};
+    for (const proprietary of [false, true]) {
+        const action = appAction(vscode, real(proprietary), nixos);
+        assert.deepEqual([action.flathubEntry, action.flathubState, action.text], [null, 'none', 'Add to queue']);
+    }
+    assert.equal(appAction(Object.assign({}, vscode, {unavailable: 'unfree'}), real(false), nixos).text, 'Unavailable');
 });
 
 test('an Arch catalogue refresh keeps Flathub apps off the queue and prunes by pacman package', () => {
