@@ -1035,6 +1035,35 @@ class Files(unittest.TestCase):
         self.assertEqual(re.findall(r'(?m)^(enable|disable)\s+orca\.service$', preset), ['disable'])
         self.assertIn("'orca'", (PACKAGES / 'cybexos-desktop/PKGBUILD').read_text())
 
+    def test_conflicting_upstream_user_units_are_disabled_by_preset(self):
+        preset = (SYSTEM / 'systemd/user-preset/90-cybexos.preset').read_text()
+        for unit in ('cliphist.service', 'hyprsunset.service', 'evolution-alarm-notify.service'):
+            self.assertEqual(re.findall(rf'(?m)^(enable|disable)\s+{re.escape(unit)}$', preset), ['disable'])
+
+    def test_arch_desktop_and_system_runtime_parity_contracts(self):
+        desktop = (PACKAGES / 'cybexos-desktop/PKGBUILD').read_text()
+        system = (PACKAGES / 'cybexos-system/PKGBUILD').read_text()
+        xps = (PACKAGES / 'cybexos-hardware-dell-xps-2026/PKGBUILD').read_text()
+        developer = (PACKAGES / 'cybexos-feature-developer/PKGBUILD').read_text()
+        folio = (PACKAGES / 'folio/PKGBUILD').read_text()
+        self.assertIn("'socat'", desktop)
+        self.assertIn('/usr/share/unicode/emoji/emoji-test.txt', desktop)
+        self.assertIn('org.freedesktop.IBus.session.generic.service', desktop)
+        self.assertIn("'wireless-regdb'", system)
+        self.assertIn("'dnsmasq'", system)
+        self.assertIn('etc/firefox/policies/policies.json', system)
+        self.assertIn('etc/spotify-launcher.conf', system)
+        self.assertIn('avahi/avahi-daemon.conf', system)
+        self.assertIn('usr/bin/xps-speaker-tuning', xps)
+        self.assertNotIn('Depends = intel-lpmd', (HARDWARE / 'pacman/92-cybexos-lpmd-policy.hook').read_text())
+        self.assertNotIn('developer-enabled', developer.split('package()', 1)[1].split('#', 1)[0])
+        self.assertNotIn('/etc/cybexos/developer-enabled"', developer)
+        self.assertIn('plugins/localsend/manifest.json', folio)
+        self.assertIn('/usr/lib/qt6/qmlcachegen', (SYSTEM / 'bin/cybexos-compile-qmlc').read_text())
+        nft = (SYSTEM / 'nftables/cybexos.nft').read_text()
+        self.assertIn('10.42.0.0/16', nft)
+        self.assertIn('udp dport 67', nft)
+
     def test_apparmor_profile_names_the_vendor_path(self):
         self.assertIn('profile chatgpt /usr/lib/chatgpt/ChatGPT flags=(unconfined)',
                       (SYSTEM / 'apparmor/chatgpt').read_text())

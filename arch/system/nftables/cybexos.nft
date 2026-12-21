@@ -47,6 +47,13 @@ table inet cybexos {
     # DHCPv6 answers to this computer's link-local address.
     ip6 daddr fe80::/64 udp dport 546 accept
 
+    # NetworkManager Wi-Fi hotspot (ipv4.method=shared, 10.42.0.0/16): DHCP and
+    # DNS served by NetworkManager's per-interface dnsmasq. Nothing listens on
+    # these ports on non-loopback addresses when no hotspot is active.
+    ip saddr 0.0.0.0 ip daddr 255.255.255.255 udp sport 68 udp dport 67 accept
+    ip saddr 10.42.0.0/16 udp dport { 53, 67 } accept
+    ip saddr 10.42.0.0/16 tcp dport 53 accept
+
     tcp dport @tcp_accepted accept
     udp dport @udp_accepted accept
 

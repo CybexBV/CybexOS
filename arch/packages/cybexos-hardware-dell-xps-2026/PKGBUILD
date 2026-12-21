@@ -6,7 +6,7 @@
 # IPU7 camera is not part of it: its Intel binaries are never in [cybexos].
 pkgname=cybexos-hardware-dell-xps-2026
 pkgver=1.0.71
-pkgrel=1
+pkgrel=2
 pkgdesc='Cybex OS support files for the Dell XPS 13, 14 and 16 (2026)'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'
@@ -30,6 +30,9 @@ package() {
   local lib="$pkgdir/usr/lib/cybexos/hardware" share="$pkgdir/usr/share/cybexos/hardware"
   install -Dm755 -t "$lib" hardware/xps/xps-haptic-touchpad hardware/xps/xps-speaker-tuning \
     arch/hardware/bin/xps-panel-link
+  # Hyprland volume bindings invoke xps-speaker-tuning via PATH (desktop/hypr/bindings.lua).
+  install -d "$pkgdir/usr/bin"
+  ln -s /usr/lib/cybexos/hardware/xps-speaker-tuning "$pkgdir/usr/bin/xps-speaker-tuning"
   install -Dm755 arch/hardware/bin/cybexos-lpmd-policy "$pkgdir/usr/lib/cybexos/cybexos-lpmd-policy"
   install -Dm644 arch/hardware/pacman/92-cybexos-lpmd-policy.hook \
     "$pkgdir/usr/share/libalpm/hooks/92-cybexos-lpmd-policy.hook"

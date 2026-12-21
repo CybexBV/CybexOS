@@ -562,7 +562,7 @@ hl.window_rule({ name = "tiled-no-shadow", match = { float = false }, no_shadow 
 hl.window_rule({ match = { class = [[1[pP]assword]] }, float = true, center = true, size = { 875, 600 }, no_screen_share = true })
 -- Folio's Space preview.
 hl.window_rule({ match = { class = [[^folio-preview$]] }, float = true, center = true, size = "monitor_w*0.6 monitor_h*0.7" })
-hl.window_rule({ match = { class = [[localsend_app]] }, float = true, center = true, size = { 875, 600 } })
+hl.window_rule({ match = { class = [[(localsend_app|org\.localsend\.localsend_app)]] }, float = true, center = true, size = { 875, 600 } })
 hl.window_rule({ match = { class = [[org\.gnome\.Calculator]] }, float = true })
 hl.window_rule({ match = { class = [[(imv|mpv)]] }, float = true, center = true })
 hl.window_rule({ match = { class = [[(google-chrome|brave-(browser|origin))]], title = [[^Notification.*]] }, float = true, no_initial_focus = true, pin = true })

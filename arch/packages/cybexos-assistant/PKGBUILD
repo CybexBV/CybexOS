@@ -5,7 +5,7 @@
 # user's own site-packages (~/.local/lib) out of it, as cybexos-lifecycle.
 pkgname=cybexos-assistant
 pkgver=1.0.71
-pkgrel=2
+pkgrel=3
 pkgdesc='Cybex OS Assistant (Ask Cybex) agent service'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'

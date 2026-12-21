@@ -11,7 +11,7 @@
 # Qt's portable format and are baked here, as on NixOS.
 pkgname=cybexos-desktop
 pkgver=1.0.71
-pkgrel=3
+pkgrel=4
 _lazyvim_commit=803bc181d7c0d6d5eeba9274d9be49b287294d99
 pkgdesc='Cybex OS desktop: Quickshell shell, Hyprland configuration, helpers and apps'
 arch=('x86_64')
@@ -30,7 +30,7 @@ depends=(
   'networkmanager' 'gnome-online-accounts' 'evolution-data-server' 'fwupd'
   # Commands the shell and its helpers run (desktop.nix's runtimeTools).
   'bash' 'coreutils' 'findutils' 'grep' 'sed' 'gawk' 'procps-ng' 'util-linux'
-  'systemd' 'dbus' 'openssl' 'git' 'curl' 'jq' 'file' 'tar' 'zstd' 'age' 'restic' 'openssh'
+  'systemd' 'dbus' 'openssl' 'git' 'curl' 'jq' 'file' 'tar' 'zstd' 'age' 'restic' 'openssh' 'socat'
   'omasnap' 'wayfreeze' 'tesseract' 'tesseract-data-eng' 'zbar' 'qrencode' 'imagemagick'
   'matugen' 'libnotify' 'wtype' 'libpulse' 'pipewire' 'wireplumber' 'wl-clipboard'
   'cliphist' 'grim' 'slurp' 'wf-recorder' 'ffmpeg' 'libva-utils' 'xdg-utils'
@@ -157,9 +157,11 @@ QML
   install -Dm755 nix/tests/desktop-runtime.py "$lib/cybexos-desktop-runtime-check"
 
   # The runtime the updater and the shell find at /etc/cybexos/runtime, as
-  # on NixOS (lifecycle/cybexos/paths.py).
+  # on NixOS (lifecycle/cybexos/paths.py), and the Unicode emoji dataset read
+  # by the launcher (Common/LauncherProviders.qml).
   install -d "$pkgdir/etc/cybexos"
   ln -s /usr/share/cybexos/runtime "$pkgdir/etc/cybexos/runtime"
+  ln -s /usr/share/unicode/emoji/emoji-test.txt "$pkgdir/etc/cybexos/emoji-test.txt"
 
   # QML bytecode, compiled on the machine.
   install -Dm755 arch/system/bin/cybexos-compile-qmlc "$lib/cybexos-compile-qmlc"
@@ -182,7 +184,7 @@ QML
     "$pkgdir/usr/lib/systemd/user/hypridle.service.d/90-cybexos.conf"
   install -d "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants"
   for unit in quickshell.service cybexos-xsettings.service external-monitor-toggle.service \
-      hypridle.service; do
+      hypridle.service org.freedesktop.IBus.session.generic.service; do
     ln -s "../$unit" "$pkgdir/usr/lib/systemd/user/hyprland-session.target.wants/$unit"
   done
 

@@ -41,6 +41,10 @@ class AccountSettings:
                                  calendarDisabled=props.get('CalendarDisabled', False)))
         return accounts
 
+    def helper_available(self):
+        import shutil
+        return shutil.which('cybexos-goa-account') is not None
+
     def dispatch(self, request):
         action = request.get('action', 'snapshot')
         try:
@@ -53,8 +57,11 @@ class AccountSettings:
             if action != 'snapshot':
                 raise ValueError('Online account services are not installed') from error
             return {'accounts': [], 'available': False,
-                    'message': 'Online accounts are not included in this installation. Enable Connected widgets in your NixOS configuration to use them.'}
+                    'message': 'Online accounts are not included in this installation. Enable Connected widgets in your machine configuration to use them.'}
         if action == 'snapshot':
+            if not accounts and not self.helper_available():
+                return {'accounts': [], 'available': False,
+                        'message': 'Online accounts are not included in this installation. Enable Connected widgets in your machine configuration to use them.'}
             return {'accounts': accounts, 'available': True}
         account = next((a for a in accounts if a['id'] == request.get('id')), None)
         if not account:
