@@ -438,6 +438,66 @@ class ArchEtcMergeTests(unittest.TestCase):
         self.assertNotIn('/etc/locale.gen', merged_new['changed'])
         self.assertEqual((self.cand / 'locale.gen').read_text(), 'en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n')
 
+    def test_reconcile_detects_same_size_same_mtime_edits_and_conflicts(self):
+        fixed_ns = (1_700_000_000_000_000_000, 1_700_000_000_000_000_000)
+
+        # 1. Live edit with identical size AND identical mtime_ns as base/cand MUST be preserved!
+        for tree, body in (
+            (self.base, 'setting=alpha\n'),
+            (self.live, 'setting=BRAVO\n'),
+            (self.cand, 'setting=alpha\n'),
+        ):
+            p = self._write(tree, 'conf.d/exact.conf', body)
+            os.utime(p, ns=fixed_ns)
+
+        res = etc_merge.reconcile(self.base, self.live, self.cand, fail_on_conflict=True)
+        self.assertEqual(res['conflicts'], [])
+        self.assertIn('/etc/conf.d/exact.conf', res['keptLive'])
+        self.assertEqual((self.cand / 'conf.d/exact.conf').read_text(), 'setting=BRAVO\n')
+
+        # 2. Same-size, same-mtime divergence in BOTH live and cand MUST report a 3-way conflict!
+        for tree, body in (
+            (self.base, 'setting=alpha\n'),
+            (self.live, 'setting=BRAVO\n'),
+            (self.cand, 'setting=DELTA\n'),
+        ):
+            p = self._write(tree, 'conf.d/exact.conf', body)
+            os.utime(p, ns=fixed_ns)
+
+        pre = etc_merge.reconcile(self.base, self.live, self.cand, fail_on_conflict=True)
+        self.assertEqual(len(pre['conflicts']), 1)
+        self.assertEqual(pre['conflicts'][0]['path'], '/etc/conf.d/exact.conf')
+        self.assertEqual((self.cand / 'conf.d/exact.conf').read_text(), 'setting=DELTA\n')
+
+        resolved = etc_merge.reconcile(self.base, self.live, self.cand, policy='keep-mine')
+        self.assertEqual(len(resolved['conflicts']), 1)
+        self.assertEqual((self.cand / 'conf.d/exact.conf').read_text(), 'setting=BRAVO\n')
+        self.assertEqual(
+            (self.cand / 'conf.d/exact.conf.cybexos-conflict').read_text(),
+            'setting=DELTA\n',
+        )
+
+    def test_reconcile_skips_unix_sockets_and_fifos_in_etc(self):
+        import socket
+
+        self._write(self.base, 'regular.conf', 'v1\n')
+        self._write(self.live, 'regular.conf', 'v1-live\n')
+        self._write(self.cand, 'regular.conf', 'v1\n')
+
+        sock_path = self.live / 'daemon.sock'
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(srv.close)
+        srv.bind(str(sock_path))
+
+        fifo_path = self.live / 'events.fifo'
+        os.mkfifo(fifo_path)
+
+        res = etc_merge.reconcile(self.base, self.live, self.cand, fail_on_conflict=True)
+        self.assertEqual(res['conflicts'], [])
+        self.assertEqual((self.cand / 'regular.conf').read_text(), 'v1-live\n')
+        self.assertFalse((self.cand / 'daemon.sock').exists())
+        self.assertFalse((self.cand / 'events.fifo').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

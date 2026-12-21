@@ -105,11 +105,8 @@ def entry_id(snapshot_id: str) -> str:
 
 
 def _hash_file(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open('rb') as stream:
-        while chunk := stream.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def store_blob(efi_dir: str | Path, source_path: str | Path) -> str:
@@ -121,27 +118,28 @@ def store_blob(efi_dir: str | Path, source_path: str | Path) -> str:
     blobs_dir = efi / BLOBS_SUBDIR
     blobs_dir.mkdir(parents=True, exist_ok=True)
 
-    digest = hashlib.sha256()
+    src_sha = _hash_file(src)
+    dest = blobs_dir / src_sha
+    # Deduplicate only when the existing blob is a regular file matching its hash.
+    if dest.is_file() and not dest.is_symlink() and _hash_file(dest) == src_sha:
+        return src_sha
+
+    copy_digest = hashlib.sha256()
     fd, temporary = tempfile.mkstemp(prefix='.blob-', dir=blobs_dir)
     try:
         with os.fdopen(fd, 'wb') as out, src.open('rb') as inp:
             while chunk := inp.read(1024 * 1024):
-                digest.update(chunk)
+                copy_digest.update(chunk)
                 out.write(chunk)
             out.flush()
             os.fsync(out.fileno())
-        sha = digest.hexdigest()
-        dest = blobs_dir / sha
-        if dest.is_file():
-            # Deduplicate only when the existing blob matches its hash.
-            if _hash_file(dest) == sha:
-                Path(temporary).unlink(missing_ok=True)
-                return sha
+        if copy_digest.hexdigest() != src_sha:
+            raise Failure(f'Boot image changed while copying: {src}')
         syncfs(blobs_dir)
         os.replace(temporary, dest)
         syncdir(blobs_dir)
         syncfs(blobs_dir)
-        return sha
+        return src_sha
     finally:
         Path(temporary).unlink(missing_ok=True)
 
