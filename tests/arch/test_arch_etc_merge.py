@@ -34,6 +34,33 @@ class ArchEtcMergeTests(unittest.TestCase):
         os.chmod(path, mode)
         return path
 
+    def test_vendor_group_follows_helpers_and_reconciles_memberships(self):
+        self._write(self.cand.parent, 'usr/lib/sysusers.d/cybexos-vendor-1password.conf',
+                    'g onepassword 59010 -\ng onepassword-mcp 59011 -\n')
+        for root in (self.live, self.cand):
+            self._write(root, 'passwd', 'alice:x:1000:1000::/home/alice:/bin/sh\n')
+        for old in (951, 1500, None):
+            with self.subTest(old=old):
+                self._write(self.live, 'group', 'alice:x:1000:\n' + (
+                    f'onepassword:x:{old}:alice\n' if old else ''))
+                self._write(self.live, 'gshadow', 'onepassword:!:alice:alice\n' if old else '')
+                self._write(self.cand, 'group', 'onepassword:x:59010:svc\nonepassword-mcp:x:59011:\n')
+                self._write(self.cand, 'gshadow', 'onepassword:!::svc\nonepassword-mcp:!::\n')
+                etc_merge.reconcile_accounts(self.live, self.cand)
+                suffix = ',alice' if old else ''
+                self.assertEqual((self.cand / 'group').read_text(),
+                                 f'onepassword:x:59010:svc{suffix}\nonepassword-mcp:x:59011:\nalice:x:1000:\n')
+                self.assertEqual((self.cand / 'gshadow').read_text(),
+                                 f'onepassword:!:{"alice" if old else ""}:svc{suffix}\nonepassword-mcp:!::\n')
+                etc_merge.reconcile_accounts_on_rollback(self.cand.parent, self.live.parent)
+                self.assertEqual((self.live / 'group').read_text(),
+                                 (f'onepassword:x:{old}:alice\n' if old else '') + 'alice:x:1000:\n')
+
+    def test_personal_group_created_after_staging_cannot_claim_vendor_gid(self):
+        with self.assertRaisesRegex(etc_merge.Failure, 'already belongs to design'):
+            etc_merge.merge_group('design:x:59010:alice\n', 'onepassword:x:59010:\n',
+                                  {'alice'}, {'alice'}, {'onepassword'})
+
     def test_human_password_change_before_reboot_and_system_account_preservation(self):
         # Live user alice changed password & left docker; candidate added sysuser _newsvc.
         live_passwd = (

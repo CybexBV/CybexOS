@@ -699,14 +699,14 @@ class Vendor(unittest.TestCase):
 
     def test_native_onepassword_keeps_the_visible_launcher_and_browser_helper(self):
         recipe = self.tool['load_recipes']((VENDOR,))['1password']
-        self.assertEqual(self.tool['package_version'](recipe), recipe['version'] + '-2')
+        self.assertEqual(self.tool['package_version'](recipe), recipe['version'] + '-3')
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         tree = work / 'tree'
         visible = 'usr/share/applications/com.onepassword.OnePassword.desktop'
         hidden = 'usr/share/applications/1password.desktop'
         write(tree / hidden, '[Desktop Entry]\nHidden=true\n')
         write(tree / visible, '[Desktop Entry]\nType=Application\nName=1Password\nExec=/opt/1Password/1password %U\n')
-        for binary in ('1password', '1Password-BrowserSupport', 'chrome-sandbox'):
+        for binary in ('1password', '1Password-BrowserSupport', 'chrome-sandbox', '1password-mcp', 'pam-mcp'):
             write(tree / 'opt/1Password' / binary, 'binary')
         write(tree / 'opt/1Password/com.1password.1Password.policy.tpl', '${POLICY_OWNERS}')
         layout = self.tool['lay_out']
@@ -717,11 +717,70 @@ class Vendor(unittest.TestCase):
             host = json.loads((SYSTEM / 'browser/native-messaging/com.1password.1password.json').read_text())
             self.assertEqual(stat.S_IMODE((pkg / host['path'].lstrip('/')).stat().st_mode), 0o2755)
             self.assertIn('chgrp onepassword ' + host['path'], self.tool['install_script'](recipe))
+            conf = pkg / 'usr/lib/sysusers.d/cybexos-vendor-1password.conf'
+            self.assertEqual(conf.read_text(), 'g onepassword 59010 -\ng onepassword-mcp 59011 -\n')
+            for helper in ('1password-mcp', 'pam-mcp'):
+                self.assertEqual(stat.S_IMODE((pkg / 'opt/1Password' / helper).stat().st_mode), 0o2755)
             (tree / visible).unlink()
             missing = work / 'missing'
             missing.mkdir()
             with self.assertRaisesRegex(self.tool['Failure'], 'OnePassword.desktop is missing'):
                 layout(recipe, None, missing)
+
+    def test_fixed_group_ids_are_validated_across_recipes(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        recipe = json.loads((VENDOR / '1password.json').read_text())
+        group = recipe['install']['groups'][0]
+        for bad in (True, None, 999, 1000.0, '1500', 65534, 2**32 - 1):
+            with self.subTest(gid=bad), self.assertRaisesRegex(self.tool['Failure'], 'invalid fixed GID'):
+                group['gid'] = bad
+                self.tool['check_recipe']('test', recipe)
+        group['gid'] = 1000
+        write(root / 'one.json', json.dumps(recipe))
+        recipe['id'] = 'another'
+        group['name'] = 'other'
+        write(root / 'two.json', json.dumps(recipe))
+        with self.assertRaisesRegex(self.tool['Failure'], 'GID 1000 already reserved'):
+            self.tool['load_recipes']([root])
+
+    def test_vendor_group_script_migrates_or_stops_before_touching_helpers(self):
+        recipe = self.tool['load_recipes']([VENDOR])['1password']
+        script = self.tool['install_script'](recipe)
+        # Exercise the actual pacman script with no changes to host accounts.
+        commands = r'''
+getent() {
+    case "$2" in
+        59011) if [ "$COLLISION" = yes ]; then echo "other:x:59011:"; else return 2; fi ;;
+        59010) return 2 ;;
+        onepassword) echo "onepassword:x:$OLD:" ;;
+        onepassword-mcp) echo "onepassword-mcp:x:59011:" ;;
+    esac
+}
+systemd-sysusers() { echo "sysusers $*"; OLD=${OLD:-59010}; }
+groupmod() { echo "move $*"; }
+chgrp() { echo "group $*"; }
+chmod() { echo "mode $*"; }
+post_upgrade
+'''
+        for old in ('951', '1500', '59010', ''):
+            result = subprocess.run(['bash', '-c', script + commands], env={**os.environ, 'OLD': old},
+                                    text=True, capture_output=True, check=True)
+            self.assertEqual('move -g 59010 onepassword\n' in result.stdout, old in ('951', '1500'))
+            for group in recipe['install']['groups']:
+                for path in group['setgid']:
+                    self.assertIn(f"group {group['name']} /{path}\nmode 2755 /{path}\n", result.stdout)
+        failed = subprocess.run(['bash', '-c', script + commands],
+                                env={**os.environ, 'COLLISION': 'yes'}, text=True, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(failed.stdout, '')
+        self.assertIn('belongs to other', failed.stderr)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        write(root / 'etc/group', 'other:x:59010:\n')
+        with self.assertRaisesRegex(self.tool['Failure'], 'already belongs to other'):
+            self.tool['check_groups'](root, recipe['install']['groups'])
+        for group in recipe['install']['groups']:
+            del group['gid']
+        self.assertNotIn('groupmod', self.tool['install_script'](recipe))
 
     def test_ardia_keeps_the_browser_and_private_action_under_pacman(self):
         recipe = self.tool['load_recipes']((VENDOR,))['ardia']

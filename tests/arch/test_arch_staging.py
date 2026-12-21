@@ -111,6 +111,30 @@ class FakeFetcher:
 
 
 class ArchStagingTests(unittest.TestCase):
+    def test_only_older_installed_vendor_builds_get_fixed_groups(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        recipes = root / 'usr/share/cybexos/vendor'
+        recipes.mkdir(parents=True)
+        shutil.copy(ROOT / 'arch/vendor/1password.json', recipes)
+        conf = root / 'usr/lib/sysusers.d/cybexos-vendor-1password.conf'
+        conf.parent.mkdir(parents=True)
+        conf.write_text('g onepassword - -\n')
+        self.assertEqual(arch_software.vendor_group_upgrades(root), [])
+        for version, packager, expected in (
+            ('8.12.50-2', 'Other packager', []),
+            ('8.12.50-2', 'Cybex OS vendor installer', ['1password']),
+            ('8.12.50-3', 'Cybex OS vendor installer', []),
+            ('8.12.50-4', 'Cybex OS vendor installer', []),
+            ('8.12.51-1', 'Cybex OS vendor installer', []),
+        ):
+            with self.subTest(version=version, packager=packager):
+                write_pacman_pkg(root, '1password', version)
+                desc = root / arch_software.PACMAN_LOCAL_REL / f'1password-{version}/desc'
+                with desc.open('a') as f:
+                    f.write(f'%PACKAGER%\n{packager}\n\n')
+                self.assertEqual(arch_software.vendor_group_upgrades(root), expected)
+                shutil.rmtree(desc.parent)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='cybexos-arch-stage-')
         self.addCleanup(self.temp.cleanup)

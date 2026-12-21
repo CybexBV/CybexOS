@@ -167,11 +167,23 @@ def _merge_member_list(
     return ','.join(combined)
 
 
+def _vendor_groups(etc: Path) -> set[str]:
+    """Only installed vendor packages declare groups in sysusers.d."""
+    names = set()
+    for path in (etc.parent / 'usr/lib/sysusers.d').glob('cybexos-vendor-*.conf'):
+        for line in path.read_text(encoding='utf-8').splitlines():
+            fields = line.split()
+            if len(fields) >= 3 and fields[0] == 'g' and fields[2].isdigit():
+                names.add(fields[1])
+    return names
+
+
 def merge_group(
     live_text: str,
     target_text: str,
     live_human_users: set[str],
     target_human_users: set[str],
+    vendor_groups: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[str, set[str], set[str]]:
     """Merge `/etc/group`: system groups from target with live human memberships."""
     live_entries = _parse_colon_lines(live_text, 4)
@@ -183,7 +195,8 @@ def merge_group(
     live_human_group_names: set[str] = set()
     for parts in live_entries:
         gid = _parse_int(parts[2])
-        if gid is not None and _is_human_id(gid, parts[0], HUMAN_GID_MIN, HUMAN_GID_MAX):
+        if (parts[0] not in vendor_groups and gid is not None
+                and _is_human_id(gid, parts[0], HUMAN_GID_MIN, HUMAN_GID_MAX)):
             live_human_groups.append(parts)
             live_human_group_names.add(parts[0])
 
@@ -192,7 +205,12 @@ def merge_group(
     for parts in target_entries:
         gname = parts[0]
         gid = _parse_int(parts[2])
-        if gid is not None and _is_human_id(gid, gname, HUMAN_GID_MIN, HUMAN_GID_MAX):
+        if gname in vendor_groups:
+            # A new personal group may have appeared since staging.
+            for other in live_human_groups:
+                if _parse_int(other[2]) == gid:
+                    raise Failure(f'GID {gid} for {gname} already belongs to {other[0]}')
+        elif gid is not None and _is_human_id(gid, gname, HUMAN_GID_MIN, HUMAN_GID_MAX):
             target_human_group_names.add(gname)
             continue
         if gname in live_human_group_names:
@@ -332,6 +350,7 @@ def _reconcile_accounts_inner(live_etc: str | Path, target_etc: str | Path) -> d
         group_owner = _file_owner(live / 'group') or _file_owner(target / 'group')
         merged_group, live_human_groups, target_human_groups = merge_group(
             live_group, target_group, live_humans, target_humans,
+            _vendor_groups(live) | _vendor_groups(target),
         )
         atomic(target / 'group', merged_group.encode('utf-8'), group_mode or target_group_mode)
         _preserve_owner(target / 'group', group_owner)

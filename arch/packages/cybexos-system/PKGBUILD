@@ -11,7 +11,7 @@
 # drop-in, and /etc files Arch packages own are templates here.
 pkgname=cybexos-system
 pkgver=1.0.71
-pkgrel=4
+pkgrel=5
 pkgdesc='Cybex OS system configuration, units and security defaults for Arch Linux'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'

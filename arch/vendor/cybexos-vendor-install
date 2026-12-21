@@ -27,6 +27,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,7 @@ class Failure(Exception):
 def load_recipes(dirs=RECIPE_DIRS):
     """Every recipe with a pinned download, keyed by id, file name and alias."""
     recipes = {}
+    reserved = {}
     for directory in dirs:
         if not directory.is_dir():
             continue
@@ -61,6 +63,12 @@ def load_recipes(dirs=RECIPE_DIRS):
             if not isinstance(data, dict) or 'url' not in data:
                 continue
             check_recipe(path, data)
+            for group in data['install'].get('groups', []):
+                if 'gid' in group:
+                    gid = group['gid']
+                    if gid in reserved:
+                        raise Failure(f'{path}: GID {gid} already reserved by {reserved[gid]}')
+                    reserved[gid] = path
             for key in (data['id'], path.stem, *data.get('aliases', [])):
                 recipes.setdefault(key, data)
     return recipes
@@ -77,6 +85,16 @@ def check_recipe(path, recipe):
         raise Failure(f'{path}: invalid package name')
     if recipe.get('install', {}).get('format') not in FORMATS:
         raise Failure(f'{path}: unknown install format')
+    names = set()
+    for group in recipe['install'].get('groups', []):
+        name = group.get('name') if isinstance(group, dict) else None
+        if not isinstance(name, str) or not NAME_RE.fullmatch(name) or name in names:
+            raise Failure(f'{path}: invalid or repeated group {name}')
+        names.add(name)
+        if 'gid' in group:
+            gid = group['gid']
+            if type(gid) is not int or not 1000 <= gid < 2**32 - 1 or gid in (65534, 65535):
+                raise Failure(f'{path}: invalid fixed GID for {name}')
     if not re.fullmatch(r'[0-9A-Za-z.+_~-]+', str(recipe.get('version', ''))):
         raise Failure(f'{path}: invalid version')
 
@@ -250,10 +268,9 @@ def lay_out(recipe, download, work, share=SHARE):
         # The shell lists proprietary apps once one is installed (Common/Settings.qml).
         write_text(pkg / f'usr/lib/environment.d/91-cybexos-proprietary-{name}.conf',
                    'CYBEXOS_PROPRIETARY_APPS=1\n')
-    for group in spec.get('groups', []):
-        if not NAME_RE.fullmatch(group['name']):
-            raise Failure(f"Invalid group {group['name']}")
-        write_text(pkg / f'usr/lib/sysusers.d/cybexos-vendor-{name}.conf', f"g {group['name']} - -\n")
+    if groups := spec.get('groups'):
+        write_text(pkg / f'usr/lib/sysusers.d/cybexos-vendor-{name}.conf',
+                   ''.join(f"g {g['name']} {g.get('gid', '-')} -\n" for g in groups))
     return pkg
 
 
@@ -262,11 +279,30 @@ def install_script(recipe):
     if not groups:
         return None
     name = recipe['package']['name']
-    lines = ['post_install() {', f'  systemd-sysusers /usr/lib/sysusers.d/cybexos-vendor-{name}.conf']
+    lines = ['post_install() {']
+    fixed = [(g['name'], g['gid']) for g in groups if 'gid' in g]
+    if fixed:
+        lines.append('  local owner')
+    # Check every reservation before changing any group. sysusers leaves
+    # existing groups alone and may choose another ID on a collision.
+    for group, gid in fixed:
+        lines += [
+            f'  if owner=$(getent group {gid}) && [ "${{owner%%:*}}" != {group} ]; then',
+            f'    echo "Cannot install {name}: GID {gid} for {group} belongs to ${{owner%%:*}}" >&2',
+            '    return 1',
+            '  fi',
+        ]
+    lines.append(f'  systemd-sysusers /usr/lib/sysusers.d/cybexos-vendor-{name}.conf || return 1')
+    for group, gid in fixed:
+        lines += [
+            f'  if [ "$(getent group {group} | cut -d: -f3)" != {gid} ]; then',
+            f'    groupmod -g {gid} {group} || return 1',
+            '  fi',
+        ]
     for group in groups:
         for relative in group['setgid']:
             path = shlex.quote('/' + relative)
-            lines += [f"  chgrp {group['name']} {path}", f'  chmod 2755 {path}']
+            lines += [f"  chgrp {group['name']} {path} || return 1", f'  chmod 2755 {path} || return 1']
     lines += ['}', '', 'post_upgrade() {', '  post_install', '}', '']
     return '\n'.join(lines)
 
@@ -331,12 +367,36 @@ def staged_root(root):
     return root
 
 
+def check_groups(root, groups, *, installed=False):
+    """Pacman can return success after a failed post_install scriptlet."""
+    if not groups:
+        return
+    rows = (root / 'etc/group').read_text().splitlines()
+    for group in groups:
+        name, gid = group['name'], group['gid']
+        for row in rows:
+            fields = row.split(':')
+            if len(fields) >= 3 and fields[2] == str(gid) and fields[0] != name:
+                raise Failure(f"GID {gid} for {name} already belongs to {fields[0]}")
+        if installed:
+            if not any(row.split(':')[0:3:2] == [name, str(gid)] for row in rows):
+                raise Failure(f'Expected group {name} with GID {gid} after installation')
+            for relative in group['setgid']:
+                info = inside(root, relative).lstat()
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_gid != gid
+                        or stat.S_IMODE(info.st_mode) != 0o2755):
+                    raise Failure(f'Expected {relative} to be root:{name} with mode 2755')
+
+
 def install(recipes, names, root, cache):
     root = staged_root(root)
+    groups = [g for n in names for g in recipes[n]['install'].get('groups', []) if 'gid' in g]
+    check_groups(root, groups)
     packages = [build(recipes[n], cache, cache / 'packages') for n in names]
     environment = dict(os.environ, CYBEXOS_STAGING='1')
     run('pacman', '--sysroot', str(root), '-U', '--noconfirm', '--needed',
         *map(str, packages), env=environment)
+    check_groups(root, groups, installed=True)
     return packages
 
 
