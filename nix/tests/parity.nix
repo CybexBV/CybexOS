@@ -328,7 +328,7 @@ assert installed.tuning.sysctl == {
   "net.ipv4.tcp_congestion_control" = "bbr";
 };
 assert lib.all (name: builtins.elem name installed.tuning.kernelModules) [ "tcp_bbr" "sch_fq" ];
-assert installed.tuning.rootMountOptions == [ "noatime" ];
+assert installed.tuning.rootMountOptions == [ "noatime" "x-initrd.mount" ];
 assert builtins.elem nixpkgs.outPath inputSources;
 assert builtins.sort builtins.lessThan inputNarHashes == builtins.sort builtins.lessThan lockedNarHashes;
 assert builtins.length inputSources == builtins.length (nixpkgs.lib.unique inputSources);
