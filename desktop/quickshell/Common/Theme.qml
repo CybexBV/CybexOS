@@ -116,20 +116,20 @@ Singleton {
     // lightest glass so wallpaper hues breathe gently through; panels sit a
     // step denser so copy remains razor sharp over busy windows.
     readonly property color glass: Qt.rgba(barBg.r, barBg.g, barBg.b,
-        dark ? 0.58 : 0.70)
+        dark ? 0.52 : 0.66)
     readonly property color glassPopout: Qt.rgba(popoutBg.r, popoutBg.g,
-        popoutBg.b, dark ? 0.76 : 0.84)
+        popoutBg.b, dark ? 0.62 : 0.78)
     readonly property color glassStrong: Qt.rgba(popBg.r, popBg.g, popBg.b,
-        dark ? 0.78 : 0.86)
+        dark ? 0.68 : 0.82)
     // Menus that float above a panel need to stay legible over it.
     readonly property color glassMenu: Qt.rgba(menuBg.r, menuBg.g, menuBg.b,
-        dark ? 0.86 : 0.92)
+        dark ? 0.82 : 0.90)
     // A dialog is the menubar unrolled rather than a card stacked on it, so it
     // takes the shell's deepest surface and lets the hairlines and the chip
     // fills below carry every group inside it. Denser than `glass` for the
     // same reason `glassStrong` is: it holds long copy over a busy wallpaper.
     readonly property color glassPanel: Qt.rgba(background.r, background.g,
-        background.b, dark ? 0.76 : 0.84)
+        background.b, dark ? 0.64 : 0.80)
     // Rendering uses semantic surface tokens. The raw glass colours above
     // remain the translucent variants; disabling glass swaps in opaque
     // references without making nested chip/tile fills opaque.
@@ -268,13 +268,13 @@ Singleton {
         ? (paletteActive
             ? Qt.rgba(Common.Palette.surfaceContainer.r, Common.Palette.surfaceContainer.g,
                 Common.Palette.surfaceContainer.b, 0.56)
-            : Qt.rgba(1, 1, 1, 0.08))
+            : Qt.rgba(0.92, 0.96, 1.0, 0.08))
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, chipAlpha)
     readonly property color chipHover: dark
         ? (paletteActive
             ? Qt.rgba(Common.Palette.surfaceContainerHigh.r, Common.Palette.surfaceContainerHigh.g,
                 Common.Palette.surfaceContainerHigh.b, 0.74)
-            : Qt.rgba(1, 1, 1, 0.16))
+            : Qt.rgba(0.92, 0.96, 1.0, 0.16))
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, chipHoverAlpha)
     readonly property color tile: dark
         ? (paletteActive
@@ -677,11 +677,20 @@ Singleton {
         : surfaceEdgeShown ? 1 : Settings.surfaceBorderWidth
     // The same edge for a card inside a window (an app tile, a summary card):
     // in light mode its chip fill alone is a 1.1:1 step that washes out, and
-    // in dark glass mode a whisper-thin specular rim lifts layered cards like
-    // macOS frosted glass. Solid dark mode stays borderless.
+    // in dark glass mode a crisp frosted specular rim lifts layered cards like
+    // macOS Liquid Glass. Solid dark mode stays borderless.
     readonly property int cardEdgeWidth: dark ? (glassActive ? 1 : 0) : 1
     readonly property color cardEdge: dark
-        ? (glassActive ? Qt.rgba(0.86, 0.92, 1.0, 0.09) : "transparent")
+        ? (glassActive ? Qt.rgba(0.86, 0.94, 1.0, 0.14) : "transparent")
+        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.14)
+    readonly property color cardSheenTop: dark
+        ? Qt.rgba(0.92, 0.97, 1.0, glassActive ? 0.08 : 0.0)
+        : Qt.rgba(1, 1, 1, glassActive ? 0.55 : 0.0)
+    readonly property color cardSheenEdge: dark
+        ? Qt.rgba(0.92, 0.97, 1.0, glassActive ? 0.18 : 0.0)
+        : Qt.rgba(1, 1, 1, glassActive ? 0.75 : 0.0)
+    readonly property color orbRimInactive: dark
+        ? Qt.rgba(0.88, 0.94, 1.0, glassActive ? 0.16 : 0.0)
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.14)
     readonly property int panelRadius: Settings.surfaceCornerRadius
     readonly property int panelPadding: scaled(14)

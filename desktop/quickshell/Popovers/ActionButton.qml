@@ -45,6 +45,7 @@ Rectangle {
     radius: buttonRadius
     color: fill
     opacity: enabled ? 1 : 0.4
+    scale: actionMouse.pressed && root.enabled && !Theme.reducedMotion ? 0.96 : 1.0
     activeFocusOnTab: enabled && visible && revealed
     Accessible.role: Accessible.Button
     Accessible.name: label
@@ -56,6 +57,58 @@ Rectangle {
     }
     border.width: Theme.focusWidth(activeFocus)
     border.color: focusColor
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.pressDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.springCurve
+        }
+    }
+
+    // Soft backlit glow behind primary popover actions in optical mode.
+    Rectangle {
+        visible: root.primary && root.enabled && Theme.opticalEffects
+        anchors.fill: parent
+        anchors.margins: -3
+        z: -1
+        radius: parent.radius + 3
+        color: Theme.accentAlpha(Theme.dark ? 0.24 : 0.18)
+    }
+
+    // Resting frosted glass edge when the keyboard focus ring is not shown.
+    Rectangle {
+        visible: root.border.width === 0
+            && (root.primary ? Theme.opticalEffects : Theme.cardEdgeWidth > 0)
+        anchors.fill: parent
+        radius: parent.radius
+        color: "transparent"
+        border.width: 1
+        border.color: root.primary
+            ? Qt.rgba(1, 1, 1, Theme.dark ? 0.28 : 0.42) : Theme.cardEdge
+    }
+
+    // Liquid-glass specular dome gloss across primary buttons and subtle top
+    // catch on secondary glass pills.
+    Rectangle {
+        visible: Theme.opticalEffects && root.enabled
+        anchors.fill: parent
+        radius: parent.radius
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: root.primary ? Qt.rgba(1, 1, 1, 0.34) : Theme.cardSheenTop
+            }
+            GradientStop {
+                position: 0.55
+                color: root.primary ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+            }
+            GradientStop {
+                position: 1.0
+                color: root.primary ? Qt.rgba(0, 0.08, 0.22, 0.22) : "transparent"
+            }
+        }
+    }
 
     Keys.onPressed: event => {
         if (!root.enabled)

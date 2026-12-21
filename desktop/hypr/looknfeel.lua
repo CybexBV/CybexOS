@@ -75,9 +75,9 @@ hl.config({
     -- wallpaper with creamy macOS vibrancy; power saver steps down to 1 pass
     -- automatically (cybexos_power_saver).
     blur = {
-      enabled = true, size = 8, passes = 3, new_optimizations = true,
-      ignore_opacity = true, vibrancy = 0.35, vibrancy_darkness = 0.14,
-      noise = 0.015, contrast = 1.05, brightness = 0.96, popups = true,
+      enabled = true, size = 9, passes = 3, new_optimizations = true,
+      ignore_opacity = true, vibrancy = 0.42, vibrancy_darkness = 0.12,
+      noise = 0.014, contrast = 1.08, brightness = 0.98, popups = true,
     },
     shadow = { enabled = true, range = 28, render_power = 3, color = "rgba(00000099)" },
   },
