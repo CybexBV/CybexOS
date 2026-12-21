@@ -101,6 +101,12 @@ package() {
     /usr/lib/qt6/bin/qsb --qt6 --silent -o "$shader.qsb" "$shader"
   done
 
+  # Check the files that ship, including when a recipe uses a release tag.
+  # A previous Arch generation still opened Connect directly after Hello.
+  test -s "$qs/Welcome/AppsStep.qml"
+  test -s "$qs/Assistant/AssistantChangesInstall.qml"
+  test -s "$qs/Shaders/ask_wave.frag.qsb"
+
   # Quickshell loads -p configurations through qs:@/ URLs, which Qt's QML
   # disk cache refuses. A small file:// entry stub loads the real root, so Qt
   # uses the bytecode the pacman hook compiles beside each file.
