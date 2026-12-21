@@ -221,7 +221,9 @@ HARDWARE_SYSTEM_UNIT_TARGETS: dict[str, tuple[tuple[str, str, str], ...]] = {
          '/usr/lib/systemd/system/xps-panel-link.service'),
     ),
     'intel_lpmd.service': (
-        ('multi-user.target.wants', 'intel_lpmd.service',
+        ('graphical.target.wants', 'intel_lpmd.service',
+         '/usr/lib/systemd/system/intel_lpmd.service'),
+        ('', 'org.freedesktop.intel_lpmd.service',
          '/usr/lib/systemd/system/intel_lpmd.service'),
     ),
     'switcheroo-control.service': (
@@ -332,6 +334,8 @@ BASE_SERVICES: tuple[tuple[str, str, str], ...] = (
     ('multi-user.target.wants', 'cybexos-boot-started.service',
      '/usr/lib/systemd/system/cybexos-boot-started.service'),
     ('multi-user.target.wants', 'cybexos-lid-guard.service',
+     '/usr/lib/systemd/system/cybexos-lid-guard.service'),
+    ('systemd-logind.service.wants', 'cybexos-lid-guard.service',
      '/usr/lib/systemd/system/cybexos-lid-guard.service'),
     ('NetworkManager.service.wants', 'cybexos-network-defaults.service',
      '/usr/lib/systemd/system/cybexos-network-defaults.service'),
@@ -773,6 +777,12 @@ def kernel_params(
     params = [
         'quiet',
         'splash',
+        'udev.log_level=3',
+        'rd.udev.log_level=3',
+        'systemd.show_status=false',
+        'rd.systemd.show_status=false',
+        'vt.global_cursor_default=0',
+        'loglevel=0',
         'lsm=landlock,lockdown,yama,integrity,apparmor,bpf',
     ]
     hw = cfg['hardware']
@@ -1111,6 +1121,10 @@ def render_nftables_conf(cfg: dict[str, Any]) -> str:
         '                  nd-neighbor-advert, mld-listener-query } accept',
         '    ip6 daddr fe80::/64 udp dport 546 accept',
         '',
+        '    ip saddr 0.0.0.0 ip daddr 255.255.255.255 udp sport 68 udp dport 67 accept',
+        '    ip saddr 10.42.0.0/16 udp dport { 53, 67 } accept',
+        '    ip saddr 10.42.0.0/16 tcp dport 53 accept',
+        '',
         '    tcp dport @tcp_accepted accept',
         '    udp dport @udp_accepted accept',
         '',
@@ -1271,6 +1285,7 @@ def render_sshd_configs(cfg: dict[str, Any]) -> dict[str, str]:
 def render_sysctl_conf() -> str:
     return '\n'.join([
         MANAGED_HEADER.rstrip('\n'),
+        'kernel.kexec_load_disabled = 1',
         'kernel.kptr_restrict = 2',
         'kernel.dmesg_restrict = 1',
         'kernel.perf_event_paranoid = 3',
@@ -1283,6 +1298,64 @@ def render_sysctl_conf() -> str:
         'net.ipv6.conf.default.accept_redirects = 0',
         '',
     ])
+
+
+def render_avahi_conf(*, enable_publishing: bool) -> str:
+    """Render `/etc/avahi/avahi-daemon.conf` (address records only, matching NixOS)."""
+    return '\n'.join([
+        MANAGED_HEADER.rstrip('\n'),
+        '[server]',
+        'use-ipv4=yes',
+        'use-ipv6=yes',
+        '',
+        '[wide-area]',
+        'enable-wide-area=no',
+        '',
+        '[publish]',
+        f'disable-publishing={"no" if enable_publishing else "yes"}',
+        'disable-user-service-publishing=yes',
+        f'publish-addresses={"yes" if enable_publishing else "no"}',
+        'publish-hinfo=no',
+        'publish-workstation=no',
+        'publish-domain=no',
+        '',
+    ])
+
+
+def _spellcheck_language(locale: str) -> str:
+    code = re.split(r'[_.@]', (locale or '').strip(), maxsplit=1)[0].lower()
+    if code and code not in ('c', 'posix') and re.fullmatch(r'[a-z]{2,3}', code):
+        return code
+    return 'en'
+
+
+def _reconcile_browser_policies(root_path: Path, cfg: dict[str, Any]) -> list[str]:
+    """Write Chromium-family SpellcheckLanguage and Chromium managed policies."""
+    written: list[str] = []
+    lang = _spellcheck_language(cfg.get('locale', 'en_US.UTF-8'))
+    locale_policy = json.dumps({'SpellcheckLanguage': [lang]}, indent=2) + '\n'
+    # Separate file from cybexos.json so google-chrome/brave-origin vendor
+    # packages and cybexos-system-apply never conflict on pacman ownership.
+    for rel in (
+        'etc/opt/chrome/policies/managed/cybexos-locale.json',
+        'etc/brave/policies/managed/cybexos-locale.json',
+    ):
+        written.append(_write_managed(root_path, rel, locale_policy, 0o644))
+
+    base_policy_path = root_path / 'usr/share/cybexos/browser/policies.json'
+    chromium_policy: dict[str, Any] = {}
+    if base_policy_path.is_file():
+        loaded = parse(base_policy_path.read_bytes())
+        if isinstance(loaded, dict):
+            chromium_policy.update(loaded)
+    chromium_policy['SpellcheckLanguage'] = [lang]
+    written.append(_write_managed(
+        root_path,
+        'etc/chromium/policies/managed/cybexos.json',
+        json.dumps(chromium_policy, indent=2, sort_keys=True) + '\n',
+        0o644,
+    ))
+    return written
 
 
 def _ensure_pacman_db_symlink(root: Path) -> None:
@@ -1689,6 +1762,19 @@ def _reconcile_service_symlinks(
         else:
             _disable(systemd_user_etc, subdir, name, target)
 
+    # Remove stale multi-user.target link for intel_lpmd.service from earlier releases.
+    _disable(
+        systemd_etc, 'multi-user.target.wants', 'intel_lpmd.service',
+        '/usr/lib/systemd/system/intel_lpmd.service',
+    )
+    # Remove conflicting upstream user unit symlinks enabled by Arch's default
+    # preset on earlier installations (cliphist, hyprsunset, evolution-alarm-notify).
+    for unit_name in ('cliphist.service', 'hyprsunset.service', 'evolution-alarm-notify.service'):
+        _disable(
+            systemd_user_etc, 'graphical-session.target.wants', unit_name,
+            f'/usr/lib/systemd/user/{unit_name}',
+        )
+
     return sorted(set(enabled)), sorted(set(disabled))
 
 
@@ -1718,6 +1804,7 @@ def _cybexos_metadata_files(
         'multi-user.target',
         'NetworkManager.service',
         'display-manager.service',
+        'cybexos-lid-guard.service',
     ]
     reported_units: list[str] = []
     if isinstance(profile_spec, dict):
@@ -2019,11 +2106,12 @@ def _apply_machine_config_inner(
             0o644,
         ))
 
-    # Feature marker files consumed by cybexos-personal-init and flathub.py.
+    # Feature marker files consumed by cybexos-personal-init, flathub.py and cybexos-runtime.
     for feature_key, marker_rel, default_enabled in (
         ('proprietary', 'etc/cybexos/proprietary-enabled', False),
         ('developer', 'etc/cybexos/developer-enabled', False),
         ('flathub', 'etc/cybexos/flathub-enabled', True),
+        ('fingerprint', 'etc/cybexos/fingerprint-enabled', True),
     ):
         marker_path = _safe_path(root_path, marker_rel)
         if cfg['features'].get(feature_key, default_enabled):
@@ -2058,7 +2146,7 @@ def _apply_machine_config_inner(
     written.append(_write_managed(root_path, 'etc/nftables.conf', render_nftables_conf(cfg), 0o600))
     written.append(_write_managed(root_path, 'etc/sysctl.d/90-cybexos.conf', render_sysctl_conf()))
 
-    # mDNS resolution in /etc/nsswitch.conf (paired with avahi-daemon.service).
+    # mDNS resolution in /etc/nsswitch.conf and address-only Avahi publishing.
     nsswitch_path = _safe_path(root_path, 'etc/nsswitch.conf')
     enable_mdns = bool(cfg['features'].get('localNetworkServices', False))
     if enable_mdns or nsswitch_path.is_file():
@@ -2072,6 +2160,13 @@ def _apply_machine_config_inner(
             render_nsswitch_conf(existing_nss, enable_mdns=enable_mdns),
             0o644,
         ))
+    written.append(_write_managed(
+        root_path,
+        'etc/avahi/avahi-daemon.conf',
+        render_avahi_conf(enable_publishing=enable_mdns),
+        0o644,
+    ))
+    written.extend(_reconcile_browser_policies(root_path, cfg))
 
     # Hardware profile modprobe drop-ins & ZBook smartPc opt-out.
     written.extend(_reconcile_modprobe_dropins(
