@@ -74,11 +74,9 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     assert.match(controlGlyph, /color: root\.highlighted \? root\.hoverColor : root\.idleColor/);
     assert.match(control,
         /highlighted:\s*controlButton\.held \|\| controlButton\.hovered/);
-    // The one bar target that rests on a chip (2026-11 review): the Cybex X
-    // at the far right read as a window's close button. It takes the status
-    // group's resting fill, and an accent edge while its drawer is open.
-    assert.match(control, /restFill: Theme\.barChip/);
-    assert.match(control, /border\.width: held \|\| Theme\.glassActive \? 1 : 0\s+border\.color: held \? Theme\.barAccent : Theme\.barStroke/);
+    // Control Center stays chromeless at rest (2026-12 redesign) so the bar
+    // mark blends cleanly into the glass slab and lights up on hover/open.
+    assert.doesNotMatch(control, /restFill:/);
     assert.match(control, /tooltip: I18n\.tr\("Control Center"\)/);
     assert.doesNotMatch(updates, /idleColor:|rebootRecommended/,
         "the available-update icon uses the shared system ink");

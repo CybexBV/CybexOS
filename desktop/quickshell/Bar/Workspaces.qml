@@ -50,7 +50,7 @@ Rectangle {
     property bool indicatorReady: false
     property bool snapRequested: true
 
-    implicitWidth: pips.width + 6 + (layoutChip.visible ? layoutChip.width + 7 : 0)
+    implicitWidth: pips.width + 6 + (root.showLayoutChip ? layoutChip.width + 7 : 0)
     implicitHeight: Theme.chipHeight
     radius: height / 2
     color: Theme.barChip
@@ -355,17 +355,20 @@ Rectangle {
         }
     }
 
+    readonly property bool showLayoutChip: root.activeWorkspace !== null
+        && DesktopWorkspaces.canSetLayout(root.activeWorkspace)
+
     Divider {
         id: layoutRule
         kind: "rule"
-        visible: layoutChip.visible
+        visible: root.showLayoutChip
         x: pips.x + pips.width + 2
         anchors.verticalCenter: parent.verticalCenter
     }
 
     Item {
         id: layoutChip
-        visible: root.activeWorkspace !== null && DesktopWorkspaces.canSetLayout(root.activeWorkspace)
+        visible: root.showLayoutChip
         x: pips.x + pips.width + 7
         // A full pointer cell, like the workspaces beside it.
         width: WorkspaceMotion.CELL_WIDTH
