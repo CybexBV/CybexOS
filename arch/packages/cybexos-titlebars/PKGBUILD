@@ -40,7 +40,7 @@ prepare() {
     return 1
   fi
   rm -rf "$srcdir/titlebars"
-  cp -r "$srcdir/omarchy-hyprland-titlebars-$_revision" "$srcdir/titlebars"
+  cp -R "$srcdir/omarchy-hyprland-titlebars-$_revision" "$srcdir/titlebars"
   patch -d "$srcdir/titlebars" -p1 <"$srcdir/CybexOS/desktop/hypr/titlebars-native-057.patch"
 }
 

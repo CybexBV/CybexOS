@@ -788,15 +788,22 @@ post_upgrade
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
         def extract(*args):
-            self.assertEqual(args, ('bsdtar', '-xf', 'ardia.tar.xz', '-C', str(work / 'pkg'),
-                                    '--exclude=ardia/lib/ardia/chrome-sandbox', '--',
-                                    'ardia/lib', 'ardia/share/applications', 'ardia/share/icons'))
-            tree = work / 'pkg/ardia'
-            for binary in ('ardia', 'ardia-launch'):
-                write(tree / 'lib/ardia' / binary, 'binary')
-            write(tree / 'share/icons/hicolor/256x256/apps/ardia.png', 'icon')
-            write(tree / 'share/applications/ardia.desktop',
-                  '[Desktop Entry]\nExec=ardia %U\nIcon=ardia\nStartupWMClass=ardia\n')
+            if args[:2] == ('bsdtar', '-xf') and args[2] == 'ardia.tar.xz':
+                self.assertEqual(args, ('bsdtar', '-xf', 'ardia.tar.xz', '-C', str(work / 'pkg'),
+                                        '--exclude=ardia/lib/ardia/chrome-sandbox',
+                                        '--exclude=ardia/lib/ardia/libqt5_shim.so',
+                                        '--exclude=ardia/lib/ardia/ardia-update-verify', '--',
+                                        'ardia/lib', 'ardia/share/applications', 'ardia/share/icons'))
+                tree = work / 'pkg/ardia'
+                for binary in ('ardia', 'ardia-launch'):
+                    write(tree / 'lib/ardia' / binary, 'binary')
+                write(tree / f'lib/ardia/cli/ardia-cli-{recipe["version"]}-linux-x64.tar.gz', 'cli-tar')
+                write(tree / 'share/icons/hicolor/256x256/apps/ardia.png', 'icon')
+                write(tree / 'share/applications/ardia.desktop',
+                      '[Desktop Entry]\nExec=ardia %U\nIcon=ardia\nStartupWMClass=ardia\n')
+            else:
+                dest = Path(args[args.index('-C') + 1])
+                write(dest / 'bin/ardia', '#!/bin/sh\n', 0o755)
 
         layout = self.tool['lay_out']
         with mock.patch.dict(layout.__globals__, run=extract):
@@ -807,11 +814,32 @@ post_upgrade
         self.assertEqual(entry['Desktop Entry']['Actions'], 'new-private-window;')
         self.assertEqual(entry['Desktop Action new-private-window']['Exec'], '/usr/bin/ardia --incognito')
         self.assertIn('exec /usr/lib/ardia/ardia-launch "$@"', (pkg / 'usr/bin/ardia').read_text())
+        self.assertEqual(os.readlink(pkg / 'usr/bin/ardia-cli'), '/usr/lib/ardia-cli/current/bin/ardia')
+        self.assertFalse((pkg / 'usr/lib/ardia/cli').exists())
+        self.assertIn('echo managed', (pkg / 'usr/lib/ardia/ardia-update').read_text())
         self.assertEqual((pkg / 'usr/lib/ardia/package-manager').read_text(), 'pacman\n')
         self.assertNotIn('setuid', recipe['install'])
         profile = (pkg / 'etc/apparmor.d/cybexos.ardia').read_text()
         self.assertIn('profile ardia /usr/lib/ardia/ardia ', profile)
         self.assertIn('userns,', profile)
+
+    def test_brave_and_chrome_vendor_recipes_use_wayland_icons_and_chromium_native_messaging(self):
+        recipes = self.tool['load_recipes']((VENDOR,))
+        chrome_args = recipes['chrome']['install']['wrappers'][0]['args']
+        self.assertIn('--ozone-platform=wayland', chrome_args)
+        self.assertIn('--enable-wayland-ime', chrome_args)
+        brave = recipes['brave-origin']['install']
+        file_paths = {entry['path'] for entry in brave['files']}
+        self.assertIn('etc/chromium/native-messaging-hosts/com.1password.1password.json', file_paths)
+        self.assertIn('etc/chromium/native-messaging-hosts/com.anthropic.claude_code_browser_extension.json', file_paths)
+        self.assertNotIn('etc/brave/native-messaging-hosts/com.1password.1password.json', file_paths)
+        self.assertEqual(brave['icons']['name'], 'brave-browser')
+        self.assertIn('brave-origin', brave['icons'].get('aliases', []))
+        self.assertIn(
+            ['usr/share/gnome-control-center/default-apps/brave-origin.xml',
+             'usr/share/gnome-control-center/default-apps/brave-browser.xml'],
+            brave['renames'],
+        )
 
     def test_recipes_are_pinned_and_never_built_into_the_repository(self):
         allowed = set(ALLOWLIST['allowedPackages'])

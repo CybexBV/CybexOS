@@ -95,7 +95,7 @@ package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build-images"
 
   install -d "$runtime" "$pkgdir/usr/bin" "$lib"
-  cp -r desktop/quickshell desktop/hypr "$runtime/"
+  cp -R desktop/quickshell desktop/hypr "$runtime/"
   qs="$runtime/quickshell"
   for shader in "$qs"/Shaders/*.frag; do
     /usr/lib/qt6/bin/qsb --qt6 --silent -o "$shader.qsb" "$shader"
@@ -128,21 +128,21 @@ QML
   # Never bytecode for QML or JavaScript here (90-cybexos-qmlc-compile.hook).
   find "$runtime" \( -name '*.qmlc' -o -name '*.jsc' -o -name '*.aotstats' \) -delete
 
-  cp -r desktop/defaults "$share/"
-  cp -r "$srcdir/lazyvim-starter" "$share/defaults/nvim"
+  cp -R desktop/defaults "$share/"
+  cp -R "$srcdir/lazyvim-starter" "$share/defaults/nvim"
   rm -rf "$share/defaults/nvim/.git"
   install -Dm644 assets/EDM115-newline2.omp.json "$share/defaults/prompt.json"
   install -Dm644 -t "$share/fastfetch" assets/brand/ascii/*
-  sed -i "s|@CYBEXOS_FASTFETCH@|/usr/share/cybexos/fastfetch/cybexos-large.fastfetch.txt|" \
-    "$share/defaults/fastfetch.jsonc"
+  sed -i -e "s|@CYBEXOS_FASTFETCH@|/usr/share/cybexos/fastfetch/cybexos-large.fastfetch.txt|" \
+    -e 's|" OS"|" OS"|' "$share/defaults/fastfetch.jsonc"
   install -Dm644 -t "$share/software" desktop/software/catalogue.json \
     desktop/software/arch-packages.json \
     desktop/software/marks/THIRD_PARTY_LICENSES.md
-  cp -r desktop/software/icons "$share/software/"
-  cp -r assets/brand "$share/"
+  cp -R desktop/software/icons "$share/software/"
+  cp -R assets/brand "$share/"
 
   install -d "$pkgdir/usr/share/icons" "$pkgdir/usr/share/applications"
-  cp -r desktop/icons/hicolor "$pkgdir/usr/share/icons/"
+  cp -R desktop/icons/hicolor "$pkgdir/usr/share/icons/"
   install -Dm644 -t "$pkgdir/usr/share/applications" desktop/*.desktop
   install -Dm644 arch/system/wayland-sessions/cybexos.desktop \
     "$pkgdir/usr/share/wayland-sessions/cybexos.desktop"

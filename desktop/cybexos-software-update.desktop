@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Software Update
-Comment=Review and install Cybex OS and NixOS system updates
+Comment=Review and install Cybex OS and system updates
 Exec=cybexos-software-update
 Icon=cybexos
 Type=Application

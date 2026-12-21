@@ -13,7 +13,9 @@ SettingsGroup {
     ValueRow {
         width: parent.width
         label: I18n.tr("Boot menu")
-        hint: Updates.deployment.recovery || I18n.tr("Earlier recovery points are in the boot menu: press Esc while the computer starts. Each one is a NixOS system generation.")
+        hint: Updates.deployment.recovery || (OsBase.arch
+            ? I18n.tr("Earlier recovery points are in the boot menu: press Esc while the computer starts. Each one is a system snapshot.")
+            : I18n.tr("Earlier recovery points are in the boot menu: press Esc while the computer starts. Each one is a NixOS system generation."))
         SettingsAction { text: I18n.tr("Update history"); onTriggered: Updates.openRecoveryPoints() }
     }
 }

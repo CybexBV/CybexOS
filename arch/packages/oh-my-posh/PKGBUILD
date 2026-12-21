@@ -32,7 +32,7 @@ build() {
 package() {
   install -Dm755 "$srcdir/oh-my-posh-bin" "$pkgdir/usr/bin/oh-my-posh"
   install -d "$pkgdir/usr/share/oh-my-posh"
-  cp -r "$srcdir/oh-my-posh/themes" "$pkgdir/usr/share/oh-my-posh/themes"
+  cp -R "$srcdir/oh-my-posh/themes" "$pkgdir/usr/share/oh-my-posh/themes"
   local file
   for file in COPYING LICENSE; do
     if [[ -f $srcdir/oh-my-posh/$file ]]; then

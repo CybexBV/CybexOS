@@ -69,9 +69,18 @@
         "usr"
       ]
     ],
+    "extract": [
+      {
+        "glob": "usr/lib/ardia/cli/ardia-cli-*-linux-x64.tar.gz",
+        "into": "usr/lib/ardia-cli/current",
+        "strip": 1,
+        "removeDir": "usr/lib/ardia/cli"
+      }
+    ],
     "require": [
       "usr/lib/ardia/ardia",
       "usr/lib/ardia/ardia-launch",
+      "usr/lib/ardia-cli/current/bin/ardia",
       "usr/share/icons/hicolor/256x256/apps/ardia.png"
     ],
     "wrappers": [
@@ -80,10 +89,18 @@
         "exec": "/usr/lib/ardia/ardia-launch"
       }
     ],
+    "links": {
+      "usr/bin/ardia-cli": "/usr/lib/ardia-cli/current/bin/ardia"
+    },
     "files": [
       {
         "path": "usr/lib/ardia/package-manager",
         "text": "pacman\n"
+      },
+      {
+        "path": "usr/lib/ardia/ardia-update",
+        "mode": "0755",
+        "text": "#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = kind ] || exit 1\necho managed\n"
       },
       {
         "path": "etc/apparmor.d/cybexos.ardia",
@@ -107,7 +124,9 @@
       }
     ],
     "exclude": [
-      "ardia/lib/ardia/chrome-sandbox"
+      "ardia/lib/ardia/chrome-sandbox",
+      "ardia/lib/ardia/libqt5_shim.so",
+      "ardia/lib/ardia/ardia-update-verify"
     ]
   }
 }

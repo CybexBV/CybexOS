@@ -155,7 +155,7 @@ TOOLS = {
                        "their account only), and nothing installs until they press Install. id is a Flathub id "
                        "from software_search. reason is one short sentence, in the person's language, on what "
                        "the app lets them do for what they asked; it is shown under their question. One app "
-                       "per call. NixOS apps go through cybex apps install --json instead.",
+                       "per call. System apps go through cybex apps install --json instead.",
         "schema": _schema({"id": {"type": "string"}, "reason": {"type": "string"}, "name": {"type": "string"}},
                           ["id", "reason"]),
     },

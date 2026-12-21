@@ -37,7 +37,7 @@ package() {
   local script name unit
 
   install -d "$lib/python" "$lib/bin" "$pkgdir/usr/bin"
-  cp -r lifecycle/cybexos "$lib/python/"
+  cp -R lifecycle/cybexos "$lib/python/"
   find "$lib/python" -name __pycache__ -prune -exec rm -rf {} +
   python -m compileall -q -s "$pkgdir" -p / --invalidation-mode unchecked-hash "$lib/python/cybexos"
 
@@ -56,12 +56,12 @@ WRAPPER
 
   install -Dm644 lifecycle/completions/cybex.fish "$pkgdir/usr/share/fish/vendor_completions.d/cybex.fish"
   install -d "$share"
-  cp -r agent-skills/cybexos "$share/skill"
+  cp -R agent-skills/cybexos "$share/skill"
   # The release that installed this skill; cybex doctor compares the
   # person's own copy with it.
   printf '%s\n' "$pkgver" >"$share/skill/VERSION"
-  cp -r tests/lib "$share/lib"
-  cp -r tests/desktop-smoke "$share/desktop-smoke"
+  cp -R tests/lib "$share/lib"
+  cp -R tests/desktop-smoke "$share/desktop-smoke"
   install -Dm644 desktop/runtime-compatibility.json "$share/desktop-compatibility.json"
   find "$share" -name __pycache__ -prune -exec rm -rf {} +
 

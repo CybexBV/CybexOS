@@ -27,7 +27,7 @@ package() {
   cd "$srcdir/CybexOS" || return 1
   local lib="$pkgdir/usr/lib/cybexos/assistant"
   install -d "$lib" "$pkgdir/usr/bin"
-  cp -r desktop/assistant/cybexos_assistant "$lib/"
+  cp -R desktop/assistant/cybexos_assistant "$lib/"
   find "$lib" -name __pycache__ -prune -exec rm -rf {} +
   python -m compileall -q -s "$pkgdir" -p / --invalidation-mode unchecked-hash "$lib"
   cat >"$pkgdir/usr/bin/cybexos-assistant" <<'WRAPPER'

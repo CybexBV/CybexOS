@@ -674,7 +674,15 @@ def command_install(events_path, out, interactive=False, plan_path=None):
             out.line("Available firmware updates:")
             for planned in plan:
                 out.line("  " + planned.label)
-            out.line("Firmware cannot be rolled back with NixOS generations. Keep external power connected.")
+            is_arch_base = False
+            try:
+                with open("/etc/cybexos/release.json", encoding="utf-8") as stream:
+                    rel_data = json.load(stream)
+                is_arch_base = isinstance(rel_data, dict) and rel_data.get("base") == "arch"
+            except (OSError, ValueError):
+                pass
+            rollback_noun = "system snapshots" if is_arch_base else "NixOS generations"
+            out.line(f"Firmware cannot be rolled back with {rollback_noun}. Keep external power connected.")
             try:
                 approved = input("Install these firmware updates? [y/N] ").strip().lower() in ("y", "yes")
             except (EOFError, KeyboardInterrupt):
