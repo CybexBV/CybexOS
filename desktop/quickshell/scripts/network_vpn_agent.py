@@ -327,7 +327,7 @@ class Activation:
                 import gi
                 gi.require_version('GLibUnix', '2.0')
                 from gi.repository import GLibUnix
-                signal_add = GLibUnix.signal_add_full
+                signal_add = getattr(GLibUnix, 'signal_add', None) or GLibUnix.signal_add_full
             except (ImportError, AttributeError, ValueError):
                 signal_add = GLib.unix_signal_add
             for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
