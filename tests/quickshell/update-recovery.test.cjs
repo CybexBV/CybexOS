@@ -7,14 +7,18 @@ const read = file => fs.readFileSync(path.join(shellDir, file), "utf8");
 const H = load("UpdatesHelpers.js");
 const available = { upstream: { state: "available", available: "new revision" }, cybexos: { state: "unavailable" } };
 
-test("updater status polling slows only when its window and worker are idle", () => {
+test("updater status stops polling when closed and idle and watches state files instead", () => {
     for (const state of ["idle", "done", "ready", "awaiting-boot", "failed", "unavailable"])
-        assert.equal(H.statusPollInterval(false, false, state), 30000, state);
+        assert.equal(H.statusPollInterval(false, false, state), 0, state);
     assert.equal(H.statusPollInterval(true, false, "idle"), 2000, "visible status remains responsive");
     assert.equal(H.statusPollInterval(false, true, "building"), 2000, "background progress remains responsive");
     assert.equal(H.statusPollInterval(false, true, "idle"), 2000, "queued requests keep the fast cadence");
     assert.equal(H.statusPollInterval(false, false, "awaiting-login"), 2000,
         "boot confirmation and its result retain the fast cadence");
+    const qml = read("Common/Updates.qml");
+    for (const name of ["status.json", "update-request.json", "update-automatic.json", "update-channel.json"])
+        assert.match(qml, new RegExp(`systemStateDir\\s*\\+\\s*"/${name.replace(".", "\\.")}"`), name);
+    assert.match(qml, /running:\s*root\.statusPollMs\s*>\s*0/);
 });
 
 test("progress distinguishes compilation from measured downloads and handles old workers", () => {

@@ -1296,6 +1296,14 @@ def render_sysctl_conf() -> str:
         'net.ipv4.conf.default.accept_redirects = 0',
         'net.ipv6.conf.all.accept_redirects = 0',
         'net.ipv6.conf.default.accept_redirects = 0',
+        'vm.swappiness = 180',
+        'vm.page-cluster = 0',
+        'vm.watermark_boost_factor = 0',
+        'vm.watermark_scale_factor = 125',
+        'vm.dirty_background_bytes = 67108864',
+        'vm.dirty_bytes = 268435456',
+        'net.core.default_qdisc = fq',
+        'net.ipv4.tcp_congestion_control = bbr',
         '',
     ])
 

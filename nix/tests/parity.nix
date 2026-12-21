@@ -30,6 +30,23 @@ let
       policy = builtins.fromJSON c.environment.etc."cybexos/maintenance.json".text;
       timer = c.systemd.timers.cybexos-maintenance-auto.timerConfig;
       genericGC = c.nix.gc.automatic;
+      optimise = c.nix.optimise.automatic;
+      optimiseDates = c.nix.optimise.dates;
+      autoOptimiseStore = c.nix.settings.auto-optimise-store;
+    };
+    tuning = {
+      sysctl = {
+        "vm.swappiness" = c.boot.kernel.sysctl."vm.swappiness";
+        "vm.page-cluster" = c.boot.kernel.sysctl."vm.page-cluster";
+        "vm.watermark_boost_factor" = c.boot.kernel.sysctl."vm.watermark_boost_factor";
+        "vm.watermark_scale_factor" = c.boot.kernel.sysctl."vm.watermark_scale_factor";
+        "vm.dirty_background_bytes" = c.boot.kernel.sysctl."vm.dirty_background_bytes";
+        "vm.dirty_bytes" = c.boot.kernel.sysctl."vm.dirty_bytes";
+        "net.core.default_qdisc" = c.boot.kernel.sysctl."net.core.default_qdisc";
+        "net.ipv4.tcp_congestion_control" = c.boot.kernel.sysctl."net.ipv4.tcp_congestion_control";
+      };
+      kernelModules = c.boot.kernelModules;
+      rootMountOptions = c.fileSystems."/".options;
     };
     titlebars = toString c.environment.etc."cybexos/titlebars.so".source;
     updater = toString c.cybexos.updaterPackage;
@@ -297,6 +314,21 @@ assert pam.services.passwd.rules.password.unix.order < pam.services.passwd.rules
 assert installed.maintenance.policy == { automatic = true; keepConfirmed = 5; keepDays = 30; };
 assert installed.maintenance.timer.OnCalendar == "weekly";
 assert !installed.maintenance.genericGC;
+assert installed.maintenance.optimise && installed.maintenance.optimiseDates == [ "weekly" ];
+assert !installed.maintenance.autoOptimiseStore;
+assert !installer.nix.settings.auto-optimise-store;
+assert installed.tuning.sysctl == {
+  "vm.swappiness" = 180;
+  "vm.page-cluster" = 0;
+  "vm.watermark_boost_factor" = 0;
+  "vm.watermark_scale_factor" = 125;
+  "vm.dirty_background_bytes" = 67108864;
+  "vm.dirty_bytes" = 268435456;
+  "net.core.default_qdisc" = "fq";
+  "net.ipv4.tcp_congestion_control" = "bbr";
+};
+assert lib.all (name: builtins.elem name installed.tuning.kernelModules) [ "tcp_bbr" "sch_fq" ];
+assert installed.tuning.rootMountOptions == [ "noatime" ];
 assert builtins.elem nixpkgs.outPath inputSources;
 assert builtins.sort builtins.lessThan inputNarHashes == builtins.sort builtins.lessThan lockedNarHashes;
 assert builtins.length inputSources == builtins.length (nixpkgs.lib.unique inputSources);

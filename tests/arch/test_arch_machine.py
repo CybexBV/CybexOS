@@ -910,9 +910,21 @@ class ArchMachineTests(unittest.TestCase):
         cfg['hardware']['xps'].update({'enable': True, 'sku': '0DB9'})
         machine.apply_machine_config(self.root, machine_json=cfg)
 
-        # Fingerprint marker, kexec hardening, quiet boot cmdline, hotspot nftables.
+        # Fingerprint marker, kexec hardening, performance sysctls, quiet boot cmdline, hotspot nftables.
         self.assertTrue((self.root / 'etc/cybexos/fingerprint-enabled').is_file())
-        self.assertIn('kernel.kexec_load_disabled = 1', (self.root / 'etc/sysctl.d/90-cybexos.conf').read_text())
+        sysctl_text = (self.root / 'etc/sysctl.d/90-cybexos.conf').read_text()
+        for expected in (
+            'kernel.kexec_load_disabled = 1',
+            'vm.swappiness = 180',
+            'vm.page-cluster = 0',
+            'vm.watermark_boost_factor = 0',
+            'vm.watermark_scale_factor = 125',
+            'vm.dirty_background_bytes = 67108864',
+            'vm.dirty_bytes = 268435456',
+            'net.core.default_qdisc = fq',
+            'net.ipv4.tcp_congestion_control = bbr',
+        ):
+            self.assertIn(expected, sysctl_text)
         self.assertIn('10.42.0.0/16', (self.root / 'etc/nftables.conf').read_text())
         params = machine.kernel_params(cfg)
         for expected in ('udev.log_level=3', 'systemd.show_status=false', 'vt.global_cursor_default=0', 'loglevel=0'):

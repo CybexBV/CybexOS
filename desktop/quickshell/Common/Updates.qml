@@ -57,6 +57,8 @@ Singleton {
     // machine. While it is unreadable nothing is announced, rather than the
     // same release on every start.
     readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/cybexos"
+    readonly property string systemStateDir: Quickshell.env("CYBEXOS_STATE_DIR") || "/var/lib/cybexos"
+    property bool statusRefreshQueued: false
     property string announced: ""
     property bool announcedLoaded: false
 
@@ -434,8 +436,18 @@ Singleton {
             }
             root.maybePrepare();
             root.maybeAnnounce();
+            if (root.statusRefreshQueued) {
+                root.statusRefreshQueued = false;
+                Qt.callLater(root.refreshStatus);
+            }
         }
-        onFailed: message => { root.statusError = message; }
+        onFailed: message => {
+            root.statusError = message;
+            if (root.statusRefreshQueued) {
+                root.statusRefreshQueued = false;
+                Qt.callLater(root.refreshStatus);
+            }
+        }
     }
     FileView {
         id: componentsFile
@@ -539,10 +551,52 @@ Singleton {
     Component.onCompleted: {
         if (FirstFrame.passed) runStartupFetch();
     }
+    // Watch the updater's public state files instead of polling every 30 s
+    // while idle and closed. preload: false avoids reading or logging missing
+    // files on a fresh machine.
+    FileView {
+        path: root.systemStateDir + "/status.json"
+        watchChanges: true
+        printErrors: false
+        preload: false
+        onFileChanged: statusWatchDebounce.restart()
+    }
+    FileView {
+        path: root.systemStateDir + "/update-request.json"
+        watchChanges: true
+        printErrors: false
+        preload: false
+        onFileChanged: statusWatchDebounce.restart()
+    }
+    FileView {
+        path: root.systemStateDir + "/update-automatic.json"
+        watchChanges: true
+        printErrors: false
+        preload: false
+        onFileChanged: statusWatchDebounce.restart()
+    }
+    FileView {
+        path: root.systemStateDir + "/update-channel.json"
+        watchChanges: true
+        printErrors: false
+        preload: false
+        onFileChanged: statusWatchDebounce.restart()
+    }
     Timer {
-        interval: Helpers.statusPollInterval(root.appOpen, root.runActive, root.deployment.state)
+        id: statusWatchDebounce
+        interval: 150
+        onTriggered: {
+            if (!root.startupFetched) return;
+            if (poll.busy) root.statusRefreshQueued = true;
+            else root.refreshStatus();
+        }
+    }
+    readonly property int statusPollMs: Helpers.statusPollInterval(root.appOpen, root.runActive, root.deployment.state)
+    Timer {
+        interval: Math.max(1000, root.statusPollMs)
         repeat: true
-        running: !Activity.idle || root.runActive || root.deployment.state === "awaiting-login"
+        running: root.statusPollMs > 0
+            && (!Activity.idle || root.runActive || root.deployment.state === "awaiting-login")
         onTriggered: root.refreshStatus()
     }
     Connections {
