@@ -81,7 +81,8 @@ test("looknfeel's vendor colours are the theme for the default dark tokens", () 
     }
     // Windows carry a 1 px neutral rim and drop shadows only when floating.
     assert.match(vendor, /\bborder_size = 1,/);
-    assert.match(vendor, /shadow = \{ enabled = true, range = 20, render_power = 3,/);
+    assert.match(vendor, /rounding_power = 4\.0,/);
+    assert.match(vendor, /shadow = \{ enabled = true, range = 28, render_power = 3,/);
     assert.match(template,
         /hl\.window_rule\(\{\s*name = "tiled-no-shadow",\s*match = \{\s*float = false\s*\},\s*no_shadow = true\s*\}\)/);
     for (const tokens of [darkTokens(), lightTokens()]) {
@@ -285,7 +286,7 @@ assert(hl.get_config("decoration.blur.passes") == 1, "power saver survives a liv
 assert(hl.get_config("animations.enabled") == false)
 assert(layer_rules["quickshell-blur"].enabled == true)
 cybexos_power_saver(false)
-assert(hl.get_config("decoration.blur.passes") == 1)`, {
+assert(hl.get_config("decoration.blur.passes") == 3)`, {
         [THEME]: render(lightTokens()),
         ".config/cybexos/shell.json": '{"v": 23, "glassEnabled": true}',
     });

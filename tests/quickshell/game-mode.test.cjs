@@ -161,7 +161,7 @@ cybexos_game_mode(true)
 cybexos_power_saver(false)
 assert(get("animations.enabled") == false and in_game_mode())
 cybexos_game_mode(false)
-assert(get("animations.enabled") == true and get("decoration.blur.passes") == 1)
+assert(get("animations.enabled") == true and get("decoration.blur.passes") == 3)
 `);
 });
 

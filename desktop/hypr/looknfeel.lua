@@ -1,26 +1,29 @@
 -- Keep compositor blur in step with the shell's persisted glass setting from
 -- the first frame. Quickshell updates the named rule below at runtime; this
 -- lightweight read covers compositor reloads and restarts before the shell has
--- a reason to emit a setting change. Without a stored choice glass is off, as
+-- a reason to emit a setting change. Without a stored choice glass is on, as
 -- it is in the shell's defaults. High contrast turns glass off in the shell
 -- (Theme.glassActive, Settings.applyGlassEffect), so it turns blur off here
 -- too; reading glassEnabled alone brought blur back on every reload.
 local function persisted_glass_enabled()
   local home = os.getenv("HOME")
-  if not home then return false end
+  if not home then return true end
 
   local file = io.open(home .. "/.config/cybexos/shell.json", "r")
   if not file then
     file = io.open(home .. "/.local/state/quickshell/shell-settings.json", "r")
   end
-  if not file then return false end
+  if not file then return true end
   local contents = file:read("*a")
   file:close()
 
-  local function enabled(key)
-    return contents:match('[,{]%s*"' .. key .. '"%s*:%s*(%a+)') == "true"
+  local function flag(key, default)
+    local value = contents:match('[,{]%s*"' .. key .. '"%s*:%s*(%a+)')
+    if value == "true" then return true end
+    if value == "false" then return false end
+    return default
   end
-  return enabled("glassEnabled") and not enabled("highContrast")
+  return flag("glassEnabled", true) and not flag("highContrast", false)
 end
 
 -- Settings -> Appearance -> Pointer: hiding the pointer while typing and after
@@ -59,22 +62,24 @@ hl.config({
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
-    col = { active_border = "rgb(666561)", inactive_border = "rgb(3a3936)" },
+    col = { active_border = "rgb(6b6e76)", inactive_border = "rgb(2a2e37)" },
   },
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
   decoration = {
-    -- Match Quickshell's Theme.hugCornerSize so tiled window corners continue
-    -- the menubar's inverted edge curve at the reserved boundary.
+    -- Match Quickshell's Theme.hugCornerSize with Apple-style continuous
+    -- superellipse corners (rounding_power = 4.0).
     rounding = 16,
-    -- Blur separates translucent surfaces from the wallpaper. One pass keeps
-    -- compositing work down on high-resolution, high-refresh-rate displays;
-    -- vibrancy stands in for the design's saturate(1.7).
+    rounding_power = 4.0,
+    -- Multi-pass frosted glass blur separates translucent surfaces from the
+    -- wallpaper with creamy macOS vibrancy; power saver steps down to 1 pass
+    -- automatically (cybexos_power_saver).
     blur = {
-      enabled = true, size = 6, passes = 1, new_optimizations = true,
-      vibrancy = 0.25, noise = 0.012,
+      enabled = true, size = 8, passes = 3, new_optimizations = true,
+      ignore_opacity = true, vibrancy = 0.35, vibrancy_darkness = 0.14,
+      noise = 0.015, contrast = 1.05, brightness = 0.96, popups = true,
     },
-    shadow = { enabled = true, range = 20, render_power = 3, color = "rgba(00000080)" },
+    shadow = { enabled = true, range = 28, render_power = 3, color = "rgba(00000099)" },
   },
   animations = { enabled = true },
   -- SDDM owns crash recovery: a new desktop requires a new authenticated login.
@@ -93,16 +98,16 @@ hl.config({
   },
   group = {
     col = {
-      border_active = "rgb(60a5fa)", border_inactive = "rgb(3a3936)",
-      border_locked_active = "rgb(ff8f8f)", border_locked_inactive = "rgb(3a3936)",
+      border_active = "rgb(52b4ff)", border_inactive = "rgb(2a2e37)",
+      border_locked_active = "rgb(ff8fa0)", border_locked_inactive = "rgb(2a2e37)",
     },
     groupbar = {
       col = {
-        active = "rgb(60a5fa)", inactive = "rgb(3a3936)",
-        locked_active = "rgb(ff8f8f)", locked_inactive = "rgb(3a3936)",
+        active = "rgb(52b4ff)", inactive = "rgb(2a2e37)",
+        locked_active = "rgb(ff8fa0)", locked_inactive = "rgb(2a2e37)",
       },
-      text_color = "rgb(f2f0ea)", text_color_inactive = "rgb(b3afa4)",
-      text_color_locked_active = "rgb(f2f0ea)", text_color_locked_inactive = "rgb(b3afa4)",
+      text_color = "rgb(f4f7fc)", text_color_inactive = "rgb(c2cad8)",
+      text_color_locked_active = "rgb(f4f7fc)", text_color_locked_inactive = "rgb(c2cad8)",
     },
   },
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
@@ -253,15 +258,15 @@ hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.
 hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 1.0 }, { 0.36, 1.0 } } })
 hl.curve("cybexExit", { type = "bezier", points = { { 0.4, 0.0 }, { 1.0, 1.0 } } })
 hl.animation({ leaf = "windows", enabled = true, speed = 3, bezier = "cybexEnter" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, bezier = "cybexSpring", style = "popin 92%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 2, bezier = "cybexExit", style = "popin 90%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.8, bezier = "cybexSpring", style = "popin 94%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "cybexExit", style = "popin 94%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.0, bezier = "cybexGlide" })
 hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
 hl.animation({ leaf = "fade", enabled = true, speed = 2.5, bezier = "cybexEnter" })
 hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.4, bezier = "cybexEnter" })
 hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "cybexGlide", style = "slidefade 10%" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.2, bezier = "cybexGlide", style = "slidefade 8%" })
 hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.2, bezier = "cybexEnter", style = "slidefadevert -8%" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would

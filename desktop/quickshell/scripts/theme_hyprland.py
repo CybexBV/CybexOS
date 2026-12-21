@@ -43,9 +43,10 @@ def config(tokens):
     table for the default dark tokens; a test keeps the two equal."""
     colors = tokens['colors']
     accent, stroke, red = rgb(colors['accent']), rgb(colors['stroke']), rgb(colors['red'])
-    # A 1 px neutral rim separates tiled and floating windows without turning
-    # the active pane into an accent frame. Grouped tabs keep the accent.
-    active_border = rgb(theme_tokens.mix(colors['stroke'], colors['text'], 0.24))
+    # A 1 px neutral machined-glass rim separates tiled and floating windows
+    # without turning the active pane into an accent frame. Grouped tabs keep
+    # the accent.
+    active_border = rgb(theme_tokens.mix(colors['stroke'], colors['text'], 0.32))
     borders = {'active_border': active_border, 'inactive_border': stroke}
     group = {
         'border_active': accent, 'border_inactive': stroke,
@@ -64,10 +65,10 @@ def config(tokens):
         'text_color_locked_active': text, 'text_color_locked_inactive': muted,
     }
     # Floating windows cast a wide soft drop shadow (tiled windows disable
-    # shadows in looknfeel.lua). Use neutral translucent black in dark mode
+    # shadows in looknfeel.lua). Use plush translucent black in dark mode
     # and a light touch of the text ink in light mode.
     if tokens['mode'] == 'dark':
-        shadow = rgba('#000000', 0x80 / 255)
+        shadow = rgba('#000000', 0x99 / 255)
     else:
         shadow = rgba(colors['text'], 0x28 / 255)
     return {
