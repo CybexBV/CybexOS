@@ -2216,6 +2216,7 @@ class ArchStagingEngine:
                                     remove_features.append(pkg)
                                     effective_remove.append(pkg)
 
+                vendors = list(add_vendor or [])
                 needs_repo_sync = (
                     scope != 'local'
                     or bool(effective_add)
@@ -2423,7 +2424,9 @@ class ArchStagingEngine:
                                         tmp_files=staging_tmp_files,
                                     )
 
-                            vendors = list(add_vendor or [])
+                            for app in arch_software.vendor_group_upgrades(candidate_path):
+                                if app not in vendors:
+                                    vendors.append(app)
                             if vendors:
                                 self._run_vendor_install(
                                     candidate_path,
@@ -2656,7 +2659,7 @@ class ArchStagingEngine:
                             'managedFeatures': next_managed_features,
                             'conflictResolution': conflict_resolution,
                             'software': software,
-                            'vendorInstalled': list(add_vendor or []),
+                            'vendorInstalled': vendors,
                             'packageChanges': package_changes,
                             'highlights': highlights,
                             'firmware': device_fw,

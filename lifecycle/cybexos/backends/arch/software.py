@@ -454,6 +454,33 @@ def load_vendor_recipes(
     return recipes
 
 
+def vendor_group_upgrades(root: Path) -> list[str]:
+    """Repackage installed helpers when the same vendor version gains fixed groups.
+
+    Pacman's -Su cannot see local packages. Only update our own packages,
+    after any explicit removals, using the candidate's signed recipes.
+    """
+    recipes = load_vendor_recipes([root / 'usr/share/cybexos/vendor'])
+    upgrades = []
+    for key, recipe in recipes.items():
+        if key != recipe['id'] or not any('gid' in g for g in recipe.get('install', {}).get('groups', [])):
+            continue
+        name = vendor_package_name(recipe)
+        if not (root / f'usr/lib/sysusers.d/cybexos-vendor-{name}.conf').is_file():
+            continue
+        version = recipe['version'].replace('-', '_')
+        release = recipe['package'].get('pkgrel', 1)
+        for desc in (root / PACMAN_LOCAL_REL).glob(f'{name}-{version}-*/desc'):
+            fields = parse_pacman_desc(desc.read_text())
+            if fields.get('NAME') != [name] or fields.get('PACKAGER') != ['Cybex OS vendor installer']:
+                continue
+            previous, _, number = fields['VERSION'][0].rpartition('-')
+            if previous == version and number.isdigit() and int(number) < release:
+                upgrades.append(key)
+                break
+    return sorted(upgrades)
+
+
 def load_arch_mapping(source: str | Path | None = None) -> dict[str, str | None]:
     """Load `arch-packages.json` mapping Nix attribute -> Arch package name (or null)."""
     mapping = dict(DEFAULT_NIX_TO_ARCH)
