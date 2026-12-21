@@ -10,7 +10,7 @@ AppWindow {
 
     title: "Cybex OS Software" // i18n: untranslated (compositor identity)
     open: Software.open
-    color: Theme.panelSurface
+    color: Theme.appSurface
     // The window opens on the focused output; size it for that one.
     readonly property var output: Screens.focused
     implicitWidth: Math.min(Theme.scaled(1100, Theme.contentScale),

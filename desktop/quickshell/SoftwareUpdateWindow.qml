@@ -9,7 +9,7 @@ AppWindow {
 
     title: "Software Update" // i18n: untranslated (compositor identity)
     open: Updates.appOpen
-    color: Theme.panelSurface
+    color: Theme.appSurface
     implicitWidth: Math.min(Theme.scaled(720, Theme.contentScale),
         screen ? screen.width - Theme.panelPadding * 2 : 720)
     implicitHeight: Math.min(Theme.scaled(700),

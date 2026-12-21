@@ -663,6 +663,17 @@ PopoutPanel {
         color: Theme.hairlineSoft
     }
 
+    // Crisp macOS-style studio canvas behind the right-hand Settings pane so
+    // dense forms and descriptions stay completely readable over any window
+    // while the left sidebar carries the frosted glass depth.
+    Rectangle {
+        x: root.navWidth + 1
+        y: 0
+        width: parent.width - x
+        height: parent.height
+        color: Theme.appSurface
+    }
+
     // ---- page ------------------------------------------------------------
     Item {
         id: body

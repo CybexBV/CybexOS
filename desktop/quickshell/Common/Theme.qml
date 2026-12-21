@@ -111,25 +111,25 @@ Singleton {
         dark, darkCardAlpha, chipHoverAlpha, lightInk.toString())
 
     // ---- glass ------------------------------------------------------------
-    // Creamy smoked obsidian glass in dark mode and airy studio glass in light
-    // mode, paired with multi-pass compositor backdrop blur. The bar stays the
-    // lightest glass so wallpaper hues breathe gently through; panels sit a
-    // step denser so copy remains razor sharp over busy windows.
+    // Frosted obsidian glass in dark mode and airy studio glass in light mode,
+    // calibrated for crisp readability with fast 1-pass 5K@120Hz blur. The bar
+    // stays the lightest glass so wallpaper hues breathe gently through;
+    // popouts and panels sit denser so copy stays sharp over busy terminals.
     readonly property color glass: Qt.rgba(barBg.r, barBg.g, barBg.b,
-        dark ? 0.52 : 0.66)
+        dark ? 0.62 : 0.72)
     readonly property color glassPopout: Qt.rgba(popoutBg.r, popoutBg.g,
-        popoutBg.b, dark ? 0.62 : 0.78)
+        popoutBg.b, dark ? 0.78 : 0.86)
     readonly property color glassStrong: Qt.rgba(popBg.r, popBg.g, popBg.b,
-        dark ? 0.68 : 0.82)
+        dark ? 0.84 : 0.90)
     // Menus that float above a panel need to stay legible over it.
     readonly property color glassMenu: Qt.rgba(menuBg.r, menuBg.g, menuBg.b,
-        dark ? 0.82 : 0.90)
+        dark ? 0.90 : 0.94)
     // A dialog is the menubar unrolled rather than a card stacked on it, so it
     // takes the shell's deepest surface and lets the hairlines and the chip
     // fills below carry every group inside it. Denser than `glass` for the
     // same reason `glassStrong` is: it holds long copy over a busy wallpaper.
     readonly property color glassPanel: Qt.rgba(background.r, background.g,
-        background.b, dark ? 0.64 : 0.80)
+        background.b, dark ? 0.80 : 0.88)
     // Rendering uses semantic surface tokens. The raw glass colours above
     // remain the translucent variants; disabling glass swaps in opaque
     // references without making nested chip/tile fills opaque.
@@ -149,6 +149,12 @@ Singleton {
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg
     readonly property color surfaceMenu: glassActive ? glassMenu : menuBg
     readonly property color panelSurface: glassActive ? glassPanel : background
+    // Full app canvases (Settings content pane, Software, Software Update):
+    // near-opaque studio finish like macOS System Settings so dense forms and
+    // copy stay razor-readable over scrolling terminals or bright browsers.
+    readonly property color appSurface: glassActive
+        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.96 : 0.98)
+        : background
     // Drop shadow tint for detached solid surfaces (visible only when
     // !glassActive so compositor blur never smears the shadow margin).
     readonly property color shadowColor: dark

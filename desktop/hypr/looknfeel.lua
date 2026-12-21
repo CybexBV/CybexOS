@@ -81,7 +81,7 @@ hl.config({
     -- One Dual Kawase pass keeps 5K@120Hz workspace animations locked at
     -- 120 FPS while preserving rich frosted Liquid Glass vibrancy.
     blur = {
-      enabled = true, size = 6, passes = 1, new_optimizations = true,
+      enabled = true, size = 8, passes = 1, new_optimizations = true,
       ignore_opacity = true, vibrancy = 0.36, vibrancy_darkness = 0.08,
       noise = 0.013, contrast = 1.04, brightness = 0.98, popups = true,
     },
