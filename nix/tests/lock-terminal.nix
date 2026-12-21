@@ -114,13 +114,13 @@ pkgs.testers.runNixOSTest {
     # cybexos-runtime scales the layout when the session locks, so the field
     # is twice as wide on the screen as at scale 1.
     def field_width(name):
-        """The widest run of the field's outline colour across the field's rows."""
-        image = Image.open(out / f"{name}.png").convert("RGB")
-        width, data = image.size[0], image.tobytes()
+        """Measure the translucent outline against the background on each row."""
+        image = Image.open(out / f"{name}.png").convert("L")
+        data = image.tobytes()
         widest = 0
         for y in range(380, 500):
-            xs = [x for x in range(width)
-                  if all(abs(data[(y * width + x) * 3 + c] - (0x3A, 0x39, 0x36)[c]) <= 8 for c in range(3))]
+            row = data[y * image.width:(y + 1) * image.width]
+            xs = [x for x, value in enumerate(row) if value > row[0] + 40]
             if xs:
                 widest = max(widest, xs[-1] - xs[0] + 1)
         return widest
