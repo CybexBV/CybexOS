@@ -165,7 +165,7 @@ assert(get("animations.enabled") == true and get("decoration.blur.passes") == 1)
 `);
 });
 
-test("Hyprland 0.57+ inner glow and render scheduling are enabled and held cleanly", skip, () => {
+test("Hyprland 0.57+ enables predictive render scheduling without slow blur or glow effects", skip, () => {
     runLookAndFeel(`
 -- Simulate Hyprland 0.57+ exposing modern options before looknfeel loads.
 live.decoration = {
@@ -177,17 +177,8 @@ live.render = { new_render_scheduling = false }
 dofile(look)
 assert(get("decoration.blur.variant") == "kawase", "keep fast Kawase blur for 5K@120Hz")
 assert(get("decoration.motion_blur.enabled") == false, "keep motion blur off for crisp 120Hz")
-assert(get("decoration.glow.enabled") == true, "0.57+ enables subtle active window glow")
+assert(get("decoration.glow.enabled") == false, "keep inner window glow off")
 assert(get("render.new_render_scheduling") == true, "0.57+ enables predictive VBlank render scheduling")
-
--- Game mode + power saver overlapping keeps glow off until both end.
-cybexos_game_mode(true)
-assert(get("decoration.glow.enabled") == false)
-cybexos_power_saver(true)
-cybexos_game_mode(false)
-assert(get("decoration.glow.enabled") == false, "power saver still holds glow off")
-cybexos_power_saver(false)
-assert(get("decoration.glow.enabled") == true)
 `);
 });
 

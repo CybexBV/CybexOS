@@ -44,34 +44,11 @@ def config(tokens):
     colors = tokens['colors']
     dark = tokens['mode'] == 'dark'
     accent, stroke, red = rgb(colors['accent']), rgb(colors['stroke']), rgb(colors['red'])
-    # A 1 px studio-lit machined-glass rim separates windows without turning
-    # the active pane into a solid accent frame. The top-left specular catch
-    # echoes Quickshell's OpticalRim while fading into smoked glass.
-    if dark:
-        rim_highlight = theme_tokens.mix(colors['text'], colors['accent'], 0.22)
-        rim_mid = theme_tokens.mix(colors['stroke'], colors['text'], 0.34)
-        rim_edge = theme_tokens.mix(colors['stroke'], colors['text'], 0.16)
-        active_border = {
-            'colors': [
-                rgba(rim_highlight, 0.72),
-                rgba(rim_mid, 0.75),
-                rgba(rim_edge, 0.85),
-            ],
-            'angle': 45,
-        }
-        inactive_border = rgba(colors['stroke'], 0.72)
-    else:
-        rim_highlight = theme_tokens.mix(colors['stroke'], colors['text'], 0.42)
-        rim_edge = theme_tokens.mix(colors['stroke'], colors['text'], 0.16)
-        active_border = {
-            'colors': [
-                rgba(rim_highlight, 0.78),
-                rgba(rim_edge, 0.75),
-            ],
-            'angle': 45,
-        }
-        inactive_border = rgba(colors['stroke'], 0.82)
-    borders = {'active_border': active_border, 'inactive_border': inactive_border}
+    # A 1 px neutral machined-glass rim separates tiled and floating windows
+    # without turning the active pane into an accent frame. Grouped tabs keep
+    # the accent.
+    active_border = rgb(theme_tokens.mix(colors['stroke'], colors['text'], 0.32))
+    borders = {'active_border': active_border, 'inactive_border': stroke}
     group = {
         'border_active': accent, 'border_inactive': stroke,
         'border_locked_active': red, 'border_locked_inactive': stroke,
@@ -108,14 +85,7 @@ def config(tokens):
     }
 
 
-def _is_gradient(value):
-    return isinstance(value, dict) and set(value) == {'colors', 'angle'}
-
-
 def lua_table(value, indent):
-    if _is_gradient(value):
-        stops = ', '.join(f'"{stop}"' for stop in value['colors'])
-        return f'{{ colors = {{ {stops} }}, angle = {value["angle"]} }}'
     pad = '  ' * (indent + 1)
     lines = ['{']
     for key in sorted(value):

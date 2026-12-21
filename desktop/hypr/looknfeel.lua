@@ -63,10 +63,7 @@ hl.config({
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
-    col = {
-      active_border = { colors = { "rgba(d0e8fdb8)", "rgba(6f727abf)", "rgba(4a4e57d9)" }, angle = 45 },
-      inactive_border = "rgba(2a2e37b8)",
-    },
+    col = { active_border = "rgb(6b6e76)", inactive_border = "rgb(2a2e37)" },
   },
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
@@ -143,8 +140,8 @@ hl.config({
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
 })
 
--- Capability-gated Hyprland 0.57+ render scheduling and subtle inner glow.
--- Older 0.56 compositors skip these cleanly without recording config errors.
+-- Capability-gated Hyprland 0.57+ predictive render scheduling.
+-- Older 0.56 compositors skip this cleanly without recording config errors.
 -- `render.new_render_scheduling` predicts VBlank deadlines so 5K@120Hz
 -- dual-tile displays stay locked at 120 FPS instead of dropping frames.
 local function has_config(key)
@@ -153,33 +150,8 @@ local function has_config(key)
   return ok and value ~= nil
 end
 
-local has_window_glow = has_config("decoration.glow.enabled")
-local has_new_render_scheduling = has_config("render.new_render_scheduling")
-
-local function glow_color_from_accent(accent)
-  if type(accent) == "string" then
-    local hex = accent:match("^rgb%((%x%x%x%x%x%x)%)$")
-      or accent:match("^rgba%((%x%x%x%x%x%x)%x%x%)$")
-      or accent:match("^0[xX]%x%x(%x%x%x%x%x%x)$")
-    if hex then return "rgba(" .. hex:lower() .. "22)" end
-  end
-  return "rgba(52b4ff22)"
-end
-
-if has_window_glow or has_new_render_scheduling then
-  local modern = {}
-  if has_window_glow then
-    modern.decoration = {
-      glow = {
-        enabled = true, range = 10, render_power = 3,
-        color = "rgba(52b4ff22)", color_inactive = "rgba(00000000)",
-      },
-    }
-  end
-  if has_new_render_scheduling then
-    modern.render = { new_render_scheduling = true }
-  end
-  hl.config(modern)
+if has_config("render.new_render_scheduling") then
+  hl.config({ render = { new_render_scheduling = true } })
 end
 
 -- The system theme. The shell renders its colours into
@@ -210,35 +182,6 @@ local THEME_KEYS = {
   "group.groupbar.text_color_locked_active", "group.groupbar.text_color_locked_inactive",
 }
 local THEME_MAX_BYTES = 65536
-
-local function valid_color_token(token)
-  return type(token) == "string" and (token:match("^rgb%(%x%x%x%x%x%x%)$") ~= nil
-    or token:match("^rgba%(%x%x%x%x%x%x%x%x%)$") ~= nil)
-end
-
-local function valid_theme_color(value)
-  if valid_color_token(value) then return true end
-  if type(value) ~= "table" then return false end
-  for k in pairs(value) do
-    if k ~= "colors" and k ~= "angle" then return false end
-  end
-  if type(value.colors) ~= "table" or #value.colors < 2 or #value.colors > 8 then return false end
-  local count = 0
-  for i, stop in pairs(value.colors) do
-    if type(i) ~= "number" or i < 1 or i > #value.colors or i ~= math.floor(i) or not valid_color_token(stop) then
-      return false
-    end
-    count = count + 1
-  end
-  if count ~= #value.colors then return false end
-  if value.angle ~= nil then
-    if type(value.angle) ~= "number" or value.angle < 0 or value.angle > 360
-        or value.angle ~= math.floor(value.angle) then
-      return false
-    end
-  end
-  return true
-end
 
 local function system_theme_path()
   local state = os.getenv("XDG_STATE_HOME")
@@ -276,8 +219,9 @@ local function read_system_theme(path)
       node = node[part]
     end
     if node ~= nil then
-      if not valid_theme_color(node) then
-        error(path .. ": " .. key .. " is not rgb(rrggbb), rgba(rrggbbaa) or a colour gradient", 0)
+      if type(node) ~= "string" or not (node:match("^rgb%(%x%x%x%x%x%x%)$")
+          or node:match("^rgba%(%x%x%x%x%x%x%x%x%)$")) then
+        error(path .. ": " .. key .. " is not rgb(rrggbb) or rgba(rrggbbaa)", 0)
       end
       values[key] = node
     end
@@ -295,14 +239,6 @@ local function apply_system_theme(values)
       node = node[parts[i]]
     end
     node[parts[#parts]] = value
-    any = true
-  end
-  if has_window_glow and values["group.col.border_active"] then
-    config.decoration = config.decoration or {}
-    config.decoration.glow = {
-      color = glow_color_from_accent(values["group.col.border_active"]),
-      color_inactive = "rgba(00000000)",
-    }
     any = true
   end
   if any then hl.config(config) end
@@ -364,8 +300,8 @@ hl.animation({ leaf = "windows", enabled = true, speed = 2.8, bezier = "cybexGli
 hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.6, bezier = "cybexSpring", style = "popin 88%" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "cybexExit", style = "popin 92%" })
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.8, bezier = "cybexGlide" })
-hl.animation({ leaf = "border", enabled = true, speed = 2.5, bezier = "cybexEnter" })
-hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "cybexGlide" })
+hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
+hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
 hl.animation({ leaf = "fade", enabled = true, speed = 2.2, bezier = "cybexEnter" })
 hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.4, bezier = "cybexEnter" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.8, bezier = "cybexExit" })
@@ -379,9 +315,6 @@ hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.5, bezier = "cy
 hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.0, bezier = "cybexEnter" })
 hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.4, bezier = "cybexExit" })
 hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "cybexGlide" })
-if has_window_glow then
-  hl.animation({ leaf = "fadeGlow", enabled = true, speed = 2.5, bezier = "cybexGlide" })
-end
 hl.animation({ leaf = "workspaces", enabled = true, speed = 3.2, bezier = "cybexGlide", style = "slide" })
 hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.0, bezier = "cybexGlide", style = "slidevert" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
@@ -454,7 +387,6 @@ quickshell_blur_rule = hl.layer_rule({
 local power_saver = rawget(_G, "__cybexos_power_saver") or {}
 _G.__cybexos_power_saver = power_saver
 local power_saver_config = { decoration = { blur = { passes = 1 } }, animations = { enabled = false } }
-if has_window_glow then power_saver_config.decoration.glow = { enabled = false } end
 -- Game mode and Reduced motion (below) also hold animations off. One shared
 -- hold table tracks every active holder so whichever turns off last restores
 -- the pre-override `animations.enabled` (including any user.lua override).
@@ -508,46 +440,17 @@ if persisted_reduced_motion() then
   hl.config({ animations = { enabled = false } })
 end
 
-local glow_holds = rawget(_G, "__cybexos_glow_holds")
-  or { power_saver = false, game_mode = false, restore = nil }
-_G.__cybexos_glow_holds = glow_holds
-
-local function any_glow_hold()
-  return glow_holds.power_saver or glow_holds.game_mode
-end
-
-local function set_glow_hold(key, enabled)
-  if not has_window_glow then return nil end
-  if enabled then
-    if not any_glow_hold() then
-      glow_holds.restore = hl.get_config("decoration.glow.enabled")
-    end
-    glow_holds[key] = true
-    return false
-  end
-  glow_holds[key] = false
-  if any_glow_hold() then return nil end
-  local prev = glow_holds.restore
-  glow_holds.restore = nil
-  return prev
-end
-
 function cybexos_power_saver(enabled)
   if enabled and not power_saver.restore then
     local restore = {
       passes = hl.get_config("decoration.blur.passes"),
     }
     set_anim_hold("power_saver", true)
-    set_glow_hold("power_saver", true)
     hl.config(power_saver_config)
     power_saver.restore = restore
   elseif not enabled and power_saver.restore then
     local restored_anim = set_anim_hold("power_saver", false)
-    local restored_glow = set_glow_hold("power_saver", false)
     local patch = { decoration = { blur = { passes = power_saver.restore.passes } } }
-    if restored_glow ~= nil then
-      patch.decoration.glow = { enabled = restored_glow }
-    end
     if restored_anim ~= nil then
       patch.animations = { enabled = restored_anim }
     end
@@ -642,10 +545,6 @@ local GAME_MODE_VALUES = {
   ["decoration.shadow.enabled"] = false, ["decoration.rounding"] = 0,
   ["general.gaps_in"] = 0, ["general.gaps_out"] = 0,
 }
-if has_window_glow then
-  GAME_MODE_KEYS[#GAME_MODE_KEYS + 1] = "decoration.glow.enabled"
-  GAME_MODE_VALUES["decoration.glow.enabled"] = false
-end
 local GAME_MODE_MAX_BYTES = 4096
 
 local function nested_config(values)
@@ -668,12 +567,9 @@ function cybexos_game_mode(enabled)
   if enabled and not game_mode.restore then
     local restore = {}
     for _, key in ipairs(GAME_MODE_KEYS) do
-      if key ~= "animations.enabled" and key ~= "decoration.glow.enabled" then
-        restore[key] = hl.get_config(key)
-      end
+      if key ~= "animations.enabled" then restore[key] = hl.get_config(key) end
     end
     set_anim_hold("game_mode", true)
-    set_glow_hold("game_mode", true)
     hl.config(nested_config(GAME_MODE_VALUES))
     game_mode.restore = restore
     policy.suspend(true)
@@ -681,12 +577,8 @@ function cybexos_game_mode(enabled)
     local restored = {}
     for key, val in pairs(game_mode.restore) do restored[key] = val end
     local restored_anim = set_anim_hold("game_mode", false)
-    local restored_glow = set_glow_hold("game_mode", false)
     if restored_anim ~= nil then
       restored["animations.enabled"] = restored_anim
-    end
-    if restored_glow ~= nil then
-      restored["decoration.glow.enabled"] = restored_glow
     end
     hl.config(nested_config(restored))
     game_mode.restore = nil

@@ -18,9 +18,7 @@ const luajit = ["/usr/bin/luajit", "/usr/local/bin/luajit"].find(file => fs.exis
         .stdout.trim() || null);
 const needsLua = { skip: luajit ? false : "luajit is not installed" };
 
-const COLOR_TOKEN = "rgba?\\((?:[0-9a-f]{6}|[0-9a-f]{8})\\)";
-const COLOR = new RegExp(`^${COLOR_TOKEN}$`);
-const GRADIENT = new RegExp(`^\\{ colors = \\{ "${COLOR_TOKEN}"(?:, "${COLOR_TOKEN}"){1,7} \\}, angle = (?:[0-9]|[1-9][0-9]|[12][0-9]{2}|3[0-5][0-9]|360) \\}$`);
+const COLOR = /^rgba?\((?:[0-9a-f]{6}|[0-9a-f]{8})\)$/;
 
 function themeKeys() {
     const block = template.match(/local THEME_KEYS = \{([^]*?)\n\}/);
@@ -28,8 +26,8 @@ function themeKeys() {
     return [...block[1].matchAll(/"([\w.]+)"/g)].map(m => m[1]);
 }
 
-// {dotted key: value} for a rendered file. Values are either quoted colour
-// strings or single-line Hyprland gradient tables `{ colors = { ... }, angle = n }`.
+// {dotted key: value} for a rendered file. The format is small and fixed:
+// one `key = {` or `key = "value",` per line.
 function leaves(lua) {
     const values = {};
     const stack = [];
@@ -38,8 +36,6 @@ function leaves(lua) {
         if ((m = line.match(/^\s*(\w+) = \{$/)))
             stack.push(m[1]);
         else if ((m = line.match(/^\s*(\w+) = "([^"]*)",$/)))
-            values[[...stack, m[1]].join(".")] = m[2];
-        else if ((m = line.match(/^\s*(\w+) = (\{ colors = \{[^}]*\}, angle = \d+ \}),$/)))
             values[[...stack, m[1]].join(".")] = m[2];
         else if (/^\s*\},?$/.test(line))
             stack.pop();
@@ -65,7 +61,7 @@ test("the theme renders a data-only table of exactly the keys looknfeel accepts"
         const values = leaves(lua);
         assert.deepEqual(Object.keys(values).sort(), [...keys].sort());
         for (const [key, value] of Object.entries(values))
-            assert.ok(COLOR.test(value) || GRADIENT.test(value), `${key}: ${value}`);
+            assert.match(value, COLOR, key);
         // Rounding is Theme.surfaceRadius, never the theme's to change, and
         // glass and power saver own blur and animations.
         assert.doesNotMatch(code, /rounding|blur|animations|border_size/);
@@ -79,10 +75,7 @@ test("looknfeel's vendor colours are the theme for the default dark tokens", () 
         template.indexOf("\n})\n", template.indexOf("hl.config({")));
     for (const [key, value] of Object.entries(leaves(render(darkTokens())))) {
         const name = key.split(".").pop();
-        const pattern = value.startsWith("{")
-            ? new RegExp(`\\b${name} = (\\{ colors = \\{[^}]*\\}, angle = \\d+ \\})`, "g")
-            : new RegExp(`\\b${name} = "([^"]*)"`, "g");
-        const found = [...vendor.matchAll(pattern)];
+        const found = [...vendor.matchAll(new RegExp(`\\b${name} = "([^"]*)"`, "g"))];
         assert.equal(found.length, 1, `${name} appears once in the vendor config`);
         assert.equal(found[0][1], value, key);
     }
@@ -117,7 +110,6 @@ function runLook(t, driver, files, env) {
     const expected = {
         dark: leaves(render(darkTokens())), light: leaves(render(lightTokens())),
     };
-    const luaLiteral = v => v.startsWith("{") ? v : JSON.stringify(v);
     const script = path.join(root, "driver.lua");
     fs.writeFileSync(script, `
 local look = ${JSON.stringify(look)}
@@ -125,14 +117,14 @@ local home = ${JSON.stringify(home)}
 local theme_file = home .. "/.local/state/cybexos/theme/hyprland.lua"
 local keys = { ${themeKeys().map(k => JSON.stringify(k)).join(", ")} }
 local expected = {
-  dark = { ${Object.entries(expected.dark).map(([k, v]) => `["${k}"] = ${luaLiteral(v)}`).join(", ")} },
-  light = { ${Object.entries(expected.light).map(([k, v]) => `["${k}"] = ${luaLiteral(v)}`).join(", ")} },
+  dark = { ${Object.entries(expected.dark).map(([k, v]) => `["${k}"] = "${v}"`).join(", ")} },
+  light = { ${Object.entries(expected.light).map(([k, v]) => `["${k}"] = "${v}"`).join(", ")} },
 }
 local live = {}
 local layer_rules = {}
 local function merge(target, source)
   for key, value in pairs(source) do
-    if type(value) == "table" and value.colors == nil then
+    if type(value) == "table" then
       if type(target[key]) ~= "table" then target[key] = {} end
       merge(target[key], value)
     else
@@ -162,19 +154,10 @@ end
 function hl.workspace_rule() return { set_enabled = function() end } end
 function hl.get_monitors() return {} end
 function hl.on() return { remove = function() end } end
-local function same_color(a, b)
-  if type(a) == "table" and type(b) == "table" then
-    if a.angle ~= b.angle or type(a.colors) ~= "table" or type(b.colors) ~= "table"
-        or #a.colors ~= #b.colors then return false end
-    for i = 1, #a.colors do if a.colors[i] ~= b.colors[i] then return false end end
-    return true
-  end
-  return a == b
-end
 local function assert_theme(name)
   for _, key in ipairs(keys) do
-    assert(same_color(hl.get_config(key), expected[name][key]), key .. " = " .. tostring(hl.get_config(key))
-      .. ", expected the " .. name .. " theme's " .. tostring(expected[name][key]))
+    assert(hl.get_config(key) == expected[name][key], key .. " = " .. tostring(hl.get_config(key))
+      .. ", expected the " .. name .. " theme's " .. expected[name][key])
   end
 end
 local function write(path, text)
