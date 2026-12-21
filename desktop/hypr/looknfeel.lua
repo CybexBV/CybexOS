@@ -58,6 +58,7 @@ hl.config({
   general = {
     gaps_in = 5,
     gaps_out = 10,
+    gaps_workspaces = 32,
     border_size = 1,
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
@@ -80,13 +81,12 @@ hl.config({
     dim_strength = 0.06,
     dim_around = 0.28,
     dim_special = 0.22,
-    -- Multi-pass frosted glass blur separates translucent surfaces from the
-    -- wallpaper with creamy macOS vibrancy; Hyprland 0.57+ upgrades this to
-    -- refractive acrylic below, and power saver steps down automatically.
+    -- Fast 2-pass Dual Kawase blur keeps 5K@120Hz animations locked at 120 FPS
+    -- while preserving creamy frosted glass; power saver steps down to 1 pass.
     blur = {
-      enabled = true, size = 9, passes = 3, new_optimizations = true,
-      ignore_opacity = true, vibrancy = 0.42, vibrancy_darkness = 0.12,
-      noise = 0.014, contrast = 1.08, brightness = 0.98, popups = true,
+      enabled = true, size = 7, passes = 2, new_optimizations = true,
+      ignore_opacity = true, vibrancy = 0.40, vibrancy_darkness = 0.12,
+      noise = 0.014, contrast = 1.06, brightness = 0.98, popups = true,
     },
     shadow = {
       enabled = true, range = 36, render_power = 3, offset = { 0, 8 },
@@ -143,17 +143,17 @@ hl.config({
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
 })
 
--- Capability-gated Hyprland 0.57+ Liquid Glass optics and motion polish.
--- Older 0.56 compositors skip these cleanly without recording config errors.
+-- Capability-gated Hyprland 0.57+ subtle active window inner glow.
+-- Older 0.56 compositors skip this cleanly without recording config errors.
+-- Heavy per-frame variants (acrylic blur, multi-sample motion_blur) stay off
+-- so 5K@120Hz workspace switches stay locked inside the 8.3 ms frame budget.
 local function has_config(key)
   if type(hl.get_config) ~= "function" then return false end
   local ok, value = pcall(hl.get_config, key)
   return ok and value ~= nil
 end
 
-local has_blur_variant = has_config("decoration.blur.variant")
 local has_window_glow = has_config("decoration.glow.enabled")
-local has_motion_blur = has_config("decoration.motion_blur.enabled")
 
 local function glow_color_from_accent(accent)
   if type(accent) == "string" then
@@ -165,27 +165,15 @@ local function glow_color_from_accent(accent)
   return "rgba(52b4ff22)"
 end
 
-if has_blur_variant or has_window_glow or has_motion_blur then
-  local modern = { decoration = {} }
-  if has_blur_variant then
-    modern.decoration.blur = {
-      variant = "acrylic",
-      acrylic = {
-        refraction = 14, bulb = 26, clarity = 0.14,
-        aberration = 0.014, tint = "rgba(ffffff08)",
+if has_window_glow then
+  hl.config({
+    decoration = {
+      glow = {
+        enabled = true, range = 10, render_power = 3,
+        color = "rgba(52b4ff22)", color_inactive = "rgba(00000000)",
       },
-    }
-  end
-  if has_window_glow then
-    modern.decoration.glow = {
-      enabled = true, range = 10, render_power = 3,
-      color = "rgba(52b4ff22)", color_inactive = "rgba(00000000)",
-    }
-  end
-  if has_motion_blur then
-    modern.decoration.motion_blur = { enabled = true, samples = 7 }
-  end
-  hl.config(modern)
+    },
+  })
 end
 
 -- The system theme. The shell renders its colours into
@@ -363,33 +351,33 @@ system_theme.applied = system_theme_snapshot()
 -- and subtle spring curves tuned for high-refresh displays. Speed is in tenths
 -- of a second; the wiki's sample values (7 and 6) took 700 and 600 ms.
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
-hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.05 }, { 0.30, 1.0 } } })
+hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
 hl.curve("cybexGlide", { type = "bezier", points = { { 0.16, 1.0 }, { 0.30, 1.0 } } })
 hl.curve("cybexExit", { type = "bezier", points = { { 0.36, 0.0 }, { 0.80, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 3.2, bezier = "cybexGlide" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, bezier = "cybexSpring", style = "popin 88%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 2.0, bezier = "cybexExit", style = "popin 90%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.2, bezier = "cybexGlide" })
-hl.animation({ leaf = "border", enabled = true, speed = 3.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "windows", enabled = true, speed = 2.8, bezier = "cybexGlide" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.6, bezier = "cybexSpring", style = "popin 88%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "cybexExit", style = "popin 92%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.8, bezier = "cybexGlide" })
+hl.animation({ leaf = "border", enabled = true, speed = 2.5, bezier = "cybexEnter" })
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "cybexGlide" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.6, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.8, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 2.0, bezier = "cybexExit" })
-hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.4, bezier = "cybexGlide" })
-hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.8, bezier = "cybexGlide" })
-hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.6, bezier = "cybexGlide" })
-hl.animation({ leaf = "layersIn", enabled = true, speed = 2.4, bezier = "cybexSpring", style = "popin 92%" })
-hl.animation({ leaf = "layersOut", enabled = true, speed = 1.6, bezier = "cybexExit", style = "fade" })
-hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.6, bezier = "cybexExit" })
-hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.2, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.5, bezier = "cybexExit" })
-hl.animation({ leaf = "zoomFactor", enabled = true, speed = 3.0, bezier = "cybexGlide" })
+hl.animation({ leaf = "fade", enabled = true, speed = 2.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.4, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.8, bezier = "cybexExit" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.4, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "layersIn", enabled = true, speed = 2.2, bezier = "cybexSpring", style = "popin 92%" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "cybexExit", style = "fade" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.5, bezier = "cybexExit" })
+hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.0, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.4, bezier = "cybexExit" })
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "cybexGlide" })
 if has_window_glow then
-  hl.animation({ leaf = "fadeGlow", enabled = true, speed = 3.0, bezier = "cybexGlide" })
+  hl.animation({ leaf = "fadeGlow", enabled = true, speed = 2.5, bezier = "cybexGlide" })
 end
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.6, bezier = "cybexGlide", style = "slidefade 18%" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.4, bezier = "cybexGlide", style = "slidefadevert -14%" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 2.8, bezier = "cybexGlide", style = "slide" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2.8, bezier = "cybexGlide", style = "slidevert" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would
 -- show as the whole desktop shrinking into place just as the boot splash
@@ -460,16 +448,14 @@ quickshell_blur_rule = hl.layer_rule({
 local power_saver = rawget(_G, "__cybexos_power_saver") or {}
 _G.__cybexos_power_saver = power_saver
 local power_saver_config = { decoration = { blur = { passes = 1 } }, animations = { enabled = false } }
-if has_blur_variant then power_saver_config.decoration.blur.variant = "kawase" end
 if has_window_glow then power_saver_config.decoration.glow = { enabled = false } end
-if has_motion_blur then power_saver_config.decoration.motion_blur = { enabled = false } end
 -- Game mode and Reduced motion (below) also hold animations off. One shared
 -- hold table tracks every active holder so whichever turns off last restores
 -- the pre-override `animations.enabled` (including any user.lua override).
 local game_mode = { error = nil }
 _G.__cybexos_game_mode = game_mode
 local anim_holds = rawget(_G, "__cybexos_anim_holds")
-  or { power_saver = false, game_mode = false, reduced_motion = false, restore = nil, restore_motion_blur = nil }
+  or { power_saver = false, game_mode = false, reduced_motion = false, restore = nil }
 _G.__cybexos_anim_holds = anim_holds
 
 local function any_anim_hold()
@@ -480,36 +466,28 @@ local function set_anim_hold(key, enabled)
   if enabled then
     if not any_anim_hold() then
       anim_holds.restore = hl.get_config("animations.enabled")
-      if has_motion_blur then
-        anim_holds.restore_motion_blur = hl.get_config("decoration.motion_blur.enabled")
-      end
     end
     anim_holds[key] = true
-    return false, has_motion_blur and false or nil
+    return false
   end
   anim_holds[key] = false
   if any_anim_hold() then
-    return nil, nil
+    return nil
   end
   local prev = anim_holds.restore
-  local prev_mb = anim_holds.restore_motion_blur
   anim_holds.restore = nil
-  anim_holds.restore_motion_blur = nil
-  return prev, prev_mb
+  return prev
 end
 
 function cybexos_reduced_motion(enabled)
   if enabled and not anim_holds.reduced_motion then
     set_anim_hold("reduced_motion", true)
-    local patch = { animations = { enabled = false } }
-    if has_motion_blur then patch.decoration = { motion_blur = { enabled = false } } end
-    hl.config(patch)
+    hl.config({ animations = { enabled = false } })
   elseif not enabled and anim_holds.reduced_motion then
-    local restored, restored_mb = set_anim_hold("reduced_motion", false)
-    local patch = {}
-    if restored ~= nil then patch.animations = { enabled = restored } end
-    if restored_mb ~= nil then patch.decoration = { motion_blur = { enabled = restored_mb } } end
-    if next(patch) ~= nil then hl.config(patch) end
+    local restored = set_anim_hold("reduced_motion", false)
+    if restored ~= nil then
+      hl.config({ animations = { enabled = restored } })
+    end
   end
 end
 
@@ -519,12 +497,9 @@ if persisted_reduced_motion() then
   end)
   if not any_anim_hold() then
     anim_holds.restore = true
-    if has_motion_blur then anim_holds.restore_motion_blur = true end
   end
   anim_holds.reduced_motion = true
-  local patch = { animations = { enabled = false } }
-  if has_motion_blur then patch.decoration = { motion_blur = { enabled = false } } end
-  hl.config(patch)
+  hl.config({ animations = { enabled = false } })
 end
 
 local glow_holds = rawget(_G, "__cybexos_glow_holds")
@@ -555,24 +530,17 @@ function cybexos_power_saver(enabled)
   if enabled and not power_saver.restore then
     local restore = {
       passes = hl.get_config("decoration.blur.passes"),
-      variant = has_blur_variant and hl.get_config("decoration.blur.variant") or nil,
     }
     set_anim_hold("power_saver", true)
     set_glow_hold("power_saver", true)
     hl.config(power_saver_config)
     power_saver.restore = restore
   elseif not enabled and power_saver.restore then
-    local restored_anim, restored_mb = set_anim_hold("power_saver", false)
+    local restored_anim = set_anim_hold("power_saver", false)
     local restored_glow = set_glow_hold("power_saver", false)
     local patch = { decoration = { blur = { passes = power_saver.restore.passes } } }
-    if has_blur_variant and power_saver.restore.variant ~= nil then
-      patch.decoration.blur.variant = power_saver.restore.variant
-    end
     if restored_glow ~= nil then
       patch.decoration.glow = { enabled = restored_glow }
-    end
-    if restored_mb ~= nil then
-      patch.decoration.motion_blur = { enabled = restored_mb }
     end
     if restored_anim ~= nil then
       patch.animations = { enabled = restored_anim }
@@ -672,10 +640,6 @@ if has_window_glow then
   GAME_MODE_KEYS[#GAME_MODE_KEYS + 1] = "decoration.glow.enabled"
   GAME_MODE_VALUES["decoration.glow.enabled"] = false
 end
-if has_motion_blur then
-  GAME_MODE_KEYS[#GAME_MODE_KEYS + 1] = "decoration.motion_blur.enabled"
-  GAME_MODE_VALUES["decoration.motion_blur.enabled"] = false
-end
 local GAME_MODE_MAX_BYTES = 4096
 
 local function nested_config(values)
@@ -698,8 +662,7 @@ function cybexos_game_mode(enabled)
   if enabled and not game_mode.restore then
     local restore = {}
     for _, key in ipairs(GAME_MODE_KEYS) do
-      if key ~= "animations.enabled" and key ~= "decoration.motion_blur.enabled"
-          and key ~= "decoration.glow.enabled" then
+      if key ~= "animations.enabled" and key ~= "decoration.glow.enabled" then
         restore[key] = hl.get_config(key)
       end
     end
@@ -711,13 +674,10 @@ function cybexos_game_mode(enabled)
   elseif not enabled and game_mode.restore then
     local restored = {}
     for key, val in pairs(game_mode.restore) do restored[key] = val end
-    local restored_anim, restored_mb = set_anim_hold("game_mode", false)
+    local restored_anim = set_anim_hold("game_mode", false)
     local restored_glow = set_glow_hold("game_mode", false)
     if restored_anim ~= nil then
       restored["animations.enabled"] = restored_anim
-    end
-    if restored_mb ~= nil then
-      restored["decoration.motion_blur.enabled"] = restored_mb
     end
     if restored_glow ~= nil then
       restored["decoration.glow.enabled"] = restored_glow
