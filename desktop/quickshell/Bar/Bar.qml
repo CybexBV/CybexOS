@@ -1070,11 +1070,7 @@ PanelWindow {
                 glyphSize: Theme.barIconSize
                 glyphWeight: 500
                 idleColor: Theme.barIcon
-                restFill: Launcher.open && Launcher.screen === barWindow.screen
-                    ? Theme.barChipHover : Theme.barChip
-                border.width: Theme.glassActive ? 1 : 0
-                border.color: Launcher.open && Launcher.screen === barWindow.screen
-                    ? Theme.barAccent : Theme.barStroke
+                held: Launcher.open && Launcher.screen === barWindow.screen
                 tooltip: I18n.tr("Search  ·  Super Space")
                 tooltipAlign: -1
                 onClicked: Launcher.toggle(barWindow.screen)

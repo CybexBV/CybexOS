@@ -50,10 +50,12 @@ Rectangle {
     property bool indicatorReady: false
     property bool snapRequested: true
 
-    implicitWidth: pips.width + 10 + (layoutChip.visible ? layoutChip.width + 4 : 0)
+    implicitWidth: pips.width + 6 + (layoutChip.visible ? layoutChip.width + 7 : 0)
     implicitHeight: Theme.chipHeight
-    radius: Theme.chipRadius
-    color: "transparent"
+    radius: height / 2
+    color: Theme.barChip
+    border.width: Theme.glassActive ? 1 : 0
+    border.color: Theme.barStroke
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
     Behavior on color {
@@ -144,7 +146,7 @@ Rectangle {
 
     Item {
         id: pips
-        x: 5
+        x: 3
         anchors.verticalCenter: parent.verticalCenter
         width: root.visibleIds.length * WorkspaceMotion.CELL_WIDTH
         height: Theme.barHeight
@@ -153,10 +155,10 @@ Rectangle {
         // when optical effects are enabled (fits cleanly inside barHeight).
         Rectangle {
             visible: root.indicatorReady && Theme.opticalEffects
-            x: activeLozenge.x - 4
-            y: activeLozenge.y - 3
-            width: activeLozenge.width + 8
-            height: activeLozenge.height + 6
+            x: activeLozenge.x - 3
+            y: activeLozenge.y - 2
+            width: activeLozenge.width + 6
+            height: activeLozenge.height + 4
             radius: height / 2
             color: Theme.barWsCurrentGlow
             opacity: 0.16
@@ -164,10 +166,10 @@ Rectangle {
         }
         Rectangle {
             visible: root.indicatorReady && Theme.opticalEffects
-            x: activeLozenge.x - 2
-            y: activeLozenge.y - 1.5
-            width: activeLozenge.width + 4
-            height: activeLozenge.height + 3
+            x: activeLozenge.x - 1.5
+            y: activeLozenge.y - 1
+            width: activeLozenge.width + 3
+            height: activeLozenge.height + 2
             radius: height / 2
             color: Theme.barWsCurrentGlow
             opacity: 0.24
@@ -187,7 +189,7 @@ Rectangle {
             x: leftEdge
             y: (parent.height - height) / 2
             width: Math.max(1, rightEdge - leftEdge)
-            height: root.numbered ? Theme.chipHeight - 2 : root.dotSize
+            height: root.numbered ? Theme.chipInnerHeight : root.dotSize
             radius: height / 2
             color: Theme.barWsCurrent
             z: 1
@@ -281,7 +283,7 @@ Rectangle {
                     anchors.centerIn: parent
                     width: slot.showNumber ? Theme.chipInnerHeight : root.dotSize
                     height: slot.showNumber ? Theme.chipInnerHeight : width
-                    radius: slot.showNumber ? Theme.chipRadius : width / 2
+                    radius: slot.showNumber ? height / 2 : width / 2
                     color: slot.hollow ? "transparent" : slot.restingTone
                     border.width: slot.hollow ? 1.5 : 0
                     border.color: slot.focused ? Theme.barWsCurrentFg : Theme.barWsEmpty
@@ -294,14 +296,14 @@ Rectangle {
                 BarHover {
                     id: workspaceState
                     anchors.fill: parent
-                    anchors.margins: 1
+                    anchors.margins: 2
                     host: root.host
                     target: slot
                     hitArea: wsMouse
-                    radius: Theme.chipRadius
+                    radius: height / 2
                     pressed: wsMouse.pressed
                     tint: Theme.barTextHi
-                    pressPoint: Qt.point(wsMouse.mouseX - 1, wsMouse.mouseY + wsMouse.y - 1)
+                    pressPoint: Qt.point(wsMouse.mouseX - 2, wsMouse.mouseY + wsMouse.y - 2)
                     z: 2
                 }
 
@@ -353,10 +355,18 @@ Rectangle {
         }
     }
 
+    Divider {
+        id: layoutRule
+        kind: "rule"
+        visible: layoutChip.visible
+        x: pips.x + pips.width + 2
+        anchors.verticalCenter: parent.verticalCenter
+    }
+
     Item {
         id: layoutChip
         visible: root.activeWorkspace !== null && DesktopWorkspaces.canSetLayout(root.activeWorkspace)
-        x: pips.x + pips.width + 4
+        x: pips.x + pips.width + 7
         // A full pointer cell, like the workspaces beside it.
         width: WorkspaceMotion.CELL_WIDTH
         height: parent.height
@@ -366,13 +376,14 @@ Rectangle {
         BarHover {
             id: layoutState
             anchors.fill: parent
+            anchors.margins: 2
             host: root.host
             target: layoutChip
             hitArea: layoutMouse
-            radius: Theme.chipRadius
+            radius: height / 2
             pressed: layoutMouse.pressed
             tint: Theme.barTextHi
-            pressPoint: Qt.point(layoutMouse.mouseX, layoutMouse.mouseY + layoutMouse.y)
+            pressPoint: Qt.point(layoutMouse.mouseX - 2, layoutMouse.mouseY + layoutMouse.y - 2)
         }
         Sym {
             anchors.centerIn: parent
