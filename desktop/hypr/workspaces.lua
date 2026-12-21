@@ -265,13 +265,15 @@ local function titlebars()
         assert(type(document.colors[key]) == "string" and document.colors[key]:match("^#%x%x%x%x%x%x$"))
       end
       assert(type(document.font.ui) == "string" and #document.font.ui <= 64 and document.font.ui:match("^[%w ._+%-]+$"))
-      return { background = "rgb(" .. document.colors.surfaceRaised:sub(2) .. ")",
+      return { background = "rgba(" .. document.colors.surfaceRaised:sub(2) .. "cc)",
         foreground = "rgb(" .. document.colors.text:sub(2) .. ")", font = document.font.ui,
-        size = data.integer(document.font.size, 6, 96) and document.font.size or 14 }
+        size = data.integer(document.font.size, 6, 96) and document.font.size or 14,
+        mode = document.mode == "light" and "light" or "dark" }
     end) or {}
   end
   local colors = rawget(_G, "__cybexos_titlebar_colors") or state.titlebar_theme
-  local background, foreground = colors.background or "rgb(292b31)", colors.foreground or "rgb(e4e4e7)"
+  local background, foreground = colors.background or "rgba(1e2432cc)", colors.foreground or "rgb(f4f7fc)"
+  local inactive_dot = colors.mode == "light" and "rgba(7b839455)" or "rgba(8e95a455)"
   local signature = data.encode(colors)
   local theme_changed = signature ~= state.titlebars_signature
   if not theme_changed and rendering == state.titlebars_rendering then state.capabilities.titlebars = true; return end
@@ -281,18 +283,19 @@ local function titlebars()
       return
     end
     hl.config({ plugin = { hyprbars = { enabled = rendering, workspace_tag = floating.FLOATING,
-      bar_height = 30, bar_color = background, col = { text = foreground },
-      bar_text_font = colors.font or "sans-serif", bar_text_size = math.floor((colors.size or 14) * 12 / 14), bar_text_align = "left",
-      bar_buttons_alignment = "right", bar_part_of_window = true,
-      bar_precedence_over_border = true, bar_padding = 10, bar_button_padding = 8,
+      bar_height = 34, bar_blur = true, bar_color = background, col = { text = foreground },
+      bar_text_font = colors.font or "Inter", bar_text_size = math.floor((colors.size or 14) * 13 / 14), bar_text_align = "center",
+      bar_buttons_alignment = "left", bar_part_of_window = true,
+      bar_precedence_over_border = true, bar_padding = 12, bar_button_padding = 8,
+      icon_on_hover = true, inactive_button_color = inactive_dot,
       on_double_click = [[hyprctl dispatch 'hl.dsp.window.fullscreen({mode="maximized",action="toggle",window="address:%WINDOW%"})']] } } })
     if plugin.clear_buttons then plugin.clear_buttons(); state.buttons_added = false end
     if not state.buttons_added then
       for _, button in ipairs({
-        { "×", [[hyprctl dispatch 'hl.dsp.window.close({window="address:%WINDOW%"})']] },
-        { "□", [[hyprctl dispatch 'hl.dsp.window.fullscreen({mode="maximized",action="toggle",window="address:%WINDOW%"})']] },
-        { "−", [[hyprctl eval 'require("workspaces").minimize("%WINDOW%")']] },
-      }) do plugin.add_button({ bg_color = background, fg_color = foreground, size = 20, icon = button[1], action = button[2] }) end
+        { "rgb(ff5f57)", "rgb(4d0000)", "×", [[hyprctl dispatch 'hl.dsp.window.close({window="address:%WINDOW%"})']] },
+        { "rgb(febc2e)", "rgb(5c3c00)", "−", [[hyprctl eval 'require("workspaces").minimize("%WINDOW%")']] },
+        { "rgb(28c840)", "rgb(004d0c)", "+", [[hyprctl dispatch 'hl.dsp.window.fullscreen({mode="maximized",action="toggle",window="address:%WINDOW%"})']] },
+      }) do plugin.add_button({ bg_color = button[1], fg_color = button[2], size = 13, icon = button[3], action = button[4] }) end
       state.buttons_added = true
     end
   end)
