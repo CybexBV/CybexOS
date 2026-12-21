@@ -29,6 +29,9 @@ Row {
 
     // False only when an outer composite deliberately owns the pointer.
     property bool interactive: true
+    // True when Cluster wraps this module in a filled frosted pill capsule,
+    // so inner chips take a concentric inset height and radius.
+    property bool inPill: false
     // A neighbouring trigger's hover state. Indicators uses the clock's state
     // for progressive disclosure without making the clock own its panel.
     property bool groupHovered: false

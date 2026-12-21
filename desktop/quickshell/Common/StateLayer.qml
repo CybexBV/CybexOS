@@ -52,20 +52,6 @@ Item {
         }
     }
 
-    // Whisper-thin specular rim catch when hovering under optical effects.
-    Rectangle {
-        anchors.fill: parent
-        radius: root.radius
-        color: "transparent"
-        border.width: 1
-        border.color: root.tint
-        opacity: Theme.opticalEffects && (root.hovered || root.pressed) ? (root.pressed ? 0.22 : 0.12) : 0
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.chipFadeDuration; easing.type: Easing.OutCubic }
-        }
-    }
-
     // Soft localized luminance bloom under the pointer on press, clipped to
     // the control's rounded corner without an expanding ring edge.
     Item {

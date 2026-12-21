@@ -144,7 +144,7 @@ Rectangle {
     implicitHeight: pillHeight
     implicitWidth: round ? Theme.roundButton
         : Math.max(content.implicitWidth + hPadding * 2, hitMinWidth - hitSlack * 2)
-    radius: round ? pillHeight / 2 : Theme.chipRadius
+    radius: pillHeight / 2
     color: active ? Theme.barAccent
         : alert ? Theme.barRedBg
         : held ? Theme.barChipHover

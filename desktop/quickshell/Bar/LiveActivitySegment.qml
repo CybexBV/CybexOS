@@ -44,6 +44,7 @@ Row {
             + (extraBadge.visible ? extraBadge.width + spacing : 0)
 
         host: root.host
+        shape: "inner"
         isle: "center"
         width: root.slotWidth
         spacing: 5

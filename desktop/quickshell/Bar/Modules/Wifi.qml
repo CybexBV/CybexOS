@@ -45,6 +45,7 @@ BarModule {
         id: chip
 
         host: root.host
+        shape: root.inPill ? "inner" : "pill"
         panelName: "wifi"
         isle: root.isle
         anchorItem: root.groupAnchor ?? chip

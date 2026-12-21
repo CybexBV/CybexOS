@@ -23,6 +23,7 @@ BarModule {
         id: chip
 
         host: root.host
+        shape: root.inPill ? "inner" : "pill"
         panelName: "notifications"
         isle: root.isle
         anchorItem: root.groupAnchor ?? chip

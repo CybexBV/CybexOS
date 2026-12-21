@@ -187,7 +187,7 @@ Rectangle {
             x: leftEdge
             y: (parent.height - height) / 2
             width: Math.max(1, rightEdge - leftEdge)
-            height: root.numbered ? Theme.chipInnerHeight : root.dotSize
+            height: root.numbered ? Theme.chipHeight - 2 : root.dotSize
             radius: height / 2
             color: Theme.barWsCurrent
             z: 1

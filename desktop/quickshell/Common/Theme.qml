@@ -601,7 +601,7 @@ Singleton {
     // Sleek macOS-proportioned controls inside a 34 px glass menubar while the
     // outer slab remains independently height-adjustable.
     readonly property int chipHeight: scaled(26)
-    readonly property int chipInnerHeight: scaled(24)
+    readonly property int chipInnerHeight: scaled(22)
     readonly property int chipRadius: 8
     readonly property int pillRadius: 999
     readonly property int roundButton: scaled(26)

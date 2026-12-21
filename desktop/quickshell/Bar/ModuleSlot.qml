@@ -21,6 +21,7 @@ Loader {
     // themselves, so Cluster leaves these defaults alone.
     property Item groupAnchor: null
     property bool interactive: true
+    property bool inPill: false
     // Trigger hover handed to progressive-disclosure content. The clock uses
     // this to reveal its adjacent Indicators module without sharing a target.
     property bool groupHovered: false
@@ -63,6 +64,7 @@ Loader {
             slot.mod.isle = slot.col;
             slot.mod.groupAnchor = slot.groupAnchor;
             slot.mod.interactive = slot.interactive;
+            slot.mod.inPill = slot.inPill;
             slot.mod.groupHovered = slot.groupHovered;
             slot.mod.host = slot.host;
         }
@@ -75,6 +77,10 @@ Loader {
     onGroupHoveredChanged: {
         if (slot.mod)
             slot.mod.groupHovered = slot.groupHovered;
+    }
+    onInPillChanged: {
+        if (slot.mod)
+            slot.mod.inPill = slot.inPill;
     }
 
     // The bar's fit pass needs every live slot, and the alternative — walking

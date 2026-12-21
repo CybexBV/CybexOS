@@ -135,7 +135,7 @@ Item {
                     // transparent furniture.
                     readonly property bool filled:
                         SettingsHelpers.groupFilled(group.kind)
-                    readonly property real pad: filled ? 6 : 0
+                    readonly property real pad: filled ? 2 : 0
 
                     width: slotRow.implicitWidth + pad * 2
                     height: Theme.chipHeight
@@ -207,6 +207,7 @@ Item {
                                     id: slotLoader
                                     host: root.host
                                     col: root.col
+                                    inPill: pill.filled
                                     modelData: root.liveEntry(entry.modelData.entry.id)
                                         ?? entry.modelData.entry
                                     index: entry.modelData.index

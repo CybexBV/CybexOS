@@ -15,6 +15,7 @@ BarModule {
         id: chip
 
         host: root.host
+        shape: root.inPill ? "inner" : "pill"
         panelName: "audio"
         isle: root.isle
         anchorItem: root.groupAnchor ?? chip

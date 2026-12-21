@@ -13,6 +13,7 @@ BarModule {
         id: chip
 
         host: root.host
+        shape: root.inPill ? "inner" : "pill"
         panelName: "bluetooth"
         isle: root.isle
         anchorItem: root.groupAnchor ?? chip
