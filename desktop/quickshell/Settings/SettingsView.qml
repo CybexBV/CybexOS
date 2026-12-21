@@ -375,6 +375,16 @@ PopoutPanel {
         }
 
         Rectangle {
+            visible: navItem.current && Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.6; color: "transparent" }
+            }
+        }
+
+        Rectangle {
             visible: navItem.current
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
@@ -499,6 +509,13 @@ PopoutPanel {
         width: root.navWidth
         height: parent.height
 
+        // Subtle macOS-style frosted vibrancy shelf behind the Settings sidebar.
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            color: Theme.dark ? Qt.rgba(0.90, 0.95, 1.0, 0.032) : Qt.rgba(1, 1, 1, 0.34)
+        }
+
         MouseArea {
             width: parent.width
             height: root.headerHeight
@@ -510,14 +527,15 @@ PopoutPanel {
         // rail it compresses to its glyph.
         Rectangle {
             id: searchBox
+            readonly property int ringWidth: Theme.focusWidth(activeFocus)
             x: root.gutter / 2
             y: Math.round((root.headerHeight - height) / 2)
             width: root.navWidth - root.gutter
             height: Theme.settingsControlHeight
             radius: Theme.chipRadius
             color: searchMouse.containsMouse ? Theme.chipHover : Theme.chip
-            border.width: Theme.focusWidth(activeFocus)
-            border.color: Theme.focusRing
+            border.width: ringWidth > 0 ? ringWidth : Theme.cardEdgeWidth
+            border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: I18n.tr("Search settings")

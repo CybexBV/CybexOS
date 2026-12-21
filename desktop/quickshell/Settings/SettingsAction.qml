@@ -44,7 +44,45 @@ Rectangle {
     // accent fill an accent ring would vanish, so a primary takes textHi.
     border.width: ringShown ? Theme.focusRingWidth : chipFill ? 1 : 0
     border.color: ringShown ? (accentFill ? Theme.textHi : Theme.focusRing) : Theme.hairline
+    scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.965 : 1.0
     activeFocusOnTab: enabled && visible
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.pressDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.springCurve
+        }
+    }
+
+    Rectangle {
+        visible: root.accentFill && Theme.opticalEffects
+        anchors.fill: parent
+        anchors.margins: -3
+        z: -1
+        radius: parent.radius + 3
+        color: Theme.accentAlpha(Theme.dark ? 0.22 : 0.16)
+    }
+
+    Rectangle {
+        visible: (root.accentFill || root.chipFill) && Theme.opticalEffects
+        anchors.fill: parent
+        radius: parent.radius
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: root.accentFill ? Qt.rgba(1, 1, 1, 0.34) : Theme.cardSheenTop
+            }
+            GradientStop {
+                position: 0.55
+                color: root.accentFill ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+            }
+            GradientStop {
+                position: 1.0
+                color: root.accentFill ? Qt.rgba(0, 0.08, 0.24, 0.22) : "transparent"
+            }
+        }
+    }
     Accessible.role: Accessible.Button
     Accessible.name: root.text
     Accessible.onPressAction: {

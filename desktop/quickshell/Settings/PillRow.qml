@@ -83,6 +83,16 @@ Item {
                 border.width: ringShown ? Theme.focusRingWidth : pill.selected && root.segmented ? 1 : 0
                 border.color: ringShown ? Theme.focusRing : Theme.hairline
                 activeFocusOnTab: pill.selected || (!root.anySelected && index === 0)
+
+                Rectangle {
+                    visible: pill.selected && root.segmented && Theme.glassActive
+                    anchors.fill: parent
+                    radius: parent.radius
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                        GradientStop { position: 0.6; color: "transparent" }
+                    }
+                }
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: pill.modelData.label
                 Accessible.checked: pill.selected

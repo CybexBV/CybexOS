@@ -247,6 +247,17 @@ PanelWindow {
                 border.width: Math.max(1, Theme.surfaceBorderWidth)
                 border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
 
+                // Overhead frosted glass volume catch along the dock shelf.
+                Rectangle {
+                    visible: Theme.glassActive
+                    anchors.fill: parent
+                    radius: parent.radius
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                        GradientStop { position: 0.55; color: "transparent" }
+                    }
+                }
+
                 // GPU-sampled caustic pool and refracted bottom rim beneath the
                 // hovered app icon, clipped inside the dock pill's rounded SDF.
                 Loader {

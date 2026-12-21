@@ -45,6 +45,15 @@ AppWindow {
         }
     }
 
+    OpticalRim {
+        anchors.fill: parent
+        z: 50
+        radius: Theme.surfaceRadius
+        trackPointer: false
+        rimStrength: 0.75
+        grainStrength: 0.5
+    }
+
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).
     FocusModalityObserver {}
 }
