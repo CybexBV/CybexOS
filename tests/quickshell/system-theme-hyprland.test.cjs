@@ -81,7 +81,7 @@ test("looknfeel's vendor colours are the theme for the default dark tokens", () 
     }
     // Windows carry a 1 px studio-lit glass rim and drop shadows only when floating.
     assert.match(vendor, /\bborder_size = 1,/);
-    assert.match(vendor, /rounding_power = 4\.0,/);
+    assert.match(vendor, /rounding_power = 2\.0,/);
     assert.match(vendor, /shadow = \{\s*enabled = true, range = 36, render_power = 3, offset = \{ 0, 8 \},/);
     assert.match(template,
         /hl\.window_rule\(\{\s*name = "tiled-no-shadow",\s*match = \{\s*float = false\s*\},\s*no_shadow = true\s*\}\)/);

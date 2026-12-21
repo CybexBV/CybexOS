@@ -68,10 +68,10 @@ hl.config({
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
   decoration = {
-    -- Match Quickshell's Theme.hugCornerSize with Apple-style continuous
-    -- superellipse corners (rounding_power = 4.0).
+    -- Match Quickshell's Theme.hugCornerSize (16 px) with the same circular
+    -- corner curve as HugCorner.qml (rounding_power = 2.0).
     rounding = 16,
-    rounding_power = 4.0,
+    rounding_power = 2.0,
     -- Whisper-light dimming separates active foreground focus from background
     -- windows without dulling readability; media apps opt out with no_dim.
     dim_inactive = true,
@@ -120,10 +120,10 @@ hl.config({
       indicator_height = 0,
       gradients = true,
       gradient_rounding = 8,
-      gradient_rounding_power = 4.0,
+      gradient_rounding_power = 2.0,
       gradient_round_only_edges = false,
       rounding = 8,
-      rounding_power = 4.0,
+      rounding_power = 2.0,
       round_only_edges = false,
       gaps_in = 4,
       gaps_out = 4,
