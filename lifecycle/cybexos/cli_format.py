@@ -10,6 +10,7 @@ import time
 COMPONENT_LABELS = {
     'cybexos': 'Cybex OS',
     'nixos': 'NixOS',
+    'arch': 'Arch Linux',
     'kernel': 'Kernel',
     'graphics': 'Graphics',
     'nvidia': 'NVIDIA',
@@ -274,6 +275,8 @@ def format_update_check(data, *, style=None):
         rel = upstream.get('release')
         detail = f'Available (with Cybex OS {rel})' if rel else 'Available'
         lines.append(f'  Packages   {style.ok(detail)}')
+    elif u_state == 'held':
+        lines.append(f'  Packages   {style.warn(upstream.get("reason") or "Paused while updates are checked")}')
     elif u_state == 'current' and upstream.get('held'):
         lines.append(f'  Packages   {style.dim(upstream["held"])}')
     elif u_state == 'current':
@@ -341,6 +344,7 @@ def format_update_status(data, *, style=None):
         'awaiting-boot': style.warn('Waiting for restart'),
         'awaiting-login': style.warn('Waiting for boot confirmation'),
         'stale': style.warn('Prepared update is stale'),
+        'held': style.warn('Updates paused'),
         'failed': style.err('Failed'),
         'interrupted': style.err('Interrupted'),
         'rolled-back': style.warn('Rolled back to previous system'),
@@ -408,7 +412,7 @@ def format_update_history(records, *, style=None):
         when = format_date(rec.get('createdAt'))
         tx = short_id(rec.get('id'))
         kind = rec.get('changeKind') or rec.get('scope') or 'update'
-        ver = rec.get('availableVersion') or rec.get('installedVersion') or '-'
+        ver = rec.get('availableVersion') or rec.get('cybexosVersion') or rec.get('installedVersion') or '-'
         if rec.get('retired'):
             status = 'retired'
         elif rec.get('failed'):
@@ -564,12 +568,16 @@ def format_apps_list(nix_inv, flathub_state, *, show_all=False, style=None):
 
     fh_installed = (flathub_state or {}).get('installed') or []
 
+    from . import paths
+    native_label = 'Arch' if (nix_inv.get('base') == 'arch' or paths.is_arch()) else 'Nix'
+    native_source = 'arch' if native_label == 'Arch' else 'nix'
+
     if selected:
-        lines.append(style.heading(f'Installed Nix apps ({len(selected)})'))
-        rows = [[attr, pkg_versions.get(attr, ''), 'nix'] for attr in sorted(selected)]
+        lines.append(style.heading(f'Installed {native_label} apps ({len(selected)})'))
+        rows = [[attr, pkg_versions.get(attr, ''), native_source] for attr in sorted(selected)]
         lines.extend(format_table(['APP', 'VERSION', 'SOURCE'], rows, style=style))
     else:
-        lines.append(style.dim('No extra Nix apps installed yet.'))
+        lines.append(style.dim(f'No extra {native_label} apps installed yet.'))
 
     if fh_installed:
         if lines:
@@ -600,11 +608,13 @@ def format_apps_search(nix_rows, flathub_rows, query, *, flathub_note='', style=
             return msg + '\n' + style.dim(flathub_note)
         return msg
 
+    from . import paths
+    native_source = 'arch' if paths.is_arch() else 'nix'
     rows = []
     for item in nix_rows[:25]:
         status = 'installed' if item.get('installed') else ''
         desc = (item.get('description') or '')[:60]
-        rows.append([item.get('attribute', ''), 'nix', item.get('version', ''), status, desc])
+        rows.append([item.get('attribute', ''), item.get('source') or native_source, item.get('version', ''), status, desc])
     for item in flathub_rows[:20]:
         status = 'installed' if item.get('installed') else ('unfree' if item.get('unavailable') else '')
         desc = (item.get('summary') or '')[:60]
@@ -736,7 +746,9 @@ def format_status_overview(data, *, style=None):
     ver = data.get('version') or 'unknown'
     channel = data.get('channel') or ''
     nixos = data.get('nixos') or ''
-    meta = ' · '.join(part for part in (channel, f'NixOS {nixos}' if nixos else '') if part)
+    arch_info = data.get('arch') or ''
+    base_label = f'NixOS {nixos}' if nixos else (f'Arch Linux {arch_info}'.strip() if arch_info or data.get('base') == 'arch' else '')
+    meta = ' · '.join(part for part in (channel, base_label) if part)
     header = f'{style.bold(f"Cybex OS {ver}")}' + (f' {style.dim("(" + meta + ")")}' if meta else '')
     lines = [header, '']
 
@@ -761,6 +773,8 @@ def format_status_overview(data, *, style=None):
         row('Updates', style.err(f'Last update {u_state}'), 'run: cybex update status')
     elif u_state == 'stale':
         row('Updates', style.warn('Prepared update is out of date'), 'run: cybex update')
+    elif u_state == 'held':
+        row('Updates', style.warn(upd.get('phase') or 'Updates paused while snapshot is checked'), 'run: cybex update status')
     elif u_state == 'rolled-back':
         row('Updates', style.warn('Rolled back to the previous system'), 'run: cybex update status')
     elif u_state == 'unavailable':

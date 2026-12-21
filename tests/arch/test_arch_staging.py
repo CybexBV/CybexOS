@@ -4721,6 +4721,99 @@ class ArchStagingTests(unittest.TestCase):
         self.assertEqual(st['state'], 'failed')
         self.assertEqual(st['error'], 'Not enough free space')
 
+    def test_automatic_refresh_skips_same_arch_snapshot_and_recover_distinguishes_started_trial(self):
+        import copy
+        from cybexos import automatic as shared_automatic
+        from cybexos import cli_format
+
+        # 1. automatic.refresh() does not re-stage an identical Arch snapshot after 3 days.
+        now_ts = 10_000_000.0
+        current = {
+            'base': 'arch',
+            'state': 'ready',
+            'scope': 'both',
+            'availableVersion': '1.0.71',
+            'finishedAt': now_ts - shared_automatic.OUTDATED_SECONDS - 10,
+            'inputs': {'arch': {'snapshot': 'gen-4'}},
+            'requestId': 'req-auto',
+        }
+        discovery = {
+            'base': 'arch',
+            'arch': {'state': 'available', 'available': 'gen-4'},
+            'upstream': {'state': 'available', 'available': 'gen-4'},
+            'cybexos': {'state': 'current', 'available': '1.0.71'},
+            'apps': {'state': 'current'},
+        }
+        self.assertIsNone(shared_automatic.refresh(current, discovery, {'req-auto'}, now_ts))
+        discovery_newer = copy.deepcopy(discovery)
+        discovery_newer['arch']['available'] = 'gen-5'
+        discovery_newer['upstream']['available'] = 'gen-5'
+        self.assertIsNotNone(shared_automatic.refresh(current, discovery_newer, {'req-auto'}, now_ts))
+
+        # 2. cli_format renders Arch label, held state, and cybexosVersion history.
+        self.assertEqual(cli_format.COMPONENT_LABELS['arch'], 'Arch Linux')
+        hist = cli_format.format_update_history(
+            [{'id': 'a' * 32, 'createdAt': 1_700_000_000, 'cybexosVersion': '1.0.77', 'good': True}],
+            style=cli_format.Style(enabled=False),
+        )
+        self.assertIn('1.0.77', hist)
+        held_overview = cli_format.format_status_overview(
+            {'version': '1.0.77', 'channel': 'stable', 'base': 'arch', 'arch': 'gen-4',
+             'updates': {'state': 'held', 'phase': 'Paused while snapshot is checked'}},
+            style=cli_format.Style(enabled=False),
+        )
+        self.assertIn('Arch Linux gen-4', held_overview)
+        self.assertIn('Paused while snapshot is checked', held_overview)
+
+        # 3. recover() records trialStarted and reports accurate phase if powered off before login confirm.
+        state = self.root / 'state-trial-started'
+        state.mkdir(parents=True)
+        efi_dir = self.root / 'efi-trial-started'
+        efi_dir.mkdir(parents=True)
+        arch_boot.install_snapshot_blobs(
+            efi_dir, self.live_root, self.active_id, cybexos_version='1.0.71',
+            kernel_version='7.3.9', root_uuid='u1',
+        )
+        cand_root = self.root / 'cand-trial-started'
+        cand_root.mkdir()
+        (cand_root / 'boot').mkdir()
+        (cand_root / 'boot/vmlinuz-linux').write_bytes(b'k2')
+        (cand_root / 'boot/initramfs-linux.img').write_bytes(b'i2')
+        arch_boot.install_snapshot_blobs(
+            efi_dir, cand_root, 'tx1234', cybexos_version='1.0.71',
+            kernel_version='7.3.9', root_uuid='u1',
+        )
+        arch_boot.arm_trial(
+            efi_dir, 'tx1234', self.active_id,
+            journal_path=state / 'arch-boot-journal.json', lock_path=state / 'boot.lock', boot_id='boot-1',
+        )
+        tx_dir = state / 'transactions' / ('b' * 32)
+        tx_dir.mkdir(parents=True)
+        atomic(state / 'pending.json', {
+            'schema': 1, 'id': 'b' * 32, 'phase': 'boot',
+            'snapshotId': 'tx1234', 'previousSnapshotId': self.active_id, 'bootId': 'boot-1',
+        }, 0o600)
+        boot_state = {'active': 'tx1234', 'boot': 'boot-2'}
+        engine = staging.ArchStagingEngine(
+            state=state, live_root=self.live_root, efi_dir=efi_dir,
+            policy=self.live_root / 'etc/cybexos/update.json',
+            release=self.live_root / 'etc/cybexos/release.json',
+            active_root_fn=lambda: boot_state['active'],
+            boot_id_fn=lambda: boot_state['boot'],
+            health_check_fn=lambda mode: None,
+            check_grub_script=False,
+        )
+        # First boot into trial root passes system health -> marks trialStarted=True.
+        st_trial = engine.recover()
+        self.assertEqual(st_trial['state'], 'awaiting-login')
+        self.assertTrue(json.loads((state / 'pending.json').read_text()).get('trialStarted'))
+        # Power off before desktop confirm -> next boot starts previous root.
+        boot_state['active'] = self.active_id
+        boot_state['boot'] = 'boot-3'
+        st_rb = engine.recover()
+        self.assertEqual(st_rb['state'], 'rolled-back')
+        self.assertIn('did not complete desktop sign-in', st_rb['phase'])
+
 
 if __name__ == '__main__':
     unittest.main()

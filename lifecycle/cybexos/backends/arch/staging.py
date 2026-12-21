@@ -2424,7 +2424,7 @@ class ArchStagingEngine:
                                         tmp_files=staging_tmp_files,
                                     )
 
-                            for app in arch_software.vendor_group_upgrades(candidate_path):
+                            for app in arch_software.vendor_upgrades(candidate_path):
                                 if app not in vendors:
                                     vendors.append(app)
                             if vendors:
@@ -2587,6 +2587,8 @@ class ArchStagingEngine:
                             )
 
                         # 10. Compute package diff, highlights, and freeze review token.
+                        live_db = arch_software.read_local_db(self.live_root)
+                        cand_db = arch_software.read_local_db(candidate_path)
                         live_software = arch_software.build_software_inventory(
                             self.live_root, selected_path=self.selected_software_path,
                         )
@@ -2598,12 +2600,12 @@ class ArchStagingEngine:
                             json.dumps(cand_software),
                             base='arch',
                         )
-                        highlights = review.highlights(
+                        highlights = arch_software.build_staged_highlights(
                             package_changes,
                             live_components,
                             cand_components['components'],
-                            '',
-                            entry=lambda _path: None,
+                            live_db,
+                            cand_db,
                         )
                         sync_digest = self._sync_db_digest(candidate_path)
                         token_material = (
@@ -2680,6 +2682,10 @@ class ArchStagingEngine:
                             ),
                             availableVersion=cybex_ver,
                             notes=str((manifest or {}).get('notes') or ''),
+                            inputs=(
+                                {'arch': {'snapshot': snapshot_label}}
+                                if snapshot_label else {}
+                            ),
                             software=software,
                             restartRequired=True,
                             restart='Restart required to boot into the updated system snapshot.',
@@ -3570,6 +3576,7 @@ class ArchStagingEngine:
                         self.efi_dir,
                         snapshots,
                         default_id=active_id,
+                        root_path=candidate_path,
                         check_script=self.check_grub_script,
                         grub_script_check=self.grub_script_check,
                         run=self._grub_runner(),
@@ -3717,6 +3724,26 @@ class ArchStagingEngine:
             return False
         return isinstance(doc, dict) and doc.get('snapshotId') == snapshot_id
 
+    def _sync_boot_theme_to_efi(self) -> None:
+        """Copy updated `/usr/share/cybexos/boot/theme` files onto `/efi/cybexos/theme`."""
+        src = self.live_root / 'usr/share/cybexos/boot/theme'
+        if not src.is_dir():
+            return
+        dest = self.efi_dir / arch_boot.THEME_SUBDIR
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            for item in sorted(src.rglob('*')):
+                rel = item.relative_to(src)
+                target = dest / rel
+                if item.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                elif item.is_file():
+                    data = item.read_bytes()
+                    if not target.is_file() or target.read_bytes() != data:
+                        atomic(target, data, 0o644)
+        except OSError:
+            pass
+
     def _confirm_locked(self, *, already_confirmed: bool = False) -> dict[str, Any]:
         if not self.pending_path.exists() and not self.pending_path.is_symlink():
             raise Failure('No running trial deployment to confirm.')
@@ -3758,6 +3785,21 @@ class ArchStagingEngine:
             journal_path=self.boot_journal_path,
             lock_path=self.state / 'boot.lock',
         )
+        # Sync updated GRUB boot theme (and standalone GRUB when grub updated)
+        # onto the ESP only after the new root has been confirmed healthy.
+        self._sync_boot_theme_to_efi()
+        tx_dir = self.tx(pending['id'])
+        deployment = read(tx_dir / 'deployment.json', {}) or {}
+        if isinstance(deployment, dict) and any(
+            (chg.get('name') == 'grub' and chg.get('kind') in ('added', 'updated'))
+            for chg in (deployment.get('packageChanges') or [])
+            if isinstance(chg, dict)
+        ):
+            if shutil.which('grub-mkstandalone'):
+                with contextlib.suppress(Failure, OSError):
+                    arch_boot.install_standalone_grub(
+                        self.efi_dir, phase='post-confirm', run=self._grub_runner(),
+                    )
         # Refresh grub.cfg so the newly confirmed root is the top-level current entry.
         snapshots = arch_boot.load_snapshots(self.efi_dir)
         if snapshots:
@@ -3765,6 +3807,7 @@ class ArchStagingEngine:
                 self.efi_dir,
                 snapshots,
                 default_id=active_id,
+                root_path=self.live_root,
                 check_script=self.check_grub_script,
                 grub_script_check=self.grub_script_check,
                 run=self._grub_runner(),
@@ -4608,9 +4651,15 @@ class ArchStagingEngine:
 
                 # Positively verified we fell back to previous_id; mark failed and verify GRUB!
                 tx_dir = self.tx(tx_id)
+                trial_started = bool(pending.get('trialStarted'))
+                fail_reason = (
+                    'Trial boot did not complete desktop confirmation'
+                    if trial_started
+                    else 'Failed trial boot'
+                )
                 atomic(
                     tx_dir / 'failed.json',
-                    {'reason': 'Failed trial boot', 'at': int(self.now())},
+                    {'reason': fail_reason, 'at': int(self.now())},
                 )
                 restored_clean = False
                 restore_err = ''
@@ -4649,7 +4698,11 @@ class ArchStagingEngine:
                 return self.status(
                     state='rolled-back',
                     bootArmed=False,
-                    phase='Trial boot did not start; previous root snapshot kept as default.',
+                    phase=(
+                        'Trial boot did not complete desktop sign-in; previous root snapshot kept as default.'
+                        if trial_started
+                        else 'Trial boot did not start; previous root snapshot kept as default.'
+                    ),
                     error='',
                     recovery='Previous root snapshot is active and safe.',
                 )
@@ -4704,6 +4757,12 @@ class ArchStagingEngine:
                             },
                         )
 
+            if not pending.get('trialStarted'):
+                atomic(
+                    self.pending_path,
+                    pending | {'trialStarted': True, 'trialBootId': current_boot_id},
+                    0o600,
+                )
             return self.status(
                 state='awaiting-login',
                 phase='Trial boot passed system health. Sign in to confirm the desktop.',

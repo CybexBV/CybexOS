@@ -7,7 +7,7 @@
 # python3 -s keeps the user's own site-packages (~/.local/lib) out of them too.
 pkgname=cybexos-lifecycle
 pkgver=1.0.71
-pkgrel=4
+pkgrel=5
 pkgdesc='Cybex OS updater, installer and cybex command for Arch Linux'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'

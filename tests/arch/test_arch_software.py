@@ -992,6 +992,65 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         self.assertFalse((roots / retired_orphan_id).exists())
         self.assertFalse((roots / f'{retired_orphan_id}-base').exists())
 
+    def test_components_manifest_vendor_upgrades_highlights_and_efi_threshold(self):
+        # 1. build_components_manifest preserves existing arch gen and clean cybexos version.
+        root = Path(self.temp.name) / 'comp-root'
+        (root / 'etc/cybexos').mkdir(parents=True)
+        (root / 'etc/cybexos/release.json').write_text(json.dumps({'base': 'arch', 'version': '1.0.71'}))
+        (root / 'etc/cybexos/components.json').write_text(
+            json.dumps({'schema': 1, 'components': {'arch': 'gen-3', 'cybexos': '1.0.71'}}),
+        )
+        desc = root / 'usr/lib/sysimage/pacman/local/cybexos-system-1.0.71-4/desc'
+        desc.parent.mkdir(parents=True)
+        desc.write_text('%NAME%\ncybexos-system\n\n%VERSION%\n1.0.71-4\n\n')
+        comp = arch_software.build_components_manifest(root)['components']
+        self.assertEqual(comp['cybexos'], '1.0.71')
+        self.assertEqual(comp['arch'], 'gen-3')
+
+        # 2. vendor_upgrades detects newer recipe versions for installed vendor apps.
+        vdesc = root / 'usr/lib/sysimage/pacman/local/google-chrome-159.0.1_1-1/desc'
+        vdesc.parent.mkdir(parents=True)
+        vdesc.write_text(
+            '%NAME%\ngoogle-chrome\n\n%VERSION%\n159.0.1_1-1\n\n%PACKAGER%\nCybex OS vendor installer\n\n',
+        )
+        recipe_dir = root / 'usr/share/cybexos/vendor'
+        recipe_dir.mkdir(parents=True)
+        (recipe_dir / 'google-chrome.json').write_text(json.dumps({
+            'schema': 1, 'id': 'chrome', 'name': 'Google Chrome', 'version': '160.0.0-1',
+            'url': 'https://example.invalid/chrome.deb', 'sha256': 'a' * 64,
+            'package': {'name': 'google-chrome', 'pkgrel': 1}, 'install': {'format': 'deb'},
+        }))
+        self.assertEqual(arch_software.vendor_upgrades(root), ['chrome'])
+
+        # 3. build_staged_highlights splits apps, explicit tools and background deps.
+        live_db = {
+            'firefox': {'version': '1.0-1', 'explicit': True, 'size': 1000, 'apps': [{'name': 'Firefox', 'icon': 'firefox'}]},
+            'ripgrep': {'version': '14.0-1', 'explicit': True, 'size': 500, 'apps': []},
+            'zlib': {'version': '1.3-1', 'explicit': False, 'size': 200, 'apps': []},
+        }
+        cand_db = {
+            'firefox': {'version': '2.0-1', 'explicit': True, 'size': 1200, 'apps': [{'name': 'Firefox', 'icon': 'firefox'}]},
+            'ripgrep': {'version': '14.1-1', 'explicit': True, 'size': 550, 'apps': []},
+            'zlib': {'version': '1.3.1-1', 'explicit': False, 'size': 250, 'apps': []},
+        }
+        changes = [
+            {'name': 'firefox', 'kind': 'updated', 'before': '1.0-1', 'after': '2.0-1'},
+            {'name': 'ripgrep', 'kind': 'updated', 'before': '14.0-1', 'after': '14.1-1'},
+            {'name': 'zlib', 'kind': 'updated', 'before': '1.3-1', 'after': '1.3.1-1'},
+        ]
+        hl = arch_software.build_staged_highlights(changes, {'arch': 'gen-3'}, {'arch': 'gen-4'}, live_db, cand_db)
+        self.assertEqual([a['name'] for a in hl['apps']], ['firefox'])
+        self.assertEqual([t['name'] for t in hl['tools']], ['ripgrep'])
+        self.assertEqual(hl['background'], 1)
+        self.assertEqual(hl['sizeChange'], 300)
+
+        # 4. _disk_space for EFI uses a 128 MiB floor, not 10 GiB.
+        from unittest.mock import patch
+        fake_stat = type('S', (), {'f_blocks': 512 * 1024, 'f_bavail': 400 * 1024, 'f_frsize': 1024})()
+        with patch.object(arch_maintenance.os, 'statvfs', return_value=fake_stat):
+            self.assertFalse(arch_maintenance._disk_space('/efi', min_low_bytes=128 * 1024**2)['low'])
+            self.assertTrue(arch_maintenance._disk_space('/')['low'])
+
 
 if __name__ == '__main__':
     unittest.main()

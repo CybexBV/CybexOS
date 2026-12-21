@@ -459,7 +459,7 @@ def status(*, run=None, state=None, allowed=None, active=unit_active, present=No
 
 
 def cybex():
-    return shutil.which('cybex') or '/run/current-system/sw/bin/cybex'
+    return shutil.which('cybex') or paths.executable('cybex')
 
 
 def start(action, ids, *, names=None, run=None, state=None, get=None, allowed=None, spawn=subprocess.run,
@@ -496,9 +496,10 @@ def start(action, ids, *, names=None, run=None, state=None, get=None, allowed=No
             # liveness grace period before the unit exists in the manager.
             # The worker sees the caller's programs, flatpak included; a user
             # manager's own PATH need not contain the system profile.
+            default_path = '/usr/bin:/usr/local/bin' if paths.is_arch() else '/run/current-system/sw/bin'
             spawn(['systemd-run', '--user', '--collect', '--quiet', '--unit', unit,
                    '--description', 'Cybex OS Software: Flathub ' + action,
-                   '--setenv', 'PATH=' + os.environ.get('PATH', '/run/current-system/sw/bin'),
+                   '--setenv', 'PATH=' + os.environ.get('PATH', default_path),
                    cybex(), 'software', 'flathub', 'run', identifier], check=True, timeout=30,
                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):

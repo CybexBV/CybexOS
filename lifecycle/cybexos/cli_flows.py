@@ -843,7 +843,10 @@ def handle_apps(args, *, json_mode=False, style=None):
                 if pkg.get('state') == 'unavailable':
                     reason = pkg.get('reason') or 'unavailable'
                     if reason == 'unfree':
-                        problems.append(f'{attr}: proprietary package (enable cybexos.features.proprietary first)')
+                        if paths.is_arch():
+                            problems.append(f'{attr}: proprietary package (enable proprietary apps in /etc/cybexos/machine.json first)')
+                        else:
+                            problems.append(f'{attr}: proprietary package (enable cybexos.features.proprietary first)')
                     elif reason == 'missing':
                         pkg_label = 'Arch' if paths.is_arch() else 'NixOS'
                         problems.append(f"{attr}: not found in this machine's {pkg_label} packages")
@@ -1080,12 +1083,14 @@ def handle_cleanup(args, *, json_mode=False, style=None):
 
     est = preview.get('estimatedBytes', 0)
     cands = preview.get('candidates') or []
+    orphans = preview.get('orphanSnapshots') or []
+    aborted = preview.get('abortedTransactions') or []
     if json_mode:
         print(json.dumps(preview))
         return
     print(fmt.format_cleanup_preview(preview, style=style))
     print()
-    if est == 0 and not cands:
+    if est == 0 and not cands and not orphans and not aborted:
         print(style.ok('Nothing to clean up — disk space is already tidy.'))
         return
     if not fmt.confirm_prompt('Clean up now?', assume_yes=getattr(args, 'yes', False)):
@@ -1112,6 +1117,18 @@ def _list_timezones():
 
 
 def _list_locales():
+    if paths.is_arch():
+        supported = Path('/usr/share/i18n/SUPPORTED')
+        if supported.is_file():
+            found = set()
+            for line in supported.read_text(encoding='utf-8', errors='replace').splitlines():
+                parts = line.strip().split()
+                if len(parts) >= 2 and parts[1].upper() == 'UTF-8':
+                    loc = parts[0]
+                    if loc.endswith(('.UTF-8', '.utf8')):
+                        found.add(loc.replace('.utf8', '.UTF-8'))
+            if found:
+                return sorted(found)
     res = subprocess.run(['locale', '-a'], text=True, capture_output=True, timeout=10, check=False)
     if res.returncode != 0:
         raise Failure('Could not list installed locales.')
