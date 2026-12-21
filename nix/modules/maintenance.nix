@@ -19,5 +19,11 @@ let cfg = config.cybexos; in {
       wantedBy = [ "timers.target" ];
       timerConfig = { OnCalendar = "weekly"; RandomizedDelaySec = "2h"; Persistent = true; };
     };
+    # Deduplicate the Nix store weekly (at idle priority, on AC power via
+    # NixOS's nix-optimise.service) instead of synchronously on every store add.
+    nix.optimise = {
+      automatic = lib.mkDefault true;
+      dates = lib.mkDefault [ "weekly" ];
+    };
   };
 }

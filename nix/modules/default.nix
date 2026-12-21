@@ -129,7 +129,9 @@ in {
       experimental-features = [ "nix-command" "flakes" ];
       substituters = mkDefault [ "https://cache.nixos.org" ];
       # No GitHub Actions artifact is treated as a binary cache.
-      auto-optimise-store = true;
+      # Deduplicate on the weekly schedule instead of synchronously on every
+      # store add, keeping installs and update staging fast (maintenance.nix).
+      auto-optimise-store = mkDefault false;
     };
     nix.channel.enable = mkDefault false;
     networking.networkmanager.enable = mkDefault true;
@@ -241,6 +243,21 @@ in {
     services.pipewire = { enable = mkDefault true; alsa.enable = true; pulse.enable = true; wireplumber.enable = true; };
     security.rtkit.enable = true;
     zramSwap.enable = mkDefault true;
+    # zram-only swap has zero seek latency (no 8-page readahead), and raising
+    # swappiness prefers compressing cold memory over evicting hot file cache.
+    # Byte-capped writeback prevents multi-gigabyte flush stalls on high-RAM
+    # laptops, and BBR with FQ pacing improves Wi-Fi and lossy-link throughput.
+    boot.kernelModules = [ "tcp_bbr" "sch_fq" ];
+    boot.kernel.sysctl = {
+      "vm.swappiness" = mkDefault 180;
+      "vm.page-cluster" = mkDefault 0;
+      "vm.watermark_boost_factor" = mkDefault 0;
+      "vm.watermark_scale_factor" = mkDefault 125;
+      "vm.dirty_background_bytes" = mkDefault 67108864;
+      "vm.dirty_bytes" = mkDefault 268435456;
+      "net.core.default_qdisc" = mkDefault "fq";
+      "net.ipv4.tcp_congestion_control" = mkDefault "bbr";
+    };
     programs.fish.enable = true;
     users.users.${cfg.primaryUser} = {
       isNormalUser = true;

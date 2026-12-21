@@ -1082,6 +1082,22 @@ class Files(unittest.TestCase):
         self.assertIn('etc/firefox/policies/policies.json', system)
         self.assertIn('etc/spotify-launcher.conf', system)
         self.assertIn('avahi/avahi-daemon.conf', system)
+        self.assertIn('modules-load/90-cybexos-network.conf', system)
+        sysctl_text = (SYSTEM / 'sysctl/90-cybexos.conf').read_text()
+        for line in (
+            'vm.swappiness = 180',
+            'vm.page-cluster = 0',
+            'vm.watermark_boost_factor = 0',
+            'vm.watermark_scale_factor = 125',
+            'vm.dirty_background_bytes = 67108864',
+            'vm.dirty_bytes = 268435456',
+            'net.core.default_qdisc = fq',
+            'net.ipv4.tcp_congestion_control = bbr',
+        ):
+            self.assertIn(line + '\n', sysctl_text + '\n')
+        modules_load = (SYSTEM / 'modules-load/90-cybexos-network.conf').read_text().splitlines()
+        self.assertIn('tcp_bbr', modules_load)
+        self.assertIn('sch_fq', modules_load)
         self.assertIn('usr/bin/xps-speaker-tuning', xps)
         self.assertNotIn('Depends = intel-lpmd', (HARDWARE / 'pacman/92-cybexos-lpmd-policy.hook').read_text())
         self.assertNotIn('developer-enabled', developer.split('package()', 1)[1].split('#', 1)[0])

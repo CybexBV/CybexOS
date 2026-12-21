@@ -11,7 +11,7 @@
 # drop-in, and /etc files Arch packages own are templates here.
 pkgname=cybexos-system
 pkgver=1.0.71
-pkgrel=6
+pkgrel=7
 pkgdesc='Cybex OS system configuration, units and security defaults for Arch Linux'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'
@@ -120,6 +120,7 @@ package() {
 
   # Vendor defaults in the places the tools read them below /etc.
   install -Dm644 sysctl/90-cybexos.conf "$pkgdir/usr/lib/sysctl.d/90-cybexos.conf"
+  install -Dm644 modules-load/90-cybexos-network.conf "$pkgdir/usr/lib/modules-load.d/90-cybexos-network.conf"
   install -Dm644 tmpfiles/cybexos.conf "$pkgdir/usr/lib/tmpfiles.d/cybexos.conf"
   install -Dm644 udev/90-cybexos-displays.rules "$pkgdir/usr/lib/udev/rules.d/90-cybexos-displays.rules"
   install -Dm644 logind/90-cybexos.conf "$pkgdir/usr/lib/systemd/logind.conf.d/90-cybexos.conf"
