@@ -323,7 +323,8 @@ class PromptStatusTests(unittest.TestCase):
     """The Polkit prompt check reads the shell while it opens the prompt."""
 
     NOT_YET = {'registered': True, 'active': True, 'responseRequired': False}
-    READY = {'registered': True, 'active': True, 'responseRequired': True}
+    OPENING = {'registered': True, 'active': True, 'responseRequired': True, 'responseFocused': False}
+    READY = dict(OPENING, responseFocused=True)
 
     class Guest(qualification.VM):
         def __init__(self, statuses):  # no QEMU; only the serial command transport is faked
@@ -357,6 +358,13 @@ class PromptStatusTests(unittest.TestCase):
         for command in guest.status_commands:
             self.assertTrue(2 < ipc_limit(command) <= 90, command)
         self.assertEqual(guest.keys, ['password', 'ret'])
+
+    def test_escape_waits_for_keyboard_focus(self):
+        guest = self.Guest([self.OPENING, self.READY])
+        with mock.patch.object(qualification.time, 'sleep'):
+            guest.authorize(['true'], approve=False)
+        self.assertEqual(len(guest.status_commands), 2)
+        self.assertEqual(guest.keys, ['esc'])
 
     def test_a_prompt_that_never_asks_still_fails(self):
         guest = self.Guest([self.NOT_YET])

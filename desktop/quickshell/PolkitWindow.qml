@@ -65,7 +65,8 @@ PanelWindow {
         target: "polkit"
         function status(): string {
             return JSON.stringify({registered: agent.isRegistered, active: root.active,
-                responseRequired: root.active && agent.flow.isResponseRequired});
+                responseRequired: root.active && agent.flow.isResponseRequired,
+                responseFocused: root.active && !!root.loadedPrompt && root.loadedPrompt.responseFocused});
         }
     }
 
