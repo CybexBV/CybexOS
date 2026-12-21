@@ -18,6 +18,7 @@ FocusScope {
     property bool feedbackError: false
     readonly property bool finished: !flow || flow.isCompleted || flow.isCancelled
     readonly property bool responseRequired: !finished && flow.isResponseRequired
+    readonly property bool responseFocused: response.activeFocus
     readonly property bool secret: !flow || !flow.responseVisible
     readonly property string prompt: flow && flow.inputPrompt
         ? flow.inputPrompt.trim() : secret ? I18n.tr("Password") : I18n.tr("Response")

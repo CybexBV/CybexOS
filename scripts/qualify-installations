@@ -836,7 +836,9 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             started = time.monotonic()
             status = json.loads(self.command(shell_ipc('polkit status', deadline - started)))
             self.slowest_prompt_status = max(self.slowest_prompt_status, time.monotonic() - started)
-            if status.get('registered') and status.get('active') and status.get('responseRequired'):
+            # PAM can request a response before Wayland gives the new surface
+            # keyboard focus. Even Escape must reach the actual prompt.
+            if all(status.get(key) for key in ('registered', 'active', 'responseRequired', 'responseFocused')):
                 break
             if self.command('test -f ' + directory + '/code && cat ' + directory + '/code || true').strip():
                 raise RuntimeError('Authorization request exited before the password prompt: '

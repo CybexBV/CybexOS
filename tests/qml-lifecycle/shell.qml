@@ -637,9 +637,9 @@ ShellRoot {
     // Appearance page builds around the Theme row.
     function runThemeLifecycle() {
         const theme = Common.Theme;
-        // The default look is the Prompt theme's palette, applied by nothing.
-        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#1a1917"),
-            "the default look is not Prompt's");
+        // The default look is the Obsidian Glass theme's palette, applied by nothing.
+        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0f1219"),
+            "the default look is not Obsidian Glass's");
         const palette = { mode: "dark", background: "#2e3440", surface: "#3b4252",
             surfaceRaised: "#434c5e", text: "#eceff4", textMuted: "#d8dee9", textDim: "#4c566a",
             red: "#bf616a", amber: "#ebcb8b", green: "#a3be8c" };
@@ -666,7 +666,7 @@ ShellRoot {
         if (page)
             page.destroy();
         Common.Settings.undoReset();
-        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#1a1917"),
+        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0f1219"),
             "Undo did not restore the previous look");
     }
 

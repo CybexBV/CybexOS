@@ -809,6 +809,7 @@ AssistantSurface {
         }
 
         AssistantVisualizer {
+            objectName: "assistantRibbon"
             x: -root.padding + 1
             width: parent.width + root.padding * 2 - 2
             height: Theme.scaled(84)

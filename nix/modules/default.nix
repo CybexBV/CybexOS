@@ -245,7 +245,7 @@ in {
     zramSwap.enable = mkDefault true;
     # Avoid access-time writes on the root filesystem while leaving personal
     # mount options free to override.
-    fileSystems."/".options = mkDefault [ "noatime" ];
+    fileSystems."/".options = lib.mkBefore [ "noatime" ];
     # zram-only swap has zero seek latency (no 8-page readahead), and raising
     # swappiness prefers compressing cold memory over evicting hot file cache.
     # Byte-capped writeback prevents multi-gigabyte flush stalls on high-RAM

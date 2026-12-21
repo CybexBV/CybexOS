@@ -642,8 +642,8 @@ def main():
             behind = session.capture(shots, 'welcome-aside-en.png')
             width, height = Image.open(behind).size
             strip = (8, int(height * .3), int(width * .25), int(height * .7))
-            # No wallpaper yet: the plain background is the default look's, Prompt's.
-            expected = Image.new('RGB', (width, height), '#1a1917')
+            # No wallpaper yet: the plain background is the default look's, Obsidian Glass's.
+            expected = Image.new('RGB', (width, height), '#0f1219')
             default_diff = region_difference(behind, expected, strip)
             assert default_diff < 1
             assert region_difference(first, behind, strip) > 15, 'the guide must cover the desktop'
@@ -919,7 +919,7 @@ def main():
             assert session.state()['step'] == 'wallpaper', 'Enter in the grid must not continue'
             assert json.loads(session.call('wallpaper', 'list'))['current'] == 'wallhaven-bbb222.png'
             session.ipc('open', 'style')
-            # The default colours are Prompt's fixed ones; take the wallpaper's
+            # The default colours are Obsidian Glass's fixed ones; take the wallpaper's
             # through the actual control.
             session.call('welcome-test', 'focusColour', 'wallpaper')
             session.key('-k', 'Return')
@@ -939,7 +939,7 @@ def main():
             session.call('welcome-test', 'focusColour', 'accent')
             session.key('-k', 'Return')
             session.wait(lambda: session.probe().get('styleSource') == 'accent', 'solid accent radio selected')
-            # Nord's surfaces give way to the default ones, Prompt's.
+            # Nord's surfaces give way to the default ones, Obsidian Glass's.
             assert session.probe()['themePaletteActive'] and session.probe()['theme'] == '', session.probe()
             for index, colour in enumerate(('#60a5fa', '#9ecbeb', '#a992e0', '#79b88b', '#d3b47e', '#e8837a')):
                 session.call('welcome-test', 'focusAccent', str(index))
@@ -949,7 +949,7 @@ def main():
                 assert session.probe()['styleSource'] == 'accent', session.probe()
                 assert not session.probe()['paletteActive'], session.probe()
             session.wait(lambda: json.loads(session.settings_path.read_text()).get('accent') == '#e8837a'
-                         and json.loads(session.settings_path.read_text()).get('themePalette', {}).get('background') == '#1a1917',
+                         and json.loads(session.settings_path.read_text()).get('themePalette', {}).get('background') == '#0f1219',
                          'solid accent and the default palette persisted')
             session.patch_settings(paletteMode='wallpaper')
             session.patch_settings(themeMode='light')

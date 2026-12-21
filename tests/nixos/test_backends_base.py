@@ -590,10 +590,13 @@ class ArchNeutralModuleTests(unittest.TestCase):
         pacman.chmod(0o755)
         declaration = self.root / 'health-services.json'
         declaration.write_text(json.dumps({'schema': 1, 'units': ['NetworkManager.service']}))
+        mountinfo = self.root / 'mountinfo'
+        mountinfo.write_text('30 1 0:25 /@roots/trial / rw - btrfs /dev/vda2 rw\n')
         source = (ROOT / 'lifecycle/bin/cybexos-health').read_text()
         script = self.root / 'cybexos-health'
         script.write_text(
             source.replace("'/etc/cybexos/health-services.json'", repr(str(declaration)))
+            .replace('btrfs.active_root_id()', f'btrfs.active_root_id(mountinfo_path={str(mountinfo)!r})')
             .replace("'/run/booted-system'", repr(str(self.root / 'missing-booted')))
         )
         env = os.environ | {
@@ -604,6 +607,12 @@ class ArchNeutralModuleTests(unittest.TestCase):
         res = subprocess.run([sys.executable, '-B', str(script), 'system'],
                              env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
+
+        mountinfo.write_text('30 1 0:25 /@other / rw - btrfs /dev/vda2 rw\n')
+        invalid = subprocess.run([sys.executable, '-B', str(script), 'system'],
+                                 env=env, capture_output=True, text=True)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn('not managed under @roots', invalid.stderr)
 
         # Also test arch_expected_runtime reading pacman + compatibility contract.
         share = self.root / 'arch-share'
