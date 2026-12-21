@@ -557,12 +557,10 @@ ShellRoot {
                 sourceSize.height: wallpaperWindow.screen
                     ? Math.ceil(wallpaperWindow.screen.height * wallpaperWindow.screen.devicePixelRatio) : 0
 
-                // Subtle per-output workspace wallpaper parallax: gently overscans
-                // by 3% per side once the handoff has settled so workspace glides
-                // shift the backdrop smoothly without ever exposing an edge.
-                readonly property bool parallaxActive: wallpaperWindow.presented
-                    && Theme.opticalEffects && !Theme.reducedMotion
-                    && wallpaperWindow.width > 0
+                // Keep the wallpaper static during workspace switches so it
+                // never invalidates Hyprland's new_optimizations blur cache or
+                // fights the compositor for 5K@120Hz frame time.
+                readonly property bool parallaxActive: false
                 readonly property var hyprMonitor: wallpaperWindow.screen
                     ? Hyprland.monitorFor(wallpaperWindow.screen) : null
                 readonly property int activeWorkspaceSlot: {

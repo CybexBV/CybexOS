@@ -132,9 +132,9 @@ test("power saver drops compositor blur and animations, and restores what it rep
     { skip: luajit ? false : "luajit is not installed" }, () => {
     runLookAndFeel(`
 dofile(look)
-assert(passes() == 2 and animations() == true, "the configured values")
+assert(passes() == 1 and animations() == true, "the configured values")
 -- A user.lua override is what comes back afterwards.
-hl.config({ decoration = { blur = { passes = 3 } } })
+hl.config({ decoration = { blur = { passes = 2 } } })
 
 cybexos_power_saver(true)
 assert(passes() == 1 and animations() == false, "power saver")
@@ -147,7 +147,7 @@ dofile(look)
 assert(passes() == 1 and animations() == false, "power saver survives a reload")
 
 cybexos_power_saver(false)
-assert(passes() == 3 and animations() == true, "restores what the saver replaced")
+assert(passes() == 2 and animations() == true, "restores what the saver replaced")
 before = calls()
 cybexos_power_saver(false)
 assert(calls() == before, "the shell's startup request touches nothing when off")
@@ -155,7 +155,7 @@ assert(calls() == before, "the shell's startup request touches nothing when off"
 -- A compositor restart starts a fresh state; the shell re-sends its request.
 _G.__cybexos_power_saver = nil
 dofile(look)
-assert(passes() == 2 and animations() == true)
+assert(passes() == 1 and animations() == true)
 `);
 });
 

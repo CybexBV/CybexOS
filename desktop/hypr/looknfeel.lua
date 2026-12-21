@@ -58,7 +58,7 @@ hl.config({
   general = {
     gaps_in = 5,
     gaps_out = 10,
-    gaps_workspaces = 32,
+    gaps_workspaces = 24,
     border_size = 1,
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
@@ -81,12 +81,12 @@ hl.config({
     dim_strength = 0.06,
     dim_around = 0.28,
     dim_special = 0.22,
-    -- Fast 2-pass Dual Kawase blur keeps 5K@120Hz animations locked at 120 FPS
-    -- while preserving creamy frosted glass; power saver steps down to 1 pass.
+    -- One Dual Kawase pass keeps 5K@120Hz workspace animations locked at
+    -- 120 FPS while preserving rich frosted Liquid Glass vibrancy.
     blur = {
-      enabled = true, size = 7, passes = 2, new_optimizations = true,
-      ignore_opacity = true, vibrancy = 0.40, vibrancy_darkness = 0.12,
-      noise = 0.014, contrast = 1.06, brightness = 0.98, popups = true,
+      enabled = true, size = 6, passes = 1, new_optimizations = true,
+      ignore_opacity = true, vibrancy = 0.36, vibrancy_darkness = 0.08,
+      noise = 0.013, contrast = 1.04, brightness = 0.98, popups = true,
     },
     shadow = {
       enabled = true, range = 36, render_power = 3, offset = { 0, 8 },
@@ -143,10 +143,10 @@ hl.config({
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
 })
 
--- Capability-gated Hyprland 0.57+ subtle active window inner glow.
--- Older 0.56 compositors skip this cleanly without recording config errors.
--- Heavy per-frame variants (acrylic blur, multi-sample motion_blur) stay off
--- so 5K@120Hz workspace switches stay locked inside the 8.3 ms frame budget.
+-- Capability-gated Hyprland 0.57+ render scheduling and subtle inner glow.
+-- Older 0.56 compositors skip these cleanly without recording config errors.
+-- `render.new_render_scheduling` predicts VBlank deadlines so 5K@120Hz
+-- dual-tile displays stay locked at 120 FPS instead of dropping frames.
 local function has_config(key)
   if type(hl.get_config) ~= "function" then return false end
   local ok, value = pcall(hl.get_config, key)
@@ -154,6 +154,7 @@ local function has_config(key)
 end
 
 local has_window_glow = has_config("decoration.glow.enabled")
+local has_new_render_scheduling = has_config("render.new_render_scheduling")
 
 local function glow_color_from_accent(accent)
   if type(accent) == "string" then
@@ -165,15 +166,20 @@ local function glow_color_from_accent(accent)
   return "rgba(52b4ff22)"
 end
 
-if has_window_glow then
-  hl.config({
-    decoration = {
+if has_window_glow or has_new_render_scheduling then
+  local modern = {}
+  if has_window_glow then
+    modern.decoration = {
       glow = {
         enabled = true, range = 10, render_power = 3,
         color = "rgba(52b4ff22)", color_inactive = "rgba(00000000)",
       },
-    },
-  })
+    }
+  end
+  if has_new_render_scheduling then
+    modern.render = { new_render_scheduling = true }
+  end
+  hl.config(modern)
 end
 
 -- The system theme. The shell renders its colours into
@@ -352,7 +358,7 @@ system_theme.applied = system_theme_snapshot()
 -- of a second; the wiki's sample values (7 and 6) took 700 and 600 ms.
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
 hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
-hl.curve("cybexGlide", { type = "bezier", points = { { 0.16, 1.0 }, { 0.30, 1.0 } } })
+hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 0.88 }, { 0.36, 1.0 } } })
 hl.curve("cybexExit", { type = "bezier", points = { { 0.36, 0.0 }, { 0.80, 1.0 } } })
 hl.animation({ leaf = "windows", enabled = true, speed = 2.8, bezier = "cybexGlide" })
 hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.6, bezier = "cybexSpring", style = "popin 88%" })
@@ -376,8 +382,8 @@ hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "cybex
 if has_window_glow then
   hl.animation({ leaf = "fadeGlow", enabled = true, speed = 2.5, bezier = "cybexGlide" })
 end
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2.8, bezier = "cybexGlide", style = "slide" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2.8, bezier = "cybexGlide", style = "slidevert" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.2, bezier = "cybexGlide", style = "slide" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.0, bezier = "cybexGlide", style = "slidevert" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would
 -- show as the whole desktop shrinking into place just as the boot splash
