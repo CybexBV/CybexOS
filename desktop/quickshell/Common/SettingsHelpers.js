@@ -442,7 +442,7 @@ function defaults() {
         theme: "",
         themePalette: defaultAppearancePalette(),
         position: "top",
-        barStyle: "attached",
+        barStyle: "hug",
         gap: 8,
         autoHide: false,
         exclusive: true,

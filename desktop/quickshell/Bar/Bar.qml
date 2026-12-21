@@ -973,6 +973,7 @@ PanelWindow {
             hovered: barWindow.tooltipPointerInside
             pointerX: barWindow.tooltipPointerPosition.x - Theme.barSideMargin
             bottomBar: Settings.position === "bottom"
+            edgeInset: Theme.barHug ? Theme.hugCornerSize : 0
         }
 
         HugCorner {

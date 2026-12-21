@@ -14,6 +14,7 @@ Item {
     property bool hovered: false
     property real pointerX: width * 0.5
     property bool bottomBar: false
+    property real edgeInset: 0
 
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
         && GraphicsInfo.api !== GraphicsInfo.Unknown
@@ -46,6 +47,7 @@ Item {
             readonly property real u_radius: root.radius
             readonly property real u_bottomBar: root.bottomBar ? 1.0 : 0.0
             readonly property real u_dark: Theme.barLightForeground ? 1.0 : 0.0
+            readonly property real u_edgeInset: root.edgeInset
 
             fragmentShader: Qt.resolvedUrl("../Shaders/bar_sheen.frag.qsb")
         }

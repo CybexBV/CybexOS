@@ -264,7 +264,7 @@ test("schema twenty-three keeps safe defaults and exposes accessibility preferen
     // default preset, the shell's base, matching the terminal.
     assert.match(helpers, /barColorMode:\s*"default"/);
     assert.match(helpers, /paletteMode:\s*"fixed"/);
-    assert.match(helpers, /barStyle:\s*"attached"/);
+    assert.match(helpers, /barStyle:\s*"hug"/);
     assert.match(helpers, /function migrateBarStyle\(parsed, defaultsValue\)/);
     assert.match(helpers, /function migratePaletteMode\(parsed, defaultsValue\)/);
     assert.doesNotMatch(helpers, /function adoptSofterTypography\(parsed\)/);

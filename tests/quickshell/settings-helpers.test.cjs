@@ -50,7 +50,7 @@ test("defaults carry the design values", () => {
     assert.equal(d.theme, "");
     assert.equal(d.themePalette.background, "#0f1219");
     assert.equal(d.position, "top");
-    assert.equal(d.barStyle, "attached");
+    assert.equal(d.barStyle, "hug");
     assert.equal(d.gap, 8);
     assert.equal(d.autoHide, false);
     assert.equal(d.exclusive, true);
@@ -451,7 +451,7 @@ test("merge falls back on invalid enums, colors and names", () => {
     assert.equal(H.merge({ themeMode: "sepia" }).themeMode, "dark");
     assert.equal(H.merge({ v: H.VERSION, paletteMode: "auto" }).paletteMode,
         "fixed");
-    assert.equal(H.merge({ v: H.VERSION, barStyle: "island" }).barStyle, "attached");
+    assert.equal(H.merge({ v: H.VERSION, barStyle: "island" }).barStyle, "hug");
     assert.equal(H.merge({ position: "left" }).position, "top");
     const invalidAccessibility = H.merge({
         highContrast: "yes",

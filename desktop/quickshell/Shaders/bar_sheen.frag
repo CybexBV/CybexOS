@@ -13,6 +13,7 @@ layout(std140, binding = 0) uniform buf {
     float u_radius;    // >0 when floating, 0 when edge-attached
     float u_bottomBar; // 0=top bar, 1=bottom bar
     float u_dark;      // 1=dark bar foreground, 0=light bar foreground
+    float u_edgeInset; // >0 for Hug bar so horizon tapers clear of curved ears
 } ubuf;
 
 float sdRoundedBox(vec2 p, vec2 b, float r) {
@@ -48,7 +49,13 @@ void main() {
     float outerEdgeDist = mix(yFromTop, yFromBottom, ubuf.u_bottomBar);
 
     // 1 px luminous glass horizon line facing the desktop + soft top volume.
-    float horizonLine = 1.0 - smoothstep(0.0, 1.35, innerEdgeDist);
+    // On a Hug bar, taper the horizon clear of the curved corner ears so no
+    // horizontal seam cuts across the concave corners.
+    float hugFade = ubuf.u_edgeInset > 0.5
+        ? smoothstep(ubuf.u_edgeInset - 1.0, ubuf.u_edgeInset + 10.0, px.x)
+            * smoothstep(size.x - ubuf.u_edgeInset + 1.0, size.x - ubuf.u_edgeInset - 10.0, px.x)
+        : 1.0;
+    float horizonLine = (1.0 - smoothstep(0.0, 1.35, innerEdgeDist)) * hugFade;
     float topVolume = smoothstep(size.y * 0.55, 0.0, outerEdgeDist);
     float innerCaustic = exp(-innerEdgeDist * innerEdgeDist / (8.5 * 8.5));
 
