@@ -107,6 +107,13 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                     options: {description: 'Dictation: Show dictation history'}
                 }];
             }
+            if (features.includes('xps_2026=true') && row.dispatcher.name === 'exec_cmd'
+                && typeof row.dispatcher.args[0] === 'string'
+                && row.dispatcher.args[0].startsWith('xps-speaker-tuning control ')) {
+                const [cmd, rest] = row.dispatcher.args[0].split(' || ');
+                return [{...row, dispatcher: {...row.dispatcher,
+                    args: [`${cmd} || /usr/lib/cybexos/hardware/${cmd} || ${rest}`]}}];
+            }
             return [row];
         }).map(row => {
             const app = /^(Apps|Web apps): /.test(row.options.description)
