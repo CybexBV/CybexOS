@@ -289,22 +289,25 @@ end
 -- The baseline a live change compares against, taken before user.lua runs.
 system_theme.applied = system_theme_snapshot()
 
--- Windows and workspaces move on the shell's clock: Apple-style deceleration
--- and subtle spring curves tuned for high-refresh displays. Speed is in tenths
--- of a second; the wiki's sample values (7 and 6) took 700 and 600 ms.
+-- Windows and workspaces move on silky deceleration curves tuned for 120 Hz.
+-- Window open/close uses Hyprland's community-favorite easeOutQuint + popin 87%
+-- with fast almostLinear opacity fades, so new windows settle effortlessly
+-- without bounce. Speed is in tenths of a second.
+hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1.0 }, { 0.32, 1.0 } } })
+hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1.0 } } })
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
 hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
 hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 0.88 }, { 0.36, 1.0 } } })
 hl.curve("cybexExit", { type = "bezier", points = { { 0.36, 0.0 }, { 0.80, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 2.8, bezier = "cybexGlide" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.6, bezier = "cybexSpring", style = "popin 88%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "cybexExit", style = "popin 92%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.8, bezier = "cybexGlide" })
+hl.animation({ leaf = "windows", enabled = true, speed = 4.2, bezier = "easeOutQuint" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOutQuint", style = "popin 87%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.5, bezier = "linear", style = "popin 87%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.8, bezier = "easeOutQuint" })
 hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
 hl.animation({ leaf = "fade", enabled = true, speed = 2.2, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.8, bezier = "cybexExit" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })
 hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.2, bezier = "cybexGlide" })
 hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.4, bezier = "cybexGlide" })
 hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.2, bezier = "cybexGlide" })
