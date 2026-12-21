@@ -1,14 +1,40 @@
-local function persisted_scroll_factor()
-  local home = os.getenv("HOME")
-  if not home then return 1.0 end
+local shell_cache = rawget(_G, "__cybexos_shell_json_cache") or {}
 
-  local file = io.open(home .. "/.config/cybexos/shell.json", "r")
-  if not file then
-    file = io.open(home .. "/.local/state/quickshell/shell-settings.json", "r")
+local function read_shell_json(allow_legacy)
+  local home = os.getenv("HOME")
+  if not home then return nil end
+  local primary_key = home .. "\0primary"
+  local primary = shell_cache[primary_key]
+  if primary == nil then
+    local file = io.open(home .. "/.config/cybexos/shell.json", "r")
+    if file then
+      primary = file:read("*a")
+      file:close()
+    else
+      primary = false
+    end
+    shell_cache[primary_key] = primary
   end
-  if not file then return 1.0 end
-  local contents = file:read("*a")
-  file:close()
+  if primary then return primary end
+  if not allow_legacy then return nil end
+  local legacy_key = home .. "\0legacy"
+  local legacy = shell_cache[legacy_key]
+  if legacy == nil then
+    local file = io.open(home .. "/.local/state/quickshell/shell-settings.json", "r")
+    if file then
+      legacy = file:read("*a")
+      file:close()
+    else
+      legacy = false
+    end
+    shell_cache[legacy_key] = legacy
+  end
+  return legacy or nil
+end
+
+local function persisted_scroll_factor()
+  local contents = read_shell_json(true)
+  if not contents then return 1.0 end
 
   local value = tonumber(contents:match('"scrollFactor"%s*:%s*([%d%.]+)'))
   if value and value >= 0.2 and value <= 2.0 then return value end

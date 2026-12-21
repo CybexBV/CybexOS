@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
@@ -118,25 +119,32 @@ COMPONENT_PACMAN_PACKAGES: dict[str, tuple[str, ...]] = {
 }
 
 
+_DEP_SPLIT_RE = re.compile(r'[<>=:]')
+
+
 def parse_pacman_desc(text: str) -> dict[str, list[str]]:
     """Parse a pacman local DB `desc` file into section -> list of non-empty lines."""
     sections: dict[str, list[str]] = {}
-    current: str | None = None
+    current: list[str] | None = None
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
             current = None
             continue
-        if line.startswith('%') and line.endswith('%') and len(line) > 2:
-            current = line[1:-1]
-            sections.setdefault(current, [])
+        if line[0] == '%' and line[-1] == '%' and len(line) > 2:
+            key = line[1:-1]
+            current = sections.get(key)
+            if current is None:
+                current = []
+                sections[key] = current
         elif current is not None:
-            sections[current].append(line)
+            current.append(line)
     return sections
 
 
 def _strip_dep_name(dep: str) -> str:
-    return re.split(r'[<>=:]', dep, maxsplit=1)[0].strip()
+    match = _DEP_SPLIT_RE.search(dep)
+    return (dep[:match.start()] if match is not None else dep).strip()
 
 
 def parse_desktop_file(path: Path) -> dict[str, str] | None:
@@ -167,46 +175,73 @@ def parse_desktop_file(path: Path) -> dict[str, str] | None:
     return None
 
 
-def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
+def _read_local_db_and_digest(
+    root: str | Path = '/',
+    *,
+    compute_digest: bool = False,
+) -> tuple[dict[str, dict[str, Any]], str]:
     """Read all installed packages directly from `<root>/usr/lib/sysimage/pacman/local`."""
     root_path = Path(root)
-    local_dir = root_path / PACMAN_LOCAL_REL
+    local_dir = os.path.join(os.fspath(root_path), 'usr/lib/sysimage/pacman/local')
     packages: dict[str, dict[str, Any]] = {}
-    if not local_dir.is_dir():
-        return packages
+    digest = hashlib.sha256() if compute_digest else None
+    try:
+        with os.scandir(local_dir) as it:
+            entries = sorted((e for e in it if e.is_dir()), key=lambda e: e.name)
+    except OSError:
+        return packages, digest.hexdigest() if digest is not None else ''
 
-    for entry in sorted(local_dir.iterdir()):
-        desc_path = entry / 'desc'
-        if not entry.is_dir() or not desc_path.is_file():
+    update = digest.update if digest is not None else None
+    for entry in entries:
+        entry_path = entry.path
+        try:
+            with open(entry_path + '/desc', 'rb') as fh:
+                raw_desc = fh.read()
+        except OSError:
             continue
-        sections = parse_pacman_desc(desc_path.read_text(encoding='utf-8', errors='replace'))
-        names = sections.get('NAME') or []
-        versions = sections.get('VERSION') or []
+        if update is not None:
+            update(entry.name.encode('utf-8'))
+            update(b'\0')
+            update(raw_desc)
+            update(b'\0')
+
+        sections = parse_pacman_desc(raw_desc.decode('utf-8', errors='replace'))
+        names = sections.get('NAME')
+        versions = sections.get('VERSION')
         if not names or not versions:
             continue
         name = names[0]
         version = versions[0]
-        desc = ' '.join(sections.get('DESC') or [])[:2048]
-        depends = [
-            _strip_dep_name(d) for d in sections.get('DEPENDS') or [] if _strip_dep_name(d)
-        ]
-        provides = [
-            _strip_dep_name(p) for p in sections.get('PROVIDES') or [] if _strip_dep_name(p)
-        ]
-        conflicts = [
-            _strip_dep_name(c) for c in sections.get('CONFLICTS') or [] if _strip_dep_name(c)
-        ]
+        desc_lines = sections.get('DESC')
+        desc = ' '.join(desc_lines)[:2048] if desc_lines else ''
+        raw_depends = sections.get('DEPENDS')
+        depends = [s for d in raw_depends if (s := _strip_dep_name(d))] if raw_depends else []
+        raw_provides = sections.get('PROVIDES')
+        provides = [s for p in raw_provides if (s := _strip_dep_name(p))] if raw_provides else []
+        raw_conflicts = sections.get('CONFLICTS')
+        conflicts = [s for c in raw_conflicts if (s := _strip_dep_name(c))] if raw_conflicts else []
         raw_reason = sections.get('REASON')
         reason = int(raw_reason[0]) if raw_reason and raw_reason[0].isdigit() else 0
         raw_size = sections.get('SIZE')
         size = int(raw_size[0]) if raw_size and raw_size[0].isdigit() else 0
 
         apps: list[dict[str, str]] = []
-        files_path = entry / 'files'
-        if files_path.is_file():
-            files_sec = parse_pacman_desc(files_path.read_text(encoding='utf-8', errors='replace'))
-            for rel_file in files_sec.get('FILES') or []:
-                if rel_file.startswith('usr/share/applications/') and rel_file.endswith('.desktop'):
+        try:
+            with open(entry_path + '/files', 'rb') as fh:
+                raw_files = fh.read()
+        except OSError:
+            raw_files = b''
+        if b'usr/share/applications/' in raw_files:
+            in_files = False
+            for raw_line in raw_files.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    in_files = False
+                elif line[0] == 37 and line[-1] == 37 and len(line) > 2:
+                    in_files = line == b'%FILES%'
+                elif (in_files and line.startswith(b'usr/share/applications/')
+                      and line.endswith(b'.desktop')):
+                    rel_file = line.decode('utf-8', errors='replace')
                     parsed = parse_desktop_file(root_path / rel_file)
                     if parsed is not None:
                         apps.append(parsed)
@@ -222,22 +257,35 @@ def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
             'size': size,
             'apps': apps,
         }
+    return packages, digest.hexdigest() if digest is not None else ''
+
+
+def read_local_db(root: str | Path = '/') -> dict[str, dict[str, Any]]:
+    """Read all installed packages directly from `<root>/usr/lib/sysimage/pacman/local`."""
+    packages, _ = _read_local_db_and_digest(root, compute_digest=False)
     return packages
 
 
 def pacman_local_digest(root: str | Path = '/') -> str:
     """Deterministic SHA-256 digest of the installed pacman local DB for drift detection."""
-    local_dir = Path(root) / PACMAN_LOCAL_REL
+    local_dir = os.path.join(os.fspath(root), 'usr/lib/sysimage/pacman/local')
     digest = hashlib.sha256()
-    if not local_dir.is_dir():
+    try:
+        with os.scandir(local_dir) as it:
+            entries = sorted((e for e in it if e.is_dir()), key=lambda e: e.name)
+    except OSError:
         return digest.hexdigest()
-    for entry in sorted(local_dir.iterdir(), key=lambda p: p.name):
-        desc = entry / 'desc'
-        if entry.is_dir() and desc.is_file():
-            digest.update(entry.name.encode('utf-8'))
-            digest.update(b'\0')
-            digest.update(desc.read_bytes())
-            digest.update(b'\0')
+    update = digest.update
+    for entry in entries:
+        try:
+            with open(entry.path + '/desc', 'rb') as fh:
+                data = fh.read()
+        except OSError:
+            continue
+        update(entry.name.encode('utf-8'))
+        update(b'\0')
+        update(data)
+        update(b'\0')
     return digest.hexdigest()
 
 
@@ -346,9 +394,10 @@ def build_software_inventory(
     *,
     selected_path: str | Path = DEFAULT_SELECTED_PATH,
     desired: list[str] | None = None,
+    _installed: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build `/etc/cybexos/software.json`-compatible inventory from the Arch pacman DB."""
-    installed = read_local_db(root)
+    installed = _installed if _installed is not None else read_local_db(root)
     selected = read_selected(selected_path)
     selected_set = set(selected)
     origins_map = classify_origins(installed, selected_set)
@@ -840,7 +889,8 @@ def catalogue(
     roles = nix_software.shipped_roles(data)
     mapping = load_arch_mapping(src)
     vendor_recipes = load_vendor_recipes(vendor_dirs)
-    inv = build_software_inventory(root, selected_path=selected_path)
+    installed, identity = _read_local_db_and_digest(root, compute_digest=True)
+    inv = build_software_inventory(root, selected_path=selected_path, _installed=installed)
     installed_rows = inv['packages']
 
     by_name: dict[str, dict[str, Any]] = {}
@@ -946,7 +996,6 @@ def catalogue(
             })
         choices.append({'id': role['id'], 'options': role_opts})
 
-    identity = pacman_local_digest(root)
     return {
         'schema': 1,
         'identity': identity,
@@ -976,8 +1025,8 @@ def search(
     """Search native Arch repositories (`pacman -Ss`) merged with local inventory."""
     if not isinstance(query, str) or len(query) > 200:
         raise Failure('Search is limited to 200 characters.')
-    inv = build_software_inventory(root, selected_path=selected_path)
-    identity = pacman_local_digest(root)
+    installed, identity = _read_local_db_and_digest(root, compute_digest=True)
+    inv = build_software_inventory(root, selected_path=selected_path, _installed=installed)
     trimmed = query.strip()
     if not trimmed:
         return inv | {'identity': identity, 'total': 0, 'results': []}

@@ -49,9 +49,18 @@ let
         own = own ? ${attribute};
       };
       drv = builtins.tryEval (builtins.unsafeDiscardStringContext value.drvPath);
+      rawOuts = value.meta.outputsToInstall or [ (value.outputName or "out") ];
+      outs = builtins.tryEval (builtins.deepSeq rawOuts rawOuts);
+      validOuts = if outs.success && builtins.isList outs.value
+        then builtins.filter (o: builtins.isString o && o != "") outs.value
+        else [ ];
+      outputs = if validOuts != [ ] then validOuts else [ "out" ];
     in { inherit attribute exists; }
       // lib.optionalAttrs exists (if info.success then info.value else { available = false; })
-      // lib.optionalAttrs (exists && derivations) { drvPath = if drv.success then drv.value else null; };
+      // lib.optionalAttrs (exists && derivations) {
+        drvPath = if drv.success then drv.value else null;
+        inherit outputs;
+      };
 in if attributes == null then walk 6 [ ] pkgs else {
   allowUnfree = pkgs.config.allowUnfree or false;
   packages = map describe attributes;

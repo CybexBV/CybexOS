@@ -609,3 +609,189 @@ test("built-in action shortcuts name real Hyprland bindings", () => {
     assert.equal(P.enterLabel("actions"), "Run");
     assert.equal(P.enterLabel("bogus"), "Open");
 });
+
+test("zero-regex scoring matches reference regex semantics across 2,000+ queries", () => {
+    const refWords = value => String(value || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const refTextScore = (value, query) => {
+        const target = String(value || "").toLowerCase();
+        const needle = String(query || "").trim().toLowerCase();
+        if (needle === "") return 1;
+        if (target === needle) return 10000;
+        if (target.indexOf(needle) === 0) return 8000;
+        if (refWords(target).some(word => word.indexOf(needle) === 0)) return 6000;
+        if (target.indexOf(needle) !== -1) return 4000;
+        return -1;
+    };
+    const refAppScore = (app, query, usageBoost) => {
+        const q = String(query || "").toLowerCase();
+        if (q === "") return 1;
+        const name = String(app && app.name || "").toLowerCase();
+        const generic = String(app && app.genericName || "").toLowerCase();
+        const id = String(app && app.id || "").replace(/\.desktop$/i, "").toLowerCase();
+        const keywords = app && app.keywords && typeof app.keywords.join === "function"
+            ? app.keywords.join(" ").toLowerCase() : "";
+        const values = [name, generic, id, keywords];
+        let match = -1;
+        if (name === q || generic === q || id === q) match = 10000;
+        else if (name.indexOf(q) === 0 || generic.indexOf(q) === 0 || id.indexOf(q) === 0) match = 8000;
+        else if (values.some(v => refWords(v).some(w => w.indexOf(q) === 0))) match = 6000;
+        else if (values.some(v => v.indexOf(q) !== -1)) match = 4000;
+        return match < 0 ? match : match + (Number(usageBoost) || 0);
+    };
+    const refWindowScore = (title, windowClass, query, active) => {
+        const q = String(query || "").toLowerCase();
+        const titleValue = String(title || "").toLowerCase();
+        const classValue = String(windowClass || "").toLowerCase();
+        if (q === "") return active ? 100 : 1;
+        if (titleValue === q || classValue === q) return 10000;
+        if (titleValue.indexOf(q) === 0 || classValue.indexOf(q) === 0) return 8000;
+        if (refWords(titleValue + " " + classValue).some(w => w.indexOf(q) === 0)) return 6000;
+        if (titleValue.indexOf(q) !== -1 || classValue.indexOf(q) !== -1) return 4000;
+        return -1;
+    };
+    const refOneLine = v => String(v || "").replace(/\s+/g, " ").trim();
+    const refClipboardRows = (lines, query, limit, options) => {
+        const max = Math.max(0, Number(limit) || 0);
+        const opts = options || {};
+        const pins = Array.isArray(opts.pins) ? opts.pins : [];
+        const previews = opts.previews || {};
+        const pinDir = String(opts.pinDir || "");
+        const pinnedText = {};
+        const pinnedImage = {};
+        const pinned = pins.map((pin, index) => {
+            const image = pin.kind === "image";
+            if (image) pinnedImage[pin.source] = true;
+            else pinnedText[refOneLine(pin.source.includes("\t") ? pin.source.slice(pin.source.indexOf("\t") + 1) : pin.source)] = true;
+            const title = image ? "Pinned image" : pin.preview;
+            const score = refTextScore(image ? title : pin.preview, query);
+            if (score < 0) return null;
+            return {
+                providerId: "clipboard", kind: "clipboard", title, subtitle: "Pinned",
+                glyph: image ? "photo" : "content_paste", raw: "", pinId: pin.id, pinned: true,
+                image, thumbnail: image && pinDir ? P.fileUrl(pinDir + "/" + (pin.thumb || pin.file)) : "",
+                score, sourceIndex: index
+            };
+        }).filter(Boolean).sort((a, b) => b.score - a.score || a.sourceIndex - b.sourceIndex);
+        const history = lines.map((raw, index) => {
+            const value = String(raw);
+            const tab = value.indexOf("\t");
+            const identifier = tab === -1 ? "" : value.slice(0, tab).trim();
+            const display = refOneLine(tab === -1 ? value : value.slice(tab + 1));
+            const image = /binary data/i.test(display);
+            if (image ? pinnedImage[value] : pinnedText[display]) return null;
+            const score = refTextScore(display, query);
+            if (score < 0) return null;
+            return {
+                providerId: "clipboard", kind: "clipboard",
+                title: image ? "Clipboard image" : display,
+                subtitle: image ? display : "Clipboard" + (identifier ? " · #" + identifier : ""),
+                glyph: image ? "image" : "content_paste", raw: value, pinned: false, image,
+                thumbnail: image && typeof previews[value] === "string" ? previews[value] : "",
+                score, sourceIndex: index
+            };
+        }).filter(Boolean).sort((a, b) => b.score - a.score || a.sourceIndex - b.sourceIndex).slice(0, max);
+        return pinned.concat(history);
+    };
+
+    const corpus = [
+        "", "face", "Face", "grinning face", "face-with-tears", "typeface", "sub_face_01",
+        "Web Browser", "Firefox.DESKTOP", "org.mozilla.firefox.desktop", "C++ IDE (v2.0)",
+        "café naïve", "日本語 テスト", "emoji 😀 flag: United States",
+        "  leading   and\tmultiple\nspaces  ", "a\u00a0b\u2003c", "123-456_789",
+        "[[ binary data 1.2 MiB png 1920x1080 ]]", "git commit -m \"fix: bug\""
+    ];
+    const apps = [
+        { id: "org.mozilla.firefox.desktop", name: "Firefox", genericName: "Web Browser", keywords: ["internet", "www", "browser"] },
+        { id: "CODE.DESKTOP", name: "Visual Studio Code", genericName: "C++ IDE", keywords: ["editor git typescript"] },
+        { id: "plain-app", name: "Plain", genericName: "Café Tool", keywords: [null, "naïve", "123"] },
+        { id: "empty.desktop", name: "", genericName: "", keywords: [] },
+        { id: "single.desktop", name: "Alpha", genericName: "Beta", keywords: ["gamma-delta"] }
+    ];
+    const emojiSource = [
+        "# comment line",
+        "",
+        "1F600 ; fully-qualified # 😀 E1.0 grinning face",
+        "1F603 ; fully-qualified # 😃 E0.6 grinning face with big eyes",
+        "1F3F3 FE0F 200D 1F308 ; fully-qualified # 🏳️‍🌈 E4.0 rainbow flag",
+        "1F1FA 1F1F8 ; fully-qualified # 🇺🇸 E2.0 flag: United States",
+        "2764 ; unqualified # ❤ E0.6 red heart",
+        "2764 FE0F ; fully-qualified # ❤️ E0.6 red heart",
+        "1F525 ; fully-qualified # 🔥 E0.6 fire",
+        "2B50 ; fully-qualified # ⭐ E0.6 star",
+        "1F170 FE0F ; fully-qualified # 🅰️ E0.6 A button (blood type)",
+        "1F60E ; fully-qualified # 😎 E1.0 smiling face with sunglasses"
+    ].join("\n");
+    const emojiEntries = P.parseEmojiData(emojiSource);
+    const clipLines = [
+        "10\t  git   commit\t-m \"hello\"  ",
+        "9\tgit",
+        "8\thttps://example.com/a?b=1#c",
+        "7\t[[ binary data 200 KiB png 800x600 ]]",
+        "6\tfoo\nbar\tbaz",
+        "5\tcafé\u00a0latte",
+        "4\tBINARY DATA raw uppercase",
+        "3\tpinned duplicate",
+        "2\tface",
+        "1\tsubface face-end"
+    ];
+    const clipPins = [
+        { id: "0123456789abcdef", kind: "text", file: "0123456789abcdef.txt", thumb: "",
+            preview: "pinned duplicate", source: "3\tpinned duplicate" },
+        { id: "fedcba9876543210", kind: "image", file: "fedcba9876543210.png", thumb: "fedcba9876543210-thumb.png",
+            preview: "Pinned screenshot", source: "7\t[[ binary data 200 KiB png 800x600 ]]" }
+    ];
+
+    // Generate 2,100+ deterministic queries covering empty, 1-char, multi-char,
+    // punctuation, whitespace, mixed case, Unicode, and substrings.
+    const seeds = [
+        "", " ", "  \t\n ", "a", "A", "f", "F", "1", "9", "-", "_", ".", "+", ":", "/", "?",
+        "face", "FACE", " face ", "Face ", "fa", "ce", "type", "sub", "01", "web", "browser",
+        "web browser", "fire", "firefox", "code", "c++", "ide", "v2.0", "café", "CAFÉ", "naïve",
+        "日本", "😀", "flag:", "united", "states", "a button", "blood", "heart", "star", "grin",
+        "git", "git commit", "binary", "binary data", "BINARY DATA", "https://", "example.com",
+        "foo bar", "foo\tbar", "pinned", "image", "duplicate", "missing-xyz", "desktop", ".desktop",
+        "alpha", "gamma", "delta", "gamma-delta", "leading and", "a b", "123-456"
+    ];
+    const queries = [...seeds];
+    const alphabet = "abcdefgihjklmnoprstuwxy0129 -_.:+é";
+    for (let i = 0; i < alphabet.length; i++) {
+        for (let j = 0; j < alphabet.length; j++) {
+            queries.push(alphabet[i] + alphabet[j]);
+            if (queries.length < 2150)
+                queries.push(" " + alphabet[i].toUpperCase() + alphabet[j] + alphabet[(i + j) % alphabet.length] + " ");
+        }
+    }
+    assert.ok(queries.length >= 2000, `expected >= 2000 queries, got ${queries.length}`);
+
+    for (const q of queries) {
+        for (const text of corpus)
+            assert.equal(P.textScore(text, q), refTextScore(text, q), `textScore(${JSON.stringify(text)}, ${JSON.stringify(q)})`);
+        for (const app of apps)
+            assert.equal(P.appScore(app, q, 37), refAppScore(app, q, 37), `appScore(${app.id}, ${JSON.stringify(q)})`);
+        assert.equal(P.windowScore("Firefox — C++ café", "org.mozilla.firefox", q, true),
+            refWindowScore("Firefox — C++ café", "org.mozilla.firefox", q, true), `windowScore(${JSON.stringify(q)})`);
+    }
+    // Check full emojiRows and clipboardRows parity on all seed queries and a sample of generated ones.
+    for (const q of queries.slice(0, 300)) {
+        for (const limit of [0, 1, 4, 8, 50]) {
+            const expectedEmoji = emojiEntries.map((entry, index) => ({ index, score: refTextScore(entry.name, q) }))
+                .filter(item => item.score >= 0)
+                .sort((a, b) => b.score - a.score || a.index - b.index)
+                .slice(0, limit)
+                .map(item => [item.index, item.score, emojiEntries[item.index].emoji]);
+            const gotEmoji = P.emojiRows(emojiEntries, q, limit)
+                .map(row => [row.sourceIndex, row.score, row.value]);
+            assert.deepEqual(gotEmoji, expectedEmoji, `emojiRows(${JSON.stringify(q)}, ${limit})`);
+
+            const expectedClip = refClipboardRows(clipLines, q, limit, {
+                pins: clipPins, previews: { "7\t[[ binary data 200 KiB png 800x600 ]]": "file:///tmp/x.png" },
+                pinDir: "/tmp/pins"
+            });
+            const gotClip = P.clipboardRows(clipLines, q, limit, {
+                pins: clipPins, previews: { "7\t[[ binary data 200 KiB png 800x600 ]]": "file:///tmp/x.png" },
+                pinDir: "/tmp/pins"
+            });
+            assert.deepEqual(gotClip, expectedClip, `clipboardRows(${JSON.stringify(q)}, ${limit})`);
+        }
+    }
+});

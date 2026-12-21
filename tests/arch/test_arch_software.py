@@ -1051,6 +1051,46 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
             self.assertFalse(arch_maintenance._disk_space('/efi', min_low_bytes=128 * 1024**2)['low'])
             self.assertTrue(arch_maintenance._disk_space('/')['low'])
 
+    def test_arch_backend_lazy_imports_and_stateless_db_scan_parity(self):
+        # 1. Constructing ArchBackend must NOT eagerly import staging or sibling heavy modules,
+        #    while PEP 562 attribute access resolves submodules and ArchStagingEngine on demand.
+        probe = (
+            'import json, sys; '
+            f'sys.path.insert(0, {str(ROOT / "lifecycle")!r}); '
+            'from cybexos.backends import arch; '
+            'backend = arch.ArchBackend(); '
+            'heavy = ("staging", "machine", "maintenance", "boot", "etc_merge", '
+            '         "automatic", "health", "pointers", "region", "software"); '
+            'eager = [m for m in heavy if f"cybexos.backends.arch.{m}" in sys.modules]; '
+            'assert arch.boot.__name__ == "cybexos.backends.arch.boot"; '
+            'assert arch.ArchStagingEngine.__name__ == "ArchStagingEngine"; '
+            'print(json.dumps(eager))'
+        )
+        res = subprocess.run([sys.executable, '-B', '-c', probe], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(res.stdout), [])
+
+        # 2. Stateless read_local_db skips non-desktop `files` lines, ignores `.desktop`
+        #    outside `%FILES%` (e.g. `%BACKUP%`), and matches `pacman_local_digest`.
+        write_pkg(self.live, 'app-real', '1.0-1', desktop='app-real.desktop')
+        backup_only = self.live / 'usr/lib/sysimage/pacman/local/backup-only-1.0-1'
+        backup_only.mkdir(parents=True)
+        (backup_only / 'desc').write_text('%NAME%\nbackup-only\n\n%VERSION%\n1.0-1\n\n', encoding='utf-8')
+        (backup_only / 'files').write_text(
+            '%FILES%\nusr/bin/backup-only\n\n%BACKUP%\nusr/share/applications/app-real.desktop\tdeadbeef\n',
+            encoding='utf-8',
+        )
+        db = arch_software.read_local_db(self.live)
+        self.assertEqual([a['id'] for a in db['app-real']['apps']], ['app-real.desktop'])
+        self.assertEqual(db['backup-only']['apps'], [])
+        cat = arch_software.catalogue(
+            root=self.live,
+            selected_path=self.state / 'software-selected.json',
+            source=ROOT / 'desktop/software',
+            vendor_dirs=[ROOT / 'arch/vendor'],
+            available_versions={},
+        )
+        self.assertEqual(cat['identity'], arch_software.pacman_local_digest(self.live))
+
 
 if __name__ == '__main__':
     unittest.main()

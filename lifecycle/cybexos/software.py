@@ -23,6 +23,7 @@ def _config_digest(config):
     return config_digest(config)
 
 ATTRIBUTE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_+-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_+-]*)*')
+OUTPUT_NAME = re.compile(r'[A-Za-z0-9_+-]+')
 APP_ID = re.compile(r'[a-z0-9]{2,32}')
 DESKTOP_ID = re.compile(r'[A-Za-z0-9_@.+-]{1,200}\.desktop')
 STORE_PATH = re.compile(r'/nix/store/[a-z0-9]{32}-[^/]+')
@@ -185,6 +186,14 @@ def evaluate(run, config, attributes, *, derivations=False):
         if not isinstance(meta, dict) or meta.get('attribute') not in attributes:
             continue
         drv = meta.get('drvPath')
+        raw_outputs = meta.get('outputs')
+        if raw_outputs is None:
+            outputs = ['out']
+        elif (isinstance(raw_outputs, list) and raw_outputs
+              and all(isinstance(out, str) and OUTPUT_NAME.fullmatch(out) for out in raw_outputs)):
+            outputs = list(dict.fromkeys(raw_outputs))
+        else:
+            outputs = None
         rows[meta['attribute']] = {
             'exists': meta.get('exists') is True,
             'pname': str(meta.get('pname', ''))[:200],
@@ -194,6 +203,7 @@ def evaluate(run, config, attributes, *, derivations=False):
             'broken': meta.get('broken') is True,
             'own': meta.get('own') is True,
             'drvPath': drv if isinstance(drv, str) and STORE_PATH.fullmatch(drv) and drv.endswith('.drv') else None,
+            'outputs': outputs,
         }
     return {'allowUnfree': data['allowUnfree'], 'packages': rows}
 
@@ -368,10 +378,35 @@ def check(attributes, *, config='/etc/nixos', run=None):
         own = {attribute for attribute in roots if meta['packages'][attribute].get('own')}
         installables = [machine + ('config.cybexos.software.optionalPackages.' if attribute in own else 'pkgs.') + attribute
                         for attribute in roots]
+        drv_installables = []
+        used_drv = False
+        used_flake = False
+        for attribute, root in roots.items():
+            pkg_meta = meta['packages'][attribute]
+            raw_outputs = pkg_meta['outputs'] if 'outputs' in pkg_meta else ['out']
+            if (isinstance(root, str) and STORE_PATH.fullmatch(root) and root.endswith('.drv')
+                    and isinstance(raw_outputs, list) and raw_outputs
+                    and all(isinstance(out, str) and OUTPUT_NAME.fullmatch(out) for out in raw_outputs)):
+                drv_installables.append(f"{root}^{','.join(dict.fromkeys(raw_outputs))}")
+                used_drv = True
+            else:
+                drv_installables.append(
+                    machine + ('config.cybexos.software.optionalPackages.' if attribute in own else 'pkgs.') + attribute
+                )
+                used_flake = True
         try:
-            # The lock is never refreshed.
+            # The lock is never refreshed. Querying `.drv^outputs` from evaluate()
+            # avoids re-evaluating the NixOS flake; fall back to flake installables
+            # if concurrent GC deleted a `.drv` in between.
             from . import prebuilt
-            plan = prebuilt.dry_run(run, *installables, options=('--no-update-lock-file',))
+            if used_drv:
+                try:
+                    dry_options = ('--no-update-lock-file',) if used_flake else ()
+                    plan = prebuilt.dry_run(run, *drv_installables, options=dry_options)
+                except CommandFailure:
+                    plan = prebuilt.dry_run(run, *installables, options=('--no-update-lock-file',))
+            else:
+                plan = prebuilt.dry_run(run, *installables, options=('--no-update-lock-file',))
             shared = Remembered(run)
             expected = [root for attribute, root in roots.items() if result[attribute]['vendor']]
             # An unfree download builds here; the Nixpkgs packages it needs don't.
@@ -430,9 +465,23 @@ class SearchIndex:
 
     def __init__(self, data, bounds, count, *, mapped=None):
         self.data, self.bounds, self.count, self._mapped = data, bounds, count, mapped
-        self.starts, self.name_starts, self.offsets = (self.numbers(name) for name in ('starts', 'name_starts', 'offsets'))
+        self._views = []
+        try:
+            self.starts, self.name_starts, self.offsets = (
+                self.numbers(name) for name in ('starts', 'name_starts', 'offsets')
+            )
+        except BaseException:
+            for view in self._views:
+                view.release()
+            self._views.clear()
+            raise
 
     def close(self):
+        for view in self._views:
+            view.release()
+        self._views.clear()
+        self.starts = self.name_starts = self.offsets = ()
+        self.data = None
         if self._mapped is not None:
             self._mapped.close()
             self._mapped = None
@@ -445,9 +494,24 @@ class SearchIndex:
 
     def numbers(self, name):
         start, end = self.bounds[name]
-        value = array('Q')
-        value.frombytes(self.data[start:end])
-        return value
+        if (end - start) % 8 != 0:
+            raise ValueError('Damaged search index')
+        raw = memoryview(self.data)
+        try:
+            sliced = raw[start:end]
+        finally:
+            raw.release()
+        try:
+            casted = sliced.cast('Q')
+        except TypeError as error:
+            sliced.release()
+            raise ValueError('Damaged search index') from error
+        except BaseException:
+            sliced.release()
+            raise
+        sliced.release()
+        self._views.append(casted)
+        return casted
 
     @staticmethod
     def encode(packages, sort_keys):

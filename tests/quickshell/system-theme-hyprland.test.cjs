@@ -354,3 +354,58 @@ test("a compositor that rejects the theme is reported, not ignored", t => {
     run = runDriver(scratch(t), ["apply"], input, { env });
     assert.equal(run.report.targets.hyprland.error, "hyprctl is not installed");
 });
+
+test("apply speaks directly to Hyprland's IPC socket when present without spawning hyprctl", async t => {
+    const net = require("node:net");
+    const { python, driver } = require("./system-theme.cjs");
+    const state = scratch(t);
+    const runtime = scratch(t);
+    const sig = "socktest";
+    const sockDir = path.join(runtime, "hypr", sig);
+    fs.mkdirSync(sockDir, { recursive: true });
+    const sockPath = path.join(sockDir, ".socket.sock");
+    const received = [];
+    let reply = "ok";
+    const server = net.createServer(conn => {
+        let data = "";
+        conn.on("data", chunk => { data += chunk.toString("utf8"); });
+        // Hyprland answers as soon as the single request packet arrives.
+        conn.once("data", () => {
+            received.push(data);
+            conn.end(reply);
+        });
+    });
+    await new Promise(resolve => server.listen(sockPath, resolve));
+    t.after(() => server.close());
+
+    const runAsync = (tokens, extraArgs = []) => new Promise((resolve, reject) => {
+        const proc = childProcess.spawn(python, [driver, "apply", ...extraArgs], {
+            env: {
+                HOME: state,
+                PATH: path.join(state, "no-commands"),
+                PYTHONDONTWRITEBYTECODE: "1",
+                CYBEXOS_THEME_STATE_DIR: state,
+                XDG_RUNTIME_DIR: runtime,
+                HYPRLAND_INSTANCE_SIGNATURE: sig,
+            },
+        });
+        let stdout = "";
+        let stderr = "";
+        proc.stdout.on("data", d => { stdout += d.toString("utf8"); });
+        proc.stderr.on("data", d => { stderr += d.toString("utf8"); });
+        proc.on("error", reject);
+        proc.on("close", status => resolve({ status, stderr, report: JSON.parse(stdout) }));
+        proc.stdin.end(JSON.stringify(tokens) + "\n");
+    });
+
+    const ok = await runAsync(darkTokens());
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(ok.report.targets.hyprland, { changed: true, error: null });
+    assert.deepEqual(received, [`/eval cybexos_system_theme("${state}/hyprland.lua")`]);
+
+    reply = "attempt to call a nil value";
+    const failed = await runAsync(lightTokens());
+    assert.equal(failed.status, 1);
+    assert.equal(failed.report.targets.hyprland.error,
+        "Hyprland did not apply the theme: attempt to call a nil value");
+});

@@ -87,8 +87,8 @@ in stdenv.mkDerivation {
     ] ++ map (name: "desktop/${name}")
       (builtins.filter (lib.hasSuffix ".desktop") (builtins.attrNames (builtins.readDir (source + /desktop))));
   };
-  nativeBuildInputs = [ makeBinaryWrapper gobject-introspection wrapGAppsNoGuiHook ];
-  buildInputs = [ python glib networkmanager libsecret gnome-online-accounts
+  nativeBuildInputs = [ pkg-config makeBinaryWrapper gobject-introspection wrapGAppsNoGuiHook ];
+  buildInputs = [ python glib systemd networkmanager libsecret gnome-online-accounts
     evolution-data-server libical fwupd glib-networking gsettings-desktop-schemas adwaita-icon-theme ];
   dontWrapGApps = true;
   dontBuild = true;
@@ -119,16 +119,31 @@ in stdenv.mkDerivation {
     cp assets/EDM115-newline2.omp.json $out/share/cybexos/defaults/prompt.json
     cp assets/scripts/* $out/bin/
     cp desktop/bin/* $out/bin/
-    # Install the authoritative Python `cybexos-apps` under share/cybexos (not
-    # libexec, so it is not double-wrapped with a second XDG_DATA_DIRS prefix)
-    # and put a tiny native C cache-hit fast-path at `$out/bin/cybexos-apps`.
+    # Install the authoritative Python `cybexos-apps` and `cybexos-webapp` under
+    # share/cybexos (not libexec, so they are not double-wrapped with a second
+    # XDG_DATA_DIRS prefix) and put native C fast-paths and helpers in $out/bin.
     mv $out/bin/cybexos-apps $out/share/cybexos/cybexos-apps.py
     $CC -O2 -Wall -Wextra -Werror \
       -DCYBEXOS_APPS_PY="\"$out/share/cybexos/cybexos-apps.py\"" \
       desktop/bin-src/cybexos-apps-fast.c -o $out/bin/cybexos-apps
+    mv $out/bin/cybexos-webapp $out/share/cybexos/cybexos-webapp.py
+    $CC -O2 -Wall -Wextra -Werror \
+      -DCYBEXOS_WEBAPP_PY="\"$out/share/cybexos/cybexos-webapp.py\"" \
+      desktop/bin-src/cybexos-webapp-fast.c -o $out/bin/cybexos-webapp
+    rm -f $out/bin/cybexos-launch
+    $CC -O2 -Wall -Wextra -Werror \
+      desktop/bin-src/cybexos-launch.c $(pkg-config --cflags --libs libsystemd) \
+      -o $out/bin/cybexos-launch
+    $CC -O2 -Wall -Wextra -Werror \
+      desktop/bin-src/cybexos-secure-dir.c -o $out/bin/cybexos-secure-dir
+    $CC -O2 -Wall -Wextra -Werror \
+      desktop/bin-src/cybexos-processes.c -o $out/bin/cybexos-processes
+    $CC -O2 -Wall -Wextra -Werror \
+      desktop/bin-src/cybexos-file-preview.c -o $out/bin/cybexos-file-preview
     cp nix/tests/desktop-runtime.py $out/libexec/cybexos-desktop-runtime-check
     chmod +x $out/bin/*
     chmod +x $out/share/cybexos/cybexos-apps.py
+    chmod +x $out/share/cybexos/cybexos-webapp.py
     chmod +x $out/libexec/cybexos-desktop-runtime-check
     chmod +x $out/share/cybexos/runtime/quickshell/scripts/system-settings.py
     export PATH=${lib.makeBinPath [ python ]}:$PATH
@@ -238,6 +253,9 @@ EOF
     for dir in $dirs; do
       [ "$dir" = "$out/share" ] && continue
       if [ -e "$dir/applications" ]; then echo "$dir has applications"; exit 1; fi
+    done
+    for helper in cybexos-apps cybexos-webapp cybexos-launch cybexos-secure-dir cybexos-processes cybexos-file-preview; do
+      test -x "$out/bin/$helper"
     done
     env -i HOME="$TMPDIR" $out/libexec/cybexos-desktop-runtime-check
     runHook postInstallCheck

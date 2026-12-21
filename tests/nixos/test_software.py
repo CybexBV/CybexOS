@@ -368,11 +368,12 @@ class CatalogueAndCheckTests(unittest.TestCase):
         self.assertEqual(run.count('nix', 'derivation', 'show'), 1, 'one derivation query serves every root')
         build = next(call for call in run.calls if call[0][:3] == ('nix', 'build', '--dry-run'))
         self.assertTrue(build[1].get('diagnostics'))
-        self.assertIn('--no-update-lock-file', build[0])
         self.assertNotIn('--offline', build[0], 'the dry run asks the configured caches')
-        self.assertEqual([arg for arg in build[0] if '#' in arg],
-                         ['path:' + str(self.config.resolve()) + '#nixosConfigurations.cybexos.pkgs.' + name
-                          for name in ('gimp', 'krita', 'spotify')])
+        self.assertFalse(any('#' in arg for arg in build[0]), 'dry run reuses evaluated .drv paths without re-evaluating flake')
+        self.assertEqual(
+            [arg for arg in build[0] if arg.startswith('/nix/store/')],
+            [f'{gimp}^out', f'{krita}^out', f'{spotify}^out'],
+        )
         self.assertIn('derivations = true', run.calls[0][0][-1])
 
     def test_check_allows_cybex_os_optional_packages_built_from_their_makers_download(self):
@@ -390,9 +391,58 @@ class CatalogueAndCheckTests(unittest.TestCase):
                          'unpacking Brave Origin is expected, like an unfree vendor download')
         self.assertFalse(result['packages']['gimp']['vendor'])
         build = next(call for call in run.calls if call[0][:3] == ('nix', 'build', '--dry-run'))
+        self.assertFalse(any('#' in arg for arg in build[0]))
+        self.assertEqual(
+            [arg for arg in build[0] if arg.startswith('/nix/store/')],
+            [store('d', 'gimp.drv') + '^out', f'{brave}^out'],
+        )
+
+    def test_check_uses_drv_outputs_and_falls_back_to_flake_on_gc_or_bad_outputs(self):
+        gimp_drv = store('d', 'gimp.drv')
+        brave_drv = store('d', 'brave-origin.drv')
         machine = 'path:' + str(self.config.resolve()) + '#nixosConfigurations.cybexos.'
-        self.assertEqual([arg for arg in build[0] if '#' in arg],
-                         [machine + 'pkgs.gimp', machine + 'config.cybexos.software.optionalPackages.brave-origin'])
+
+        # 1. Multi-output derivation passes deduplicated `<drv>^bin,man`.
+        meta_multi = METADATA | {
+            'gimp': METADATA['gimp'] | {'outputs': ['bin', 'man', 'bin']},
+            'brave-origin': {
+                'pname': 'brave-origin', 'version': '1.99.55', 'unfree': False,
+                'available': True, 'broken': False, 'own': True, 'outputs': ['out'],
+            },
+        }
+        run_multi = Nix(metadata=meta_multi, build='')
+        res = software.check(['gimp', 'brave-origin'], config=self.config, run=run_multi)
+        self.assertTrue(res['prebuilt'])
+        build = next(call for call in run_multi.calls if call[0][:3] == ('nix', 'build', '--dry-run'))
+        self.assertEqual(
+            [arg for arg in build[0] if arg.startswith('/nix/store/')],
+            [f'{gimp_drv}^bin,man', f'{brave_drv}^out'],
+        )
+
+        # 2. Concurrent GC deletes `.drv` between evaluate() and dry_run() -> falls back to flake installables!
+        run_gc = Nix(
+            metadata=meta_multi,
+            build='',
+            fail=lambda args: args[:3] == ('nix', 'build', '--dry-run') and any('^' in a for a in args),
+        )
+        res_gc = software.check(['gimp', 'brave-origin'], config=self.config, run=run_gc)
+        self.assertTrue(res_gc['prebuilt'])
+        builds = [call[0] for call in run_gc.calls if call[0][:3] == ('nix', 'build', '--dry-run')]
+        self.assertEqual(len(builds), 2)
+        self.assertIn('--no-update-lock-file', builds[1])
+        self.assertEqual(
+            [arg for arg in builds[1] if '#' in arg],
+            [machine + 'pkgs.gimp', machine + 'config.cybexos.software.optionalPackages.brave-origin'],
+        )
+
+        # 3. Invalid output name falls back safely to the flake installable with --no-update-lock-file.
+        meta_bad_out = METADATA | {'gimp': METADATA['gimp'] | {'outputs': ['../evil']}}
+        run_bad = Nix(metadata=meta_bad_out, build='')
+        res_bad = software.check(['gimp'], config=self.config, run=run_bad)
+        self.assertTrue(res_bad['prebuilt'])
+        build_bad = next(call[0] for call in run_bad.calls if call[0][:3] == ('nix', 'build', '--dry-run'))
+        self.assertIn('--no-update-lock-file', build_bad)
+        self.assertEqual([arg for arg in build_bad if '#' in arg], [machine + 'pkgs.gimp'])
 
     def test_check_reports_unavailable_packages_without_a_dry_run(self):
         run = Nix(build='')
@@ -477,9 +527,28 @@ class CatalogueAndCheckTests(unittest.TestCase):
             slow = software._search(query, config=self.config, installed=installed, cache=cache, run=Nix(), indexed=False)
             fast = software.search(query, config=self.config, installed=installed, cache=cache, run=Nix())
             self.assertEqual(fast, slow, f'SearchIndex mismatch for {query!r}')
-        loaded = software.SearchIndex.load(cache, identity)
-        self.assertIsNotNone(loaded)
+        with software.SearchIndex.load(cache, identity) as loaded:
+            self.assertIsNotNone(loaded)
+            self.assertIsInstance(loaded.starts, memoryview)
+            self.assertIsInstance(loaded.name_starts, memoryview)
+            self.assertIsInstance(loaded.offsets, memoryview)
+            total, matched_rows = loaded.search('gimp')
+            self.assertEqual(total, 2)
+            self.assertEqual(matched_rows[0]['attribute'], 'gimp')
+        # Second close is a clean no-op (no BufferError).
         loaded.close()
+
+        # Misaligned uint64 block (e.g. name_starts fails AFTER starts created a memoryview)
+        # must release views cleanly and return None without BufferError.
+        raw_index = (cache / software.SEARCH_INDEX).read_bytes()
+        header_end = raw_index.index(b'\n', len(software.SEARCH_MAGIC))
+        header = json.loads(raw_index[len(software.SEARCH_MAGIC):header_end])
+        header['sizes'][4] -= 3  # name_starts no longer multiple of 8
+        header['sizes'][6] += 3
+        damaged = software.SEARCH_MAGIC + json.dumps(header).encode() + raw_index[header_end:]
+        (cache / software.SEARCH_INDEX).write_bytes(damaged)
+        self.assertIsNone(software.SearchIndex.load(cache, identity))
+
         # Corrupt header / wrong identity fail closed to None and fallback still works.
         (cache / software.SEARCH_INDEX).write_bytes(b'CORRUPT')
         self.assertIsNone(software.SearchIndex.load(cache, identity))

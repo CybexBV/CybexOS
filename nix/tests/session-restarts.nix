@@ -3,7 +3,7 @@
 # The desktop stays in RAM while apps swap: quickshell.service and the SDDM
 # login's session scope, where Hyprland runs, have MemorySwapMax=0, and an
 # app started from either runs in a scope of its own in app.slice
-# (assets/scripts/cybexos-launch), so it also outlives a shell restart.
+# (cybexos-launch), so it also outlives a shell restart.
 #
 # Installing or removing apps must leave the shell (quickshell.service) and
 # the assistant (cybexos-assistant.service) running: their MainPIDs stay the
@@ -33,6 +33,10 @@
 { pkgs, module }:
 let
   marker = "/run/cybexos-qualification/switched";
+  forkingApp = pkgs.writeShellScript "cxo-forking-app" ''
+    ${pkgs.coreutils}/bin/sleep 1780 &
+    exec ${pkgs.coreutils}/bin/sleep 1781
+  '';
   # Claude Code's stream-json protocol, as far as the assistant uses it.
   fakeClaude = pkgs.writers.writePython3Bin "claude" { flakeIgnore = [ "E501" ]; } ''
     import json
@@ -196,6 +200,14 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
     user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"cybexos-launch ${pkgs.coreutils}/bin/sleep 1778\")'")
     _, cgroup = started(1778)
     assert "/app.slice/app-cybexos-sleep-" in cgroup, cgroup
+    # An app that forks immediately on start must have both parent and child
+    # inside the same app.slice scope (no escape into the swap-exempt session).
+    user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"cybexos-launch ${forkingApp}\")'")
+    _, child_cgroup = started(1780)
+    _, parent_cgroup = started(1781)
+    assert "/app.slice/app-cybexos-" in parent_cgroup, parent_cgroup
+    assert child_cgroup == parent_cgroup, (child_cgroup, parent_cgroup)
+    assert swap_max(child_cgroup) == "max", child_cgroup
     # A helper a shortcut starts stays in the session, which is out of swap.
     user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"${pkgs.coreutils}/bin/sleep 1779\")'")
     _, cgroup = started(1779)

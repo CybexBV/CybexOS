@@ -42,6 +42,9 @@ Item {
     property string ocrState: "" // "" | "busy" | "copied" | "empty" | "error"
     readonly property bool ocrCopied: ocrState === "copied"
     property var fileMeta: null
+    // Prefer the compiled native file-preview helper on PATH; fall back
+    // cleanly to scripts/file-preview.py when unavailable.
+    property bool nativeFilePreviewAvailable: true
 
     // Parse #RGB, #RRGGBB, or rgb(r,g,b) directly from clipboard text for a live swatch card.
     readonly property var parsedColor: {
@@ -104,6 +107,20 @@ Item {
             fetchDelay.restart();
     }
 
+    function startFilePreview(path, key) {
+        filePreviewProc.buf = "";
+        filePreviewProc.forKey = key;
+        filePreviewProc.forPath = path;
+        filePreviewProc.exitSeen = false;
+        filePreviewProc.exitCode = -1;
+        filePreviewProc.cancelled = false;
+        filePreviewProc.usedNative = root.nativeFilePreviewAvailable;
+        filePreviewProc.command = root.nativeFilePreviewAvailable
+            ? ["cybexos-file-preview", path]
+            : ["python3", "-B", Quickshell.shellPath("scripts/file-preview.py"), path];
+        filePreviewProc.running = true;
+    }
+
     Timer {
         id: fetchDelay
         interval: 90
@@ -114,6 +131,7 @@ Item {
             // it and try again, rather than leave this row without a preview.
             if ((root.isClipboardText && clipDecodeProc.running) || (root.isFile && filePreviewProc.running)) {
                 clipDecodeProc.running = false;
+                filePreviewProc.cancelled = true;
                 filePreviewProc.running = false;
                 fetchDelay.restart();
                 return;
@@ -131,11 +149,7 @@ Item {
                     return;
                 clipDecodeProc.running = true;
             } else if (root.isFile && !filePreviewProc.running) {
-                filePreviewProc.buf = "";
-                filePreviewProc.forKey = root.rowKey;
-                filePreviewProc.command = ["python3", "-B", Quickshell.shellPath("scripts/file-preview.py"),
-                    String(root.row.path)];
-                filePreviewProc.running = true;
+                root.startFilePreview(String(root.row.path), root.rowKey);
             }
         }
     }
@@ -161,10 +175,29 @@ Item {
         id: filePreviewProc
         property string buf: ""
         property string forKey: ""
+        property string forPath: ""
+        property bool exitSeen: false
+        property int exitCode: -1
+        property bool cancelled: false
+        property bool usedNative: false
         stdout: SplitParser { onRead: line => { filePreviewProc.buf += line; } }
+        onExited: code => {
+            filePreviewProc.exitSeen = true;
+            filePreviewProc.exitCode = code;
+        }
         onRunningChanged: {
-            if (running || forKey !== root.rowKey || !root.active)
+            if (running || cancelled || forKey !== root.rowKey || !root.active)
                 return;
+            if (usedNative && (!exitSeen || (buf === "" && exitCode !== 0))) {
+                root.nativeFilePreviewAvailable = false;
+                const retryPath = forPath;
+                const retryKey = forKey;
+                Qt.callLater(() => {
+                    if (root.active && root.isFile && root.rowKey === retryKey && !filePreviewProc.running)
+                        root.startFilePreview(retryPath, retryKey);
+                });
+                return;
+            }
             try {
                 root.fileMeta = JSON.parse(buf);
             } catch (e) {

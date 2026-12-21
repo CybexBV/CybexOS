@@ -406,3 +406,50 @@ class MaintenanceTests(unittest.TestCase):
                 with patch('cybexos.maintenance.subprocess.run', return_value=CompletedProcess([], 0, 'ActiveState=activating\n')):
                     active = public_status(self.engine.state, self.cleanup_policy, self.base, self.config)
                 self.assertEqual(active['state'], 'cleaning')
+
+    def test_path_info_uses_single_stdin_call_for_many_paths_with_chunk_fallback(self):
+        from cybexos.common import CommandFailure
+        self.setup_retention()
+        dead_paths = [f'/nix/store/{i:032x}-dead-pkg' for i in range(250)]
+        stdin_calls = []
+        chunk_calls = []
+
+        def run_stdin(*args, **kwargs):
+            args = tuple(map(str, args))
+            if args[:3] == ('nix-store', '--gc', '--print-dead'):
+                return '\n'.join(dead_paths)
+            if args[:3] == ('nix-store', '--query', '--requisites'):
+                return ''
+            if args[:4] == ('nix', 'path-info', '--json', '--stdin'):
+                data = kwargs.get('input')
+                self.assertIsInstance(data, bytes)
+                lines = data.decode().splitlines()
+                stdin_calls.append(lines)
+                return json.dumps({p: {'narSize': 10} for p in lines} | {'/nix/store/' + '0' * 32 + '-missing': None})
+            if args[:2] == ('nix', 'path-info'):
+                chunk_calls.append(args[3:])
+                return json.dumps({p: {'narSize': 10} for p in args[3:]})
+            return ''
+
+        run_stdin.log = None
+        self.engine.run = run_stdin
+        plan = {'roots': {}, 'generations': {}, 'remaining': []}
+        self.assertEqual(self.maintenance.estimate(plan), 250 * 10)
+        self.assertEqual(len(stdin_calls), 1)
+        self.assertEqual(len(stdin_calls[0]), 250)
+        self.assertEqual(chunk_calls, [])
+
+        # Fallback to 100-path chunks if `--stdin` raises CommandFailure.
+        stdin_calls.clear()
+        chunk_calls.clear()
+
+        def run_fallback(*args, **kwargs):
+            args = tuple(map(str, args))
+            if args[:4] == ('nix', 'path-info', '--json', '--stdin'):
+                raise CommandFailure('nix', 1, 'unsupported --stdin')
+            return run_stdin(*args, **kwargs)
+
+        run_fallback.log = None
+        self.engine.run = run_fallback
+        self.assertEqual(self.maintenance.estimate(plan), 250 * 10)
+        self.assertEqual([len(c) for c in chunk_calls], [100, 100, 50])

@@ -1,3 +1,37 @@
+local shell_cache = rawget(_G, "__cybexos_shell_json_cache") or {}
+
+local function read_shell_json(allow_legacy)
+  local home = os.getenv("HOME")
+  if not home then return nil end
+  local primary_key = home .. "\0primary"
+  local primary = shell_cache[primary_key]
+  if primary == nil then
+    local file = io.open(home .. "/.config/cybexos/shell.json", "r")
+    if file then
+      primary = file:read("*a")
+      file:close()
+    else
+      primary = false
+    end
+    shell_cache[primary_key] = primary
+  end
+  if primary then return primary end
+  if not allow_legacy then return nil end
+  local legacy_key = home .. "\0legacy"
+  local legacy = shell_cache[legacy_key]
+  if legacy == nil then
+    local file = io.open(home .. "/.local/state/quickshell/shell-settings.json", "r")
+    if file then
+      legacy = file:read("*a")
+      file:close()
+    else
+      legacy = false
+    end
+    shell_cache[legacy_key] = legacy
+  end
+  return legacy or nil
+end
+
 -- Keep compositor blur in step with the shell's persisted glass setting from
 -- the first frame. Quickshell updates the named rule below at runtime; this
 -- lightweight read covers compositor reloads and restarts before the shell has
@@ -6,16 +40,8 @@
 -- (Theme.glassActive, Settings.applyGlassEffect), so it turns blur off here
 -- too; reading glassEnabled alone brought blur back on every reload.
 local function persisted_glass_enabled()
-  local home = os.getenv("HOME")
-  if not home then return true end
-
-  local file = io.open(home .. "/.config/cybexos/shell.json", "r")
-  if not file then
-    file = io.open(home .. "/.local/state/quickshell/shell-settings.json", "r")
-  end
-  if not file then return true end
-  local contents = file:read("*a")
-  file:close()
+  local contents = read_shell_json(true)
+  if not contents then return true end
 
   local function flag(key, default)
     local value = contents:match('[,{]%s*"' .. key .. '"%s*:%s*(%a+)')
@@ -31,12 +57,8 @@ end
 -- shell applies a change through `hyprctl eval`. Only the offered idle times
 -- count (Hyprland allows up to 20 seconds); anything else is off.
 local function persisted_pointer()
-  local home = os.getenv("HOME")
-  if not home then return false, 0 end
-  local file = io.open(home .. "/.config/cybexos/shell.json", "r")
-  if not file then return false, 0 end
-  local contents = file:read("*a")
-  file:close()
+  local contents = read_shell_json(false)
+  if not contents then return false, 0 end
   local seconds = tonumber(contents:match('[,{]%s*"pointerHideIdle"%s*:%s*(%d+)'))
   local offered = { [3] = true, [10] = true, [20] = true }
   return contents:match('[,{]%s*"pointerHideTyping"%s*:%s*(%a+)') == "true",
@@ -45,12 +67,8 @@ end
 local pointer_hide_typing, pointer_hide_idle = persisted_pointer()
 
 local function persisted_reduced_motion()
-  local home = os.getenv("HOME")
-  if not home then return false end
-  local file = io.open(home .. "/.config/cybexos/shell.json", "r")
-  if not file then return false end
-  local contents = file:read("*a")
-  file:close()
+  local contents = read_shell_json(false)
+  if not contents then return false end
   return contents:match('[,{]%s*"reducedMotion"%s*:%s*(%a+)') == "true"
 end
 

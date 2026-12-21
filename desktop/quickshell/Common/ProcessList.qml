@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "ProcHelpers.js" as ProcHelpers
 import "ProcessListHelpers.js" as ProcessListHelpers
 
 // The Control Center's Top processes list (Popovers/Drawer/DrawerProcesses.qml).
@@ -20,6 +21,9 @@ Singleton {
     id: root
 
     readonly property string helper: Quickshell.shellDir + "/scripts/processes"
+    // Prefer the compiled native helper on PATH; fall back cleanly to the
+    // bundled bash helper in source checkouts without compiled C binaries.
+    property bool nativeHelperAvailable: true
     // "cpu" or "memory"; a view choice for the session, not a setting.
     property string mode: "cpu"
     readonly property int limit: ProcessListHelpers.DEFAULT_LIMIT
@@ -66,8 +70,12 @@ Singleton {
     }
 
     function refresh() {
-        if (!listRequest.running)
+        if (!listRequest.running) {
+            listRequest.command = nativeHelperAvailable
+                ? ["cybexos-processes", "list"]
+                : ["bash", root.helper, "list"];
             listRequest.running = true;
+        }
     }
 
     function setMode(next) {
@@ -111,8 +119,11 @@ Singleton {
 
     function send(target, signalName) {
         signalRequest.signalName = signalName;
-        signalRequest.command = ["bash", helper, "signal", String(target.pid),
-            String(target.start), signalName];
+        signalRequest.command = nativeHelperAvailable
+            ? ["cybexos-processes", "signal", String(target.pid),
+                String(target.start), signalName]
+            : ["bash", helper, "signal", String(target.pid),
+                String(target.start), signalName];
         signalRequest.running = true;
     }
 
@@ -120,6 +131,15 @@ Singleton {
         const target = ending;
         if (target === null)
             return;
+        if (code === ProcHelpers.NOT_STARTED && nativeHelperAvailable) {
+            nativeHelperAvailable = false;
+            const retrySignal = signalRequest.signalName;
+            Qt.callLater(() => {
+                if (root.ending !== null && !signalRequest.running)
+                    root.send(root.ending, retrySignal);
+            });
+            return;
+        }
         if (code === 3) {
             // Already gone: what the person wanted has happened.
             ending = null;
@@ -140,6 +160,12 @@ Singleton {
     }
 
     function finishList(code, body) {
+        if (code === ProcHelpers.NOT_STARTED && nativeHelperAvailable) {
+            nativeHelperAvailable = false;
+            if (watchers > 0)
+                Qt.callLater(root.refresh);
+            return;
+        }
         if (code !== 0) {
             error = I18n.tr("Process list unavailable");
             return;

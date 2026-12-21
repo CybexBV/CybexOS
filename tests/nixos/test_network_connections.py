@@ -786,6 +786,93 @@ class NetworkDbusFastPathTests(unittest.TestCase):
                 [(conn_path, {'VersionId': 'not-an-int'})], devices_map, actives_map, settings_by_path,
             )
 
+    def test_network_tool_dbus_physical_profiles_parity_and_fallback(self):
+        import socket
+        import struct
+        import threading
+        from unittest.mock import patch
+
+        conn_eth = '/org/freedesktop/NetworkManager/Settings/1'
+        conn_wifi = '/org/freedesktop/NetworkManager/Settings/2'
+        conn_vpn = '/org/freedesktop/NetworkManager/Settings/3'
+        dev_eth = '/org/freedesktop/NetworkManager/Devices/1'
+        dev_wifi = '/org/freedesktop/NetworkManager/Devices/2'
+        act_wifi = '/org/freedesktop/NetworkManager/ActiveConnection/1'
+
+        devices_map = {
+            dev_eth: {'Interface': 'eth0'},
+            dev_wifi: {'Interface': 'wlan0'},
+        }
+        actives_map = {
+            act_wifi: {'Uuid': WIFI, 'State': 2, 'Devices': [dev_wifi]},
+        }
+        legacy_ipv4 = struct.unpack('=I', socket.inet_pton(socket.AF_INET, '1.1.1.1'))[0]
+        legacy_ipv6 = list(socket.inet_pton(socket.AF_INET6, '2606:4700:4700::1111'))
+        settings_by_path = {
+            conn_eth: {
+                'connection': {'id': 'Wired', 'uuid': OFFICE, 'type': '802-3-ethernet', 'interface-name': 'eth0'},
+                'ipv4': {'method': 'auto', 'dns': [legacy_ipv4], 'ignore-auto-dns': True},
+                'ipv6': {'method': 'auto', 'dns': [legacy_ipv6], 'ignore-auto-dns': True},
+            },
+            conn_wifi: {
+                'connection': {'id': 'Office Wi-Fi', 'uuid': WIFI, 'type': '802-11-wireless',
+                               'interface-name': 'wlan0'},
+                'ipv4': {'method': 'auto', 'dns-data': ['8.8.8.8'], 'ignore-auto-dns': False},
+                'ipv6': {'method': 'auto', 'dns-data': ['2001:4860:4860::8888'], 'ignore-auto-dns': False},
+                '802-11-wireless': {'ssid': list(b'CorpNet'), 'band': 'a', 'channel': 197, 'hidden': True},
+                '802-11-wireless-security': {'key-mgmt': 'wpa-eap'},
+                '802-1x': {'eap': ['tls']},
+            },
+            conn_vpn: {
+                'connection': {'id': 'VPN', 'uuid': HOME_WG, 'type': 'wireguard'},
+            },
+        }
+        profiles = tool._build_dbus_physical_profiles(
+            [conn_eth, conn_wifi, conn_vpn], devices_map, actives_map, settings_by_path
+        )
+        self.assertEqual(len(profiles), 2, 'non-physical VPN profiles are excluded')
+        eth, wifi = profiles
+        self.assertEqual((eth['name'], eth['type'], eth['active'], eth['device'], eth['standalone']),
+                         ('Wired', 'ethernet', False, '', True))
+        self.assertEqual((eth['ipv4Dns'], eth['ipv6Dns'], eth['ipv4IgnoreAutoDns'], eth['ipv6IgnoreAutoDns']),
+                         (['1.1.1.1'], ['2606:4700:4700::1111'], True, True))
+        self.assertEqual((wifi['name'], wifi['type'], wifi['active'], wifi['device'], wifi['ssid']),
+                         ('Office Wi-Fi', 'wifi', True, 'wlan0', 'CorpNet'))
+        self.assertEqual((wifi['selectedBand'], wifi['hidden'], wifi['security'], wifi['certificateEnterprise']),
+                         ('6', True, 'wpa-eap', True))
+
+        # >128 physical profiles must raise too_many_profiles just like nmcli path.
+        many_paths = [f'/org/freedesktop/NetworkManager/Settings/{i}' for i in range(129)]
+        many_settings = {
+            p: {'connection': {'id': f'p{i}', 'uuid': f'00000000-0000-4000-8000-{i:012d}',
+                               'type': '802-3-ethernet'}}
+            for i, p in enumerate(many_paths)
+        }
+        with self.assertRaises(tool.ToolError) as err:
+            tool._build_dbus_physical_profiles(many_paths, {}, {}, many_settings)
+        self.assertEqual(err.exception.code, 'too_many_profiles')
+
+        # Bad D-Bus socket fails closed to None so nmcli fallback takes over.
+        with tempfile.TemporaryDirectory(prefix='nt-dbus-bad-') as tmp:
+            sock_path = Path(tmp) / 'bus'
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(sock_path))
+            srv.listen(1)
+
+            def serve():
+                conn, _ = srv.accept()
+                with conn:
+                    conn.recv(512)
+                    conn.sendall(b'REJECTED EXTERNAL\r\n')
+            t = threading.Thread(target=serve, daemon=True)
+            t.start()
+            try:
+                with patch.dict(os.environ, {'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={sock_path}'}):
+                    self.assertIsNone(tool.physical_profiles_dbus())
+            finally:
+                t.join(timeout=2)
+                srv.close()
+
 
 if __name__ == '__main__':
     unittest.main()

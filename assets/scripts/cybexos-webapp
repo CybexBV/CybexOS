@@ -34,22 +34,121 @@ line, or a command-line option position.
 
 from __future__ import annotations
 
-import argparse
-import contextlib
-import fcntl
-import hashlib
-import html.parser
-import ipaddress
 import json
 import os
-from pathlib import Path
-import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import time
-from urllib.parse import urljoin, urlsplit
+
+
+def _fast_canonical_ascii_url(raw: object) -> str | None:
+    """Fast stdlib-only validator for plain ASCII http(s) URLs; returns None to fall back."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or len(text) > 2048:
+        return None
+    if any(ord(ch) <= 0x20 or ord(ch) >= 0x7F for ch in text) or "\\" in text:
+        return None
+    if text.startswith("https://"):
+        prefix_len = 8
+    elif text.startswith("http://"):
+        prefix_len = 7
+    else:
+        return None
+    rest = text[prefix_len:]
+    sep = len(rest)
+    for ch in ("/", "?", "#"):
+        idx = rest.find(ch)
+        if idx != -1 and idx < sep:
+            sep = idx
+    netloc = rest[:sep]
+    tail = rest[sep:]
+    if not netloc or "@" in netloc or "[" in netloc or "]" in netloc:
+        return None
+    # Trailing empty '?'/'#' or '?#' are stripped by urlsplit().geturl() in validate_url().
+    if tail.endswith("?") or tail.endswith("#") or "?#" in tail:
+        return None
+    if ":" in netloc:
+        host, _, port_s = netloc.partition(":")
+        if (not port_s or port_s.startswith("0") or not port_s.isdigit()
+                or not (1 <= int(port_s) <= 65535)):
+            return None
+    else:
+        host = netloc
+    if not host or len(host) > 253 or host.endswith("."):
+        return None
+    labels = host.lower().split(".")
+    # Let full validate_url() check all-numeric IPv4 addresses via ipaddress.
+    if all(label.isdigit() for label in labels):
+        return None
+    for label in labels:
+        if not (1 <= len(label) <= 63) or label.startswith("xn--"):
+            return None
+        if not (label[0].isalnum() and label[-1].isalnum()):
+            return None
+        if not all(c.isalnum() or c == "-" for c in label):
+            return None
+    if not tail:
+        return text + "/"
+    if tail[0] != "/":
+        return text[:prefix_len] + netloc + "/" + tail
+    return text
+
+
+def _fast_launch() -> None:
+    """Minimal-import launch fast path: skip argparse/html/urllib/ipaddress when ready."""
+    if len(sys.argv) != 3 or sys.argv[1] != "launch":
+        return
+    ident = sys.argv[2]
+    if not (1 <= len(ident) <= 40
+            and ident[0].isascii() and (ident[0].islower() or ident[0].isdigit())
+            and all(c.isascii() and (c.islower() or c.isdigit() or c == "-") for c in ident)):
+        return
+    data_home = os.environ.get("XDG_DATA_HOME")
+    if not data_home:
+        home_dir = os.environ.get("HOME") or os.path.expanduser("~")
+        data_home = os.path.join(home_dir, ".local", "share")
+    if not os.path.exists(os.path.join(data_home, "applications", f"cybexos-webapp-{ident}.desktop")):
+        return
+    rec_path = os.path.join(data_home, "cybexos", "webapps", ident, "app.json")
+    try:
+        with open(rec_path, encoding="utf-8") as stream:
+            record = json.load(stream)
+    except (OSError, ValueError):
+        return
+    if not isinstance(record, dict) or record.get("id") != ident:
+        return
+    url = _fast_canonical_ascii_url(record.get("url"))
+    if url is None:
+        return
+    try:
+        attempt = int(record.get("iconAttempt") or 0)
+    except (TypeError, ValueError):
+        return
+    if (record.get("iconSource") != "favicon" and url.startswith("https://")
+            and time.time() - attempt > 24 * 3600):
+        return
+    try:
+        os.execvp("cybexos-apps", ["cybexos-apps", "webapp", url])
+    except OSError:
+        return
+
+
+if __name__ == "__main__":
+    _fast_launch()
+
+import argparse  # noqa: E402
+import contextlib  # noqa: E402
+import fcntl  # noqa: E402
+import hashlib  # noqa: E402
+import html.parser  # noqa: E402
+import ipaddress  # noqa: E402
+from pathlib import Path  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+from urllib.parse import urljoin, urlsplit  # noqa: E402
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_URL = 2048

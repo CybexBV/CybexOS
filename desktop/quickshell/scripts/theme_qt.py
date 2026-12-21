@@ -113,10 +113,14 @@ def _ini_string(value):
     return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def settings_file(tool, tokens, directory):
+_last_rendered = None
+
+
+def settings_file(tool, tokens, directory, fingerprint=None):
     """qt5ct.conf or qt6ct.conf, naming the colour scheme in `directory`."""
     scheme = os.path.abspath(os.path.join(directory, COLORS_FILE))
-    fingerprint = hashlib.sha256(colors_file(tokens).encode('utf-8')).hexdigest()[:12]
+    if fingerprint is None:
+        fingerprint = hashlib.sha256(colors_file(tokens).encode('utf-8')).hexdigest()[:12]
     font = FONT_FORMATS[tool]
     size = font_size(tokens)
     return (
@@ -139,19 +143,32 @@ def settings_file(tool, tokens, directory):
 
 
 def render(tokens):
+    global _last_rendered
     directory = theme_tokens.state_dir()
-    files = {COLORS_FILE: colors_file(tokens)}
+    colors = colors_file(tokens)
+    fingerprint = hashlib.sha256(colors.encode('utf-8')).hexdigest()[:12]
+    files = {COLORS_FILE: colors}
     for tool in TOOLS:
-        files[f'qt/{tool}.conf'] = settings_file(tool, tokens, directory)
+        files[f'qt/{tool}.conf'] = settings_file(tool, tokens, directory, fingerprint=fingerprint)
+    _last_rendered = (os.path.abspath(directory), tokens, files)
     return files
 
 
 def reload(tokens, directory):
     """Puts the rendered settings where qt5ct and qt6ct read them, if still ours."""
+    cached = (_last_rendered[2]
+              if _last_rendered is not None
+              and _last_rendered[0] == os.path.abspath(directory)
+              and _last_rendered[1] is tokens
+              else None)
     for tool in TOOLS:
         try:
-            with open(os.path.join(directory, f'qt/{tool}.conf'), encoding='utf-8') as handle:
-                content = handle.read()
+            key = f'qt/{tool}.conf'
+            if cached is not None and key in cached:
+                content = cached[key]
+            else:
+                with open(os.path.join(directory, key), encoding='utf-8') as handle:
+                    content = handle.read()
             theme_config.place(os.path.join(theme_config.config_home(), tool, f'{tool}.conf'),
                                content, f'; {theme_config.MARKER}')
         except OSError as error:

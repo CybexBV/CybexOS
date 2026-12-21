@@ -293,6 +293,73 @@ class ArchBootTests(unittest.TestCase):
         self.assertIn('1920x1080', cfg)
         self.assertIn('Candidate Closing', cfg)
 
+    def test_store_blob_hash_before_write_dedup_hit_corrupt_dest_and_concurrent_change(self):
+        src = self.root / 'vmlinuz-test'
+        payload = b'kernel-image-payload-' * 1024
+        src.write_bytes(payload)
+
+        # 1. Dedup miss: writes blob atomically and performs durability syncs.
+        sync_counts = {'fsync': 0, 'syncdir': 0, 'syncfs': 0}
+        real_fsync = arch_boot.os.fsync
+        real_syncdir = arch_boot.syncdir
+        real_syncfs = arch_boot.syncfs
+
+        def track_fsync(fd):
+            sync_counts['fsync'] += 1
+            return real_fsync(fd)
+
+        def track_syncdir(path):
+            sync_counts['syncdir'] += 1
+            return real_syncdir(path)
+
+        def track_syncfs(path):
+            sync_counts['syncfs'] += 1
+            return real_syncfs(path)
+
+        with patch.object(arch_boot.os, 'fsync', side_effect=track_fsync), \
+                patch.object(arch_boot, 'syncdir', side_effect=track_syncdir), \
+                patch.object(arch_boot, 'syncfs', side_effect=track_syncfs):
+            sha = arch_boot.store_blob(self.efi, src)
+
+        dest = self.efi / arch_boot.BLOBS_SUBDIR / sha
+        self.assertEqual(dest.read_bytes(), payload)
+        # 1 os.fsync for the blob file + 1 os.fsync inside syncdir(blobs_dir).
+        self.assertEqual(sync_counts, {'fsync': 2, 'syncdir': 1, 'syncfs': 2})
+
+        # 2. Dedup hit: ZERO temp files, ZERO writes, ZERO fsync/syncdir/syncfs!
+        sync_counts = {'fsync': 0, 'syncdir': 0, 'syncfs': 0}
+        with patch.object(arch_boot.tempfile, 'mkstemp', side_effect=AssertionError('must not write on dedup hit')), \
+                patch.object(arch_boot.os, 'fsync', side_effect=track_fsync), \
+                patch.object(arch_boot, 'syncdir', side_effect=track_syncdir), \
+                patch.object(arch_boot, 'syncfs', side_effect=track_syncfs):
+            hit_sha = arch_boot.store_blob(self.efi, src)
+        self.assertEqual(hit_sha, sha)
+        self.assertEqual(sync_counts, {'fsync': 0, 'syncdir': 0, 'syncfs': 0})
+
+        # 3. Corrupt existing destination blob is detected and atomically overwritten.
+        dest.write_bytes(b'corrupted-blob-data')
+        repaired_sha = arch_boot.store_blob(self.efi, src)
+        self.assertEqual(repaired_sha, sha)
+        self.assertEqual(dest.read_bytes(), payload)
+
+        # 4. Source modified between pre-hash and copy fails closed and cleans up temp file!
+        mutated = self.root / 'vmlinuz-racing'
+        mutated.write_bytes(b'original-bytes')
+        real_hash = arch_boot._hash_file
+
+        def hash_then_mutate(path):
+            digest = real_hash(path)
+            if path == mutated:
+                mutated.write_bytes(b'tampered-bytes')
+            return digest
+
+        with patch.object(arch_boot, '_hash_file', side_effect=hash_then_mutate):
+            with self.assertRaisesRegex(Failure, 'changed while copying'):
+                arch_boot.store_blob(self.efi, mutated)
+        blobs_dir = self.efi / arch_boot.BLOBS_SUBDIR
+        self.assertEqual([p.name for p in blobs_dir.glob('.blob-*')], [])
+        self.assertFalse((blobs_dir / real_hash(self.root / 'vmlinuz-racing')).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

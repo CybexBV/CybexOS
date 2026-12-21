@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -486,26 +487,95 @@ def _stage_conflict_proposal(staging_dir: Path, rel: str, cand_entry: tuple | No
     return target
 
 
-def _walk_rel_files(root: Path) -> set[str]:
-    result: set[str] = set()
-    if not root.is_dir():
-        return result
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        rel_dir = Path(dirpath).relative_to(root)
-        # Keep symlinks to directories as leaf entries without recursing into them.
-        kept_dirs = []
-        for dirname in dirnames:
-            full = Path(dirpath) / dirname
-            rel = str(rel_dir / dirname) if str(rel_dir) != '.' else dirname
-            if full.is_symlink():
-                result.add(rel)
+def _snapshot_entry_fast(
+    root_str: str, rel: str, is_symlink: bool,
+) -> tuple[str, Any, int, int, int] | None:
+    """Read exact file/symlink snapshot using one path lookup for regular files."""
+    path = f'{root_str}/{rel}'
+    if is_symlink:
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return None
+        if stat.S_ISLNK(st.st_mode):
+            return ('symlink', os.readlink(path), 0, st.st_uid, st.st_gid)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        if error.errno in (errno.ENXIO, errno.ENODEV):
+            return None
+        if error.errno == errno.ELOOP:
+            try:
+                st = os.lstat(path)
+            except FileNotFoundError:
+                return None
+            if stat.S_ISLNK(st.st_mode):
+                return ('symlink', os.readlink(path), 0, st.st_uid, st.st_gid)
+            return None
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        size = st.st_size
+        if size == 0:
+            data = b''
+        else:
+            buf = os.read(fd, size + 1)
+            if not buf:
+                data = b''
+            elif len(buf) == size:
+                extra = os.read(fd, 65536)
+                if not extra:
+                    data = buf
+                else:
+                    chunks = [buf, extra]
+                    while more := os.read(fd, 65536):
+                        chunks.append(more)
+                    data = b''.join(chunks)
             else:
-                kept_dirs.append(dirname)
-        dirnames[:] = kept_dirs
-        for filename in filenames:
-            rel = str(rel_dir / filename) if str(rel_dir) != '.' else filename
-            result.add(rel)
+                chunks = [buf]
+                while more := os.read(fd, 65536):
+                    chunks.append(more)
+                data = b''.join(chunks)
+        return ('file', data, stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid)
+    finally:
+        os.close(fd)
+
+
+def _scan_rel_files(root: Path) -> dict[str, bool]:
+    """Walk `root` via `os.scandir`, returning `{relative_path: is_symlink}`."""
+    result: dict[str, bool] = {}
+    root_str = os.fspath(root)
+    if not os.path.isdir(root_str):
+        return result
+    stack: list[tuple[str, str]] = [(root_str, '')]
+    while stack:
+        dirpath, rel_prefix = stack.pop()
+        try:
+            with os.scandir(dirpath) as entries:
+                for entry in entries:
+                    rel = f'{rel_prefix}{entry.name}' if rel_prefix else entry.name
+                    try:
+                        if entry.is_symlink():
+                            result[rel] = True
+                        elif entry.is_dir(follow_symlinks=False):
+                            stack.append((entry.path, rel + '/'))
+                        elif entry.is_file(follow_symlinks=False):
+                            result[rel] = False
+                    except OSError:
+                        continue
+        except OSError:
+            continue
     return result
+
+
+def _walk_rel_files(root: Path) -> set[str]:
+    return set(_scan_rel_files(root))
 
 
 def _is_live_state(rel: str, candidate_wins: set[str]) -> bool:
@@ -581,16 +651,51 @@ def reconcile(
     if staging_dir is not None and staging_dir.exists() and not staging_dir.is_symlink():
         shutil.rmtree(staging_dir)
 
-    all_paths = sorted(
-        _walk_rel_files(base) | _walk_rel_files(live) | _walk_rel_files(candidate)
-    )
+    base_map = _scan_rel_files(base)
+    live_map = _scan_rel_files(live)
+    cand_map = _scan_rel_files(candidate)
+    base_str = os.fspath(base)
+    live_str = os.fspath(live)
+    cand_str = os.fspath(candidate)
+    all_paths = sorted(base_map.keys() | live_map.keys() | cand_map.keys())
+
+    # Single exact pass over all three trees: never skip byte comparisons based
+    # on mtime, discard untouched file contents immediately, and reuse the plan
+    # in Pass 2 so `/etc` is never read from disk twice.
     pacnew_entries: list[dict[str, Any]] = []
+    plan: list[tuple[Any, ...]] = []
+    pre_conflict_items: list[tuple[str, Any]] = []
+
     for rel in all_paths:
-        if not rel.endswith('.pacnew') or _is_skipped(rel, wins):
+        if _is_skipped(rel, wins):
             continue
-        base_entry = _snapshot_entry(base, rel)
-        cand_entry = _snapshot_entry(candidate, rel)
-        if cand_entry is not None and cand_entry != base_entry:
+        in_base = rel in base_map
+        in_live = rel in live_map
+        in_cand = rel in cand_map
+        is_pacnew = rel.endswith('.pacnew')
+
+        if _is_live_state(rel, wins):
+            live_entry = _snapshot_entry_fast(live_str, rel, live_map[rel]) if in_live else None
+            cand_entry = _snapshot_entry_fast(cand_str, rel, cand_map[rel]) if in_cand else None
+            if is_pacnew and cand_entry is not None:
+                base_entry = _snapshot_entry_fast(base_str, rel, base_map[rel]) if in_base else None
+                if cand_entry != base_entry:
+                    base_rel = rel[:-len('.pacnew')]
+                    pacnew_entries.append({
+                        'path': '/etc/' + base_rel,
+                        'pacnewPath': '/etc/' + rel,
+                        'relativePath': rel,
+                        'reason': 'Package update wrote a .pacnew file alongside a locally modified config.',
+                    })
+            if live_entry != cand_entry:
+                plan.append(('live_state', rel, live_entry))
+            continue
+
+        base_entry = _snapshot_entry_fast(base_str, rel, base_map[rel]) if in_base else None
+        live_entry = _snapshot_entry_fast(live_str, rel, live_map[rel]) if in_live else None
+        cand_entry = _snapshot_entry_fast(cand_str, rel, cand_map[rel]) if in_cand else None
+
+        if is_pacnew and cand_entry is not None and cand_entry != base_entry:
             base_rel = rel[:-len('.pacnew')]
             pacnew_entries.append({
                 'path': '/etc/' + base_rel,
@@ -599,17 +704,34 @@ def reconcile(
                 'reason': 'Package update wrote a .pacnew file alongside a locally modified config.',
             })
 
-    if fail_on_conflict:
+        if live_entry == base_entry:
+            # No local edit on live: keep candidate's version (including updates/removals).
+            if cand_entry != base_entry:
+                plan.append(('took_candidate', rel))
+            continue
+
+        if cand_entry == base_entry:
+            # Package did not change the file: preserve live's edit/addition/removal.
+            plan.append(('keep_live', rel, live_entry))
+            continue
+
+        if live_entry == cand_entry:
+            # Both changed identically.
+            continue
+
+        # Cybex-managed configs let candidate win cleanly and preserve user edit as backup.
+        if _is_cybex_managed(rel, cand_entry):
+            plan.append(('managed', rel, live_entry))
+            continue
+
+        # True 3-way conflict: both live and candidate diverged from base.
+        plan.append(('conflict', rel, live_entry, cand_entry))
+        if fail_on_conflict:
+            pre_conflict_items.append((rel, cand_entry))
+
+    if fail_on_conflict and pre_conflict_items:
         pre_conflicts: list[dict[str, Any]] = []
-        for rel in all_paths:
-            if _is_skipped(rel, wins) or _is_live_state(rel, wins):
-                continue
-            base_entry = _snapshot_entry(base, rel)
-            live_entry = _snapshot_entry(live, rel)
-            cand_entry = _snapshot_entry(candidate, rel)
-            if (live_entry == base_entry or cand_entry == base_entry
-                    or live_entry == cand_entry or _is_cybex_managed(rel, cand_entry)):
-                continue
+        for rel, cand_entry in pre_conflict_items:
             conflict_rel = rel + CONFLICT_SUFFIX
             proposed_path = (
                 _stage_conflict_proposal(staging_dir, rel, cand_entry)
@@ -624,29 +746,28 @@ def reconcile(
                 'kept': 'live' if resolved_policy == 'keep-live' else 'candidate',
                 'reason': 'Modified both locally and by the system update.',
             })
-        if pre_conflicts:
-            if conflict_report_path is not None:
-                atomic(
-                    Path(conflict_report_path),
-                    {
-                        'schema': 1,
-                        'conflicts': pre_conflicts,
-                        'pacnew': pacnew_entries,
-                        'conflictsDir': str(staging_dir) if staging_dir is not None else None,
-                        'updatedAt': int(time.time()),
-                    },
-                    0o644,
-                )
-            return {
-                'accounts': {'humanUsers': [], 'files': []},
-                'preservedLiveState': [],
-                'keptLive': [],
-                'tookCandidate': [],
-                'managedBackups': [],
-                'changed': [],
-                'pacnew': pacnew_entries,
-                'conflicts': pre_conflicts,
-            }
+        if conflict_report_path is not None:
+            atomic(
+                Path(conflict_report_path),
+                {
+                    'schema': 1,
+                    'conflicts': pre_conflicts,
+                    'pacnew': pacnew_entries,
+                    'conflictsDir': str(staging_dir) if staging_dir is not None else None,
+                    'updatedAt': int(time.time()),
+                },
+                0o644,
+            )
+        return {
+            'accounts': {'humanUsers': [], 'files': []},
+            'preservedLiveState': [],
+            'keptLive': [],
+            'tookCandidate': [],
+            'managedBackups': [],
+            'changed': [],
+            'pacnew': pacnew_entries,
+            'conflicts': pre_conflicts,
+        }
 
     with _public_umask(0o022):
         accounts = reconcile_accounts(live, candidate)
@@ -658,72 +779,53 @@ def reconcile(
         changed: list[str] = []
         conflicts: list[dict[str, Any]] = []
 
-        for rel in all_paths:
-            if _is_skipped(rel, wins):
-                continue
-            base_entry = _snapshot_entry(base, rel)
-            live_entry = _snapshot_entry(live, rel)
-            cand_entry = _snapshot_entry(candidate, rel)
-
-            if _is_live_state(rel, wins):
-                if live_entry != cand_entry:
-                    _write_entry(candidate, rel, live_entry, source_root=live)
-                    preserved_live_state.append('/etc/' + rel)
-                    changed.append('/etc/' + rel)
-                continue
-
-            if live_entry == base_entry:
-                # No local edit on live: keep candidate's version (including updates/removals).
-                if cand_entry != base_entry:
-                    took_candidate.append('/etc/' + rel)
-                continue
-
-            if cand_entry == base_entry:
-                # Package did not change the file: preserve live's edit/addition/removal.
-                _write_entry(candidate, rel, live_entry, source_root=live)
+        for item in plan:
+            action = item[0]
+            rel = item[1]
+            if action == 'live_state':
+                _write_entry(candidate, rel, item[2], source_root=live)
+                preserved_live_state.append('/etc/' + rel)
+                changed.append('/etc/' + rel)
+            elif action == 'took_candidate':
+                took_candidate.append('/etc/' + rel)
+            elif action == 'keep_live':
+                _write_entry(candidate, rel, item[2], source_root=live)
                 kept_live.append('/etc/' + rel)
                 changed.append('/etc/' + rel)
-                continue
-
-            if live_entry == cand_entry:
-                # Both changed identically.
-                continue
-
-            # Cybex-managed configs let candidate win cleanly and preserve user edit as backup.
-            if _is_cybex_managed(rel, cand_entry):
+            elif action == 'managed':
+                live_entry = item[2]
                 if live_entry is not None:
                     backup_rel = rel + BACKUP_SUFFIX
                     _write_entry(candidate, backup_rel, live_entry, source_root=live)
                     managed_backups.append('/etc/' + backup_rel)
                 took_candidate.append('/etc/' + rel)
-                continue
+            elif action == 'conflict':
+                live_entry, cand_entry = item[2], item[3]
+                conflict_rel = rel + CONFLICT_SUFFIX
+                if resolved_policy == 'keep-live':
+                    _write_entry(candidate, rel, live_entry, source_root=live)
+                    if cand_entry is not None:
+                        _write_entry(candidate, conflict_rel, cand_entry, source_root=candidate)
+                    changed.append('/etc/' + rel)
+                    kept = 'live'
+                else:
+                    if live_entry is not None:
+                        _write_entry(candidate, conflict_rel, live_entry, source_root=live)
+                    kept = 'candidate'
 
-            # True 3-way conflict: both live and candidate diverged from base.
-            conflict_rel = rel + CONFLICT_SUFFIX
-            if resolved_policy == 'keep-live':
-                _write_entry(candidate, rel, live_entry, source_root=live)
-                if cand_entry is not None:
-                    _write_entry(candidate, conflict_rel, cand_entry, source_root=candidate)
-                changed.append('/etc/' + rel)
-                kept = 'live'
-            else:
-                if live_entry is not None:
-                    _write_entry(candidate, conflict_rel, live_entry, source_root=live)
-                kept = 'candidate'
-
-            proposed_path = (
-                _stage_conflict_proposal(staging_dir, rel, cand_entry)
-                if staging_dir is not None else None
-            )
-            conflicts.append({
-                'path': '/etc/' + rel,
-                'livePath': '/etc/' + rel,
-                'relativePath': rel,
-                'proposedPath': str(proposed_path) if proposed_path is not None else None,
-                'conflictFile': '/etc/' + conflict_rel,
-                'kept': kept,
-                'reason': 'Modified both locally and by the system update.',
-            })
+                proposed_path = (
+                    _stage_conflict_proposal(staging_dir, rel, cand_entry)
+                    if staging_dir is not None else None
+                )
+                conflicts.append({
+                    'path': '/etc/' + rel,
+                    'livePath': '/etc/' + rel,
+                    'relativePath': rel,
+                    'proposedPath': str(proposed_path) if proposed_path is not None else None,
+                    'conflictFile': '/etc/' + conflict_rel,
+                    'kept': kept,
+                    'reason': 'Modified both locally and by the system update.',
+                })
 
     if conflict_report_path is not None:
         atomic(

@@ -21,8 +21,8 @@ _LAZY = {
     'cli_flows': ('.cli_flows', None),
     'cli_format': ('.cli_format', None),
     'Engine': ('.engine', 'Engine'),
-    'config_digest': ('.engine', 'config_digest'),
-    'installed_identity': ('.engine', 'installed_identity'),
+    'config_digest': ('.config_tree', 'config_digest'),
+    'installed_identity': ('.config_tree', 'installed_identity'),
     'CHECK_MAX_AGE': ('.trust', 'CHECK_MAX_AGE'),
     'version': ('.trust', 'version'),
 }
@@ -162,14 +162,31 @@ def release_channel(state=Path('/var/lib/cybexos'), policy=channels.DECLARED):
         return {'selected': '', 'declared': '', 'override': False}
 
 
+_AUTOMATIC_POLICY = 'update-automatic.json'
+_AUTOMATIC_DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
+
+
+def _automatic_policy(state=Path('/var/lib/cybexos')):
+    """Read automatic update policy without importing `automatic` (and `trust`)."""
+    loaded = sys.modules.get('cybexos.automatic')
+    if loaded is not None:
+        return loaded.policy(state)
+    try:
+        value = read(Path(state) / _AUTOMATIC_POLICY, {})
+    except (Failure, OSError):
+        value = None
+    if not isinstance(value, dict) or any(not isinstance(value.get(key, True), bool) for key in _AUTOMATIC_DEFAULTS):
+        return {key: False for key in _AUTOMATIC_DEFAULTS}
+    return {key: value.get(key, default) for key, default in _AUTOMATIC_DEFAULTS.items()}
+
+
 def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), policy=channels.DECLARED, software=None):
     """Read-only reconciliation; worker failure must survive polls and reloads."""
     if (paths.is_arch() and state == Path('/var/lib/cybexos')
             and working == Path('/etc/nixos') and software is None):
         from . import backends
         return backends.get_backend('arch').update_status()
-    from . import automatic
-    from .engine import installed_identity
+    from .config_tree import installed_identity
     state, working = Path(state), Path(working)
     status = read(state / 'status.json', {'state': 'idle'})
     now = time.time()
@@ -192,7 +209,7 @@ def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), po
         if isinstance(refreshed, dict) and refreshed.get('requestId') == status.get('requestId'):
             status |= refreshed
     status['request'] = latest
-    status['automatic'] = automatic.policy(state)
+    status['automatic'] = _automatic_policy(state)
     status['channel'] = release_channel(state, policy)
     device_firmware = status.get('firmware') or {}
     if device_firmware.get('needsReboot') and device_firmware.get('bootId'):
@@ -765,15 +782,16 @@ def _handle_update(args, *, json_mode):
 HELP_ARGUMENTS = ([], ['-h'], ['--help'], ['help'])
 
 
-def main():
+def _fast_path(argv):
+    """Handle hot desktop-plumbing reads before constructing all argparse subparsers."""
     global _ERROR_FORMAT
-    argv = sys.argv[1:]
-    if argv in HELP_ARGUMENTS:
-        _ERROR_FORMAT = 'human'
-        print(__getattr__('cli_format').format_help(installed=not LIVE_MARKER.exists(), release_version=_release_version()))
-        return
-    # Fast-path hot desktop-plumbing software reads before constructing the full
-    # argparse subcommand tree (skips ~15 ms of argparse + formatter imports).
+    if argv in (['update', 'status', '--json'], ['--json', 'update', 'status']):
+        _ERROR_FORMAT = 'json'
+        if LIVE_MARKER.exists():
+            print(json.dumps({'available': False, 'state': 'unavailable', 'phase': LIVE_UPDATE_REASON}))
+            return True
+        print(json.dumps(update_status()))
+        return True
     if len(argv) >= 2 and argv[0] == 'software':
         if argv == ['software', 'catalogue']:
             _ERROR_FORMAT = 'json'
@@ -781,26 +799,44 @@ def main():
             if paths.is_arch():
                 from . import backends
                 print(json.dumps(backends.get_backend('arch').software_catalogue()))
-                return
+                return True
             from . import software as native
             print(json.dumps(native.catalogue()))
-            return
+            return True
         if len(argv) == 3 and argv[1] == 'search' and not argv[2].startswith('-'):
             _ERROR_FORMAT = 'json'
             require_installed()
             if paths.is_arch():
                 from . import backends
                 print(json.dumps(backends.get_backend('arch').software_search(argv[2])))
-                return
+                return True
             from . import software as native
             print(json.dumps(native.search(argv[2])))
-            return
+            return True
+        if argv in (['software', 'flathub', 'status'], ['software', 'flathub', 'status', '--json']):
+            _ERROR_FORMAT = 'json'
+            require_installed()
+            from . import flathub
+            print(json.dumps(flathub.status()))
+            return True
         if len(argv) == 4 and argv[1] == 'flathub' and argv[2] in ('search', 'app') and not argv[3].startswith('-'):
             _ERROR_FORMAT = 'json'
             require_installed()
             from . import flathub
             print(json.dumps(flathub.search(argv[3]) if argv[2] == 'search' else flathub.details(argv[3])))
-            return
+            return True
+    return False
+
+
+def main():
+    global _ERROR_FORMAT
+    argv = sys.argv[1:]
+    if argv in HELP_ARGUMENTS:
+        _ERROR_FORMAT = 'human'
+        print(__getattr__('cli_format').format_help(installed=not LIVE_MARKER.exists(), release_version=_release_version()))
+        return
+    if _fast_path(argv):
+        return
     parser = _build_parser()
     args, extra = parser.parse_known_args()
     json_mode = bool(getattr(args, 'json', False))

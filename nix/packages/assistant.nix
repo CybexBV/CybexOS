@@ -11,6 +11,7 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     mkdir -p $out/lib/cybexos-assistant $out/bin
     cp -r cybexos_assistant $out/lib/cybexos-assistant/
+    ${python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$out/lib/cybexos-assistant"
     makeWrapper ${python3}/bin/python3 $out/bin/cybexos-assistant \
       --add-flags "-m cybexos_assistant" \
       --prefix PYTHONPATH : $out/lib/cybexos-assistant \

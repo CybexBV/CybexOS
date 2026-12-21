@@ -12,7 +12,7 @@ import subprocess
 import time
 import uuid
 
-from .common import Failure, atomic, locked, parse, read, syncdir
+from .common import CommandFailure, Failure, atomic, locked, parse, read, syncdir
 
 DEFAULT_POLICY = {'automatic': True, 'keepConfirmed': 5, 'keepDays': 30}
 # How long an unconfirmed transaction that ended (discarded, failed,
@@ -253,6 +253,34 @@ class Maintenance:
                 'candidates': sorted(candidates), 'roots': retired_roots, 'generations': generations,
                 'current': current, 'remaining': sorted(remaining | protected_systems)}
 
+    def _path_info(self, paths):
+        if not paths:
+            return {}
+
+        def normalize(data):
+            if isinstance(data, list):
+                return {p['path']: p for p in data if isinstance(p, dict) and isinstance(p.get('path'), str)}
+            if isinstance(data, dict):
+                return {key: value for key, value in data.items() if isinstance(value, dict)}
+            return {}
+
+        if len(paths) > 100:
+            try:
+                batch = parse(self.engine.run(
+                    'nix', 'path-info', '--json', '--stdin',
+                    input=('\n'.join(paths) + '\n').encode(),
+                    timeout=180,
+                ))
+                if not (isinstance(batch, dict) and '--stdin' in batch):
+                    return normalize(batch)
+            except (CommandFailure, TypeError):
+                pass
+        result = {}
+        for offset in range(0, len(paths), 100):
+            batch = parse(self.engine.run('nix', 'path-info', '--json', *paths[offset:offset + 100], timeout=180))
+            result.update(normalize(batch))
+        return result
+
     def estimate(self, plan):
         targets = sorted(set(plan['roots'].values()) | set(plan['generations'].values()))
         def closure(paths):
@@ -264,12 +292,7 @@ class Maintenance:
         possible = sorted((closure(targets) - closure(plan['remaining'])) | dead)
         if not possible:
             return 0
-        total = 0
-        for offset in range(0, len(possible), 100):
-            size = parse(self.engine.run('nix', 'path-info', '--json', *possible[offset:offset + 100], timeout=180))
-            values = size.values() if isinstance(size, dict) else size
-            total += sum(p.get('narSize', 0) for p in values)
-        return total
+        return sum(info.get('narSize', 0) for info in self._path_info(possible).values())
 
     def preview(self):
         with locked(self.state / 'operation.lock'):
@@ -370,10 +393,7 @@ class Maintenance:
                 # Measure NAR bytes actually removed; filesystem compression and
                 # other concurrent I/O can make the free-space change differ.
                 dead = self.engine.run('nix-store', '--gc', '--print-dead', timeout=180).splitlines()
-                sizes = {}
-                for offset in range(0, len(dead), 100):
-                    batch = parse(self.engine.run('nix', 'path-info', '--json', *dead[offset:offset + 100], timeout=180))
-                    sizes.update({p['path']: p for p in batch} if isinstance(batch, list) else batch)
+                sizes = self._path_info(dead)
                 self.engine.run('nix-store', '--gc', timeout=7200, capture=False)
                 reclaimed = sum(info.get('narSize', 0) for path, info in sizes.items() if not Path(path).exists())
                 self.publish(state='done', error='', reclaimedBytes=reclaimed, lastCleanup=self.now,

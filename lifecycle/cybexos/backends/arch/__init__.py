@@ -1,26 +1,58 @@
 """Arch Linux OS lifecycle backend implementing `OSBackend`."""
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 import subprocess
 import time
 from typing import Any
 
-from ... import desktop_check as shared_desktop_check
 from ... import paths
 from ...common import Failure, Runner
 from ..base import OSBackend
-from . import automatic as arch_automatic
-from . import boot as arch_boot
-from . import btrfs as arch_btrfs
-from . import health as arch_health
-from . import maintenance as arch_maintenance
-from . import pointers as arch_pointers
-from . import region as arch_region
-from . import software as arch_software
-from .staging import ArchStagingEngine
 
 __all__ = ['ArchBackend']
+
+_SUBMODULES = frozenset({
+    'automatic',
+    'boot',
+    'btrfs',
+    'etc_merge',
+    'health',
+    'machine',
+    'maintenance',
+    'pointers',
+    'region',
+    'software',
+    'staging',
+})
+
+_LAZY_ALIASES = {
+    'arch_automatic': 'automatic',
+    'arch_boot': 'boot',
+    'arch_btrfs': 'btrfs',
+    'arch_health': 'health',
+    'arch_maintenance': 'maintenance',
+    'arch_pointers': 'pointers',
+    'arch_region': 'region',
+    'arch_software': 'software',
+}
+
+
+def __getattr__(name: str) -> Any:
+    if name in _SUBMODULES:
+        mod = importlib.import_module(f'.{name}', __name__)
+        globals()[name] = mod
+        return mod
+    if name in _LAZY_ALIASES:
+        mod = importlib.import_module(f'.{_LAZY_ALIASES[name]}', __name__)
+        globals()[name] = mod
+        return mod
+    if name == 'ArchStagingEngine':
+        cls = importlib.import_module('.staging', __name__).ArchStagingEngine
+        globals()[name] = cls
+        return cls
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 class ArchBackend(OSBackend):
@@ -59,7 +91,7 @@ class ArchBackend(OSBackend):
     ) -> None:
         self.state = Path(state)
         self._roots_dir_arg = Path(roots_dir) if roots_dir is not None else None
-        self.roots_dir = self._roots_dir_arg or arch_btrfs.DEFAULT_ROOTS_DIR
+        self._roots_dir: Path | None = self._roots_dir_arg
         self.live_root = Path(live_root)
         self.efi_dir = Path(efi_dir)
         self.release = (
@@ -74,10 +106,8 @@ class ArchBackend(OSBackend):
             else self.live_root / 'etc/cybexos/machine.json'
         )
         self.software_source = Path(software_source) if software_source is not None else None
-        self.vendor_dirs = (
-            tuple(Path(p) for p in vendor_dirs)
-            if vendor_dirs is not None
-            else arch_software.DEFAULT_VENDOR_DIRS
+        self._vendor_dirs: tuple[Path, ...] | None = (
+            tuple(Path(p) for p in vendor_dirs) if vendor_dirs is not None else None
         )
         self.run = run or Runner()
         self._active_root_fn = active_root_fn
@@ -115,7 +145,41 @@ class ArchBackend(OSBackend):
             staging_kwargs['manifest_url'] = manifest_url
         if hold_url is not None:
             staging_kwargs['hold_url'] = hold_url
-        self._staging = ArchStagingEngine(**staging_kwargs)
+        self._staging_kwargs = staging_kwargs
+        self._staging_instance: Any = None
+
+    @property
+    def roots_dir(self) -> Path:
+        if self._roots_dir is None:
+            from . import btrfs as arch_btrfs
+            self._roots_dir = arch_btrfs.DEFAULT_ROOTS_DIR
+        return self._roots_dir
+
+    @roots_dir.setter
+    def roots_dir(self, value: str | Path) -> None:
+        self._roots_dir = Path(value)
+
+    @property
+    def vendor_dirs(self) -> tuple[Path, ...]:
+        if self._vendor_dirs is None:
+            from . import software as arch_software
+            self._vendor_dirs = arch_software.DEFAULT_VENDOR_DIRS
+        return self._vendor_dirs
+
+    @vendor_dirs.setter
+    def vendor_dirs(self, value: tuple[Path, ...] | list[Path]) -> None:
+        self._vendor_dirs = tuple(Path(p) for p in value)
+
+    @property
+    def _staging(self) -> Any:
+        if self._staging_instance is None:
+            from .staging import ArchStagingEngine
+            self._staging_instance = ArchStagingEngine(**self._staging_kwargs)
+        return self._staging_instance
+
+    @_staging.setter
+    def _staging(self, value: Any) -> None:
+        self._staging_instance = value
 
     @property
     def name(self) -> str:
@@ -190,6 +254,7 @@ class ArchBackend(OSBackend):
     # ---- Native software ----------------------------------------------------
 
     def software_catalogue(self) -> dict[str, Any]:
+        from . import software as arch_software
         return arch_software.catalogue(
             root=self.live_root,
             selected_path=self.state / 'software-selected.json',
@@ -199,6 +264,7 @@ class ArchBackend(OSBackend):
         )
 
     def software_search(self, query: str = '') -> dict[str, Any]:
+        from . import software as arch_software
         return arch_software.search(
             query,
             root=self.live_root,
@@ -208,6 +274,7 @@ class ArchBackend(OSBackend):
         )
 
     def software_check(self, attributes: list[str]) -> dict[str, Any]:
+        from . import software as arch_software
         return arch_software.check(
             attributes,
             source=self.software_source,
@@ -216,12 +283,14 @@ class ArchBackend(OSBackend):
         )
 
     def software_installed(self) -> dict[str, Any]:
+        from . import software as arch_software
         return arch_software.build_software_inventory(
             root=self.live_root,
             selected_path=self.state / 'software-selected.json',
         )
 
     def software_stage(self, payload: dict[str, Any], *, request_id: str | None = None) -> Any:
+        from . import software as arch_software
         plan = arch_software.plan_software_change(
             payload,
             root=self.live_root,
@@ -241,7 +310,8 @@ class ArchBackend(OSBackend):
 
     # ---- Storage maintenance ------------------------------------------------
 
-    def _maintenance(self, request_id: str | None = None) -> arch_maintenance.ArchMaintenance:
+    def _maintenance(self, request_id: str | None = None) -> Any:
+        from . import maintenance as arch_maintenance
         return arch_maintenance.ArchMaintenance(
             state=self.state,
             roots_dir=self._roots_dir_arg,
@@ -287,6 +357,7 @@ class ArchBackend(OSBackend):
     # ---- Regional configuration ---------------------------------------------
 
     def region_apply(self, payload: dict[str, Any], *, request_id: str | None = None) -> Any:
+        from . import region as arch_region
         return arch_region.apply_region(
             payload,
             run=self.run,
@@ -296,9 +367,11 @@ class ArchBackend(OSBackend):
     # ---- Pointer themes (Arch helper) ---------------------------------------
 
     def pointer_install(self, theme_id: str, **kwargs: Any) -> dict[str, Any]:
+        from . import pointers as arch_pointers
         return arch_pointers.install_theme(theme_id, **kwargs)
 
     def pointer_remove(self, theme_id: str, **kwargs: Any) -> dict[str, Any]:
+        from . import pointers as arch_pointers
         return arch_pointers.remove_theme(theme_id, **kwargs)
 
     # ---- Health & candidate validation --------------------------------------
@@ -310,6 +383,7 @@ class ArchBackend(OSBackend):
         preexisting: tuple[str, ...] = (),
         **kwargs: Any,
     ) -> Any:
+        from . import health as arch_health
         return arch_health.check(
             mode,
             preexisting=preexisting,
@@ -319,6 +393,7 @@ class ArchBackend(OSBackend):
         )
 
     def desktop_check(self, system: str | Path, directory: str | Path, *, run: Any = None) -> None:
+        from ... import desktop_check as shared_desktop_check
         shared_desktop_check.verify_compositor(
             system, directory, run=run or subprocess.run, base='arch',
         )
@@ -336,6 +411,7 @@ class ArchBackend(OSBackend):
         *,
         settings: dict[str, Any] | None = None,
     ) -> Any:
+        from . import boot as arch_boot
         return arch_boot.boot_entries(menu_text, efi_dir=self._efi_from_settings(settings))
 
     def boot_arm_trial(
@@ -345,6 +421,7 @@ class ArchBackend(OSBackend):
         *,
         settings: dict[str, Any] | None = None,
     ) -> None:
+        from . import boot as arch_boot
         arch_boot.arm_trial(
             self._efi_from_settings(settings),
             candidate,
@@ -360,6 +437,7 @@ class ArchBackend(OSBackend):
         *,
         settings: dict[str, Any] | None = None,
     ) -> Any:
+        from . import boot as arch_boot
         return arch_boot.confirm_entry(
             self._efi_from_settings(settings),
             system,
@@ -373,6 +451,7 @@ class ArchBackend(OSBackend):
         *,
         settings: dict[str, Any] | None = None,
     ) -> None:
+        from . import boot as arch_boot
         arch_boot.restore_default(
             self._efi_from_settings(settings),
             system,
@@ -391,6 +470,7 @@ class ArchBackend(OSBackend):
         **kwargs: Any,
     ) -> dict[str, Any]:
         from ... import cli
+        from . import automatic as arch_automatic
         return arch_automatic.tick(
             self,
             action,

@@ -1,7 +1,7 @@
 local mainMod = "SUPER"
 local features = require("features")
 -- Apps start in a scope of their own in app.slice, out of Hyprland's
--- session, which is kept out of swap (assets/scripts/cybexos-launch).
+-- session, which is kept out of swap (cybexos-launch).
 -- Shell actions and short-lived helpers stay as they are.
 local function app(command)
   return "cybexos-launch " .. command
@@ -278,22 +278,35 @@ function M.install(state)
   end
   if not state then
     for _, entry in ipairs(M.registrations) do register(entry.keys, entry.dispatcher, entry.options) end
+    _G.__cybexos_bindings_installed = true
     return
   end
   local helpers = require("keybinding_helpers")
-  local rows, emitted = {}, {}
+  local rows, emitted, by_id_key = {}, {}, {}
   for _, row in ipairs(state.actions) do rows[row.id] = row end
+  -- Index registrations by (action id, normalized key) once so looking up
+  -- alternative flags stays O(N) instead of scanning all registrations per key.
+  for _, candidate in ipairs(M.registrations) do
+    local norm = helpers.normalize(candidate.keys):lower()
+    if norm ~= "" then
+      local map = by_id_key[candidate.id]
+      if not map then
+        map = {}
+        by_id_key[candidate.id] = map
+      end
+      if not map[norm] then map[norm] = candidate end
+    end
+  end
   for _, entry in ipairs(M.registrations) do
     local row = rows[entry.id]
     if row and not emitted[row.id] then
       emitted[row.id] = true
+      local candidates = by_id_key[row.id]
       for _, key in ipairs(row.keys) do
-        local original = entry
         -- Alternatives can have different flags (the dictation microphone
         -- key works while locked). Retain those when that key stays assigned.
-        for _, candidate in ipairs(M.registrations) do
-          if candidate.id == row.id and helpers.same(candidate.keys, key) then original = candidate; break end
-        end
+        local norm = helpers.normalize(key):lower()
+        local original = (norm ~= "" and candidates and candidates[norm]) or entry
         register(key, original.dispatcher, original.options)
       end
     end
@@ -312,6 +325,9 @@ function M.install(state)
       register(key, hl.dsp.exec_cmd(command), { description = entry.group .. ": " .. entry.label })
     end
   end
+  _G.__cybexos_bindings_installed = true
 end
-M.install()
+if rawget(_G, "__cybexos_defer_bindings_install") ~= true then
+  M.install()
+end
 return M

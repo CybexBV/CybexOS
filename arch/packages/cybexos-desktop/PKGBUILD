@@ -56,7 +56,7 @@ depends=(
 # LocalSend comes from Flathub (org.localsend.localsend_app): Arch does not
 # package it.
 optdepends=('cybexos-assistant: Ask Cybex, the desktop assistant')
-makedepends=('git' 'cmake' 'ninja' 'qt6-shadertools' 'python')
+makedepends=('git' 'cmake' 'ninja' 'qt6-shadertools' 'python' 'pkgconf')
 checkdepends=('qt6-declarative')
 # Releases build the tagged source. CI (arch/repo/build-repo --local-source)
 # sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are
@@ -75,11 +75,28 @@ build() {
     -DNOTIFICATION_IMAGES_QML_DIR=lib/qt6/qml/CybexOS/Images
   cmake --build "$srcdir/build-images"
 
-  # cybexos-apps' native cache-hit fast path in front of the Python helper.
-  # shellcheck disable=SC2086 # makepkg's flags are word lists.
+  # Native C fast-paths and isolated helpers in front of the Python/bash implementations.
+  # shellcheck disable=SC2046,SC2086 # pkg-config and makepkg flags are word lists.
   ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
     -DCYBEXOS_APPS_PY='"/usr/share/cybexos/cybexos-apps.py"' \
     desktop/bin-src/cybexos-apps-fast.c $LDFLAGS -o "$srcdir/cybexos-apps"
+  # shellcheck disable=SC2086
+  ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
+    -DCYBEXOS_WEBAPP_PY='"/usr/share/cybexos/cybexos-webapp.py"' \
+    desktop/bin-src/cybexos-webapp-fast.c $LDFLAGS -o "$srcdir/cybexos-webapp"
+  # shellcheck disable=SC2046,SC2086
+  ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
+    desktop/bin-src/cybexos-launch.c $(pkg-config --cflags --libs libsystemd) $LDFLAGS \
+    -o "$srcdir/cybexos-launch"
+  # shellcheck disable=SC2086
+  ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
+    desktop/bin-src/cybexos-secure-dir.c $LDFLAGS -o "$srcdir/cybexos-secure-dir"
+  # shellcheck disable=SC2086
+  ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
+    desktop/bin-src/cybexos-processes.c $LDFLAGS -o "$srcdir/cybexos-processes"
+  # shellcheck disable=SC2086
+  ${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra -Werror \
+    desktop/bin-src/cybexos-file-preview.c $LDFLAGS -o "$srcdir/cybexos-file-preview"
 }
 
 check() {
@@ -147,13 +164,20 @@ QML
   install -Dm644 arch/system/wayland-sessions/cybexos.desktop \
     "$pkgdir/usr/share/wayland-sessions/cybexos.desktop"
 
-  # Commands. cybexos-apps is the native fast path; its Python fallback lives
-  # in /usr/share/cybexos and starts without site-packages scanning.
+  # Commands. cybexos-apps and cybexos-webapp use native fast paths; their
+  # Python fallbacks live in /usr/share/cybexos without site-packages scanning.
   install -Dm755 -t "$pkgdir/usr/bin" assets/scripts/* desktop/bin/*
-  rm "$pkgdir/usr/bin/cybexos-apps"
+  rm "$pkgdir/usr/bin/cybexos-apps" "$pkgdir/usr/bin/cybexos-webapp" "$pkgdir/usr/bin/cybexos-launch"
   install -Dm755 assets/scripts/cybexos-apps "$share/cybexos-apps.py"
   sed -i '1s|^#!.*python3.*$|#!/usr/bin/python3 -SB|' "$share/cybexos-apps.py"
+  install -Dm755 assets/scripts/cybexos-webapp "$share/cybexos-webapp.py"
+  sed -i '1s|^#!.*python3.*$|#!/usr/bin/python3 -I|' "$share/cybexos-webapp.py"
   install -Dm755 "$srcdir/cybexos-apps" "$pkgdir/usr/bin/cybexos-apps"
+  install -Dm755 "$srcdir/cybexos-webapp" "$pkgdir/usr/bin/cybexos-webapp"
+  install -Dm755 "$srcdir/cybexos-launch" "$pkgdir/usr/bin/cybexos-launch"
+  install -Dm755 "$srcdir/cybexos-secure-dir" "$pkgdir/usr/bin/cybexos-secure-dir"
+  install -Dm755 "$srcdir/cybexos-processes" "$pkgdir/usr/bin/cybexos-processes"
+  install -Dm755 "$srcdir/cybexos-file-preview" "$pkgdir/usr/bin/cybexos-file-preview"
   install -Dm755 nix/tests/desktop-runtime.py "$lib/cybexos-desktop-runtime-check"
 
   # The runtime the updater and the shell find at /etc/cybexos/runtime, as

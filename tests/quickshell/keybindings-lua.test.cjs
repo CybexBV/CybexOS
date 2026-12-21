@@ -262,3 +262,90 @@ test('the state encoder writes non-finite numbers as null instead of invalid JSO
 print(encoder.encode({a=math.huge,b=-math.huge,c=0/0,d=1.5}))`);
     assert.deepEqual(output[0], {a:null, b:null, c:null, d:1.5});
 });
+test('warm reloads reuse the verified directory without spawning subprocesses and skip identical rewrites', () => {
+    const {output, leftovers} = run(`
+local popen_calls, bind_calls = 0, 0
+local real_popen, real_bind = io.popen, hl.bind
+io.popen = function(...) popen_calls = popen_calls + 1; return real_popen(...) end
+hl.bind = function(...) bind_calls = bind_calls + 1; return real_bind(...) end
+local kp = require('keybinding_preferences')
+local first_binds = bind_calls
+local first_popens = popen_calls
+local ws = require('workspace_state')
+assert(ws.write(os.getenv('XDG_RUNTIME_DIR') .. '/cybexos/workspaces.json', {v = 1}))
+local after_ws_popens = popen_calls
+package.loaded.bindings = nil; package.loaded.keybinding_preferences = nil; package.loaded.workspace_state = nil
+bind_calls = 0
+require('keybinding_preferences')
+print(json.encode({first_popens = first_popens, after_ws_popens = after_ws_popens,
+  warm_popens = popen_calls, first_binds = first_binds, second_binds = bind_calls}))
+`, '', {v: 1, actions: {'apps.browser': {keys: ['SUPER + ALT + B']}}});
+    const stats = output[0];
+    assert.equal(stats.first_popens, 1, 'cold boot prepares the runtime directory once');
+    assert.equal(stats.after_ws_popens, 1, 'workspace_state shares the verified directory cache');
+    assert.equal(stats.warm_popens, 1, 'warm reload spawns zero subprocesses');
+    assert.equal(stats.first_binds, stats.second_binds, 'deferred install registers bindings once');
+    assert.deepEqual(leftovers, []);
+});
+test('input.lua and looknfeel.lua share one shell.json read during a compositor reload', () => {
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cybexos-shell-cache-'));
+    try {
+        fs.mkdirSync(path.join(temporary, '.config/cybexos'), {recursive: true});
+        fs.writeFileSync(path.join(temporary, '.config/cybexos/shell.json'),
+            JSON.stringify({scrollFactor: 1.5, glassEnabled: false, pointerHideTyping: true, pointerHideIdle: 10, reducedMotion: true}));
+        const result = spawnSync(lua, ['-'], {
+            input: `package.path = ${JSON.stringify(path.join(root, 'desktop/hypr/?.lua'))} .. ';' .. package.path
+local opens = 0
+local real_open = io.open
+io.open = function(p, mode)
+  if type(p) == 'string' and p:match('shell%.json$') then opens = opens + 1 end
+  return real_open(p, mode)
+end
+local noop = function() end
+hl = { config = noop, curve = noop, animation = noop, window_rule = noop, gesture = noop,
+  get_config = function() return true end, get_monitors = function() return {} end,
+  on = function() return { remove = noop } end,
+  workspace_rule = function() return { set_enabled = noop } end,
+  layer_rule = function() return { set_enabled = noop } end }
+_G.__cybexos_shell_json_cache = {}
+require('input')
+require('looknfeel')
+_G.__cybexos_shell_json_cache = nil
+print(opens)`,
+            encoding: 'utf8',
+            env: {...process.env, HOME: temporary}
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), '1', 'shell.json should be opened once across input.lua and looknfeel.lua');
+    } finally {
+        fs.rmSync(temporary, {recursive: true, force: true});
+    }
+});
+test('deferred bindings still restore defaults when resolve throws, and deleted runtime dir self-heals', () => {
+    const {output} = run(`
+_G.__cybexos_defer_bindings_install = true
+_G.__cybexos_bindings_installed = nil
+local bindings_mod = require('bindings')
+local helpers = require('keybinding_helpers')
+local real_resolve = helpers.resolve
+local failed_once = false
+helpers.resolve = function(...)
+  if not failed_once then failed_once = true; error('boom') end
+  return real_resolve(...)
+end
+local ok = pcall(require, 'keybinding_preferences')
+_G.__cybexos_defer_bindings_install = nil
+if rawget(_G, '__cybexos_bindings_installed') ~= true then bindings_mod.install() end
+local default_installed = rawget(_G, '__cybexos_bindings_installed') == true and #registered() > 0
+
+-- Delete runtime directory and verify workspace_state self-heals on next write.
+local ws = require('workspace_state')
+local dir = os.getenv('XDG_RUNTIME_DIR') .. '/cybexos'
+os.execute('rm -rf ' .. string.format('%q', dir))
+local healed = assert(ws.write(dir .. '/workspaces.json', {v = 1}))
+print(json.encode({ok = ok, default_installed = default_installed, healed = healed}))
+`);
+    assert.equal(output[0].ok, true);
+    assert.equal(output[0].default_installed, true, 'vendor defaults must install even when resolve throws');
+    assert.equal(output[0].healed, true, 'deleted runtime dir must self-heal on write');
+});
