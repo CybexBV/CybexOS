@@ -109,6 +109,58 @@ class HelpAndDispatchTests(unittest.TestCase):
         self.assertEqual(result.exception.code, 1)
         self.assertEqual(json.loads(stderr.getvalue()), {'error': 'Something broke'})
 
+    def test_fast_path_update_status_json_and_flathub_status_skip_parser_and_engine(self):
+        sample_status = {'state': 'idle', 'installedIdentity': 'abc'}
+        with patch.object(cli, '_build_parser', side_effect=AssertionError('must use fast path')), \
+             patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+             patch.object(cli, 'update_status', return_value=sample_status) as status_fn:
+            for argv in (('update', 'status', '--json'), ('--json', 'update', 'status')):
+                code, out, err = run_cli(*argv)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out), sample_status)
+        self.assertEqual(status_fn.call_count, 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / 'installer'
+            marker.touch()
+            with patch.object(cli, '_build_parser', side_effect=AssertionError('must use fast path')), \
+                 patch.object(cli, 'LIVE_MARKER', marker):
+                code, out, err = run_cli('update', 'status', '--json')
+            self.assertEqual(code, 0, err)
+            self.assertEqual(
+                json.loads(out),
+                {'available': False, 'state': 'unavailable', 'phase': cli.LIVE_UPDATE_REASON},
+            )
+
+        fh_status = {'available': True, 'installed': []}
+        with patch.object(cli, '_build_parser', side_effect=AssertionError('must use fast path')), \
+             patch.object(cli, 'require_installed') as req_inst, \
+             patch('cybexos.flathub.status', return_value=fh_status) as fh_fn:
+            for argv in (('software', 'flathub', 'status'), ('software', 'flathub', 'status', '--json')):
+                code, out, err = run_cli(*argv)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out), fh_status)
+        self.assertEqual(req_inst.call_count, 2)
+        self.assertEqual(fh_fn.call_count, 2)
+
+        # Fresh subprocess: `update_status()` must not leak `cybexos.engine` or `cybexos.trust`.
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / 'state').mkdir()
+            (t / 'nixos').mkdir()
+            (t / 'nixos/flake.lock').write_text('{"version": 7, "nodes": {}}')
+            probe = (
+                'import json, sys; from pathlib import Path; '
+                f'sys.path.insert(0, {str(ROOT / "lifecycle")!r}); '
+                'from cybexos import cli; '
+                f'res = cli.update_status(state=Path({str(t / "state")!r}), working=Path({str(t / "nixos")!r})); '
+                'assert res["installedIdentity"]; '
+                'leaked = [m for m in ("cybexos.engine", "cybexos.trust", "cybexos.automatic") if m in sys.modules]; '
+                'print(json.dumps(leaked))'
+            )
+            res = subprocess.run([sys.executable, '-B', '-c', probe], capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(res.stdout), [])
+
 
 class ReadableOutputAndJsonParityTests(unittest.TestCase):
     def test_update_check_status_history_and_hardware_support_both_human_and_json(self):
@@ -931,6 +983,29 @@ class FishCompletionTests(unittest.TestCase):
                         with self.subTest(command=command, subcommand=name, flag='--source'):
                             self.assertEqual(len(lines), 1, lines)
                             self.assertEqual(set(re.search(r"-xa '([^']*)'", lines[0])[1].split()), set(action.choices))
+
+    def test_cli_automatic_policy_matches_automatic_module(self):
+        from cybexos import automatic
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            cases = [
+                None,
+                json.dumps({'prepare': False, 'tools': True, 'confirm': False}),
+                json.dumps({'tools': True}),
+                json.dumps({'prepare': 'yes'}),
+                '{not-json',
+            ]
+            for raw in cases:
+                policy_file = state / 'update-automatic.json'
+                if raw is None:
+                    policy_file.unlink(missing_ok=True)
+                else:
+                    policy_file.write_text(raw)
+                expected = automatic.policy(state)
+                with patch.dict(sys.modules, {'cybexos.automatic': None}):
+                    actual = cli._automatic_policy(state)
+                self.assertEqual(actual, expected, f'policy mismatch for {raw!r}')
+
 
 if __name__ == '__main__':
     unittest.main()

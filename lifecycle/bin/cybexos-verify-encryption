@@ -8,53 +8,107 @@ import subprocess
 import sys
 
 
+_CACHE = None
+
+
 def output(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
 def encrypted_device(source):
     source = source.split('[')[0]
+    if _CACHE is not None and source in _CACHE['devices']:
+        return _CACHE['devices'][source]
     tree = json.loads(output('lsblk', '--json', '--inverse', '--paths', '--output', 'NAME,TYPE', source))
     def walk(node):
         return node['type'] == 'crypt' or (bool(node.get('children')) and all(walk(n) for n in node['children']))
-    return bool(tree['blockdevices']) and all(walk(n) for n in tree['blockdevices'])
+    safe = bool(tree['blockdevices']) and all(walk(n) for n in tree['blockdevices'])
+    if _CACHE is not None:
+        _CACHE['devices'][source] = safe
+    return safe
+
+
+def _btrfs_encrypted(target, source=''):
+    base_source = source.split('[')[0] if source else ''
+    if _CACHE is not None:
+        if base_source and base_source in _CACHE['btrfs_sources']:
+            return _CACHE['btrfs_sources'][base_source]
+        if target in _CACHE['btrfs_targets']:
+            return _CACHE['btrfs_targets'][target]
+    devices = re.findall(r'\bdevid\s+\d+.*?\bpath\s+(/\S+)', output('btrfs', 'filesystem', 'show', '--raw', target))
+    safe = bool(devices) and all(encrypted_device(device) for device in devices)
+    if _CACHE is not None:
+        _CACHE['btrfs_targets'][target] = safe
+        if base_source:
+            _CACHE['btrfs_sources'][base_source] = safe
+        for device in devices:
+            _CACHE['btrfs_sources'][device.split('[')[0]] = safe
+    return safe
 
 
 def encrypted(path):
-    mount = json.loads(output('findmnt', '--json', '--output', 'TARGET,SOURCE,FSTYPE', '--target', path))['filesystems'][0]
+    if _CACHE is not None and path in _CACHE['paths']:
+        return _CACHE['paths'][path]
+    mount = None
+    if _CACHE is not None:
+        candidate = _CACHE['mounts'].get(path)
+        if candidate is not None and (candidate.get('source') or candidate.get('fstype') == 'btrfs'):
+            mount = candidate
+    if mount is None:
+        mount = json.loads(output('findmnt', '--json', '--output', 'TARGET,SOURCE,FSTYPE', '--target', path))['filesystems'][0]
     if mount['fstype'] == 'btrfs':
         # findmnt reports only one member. Prove every Btrfs device rather
         # than allowing an encrypted member to conceal a plaintext member.
         # btrfs-progs 7.3+ rejects non-mountpoint subdirectories (such as
         # /var/lib/cybexos/secrets), so query the containing mountpoint.
         target = mount.get('target') or path
-        devices = re.findall(r'\bdevid\s+\d+.*?\bpath\s+(/\S+)', output('btrfs', 'filesystem', 'show', '--raw', target))
-        return bool(devices) and all(encrypted_device(device) for device in devices)
-    return encrypted_device(mount['source'])
+        safe = _btrfs_encrypted(target, mount.get('source', ''))
+    else:
+        safe = encrypted_device(mount['source'])
+    if _CACHE is not None:
+        _CACHE['paths'][path] = safe
+    return safe
 
 
 def verify():
-    for path in ('/', '/home', '/var', '/var/lib/cybexos/secrets'):
-        if not encrypted(path):
-            raise ValueError(f'{path} is not proven encrypted. Automatic login has been refused.')
-    # Include additional administrator-selected persistent service/data mounts.
-    mounts = json.loads(output('findmnt', '--json', '--real', '--list', '--output', 'TARGET,FSTYPE,OPTIONS'))['filesystems']
-    for mount in mounts:
-        target = mount['target']
-        if target in ('/boot', '/boot/efi', '/efi') and mount['fstype'] in ('vfat', 'fat', 'fat32'):
-            continue  # The UEFI ESP contains boot code, never personal data.
-        if not encrypted(target):
-            raise ValueError(f'Persistent mount {target} is not proven encrypted.')
-    for row in Path('/proc/swaps').read_text().splitlines()[1:]:
-        device = row.split()[0]
-        if re.fullmatch(r'/dev/zram[0-9]+', device):
+    global _CACHE
+    # Read all mounts (including pseudo-filesystems such as tmpfs/overlay) so
+    # an unencrypted overmount on a critical path cannot be hidden behind a
+    # real mount below it; also read real mounts to cover every persistent mount.
+    all_mounts = json.loads(output('findmnt', '--json', '--list', '--output', 'TARGET,SOURCE,FSTYPE,OPTIONS'))['filesystems']
+    mounts = json.loads(output('findmnt', '--json', '--real', '--list', '--output', 'TARGET,SOURCE,FSTYPE,OPTIONS'))['filesystems']
+    mounts_by_target = {}
+    for mount in all_mounts:
+        target = mount.get('target')
+        if not target:
             continue
-        if stat.S_ISBLK(Path(device).stat().st_mode):
-            safe = encrypted_device(device)
-        else:
-            safe = encrypted(device)  # swapfile: prove its containing filesystem
-        if not safe:
-            raise ValueError('Unencrypted persistent swap. Automatic login has been refused.')
+        # Ambiguous overmounted targets fall back to `findmnt --target`.
+        mounts_by_target[target] = None if target in mounts_by_target else mount
+    previous = _CACHE
+    _CACHE = {'devices': {}, 'btrfs_targets': {}, 'btrfs_sources': {}, 'mounts': mounts_by_target, 'paths': {}}
+    try:
+        for path in ('/', '/home', '/var', '/var/lib/cybexos/secrets'):
+            if not encrypted(path):
+                raise ValueError(f'{path} is not proven encrypted. Automatic login has been refused.')
+        # Include additional administrator-selected persistent service/data mounts.
+        for mount in mounts:
+            target = mount['target']
+            if target in ('/boot', '/boot/efi', '/efi') and mount['fstype'] in ('vfat', 'fat', 'fat32'):
+                continue  # The UEFI ESP contains boot code, never personal data.
+            if not encrypted(target):
+                raise ValueError(f'Persistent mount {target} is not proven encrypted.')
+        for row in Path('/proc/swaps').read_text().splitlines()[1:]:
+            device = row.split()[0]
+            if re.fullmatch(r'/dev/zram[0-9]+', device):
+                continue
+            if stat.S_ISBLK(Path(device).stat().st_mode):
+                safe = encrypted_device(device)
+            else:
+                safe = encrypted(device)  # swapfile: prove its containing filesystem
+            if not safe:
+                raise ValueError('Unencrypted persistent swap. Automatic login has been refused.')
+    finally:
+        _CACHE = previous
 
 
 if __name__ == '__main__':
