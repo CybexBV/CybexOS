@@ -176,13 +176,12 @@ PanelWindow {
 
             BlockMeter {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(172)
-                height: Theme.scaled(10)
-                blockWidth: 5
-                gap: 2
+                width: Theme.scaled(180)
+                height: Theme.scaled(16)
+                pillMode: true
                 backlit: Theme.opticalEffects && !root.muted
                 fillColor: root.muted ? Qt.rgba(232 / 255, 131 / 255, 122 / 255, 0.45) : Theme.accent
-                value: Math.round(root.shown * width / (blockWidth + gap)) * (blockWidth + gap) / width
+                value: root.shown
             }
 
             Item {

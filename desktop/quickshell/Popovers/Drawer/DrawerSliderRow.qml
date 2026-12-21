@@ -83,9 +83,10 @@ Item {
             }
         }
 
-        // Subtle luminous leading hairline aligned with the active slider knob.
+        // Subtle luminous leading hairline aligned with the active slider knob
+        // (omitted when HSlider renders its own full Liquid Glass pill track).
         Rectangle {
-            visible: !root.plain && Theme.opticalEffects && root.ready && root.level01 > 0.02 && root.level01 < 0.99
+            visible: !root.plain && !sliderControl.pillStyle && Theme.opticalEffects && root.ready && root.level01 > 0.02 && root.level01 < 0.99
             x: Math.max(capsule.radius, Math.min(capsule.width - 2, capsule.fillEdgeX - 1))
             anchors.top: parent.top
             anchors.bottom: parent.bottom
@@ -143,7 +144,7 @@ Item {
         HSlider {
             id: sliderControl
             anchors.left: iconLane.right
-            anchors.leftMargin: root.plain ? Theme.scaled(10) : Theme.scaled(4)
+            anchors.leftMargin: root.plain ? Theme.scaled(10) : Theme.scaled(8)
             anchors.right: readout.visible ? readout.left
                 : detailsButton.visible ? detailsButton.left : parent.right
             anchors.rightMargin: readout.visible ? Theme.scaled(10) : Theme.scaled(10)
@@ -152,7 +153,6 @@ Item {
             value: root.ready ? root.value : 0
             enabled: root.ready
             dimmed: !root.ready
-            pillStyle: root.plain
             accessibleName: root.accessibleName
             onMoved: v => root.moved(v)
         }

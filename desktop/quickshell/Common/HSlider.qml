@@ -19,8 +19,9 @@ Item {
     property real max: 1
     property real step: 0
     property bool dimmed: false
-    // Thick macOS Liquid Glass capsule track (Control Center sliders).
-    property bool pillStyle: false
+    // Unified macOS Liquid Glass capsule track across Control Center,
+    // popovers, and Settings.
+    property bool pillStyle: true
     property bool gradientTrack: false
     property bool hueTrack: false
     property bool colorTrack: false
@@ -91,7 +92,8 @@ Item {
         event.accepted = true;
     }
 
-    readonly property int trackHeight: pillStyle ? Theme.scaled(22) : 6
+    readonly property int trackHeight: pillStyle
+        ? Math.min(Theme.scaled(22), Math.max(Theme.scaled(16), height - Theme.scaled(6))) : 6
     readonly property real trackRadius: trackHeight / 2
 
     // Subtle outer glow along the filled pill track when optical effects are active.
@@ -118,7 +120,7 @@ Item {
             : root.pillStyle
                 ? (Theme.dark ? Qt.rgba(0.03, 0.05, 0.09, 0.42) : Qt.rgba(0.08, 0.11, 0.18, 0.09))
                 : Theme.chipHover
-        border.width: root.gradientTrack || root.hueTrack || root.colorTrack ? 0 : 1
+        border.width: root.pillStyle ? 1 : (root.gradientTrack || root.hueTrack || root.colorTrack ? 0 : 1)
         border.color: root.pillStyle ? Theme.cardEdge : Theme.hairlineSoft
         opacity: root.dimmed ? 0.45 : 1
         gradient: root.hueTrack ? hueGradient
@@ -182,6 +184,18 @@ Item {
                 color: Qt.rgba(1, 1, 1, 0.42)
             }
         }
+        // Subtle glass dome sheen on gradient/hue/color pill tracks.
+        Rectangle {
+            visible: root.pillStyle && Theme.opticalEffects && !root.dimmed
+                && (root.gradientTrack || root.hueTrack || root.colorTrack)
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.24) }
+                GradientStop { position: 0.5; color: "transparent" }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.16) }
+            }
+        }
     }
 
     Repeater {
@@ -190,9 +204,9 @@ Item {
         delegate: Rectangle {
             id: tick
             required property real modelData
-            x: Math.round(Format.clamp01((tick.modelData - root.min) / (root.max - root.min))
-                * (root.width - 14) + 7 - width / 2)
-            y: root.height / 2 + 6
+            x: Math.round(handle.inset + Format.clamp01((tick.modelData - root.min) / (root.max - root.min))
+                * Math.max(0, root.width - handle.restSize - handle.inset * 2) + handle.restSize / 2 - width / 2)
+            y: Math.round((root.height + root.trackHeight) / 2) + 2
             width: 2
             height: 4
             radius: 1
