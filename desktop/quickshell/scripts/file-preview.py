@@ -41,13 +41,14 @@ def inspect(raw: str) -> dict[str, object]:
             entries = []
         return {"kind": "dir", "name": name, "dir": parent, "entries": entries}
     stat = path.stat()
-    ext = path.suffix.lower()
+    _, raw_ext = os.path.splitext(name)
+    ext = "" if raw_ext == "." else raw_ext.lower()
     mime, _ = mimetypes.guess_type(str(path))
     base = {
         "name": name,
         "dir": parent,
         "size": human_size(stat.st_size),
-        "mime": mime or (ext.lstrip(".").upper() if ext else "File"),
+        "mime": mime or (ext.lstrip(".").upper() or "File"),
     }
     if ext in IMAGE_EXTS:
         return {**base, "kind": "image", "url": path.resolve().as_uri()}

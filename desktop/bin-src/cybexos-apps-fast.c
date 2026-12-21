@@ -1,26 +1,38 @@
-/* Fast-path cache reader for `cybexos-apps status`, `effective-defaults`, and
- * bare `terminal [--]`.
+/* Fast-path cache reader for `cybexos-apps` hot subcommands:
+ *   - `status` (when `!has_pending`)
+ *   - `effective-defaults`
+ *   - `terminal` and `terminal --`
+ *   - `browser` and `browser --private`
+ *   - `files`
+ *   - `password`
+ *   - `webapp <url>` (validated http/https URL, Chromium-class browser prefix)
  *
  * Python (`cybexos-apps`) remains the single source of truth for `.desktop`
- * discovery, role precedence, validation, and policy. It writes a flat
- * companion cache (`apps-fast-v1`) alongside `apps-cache-v2.json` recording the
- * exact environment variables and file/directory stat signatures it observed.
+ * discovery, parsing, role precedence, validation, and policy. It writes a flat
+ * companion cache (`apps-fast-v1`, format `CYBEXOS_APPS_FAST_V3`) alongside
+ * `apps-cache-v2.json` recording the exact environment variables, config/dir
+ * stat signatures, and each resolved role's `.desktop` file path (`STAT`).
  *
- * This wrapper verifies every recorded signature against live OS state. On a
- * 100% match it writes the cached JSON or execs the cached terminal directly
- * without starting Python; on any mismatch, corruption, pending choice, or
- * other subcommand it transparently execs the Python implementation.
+ * This wrapper verifies ownership, restrictive permissions (`(mode & 0022) == 0`),
+ * and every recorded signature against live OS state. On a 100% match it writes
+ * the cached JSON, directly execs the terminal, or spawns GUI apps detached
+ * (`fork` + `setsid` + `/dev/null` stdio, matching Python's `detached()`). On
+ * any mismatch, corruption, non-simple entry, or exec failure it transparently
+ * execs the Python implementation so warnings and desktop notifications work.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #ifndef CYBEXOS_APPS_PY
@@ -28,7 +40,15 @@
 #endif
 
 #define MAX_CACHE_BYTES (512 * 1024)
-#define MAX_TERM_ARGS 64
+#define MAX_ROLE_ARGS 64
+#define MAX_WEBAPP_URL 2048
+
+struct argv_slot {
+    int seen;
+    size_t argc;
+    /* +1 for appended `--app=<url>` on webapp, +1 for trailing NULL. */
+    char *argv[MAX_ROLE_ARGS + 2];
+};
 
 static int write_all(int fd, const char *buf, size_t len) {
     while (len > 0) {
@@ -101,26 +121,209 @@ static int check_desktop_count(const char *dir_path, uint64_t expected) {
     return count == expected ? 0 : -1;
 }
 
+static int parse_argv_slot(const char **pp, const char *end, uint64_t count, struct argv_slot *slot) {
+    if (slot->seen || count > MAX_ROLE_ARGS)
+        return -1;
+    slot->seen = 1;
+    const char *p = *pp;
+    for (size_t i = 0; i < (size_t)count; i++) {
+        const char *anl = memchr(p, '\n', (size_t)(end - p));
+        if (!anl || (size_t)(anl - p) < 5 || memcmp(p, "ARG\t", 4) != 0)
+            return -1;
+        uint64_t alen = 0;
+        if (parse_u64(p + 4, (size_t)(anl - (p + 4)), &alen) != 0)
+            return -1;
+        p = anl + 1;
+        if (alen > MAX_CACHE_BYTES || alen >= (uint64_t)(end - p) || p[alen] != '\n')
+            return -1;
+        if (memchr(p, '\0', (size_t)alen) != NULL)
+            return -1;
+        char *arg = malloc((size_t)alen + 1);
+        if (!arg)
+            return -1;
+        memcpy(arg, p, (size_t)alen);
+        arg[alen] = '\0';
+        slot->argv[i] = arg;
+        slot->argc = i + 1;
+        p += alen + 1;
+    }
+    slot->argv[slot->argc] = NULL;
+    *pp = p;
+    return 0;
+}
+
+static void free_argv_slot(struct argv_slot *slot) {
+    for (size_t i = 0; i < slot->argc; i++)
+        free(slot->argv[i]);
+    slot->argc = 0;
+}
+
+/* Replicate Python's detached() + GIO/Popen launch semantics: child runs in
+ * its own session with stdio on /dev/null while the parent exits 0 as soon as
+ * execvp() succeeds (EOF on CLOEXEC error pipe). If execvp() fails, reap the
+ * child and return so main() falls back to Python (preserving notify()).
+ */
+static void launch_detached(char **argv) {
+    int err_fd[2];
+    if (pipe2(err_fd, O_CLOEXEC) != 0)
+        return;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(err_fd[0]);
+        close(err_fd[1]);
+        return;
+    }
+
+    if (pid == 0) {
+        close(err_fd[0]);
+        if (err_fd[1] <= STDERR_FILENO) {
+            int moved = fcntl(err_fd[1], F_DUPFD_CLOEXEC, 3);
+            if (moved < 0) {
+                char e = 'E';
+                ssize_t w = write(err_fd[1], &e, 1);
+                (void)w;
+                _exit(127);
+            }
+            close(err_fd[1]);
+            err_fd[1] = moved;
+        }
+        (void)setsid();
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull < 0
+                || dup2(devnull, STDIN_FILENO) < 0
+                || dup2(devnull, STDOUT_FILENO) < 0
+                || dup2(devnull, STDERR_FILENO) < 0) {
+            char e = 'E';
+            ssize_t w = write(err_fd[1], &e, 1);
+            (void)w;
+            _exit(127);
+        }
+        if (devnull > STDERR_FILENO)
+            close(devnull);
+
+        /* Match GIO / Python Popen child hygiene: restore default SIGPIPE,
+         * clear any inherited signal mask, and ensure inherited FDs >= 3 are
+         * close-on-exec (preserving err_fd[1] until execvp() succeeds).
+         */
+        struct sigaction sa_dfl;
+        memset(&sa_dfl, 0, sizeof(sa_dfl));
+        sa_dfl.sa_handler = SIG_DFL;
+        (void)sigaction(SIGPIPE, &sa_dfl, NULL);
+        sigset_t empty_mask;
+        sigemptyset(&empty_mask);
+        (void)sigprocmask(SIG_SETMASK, &empty_mask, NULL);
+
+#ifdef CLOSE_RANGE_CLOEXEC
+        if (close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) != 0)
+#endif
+        {
+            DIR *fds = opendir("/proc/self/fd");
+            if (fds) {
+                int dir_fd = dirfd(fds);
+                struct dirent *de;
+                while ((de = readdir(fds)) != NULL) {
+                    if (de->d_name[0] < '0' || de->d_name[0] > '9')
+                        continue;
+                    char *end = NULL;
+                    long fd_num = strtol(de->d_name, &end, 10);
+                    if (!end || *end != '\0' || fd_num < 3 || fd_num > INT_MAX)
+                        continue;
+                    int fdi = (int)fd_num;
+                    if (fdi == dir_fd || fdi == err_fd[1])
+                        continue;
+                    int fl = fcntl(fdi, F_GETFD);
+                    if (fl >= 0)
+                        (void)fcntl(fdi, F_SETFD, fl | FD_CLOEXEC);
+                }
+                closedir(fds);
+            }
+        }
+
+        execvp(argv[0], argv);
+        char e = 'E';
+        ssize_t w = write(err_fd[1], &e, 1);
+        (void)w;
+        close(err_fd[1]);
+        _exit(127);
+    }
+
+    close(err_fd[1]);
+    char b = 0;
+    ssize_t n;
+    do {
+        n = read(err_fd[0], &b, 1);
+    } while (n < 0 && errno == EINTR);
+    close(err_fd[0]);
+
+    if (n == 0)
+        _exit(0);
+
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+}
+
+static int is_valid_webapp_url(const char *url) {
+    if (!url)
+        return 0;
+    size_t len = strlen(url);
+    if (len == 0 || len > MAX_WEBAPP_URL)
+        return 0;
+    int ok_scheme = (len > 7 && memcmp(url, "http://", 7) == 0)
+                 || (len > 8 && memcmp(url, "https://", 8) == 0);
+    if (!ok_scheme)
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)url[i];
+        /* Reject control chars, ASCII space, DEL, and non-ASCII bytes (let Python handle Unicode). */
+        if (c <= 0x20 || c >= 0x7f)
+            return 0;
+    }
+    return 1;
+}
+
 enum action_kind {
     ACT_NONE = 0,
     ACT_STATUS,
     ACT_DEFAULTS,
-    ACT_TERMINAL
+    ACT_TERMINAL,
+    ACT_BROWSER,
+    ACT_BROWSER_PRIVATE,
+    ACT_FILES,
+    ACT_PASSWORD,
+    ACT_WEBAPP
 };
 
-static enum action_kind classify_args(int argc, char **argv) {
-    if (argc == 2 && strcmp(argv[1], "status") == 0)
-        return ACT_STATUS;
-    if (argc == 2 && strcmp(argv[1], "effective-defaults") == 0)
-        return ACT_DEFAULTS;
-    if (argc == 2 && strcmp(argv[1], "terminal") == 0)
-        return ACT_TERMINAL;
-    if (argc == 3 && strcmp(argv[1], "terminal") == 0 && strcmp(argv[2], "--") == 0)
-        return ACT_TERMINAL;
+static enum action_kind classify_args(int argc, char **argv, const char **webapp_url) {
+    *webapp_url = NULL;
+    if (argc == 2) {
+        if (strcmp(argv[1], "status") == 0)
+            return ACT_STATUS;
+        if (strcmp(argv[1], "effective-defaults") == 0)
+            return ACT_DEFAULTS;
+        if (strcmp(argv[1], "terminal") == 0)
+            return ACT_TERMINAL;
+        if (strcmp(argv[1], "browser") == 0)
+            return ACT_BROWSER;
+        if (strcmp(argv[1], "files") == 0)
+            return ACT_FILES;
+        if (strcmp(argv[1], "password") == 0)
+            return ACT_PASSWORD;
+        return ACT_NONE;
+    }
+    if (argc == 3) {
+        if (strcmp(argv[1], "terminal") == 0 && strcmp(argv[2], "--") == 0)
+            return ACT_TERMINAL;
+        if (strcmp(argv[1], "browser") == 0 && strcmp(argv[2], "--private") == 0)
+            return ACT_BROWSER_PRIVATE;
+        if (strcmp(argv[1], "webapp") == 0 && is_valid_webapp_url(argv[2])) {
+            *webapp_url = argv[2];
+            return ACT_WEBAPP;
+        }
+    }
     return ACT_NONE;
 }
 
-static void try_fast_path(enum action_kind act) {
+static void try_fast_path(enum action_kind act, const char *webapp_url) {
     char cache_path[PATH_MAX];
     const char *xdg_cache = getenv("XDG_CACHE_HOME");
     int written;
@@ -141,6 +344,7 @@ static void try_fast_path(enum action_kind act) {
 
     struct stat cst;
     if (fstat(fd, &cst) != 0 || !S_ISREG(cst.st_mode) || cst.st_uid != getuid()
+            || (cst.st_mode & 0022) != 0
             || cst.st_size <= 0 || cst.st_size > MAX_CACHE_BYTES) {
         close(fd);
         return;
@@ -177,23 +381,30 @@ static void try_fast_path(enum action_kind act) {
     const char *p = buf;
     const char *end = buf + total;
     const char *nl = memchr(p, '\n', (size_t)(end - p));
-    if (!nl || (size_t)(nl - p) != 20 || memcmp(p, "CYBEXOS_APPS_FAST_V2", 20) != 0) {
+    if (!nl || (size_t)(nl - p) != 20 || memcmp(p, "CYBEXOS_APPS_FAST_V3", 20) != 0) {
         free(buf);
         return;
     }
     p = nl + 1;
 
     int has_pending = 1;
-    int has_term_choice = 1;
     int saw_end_meta = 0;
-    int saw_term_argc = 0;
     const char *status_ptr = NULL;
     size_t status_len = 0;
     const char *defaults_ptr = NULL;
     size_t defaults_len = 0;
-    char *term_argv[MAX_TERM_ARGS + 1];
-    size_t term_argc = 0;
-    memset(term_argv, 0, sizeof(term_argv));
+    struct argv_slot term_slot;
+    struct argv_slot browser_slot;
+    struct argv_slot browser_priv_slot;
+    struct argv_slot files_slot;
+    struct argv_slot password_slot;
+    struct argv_slot webapp_slot;
+    memset(&term_slot, 0, sizeof(term_slot));
+    memset(&browser_slot, 0, sizeof(browser_slot));
+    memset(&browser_priv_slot, 0, sizeof(browser_priv_slot));
+    memset(&files_slot, 0, sizeof(files_slot));
+    memset(&password_slot, 0, sizeof(password_slot));
+    memset(&webapp_slot, 0, sizeof(webapp_slot));
 
     while (p < end) {
         nl = memchr(p, '\n', (size_t)(end - p));
@@ -203,7 +414,7 @@ static void try_fast_path(enum action_kind act) {
         const char *line = p;
         p = nl + 1;
 
-        if (lsize == 8 && memcmp(line, "END_META", 8) == 0) {
+        if (!saw_end_meta && lsize == 8 && memcmp(line, "END_META", 8) == 0) {
             saw_end_meta = 1;
             continue;
         }
@@ -310,10 +521,6 @@ static void try_fast_path(enum action_kind act) {
                 if (rlen != 1 || (rest[0] != '0' && rest[0] != '1'))
                     goto fail;
                 has_pending = rest[0] - '0';
-            } else if (klen == 15 && memcmp(line, "HAS_TERM_CHOICE", 15) == 0) {
-                if (rlen != 1 || (rest[0] != '0' && rest[0] != '1'))
-                    goto fail;
-                has_term_choice = rest[0] - '0';
             } else {
                 goto fail;
             }
@@ -327,41 +534,35 @@ static void try_fast_path(enum action_kind act) {
                 goto fail;
 
             if (klen == 6 && memcmp(line, "STATUS", 6) == 0) {
-                if (nbytes > (uint64_t)(end - p))
+                if (status_ptr != NULL || nbytes > (uint64_t)(end - p))
                     goto fail;
                 status_ptr = p;
                 status_len = (size_t)nbytes;
                 p += nbytes;
             } else if (klen == 8 && memcmp(line, "DEFAULTS", 8) == 0) {
-                if (nbytes > (uint64_t)(end - p))
+                if (defaults_ptr != NULL || nbytes > (uint64_t)(end - p))
                     goto fail;
                 defaults_ptr = p;
                 defaults_len = (size_t)nbytes;
                 p += nbytes;
             } else if (klen == 9 && memcmp(line, "TERM_ARGC", 9) == 0) {
-                if (saw_term_argc || nbytes > MAX_TERM_ARGS)
+                if (parse_argv_slot(&p, end, nbytes, &term_slot) != 0)
                     goto fail;
-                saw_term_argc = 1;
-                term_argc = (size_t)nbytes;
-                for (size_t i = 0; i < term_argc; i++) {
-                    const char *anl = memchr(p, '\n', (size_t)(end - p));
-                    if (!anl || (size_t)(anl - p) < 5 || memcmp(p, "ARG\t", 4) != 0)
-                        goto fail;
-                    uint64_t alen = 0;
-                    if (parse_u64(p + 4, (size_t)(anl - (p + 4)), &alen) != 0)
-                        goto fail;
-                    p = anl + 1;
-                    if (alen > MAX_CACHE_BYTES || alen >= (uint64_t)(end - p) || p[alen] != '\n')
-                        goto fail;
-                    char *arg = malloc((size_t)alen + 1);
-                    if (!arg)
-                        goto fail;
-                    memcpy(arg, p, (size_t)alen);
-                    arg[alen] = '\0';
-                    term_argv[i] = arg;
-                    p += alen + 1;
-                }
-                term_argv[term_argc] = NULL;
+            } else if (klen == 12 && memcmp(line, "BROWSER_ARGC", 12) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &browser_slot) != 0)
+                    goto fail;
+            } else if (klen == 17 && memcmp(line, "BROWSER_PRIV_ARGC", 17) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &browser_priv_slot) != 0)
+                    goto fail;
+            } else if (klen == 10 && memcmp(line, "FILES_ARGC", 10) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &files_slot) != 0)
+                    goto fail;
+            } else if (klen == 13 && memcmp(line, "PASSWORD_ARGC", 13) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &password_slot) != 0)
+                    goto fail;
+            } else if (klen == 18 && memcmp(line, "WEBAPP_PREFIX_ARGC", 18) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &webapp_slot) != 0)
+                    goto fail;
             } else {
                 goto fail;
             }
@@ -377,20 +578,47 @@ static void try_fast_path(enum action_kind act) {
     } else if (act == ACT_DEFAULTS && defaults_ptr && defaults_len > 0) {
         if (write_all(STDOUT_FILENO, defaults_ptr, defaults_len) == 0)
             _exit(0);
-    } else if (act == ACT_TERMINAL && !has_term_choice && term_argc > 0 && term_argv[0][0] != '\0') {
-        execvp(term_argv[0], term_argv);
+    } else if (act == ACT_TERMINAL && term_slot.argc > 0 && term_slot.argv[0][0] != '\0') {
+        execvp(term_slot.argv[0], term_slot.argv);
+    } else if (act == ACT_BROWSER && browser_slot.argc > 0 && browser_slot.argv[0][0] != '\0') {
+        launch_detached(browser_slot.argv);
+    } else if (act == ACT_BROWSER_PRIVATE && browser_priv_slot.argc > 0
+            && browser_priv_slot.argv[0][0] != '\0') {
+        launch_detached(browser_priv_slot.argv);
+    } else if (act == ACT_FILES && files_slot.argc > 0 && files_slot.argv[0][0] != '\0') {
+        launch_detached(files_slot.argv);
+    } else if (act == ACT_PASSWORD && password_slot.argc > 0
+            && password_slot.argv[0][0] != '\0') {
+        launch_detached(password_slot.argv);
+    } else if (act == ACT_WEBAPP && webapp_url && webapp_slot.argc > 0
+            && webapp_slot.argv[0][0] != '\0') {
+        size_t ulen = strlen(webapp_url);
+        char *app_arg = malloc(6 + ulen + 1);
+        if (app_arg) {
+            memcpy(app_arg, "--app=", 6);
+            memcpy(app_arg + 6, webapp_url, ulen + 1);
+            webapp_slot.argv[webapp_slot.argc] = app_arg;
+            webapp_slot.argv[webapp_slot.argc + 1] = NULL;
+            launch_detached(webapp_slot.argv);
+            free(app_arg);
+        }
     }
 
 fail:
-    for (size_t i = 0; i < term_argc; i++)
-        free(term_argv[i]);
+    free_argv_slot(&term_slot);
+    free_argv_slot(&browser_slot);
+    free_argv_slot(&browser_priv_slot);
+    free_argv_slot(&files_slot);
+    free_argv_slot(&password_slot);
+    free_argv_slot(&webapp_slot);
     free(buf);
 }
 
 int main(int argc, char **argv) {
-    enum action_kind act = classify_args(argc, argv);
+    const char *webapp_url = NULL;
+    enum action_kind act = classify_args(argc, argv, &webapp_url);
     if (act != ACT_NONE)
-        try_fast_path(act);
+        try_fast_path(act, webapp_url);
     execv(CYBEXOS_APPS_PY, argv);
     perror("cybexos-apps");
     return 127;

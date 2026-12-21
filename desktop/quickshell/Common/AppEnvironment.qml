@@ -22,7 +22,7 @@ Singleton {
     }
 
     // An app's command (a list), started in a scope of its own in app.slice
-    // rather than in the shell's memory group (assets/scripts/cybexos-launch).
+    // rather than in the shell's memory group (cybexos-launch).
     function scoped(command) {
         return AppEnvironmentHelpers.scoped(command);
     }
