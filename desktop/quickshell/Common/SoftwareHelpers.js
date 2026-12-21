@@ -699,8 +699,8 @@ function brand(app, category, dark) {
         return own;
     const tint = (category || {}).color;
     if (parseHex(tint))
-        return dark ? mix(tint, "#1a1917", 0.72) : mix(tint, "#ffffff", 0.78);
-    return dark ? "#26241f" : "#f1f0f5";
+        return dark ? mix(tint, "#0f1219", 0.72) : mix(tint, "#ffffff", 0.78);
+    return dark ? "#1e2432" : "#f4f6fa";
 }
 
 // Description paragraphs; a leading "• " marks a list item.

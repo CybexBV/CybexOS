@@ -97,11 +97,11 @@ test("the settings use the scheme, the shell's fonts and the portal's dialogs", 
     }
     // QFont::toString(): Qt 6's sixteen fields, Qt 5's ten with its weight scale.
     assert.match(files["qt/qt6ct.conf"],
-        /^general="JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"$/m);
+        /^general="Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"$/m);
     assert.match(files["qt/qt6ct.conf"], /^fixed="JetBrainsMono Nerd Font,10,-1,5,400,(0,){10}1"$/m);
-    assert.match(files["qt/qt5ct.conf"], /^general="JetBrainsMono Nerd Font,10,-1,5,50,0,0,0,0,0"$/m);
+    assert.match(files["qt/qt5ct.conf"], /^general="Inter,10,-1,5,50,0,0,0,0,0"$/m);
     const light = render(lightTokens(), state);
-    assert.match(light["qt/qt6ct.conf"], /^general="Figtree,10,-1,5,400,/m);
+    assert.match(light["qt/qt6ct.conf"], /^general="Inter,10,-1,5,400,/m);
     assert.match(light["qt/qt5ct.conf"], /^fixed="JetBrainsMono Nerd Font,10,-1,5,50,/m);
     // The shell's text size scales the font, to the nearest half point.
     const sized = size => render({ ...darkTokens(), font: { ...darkTokens().font, size } }, state)["qt/qt6ct.conf"]

@@ -63,10 +63,10 @@ Singleton {
     // grey near L* 93, and only small raised things — menus, a selected
     // segment — come up toward white. Near-white slabs read as glare at
     // desktop scale, and without a darker base nothing can look raised.
-    readonly property color darkBackground: "#1a1917"
-    readonly property color lightBackground: "#eae9ef"
-    readonly property color darkPopBg: "#201e1b"
-    readonly property color lightPopBg: "#f1f0f5"
+    readonly property color darkBackground: "#0f1219"
+    readonly property color lightBackground: "#ebedf3"
+    readonly property color darkPopBg: "#161a24"
+    readonly property color lightPopBg: "#f4f6fa"
     readonly property color background: paletteActive
         ? (dark ? Common.Palette.background : Common.Palette.surfaceContainerHigh)
         : themePaletteActive ? themeColors.background
@@ -74,8 +74,8 @@ Singleton {
     readonly property color popBg: paletteActive ? Common.Palette.surfaceContainerLow
         : themePaletteActive ? themeColors.surface
         : dark ? darkPopBg : lightPopBg
-    readonly property color darkMenuBg: "#26241f"
-    readonly property color lightMenuBg: "#f8f7fa"
+    readonly property color darkMenuBg: "#1e2432"
+    readonly property color lightMenuBg: "#fbfcfe"
     readonly property color menuBg: paletteActive
         ? (dark ? Common.Palette.surfaceContainer : Common.Palette.surface)
         : themePaletteActive ? themeColors.surfaceRaised
@@ -111,23 +111,25 @@ Singleton {
         dark, darkCardAlpha, chipHoverAlpha, lightInk.toString())
 
     // ---- glass ------------------------------------------------------------
-    // The bar is the lighter glass; panels sit a step denser so copy stays
-    // readable over a busy wallpaper.
+    // Creamy smoked obsidian glass in dark mode and airy studio glass in light
+    // mode, paired with multi-pass compositor backdrop blur. The bar stays the
+    // lightest glass so wallpaper hues breathe gently through; panels sit a
+    // step denser so copy remains razor sharp over busy windows.
     readonly property color glass: Qt.rgba(barBg.r, barBg.g, barBg.b,
-        dark ? 0.78 : 0.83)
+        dark ? 0.58 : 0.70)
     readonly property color glassPopout: Qt.rgba(popoutBg.r, popoutBg.g,
-        popoutBg.b, dark ? 0.89 : 0.93)
+        popoutBg.b, dark ? 0.76 : 0.84)
     readonly property color glassStrong: Qt.rgba(popBg.r, popBg.g, popBg.b,
-        dark ? 0.89 : 0.93)
+        dark ? 0.78 : 0.86)
     // Menus that float above a panel need to stay legible over it.
     readonly property color glassMenu: Qt.rgba(menuBg.r, menuBg.g, menuBg.b,
-        dark ? 0.95 : 0.97)
+        dark ? 0.86 : 0.92)
     // A dialog is the menubar unrolled rather than a card stacked on it, so it
     // takes the shell's deepest surface and lets the hairlines and the chip
     // fills below carry every group inside it. Denser than `glass` for the
     // same reason `glassStrong` is: it holds long copy over a busy wallpaper.
     readonly property color glassPanel: Qt.rgba(background.r, background.g,
-        background.b, dark ? 0.89 : 0.93)
+        background.b, dark ? 0.76 : 0.84)
     // Rendering uses semantic surface tokens. The raw glass colours above
     // remain the translucent variants; disabling glass swaps in opaque
     // references without making nested chip/tile fills opaque.
@@ -162,13 +164,13 @@ Singleton {
     readonly property color stroke: Settings.highContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.44))
         : paletteActive ? Common.Palette.outlineVariant
-        : dark ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.13)
+        : dark ? Qt.rgba(0.88, 0.93, 1.0, 0.13) : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.13)
     readonly property color popBorder: stroke
     readonly property color hairline: stroke
     readonly property color hairlineSoft: paletteActive
         ? Qt.rgba(Common.Palette.outlineVariant.r, Common.Palette.outlineVariant.g,
             Common.Palette.outlineVariant.b, 0.32)
-        : dark ? Qt.rgba(1, 1, 1, 0.05)
+        : dark ? Qt.rgba(0.88, 0.93, 1.0, 0.06)
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.06)
 
     // ---- menubar palette -------------------------------------------------
@@ -204,11 +206,11 @@ Singleton {
     readonly property color barDotDim: barLightForeground
         ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(0, 0, 0, 0.26)
     readonly property color barStroke: barLightForeground
-        ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0, 0, 0, 0.14)
+        ? Qt.rgba(0.88, 0.93, 1.0, 0.14) : Qt.rgba(0, 0, 0, 0.12)
     readonly property color barChip: barLightForeground
-        ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05)
+        ? Qt.rgba(0.90, 0.94, 1.0, 0.065) : Qt.rgba(0.08, 0.10, 0.16, 0.055)
     readonly property color barChipHover: barLightForeground
-        ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(0, 0, 0, 0.09)
+        ? Qt.rgba(0.90, 0.95, 1.0, 0.13) : Qt.rgba(0.08, 0.10, 0.16, 0.10)
 
     readonly property color barAccent: SettingsHelpers.ensureContrast(
         paletteActive ? Common.Palette.primary.toString() : Settings.effectiveAccent,
@@ -258,7 +260,7 @@ Singleton {
     // Material's state-layer approach — in both palette modes. Tonal
     // container fills could not recess: on the light base the highest
     // container is the base itself, so hover and tiles disappeared.
-    readonly property color lightInk: paletteActive ? Common.Palette.surfaceInk : themePaletteActive ? themeColors.ink : "#18162c"
+    readonly property color lightInk: paletteActive ? Common.Palette.surfaceInk : themePaletteActive ? themeColors.ink : "#141926"
     readonly property real chipAlpha: 0.07
     readonly property real chipHoverAlpha: 0.13
     readonly property real tileAlpha: 0.06
@@ -339,24 +341,24 @@ Singleton {
     // their spacing (7, 5.7, 5 and 4.6:1 there) and are verified by
     // tests/quickshell/typography.test.cjs; `dotDim` is the one decorative
     // token and must never carry copy.
-    readonly property color darkTextHi: "#f2f0ea"
-    readonly property color darkTextMid: "#c3c0b7"
-    readonly property color darkTextLow: "#b1ada4"
-    readonly property color darkTextDim: "#a5a29a"
-    readonly property color darkTextFaint: "#9f9b92"
-    readonly property color darkIcon: "#c8c5bb"
+    readonly property color darkTextHi: "#f4f7fc"
+    readonly property color darkTextMid: "#c2cad8"
+    readonly property color darkTextLow: "#adb6c7"
+    readonly property color darkTextDim: "#a1abc0"
+    readonly property color darkTextFaint: "#98a3b8"
+    readonly property color darkIcon: "#cfd6e4"
     // Disabled content, about 3:1 on the same reference (textDisabled).
-    readonly property color darkTextDisabled: "#7d7b77"
+    readonly property color darkTextDisabled: "#788194"
 
     // The light ladder is held against `lightBackground` under a hovered
     // chip, the darkest surface copy sits on, rather than a lighter panel.
-    readonly property color lightTextHi: "#1f1d2b"
-    readonly property color lightTextMid: "#43415a"
-    readonly property color lightTextLow: "#4f4d64"
-    readonly property color lightTextDim: "#535168"
-    readonly property color lightTextFaint: "#57556c"
-    readonly property color lightIcon: "#37354c"
-    readonly property color lightTextDisabled: "#74727e"
+    readonly property color lightTextHi: "#141926"
+    readonly property color lightTextMid: "#394156"
+    readonly property color lightTextLow: "#464e64"
+    readonly property color lightTextDim: "#4b536a"
+    readonly property color lightTextFaint: "#505870"
+    readonly property color lightIcon: "#2e3548"
+    readonly property color lightTextDisabled: "#6e7588"
 
     // A theme's own ladder keeps its colours wherever they read and lifts
     // the rest to the same floors (SettingsHelpers.themeTextPalette).
@@ -516,7 +518,7 @@ Singleton {
     // anyone who wants the all-monospace shell. `fontSans` is the shipped
     // default that `fontMenu` falls back to, and nothing draws it directly; a
     // view that named it would be opting out of the setting.
-    readonly property string fontSans: "Space Grotesk"
+    readonly property string fontSans: "Inter"
     readonly property string fontMenu: {
         const choice = Settings.fontChoices.find(f => f.id === Settings.font);
         return choice ? choice.family : fontSans;
@@ -593,14 +595,14 @@ Singleton {
     readonly property int hugCornerSize: surfaceRadius
     // Inner gutter either side of the bar's content, and the gap between the
     // three sections.
-    readonly property int barPadding: 6
-    readonly property int barSpacing: 4
+    readonly property int barPadding: 8
+    readonly property int barSpacing: 5
 
-    // Compact controls reproduce the original 22–26px rhythm while the
+    // Sleek macOS-proportioned controls inside a 34 px glass menubar while the
     // outer slab remains independently height-adjustable.
-    readonly property int chipHeight: scaled(28)
+    readonly property int chipHeight: scaled(26)
     readonly property int chipInnerHeight: scaled(24)
-    readonly property int chipRadius: 7
+    readonly property int chipRadius: 8
     readonly property int pillRadius: 999
     readonly property int roundButton: scaled(26)
     readonly property int tooltipHeight: scaled(28)
@@ -674,11 +676,12 @@ Singleton {
         ? Math.max(2, Settings.surfaceBorderWidth)
         : surfaceEdgeShown ? 1 : Settings.surfaceBorderWidth
     // The same edge for a card inside a window (an app tile, a summary card):
-    // in light mode its chip fill alone is a 1.1:1 step that washes out.
-    // Dark mode draws no card edge. Use as `border.width: Theme.cardEdgeWidth`
-    // with `border.color: Theme.cardEdge`.
-    readonly property int cardEdgeWidth: dark ? 0 : 1
-    readonly property color cardEdge: dark ? "transparent"
+    // in light mode its chip fill alone is a 1.1:1 step that washes out, and
+    // in dark glass mode a whisper-thin specular rim lifts layered cards like
+    // macOS frosted glass. Solid dark mode stays borderless.
+    readonly property int cardEdgeWidth: dark ? (glassActive ? 1 : 0) : 1
+    readonly property color cardEdge: dark
+        ? (glassActive ? Qt.rgba(0.86, 0.92, 1.0, 0.09) : "transparent")
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.14)
     readonly property int panelRadius: Settings.surfaceCornerRadius
     readonly property int panelPadding: scaled(14)

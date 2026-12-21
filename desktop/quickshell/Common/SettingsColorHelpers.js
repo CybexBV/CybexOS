@@ -20,12 +20,10 @@ var BAR_COLOR_CHOICES = [
 var BAR_COLOR_IDS = BAR_COLOR_CHOICES.map(function(choice) { return choice.id; });
 
 var BAR_COLOR_PRESETS = {
-    // The 2026-09 "edge drawer" redesign (Claude Design project 8cf85161,
-    // direction 2) rests the shell on a warm charcoal instead of the earlier
-    // cool near-black. The light half is a soft grey, Theme.lightBackground,
-    // rather than white: a full-width white strip read as glare, and the
-    // bar's attached panels share its fill. "White" remains an explicit choice.
-    "default": { dark: "#1a1917", light: "#eae9ef" },
+    // Obsidian Glass (dark) and Studio Alabaster (light): cool deep midnight
+    // glass that pairs cleanly with modern dark apps and 3-pass backdrop blur,
+    // plus a soft studio platinum in light mode without white-strip glare.
+    "default": { dark: "#0f1219", light: "#ebedf3" },
     "macos": { dark: "#1d1d1f", light: "#f5f5f7" },
     "black": { dark: "#000000", light: "#000000" },
     "graphite": { dark: "#2c2c2e", light: "#2c2c2e" },
@@ -194,8 +192,8 @@ function ensureContrast(value, background, target) {
 // (WCAG 1.4.11) over `reference`, the least favourable backdrop copy sits on.
 // Pure, so state-tokens.test.cjs checks every theme pack in its mode.
 function stateTokens(accent, reference, dark) {
-    var bg = hexIn(reference, dark ? "#201e1b" : "#e3e2ea").toLowerCase();
-    var tone = hexIn(accent, "#60a5fa").toLowerCase();
+    var bg = hexIn(reference, dark ? "#161a24" : "#e3e6ee").toLowerCase();
+    var tone = hexIn(accent, "#52b4ff").toLowerCase();
     var mark = ensureContrast(tone, bg, 3.0);
     return {
         // Alpha of the accent laid over whatever surface hosts the item.
@@ -209,14 +207,13 @@ function stateTokens(accent, reference, dark) {
 }
 
 function barPalette(background) {
-    var bg = hexIn(background, "#161424").toLowerCase();
+    var bg = hexIn(background, "#0f1219").toLowerCase();
     var foreground = foregroundFor(bg);
     // Small status glyphs need stronger ink than the adjacent secondary copy.
-    // The dark anchor matches the bright silver that already reads correctly
-    // on the GitHub mark; light bars use its established deep-ink counterpart.
+    // Crisp cool silver on dark glass; deep studio ink on light glass.
     // Pull either toward the selected foreground only when a custom bar colour
     // needs more contrast.
-    var iconBase = foreground === "#ffffff" ? "#c2c6d1" : "#3a3850";
+    var iconBase = foreground === "#ffffff" ? "#d2d9e8" : "#2e3548";
     return {
         background: bg,
         foreground: foreground,
@@ -238,8 +235,8 @@ function barPalette(background) {
 // text always stays readable.
 function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chipAlpha, lightInk) {
     var bar = hexIn(barColor, "").toLowerCase();
-    var fallback = hexIn(fallbackBackground, dark ? "#1a1917" : "#eae9ef").toLowerCase();
-    var faint = hexIn(textFaint, dark ? "#9f9b92" : "#57556c").toLowerCase();
+    var fallback = hexIn(fallbackBackground, dark ? "#0f1219" : "#ebedf3").toLowerCase();
+    var faint = hexIn(textFaint, dark ? "#98a3b8" : "#505870").toLowerCase();
     if (!bar)
         return fallback;
     var barIsDark = foregroundFor(bar) === "#ffffff";
@@ -247,7 +244,7 @@ function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chip
         return fallback;
     var worst = dark
         ? mixHex(bar, "#ffffff", cardAlpha === undefined ? DARK_CARD_ALPHA : cardAlpha)
-        : mixHex(bar, hexIn(lightInk, "#18162c"), chipAlpha === undefined ? 0.13 : chipAlpha);
+        : mixHex(bar, hexIn(lightInk, "#141926"), chipAlpha === undefined ? 0.13 : chipAlpha);
     if (contrastRatio(faint, bar) < 4.5 || contrastRatio(faint, worst) < 4.5)
         return fallback;
     return bar;
@@ -296,10 +293,10 @@ var THEME_PALETTE_KEYS = ["background", "surface", "surfaceRaised", "text", "tex
 
 // Theme.qml's fixed references, for whatever a theme palette leaves out.
 var THEME_FALLBACKS = {
-    dark: { background: "#1a1917", text: "#f2f0ea", red: "#ff8f8f", amber: "#ffc26e",
-        green: "#63d68c" },
-    light: { background: "#eae9ef", text: "#1f1d2b", red: "#c22f2f", amber: "#b5761e",
-        green: "#1f9d57" }
+    dark: { background: "#0f1219", text: "#f4f7fc", red: "#ff6b81", amber: "#ffc266",
+        green: "#4ee29c" },
+    light: { background: "#ebedf3", text: "#141926", red: "#c92a42", amber: "#a6680e",
+        green: "#16854d" }
 };
 
 function defaultThemePalette() {

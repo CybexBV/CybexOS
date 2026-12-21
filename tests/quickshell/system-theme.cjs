@@ -19,14 +19,14 @@ function darkTokens() {
     return {
         v: 1, mode: "dark", source: "fixed",
         colors: {
-            background: "#1a1917", surface: "#201e1b", surfaceRaised: "#26241f",
-            bar: "#1a1917", text: "#f2f0ea", textMuted: "#b3afa4", textDim: "#97938a",
-            accent: "#60a5fa", onAccent: "#1c1c12", accentText: "#60a5fa",
-            accentContainer: "#3d5c82", stroke: "#3a3936",
-            red: "#ff8f8f", amber: "#ffc26e", green: "#63d68c",
+            background: "#0f1219", surface: "#161a24", surfaceRaised: "#1e2432",
+            bar: "#0f1219", text: "#f4f7fc", textMuted: "#c2cad8", textDim: "#98a3b8",
+            accent: "#52b4ff", onAccent: "#0f1219", accentText: "#52b4ff",
+            accentContainer: "#325f89", stroke: "#2a2e37",
+            red: "#ff8fa0", amber: "#ffc266", green: "#4ee29c",
         },
-        font: { ui: "JetBrainsMono Nerd Font", mono: "JetBrainsMono Nerd Font" },
-        radius: 16, glass: false,
+        font: { ui: "Inter", mono: "JetBrainsMono Nerd Font" },
+        radius: 16, glass: true,
         wallpaper: "/home/test/Pictures/Wallpapers/mountains.jpg",
     };
 }
@@ -35,13 +35,13 @@ function lightTokens() {
     return {
         v: 1, mode: "light", source: "fixed",
         colors: {
-            background: "#eae9ef", surface: "#f1f0f5", surfaceRaised: "#f8f7fa",
-            bar: "#eae9ef", text: "#1f1d2b", textMuted: "#43415a", textDim: "#535168",
-            accent: "#60a5fa", onAccent: "#1c1c12", accentText: "#355a89",
-            accentContainer: "#c6daf7", stroke: "#cfced6",
-            red: "#c22f2f", amber: "#9a6414", green: "#1a7f47",
+            background: "#ebedf3", surface: "#f4f6fa", surfaceRaised: "#fbfcfe",
+            bar: "#ebedf3", text: "#141926", textMuted: "#394156", textDim: "#4b536a",
+            accent: "#52b4ff", onAccent: "#0f1219", accentText: "#215a96",
+            accentContainer: "#c4defa", stroke: "#cfd3de",
+            red: "#c92a42", amber: "#9a6414", green: "#16854d",
         },
-        font: { ui: "Figtree", mono: "JetBrainsMono Nerd Font" },
+        font: { ui: "Inter", mono: "JetBrainsMono Nerd Font" },
         radius: 16, glass: true, wallpaper: "",
     };
 }

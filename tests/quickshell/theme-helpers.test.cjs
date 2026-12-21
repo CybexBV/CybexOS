@@ -47,7 +47,7 @@ function applied(id, base) {
 test("every built-in theme maps to values the settings schema stores unchanged", () => {
     assert.equal(entries.length, listing.themes.length, "the shell drops no built-in theme");
     assert.ok(entries.length >= 8);
-    assert.equal(entries[0].id, "prompt", "the default look is listed first");
+    assert.equal(entries[0].id, "cybexos", "the default look is listed first");
     for (const entry of entries) {
         // patchIn accepts only values normalizeKey leaves as they are, so the
         // Python mapping and the JS schema agree key by key.
@@ -80,10 +80,10 @@ test("theme keys fill missing settings and preserve explicit palettes", () => {
     // A stored palette is an explicit choice, like every other key.
     assert.deepEqual(H.overrideKeys({ v: H.VERSION, themePalette: byId("nord").patch.themePalette }),
         ["themePalette"]);
-    // A fresh installation looks exactly like the Prompt theme without
+    // A fresh installation looks exactly like the Cybex OS theme without
     // having applied it; wallpaper colours are an explicit choice.
-    assert.deepEqual(T.current(entries, d), { value: "prompt", label: "Prompt", modified: false });
-    assert.ok(T.matches(byId("prompt").patch, d), "the defaults are the Prompt theme's patch");
+    assert.deepEqual(T.current(entries, d), { value: "cybexos", label: "Cybex OS", modified: false });
+    assert.ok(T.matches(byId("cybexos").patch, d), "the defaults are the Cybex OS theme's patch");
     const wallpaper = H.merge({v: H.VERSION, paletteMode: "wallpaper"});
     assert.equal(wallpaper.paletteMode, "wallpaper");
     assert.deepEqual(T.current(entries, wallpaper), { value: "", label: "Custom", modified: false });
