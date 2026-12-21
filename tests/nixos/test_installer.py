@@ -829,6 +829,33 @@ class MatchedLaptopMachineTests(DiskSafetyTests):
         for hardware in (dict(base, gpuVendors=None), base):
             self.assertNotIn('gpuVendors', self.machine(hardware))
 
+    def test_encrypted_install_enables_luks_discards_and_workqueue_bypass(self):
+        efi = Mock(); efi.exists.return_value = True
+        variables = Mock(); variables.glob.return_value = []
+        real_path = Path
+        def path(value, *args):
+            return {'/sys/firmware/efi':efi, '/sys/firmware/efi/efivars':variables}.get(value, real_path(value, *args))
+        hardware = {'camera':False, 'nvidia':False, 'nvidiaPrime':{'enable':False}, 'xps':False}
+        for encrypted in (True, False):
+            choice = plan(); choice.update(encrypted=encrypted, autoLogin=encrypted)
+            machine = []
+            def run(*args, **kwargs):
+                if args[0] == 'nixos-generate-config':
+                    (real_path(args[-1]) / 'hardware-configuration.nix').write_text('{}')
+                elif args[:3] == ('nix', 'flake', 'lock'):
+                    nix_lock(real_path(str(args[-1]).removeprefix('path:')))
+                elif args[0] == 'nixos-install':
+                    machine.append((real_path(args[2]) / 'var/lib/cybexos/working/initial/machine.nix').read_text())
+                    raise installer.Failure('stop before fixture system build')
+                return 'unused-credential-hash'
+            with self.subTest(encrypted=encrypted), self.trusted_install_directory(), patch.dict(os.environ, {'CYBEXOS_UPDATER_SHARE':str(ROOT / 'templates')}), patch.object(installer, 'disk_guard'), patch.object(installer, 'detect', return_value=hardware), patch.object(installer, 'Path', side_effect=path), patch('cybexos.inputs.validate_machine'), patch('cybexos.inputs.identity', return_value={}), self.assertRaisesRegex(installer.Failure, 'stop before fixture system build'):
+                installer.install(choice, {'password':'qualification-password-123'}, f'path:{ROOT}', 'revision', 'nar', run, channel='beta')
+            expected = '  boot.initrd.luks.devices."cybexos-install-root" = { allowDiscards = lib.mkDefault true; bypassWorkqueues = lib.mkDefault true; };\n'
+            if encrypted:
+                self.assertIn(expected, machine[0])
+            else:
+                self.assertNotIn('boot.initrd.luks.devices', machine[0])
+
     def test_approved_profile_is_a_fresh_machine_choice_and_camera_stays_off(self):
         base = {'camera': True, 'nvidia': False, 'nvidiaPrime': {'enable': False},
                 'xps': True, 'sku': '0DB9', 'panel': '',

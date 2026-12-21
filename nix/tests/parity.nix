@@ -46,6 +46,7 @@ let
         "net.ipv4.tcp_congestion_control" = c.boot.kernel.sysctl."net.ipv4.tcp_congestion_control";
       };
       kernelModules = c.boot.kernelModules;
+      rootMountOptions = c.fileSystems."/".options;
     };
     titlebars = toString c.environment.etc."cybexos/titlebars.so".source;
     updater = toString c.cybexos.updaterPackage;
@@ -327,6 +328,7 @@ assert installed.tuning.sysctl == {
   "net.ipv4.tcp_congestion_control" = "bbr";
 };
 assert lib.all (name: builtins.elem name installed.tuning.kernelModules) [ "tcp_bbr" "sch_fq" ];
+assert installed.tuning.rootMountOptions == [ "noatime" ];
 assert builtins.elem nixpkgs.outPath inputSources;
 assert builtins.sort builtins.lessThan inputNarHashes == builtins.sort builtins.lessThan lockedNarHashes;
 assert builtins.length inputSources == builtins.length (nixpkgs.lib.unique inputSources);

@@ -741,16 +741,19 @@ class GeneratedFileTests(unittest.TestCase):
         fstab = installer.arch_fstab('ROOT-UUID', 'ESP-UUID').splitlines()
         rows = [line.split() for line in fstab if not line.startswith('#')]
         self.assertEqual(rows, [
-            ['UUID=ROOT-UUID', '/', 'btrfs', 'compress=zstd:3', '0', '0'],
-            ['UUID=ROOT-UUID', '/var', 'btrfs', 'subvol=@var,compress=zstd:3', '0', '0'],
-            ['UUID=ROOT-UUID', '/home', 'btrfs', 'subvol=@home,compress=zstd:3', '0', '0'],
-            ['UUID=ROOT-UUID', '/var/log', 'btrfs', 'subvol=@var_log,compress=zstd:3', '0', '0'],
-            ['UUID=ROOT-UUID', '/var/cache/pacman/pkg', 'btrfs', 'subvol=@var_cache_pacman,compress=zstd:3', '0', '0'],
+            ['UUID=ROOT-UUID', '/', 'btrfs', 'noatime,compress=zstd:1', '0', '0'],
+            ['UUID=ROOT-UUID', '/var', 'btrfs', 'subvol=@var,noatime,compress=zstd:1', '0', '0'],
+            ['UUID=ROOT-UUID', '/home', 'btrfs', 'subvol=@home,noatime,compress=zstd:1', '0', '0'],
+            ['UUID=ROOT-UUID', '/var/log', 'btrfs', 'subvol=@var_log,noatime,compress=zstd:1', '0', '0'],
+            ['UUID=ROOT-UUID', '/var/cache/pacman/pkg', 'btrfs', 'subvol=@var_cache_pacman,noatime,compress=zstd:1', '0', '0'],
             ['UUID=ESP-UUID', '/efi', 'vfat', 'umask=0077', '0', '2']])
         self.assertNotIn('@roots', '\n'.join(line for line in fstab if not line.startswith('#')))
 
     def test_crypttab_opens_cryptroot_as_the_boot_entry_names_it(self):
-        self.assertEqual(installer.arch_crypttab('LUKS-UUID'), 'cryptroot UUID=LUKS-UUID none luks,discard\n')
+        self.assertEqual(
+            installer.arch_crypttab('LUKS-UUID'),
+            'cryptroot UUID=LUKS-UUID none luks,discard,no-read-workqueue,no-write-workqueue\n',
+        )
 
     def test_machine_json_is_a_valid_schema_1_declaration(self):
         machine = installer.arch_machine(plan(fullName='Ada Lovelace'), hardware(), PROFILES, channel='beta', version='2.0.3')
@@ -994,11 +997,11 @@ class InstallTests(unittest.TestCase):
         mounts = [command for command in commands if command[0] == 'mount']
         self.assertEqual(mounts, [
             ['mount', '-t', 'btrfs', '-o', 'subvolid=5', '/dev/mapper/cybexos-install-root', top],
-            ['mount', '-t', 'btrfs', '-o', 'subvol=@roots/1,compress=zstd:3', '/dev/mapper/cybexos-install-root', target],
-            ['mount', '-t', 'btrfs', '-o', 'subvol=@var,compress=zstd:3', '/dev/mapper/cybexos-install-root', target + '/var'],
-            ['mount', '-t', 'btrfs', '-o', 'subvol=@home,compress=zstd:3', '/dev/mapper/cybexos-install-root', target + '/home'],
-            ['mount', '-t', 'btrfs', '-o', 'subvol=@var_log,compress=zstd:3', '/dev/mapper/cybexos-install-root', target + '/var/log'],
-            ['mount', '-t', 'btrfs', '-o', 'subvol=@var_cache_pacman,compress=zstd:3', '/dev/mapper/cybexos-install-root',
+            ['mount', '-t', 'btrfs', '-o', 'subvol=@roots/1,noatime,compress=zstd:1', '/dev/mapper/cybexos-install-root', target],
+            ['mount', '-t', 'btrfs', '-o', 'subvol=@var,noatime,compress=zstd:1', '/dev/mapper/cybexos-install-root', target + '/var'],
+            ['mount', '-t', 'btrfs', '-o', 'subvol=@home,noatime,compress=zstd:1', '/dev/mapper/cybexos-install-root', target + '/home'],
+            ['mount', '-t', 'btrfs', '-o', 'subvol=@var_log,noatime,compress=zstd:1', '/dev/mapper/cybexos-install-root', target + '/var/log'],
+            ['mount', '-t', 'btrfs', '-o', 'subvol=@var_cache_pacman,noatime,compress=zstd:1', '/dev/mapper/cybexos-install-root',
              target + '/var/cache/pacman/pkg'],
             ['mount', '-t', 'vfat', '-o', 'umask=0077', '/dev/vda1', target + '/efi']])
         # Packages: pacstrap inside the bootstrap, into the database that moves with the root.
@@ -1062,7 +1065,10 @@ class InstallTests(unittest.TestCase):
                                                                                           ['dbeaver', 'meld', 'zed']))
         self.assertIn('google-chrome', [row['name'] for row in software['packages']])
         self.assertEqual((kept / 'etc/fstab').read_text(), installer.arch_fstab('ROOT-UUID', 'ESP-UUID'))
-        self.assertEqual((kept / 'etc/crypttab.initramfs').read_text(), 'cryptroot UUID=LUKS-UUID none luks,discard\n')
+        self.assertEqual(
+            (kept / 'etc/crypttab.initramfs').read_text(),
+            'cryptroot UUID=LUKS-UUID none luks,discard,no-read-workqueue,no-write-workqueue\n',
+        )
         self.assertEqual(os.readlink(kept / 'var/lib/pacman'), '../../usr/lib/sysimage/pacman')
         self.assertEqual(os.readlink(kept / 'etc/localtime'), '/usr/share/zoneinfo/UTC')
         self.assertIn('en_US.UTF-8 UTF-8', (kept / 'etc/locale.gen').read_text())

@@ -751,6 +751,10 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             for key, value in plan.get('features', {}).items():
                 machine += f'    features.{key} = {str(value).lower()};\n'
             machine += '  };\n'
+            if plan['encrypted']:
+                # Enable SSD TRIM passthrough and bypass dm-crypt workqueues
+                # for lower-latency NVMe I/O (matching Arch's crypttab.initramfs).
+                machine += '  boot.initrd.luks.devices."cybexos-install-root" = { allowDiscards = lib.mkDefault true; bypassWorkqueues = lib.mkDefault true; };\n'
             if plan.get('serialConsole'):
                 machine += '  boot.kernelParams = [ \"console=tty0\" \"console=ttyS0,115200n8\" ];\n'
             if plan.get('fullName'):
@@ -850,7 +854,7 @@ ARCH_BASE_PACKAGES = ('base', 'linux', 'linux-firmware', 'btrfs-progs', 'cybexos
                       'cybexos-lifecycle', 'cybexos-boot-theme')
 ARCH_SUBVOLUMES = ('@roots', '@roots/1', '@var', '@home', '@var_log', '@var_cache_pacman')
 ARCH_MOUNTS = (('@var', 'var'), ('@home', 'home'), ('@var_log', 'var/log'), ('@var_cache_pacman', 'var/cache/pacman/pkg'))
-ARCH_BTRFS_OPTIONS = 'compress=zstd:3'
+ARCH_BTRFS_OPTIONS = 'noatime,compress=zstd:1'
 ARCH_TARGET_CONF = '/etc/pacman.cybexos-target.conf'
 ARCH_DBPATH = '/usr/lib/sysimage/pacman'
 # DKMS state moves with the root it was built for, as pacman's database does.
@@ -1313,7 +1317,7 @@ def arch_fstab(root_uuid, esp_uuid):
 
 def arch_crypttab(luks_uuid):
     """/etc/crypttab.initramfs: sd-encrypt opens the root as cryptroot (boot.py's rd.luks.name)."""
-    return f'cryptroot UUID={luks_uuid} none luks,discard\n'
+    return f'cryptroot UUID={luks_uuid} none luks,discard,no-read-workqueue,no-write-workqueue\n'
 
 
 def arch_signature_trusted(status, signers=ARCH_RELEASE_SIGNERS):
