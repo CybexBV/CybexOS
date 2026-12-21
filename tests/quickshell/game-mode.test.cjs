@@ -165,6 +165,39 @@ assert(get("animations.enabled") == true and get("decoration.blur.passes") == 3)
 `);
 });
 
+test("Hyprland 0.57+ acrylic blur, inner glow and motion blur are held and restored cleanly", skip, () => {
+    runLookAndFeel(`
+-- Simulate Hyprland 0.57+ exposing modern options before looknfeel loads.
+live.decoration = {
+  blur = { variant = "kawase" },
+  glow = { enabled = false },
+  motion_blur = { enabled = false },
+}
+dofile(look)
+assert(get("decoration.blur.variant") == "acrylic", "0.57+ enables acrylic blur")
+assert(get("decoration.glow.enabled") == true, "0.57+ enables subtle active window glow")
+assert(get("decoration.motion_blur.enabled") == true, "0.57+ enables window motion blur")
+
+-- Game mode + power saver overlapping keeps glow & motion blur off until both end.
+cybexos_game_mode(true)
+assert(get("decoration.glow.enabled") == false and get("decoration.motion_blur.enabled") == false)
+cybexos_power_saver(true)
+assert(get("decoration.blur.variant") == "kawase")
+cybexos_game_mode(false)
+assert(get("decoration.glow.enabled") == false and get("decoration.motion_blur.enabled") == false,
+  "power saver still holds glow and motion blur off")
+cybexos_power_saver(false)
+assert(get("decoration.blur.variant") == "acrylic")
+assert(get("decoration.glow.enabled") == true and get("decoration.motion_blur.enabled") == true)
+
+-- Reduced motion holds motion blur off and restores it cleanly.
+cybexos_reduced_motion(true)
+assert(get("animations.enabled") == false and get("decoration.motion_blur.enabled") == false)
+cybexos_reduced_motion(false)
+assert(get("animations.enabled") == true and get("decoration.motion_blur.enabled") == true)
+`);
+});
+
 test("game mode suspends the lone-window margins, including new ones", skip, () => {
     runLookAndFeel(`
 monitors = { { name = "DP-1", width = 2560, height = 1440, scale = 1, transform = 0, is_mirror = false } }

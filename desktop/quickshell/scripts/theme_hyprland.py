@@ -42,43 +42,80 @@ def config(tokens):
     """The theme's hl.config table. looknfeel.lua's vendor values are this
     table for the default dark tokens; a test keeps the two equal."""
     colors = tokens['colors']
+    dark = tokens['mode'] == 'dark'
     accent, stroke, red = rgb(colors['accent']), rgb(colors['stroke']), rgb(colors['red'])
-    # A 1 px neutral machined-glass rim separates tiled and floating windows
-    # without turning the active pane into an accent frame. Grouped tabs keep
-    # the accent.
-    active_border = rgb(theme_tokens.mix(colors['stroke'], colors['text'], 0.32))
-    borders = {'active_border': active_border, 'inactive_border': stroke}
+    # A 1 px studio-lit machined-glass rim separates windows without turning
+    # the active pane into a solid accent frame. The top-left specular catch
+    # echoes Quickshell's OpticalRim while fading into smoked glass.
+    if dark:
+        rim_highlight = theme_tokens.mix(colors['text'], colors['accent'], 0.22)
+        rim_mid = theme_tokens.mix(colors['stroke'], colors['text'], 0.34)
+        rim_edge = theme_tokens.mix(colors['stroke'], colors['text'], 0.16)
+        active_border = {
+            'colors': [
+                rgba(rim_highlight, 0.72),
+                rgba(rim_mid, 0.75),
+                rgba(rim_edge, 0.85),
+            ],
+            'angle': 45,
+        }
+        inactive_border = rgba(colors['stroke'], 0.72)
+    else:
+        rim_highlight = theme_tokens.mix(colors['stroke'], colors['text'], 0.42)
+        rim_edge = theme_tokens.mix(colors['stroke'], colors['text'], 0.16)
+        active_border = {
+            'colors': [
+                rgba(rim_highlight, 0.78),
+                rgba(rim_edge, 0.75),
+            ],
+            'angle': 45,
+        }
+        inactive_border = rgba(colors['stroke'], 0.82)
+    borders = {'active_border': active_border, 'inactive_border': inactive_border}
     group = {
         'border_active': accent, 'border_inactive': stroke,
         'border_locked_active': red, 'border_locked_inactive': stroke,
     }
+    # Frosted pill tabs: active tabs take the translucent accent fill with
+    # contrasting ink; inactive tabs use translucent surfaceRaised so blur
+    # shows through cleanly.
+    tab_inactive = rgba(colors['surfaceRaised'], 0.78 if dark else 0.84)
     groupbar_col = {
-        'active': accent, 'inactive': stroke,
-        'locked_active': red, 'locked_inactive': stroke,
+        'active': rgba(colors['accent'], 0.88), 'inactive': tab_inactive,
+        'locked_active': rgba(colors['red'], 0.88), 'locked_inactive': tab_inactive,
     }
-    # Titles are drawn straight over whatever is behind the groupbar, so they
-    # take the mode's ink ladder like the shell's own copy.
-    text, muted = rgb(colors['text']), rgb(colors['textMuted'])
+    active_ink = rgb(colors['onAccent'])
+    locked_ink = rgb(theme_tokens.ensure_contrast(colors['onAccent'], colors['red'], 4.5))
+    muted = rgb(colors['textMuted'])
     groupbar = {
         'col': groupbar_col,
-        'text_color': text, 'text_color_inactive': muted,
-        'text_color_locked_active': text, 'text_color_locked_inactive': muted,
+        'text_color': active_ink, 'text_color_inactive': muted,
+        'text_color_locked_active': locked_ink, 'text_color_locked_inactive': muted,
     }
-    # Floating windows cast a wide soft drop shadow (tiled windows disable
-    # shadows in looknfeel.lua). Use plush translucent black in dark mode
-    # and a light touch of the text ink in light mode.
-    if tokens['mode'] == 'dark':
-        shadow = rgba('#000000', 0x99 / 255)
+    # Floating windows cast a wide, downward-offset macOS drop shadow (tiled
+    # windows disable shadows in looknfeel.lua), softening when unfocused so
+    # foreground windows visually lift off the desktop.
+    if dark:
+        shadow = rgba('#000000', 0xa8 / 255)
+        shadow_inactive = rgba('#000000', 0x52 / 255)
     else:
-        shadow = rgba(colors['text'], 0x28 / 255)
+        shadow = rgba(colors['text'], 0x2c / 255)
+        shadow_inactive = rgba(colors['text'], 0x14 / 255)
     return {
         'general': {'col': borders},
-        'decoration': {'shadow': {'color': shadow}},
+        'decoration': {'shadow': {'color': shadow, 'color_inactive': shadow_inactive}},
         'group': {'col': group, 'groupbar': groupbar},
     }
 
 
+def _is_gradient(value):
+    return isinstance(value, dict) and set(value) == {'colors', 'angle'}
+
+
 def lua_table(value, indent):
+    if _is_gradient(value):
+        stops = ', '.join(f'"{stop}"' for stop in value['colors'])
+        return f'{{ colors = {{ {stops} }}, angle = {value["angle"]} }}'
     pad = '  ' * (indent + 1)
     lines = ['{']
     for key in sorted(value):

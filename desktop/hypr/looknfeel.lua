@@ -62,7 +62,10 @@ hl.config({
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
-    col = { active_border = "rgb(6b6e76)", inactive_border = "rgb(2a2e37)" },
+    col = {
+      active_border = { colors = { "rgba(d0e8fdb8)", "rgba(6f727abf)", "rgba(4a4e57d9)" }, angle = 45 },
+      inactive_border = "rgba(2a2e37b8)",
+    },
   },
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
@@ -71,15 +74,24 @@ hl.config({
     -- superellipse corners (rounding_power = 4.0).
     rounding = 16,
     rounding_power = 4.0,
+    -- Whisper-light dimming separates active foreground focus from background
+    -- windows without dulling readability; media apps opt out with no_dim.
+    dim_inactive = true,
+    dim_strength = 0.06,
+    dim_around = 0.28,
+    dim_special = 0.22,
     -- Multi-pass frosted glass blur separates translucent surfaces from the
-    -- wallpaper with creamy macOS vibrancy; power saver steps down to 1 pass
-    -- automatically (cybexos_power_saver).
+    -- wallpaper with creamy macOS vibrancy; Hyprland 0.57+ upgrades this to
+    -- refractive acrylic below, and power saver steps down automatically.
     blur = {
       enabled = true, size = 9, passes = 3, new_optimizations = true,
       ignore_opacity = true, vibrancy = 0.42, vibrancy_darkness = 0.12,
       noise = 0.014, contrast = 1.08, brightness = 0.98, popups = true,
     },
-    shadow = { enabled = true, range = 28, render_power = 3, color = "rgba(00000099)" },
+    shadow = {
+      enabled = true, range = 36, render_power = 3, offset = { 0, 8 },
+      color = "rgba(000000a8)", color_inactive = "rgba(00000052)",
+    },
   },
   animations = { enabled = true },
   -- SDDM owns crash recovery: a new desktop requires a new authenticated login.
@@ -89,7 +101,8 @@ hl.config({
   -- boot splash before it, for the moment before the early wallpaper fades
   -- in (early_wallpaper.lua); the shell's wallpaper then takes its place.
   misc = { force_default_wallpaper = 0, disable_hyprland_logo = true, disable_splash_rendering = true,
-           focus_on_activate = false, disable_watchdog_warning = true, background_color = "rgb(000000)" },
+           focus_on_activate = false, disable_watchdog_warning = true, background_color = "rgb(000000)",
+           animate_manual_resizes = true },
   -- Cybex OS brings Hyprland's updates with its own release notes: no
   -- "what's new" window after an update and no donation window twice a year.
   ecosystem = { no_update_news = true, no_donation_nag = true },
@@ -102,16 +115,78 @@ hl.config({
       border_locked_active = "rgb(ff8fa0)", border_locked_inactive = "rgb(2a2e37)",
     },
     groupbar = {
+      font_family = "Inter",
+      font_size = 11,
+      font_weight_active = 600,
+      font_weight_inactive = 500,
+      height = 24,
+      indicator_height = 0,
+      gradients = true,
+      gradient_rounding = 8,
+      gradient_rounding_power = 4.0,
+      gradient_round_only_edges = false,
+      rounding = 8,
+      rounding_power = 4.0,
+      round_only_edges = false,
+      gaps_in = 4,
+      gaps_out = 4,
+      text_padding = 8,
+      blur = true,
       col = {
-        active = "rgb(52b4ff)", inactive = "rgb(2a2e37)",
-        locked_active = "rgb(ff8fa0)", locked_inactive = "rgb(2a2e37)",
+        active = "rgba(52b4ffe0)", inactive = "rgba(1e2432c7)",
+        locked_active = "rgba(ff8fa0e0)", locked_inactive = "rgba(1e2432c7)",
       },
-      text_color = "rgb(f4f7fc)", text_color_inactive = "rgb(c2cad8)",
-      text_color_locked_active = "rgb(f4f7fc)", text_color_locked_inactive = "rgb(c2cad8)",
+      text_color = "rgb(0f1219)", text_color_inactive = "rgb(c2cad8)",
+      text_color_locked_active = "rgb(0f1219)", text_color_locked_inactive = "rgb(c2cad8)",
     },
   },
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
 })
+
+-- Capability-gated Hyprland 0.57+ Liquid Glass optics and motion polish.
+-- Older 0.56 compositors skip these cleanly without recording config errors.
+local function has_config(key)
+  if type(hl.get_config) ~= "function" then return false end
+  local ok, value = pcall(hl.get_config, key)
+  return ok and value ~= nil
+end
+
+local has_blur_variant = has_config("decoration.blur.variant")
+local has_window_glow = has_config("decoration.glow.enabled")
+local has_motion_blur = has_config("decoration.motion_blur.enabled")
+
+local function glow_color_from_accent(accent)
+  if type(accent) == "string" then
+    local hex = accent:match("^rgb%((%x%x%x%x%x%x)%)$")
+      or accent:match("^rgba%((%x%x%x%x%x%x)%x%x%)$")
+      or accent:match("^0[xX]%x%x(%x%x%x%x%x%x)$")
+    if hex then return "rgba(" .. hex:lower() .. "22)" end
+  end
+  return "rgba(52b4ff22)"
+end
+
+if has_blur_variant or has_window_glow or has_motion_blur then
+  local modern = { decoration = {} }
+  if has_blur_variant then
+    modern.decoration.blur = {
+      variant = "acrylic",
+      acrylic = {
+        refraction = 14, bulb = 26, clarity = 0.14,
+        aberration = 0.014, tint = "rgba(ffffff08)",
+      },
+    }
+  end
+  if has_window_glow then
+    modern.decoration.glow = {
+      enabled = true, range = 10, render_power = 3,
+      color = "rgba(52b4ff22)", color_inactive = "rgba(00000000)",
+    }
+  end
+  if has_motion_blur then
+    modern.decoration.motion_blur = { enabled = true, samples = 7 }
+  end
+  hl.config(modern)
+end
 
 -- The system theme. The shell renders its colours into
 -- ~/.local/state/cybexos/theme/hyprland.lua, a data-only table of the keys
@@ -132,7 +207,7 @@ local system_theme = rawget(_G, "__cybexos_system_theme") or {}
 _G.__cybexos_system_theme = system_theme
 local THEME_KEYS = {
   "general.col.active_border", "general.col.inactive_border",
-  "decoration.shadow.color",
+  "decoration.shadow.color", "decoration.shadow.color_inactive",
   "group.col.border_active", "group.col.border_inactive",
   "group.col.border_locked_active", "group.col.border_locked_inactive",
   "group.groupbar.col.active", "group.groupbar.col.inactive",
@@ -141,6 +216,35 @@ local THEME_KEYS = {
   "group.groupbar.text_color_locked_active", "group.groupbar.text_color_locked_inactive",
 }
 local THEME_MAX_BYTES = 65536
+
+local function valid_color_token(token)
+  return type(token) == "string" and (token:match("^rgb%(%x%x%x%x%x%x%)$") ~= nil
+    or token:match("^rgba%(%x%x%x%x%x%x%x%x%)$") ~= nil)
+end
+
+local function valid_theme_color(value)
+  if valid_color_token(value) then return true end
+  if type(value) ~= "table" then return false end
+  for k in pairs(value) do
+    if k ~= "colors" and k ~= "angle" then return false end
+  end
+  if type(value.colors) ~= "table" or #value.colors < 2 or #value.colors > 8 then return false end
+  local count = 0
+  for i, stop in pairs(value.colors) do
+    if type(i) ~= "number" or i < 1 or i > #value.colors or i ~= math.floor(i) or not valid_color_token(stop) then
+      return false
+    end
+    count = count + 1
+  end
+  if count ~= #value.colors then return false end
+  if value.angle ~= nil then
+    if type(value.angle) ~= "number" or value.angle < 0 or value.angle > 360
+        or value.angle ~= math.floor(value.angle) then
+      return false
+    end
+  end
+  return true
+end
 
 local function system_theme_path()
   local state = os.getenv("XDG_STATE_HOME")
@@ -178,9 +282,8 @@ local function read_system_theme(path)
       node = node[part]
     end
     if node ~= nil then
-      if type(node) ~= "string" or not (node:match("^rgb%(%x%x%x%x%x%x%)$")
-          or node:match("^rgba%(%x%x%x%x%x%x%x%x%)$")) then
-        error(path .. ": " .. key .. " is not rgb(rrggbb) or rgba(rrggbbaa)", 0)
+      if not valid_theme_color(node) then
+        error(path .. ": " .. key .. " is not rgb(rrggbb), rgba(rrggbbaa) or a colour gradient", 0)
       end
       values[key] = node
     end
@@ -198,6 +301,14 @@ local function apply_system_theme(values)
       node = node[parts[i]]
     end
     node[parts[#parts]] = value
+    any = true
+  end
+  if has_window_glow and values["group.col.border_active"] then
+    config.decoration = config.decoration or {}
+    config.decoration.glow = {
+      color = glow_color_from_accent(values["group.col.border_active"]),
+      color_inactive = "rgba(00000000)",
+    }
     any = true
   end
   if any then hl.config(config) end
@@ -248,26 +359,37 @@ end
 -- The baseline a live change compares against, taken before user.lua runs.
 system_theme.applied = system_theme_snapshot()
 
--- Windows and workspaces move on the shell's clock: its enter curve
--- (Theme.popoutEnterCurve) and about its durations, so a workspace switch
--- feels as quick as opening a panel. Speed is in tenths of a second; the
--- wiki's sample values (7 and 6) took 700 and 600 ms, the last quarter of
--- them a crawl.
+-- Windows and workspaces move on the shell's clock: Apple-style deceleration
+-- and subtle spring curves tuned for high-refresh displays. Speed is in tenths
+-- of a second; the wiki's sample values (7 and 6) took 700 and 600 ms.
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
-hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
-hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 1.0 }, { 0.36, 1.0 } } })
-hl.curve("cybexExit", { type = "bezier", points = { { 0.4, 0.0 }, { 1.0, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 3, bezier = "cybexEnter" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.8, bezier = "cybexSpring", style = "popin 94%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8, bezier = "cybexExit", style = "popin 94%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.0, bezier = "cybexGlide" })
-hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
-hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.5, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.2, bezier = "cybexGlide", style = "slidefade 8%" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.2, bezier = "cybexEnter", style = "slidefadevert -8%" })
+hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.05 }, { 0.30, 1.0 } } })
+hl.curve("cybexGlide", { type = "bezier", points = { { 0.16, 1.0 }, { 0.30, 1.0 } } })
+hl.curve("cybexExit", { type = "bezier", points = { { 0.36, 0.0 }, { 0.80, 1.0 } } })
+hl.animation({ leaf = "windows", enabled = true, speed = 3.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, bezier = "cybexSpring", style = "popin 88%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 2.0, bezier = "cybexExit", style = "popin 90%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "border", enabled = true, speed = 3.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "cybexGlide" })
+hl.animation({ leaf = "fade", enabled = true, speed = 2.6, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.8, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 2.0, bezier = "cybexExit" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.4, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.8, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.6, bezier = "cybexGlide" })
+hl.animation({ leaf = "layersIn", enabled = true, speed = 2.4, bezier = "cybexSpring", style = "popin 92%" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.6, bezier = "cybexExit", style = "fade" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.4, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.6, bezier = "cybexExit" })
+hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.5, bezier = "cybexExit" })
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = 3.0, bezier = "cybexGlide" })
+if has_window_glow then
+  hl.animation({ leaf = "fadeGlow", enabled = true, speed = 3.0, bezier = "cybexGlide" })
+end
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.6, bezier = "cybexGlide", style = "slidefade 18%" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.4, bezier = "cybexGlide", style = "slidefadevert -14%" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would
 -- show as the whole desktop shrinking into place just as the boot splash
@@ -338,13 +460,16 @@ quickshell_blur_rule = hl.layer_rule({
 local power_saver = rawget(_G, "__cybexos_power_saver") or {}
 _G.__cybexos_power_saver = power_saver
 local power_saver_config = { decoration = { blur = { passes = 1 } }, animations = { enabled = false } }
+if has_blur_variant then power_saver_config.decoration.blur.variant = "kawase" end
+if has_window_glow then power_saver_config.decoration.glow = { enabled = false } end
+if has_motion_blur then power_saver_config.decoration.motion_blur = { enabled = false } end
 -- Game mode and Reduced motion (below) also hold animations off. One shared
 -- hold table tracks every active holder so whichever turns off last restores
 -- the pre-override `animations.enabled` (including any user.lua override).
 local game_mode = { error = nil }
 _G.__cybexos_game_mode = game_mode
 local anim_holds = rawget(_G, "__cybexos_anim_holds")
-  or { power_saver = false, game_mode = false, reduced_motion = false, restore = nil }
+  or { power_saver = false, game_mode = false, reduced_motion = false, restore = nil, restore_motion_blur = nil }
 _G.__cybexos_anim_holds = anim_holds
 
 local function any_anim_hold()
@@ -355,28 +480,36 @@ local function set_anim_hold(key, enabled)
   if enabled then
     if not any_anim_hold() then
       anim_holds.restore = hl.get_config("animations.enabled")
+      if has_motion_blur then
+        anim_holds.restore_motion_blur = hl.get_config("decoration.motion_blur.enabled")
+      end
     end
     anim_holds[key] = true
-    return false
+    return false, has_motion_blur and false or nil
   end
   anim_holds[key] = false
   if any_anim_hold() then
-    return nil
+    return nil, nil
   end
   local prev = anim_holds.restore
+  local prev_mb = anim_holds.restore_motion_blur
   anim_holds.restore = nil
-  return prev
+  anim_holds.restore_motion_blur = nil
+  return prev, prev_mb
 end
 
 function cybexos_reduced_motion(enabled)
   if enabled and not anim_holds.reduced_motion then
     set_anim_hold("reduced_motion", true)
-    hl.config({ animations = { enabled = false } })
+    local patch = { animations = { enabled = false } }
+    if has_motion_blur then patch.decoration = { motion_blur = { enabled = false } } end
+    hl.config(patch)
   elseif not enabled and anim_holds.reduced_motion then
-    local restored = set_anim_hold("reduced_motion", false)
-    if restored ~= nil then
-      hl.config({ animations = { enabled = restored } })
-    end
+    local restored, restored_mb = set_anim_hold("reduced_motion", false)
+    local patch = {}
+    if restored ~= nil then patch.animations = { enabled = restored } end
+    if restored_mb ~= nil then patch.decoration = { motion_blur = { enabled = restored_mb } } end
+    if next(patch) ~= nil then hl.config(patch) end
   end
 end
 
@@ -386,22 +519,61 @@ if persisted_reduced_motion() then
   end)
   if not any_anim_hold() then
     anim_holds.restore = true
+    if has_motion_blur then anim_holds.restore_motion_blur = true end
   end
   anim_holds.reduced_motion = true
-  hl.config({ animations = { enabled = false } })
+  local patch = { animations = { enabled = false } }
+  if has_motion_blur then patch.decoration = { motion_blur = { enabled = false } } end
+  hl.config(patch)
+end
+
+local glow_holds = rawget(_G, "__cybexos_glow_holds")
+  or { power_saver = false, game_mode = false, restore = nil }
+_G.__cybexos_glow_holds = glow_holds
+
+local function any_glow_hold()
+  return glow_holds.power_saver or glow_holds.game_mode
+end
+
+local function set_glow_hold(key, enabled)
+  if not has_window_glow then return nil end
+  if enabled then
+    if not any_glow_hold() then
+      glow_holds.restore = hl.get_config("decoration.glow.enabled")
+    end
+    glow_holds[key] = true
+    return false
+  end
+  glow_holds[key] = false
+  if any_glow_hold() then return nil end
+  local prev = glow_holds.restore
+  glow_holds.restore = nil
+  return prev
 end
 
 function cybexos_power_saver(enabled)
   if enabled and not power_saver.restore then
     local restore = {
       passes = hl.get_config("decoration.blur.passes"),
+      variant = has_blur_variant and hl.get_config("decoration.blur.variant") or nil,
     }
     set_anim_hold("power_saver", true)
+    set_glow_hold("power_saver", true)
     hl.config(power_saver_config)
     power_saver.restore = restore
   elseif not enabled and power_saver.restore then
-    local restored_anim = set_anim_hold("power_saver", false)
+    local restored_anim, restored_mb = set_anim_hold("power_saver", false)
+    local restored_glow = set_glow_hold("power_saver", false)
     local patch = { decoration = { blur = { passes = power_saver.restore.passes } } }
+    if has_blur_variant and power_saver.restore.variant ~= nil then
+      patch.decoration.blur.variant = power_saver.restore.variant
+    end
+    if restored_glow ~= nil then
+      patch.decoration.glow = { enabled = restored_glow }
+    end
+    if restored_mb ~= nil then
+      patch.decoration.motion_blur = { enabled = restored_mb }
+    end
     if restored_anim ~= nil then
       patch.animations = { enabled = restored_anim }
     end
@@ -414,7 +586,7 @@ if power_saver.restore then hl.config(power_saver_config) end
 
 hl.window_rule({ match = { title = [[^Cybex OS Settings$]] }, float = true, center = true })
 hl.window_rule({ match = { title = [[^Software Update$]] }, float = true, center = true })
-hl.window_rule({ match = { class = [[xdg-desktop-portal-gtk]] }, float = true })
+hl.window_rule({ match = { class = [[xdg-desktop-portal-gtk]] }, float = true, dim_around = true })
 -- GNOME Online Accounts' sign-in dialog, opened by Settings
 -- (cybexos-goa-account): small and floating in the top-right corner, so it
 -- neither fills an empty workspace nor covers the browser page it opens.
@@ -422,7 +594,7 @@ hl.window_rule({ match = { class = [[^cybexos-online-accounts$]] }, float = true
 -- Folio's Open and Save dialogs, for every app that asks the portal: a
 -- window of their own (not attached to the app), so float and centre them
 -- at the size Folio opens them, over whatever asked.
-hl.window_rule({ match = { class = [[^folio-chooser$]] }, float = true, center = true, size = { 875, 600 } })
+hl.window_rule({ match = { class = [[^folio-chooser$]] }, float = true, center = true, size = { 875, 600 }, dim_around = true })
 -- A lone tiled window uses 70% of an external display's logical width.
 -- Laptop displays and workspaces with multiple tiled windows keep normal gaps.
 local previous = rawget(_G, "__cybexos_single_window_width")
@@ -496,6 +668,14 @@ local GAME_MODE_VALUES = {
   ["decoration.shadow.enabled"] = false, ["decoration.rounding"] = 0,
   ["general.gaps_in"] = 0, ["general.gaps_out"] = 0,
 }
+if has_window_glow then
+  GAME_MODE_KEYS[#GAME_MODE_KEYS + 1] = "decoration.glow.enabled"
+  GAME_MODE_VALUES["decoration.glow.enabled"] = false
+end
+if has_motion_blur then
+  GAME_MODE_KEYS[#GAME_MODE_KEYS + 1] = "decoration.motion_blur.enabled"
+  GAME_MODE_VALUES["decoration.motion_blur.enabled"] = false
+end
 local GAME_MODE_MAX_BYTES = 4096
 
 local function nested_config(values)
@@ -518,18 +698,29 @@ function cybexos_game_mode(enabled)
   if enabled and not game_mode.restore then
     local restore = {}
     for _, key in ipairs(GAME_MODE_KEYS) do
-      if key ~= "animations.enabled" then restore[key] = hl.get_config(key) end
+      if key ~= "animations.enabled" and key ~= "decoration.motion_blur.enabled"
+          and key ~= "decoration.glow.enabled" then
+        restore[key] = hl.get_config(key)
+      end
     end
     set_anim_hold("game_mode", true)
+    set_glow_hold("game_mode", true)
     hl.config(nested_config(GAME_MODE_VALUES))
     game_mode.restore = restore
     policy.suspend(true)
   elseif not enabled and game_mode.restore then
     local restored = {}
     for key, val in pairs(game_mode.restore) do restored[key] = val end
-    local restored_anim = set_anim_hold("game_mode", false)
+    local restored_anim, restored_mb = set_anim_hold("game_mode", false)
+    local restored_glow = set_glow_hold("game_mode", false)
     if restored_anim ~= nil then
       restored["animations.enabled"] = restored_anim
+    end
+    if restored_mb ~= nil then
+      restored["decoration.motion_blur.enabled"] = restored_mb
+    end
+    if restored_glow ~= nil then
+      restored["decoration.glow.enabled"] = restored_glow
     end
     hl.config(nested_config(restored))
     game_mode.restore = nil
@@ -564,11 +755,11 @@ hl.window_rule({ match = { class = [[.*]] }, opacity = "1.0 1.0" })
 -- Tiled windows sit in a 10 px grid; drop shadows belong to floating windows
 -- so shadows never bleed across tiled gaps.
 hl.window_rule({ name = "tiled-no-shadow", match = { float = false }, no_shadow = true })
-hl.window_rule({ match = { class = [[1[pP]assword]] }, float = true, center = true, size = { 875, 600 }, no_screen_share = true })
+hl.window_rule({ match = { class = [[1[pP]assword]] }, float = true, center = true, size = { 875, 600 }, no_screen_share = true, dim_around = true })
 -- Folio's Space preview.
 hl.window_rule({ match = { class = [[^folio-preview$]] }, float = true, center = true, size = "monitor_w*0.6 monitor_h*0.7" })
 hl.window_rule({ match = { class = [[localsend_app]] }, float = true, center = true, size = { 875, 600 } })
 hl.window_rule({ match = { class = [[org\.gnome\.Calculator]] }, float = true })
 hl.window_rule({ match = { class = [[(imv|mpv)]] }, float = true, center = true })
 hl.window_rule({ match = { class = [[(google-chrome|brave-(browser|origin))]], title = [[^Notification.*]] }, float = true, no_initial_focus = true, pin = true })
-hl.window_rule({ match = { class = [[(vlc|mpv|imv|zoom)]] }, opacity = "1 1" })
+hl.window_rule({ match = { class = [[(vlc|mpv|imv|zoom)]] }, opacity = "1 1", no_dim = true })
