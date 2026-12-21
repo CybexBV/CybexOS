@@ -3,11 +3,10 @@ import QtQuick
 import "../Common"
 import "../Common/Format.js" as Format
 
-// The ribbon means the microphone is open. No animation or frame timer
-// survives release. A static trace also works on software-rendered desktops.
+// The composer and working view share this wave. No animation or frame timer
+// runs while inactive. A static trace also works on software-rendered desktops.
 Item {
     id: root
-    objectName: "assistantRibbon"
     required property real level
     required property bool running
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software

@@ -700,9 +700,15 @@ def main():
             session.ipc("close")
             session.ipc("clearDraft")
             session.ipc("compose")
-            panel = session.wait(lambda: (lambda p: p if p.get("visible") and p["height"] > 0 else None)(
-                session.item("assistantPanel")), "the panel")
-            assert abs(panel["x"] + panel["width"] / 2 - 720) <= 1, panel
+            # mapToItem includes the opening scale animation. Wait for the
+            # panel to reach its final position before checking its bounds.
+            def centered_panel():
+                panel = session.item("assistantPanel")
+                if panel.get("visible") and panel["height"] > 0 and abs(panel["x"] + panel["width"] / 2 - 720) <= 1:
+                    return panel
+                return None
+
+            panel = session.wait(centered_panel, "the panel centered on the screen")
             assert 800 <= panel["y"] + panel["height"] < 900, panel
             session.ipc("toast", "Backup finished")
             session.wait(lambda: session.ipc("toasts") == "1", "the toast")
