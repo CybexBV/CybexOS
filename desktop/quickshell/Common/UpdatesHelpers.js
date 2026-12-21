@@ -7,11 +7,12 @@ function pending(request) {
     return ["queued", "running", "unknown"].includes((request || {}).state);
 }
 
-// Status starts a Python CLI, even when there is nothing to update. Keep
-// progress responsive while it is visible or work is pending, and retain the
-// fast cadence until a trial boot has been confirmed.
+// Status starts a Python CLI, even when there is nothing to update. While
+// closed and idle, FileView watchers on /var/lib/cybexos catch state changes
+// without periodic polling; keep the 2 s cadence while visible, active or
+// awaiting trial-boot confirmation.
 function statusPollInterval(appOpen, runActive, state) {
-    return appOpen || runActive || state === "awaiting-login" ? 2000 : 30000;
+    return appOpen || runActive || state === "awaiting-login" ? 2000 : 0;
 }
 
 function validSources(value) {
