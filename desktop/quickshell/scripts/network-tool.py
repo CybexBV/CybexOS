@@ -21,6 +21,7 @@ from secrets import choice as secure_choice
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -562,13 +563,17 @@ def selected_band(record: dict[str, str]) -> str:
     return "auto"
 
 
-def get_profile_detail(summary: dict[str, Any]) -> dict[str, Any]:
+_NM_BUS = "org.freedesktop.NetworkManager"
+_NM_CONNECTION_IFACE = _NM_BUS + ".Settings.Connection"
+_NM_DEVICE_IFACE = _NM_BUS + ".Device"
+_NM_ACTIVE_IFACE = _NM_BUS + ".Connection.Active"
+_NM_DBUS_LIMIT = 4194304
+_NM_DBUS_BATCH = 32
+_NM_ACTIVE_STATE_RANK = {2: 4, 1: 3, 3: 2}
+
+
+def _profile_from_record(summary: dict[str, Any], record: dict[str, str]) -> dict[str, Any]:
     profile_uuid = require_uuid(summary.get("uuid"))
-    result = run([
-        "nmcli", "-t", "--escape", "yes", "-f", PROFILE_FIELDS,
-        "connection", "show", "uuid", profile_uuid,
-    ], label=f"profile {summary.get('name') or profile_uuid}")
-    record = detail_record(result.stdout)
     connection_type = record.get("connection.type", summary.get("connectionType", ""))
     eap = split_dns(record.get("802-1x.eap", ""))
     profile = {
@@ -603,6 +608,255 @@ def get_profile_detail(summary: dict[str, Any]) -> dict[str, Any]:
     return profile
 
 
+def get_profile_detail(summary: dict[str, Any]) -> dict[str, Any]:
+    profile_uuid = require_uuid(summary.get("uuid"))
+    result = run([
+        "nmcli", "-t", "--escape", "yes", "-f", PROFILE_FIELDS,
+        "connection", "show", "uuid", profile_uuid,
+    ], label=f"profile {summary.get('name') or profile_uuid}")
+    return _profile_from_record(summary, detail_record(result.stdout))
+
+
+def _dbus_enabled() -> bool:
+    return os.environ.get("CYBEXOS_NETWORK_NO_DBUS", "").strip().lower() not in ("1", "true", "yes")
+
+
+def _dbus_dns_list(cfg: dict[str, Any], family: int) -> list[str]:
+    dns_data = cfg.get("dns-data")
+    if isinstance(dns_data, list) and dns_data:
+        return [str(item) for item in dns_data if item]
+    legacy_dns = cfg.get("dns")
+    if not isinstance(legacy_dns, list):
+        return []
+    servers: list[str] = []
+    for entry in legacy_dns:
+        if family == 4:
+            servers.append(socket.inet_ntop(socket.AF_INET, struct.pack("=I", int(entry))))
+        elif family == 6 and isinstance(entry, (list, tuple, bytes, bytearray)) and len(entry) == 16:
+            servers.append(socket.inet_ntop(socket.AF_INET6, bytes(entry)))
+    return servers
+
+
+def _build_dbus_physical_profiles(
+    conn_paths: list[str],
+    devices_map: dict[str, dict[str, Any]],
+    actives_map: dict[str, dict[str, Any]],
+    settings_by_path: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    actives_by_uuid: dict[str, dict[str, Any]] = {}
+    for active in actives_map.values():
+        uuid = str(active.get("Uuid") or "")
+        if not uuid:
+            continue
+        state = int(active.get("State", 0))
+        if state == 4:  # NM_ACTIVE_CONNECTION_STATE_DEACTIVATED
+            continue
+        rank = _NM_ACTIVE_STATE_RANK.get(state, 0)
+        prev = actives_by_uuid.get(uuid)
+        if prev is None or rank > _NM_ACTIVE_STATE_RANK.get(int(prev.get("State", 0)), 0):
+            actives_by_uuid[uuid] = active
+
+    profiles: list[dict[str, Any]] = []
+    for obj_path in conn_paths:
+        settings = settings_by_path.get(obj_path) or {}
+        conn = settings.get("connection")
+        if not isinstance(conn, dict):
+            continue
+        connection_type = str(conn.get("type") or "")
+        if connection_type not in PHYSICAL_TYPES:
+            continue
+        profile_uuid = str(conn.get("uuid") or "")
+        if not UUID_RE.fullmatch(profile_uuid):
+            return None
+        active_obj = actives_by_uuid.get(profile_uuid)
+        device = ",".join(
+            str(devices_map[dp].get("Interface") or "")
+            for dp in (active_obj.get("Devices") or () if active_obj else ())
+            if dp in devices_map and devices_map[dp].get("Interface")
+        )
+        ip4 = settings.get("ipv4") if isinstance(settings.get("ipv4"), dict) else {}
+        ip6 = settings.get("ipv6") if isinstance(settings.get("ipv6"), dict) else {}
+        wireless = settings.get("802-11-wireless") if isinstance(settings.get("802-11-wireless"), dict) else {}
+        wsec = (settings.get("802-11-wireless-security")
+                if isinstance(settings.get("802-11-wireless-security"), dict) else {})
+        eap_sec = settings.get("802-1x") if isinstance(settings.get("802-1x"), dict) else {}
+        raw_ssid = wireless.get("ssid")
+        if isinstance(raw_ssid, (list, tuple, bytes, bytearray)):
+            ssid = bytes(raw_ssid).decode("utf-8", "replace")
+        elif isinstance(raw_ssid, str):
+            ssid = raw_ssid
+        else:
+            ssid = ""
+        band = str(wireless.get("band") or "")
+        channel = int(wireless.get("channel") or 0)
+        raw_eap = eap_sec.get("eap")
+        eap = [str(method) for method in raw_eap if method] if isinstance(raw_eap, (list, tuple)) else []
+        profile = {
+            "name": str(conn.get("id") or ""),
+            "uuid": profile_uuid,
+            "connectionType": connection_type,
+            "type": PHYSICAL_TYPES[connection_type],
+            "interface": str(conn.get("interface-name") or ""),
+            "device": device,
+            "active": bool(device),
+            "master": str(conn.get("master") or ""),
+            "slaveType": str(conn.get("slave-type") or ""),
+            "controller": str(conn.get("controller") or ""),
+            "portType": str(conn.get("port-type") or ""),
+            "ipv4Method": str(ip4.get("method") or ""),
+            "ipv4Dns": _dbus_dns_list(ip4, 4),
+            "ipv4IgnoreAutoDns": bool(ip4.get("ignore-auto-dns", False)),
+            "ipv6Method": str(ip6.get("method") or ""),
+            "ipv6Dns": _dbus_dns_list(ip6, 6),
+            "ipv6IgnoreAutoDns": bool(ip6.get("ignore-auto-dns", False)),
+            "ssid": ssid,
+            "band": band,
+            "channel": channel,
+            "selectedBand": selected_band({"802-11-wireless.band": band,
+                                           "802-11-wireless.channel": str(channel)}),
+            "hidden": bool(wireless.get("hidden", False)),
+            "security": str(wsec.get("key-mgmt") or ""),
+            "eap": eap,
+            "certificateEnterprise": any(method.lower() == "tls" for method in eap),
+        }
+        profile["standalone"] = not any((profile["master"], profile["slaveType"],
+                                          profile["controller"], profile["portType"]))
+        profiles.append(profile)
+        if len(profiles) > 128:
+            raise ToolError("too_many_profiles", "Too many physical network profiles to update safely")
+    return profiles
+
+
+def physical_profiles_dbus() -> list[dict[str, Any]] | None:
+    """Read all physical profiles in one pipelined Unix-socket D-Bus batch.
+
+    Never requests secrets (GetSecrets). Returns None on any bus/wire error so
+    physical_profiles() falls back cleanly to nmcli.
+    """
+    address = os.environ.get("DBUS_SYSTEM_BUS_ADDRESS")
+    if address:
+        if not address.startswith("unix:path=") or "," in address or ";" in address:
+            return None
+        bus_path = address[len("unix:path="):]
+    else:
+        bus_path = "/run/dbus/system_bus_socket"
+    script_dir = str(Path(__file__).resolve().parent)
+    added_path = False
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+        added_path = True
+    try:
+        from system_settings_region import DBUS_TIMEOUT, _method_call, _read_message
+    except ImportError:
+        return None
+    finally:
+        if added_path and script_dir in sys.path:
+            sys.path.remove(script_dir)
+
+    deadline = time.monotonic() + DBUS_TIMEOUT
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC) as conn:
+            conn.settimeout(DBUS_TIMEOUT)
+            conn.connect(bus_path)
+            conn.sendall(b"\0AUTH EXTERNAL " + str(os.getuid()).encode().hex().encode() + b"\r\n")
+            reply = b""
+            while not reply.endswith(b"\r\n"):
+                chunk = conn.recv(512)
+                if not chunk or len(reply) > 512:
+                    return None
+                reply += chunk
+            if not reply.startswith(b"OK "):
+                return None
+            conn.sendall(
+                b"BEGIN\r\n"
+                + _method_call(1, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                               "org.freedesktop.DBus", "Hello")
+                + _method_call(2, _NM_BUS, "/org/freedesktop",
+                               "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+            )
+            managed = None
+            while managed is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                conn.settimeout(remaining)
+                kind, fields, body = _read_message(conn, limit=_NM_DBUS_LIMIT)
+                serial = fields.get(5)
+                if kind == 3 and serial in (1, 2):
+                    return None
+                if kind == 2 and serial == 2:
+                    if len(body) != 1 or not isinstance(body[0], dict):
+                        return None
+                    managed = body[0]
+            conn_paths: list[str] = []
+            devices_map: dict[str, dict[str, Any]] = {}
+            actives_map: dict[str, dict[str, Any]] = {}
+            for obj_path, ifaces in managed.items():
+                if not isinstance(ifaces, dict):
+                    continue
+                if _NM_CONNECTION_IFACE in ifaces:
+                    conn_paths.append(obj_path)
+                if _NM_DEVICE_IFACE in ifaces and isinstance(ifaces[_NM_DEVICE_IFACE], dict):
+                    devices_map[obj_path] = ifaces[_NM_DEVICE_IFACE]
+                if _NM_ACTIVE_IFACE in ifaces and isinstance(ifaces[_NM_ACTIVE_IFACE], dict):
+                    actives_map[obj_path] = ifaces[_NM_ACTIVE_IFACE]
+            settings_by_path: dict[str, dict[str, Any]] = {}
+            next_serial = 3
+            for start in range(0, len(conn_paths), _NM_DBUS_BATCH):
+                chunk = conn_paths[start:start + _NM_DBUS_BATCH]
+                pending: dict[int, str] = {}
+                burst = bytearray()
+                for obj_path in chunk:
+                    pending[next_serial] = obj_path
+                    burst += _method_call(next_serial, _NM_BUS, obj_path, _NM_CONNECTION_IFACE, "GetSettings")
+                    next_serial += 1
+                conn.sendall(burst)
+                received = 0
+                while received < len(pending):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return None
+                    conn.settimeout(remaining)
+                    kind, fields, body = _read_message(conn, limit=_NM_DBUS_LIMIT)
+                    serial = fields.get(5)
+                    if serial not in pending:
+                        continue
+                    if kind == 3:
+                        return None
+                    if kind == 2:
+                        if len(body) != 1 or not isinstance(body[0], dict):
+                            return None
+                        settings_by_path[pending[serial]] = body[0]
+                        received += 1
+        return _build_dbus_physical_profiles(conn_paths, devices_map, actives_map, settings_by_path)
+    except ToolError:
+        raise
+    except (OSError, ValueError, UnicodeError, struct.error, IndexError, KeyError, TypeError, RecursionError):
+        return None
+
+
+def _batch_nmcli_records(summaries: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """Fetch multiple profiles in one nmcli call when supported by nmcli."""
+    argv = ["nmcli", "-t", "--escape", "yes", "-m", "multiline", "-f", PROFILE_FIELDS, "connection", "show"]
+    for summary in summaries:
+        argv += ["uuid", require_uuid(summary.get("uuid"))]
+    result = run(argv, label="NetworkManager profile details", check=False)
+    if result.returncode != 0 or not result.stdout.strip():
+        return {}
+    try:
+        raw_records = multiline_records(result.stdout, "connection.id")
+    except ToolError:
+        return {}
+    by_uuid: dict[str, dict[str, str]] = {}
+    for raw in raw_records:
+        flat = {key: ",".join(values) if len(values) > 1 else values[0]
+                for key, values in raw.items() if values}
+        uuid = flat.get("connection.uuid", "")
+        if uuid:
+            by_uuid[uuid] = flat
+    return by_uuid
+
+
 def connection_list_command() -> list[str]:
     return ["nmcli", "-t", "--escape", "yes", "-m", "multiline", "-f",
             CONNECTION_FIELDS, "connection", "show"]
@@ -614,11 +868,36 @@ def profile_summaries() -> list[dict[str, Any]]:
 
 
 def physical_profiles() -> list[dict[str, Any]]:
+    if _dbus_enabled():
+        fast = physical_profiles_dbus()
+        if fast is not None:
+            return fast
     summaries = [profile for profile in profile_summaries()
                  if profile.get("connectionType") in PHYSICAL_TYPES]
     if len(summaries) > 128:
         raise ToolError("too_many_profiles", "Too many physical network profiles to update safely")
-    return [get_profile_detail(profile) for profile in summaries]
+    if not summaries:
+        return []
+    if len(summaries) == 1:
+        return [get_profile_detail(summaries[0])]
+    batched = _batch_nmcli_records(summaries)
+    if len(batched) == len(summaries) and all(s.get("uuid") in batched for s in summaries):
+        return [_profile_from_record(summary, batched[summary["uuid"]]) for summary in summaries]
+    missing = [summary for summary in summaries if summary.get("uuid") not in batched]
+    fetched: dict[str, dict[str, Any]] = {}
+    if len(missing) == 1:
+        item = missing[0]
+        fetched[item["uuid"]] = get_profile_detail(item)
+    elif missing:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(missing))) as executor:
+            futures = [(summary["uuid"], executor.submit(get_profile_detail, summary)) for summary in missing]
+            for uuid, future in futures:
+                fetched[uuid] = future.result()
+    return [
+        _profile_from_record(summary, batched[summary["uuid"]])
+        if summary.get("uuid") in batched else fetched[summary["uuid"]]
+        for summary in summaries
+    ]
 
 
 def bool_value(value: Any) -> bool:

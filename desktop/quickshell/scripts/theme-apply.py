@@ -39,6 +39,12 @@ import theme_folio
 # later in Software starts in the current theme.
 TARGETS = (theme_kitty, theme_hyprland, theme_gtk, theme_qt, theme_hyprlock, theme_ghostty, theme_alacritty, theme_foot,
            theme_omasnap, theme_folio)
+_CONCURRENT_LANES = (
+    (theme_gtk,),
+    (theme_kitty, theme_ghostty),
+    (theme_hyprland,),
+    (theme_qt,),
+)
 TOKENS_FILE = 'tokens.json'
 MAX_INPUT = 65536
 
@@ -77,6 +83,7 @@ def write_if_changed(directory, name, content):
 
 def run_targets(tokens, directory, reload, force):
     report = {}
+    pending_reloads = []
     for target in TARGETS:
         entry = {'changed': False, 'error': None}
         report[target.NAME] = entry
@@ -86,9 +93,48 @@ def run_targets(tokens, directory, reload, force):
                 changed = write_if_changed(directory, name, content) or changed
             entry['changed'] = changed
             if reload and (changed or force):
-                target.reload(tokens, directory)
+                pending_reloads.append(target)
         except Exception as error:  # one target never stops the others
             entry['error'] = str(error) or type(error).__name__
+    pending_set = set(pending_reloads)
+    lanes = []
+    assigned = set()
+    for lane in _CONCURRENT_LANES:
+        active = [target for target in lane if target in pending_set]
+        if active:
+            lanes.append(active)
+            assigned.update(active)
+    for target in pending_reloads:
+        if target not in assigned:
+            try:
+                target.reload(tokens, directory)
+            except Exception as error:  # one target never stops the others
+                report[target.NAME]['error'] = str(error) or type(error).__name__
+    if len(lanes) == 1:
+        for target in lanes[0]:
+            try:
+                target.reload(tokens, directory)
+            except Exception as error:
+                report[target.NAME]['error'] = str(error) or type(error).__name__
+    elif len(lanes) > 1:
+        import threading
+        errors = {}
+
+        def _run_lane(targets):
+            for tgt in targets:
+                try:
+                    tgt.reload(tokens, directory)
+                except Exception as error:  # one target never stops the others
+                    errors[tgt.NAME] = str(error) or type(error).__name__
+
+        threads = [threading.Thread(target=_run_lane, args=(lane,)) for lane in lanes[1:]]
+        for thread in threads:
+            thread.start()
+        _run_lane(lanes[0])
+        for thread in threads:
+            thread.join()
+        for name, message in errors.items():
+            report[name]['error'] = message
     return report
 
 

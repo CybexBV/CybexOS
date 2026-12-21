@@ -16,7 +16,7 @@ function fixture() {
     return {
         directory,
         bin,
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DBUS_SYSTEM_BUS_ADDRESS: "unix:path=/nonexistent" },
         cleanup() { fs.rmSync(directory, { recursive: true, force: true }); }
     };
 }

@@ -127,12 +127,14 @@ class History:
         # The one conversation deleted last, for Undo.
         self.deleted = None
         self.mode = DEFAULT_RETENTION
+        self._summary_cache = {}
 
     # ---- storage -----------------------------------------------------------
 
     def load(self, interrupted):
         """Reads every stored conversation. A turn that was still running when
         the service stopped is marked with `interrupted` (status, error, kind)."""
+        self._summary_cache.clear()
         self.mode = retention(self.read_settings())
         if not self.directory.is_dir():
             return
@@ -180,6 +182,7 @@ class History:
                 continue
             if index >= MAX_CONVERSATIONS or (self.mode == "month" and record["updatedAt"] < cutoff):
                 del self.records[record["id"]]
+                self._summary_cache.pop(record["id"], None)
                 self._unlink(record["id"])
                 changed = True
         if self.mode == "session" and self.directory.is_dir():
@@ -211,6 +214,7 @@ class History:
             record["title"] = collapse((record.get("routine") or {}).get("title") or turn.prompt, MAX_TITLE)
         record["turns"].append(self.entry(turn))
         record["updatedAt"] = turn.started_at
+        self._summary_cache.pop(record["id"], None)
         self.write(record)
 
     def finish(self, record, turn):
@@ -220,6 +224,7 @@ class History:
                 record["turns"][index] = self.entry(turn)
                 break
         record["updatedAt"] = max(record["updatedAt"], turn.finished_at or now_ms())
+        self._summary_cache.pop(record["id"], None)
         self.write(record)
 
     def set_session(self, record, session):
@@ -232,6 +237,7 @@ class History:
         record = self.records.pop(identifier, None)
         if record is None:
             return None
+        self._summary_cache.pop(identifier, None)
         self._unlink(identifier)
         self.deleted = record
         return record
@@ -242,12 +248,14 @@ class History:
             return None
         self.deleted = None
         self.records[identifier] = record
+        self._summary_cache.pop(identifier, None)
         self.write(record)
         return record
 
     def clear(self):
         self.records = {}
         self.deleted = None
+        self._summary_cache.clear()
         if self.directory.is_dir():
             for path in list(self.directory.glob("c-*.json")) + list(self.directory.glob(".conversation-*")):
                 with contextlib.suppress(OSError):
@@ -293,9 +301,39 @@ class History:
                 "createdAt": record["createdAt"], "updatedAt": record["updatedAt"],
                 "routine": record.get("routine")}
 
+    def _cached_summary(self, record):
+        turns = record["turns"]
+        last = turns[-1] if turns else None
+        key = (
+            record["id"],
+            record["updatedAt"],
+            len(turns),
+            last["status"] if last else None,
+            id(last) if last is not None else 0,
+            record["title"],
+        )
+        cached = self._summary_cache.get(record["id"])
+        if cached is not None and cached[0] == key:
+            return cached[1].copy()
+        row = self.summary(record, None)
+        self._summary_cache[record["id"]] = (key, row)
+        return row.copy()
+
     def summaries(self, query="", live=None):
         """`live` is the running turns' snapshots (one, or a list)."""
         lives = [live] if isinstance(live, dict) else [item for item in live or [] if item]
-        running = {item.get("conversation"): item for item in lives}
+        running = {item.get("conversation"): item for item in lives} if lives else None
         rows = sorted(self.records.values(), key=lambda record: record["updatedAt"], reverse=True)
-        return [self.summary(record, running.get(record["id"])) for record in rows if self.matches(record, query)]
+        if not query:
+            if not running:
+                return [self._cached_summary(record) for record in rows]
+            return [
+                self.summary(record, running[record["id"]])
+                if record["id"] in running else self._cached_summary(record)
+                for record in rows
+            ]
+        return [
+            self.summary(record, running[record["id"]])
+            if running and record["id"] in running else self._cached_summary(record)
+            for record in rows if self.matches(record, query)
+        ]

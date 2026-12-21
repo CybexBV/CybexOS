@@ -30,6 +30,8 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
+import time
 
 from . import policy
 from .history import MONTH_MS, retention
@@ -38,6 +40,10 @@ from .protocol import LOG, encode, now_ms, write_atomic, write_private
 
 MAX_ENTRIES = 1000
 MAX_BLOB = policy.MAX_SNAPSHOT
+# Only trust lstat-keyed memos once both mtime and ctime are safely older than
+# coarse filesystem timestamp granularity (100 ms) so same-tick writes are never
+# masked.
+RACY_NS = 100_000_000
 SETTINGS_FILE = ".config/cybexos/shell.json"
 PLUGINS = ".local/share/cybexos/plugins"
 # Ignore the schema number and retired placement keys in older snapshots.
@@ -116,6 +122,16 @@ class ChangeLog:
         self.entries = []
         self.blobs = {}
         self.mode = "month"
+        self._digest_cache = {}
+        self._settings_cache = None
+
+    def _invalidate_caches(self, paths=None):
+        if paths is None:
+            self._digest_cache.clear()
+        else:
+            for path in paths:
+                self._digest_cache.pop(path, None)
+        self._settings_cache = None
 
     # ---- storage -----------------------------------------------------------
 
@@ -127,6 +143,7 @@ class ChangeLog:
         return self.directory / "blobs" / name
 
     def load(self):
+        self._invalidate_caches()
         self.mode = retention(self.read_settings())
         data = policy.read_json(self.index)
         entries = data.get("entries") if isinstance(data.get("entries"), list) else []
@@ -214,6 +231,7 @@ class ChangeLog:
             self._drop_blobs(entry)
         self.entries = []
         self.blobs = {}
+        self._invalidate_caches()
         with contextlib.suppress(OSError):
             self.index.unlink()
         folder = self.directory / "blobs"
@@ -253,6 +271,7 @@ class ChangeLog:
 
     def from_snapshots(self, turn, snapshots):
         """Entries for what the turn's watched files show; added to the log."""
+        self._invalidate_caches(snapshots.after.keys())
         added = []
         plugins = {}
         for path in sorted(snapshots.after):
@@ -295,7 +314,108 @@ class ChangeLog:
         return next((entry for entry in self.entries if entry["id"] == identifier), None)
 
     def current_settings(self):
-        return read_settings_file(self.settings_path)
+        path = self.settings_path
+        try:
+            status = os.lstat(path)
+        except FileNotFoundError:
+            self._settings_cache = None
+            return {}
+        except OSError:
+            self._settings_cache = None
+            return None
+        if not stat.S_ISREG(status.st_mode):
+            self._settings_cache = None
+            return read_settings_file(path)
+        key = (status.st_dev, status.st_ino, status.st_mtime_ns, status.st_ctime_ns, status.st_size)
+        now_ns = time.time_ns()
+        racy_clean = (now_ns - status.st_mtime_ns > RACY_NS) and (now_ns - status.st_ctime_ns > RACY_NS)
+        if racy_clean and self._settings_cache is not None and self._settings_cache[0] == key:
+            cached = self._settings_cache[1]
+            return dict(cached) if isinstance(cached, dict) else cached
+        value = read_settings_file(path)
+        if racy_clean:
+            try:
+                after = os.lstat(path)
+                after_key = (after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns, after.st_size)
+                if after_key == key:
+                    self._settings_cache = (key, dict(value) if isinstance(value, dict) else value)
+                else:
+                    self._settings_cache = None
+            except OSError:
+                self._settings_cache = None
+        else:
+            self._settings_cache = None
+        return value
+
+    def _file_digest(self, path):
+        """sha256 hex of a regular file <= MAX_BLOB, None when absent, or UNSNAPSHOTTABLE.
+
+        Always checks os.lstat + S_ISREG + size bound so symlinks are never
+        followed, and only reuses the memo when both mtime and ctime are more
+        than 100 ms older than time.time_ns().
+        """
+        try:
+            status = os.lstat(path)
+        except FileNotFoundError:
+            self._digest_cache.pop(path, None)
+            return None
+        except OSError:
+            self._digest_cache.pop(path, None)
+            return policy.UNSNAPSHOTTABLE
+        if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_BLOB:
+            self._digest_cache.pop(path, None)
+            return policy.UNSNAPSHOTTABLE
+        key = (status.st_dev, status.st_ino, status.st_mtime_ns, status.st_ctime_ns, status.st_size)
+        now_ns = time.time_ns()
+        racy_clean = (now_ns - status.st_mtime_ns > RACY_NS) and (now_ns - status.st_ctime_ns > RACY_NS)
+        if racy_clean:
+            cached = self._digest_cache.get(path)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+        else:
+            self._digest_cache.pop(path, None)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            self._digest_cache.pop(path, None)
+            return None
+        except OSError:
+            self._digest_cache.pop(path, None)
+            return policy.UNSNAPSHOTTABLE
+        try:
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size > MAX_BLOB:
+                os.close(fd)
+                self._digest_cache.pop(path, None)
+                return policy.UNSNAPSHOTTABLE
+            hasher = hashlib.sha256()
+            total = 0
+            with os.fdopen(fd, "rb", closefd=True) as stream:
+                fd = -1
+                while True:
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_BLOB:
+                        self._digest_cache.pop(path, None)
+                        return policy.UNSNAPSHOTTABLE
+                    hasher.update(chunk)
+        except OSError:
+            if fd >= 0:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+            self._digest_cache.pop(path, None)
+            return policy.UNSNAPSHOTTABLE
+        hex_digest = hasher.hexdigest()
+        opened_key = (opened.st_dev, opened.st_ino, opened.st_mtime_ns, opened.st_ctime_ns, opened.st_size)
+        if racy_clean and opened_key == key:
+            if len(self._digest_cache) >= MAX_ENTRIES * 4:
+                self._digest_cache.clear()
+            self._digest_cache[path] = (key, hex_digest)
+        else:
+            self._digest_cache.pop(path, None)
+        return hex_digest
 
     def _holds(self, entry, settings, exists):
         """Whether what the entry changed still holds the value it left."""
@@ -310,8 +430,8 @@ class ChangeLog:
             for item in entry.get("files") or []:
                 # A file that became a link, a folder, unreadable or too
                 # large no longer holds what the entry left.
-                state = policy.file_state(item["path"])
-                if state is policy.UNSNAPSHOTTABLE or state_digest(state) != item.get("afterHash"):
+                current = self._file_digest(item["path"])
+                if current is policy.UNSNAPSHOTTABLE or current != item.get("afterHash"):
                     return False
             return True
         if kind == "routine":
@@ -365,6 +485,7 @@ class ChangeLog:
     def undo_local(self, entry):
         """Undoes a setting, file or plugin entry. Returns "" or why it was left alone."""
         if entry["kind"] == "setting":
+            self._settings_cache = None
             settings = self.current_settings()
             if settings is None:
                 return "Your settings file could not be read."
@@ -381,9 +502,12 @@ class ChangeLog:
                 write_atomic(str(self.settings_path), data, mode)
             except OSError as error:
                 return str(error)
+            self._settings_cache = None
             return ""
         plugins = os.path.join(self.home, PLUGINS)
-        for item in entry.get("files") or []:
+        items = entry.get("files") or []
+        self._invalidate_caches(item["path"] for item in items if isinstance(item, dict) and "path" in item)
+        for item in items:
             path = item["path"]
             try:
                 if item.get("blob"):

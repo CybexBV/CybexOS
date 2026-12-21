@@ -495,6 +495,71 @@ class ChangeLogTest(unittest.TestCase):
         self.assertEqual(self.log.undo_local(entry), "")
         self.assertEqual(notes.read_text(), "before")
 
+    def test_racy_safe_digest_and_settings_memo_respect_window_and_symlinks(self):
+        import os
+        import time
+
+        notes = self.home / "memo.txt"
+        notes.write_text("before")
+        entries = self.turn_writing("t-1", values={"bar": "transparent"}, files={notes: "alpha!"})
+        entry = next(item for item in entries if item["kind"] == "file")
+        # Within the 100 ms racy window, even a same-size edit with restored mtime
+        # is never masked by the memo.
+        st = notes.stat()
+        notes.write_text("OMEGA!")
+        os.utime(notes, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(self.status()[entry["id"]]["status"], "changed")
+
+        # Restore expected content and age past the 100 ms racy window.
+        notes.write_text("alpha!")
+        time.sleep(0.12)
+        self.assertEqual(self.status()[entry["id"]]["status"], "applied")
+        self.assertIn(str(notes), self.log._digest_cache)
+        # Cached hit must not re-open the file when unchanged.
+        with patch("os.open", side_effect=AssertionError("expected digest cache hit")):
+            self.assertEqual(self.status()[entry["id"]]["status"], "applied")
+
+        # Replacing a cached file with a symlink is immediately rejected via lstat.
+        target = self.home / "target.txt"
+        target.write_text("alpha!")
+        notes.unlink()
+        notes.symlink_to(target)
+        self.assertEqual(self.status()[entry["id"]]["status"], "changed")
+
+        # Mutating the dict returned by current_settings() never corrupts the memo.
+        first = self.log.current_settings()
+        first["bar"] = "corrupted"
+        self.assertEqual(self.log.current_settings()["bar"], "transparent")
+
+    def test_history_summary_cache_invalidates_and_never_caches_live(self):
+        from cybexos_assistant import history
+
+        store = history.History(self.root / "conversations", lambda: {"assistantHistory": "forever"})
+        record = store.create("claude")
+        turn = Turn("t-1", "claude", "First question", self.home, set(), lambda *args: None)
+        turn.status = "running"
+        store.begin(record, turn)
+
+        live_row = store.summaries(live={"id": "t-1", "conversation": record["id"],
+                                         "status": "running", "step": "Reading files"})[0]
+        self.assertEqual((live_row["status"], live_row["preview"]), ("running", "Reading files"))
+        # Non-live call must not return the live step preview.
+        non_live = store.summaries()[0]
+        self.assertEqual(non_live["preview"], "")
+        # Mutating returned dict must not corrupt the cache.
+        non_live["title"] = "mutated"
+        self.assertEqual(store.summaries()[0]["title"], "First question")
+
+        # Finishing the turn invalidates the cached summary automatically.
+        turn.status = "completed"
+        turn.text = "Done answering."
+        turn.finished_at = turn.started_at + 500
+        store.finish(record, turn)
+        done_row = store.summaries()[0]
+        self.assertEqual((done_row["status"], done_row["preview"]), ("completed", "Done answering."))
+        store.delete(record["id"])
+        self.assertNotIn(record["id"], store._summary_cache)
+
 
 class RoutineScheduleTest(unittest.TestCase):
     def test_next_moments(self):
