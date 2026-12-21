@@ -54,13 +54,18 @@ function M.read(path, validate)
   if not ok then return nil, tostring(result) end
   return result
 end
-local sequence = 0
+local function next_sequence()
+  local seq = (rawget(_G, "__cybexos_workspace_sequence") or 0) + 1
+  _G.__cybexos_workspace_sequence = seq
+  return seq
+end
 local function shell_quote(value) return "'" .. value:gsub("'", "'\\''") .. "'" end
 -- Lua's standard filesystem API has neither lstat nor mkdir. Validate and
--- protect each directory once with the system Python, then do event writes
--- entirely in-process. A random per-directory temporary prefix prevents the
--- predictable .tmp symlink problem. The 0700 owner-checked directory is the
--- privacy boundary; no claim is made about a particular inherited file umask.
+-- protect each directory once (using cybexos-secure-dir when installed,
+-- falling back to Python otherwise), then do writes entirely in-process.
+-- A random per-directory temporary prefix prevents the predictable .tmp
+-- symlink problem. The 0700 owner-checked directory is the privacy boundary;
+-- no claim is made about a particular inherited file umask.
 local directories = rawget(_G, "__cybexos_workspace_directories") or {}
 _G.__cybexos_workspace_directories = directories
 local PREPARE = [[
@@ -80,9 +85,12 @@ try:
 except Exception:
     sys.exit(1)
 ]]
-local function prepare(directory)
+function M.prepare(directory)
   if directories[directory] then return directories[directory] end
-  local pipe = io.popen("python3 -c " .. shell_quote(PREPARE) .. " " .. shell_quote(directory), "r")
+  local qdir = shell_quote(directory)
+  local cmd = "if command -v cybexos-secure-dir >/dev/null 2>&1; then exec cybexos-secure-dir "
+    .. qdir .. "; else exec python3 -c " .. shell_quote(PREPARE) .. " " .. qdir .. "; fi"
+  local pipe = io.popen(cmd, "r")
   if not pipe then return nil, "cannot validate workspace directory" end
   local random = pipe:read(65)
   local ok, reason, code = pipe:close()
@@ -97,17 +105,27 @@ local function prepare(directory)
   directories[directory] = random
   return random
 end
+function M.invalidate(directory)
+  directories[directory] = nil
+end
 function M.write(path, value)
   if not path then return nil, "XDG_RUNTIME_DIR is unavailable" end
   local contents = M.encode(value) .. "\n"
   if #contents > M.MAX_BYTES then return nil, "workspace data exceeds storage bound" end
   local directory = assert(path:match("^(.*)/[^/]+$"))
-  local random, err = prepare(directory)
+  local random, err = M.prepare(directory)
   if not random then return nil, err end
-  sequence = sequence + 1
-  local temporary = directory .. "/.workspace-" .. random .. "-" .. sequence
+  local temporary = directory .. "/.workspace-" .. random .. "-" .. next_sequence()
   local file; file, err = io.open(temporary, "wb")
-  if not file then return nil, err end
+  if not file then
+    -- Self-heal if the runtime directory was removed between warm reloads.
+    directories[directory] = nil
+    random, err = M.prepare(directory)
+    if not random then return nil, err end
+    temporary = directory .. "/.workspace-" .. random .. "-" .. next_sequence()
+    file, err = io.open(temporary, "wb")
+    if not file then return nil, err end
+  end
   local ok, reason = file:write(contents)
   local closed, close_error = file:close()
   if not ok or not closed then os.remove(temporary); return nil, reason or close_error end

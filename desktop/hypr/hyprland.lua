@@ -45,15 +45,24 @@ local displays_ok, displays_error = pcall(require, "displays")
 if not displays_ok then
   _G.__cybexos_displays_error = tostring(displays_error)
 end
+_G.__cybexos_shell_json_cache = {}
 require("input")
 local input_ok, input_error = pcall(require, "input_preferences")
 if not input_ok then _G.__cybexos_input_error = tostring(input_error) end
-require("bindings")
--- Personal shortcuts are data, with defaults already registered above. A
--- contained failure stays visible to Settings without blocking the desktop.
+_G.__cybexos_defer_bindings_install = true
+_G.__cybexos_bindings_installed = nil
+local bindings_mod = require("bindings")
+-- Personal shortcuts are data; deferring defaults avoids installing twice
+-- when keybindings.json is present. If keybinding_preferences fails before
+-- bindings are installed, vendor defaults are always restored below.
 local keybindings_ok, keybindings_error = pcall(require, "keybinding_preferences")
+_G.__cybexos_defer_bindings_install = nil
+if rawget(_G, "__cybexos_bindings_installed") ~= true then
+  bindings_mod.install()
+end
 if not keybindings_ok then _G.__cybexos_keybindings_error = tostring(keybindings_error) end
 require("looknfeel")
+_G.__cybexos_shell_json_cache = nil
 require("autostart")
 
 -- The user layer is deliberately last. It is optional and never synthesized

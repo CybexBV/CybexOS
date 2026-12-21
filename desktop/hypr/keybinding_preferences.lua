@@ -4,7 +4,19 @@ local M = { MAX_BYTES = 65536 }
 local json = require("displays")
 local encoder = require("keybinding_json")
 local helpers = require("keybinding_helpers")
-local catalog = require("bindings")
+local workspace_state = require("workspace_state")
+-- If bindings has not been loaded yet, defer its default install so we only
+-- install once (with preferences applied, or defaults if absent/invalid).
+local own_defer = false
+if package.loaded.bindings == nil and rawget(_G, "__cybexos_defer_bindings_install") ~= true then
+  _G.__cybexos_defer_bindings_install = true
+  own_defer = true
+end
+local catalog_ok, catalog = pcall(require, "bindings")
+if not catalog_ok then
+  if own_defer then _G.__cybexos_defer_bindings_install = nil end
+  error(catalog)
+end
 local config = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
 local runtime = os.getenv("XDG_RUNTIME_DIR")
 M.path = config .. "/cybexos/keybindings.json"
@@ -78,21 +90,30 @@ local function publish(state)
   for _, row in ipairs(state.actions) do encoder.array(row.keys); encoder.array(row.defaultKeys) end
   for _, row in ipairs(state.custom) do encoder.array(row.keys) end
   encoder.array(state.actions); encoder.array(state.custom); encoder.array(state.diagnostics)
-  local quote = function(value) return "'" .. value:gsub("'", "'\\''") .. "'" end
+  local encoded = encoder.encode(state) .. "\n"
   local directory = runtime .. "/cybexos"
-  -- Hyprland's SIGCHLD handler can reap a child before Lua collects its
-  -- status, so os.execute and pclose report nil,"No child processes",ECHILD
-  -- even on success (see workspace_state.lua). mktemp prints its path only
-  -- after mkdir succeeded; that path is the completion proof.
-  local prefix = directory .. "/.keybindings-"
-  local pipe = assert(io.popen("mkdir -p -m 700 -- " .. quote(directory) .. " && mktemp -- "
-    .. quote(prefix .. "XXXXXX"), "r"))
-  local temporary = pipe:read("*l")
-  pipe:close()
-  assert(temporary and temporary:sub(1, #prefix) == prefix, "cannot create shortcut state file")
+  local random, err = workspace_state.prepare(directory)
+  assert(random, err or "cannot create shortcut state file")
+  local existing = io.open(M.state_path, "rb")
+  if existing then
+    local current = existing:read(#encoded + 1)
+    existing:close()
+    if current == encoded then return end
+  end
+  local seq = (rawget(_G, "__cybexos_keybindings_seq") or 0) + 1
+  _G.__cybexos_keybindings_seq = seq
+  local temporary = directory .. "/.keybindings-" .. random .. "-" .. seq
+  local file, open_err = io.open(temporary, "wb")
+  if not file then
+    -- Self-heal if the runtime directory was deleted between warm reloads.
+    workspace_state.invalidate(directory)
+    random, err = workspace_state.prepare(directory)
+    assert(random, err or open_err or "cannot create shortcut state file")
+    temporary = directory .. "/.keybindings-" .. random .. "-" .. seq
+    file = assert(io.open(temporary, "wb"))
+  end
   local ok, problem = pcall(function()
-    local file = assert(io.open(temporary, "wb"))
-    local written, reason = file:write(encoder.encode(state) .. "\n")
+    local written, reason = file:write(encoded)
     local closed, close_reason = file:close()
     assert(written and closed, reason or close_reason)
     assert(os.rename(temporary, M.state_path))
@@ -100,16 +121,24 @@ local function publish(state)
   if not ok then os.remove(temporary); error(problem) end
 end
 function M.load()
+  local deferred = rawget(_G, "__cybexos_defer_bindings_install") == true
+  _G.__cybexos_defer_bindings_install = nil
   local ok, document = pcall(read)
   _G.__cybexos_keybindings_error = not ok and tostring(document) or nil
-  local state = helpers.resolve(catalog.actions, ok and document or nil)
-  if ok and document then
+  local resolved_ok, state = pcall(helpers.resolve, catalog.actions, ok and document or nil)
+  if not resolved_ok then
+    _G.__cybexos_keybindings_error = tostring(state)
+    catalog.install()
+    state = helpers.resolve(catalog.actions)
+  elseif ok and document then
     local applied, problem = pcall(catalog.install, state)
     if not applied then
       catalog.install()
       _G.__cybexos_keybindings_error = tostring(problem)
       state = helpers.resolve(catalog.actions)
     end
+  elseif deferred then
+    catalog.install()
   end
   publish(state)
   return state

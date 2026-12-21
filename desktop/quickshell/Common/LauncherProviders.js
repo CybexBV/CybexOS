@@ -413,23 +413,66 @@ function words(value) {
     return String(value || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 }
 
+function isAlnumNeedle(needle) {
+    var len = needle.length;
+    if (len === 0)
+        return false;
+    for (var i = 0; i < len; i++) {
+        var c = needle.charCodeAt(i);
+        if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
+            return false;
+    }
+    return true;
+}
+
+function hasWordPrefixFrom(target, needle, pos) {
+    while (pos !== -1) {
+        if (pos === 0)
+            return true;
+        var prev = target.charCodeAt(pos - 1);
+        if (!((prev >= 97 && prev <= 122) || (prev >= 48 && prev <= 57)))
+            return true;
+        pos = target.indexOf(needle, pos + 1);
+    }
+    return false;
+}
+
+function scoreLower(target, needle, needleAlnum) {
+    if (needle === "")
+        return 1;
+    var pos = target.indexOf(needle);
+    if (pos === -1)
+        return -1;
+    if (pos === 0)
+        return target.length === needle.length ? 10000 : 8000;
+    if (needleAlnum && hasWordPrefixFrom(target, needle, pos))
+        return 6000;
+    return 4000;
+}
+
+function stripDesktopSuffix(value) {
+    var len = value.length;
+    if (len >= 8 && value.indexOf(".desktop", len - 8) === len - 8)
+        return value.slice(0, len - 8);
+    return value;
+}
+
 function textScore(value, query) {
     return textScoreForNeedle(value, String(query || "").trim().toLowerCase());
 }
 
 function textScoreForNeedle(value, needle) {
-    var target = String(value || "").toLowerCase();
     if (needle === "")
         return 1;
-    if (target === needle)
-        return 10000;
-    if (target.indexOf(needle) === 0)
-        return 8000;
-    if (words(target).some(function(word) { return word.indexOf(needle) === 0; }))
+    var target = String(value || "").toLowerCase();
+    var pos = target.indexOf(needle);
+    if (pos === -1)
+        return -1;
+    if (pos === 0)
+        return target.length === needle.length ? 10000 : 8000;
+    if (isAlnumNeedle(needle) && hasWordPrefixFrom(target, needle, pos))
         return 6000;
-    if (target.indexOf(needle) !== -1)
-        return 4000;
-    return -1;
+    return 4000;
 }
 
 function appScore(app, query, usageBoost) {
@@ -438,47 +481,97 @@ function appScore(app, query, usageBoost) {
     // with history affecting relevance only once the user has typed.
     if (q === "")
         return 1;
-    var name = String(app && app.name || "").toLowerCase();
-    var generic = String(app && app.genericName || "").toLowerCase();
-    var id = String(app && app.id || "").replace(/\.desktop$/i, "").toLowerCase();
-    var keywords = app && app.keywords && typeof app.keywords.join === "function"
-        ? app.keywords.join(" ").toLowerCase() : "";
-    var values = [name, generic, id, keywords];
-    var match = -1;
+    if (!app)
+        return -1;
+    var boost = Number(usageBoost) || 0;
+    var name = app.name ? String(app.name).toLowerCase() : "";
+    var generic = app.genericName ? String(app.genericName).toLowerCase() : "";
+    var id = app.id ? stripDesktopSuffix(String(app.id).toLowerCase()) : "";
     if (name === q || generic === q || id === q)
-        match = 10000;
-    else if (name.indexOf(q) === 0 || generic.indexOf(q) === 0 || id.indexOf(q) === 0)
-        match = 8000;
-    else if (values.some(function(value) {
-        return words(value).some(function(word) { return word.indexOf(q) === 0; });
-    }))
-        match = 6000;
-    else if (values.some(function(value) { return value.indexOf(q) !== -1; }))
-        match = 4000;
-    return match < 0 ? match : match + (Number(usageBoost) || 0);
+        return 10000 + boost;
+    var pName = name.indexOf(q);
+    if (pName === 0)
+        return 8000 + boost;
+    var pGen = generic.indexOf(q);
+    if (pGen === 0)
+        return 8000 + boost;
+    var pId = id.indexOf(q);
+    if (pId === 0)
+        return 8000 + boost;
+    var keywords = "";
+    var kwList = app.keywords;
+    if (kwList && typeof kwList.join === "function") {
+        if (typeof kwList.length === "number") {
+            if (kwList.length === 1)
+                keywords = (kwList[0] === null || kwList[0] === undefined ? "" : String(kwList[0])).toLowerCase();
+            else if (kwList.length > 1)
+                keywords = kwList.join(" ").toLowerCase();
+        } else {
+            keywords = kwList.join(" ").toLowerCase();
+        }
+    }
+    var pKw = keywords === "" ? -1 : keywords.indexOf(q);
+    if (pName === -1 && pGen === -1 && pId === -1 && pKw === -1)
+        return -1;
+    if (isAlnumNeedle(q) && (
+        (pName !== -1 && hasWordPrefixFrom(name, q, pName)) ||
+        (pGen !== -1 && hasWordPrefixFrom(generic, q, pGen)) ||
+        (pId !== -1 && hasWordPrefixFrom(id, q, pId)) ||
+        (pKw !== -1 && hasWordPrefixFrom(keywords, q, pKw))
+    ))
+        return 6000 + boost;
+    return 4000 + boost;
 }
 
 function windowScore(title, windowClass, query, active) {
     var q = String(query || "").toLowerCase();
-    var titleValue = String(title || "").toLowerCase();
-    var classValue = String(windowClass || "").toLowerCase();
     if (q === "")
         return active ? 100 : 1;
+    var titleValue = String(title || "").toLowerCase();
+    var classValue = String(windowClass || "").toLowerCase();
     if (titleValue === q || classValue === q)
         return 10000;
-    if (titleValue.indexOf(q) === 0 || classValue.indexOf(q) === 0)
+    var pTitle = titleValue.indexOf(q);
+    if (pTitle === 0)
         return 8000;
-    if (words(titleValue + " " + classValue).some(function(word) {
-        return word.indexOf(q) === 0;
-    }))
+    var pClass = classValue.indexOf(q);
+    if (pClass === 0)
+        return 8000;
+    if (pTitle === -1 && pClass === -1)
+        return -1;
+    if (isAlnumNeedle(q) && (
+        (pTitle !== -1 && hasWordPrefixFrom(titleValue, q, pTitle)) ||
+        (pClass !== -1 && hasWordPrefixFrom(classValue, q, pClass))
+    ))
         return 6000;
-    if (titleValue.indexOf(q) !== -1 || classValue.indexOf(q) !== -1)
-        return 4000;
-    return -1;
+    return 4000;
 }
 
 function oneLine(value) {
-    return String(value || "").replace(/\s+/g, " ").trim();
+    var s = String(value || "");
+    var len = s.length;
+    if (len === 0)
+        return "";
+    var prevSpace = true;
+    for (var i = 0; i < len; i++) {
+        var c = s.charCodeAt(i);
+        if (c <= 32) {
+            if (c === 32) {
+                if (prevSpace)
+                    return s.replace(/\s+/g, " ").trim();
+                prevSpace = true;
+            } else if (c >= 9 && c <= 13) {
+                return s.replace(/\s+/g, " ").trim();
+            } else {
+                prevSpace = false;
+            }
+        } else if (c === 160 || c >= 0x1680) {
+            return s.replace(/\s+/g, " ").trim();
+        } else {
+            prevSpace = false;
+        }
+    }
+    return prevSpace ? s.slice(0, len - 1) : s;
 }
 
 // The cliphist line is "<id>\t<preview>"; the preview of an image entry reads
@@ -490,7 +583,7 @@ function clipboardDisplay(raw) {
 }
 
 function isClipboardImage(display) {
-    return /binary data/i.test(String(display || ""));
+    return String(display || "").toLowerCase().indexOf("binary data") !== -1;
 }
 
 // A file URL Qt's Image accepts for an absolute path. The characters a URL
@@ -553,59 +646,70 @@ function clipboardPreviewTargets(lines, limit) {
 // minus the entries a pin already shows. `options.previews` maps a cliphist
 // line to its decoded thumbnail; `options.pinDir` is the pins' directory.
 function clipboardRows(lines, query, limit, options) {
-    var max = Math.max(0, Number(limit) || 0);
+    var max = Math.max(0, Math.floor(Number(limit) || 0));
     var opts = options || {};
     var pins = (Array.isArray(opts.pins) || opts.pins instanceof Array) ? opts.pins : [];
     var previews = opts.previews && typeof opts.previews === "object" ? opts.previews : {};
     var pinDir = String(opts.pinDir || "");
+    var needle = String(query || "").trim().toLowerCase();
+    var needleAlnum = needle !== "" && isAlnumNeedle(needle);
+    var needleLen = needle.length;
+    var needleNoSpace = needle !== "" && !/\s/.test(needle);
+    var clipGlyph = providerById("clipboard").glyph;
     var pinnedText = {};
     var pinnedImage = {};
-    var pinned = pins.map(function(pin, index) {
-        var image = pin.kind === "image";
-        if (image)
+    var hasPinnedText = false;
+    var hasPinnedImage = false;
+    var pinned = [];
+    for (var pi = 0; pi < pins.length; pi++) {
+        var pin = pins[pi];
+        var isImg = pin.kind === "image";
+        if (isImg) {
             pinnedImage[pin.source] = true;
-        else
+            hasPinnedImage = true;
+        } else {
             pinnedText[clipboardDisplay(pin.source)] = true;
-        var title = image ? "Pinned image" : pin.preview;
-        var score = textScore(image ? title : pin.preview, query);
-        if (score < 0)
-            return null;
-        var picture = image && pinDir !== ""
+            hasPinnedText = true;
+        }
+        var pinTitle = isImg ? "Pinned image" : pin.preview;
+        var pinTarget = isImg ? "pinned image" : String(pin.preview || "").toLowerCase();
+        var pinScore = scoreLower(pinTarget, needle, needleAlnum);
+        if (pinScore < 0)
+            continue;
+        var picture = isImg && pinDir !== ""
             ? fileUrl(pinDir + "/" + (pin.thumb || pin.file)) : "";
-        return {
+        pinned.push({
             providerId: "clipboard",
             kind: "clipboard",
-            title: title,
+            title: pinTitle,
             subtitle: "Pinned",
-            glyph: image ? "photo" : providerById("clipboard").glyph,
+            glyph: isImg ? "photo" : clipGlyph,
             raw: "",
             pinId: pin.id,
             pinned: true,
-            image: image,
+            image: isImg,
             thumbnail: picture,
-            score: score,
-            sourceIndex: index
-        };
-    }).filter(Boolean).sort(function(a, b) {
-        return b.score - a.score || a.sourceIndex - b.sourceIndex;
-    });
-    var history = ((Array.isArray(lines) || lines instanceof Array) ? lines : []).map(function(raw, index) {
-        var value = String(raw);
-        var tab = value.indexOf("\t");
+            score: pinScore,
+            sourceIndex: pi
+        });
+    }
+    if (pinned.length > 1 && needle !== "") {
+        pinned.sort(function(a, b) {
+            return b.score - a.score || a.sourceIndex - b.sourceIndex;
+        });
+    }
+    if (max === 0)
+        return pinned;
+    var source = (Array.isArray(lines) || lines instanceof Array) ? lines : [];
+    var srcLen = source.length;
+    var makeHistoryRow = function(value, tab, display, image, score, index) {
         var identifier = tab === -1 ? "" : value.slice(0, tab).trim();
-        var display = clipboardDisplay(value);
-        var image = isClipboardImage(display);
-        if (image ? pinnedImage[value] : pinnedText[display])
-            return null;
-        var score = textScore(display, query);
-        if (score < 0)
-            return null;
         return {
             providerId: "clipboard",
             kind: "clipboard",
             title: image ? "Clipboard image" : display,
             subtitle: image ? display : "Clipboard" + (identifier ? " · #" + identifier : ""),
-            glyph: image ? "image" : providerById("clipboard").glyph,
+            glyph: image ? "image" : clipGlyph,
             raw: value,
             pinned: false,
             image: image,
@@ -613,20 +717,128 @@ function clipboardRows(lines, query, limit, options) {
             score: score,
             sourceIndex: index
         };
-    }).filter(Boolean).sort(function(a, b) {
-        return b.score - a.score || a.sourceIndex - b.sourceIndex;
-    }).slice(0, max);
-    return pinned.concat(history);
+    };
+    if (needle === "") {
+        for (var k = 0; k < srcLen && max > 0; k++) {
+            var rawEmpty = String(source[k]);
+            var tabEmpty = rawEmpty.indexOf("\t");
+            var dispEmpty = oneLine(tabEmpty === -1 ? rawEmpty : rawEmpty.slice(tabEmpty + 1));
+            var imgEmpty = dispEmpty.toLowerCase().indexOf("binary data") !== -1;
+            if (imgEmpty ? (hasPinnedImage && pinnedImage[rawEmpty]) : (hasPinnedText && pinnedText[dispEmpty]))
+                continue;
+            pinned.push(makeHistoryRow(rawEmpty, tabEmpty, dispEmpty, imgEmpty, 1, k));
+            max--;
+        }
+        return pinned;
+    }
+    var b0 = [];
+    var b1 = [];
+    var b2 = [];
+    var b3 = [];
+    var c0 = 0;
+    var c1 = 0;
+    var c2 = 0;
+    var c3 = 0;
+    for (var index = 0; index < srcLen; index++) {
+        var value = String(source[index]);
+        var tab = value.indexOf("\t");
+        if (c0 + c1 >= max && needleNoSpace) {
+            var rStart = tab === -1 ? 0 : tab + 1;
+            var rLen = value.length - rStart;
+            if (rLen > needleLen) {
+                var cFirst = value.charCodeAt(rStart);
+                var cLast = value.charCodeAt(value.length - 1);
+                if (cFirst > 32 && cFirst < 127 && cLast > 32 && cLast < 127)
+                    continue;
+            }
+        }
+        var rawDisplay = tab === -1 ? value : value.slice(tab + 1);
+        var display;
+        var displayLower;
+        var pos;
+        if (needleNoSpace) {
+            var rawLower = rawDisplay.toLowerCase();
+            if (rawLower.indexOf(needle) === -1)
+                continue;
+            display = oneLine(rawDisplay);
+            displayLower = display === rawDisplay ? rawLower : display.toLowerCase();
+            pos = displayLower.indexOf(needle);
+            if (pos === -1)
+                continue;
+        } else {
+            display = oneLine(rawDisplay);
+            displayLower = display.toLowerCase();
+            pos = displayLower.indexOf(needle);
+            if (pos === -1)
+                continue;
+        }
+        var image = displayLower.indexOf("binary data") !== -1;
+        if (image ? (hasPinnedImage && pinnedImage[value]) : (hasPinnedText && pinnedText[display]))
+            continue;
+        if (pos === 0) {
+            if (displayLower.length === needleLen) {
+                b0.push([value, tab, display, image, index]);
+                c0++;
+                if (c0 === max)
+                    break;
+            } else if (c0 + c1 < max) {
+                b1.push([value, tab, display, image, index]);
+                c1++;
+            }
+        } else if (c0 + c1 < max) {
+            if (needleAlnum && hasWordPrefixFrom(displayLower, needle, pos)) {
+                if (c0 + c1 + c2 < max) {
+                    b2.push([value, tab, display, image, index]);
+                    c2++;
+                }
+            } else if (c0 + c1 + c2 + c3 < max) {
+                b3.push([value, tab, display, image, index]);
+                c3++;
+            }
+        }
+    }
+    var buckets = [b0, b1, b2, b3];
+    var bucketScores = [10000, 8000, 6000, 4000];
+    var added = 0;
+    for (var bi = 0; bi < 4 && added < max; bi++) {
+        var bucket = buckets[bi];
+        var bScore = bucketScores[bi];
+        for (var j = 0; j < bucket.length && added < max; j++) {
+            var rec = bucket[j];
+            pinned.push(makeHistoryRow(rec[0], rec[1], rec[2], rec[3], bScore, rec[4]));
+            added++;
+        }
+    }
+    return pinned;
 }
 
+var EMOJI_LINE_RE = /^\s*[0-9A-F ]+\s*;\s*fully-qualified\s*#\s*(\S+)\s+E[0-9.]+\s+(.+?)\s*$/;
+
 function parseEmojiData(text) {
+    var raw = String(text || "");
+    var len = raw.length;
     var entries = [];
-    String(text || "").split("\n").forEach(function(line) {
-        var match = line.match(/^\s*[0-9A-F ]+\s*;\s*fully-qualified\s*#\s*(\S+)\s+E[0-9.]+\s+(.+?)\s*$/);
-        if (!match)
-            return;
-        entries.push({ emoji: match[1], name: match[2] });
-    });
+    var lowers = [];
+    var lineStart = 0;
+    while (lineStart <= len) {
+        var lineEnd = raw.indexOf("\n", lineStart);
+        if (lineEnd === -1)
+            lineEnd = len;
+        if (lineEnd > lineStart && raw.charCodeAt(lineStart) !== 35) {
+            var fq = raw.indexOf("fully-qualified", lineStart);
+            if (fq !== -1 && fq < lineEnd) {
+                var match = EMOJI_LINE_RE.exec(raw.slice(lineStart, lineEnd));
+                if (match) {
+                    entries.push({ emoji: match[1], name: match[2] });
+                    lowers.push(match[2].toLowerCase());
+                }
+            }
+        }
+        if (lineEnd === len)
+            break;
+        lineStart = lineEnd + 1;
+    }
+    Object.defineProperty(entries, "_lower", { value: lowers });
     return entries;
 }
 
@@ -635,38 +847,104 @@ function emojiRows(entries, query, limit) {
     if (max === 0)
         return [];
     var source = (Array.isArray(entries) || entries instanceof Array) ? entries : [];
+    var srcLen = source.length;
     var needle = String(query || "").trim().toLowerCase();
-    // textScore has five fixed relevance levels. Retain at most the visible
-    // limit from each, in source order, then materialize just the winning
-    // rows. A broad query must not allocate and sort the whole emoji catalog.
-    var scores = [10000, 8000, 6000, 4000, 1];
-    var buckets = [[], [], [], [], []];
-    for (var index = 0; index < source.length; index++) {
-        var entry = source[index];
-        var score = textScoreForNeedle(entry && entry.name, needle);
-        if (score < 0)
-            continue;
-        var bucket = buckets[scores.indexOf(score)];
-        if (bucket.length < max)
-            bucket.push(index);
-        if (needle === "" && bucket.length === max)
-            break;
+    var emojiGlyph = providerById("emoji").glyph;
+    if (needle === "") {
+        var count = srcLen < max ? srcLen : max;
+        var emptyRows = new Array(count);
+        for (var i = 0; i < count; i++) {
+            var e0 = source[i];
+            emptyRows[i] = {
+                providerId: "emoji",
+                kind: "emoji",
+                title: String(e0 && e0.name || ""),
+                subtitle: "Emoji · press Enter to paste",
+                iconText: String(e0 && e0.emoji || ""),
+                glyph: emojiGlyph,
+                value: String(e0 && e0.emoji || ""),
+                score: 1,
+                sourceIndex: i
+            };
+        }
+        return emptyRows;
     }
-    var selected = [].concat.apply([], buckets).slice(0, max);
-    return selected.map(function(index) {
-        var entry = source[index];
-        return {
-            providerId: "emoji",
-            kind: "emoji",
-            title: String(entry.name || ""),
-            subtitle: "Emoji · press Enter to paste",
-            iconText: String(entry.emoji || ""),
-            glyph: providerById("emoji").glyph,
-            value: String(entry.emoji || ""),
-            score: textScoreForNeedle(entry && entry.name, needle),
-            sourceIndex: index
-        };
-    });
+    var needleAlnum = isAlnumNeedle(needle);
+    var needleLen = needle.length;
+    var lowers = source._lower && source._lower.length === srcLen ? source._lower : null;
+    var b0 = [];
+    var b1 = [];
+    var b2 = [];
+    var b3 = [];
+    var c0 = 0;
+    var c1 = 0;
+    var c2 = 0;
+    var c3 = 0;
+    for (var index = 0; index < srcLen; index++) {
+        var target;
+        if (lowers !== null) {
+            target = lowers[index];
+        } else {
+            var entry = source[index];
+            if (!entry)
+                continue;
+            target = String(entry.name || "").toLowerCase();
+        }
+        if (c0 + c1 >= max) {
+            if (target.length === needleLen && target === needle) {
+                b0.push(index);
+                c0++;
+                if (c0 === max)
+                    break;
+            }
+            continue;
+        }
+        var pos = target.indexOf(needle);
+        if (pos === -1)
+            continue;
+        if (pos === 0) {
+            if (target.length === needleLen) {
+                b0.push(index);
+                c0++;
+                if (c0 === max)
+                    break;
+            } else {
+                b1.push(index);
+                c1++;
+            }
+        } else if (needleAlnum && hasWordPrefixFrom(target, needle, pos)) {
+            if (c0 + c1 + c2 < max) {
+                b2.push(index);
+                c2++;
+            }
+        } else if (c0 + c1 + c2 + c3 < max) {
+            b3.push(index);
+            c3++;
+        }
+    }
+    var rows = [];
+    var buckets = [b0, b1, b2, b3];
+    var bucketScores = [10000, 8000, 6000, 4000];
+    for (var bi = 0; bi < 4 && rows.length < max; bi++) {
+        var bucket = buckets[bi];
+        var bScore = bucketScores[bi];
+        for (var j = 0; j < bucket.length && rows.length < max; j++) {
+            var idx = bucket[j];
+            var item = source[idx];
+            rows.push({
+                providerId: "emoji",
+                kind: "emoji",
+                title: String(item.name || ""),
+                subtitle: "Emoji · press Enter to paste",
+                iconText: String(item.emoji || ""),
+                glyph: emojiGlyph,
+                value: String(item.emoji || ""),
+                score: bScore,
+                sourceIndex: idx
+            });
+        }
+    }
+    return rows;
 }
 
 function cleanString(value, maxLength) {
