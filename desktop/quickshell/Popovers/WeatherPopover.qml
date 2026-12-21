@@ -175,8 +175,20 @@ Surface {
         property string unit: ""
 
         implicitHeight: tileColumn.implicitHeight + Theme.scaled(9) * 2
-        radius: Theme.chipRadius
+        radius: Theme.scaled(12)
         color: Theme.tile
+        border.width: Theme.cardEdgeWidth
+        border.color: Theme.cardEdge
+
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
 
         Accessible.role: Accessible.StaticText
         Accessible.name: tile.label + ", " + tile.value + (tile.unit !== "" ? " " + tile.unit : "")

@@ -223,8 +223,17 @@ Column {
         border.color: Theme.cardEdge
         clip: true
 
-        // Subtle ambient accent tint behind the Now Playing card when optical
-        // effects are active — keeps crisp text contrast while lifting the card.
+        // Subtle ambient accent tint + frosted glass top catch behind Now Playing.
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
+
         Rectangle {
             visible: Theme.opticalEffects && Media.playing
             anchors.fill: parent
@@ -234,7 +243,7 @@ Column {
                 GradientStop {
                     position: 0.0
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
-                        Theme.dark ? 0.16 : 0.11)
+                        Theme.dark ? 0.18 : 0.11)
                 }
                 GradientStop { position: 0.72; color: "transparent" }
             }
@@ -354,6 +363,27 @@ Column {
                     pressPoint: Qt.point(playMouse.mouseX, playMouse.mouseY)
                 }
 
+                Rectangle {
+                    visible: Theme.opticalEffects
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    z: -1
+                    radius: width / 2
+                    color: Theme.accentGlow
+                    opacity: 0.28
+                }
+
+                Rectangle {
+                    visible: Theme.opticalEffects
+                    anchors.fill: parent
+                    radius: parent.radius
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.38) }
+                        GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.04) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0.08, 0.24, 0.22) }
+                    }
+                }
+
                 Sym {
                     anchors.centerIn: parent
                     name: playButton.playing ? "pause" : "play_arrow"
@@ -398,11 +428,56 @@ Column {
         width: parent.width
         height: Math.max(Theme.scaled(56),
             Math.max(updateCopy.implicitHeight, Theme.inlineActionHeight) + Theme.scaled(20))
-        radius: Theme.rowRadius + 2
+        radius: Theme.scaled(14)
         color: Theme.chip
-        // Light mode's card edge; dark mode draws none (docs/shell-states.md).
+        // Light mode's card edge; dark glass mode draws its frosted rim.
         border.width: Theme.cardEdgeWidth
-        border.color: Theme.cardEdge
+        border.color: Theme.opticalEffects
+            ? (root.updateService.error !== ""
+                ? Theme.amberBorder
+                : Theme.accentAlpha(Theme.dark ? 0.26 : 0.22))
+            : Theme.cardEdge
+        clip: true
+
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
+
+        Rectangle {
+            visible: Theme.opticalEffects
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop {
+                    position: 0.0
+                    color: root.updateService.error !== ""
+                        ? Theme.amberBgSoft
+                        : Theme.accentAlpha(Theme.dark ? 0.14 : 0.09)
+                }
+                GradientStop { position: 0.65; color: "transparent" }
+            }
+        }
+
+        Rectangle {
+            visible: Theme.glassActive
+            x: parent.radius
+            y: 1
+            width: Math.max(0, parent.width - parent.radius * 2)
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.5; color: Theme.cardSheenEdge }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
 
         Accessible.role: Accessible.StaticText
         Accessible.name: [updateTitle.text, updateDetail.text].filter(Boolean).join(". ")
@@ -412,10 +487,16 @@ Column {
             anchors.left: parent.left
             anchors.leftMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.scaled(32)
-            height: Theme.scaled(32)
-            radius: Theme.rowRadius + 2
-            color: root.updateService.error !== "" ? Theme.amberBgSoft : Theme.chipHover
+            width: Theme.scaled(34)
+            height: Theme.scaled(34)
+            radius: width / 2
+            color: root.updateService.error !== ""
+                ? Theme.amberBgSoft
+                : Theme.accentAlpha(Theme.dark ? 0.18 : 0.14)
+            border.width: Theme.glassActive ? 1 : 0
+            border.color: root.updateService.error !== ""
+                ? Theme.amberBorder
+                : Theme.accentAlpha(Theme.dark ? 0.34 : 0.26)
 
             Sym {
                 anchors.centerIn: parent
@@ -520,19 +601,30 @@ Column {
     Rectangle {
         id: systemToggle
         objectName: "compactSystemToggle"
+        readonly property int ringWidth: Theme.focusWidth(activeFocus)
         visible: root.compact
         width: parent.width
-        height: Math.max(Theme.inlineActionHeight + Theme.scaled(8),
-            systemRow.implicitHeight + Theme.scaled(12))
-        radius: Theme.chipRadius
-        color: "transparent"
-        border.width: Theme.focusWidth(activeFocus)
-        border.color: Theme.focusRing
+        height: Math.max(Theme.inlineActionHeight + Theme.scaled(10),
+            systemRow.implicitHeight + Theme.scaled(14))
+        radius: Theme.scaled(12)
+        color: Theme.chip
+        border.width: ringWidth > 0 ? ringWidth : Theme.cardEdgeWidth
+        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
         activeFocusOnTab: visible
         Accessible.role: Accessible.Button
         Accessible.name: systemLabel.text
         Accessible.description: I18n.tr("Usage meters, system facts and top processes")
         Accessible.onPressAction: root.toggleCompactSystem()
+
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
@@ -553,15 +645,25 @@ Column {
         Row {
             id: systemRow
             anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(6)
+            anchors.leftMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.iconTextSpacing
+            spacing: Theme.scaled(8)
 
-            Sym {
+            Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                name: "monitoring"
-                size: Theme.iconMedium
-                color: Theme.textMid
+                width: Theme.scaled(24)
+                height: Theme.scaled(24)
+                radius: width / 2
+                color: Theme.chipHover
+                border.width: Theme.glassActive ? 1 : 0
+                border.color: Theme.orbRimInactive
+
+                Sym {
+                    anchors.centerIn: parent
+                    name: "monitoring"
+                    size: Theme.iconSmall + 1
+                    color: Theme.accentText
+                }
             }
 
             Text {
@@ -579,7 +681,7 @@ Column {
 
         Sym {
             anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(6)
+            anchors.rightMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             name: DrawerViewState.compactSystem ? "expand_less" : "expand_more"
             size: Theme.iconSmall

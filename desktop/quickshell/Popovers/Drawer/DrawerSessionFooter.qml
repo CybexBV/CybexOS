@@ -363,20 +363,31 @@ Item {
             Rectangle {
                 id: powerSummary
                 objectName: "compactPowerSummary"
+                readonly property int ringWidth: Theme.focusWidth(activeFocus)
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                width: summaryRow.implicitWidth + Theme.scaled(8) * 2
+                width: summaryRow.implicitWidth + Theme.scaled(12) * 2
                 height: Math.max(Theme.inlineActionHeight, summaryRow.implicitHeight + Theme.scaled(8))
-                radius: Theme.chipRadius
-                color: "transparent"
-                border.width: Theme.focusWidth(activeFocus)
-                border.color: Theme.focusRing
+                radius: height / 2
+                color: Theme.chip
+                border.width: ringWidth > 0 ? ringWidth : Theme.cardEdgeWidth
+                border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
                 activeFocusOnTab: visible
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.tr("Power details")
                 Accessible.description: [percentText.visible ? percentText.text : "",
                     root.profileLabel].filter(Boolean).join(", ")
                 Accessible.onPressAction: Popouts.openPanel("battery", Popouts.island)
+
+                Rectangle {
+                    visible: Theme.glassActive
+                    anchors.fill: parent
+                    radius: parent.radius
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                        GradientStop { position: 0.55; color: "transparent" }
+                    }
+                }
 
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
@@ -414,7 +425,7 @@ Item {
                             : level >= 10 ? "battery_1_bar"
                             : "battery_alert"
                         size: Theme.iconLarge
-                        color: Theme.textHi
+                        color: Battery.charging ? Theme.accentText : Theme.textHi
                     }
 
                     Text {
@@ -434,7 +445,7 @@ Item {
                         visible: percentText.visible && profileText.visible
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
-                        height: Theme.scaled(16)
+                        height: Theme.scaled(14)
                         color: Theme.hairlineSoft
                     }
 
@@ -463,11 +474,13 @@ Item {
             Row {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.scaled(2)
+                spacing: Theme.scaled(6)
 
                 DrawerIconButton {
                     id: compactNotifications
                     objectName: "compactNotifications"
+                    radius: width / 2
+                    color: Theme.chip
                     glyph: Notifs.dnd ? "notifications_off" : "notifications"
                     accessibleName: Notifs.unread.length > 0
                         ? I18n.format("Notifications, %1 new", [Notifs.unread.length])
@@ -492,11 +505,15 @@ Item {
                     glyph: "lock"
                     accessibleName: I18n.tr("Lock")
                     onClicked: { Popouts.close(); Session.lock(); }
+                    radius: width / 2
+                    color: Theme.chip
                 }
 
                 DrawerIconButton {
                     id: compactMoreButton
                     objectName: "compactMore"
+                    radius: width / 2
+                    color: Theme.chip
                     glyph: "more_horiz"
                     accessibleName: I18n.tr("More")
                     Accessible.role: Accessible.ButtonMenu

@@ -42,15 +42,28 @@ Item {
     Rectangle {
         id: capsule
         width: parent.width
-        height: Math.max(Theme.inlineActionHeight + Theme.scaled(4), Theme.scaled(38))
+        height: root.plain
+            ? Math.max(Theme.inlineActionHeight + Theme.scaled(6), Theme.scaled(40))
+            : Math.max(Theme.inlineActionHeight + Theme.scaled(4), Theme.scaled(38))
         radius: Theme.rowRadius + 2
         color: root.plain ? "transparent" : Theme.chip
         border.width: root.plain ? 0 : Theme.cardEdgeWidth
         border.color: Theme.cardEdge
-        clip: true
+        clip: !root.plain
         opacity: root.ready ? 1 : 0.45
 
         readonly property real fillEdgeX: sliderControl.x + sliderControl.width * root.level01
+
+        // Frosted glass top sheen on boxed slider capsules.
+        Rectangle {
+            visible: !root.plain && Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
 
         // Soft dynamic accent progress wash ending cleanly at the slider knob.
         Rectangle {
@@ -83,19 +96,29 @@ Item {
             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.32)
         }
 
-        Item {
+        Rectangle {
             id: iconLane
             anchors.left: parent.left
             anchors.leftMargin: root.plain ? 0 : Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.iconLarge + Theme.scaled(8)
-            height: Theme.iconLarge + Theme.scaled(8)
+            width: root.plain ? Theme.scaled(32) : Theme.iconLarge + Theme.scaled(8)
+            height: width
+            radius: width / 2
+            color: root.plain
+                ? (root.ready && root.level01 > 0
+                    ? Theme.accentAlpha(Theme.dark ? 0.14 : 0.11)
+                    : Theme.chip)
+                : "transparent"
+            border.width: root.plain && Theme.glassActive ? 1 : 0
+            border.color: root.ready && root.level01 > 0
+                ? Theme.accentAlpha(Theme.dark ? 0.30 : 0.24)
+                : Theme.orbRimInactive
 
             Sym {
                 id: mark
                 anchors.centerIn: parent
                 name: root.glyph
-                size: Theme.iconLarge
+                size: root.plain ? Theme.iconMedium + 1 : Theme.iconLarge
                 color: root.ready && root.level01 > 0 ? Theme.accentText : Theme.textMid
             }
 
@@ -120,15 +143,16 @@ Item {
         HSlider {
             id: sliderControl
             anchors.left: iconLane.right
-            anchors.leftMargin: Theme.scaled(4)
+            anchors.leftMargin: root.plain ? Theme.scaled(10) : Theme.scaled(4)
             anchors.right: readout.visible ? readout.left
                 : detailsButton.visible ? detailsButton.left : parent.right
-            anchors.rightMargin: readout.visible ? Theme.controlSpacing : Theme.scaled(10)
+            anchors.rightMargin: readout.visible ? Theme.scaled(10) : Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             height: parent.height
             value: root.ready ? root.value : 0
             enabled: root.ready
             dimmed: !root.ready
+            pillStyle: root.plain
             accessibleName: root.accessibleName
             onMoved: v => root.moved(v)
         }
@@ -137,7 +161,7 @@ Item {
             id: readout
             visible: root.showValue
             anchors.right: detailsButton.visible ? detailsButton.left : parent.right
-            anchors.rightMargin: detailsButton.visible ? Theme.scaled(2)
+            anchors.rightMargin: detailsButton.visible ? Theme.scaled(6)
                 : root.plain ? Theme.scaled(4) : Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(Theme.scaled(36), implicitWidth)
@@ -156,6 +180,10 @@ Item {
             visible: root.detailsName !== ""
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            width: root.plain ? Theme.scaled(28) : Theme.inlineActionHeight
+            height: width
+            radius: root.plain ? width / 2 : Theme.rowRadius
+            color: root.plain ? Theme.chip : "transparent"
             glyph: "chevron_right"
             glyphSize: Theme.iconSmall
             accessibleName: root.detailsName
@@ -170,7 +198,7 @@ Item {
         visible: root.note !== ""
         anchors.top: capsule.bottom
         anchors.topMargin: Theme.scaled(3)
-        x: Theme.scaled(10)
+        x: root.plain ? sliderControl.x + Theme.scaled(2) : Theme.scaled(10)
         width: Math.max(0, parent.width - x)
         spacing: Theme.iconTextSpacing
 

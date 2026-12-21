@@ -83,13 +83,37 @@ Grid {
             // The keyboard ring replaces the selected border while it shows.
             readonly property int ringWidth: Theme.focusWidth(activeFocus)
             border.width: ringWidth > 0 ? ringWidth
-                : isSelected && !isToday ? Theme.selectedBorderWidth : 0
-            border.color: ringWidth > 0 ? Theme.focusRing : Theme.selectedMark
+                : isSelected && !isToday ? Theme.selectedBorderWidth
+                : isToday && Theme.opticalEffects ? 1 : 0
+            border.color: ringWidth > 0 ? Theme.focusRing
+                : isToday ? Qt.rgba(1, 1, 1, Theme.dark ? 0.34 : 0.45) : Theme.selectedMark
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: I18n.formatDate(cell, "dddd d MMMM")
                 + (dots.length > 0 ? ", " + I18n.format("%1 events", [dots.length]) : "")
             Accessible.onPressAction: root.chosen(day.cell)
+
+            // Luminous backlit glow + liquid-glass dome sheen on Today's pill.
+            Rectangle {
+                visible: day.isToday && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -3
+                z: -1
+                radius: parent.radius + 3
+                color: Theme.accentGlow
+                opacity: 0.24
+            }
+
+            Rectangle {
+                visible: day.isToday && Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.36) }
+                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.04) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0, 0.08, 0.24, 0.22) }
+                }
+            }
 
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter

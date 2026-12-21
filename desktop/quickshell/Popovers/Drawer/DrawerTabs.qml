@@ -141,6 +141,18 @@ Rectangle {
         height: root.segmentHeight
         radius: Theme.concentricRadius(root.radius, root.stripInset)
         color: Theme.selectedFill
+        border.width: Theme.cardEdgeWidth
+        border.color: Theme.accentAlpha(Theme.dark ? 0.28 : 0.22)
+
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
 
         Behavior on x {
             enabled: root.singleRowSlide
