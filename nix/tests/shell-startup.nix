@@ -196,12 +196,11 @@ in pkgs.testers.runNixOSTest {
     user("CYBEXOS_IPC_TIMEOUT=15 cybexos-runtime ipc popouts open battery")
     retry(lambda _: has_layer("qs-bar-popout"), timeout_seconds=30)
     time.sleep(0.5)
-    # First Tab focuses the Power tab in DrawerTabs; second Tab enters the
-    # Power mode segmented radio (at Saver); Right chooses Balanced.
-    machine.send_key("tab")
-    time.sleep(0.2)
-    machine.send_key("tab")
-    time.sleep(0.2)
+    # Tab through Back and Close in the compact header to the Power mode
+    # radio (at Saver), then choose Balanced.
+    for _ in range(3):
+        machine.send_key("tab")
+        time.sleep(0.2)
     machine.send_key("right")
     retry(lambda _: machine.succeed("powerprofilesctl get").strip() == "balanced", timeout_seconds=15)
     retry(lambda _: animations_enabled() is True, timeout_seconds=30)
