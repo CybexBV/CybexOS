@@ -192,6 +192,11 @@ class LidGuard:
 def main():
     import dbus
     from dbus.mainloop.glib import DBusGMainLoop
+    try:
+        import gi
+        gi.require_version('GLib', '2.0')
+    except (ImportError, AttributeError, ValueError):
+        pass
     from gi.repository import GLib
     import pyudev
 
