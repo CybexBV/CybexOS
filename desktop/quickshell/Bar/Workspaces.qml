@@ -147,7 +147,32 @@ Rectangle {
         x: 5
         anchors.verticalCenter: parent.verticalCenter
         width: root.visibleIds.length * WorkspaceMotion.CELL_WIDTH
-        height: Theme.chipHeight
+        height: Theme.barHeight
+
+        // Soft two-tier luminous cyan aura under the active workspace capsule
+        // when optical effects are enabled (fits cleanly inside barHeight).
+        Rectangle {
+            visible: root.indicatorReady && Theme.opticalEffects
+            x: activeLozenge.x - 4
+            y: activeLozenge.y - 3
+            width: activeLozenge.width + 8
+            height: activeLozenge.height + 6
+            radius: height / 2
+            color: Theme.barWsCurrentGlow
+            opacity: 0.16
+            z: 0
+        }
+        Rectangle {
+            visible: root.indicatorReady && Theme.opticalEffects
+            x: activeLozenge.x - 2
+            y: activeLozenge.y - 1.5
+            width: activeLozenge.width + 4
+            height: activeLozenge.height + 3
+            radius: height / 2
+            color: Theme.barWsCurrentGlow
+            opacity: 0.24
+            z: 0
+        }
 
         Rectangle {
             id: activeLozenge
@@ -163,9 +188,20 @@ Rectangle {
             y: (parent.height - height) / 2
             width: Math.max(1, rightEdge - leftEdge)
             height: root.numbered ? Theme.chipInnerHeight : root.dotSize
-            radius: root.numbered ? Theme.chipRadius : height / 2
+            radius: height / 2
             color: Theme.barWsCurrent
             z: 1
+
+            // Crisp top specular gloss inside the active capsule.
+            Rectangle {
+                visible: root.numbered && Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.26) }
+                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
 
             Behavior on leftEdge {
                 enabled: activeLozenge.animateEdges
@@ -229,6 +265,7 @@ Rectangle {
                 // each label/dot above it so the focused number is never
                 // painted under the chip it identifies.
                 z: 2
+                anchors.verticalCenter: parent.verticalCenter
 
                 Accessible.role: Accessible.Button
                 Accessible.name: focused ? I18n.format("Workspace %1, current", [label])

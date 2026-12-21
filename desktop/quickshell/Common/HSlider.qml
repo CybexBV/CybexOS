@@ -90,12 +90,15 @@ Item {
     }
 
     Rectangle {
+        id: track
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-        height: 4
-        radius: 2
+        height: 6
+        radius: 3
         color: root.gradientTrack || root.hueTrack || root.colorTrack
-            ? "transparent" : Theme.hairline
+            ? "transparent" : Theme.chipHover
+        border.width: root.gradientTrack || root.hueTrack || root.colorTrack ? 0 : 1
+        border.color: Theme.hairlineSoft
         opacity: root.dimmed ? 0.45 : 1
         gradient: root.hueTrack ? hueGradient
             : root.gradientTrack ? warmGradient
@@ -130,10 +133,20 @@ Item {
 
         Rectangle {
             visible: !root.gradientTrack && !root.hueTrack && !root.colorTrack
-            width: root.ratio * parent.width
+            width: Math.max(root.ratio > 0 ? height : 0, root.ratio * parent.width)
             height: parent.height
-            radius: 2
+            radius: 3
             color: root.dimmed ? Theme.textLow : Theme.accent
+
+            Rectangle {
+                visible: Theme.opticalEffects && !root.dimmed
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.30) }
+                    GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
         }
     }
 
@@ -144,8 +157,8 @@ Item {
             id: tick
             required property real modelData
             x: Math.round(Format.clamp01((tick.modelData - root.min) / (root.max - root.min))
-                * (root.width - 10) + 5 - width / 2)
-            y: root.height / 2 + 5
+                * (root.width - 14) + 7 - width / 2)
+            y: root.height / 2 + 6
             width: 2
             height: 4
             radius: 1
@@ -155,17 +168,34 @@ Item {
     }
 
     Rectangle {
+        id: handleGlow
+        visible: !root.dimmed && Theme.opticalEffects && (sliderMouse.containsMouse || sliderMouse.pressed)
+        x: handle.x - 4
+        y: handle.y - 4
+        width: handle.width + 8
+        height: handle.height + 8
+        radius: height / 2
+        color: Theme.accentGlow
+        opacity: sliderMouse.pressed ? 0.45 : 0.25
+
+        Behavior on opacity {
+            NumberAnimation { duration: Theme.chipFadeDuration }
+        }
+    }
+
+    Rectangle {
         id: handle
 
         visible: !root.dimmed
         x: Math.round(root.ratio * (parent.width - width))
         anchors.verticalCenter: parent.verticalCenter
-        width: sliderMouse.pressed ? 4 : 10
-        height: sliderMouse.pressed ? 18 : 10
+        width: sliderMouse.pressed ? 8 : 14
+        height: sliderMouse.pressed ? 18 : 14
         radius: width / 2
-        color: Theme.textHi
-        border.width: Theme.focusWidth(root.activeFocus)
-        border.color: Theme.focusRing
+        color: "#ffffff"
+        border.width: root.activeFocus && Theme.focusVisible ? Theme.focusRingWidth : 1
+        border.color: root.activeFocus && Theme.focusVisible ? Theme.focusRing
+            : Qt.rgba(0, 0, 0, Theme.dark ? 0.30 : 0.16)
 
         Behavior on width {
             NumberAnimation {

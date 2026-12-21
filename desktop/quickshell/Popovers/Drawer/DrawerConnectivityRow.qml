@@ -85,6 +85,26 @@ Row {
                 ColorAnimation { duration: Theme.chipFadeDuration }
             }
 
+            Rectangle {
+                visible: card.on && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -3
+                z: -1
+                radius: width / 2
+                color: Theme.accentGlow
+                opacity: 0.28
+            }
+
+            Rectangle {
+                visible: card.on && Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.28) }
+                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
+
             Sym {
                 anchors.centerIn: parent
                 name: card.glyph

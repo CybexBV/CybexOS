@@ -17,7 +17,8 @@ Item {
         visible: root.kind === "rule"
         anchors.centerIn: parent
         width: 1
-        height: 14
+        height: 10
         color: Theme.barStroke
+        opacity: 0.65
     }
 }

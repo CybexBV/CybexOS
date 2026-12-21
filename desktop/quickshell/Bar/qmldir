@@ -8,6 +8,7 @@ BarChip BarChip.qml
 BarHover BarHover.qml
 BarIcon BarIcon.qml
 BarPopoutWindow BarPopoutWindow.qml
+BarSheen BarSheen.qml
 BarTooltip BarTooltip.qml
 Cluster Cluster.qml
 ControlIconGlyph ControlIconGlyph.qml

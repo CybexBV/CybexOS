@@ -147,6 +147,28 @@ Rectangle {
                 ColorAnimation { duration: Theme.chipFadeDuration }
             }
 
+            // Soft backlit halo behind active round controls in optical mode.
+            Rectangle {
+                visible: root.round && root.on && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -3
+                z: -1
+                radius: width / 2
+                color: Theme.accentGlow
+                opacity: 0.28
+            }
+
+            // Crisp top glass specular highlight on active round switches.
+            Rectangle {
+                visible: root.round && root.on && Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.28) }
+                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
+
             StateLayer {
                 visible: root.round
                 anchors.fill: parent

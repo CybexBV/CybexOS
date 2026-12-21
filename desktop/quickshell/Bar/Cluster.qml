@@ -131,17 +131,19 @@ Item {
 
                     readonly property string isle: root.col
                     // Filled group kinds (the clock pill, the status glyph
-                    // run) rest on a visible chip per the edge-drawer design;
-                    // the rest stay transparent furniture.
+                    // run) rest on a frosted glass capsule; the rest stay
+                    // transparent furniture.
                     readonly property bool filled:
                         SettingsHelpers.groupFilled(group.kind)
-                    readonly property real pad: filled ? 5 : 0
+                    readonly property real pad: filled ? 6 : 0
 
                     width: slotRow.implicitWidth + pad * 2
                     height: Theme.chipHeight
-                    radius: Theme.chipRadius
+                    radius: filled ? height / 2 : Theme.chipRadius
                     anchors.verticalCenter: parent.verticalCenter
                     color: filled ? Theme.barChip : "transparent"
+                    border.width: filled && Theme.glassActive ? 1 : 0
+                    border.color: Theme.barStroke
 
                     // A module appearing or dropping its detail resizes the
                     // pill around it; the glide is what keeps the neighbours

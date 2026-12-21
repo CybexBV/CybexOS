@@ -19,6 +19,7 @@ function read(relative) {
 
 const EXPECTED_SHADERS = [
     "ask_wave",
+    "bar_sheen",
     "biometric_halo",
     "dock_caustic",
     "media_aura",
@@ -28,20 +29,20 @@ const EXPECTED_SHADERS = [
     "weather_sky"
 ];
 
-test("opticalEffects defaults off, normalizes cleanly, and stays searchable on Appearance", () => {
+test("opticalEffects defaults on, normalizes cleanly, and stays searchable on Appearance", () => {
     const defaults = S.defaults();
-    assert.equal(defaults.opticalEffects, false);
-    assert.equal(S.merge(null).opticalEffects, false);
-    assert.equal(S.merge({ v: S.VERSION, opticalEffects: true }).opticalEffects, true);
-    assert.equal(S.merge({ v: S.VERSION, opticalEffects: "yes" }).opticalEffects, false);
-    assert.equal(S.normalizeKey("opticalEffects", true), true);
-    assert.equal(S.normalizeKey("opticalEffects", 1), false);
+    assert.equal(defaults.opticalEffects, true);
+    assert.equal(S.merge(null).opticalEffects, true);
+    assert.equal(S.merge({ v: S.VERSION, opticalEffects: false }).opticalEffects, false);
+    assert.equal(S.merge({ v: S.VERSION, opticalEffects: "no" }).opticalEffects, true);
+    assert.equal(S.normalizeKey("opticalEffects", false), false);
+    assert.equal(S.normalizeKey("opticalEffects", 1), true);
 
     // Sparse persistence: absent unless explicitly set.
     const serializedDefault = JSON.parse(S.serializeDocument(defaults, {}, []));
     assert.equal("opticalEffects" in serializedDefault, false);
-    const serializedOn = JSON.parse(S.serializeDocument({ ...defaults, opticalEffects: true }, {}, ["opticalEffects"]));
-    assert.equal(serializedOn.opticalEffects, true);
+    const serializedOff = JSON.parse(S.serializeDocument({ ...defaults, opticalEffects: false }, {}, ["opticalEffects"]));
+    assert.equal(serializedOff.opticalEffects, false);
 
     const settings = read("Common/Settings.qml");
     assert.match(settings, /property bool opticalEffects: defaults\.opticalEffects/);
@@ -93,6 +94,7 @@ test("every GLSL 440 fragment shader has a fresh compiled Qt 6 .qsb pack", () =>
 
 test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and active visibility", () => {
     const shaderHolders = [
+        "Bar/BarSheen.qml",
         "Common/OpticalRim.qml",
         "Common/WallpaperMorph.qml",
         "Popovers/MediaPopover.qml",

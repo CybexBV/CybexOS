@@ -16,7 +16,8 @@ layout(std140, binding = 0) uniform buf {
     float u_grainStrength;
 } ubuf;
 
-// Signed distance to a rounded rectangle centered at the origin.
+// Signed distance to a rounded rectangle centered at the origin, matching
+// QtQuick.Rectangle's exact circular corner curve to sub-pixel precision.
 float sdRoundedBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
@@ -36,43 +37,44 @@ void main() {
     float radius = clamp(ubuf.u_radius, 0.0, min(halfSize.x, halfSize.y));
 
     float dist = sdRoundedBox(px - halfSize, halfSize, radius);
-    // Strict rounded-rectangle clip (anti-aliased 1 px edge).
     float inside = 1.0 - smoothstep(-0.75, 0.5, dist);
     if (inside <= 0.001) {
         fragColor = vec4(0.0);
         return;
     }
 
-    // 1.5 px inner chamfered rim mask along the perimeter.
-    float rimBand = (1.0 - smoothstep(0.0, 1.65, -dist)) * inside;
-    // Softer inner bevel falloff extending ~7 px inward from the edge.
-    float innerSheen = (1.0 - smoothstep(0.0, 7.5, -dist)) * inside;
+    // Crisp 1.35 px full-perimeter glass chamfer + soft 9 px inner bevel.
+    float rimBand = (1.0 - smoothstep(0.0, 1.35, -dist)) * inside;
+    float innerBevel = (1.0 - smoothstep(0.0, 9.0, -dist)) * inside;
 
-    // Subtle overhead prism catch along the top edge, fading toward corners.
-    float topMask = smoothstep(0.32, 0.0, qt_TexCoord0.y);
-    float edgeFadeX = smoothstep(0.0, 0.16, qt_TexCoord0.x) * smoothstep(1.0, 0.84, qt_TexCoord0.x);
-    float topCatch = rimBand * topMask * (0.45 + 0.55 * edgeFadeX);
+    // Overhead studio catch along the top edge + subtle grounded bottom catch.
+    float topMask = smoothstep(0.36, 0.0, qt_TexCoord0.y);
+    float bottomMask = smoothstep(0.72, 1.0, qt_TexCoord0.y);
+    float edgeFadeX = smoothstep(0.0, 0.14, qt_TexCoord0.x) * smoothstep(1.0, 0.86, qt_TexCoord0.x);
+    float baseRim = rimBand * mix(0.09, 0.13, ubuf.u_dark);
+    float topCatch = rimBand * topMask * (0.55 + 0.45 * edgeFadeX) * 0.24;
+    float topSheen = innerBevel * topMask * 0.055;
+    float bottomBounce = rimBand * bottomMask * edgeFadeX * 0.09;
 
-    // Pointer-reactive specular reflection along the rim and near-edge bevel.
+    // Pointer-reactive iridescent prism reflection gliding along the chamfer.
     float pointerDist = length(px - ubuf.u_pointer);
-    float tightGlint = exp(-pointerDist * pointerDist / (92.0 * 92.0));
-    float wideGlint = exp(-pointerDist * pointerDist / (210.0 * 210.0));
-    float pointerRim = rimBand * (tightGlint * 0.85 + wideGlint * 0.35) * ubuf.u_hover;
-    float pointerBevel = innerSheen * wideGlint * 0.14 * ubuf.u_hover;
+    float tightGlint = exp(-pointerDist * pointerDist / (88.0 * 88.0));
+    float wideGlint = exp(-pointerDist * pointerDist / (220.0 * 220.0));
+    float pointerRim = rimBand * (tightGlint * 0.92 + wideGlint * 0.36) * ubuf.u_hover;
+    float pointerBevel = innerBevel * wideGlint * 0.16 * ubuf.u_hover;
 
-    // Gentle light-vs-dark calibration: warm alabaster gleam in dark mode,
-    // crisp ivory highlight in light mode.
-    vec3 whiteGleam = mix(vec3(1.0, 1.0, 1.0), vec3(0.98, 0.97, 0.94), ubuf.u_dark);
-    vec3 rimTint = mix(whiteGleam, mix(whiteGleam, ubuf.u_accent.rgb, 0.32), tightGlint * ubuf.u_hover);
+    vec3 coolWhite = mix(vec3(1.0, 1.0, 1.0), vec3(0.92, 0.96, 1.0), ubuf.u_dark);
+    vec3 prismAccent = mix(coolWhite, ubuf.u_accent.rgb, 0.42);
+    vec3 rimTint = mix(coolWhite, prismAccent, clamp(tightGlint * ubuf.u_hover * 0.85 + bottomMask * 0.35, 0.0, 1.0));
 
-    float darkScale = mix(0.68, 1.0, ubuf.u_dark);
-    float rimAlpha = (topCatch * 0.14 + pointerRim * 0.42 + pointerBevel * 0.24)
-        * ubuf.u_rimStrength * darkScale;
+    float modeScale = mix(0.72, 1.0, ubuf.u_dark);
+    float rimAlpha = (baseRim + topCatch + topSheen + bottomBounce + pointerRim * 0.46 + pointerBevel * 0.24)
+        * ubuf.u_rimStrength * modeScale;
 
-    // Barely-there optical frosted film micro-grain inside the surface.
+    // Subtle static frosted optical micro-grain inside the glass surface.
     float grainSample = hash12(floor(px) + vec2(17.3, 41.7));
     float grainCentered = grainSample - 0.5;
-    float grainAlpha = abs(grainCentered) * mix(0.014, 0.024, ubuf.u_dark) * ubuf.u_grainStrength * inside;
+    float grainAlpha = abs(grainCentered) * mix(0.012, 0.020, ubuf.u_dark) * ubuf.u_grainStrength * inside;
     vec3 grainColor = grainCentered > 0.0 ? vec3(1.0) : vec3(0.0);
 
     vec3 outRgb = rimTint * rimAlpha + grainColor * grainAlpha;

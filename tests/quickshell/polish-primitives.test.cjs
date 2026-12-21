@@ -78,7 +78,7 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     // at the far right read as a window's close button. It takes the status
     // group's resting fill, and an accent edge while its drawer is open.
     assert.match(control, /restFill: Theme\.barChip/);
-    assert.match(control, /border\.width: held \? 1 : 0\s+border\.color: Theme\.barAccent/);
+    assert.match(control, /border\.width: held \|\| Theme\.glassActive \? 1 : 0\s+border\.color: held \? Theme\.barAccent : Theme\.barStroke/);
     assert.match(control, /tooltip: I18n\.tr\("Control Center"\)/);
     assert.doesNotMatch(updates, /idleColor:|rebootRecommended/,
         "the available-update icon uses the shared system ink");

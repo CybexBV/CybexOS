@@ -2,9 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
-// Material state overlay shared by shell controls. It is intentionally visual
-// only: the owning control keeps its MouseArea, focus semantics, and press
-// scale while this component makes hover/focus/pressed strength consistent.
+// Tactile Apple-style liquid-glass state overlay shared by shell controls.
+// Visual only: the owning control keeps its MouseArea, focus semantics, and
+// press scale while this component provides quiet glass luminance lifts, a
+// whisper-thin specular hover rim, and a brief localized sheen on press (no
+// expanding Material circle ripple).
 Item {
     id: root
 
@@ -15,20 +17,17 @@ Item {
     property real radius: 0
     property bool rippleEnabled: true
     property point pressPoint: Qt.point(width / 2, height / 2)
-    readonly property Item rippleMaskItem: rippleMask
+    readonly property Item rippleMaskItem: sheenMask
 
     function pulseAt(x, y) {
-        // A ripple is movement; reduced motion keeps the pressed tint only.
         if (!rippleEnabled || Theme.reducedMotion || width <= 0 || height <= 0)
             return;
         const px = Math.max(0, Math.min(width, x));
         const py = Math.max(0, Math.min(height, y));
-        const dx = Math.max(px, width - px);
-        const dy = Math.max(py, height - py);
-        ripple.centerX = px;
-        ripple.centerY = py;
-        ripple.targetDiameter = Math.sqrt(dx * dx + dy * dy) * 2;
-        rippleAnimation.restart();
+        sheen.centerX = px;
+        sheen.centerY = py;
+        sheen.diameter = Math.max(width, height) * 1.15;
+        sheenAnimation.restart();
     }
 
     function pulseCenter() {
@@ -40,27 +39,39 @@ Item {
             pulseAt(pressPoint.x, pressPoint.y);
     }
 
+    // Soft glass luminance fill on hover / press / keyboard focus.
     Rectangle {
         anchors.fill: parent
         radius: root.radius
         color: root.tint
-        // Focus lifts the layer only for keyboard modality; a clicked control
-        // must not keep looking pressed (FocusModality).
         opacity: root.pressed || (root.focused && FocusModality.keyboard) ? Theme.statePressedOpacity
             : root.hovered ? Theme.stateHoverOpacity : 0
 
         Behavior on opacity {
-            NumberAnimation { duration: Theme.chipFadeDuration / 2 }
+            NumberAnimation { duration: Theme.chipFadeDuration / 2; easing.type: Easing.OutCubic }
         }
     }
 
-    // The effect is enabled only for the lifetime of a pulse. MultiEffect is
-    // already part of this shell's QtQuick stack; its rounded mask lets the
-    // circle originate under the pointer without leaking through pill corners.
-    Item {
-        id: rippleLayer
+    // Whisper-thin specular rim catch when hovering under optical effects.
+    Rectangle {
         anchors.fill: parent
-        visible: ripple.opacity > 0.001
+        radius: root.radius
+        color: "transparent"
+        border.width: 1
+        border.color: root.tint
+        opacity: Theme.opticalEffects && (root.hovered || root.pressed) ? (root.pressed ? 0.22 : 0.12) : 0
+
+        Behavior on opacity {
+            NumberAnimation { duration: Theme.chipFadeDuration; easing.type: Easing.OutCubic }
+        }
+    }
+
+    // Soft localized luminance bloom under the pointer on press, clipped to
+    // the control's rounded corner without an expanding ring edge.
+    Item {
+        id: sheenLayer
+        anchors.fill: parent
+        visible: sheen.opacity > 0.001
         layer.enabled: visible
         layer.effect: MultiEffect {
             maskEnabled: true
@@ -68,60 +79,44 @@ Item {
         }
 
         Rectangle {
-            id: ripple
+            id: sheen
 
             property real centerX: root.width / 2
             property real centerY: root.height / 2
-            property real diameter: 0
-            property real targetDiameter: 0
+            property real diameter: Math.max(root.width, root.height)
 
             x: centerX - diameter / 2
             y: centerY - diameter / 2
             width: diameter
             height: diameter
             radius: diameter / 2
-            color: root.tint
             opacity: 0
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.22) }
+                GradientStop { position: 1.0; color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.0) }
+            }
         }
     }
 
     Rectangle {
-        id: rippleMask
+        id: sheenMask
         anchors.fill: parent
         radius: root.radius
         color: "white"
         visible: false
-        // Only the ripple samples this mask, so it holds an offscreen
-        // texture for the pulse's lifetime rather than for every control's.
-        // A pulse starts at zero diameter, so the frame the texture is built
-        // in has nothing to show yet.
-        layer.enabled: rippleLayer.visible
+        layer.enabled: sheenLayer.visible
     }
 
     SequentialAnimation {
-        id: rippleAnimation
+        id: sheenAnimation
 
-        PropertyAction { target: ripple; property: "diameter"; value: 0 }
-        PropertyAction { target: ripple; property: "opacity"; value: 0.16 }
-        ParallelAnimation {
-            NumberAnimation {
-                target: ripple
-                property: "diameter"
-                to: ripple.targetDiameter
-                duration: Theme.expandDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.springCurve
-            }
-            SequentialAnimation {
-                PauseAnimation { duration: Theme.chipFadeDuration / 2 }
-                NumberAnimation {
-                    target: ripple
-                    property: "opacity"
-                    to: 0
-                    duration: Math.max(0, Theme.expandDuration - Theme.chipFadeDuration / 2)
-                    easing.type: Easing.OutCubic
-                }
-            }
+        PropertyAction { target: sheen; property: "opacity"; value: 0.9 }
+        NumberAnimation {
+            target: sheen
+            property: "opacity"
+            to: 0
+            duration: Theme.pressDuration + 40
+            easing.type: Easing.OutCubic
         }
     }
 }
