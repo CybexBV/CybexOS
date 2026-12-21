@@ -127,7 +127,8 @@ The flow is **Welcome → System → Disk → You → Software → Review → In
   Final media use **Get started**, with no beta/test-build prompt; the release
   row reads "Bundled installation source, verified". Without a network, **Connect to Wi-Fi** opens
   the network sheet, which uses the desktop's own NetworkManager helper.
-- **System** chooses the operating system under the same Cybex OS desktop.
+- **System** chooses the base for Cybex OS. Desktop updates reach the two
+  systems on separate schedules.
   **NixOS** is selected by default. It uses stable releases with package
   versions tested together and most packages on the installation media.
   **[Arch Linux](arch.md)** downloads the system during installation and

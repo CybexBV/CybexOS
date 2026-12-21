@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store, Choice, ZoneRow, WifiRow, CustomRow, UsbRow } from "store.slint";
-import { Icon, SlotIcon, Kicker, Btn, LinkButton, Card, Field, Toggle, Row, Help, ScrollHint, PressArea } from "widgets.slint";
+import { SystemLogo, Icon, SlotIcon, Kicker, Btn, LinkButton, Card, Field, Toggle, Row, Help, ScrollHint, PressArea } from "widgets.slint";
 
 component SheetTitle inherits Rectangle {
     in property <string> title;
@@ -799,11 +799,12 @@ export component AppsSheet inherits Panel {
 
 // One of a few exclusive choices, a radio button.
 component Option inherits Row {
+    in property <string> base-key;
     in-sheet: true;
     in property <string> title;
     in property <string> body;
     in property <bool> chosen;
-    row-height: 72px;
+    row-height: root.base-key == "" ? 72px : 96px;
     selected: root.chosen;
     accessible-role: radio-button;
     accessible-label: root.title;
@@ -814,6 +815,13 @@ component Option inherits Row {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 12px;
+        if root.base-key != "": Rectangle {
+            width: 34px;
+            SystemLogo {
+                base: root.base-key;
+                size: 34px;
+            }
+        }
         VerticalLayout {
             alignment: center;
             Text {
@@ -868,9 +876,10 @@ export component BaseSheet inherits Panel {
         spacing: 12px;
         SheetTitle {
             title: "Base system";
-            subtitle: "The same Cybex OS desktop on either. You choose once: changing it later means a fresh installation.";
+            subtitle: "Switching systems later requires a fresh installation.";
         }
         for base in Store.bases: Option {
+            base-key: base.key;
             title: base.label;
             body: base.detail;
             chosen: base.selected;

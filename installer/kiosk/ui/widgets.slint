@@ -2,6 +2,18 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store } from "store.slint";
 
+// Both logos stay in their own colours. The parent radio button names
+// the system and shows the selection separately.
+export component SystemLogo inherits Image {
+    in property <string> base;
+    in property <length> size;
+    width: root.size;
+    height: root.size;
+    source: root.base == "arch" ? @image-url("../assets/arch-linux.svg") : @image-url("../assets/nixos.svg");
+    image-fit: contain;
+    accessible-role: none;
+}
+
 export component Icon inherits Path {
     in property <string> d;
     in property <brush> tint: Theme.fog;
