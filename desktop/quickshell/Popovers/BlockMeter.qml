@@ -142,7 +142,8 @@ Item {
             x: block.index * root.pitch
             width: root.blockWidth
             height: root.height
-            color: leading ? Qt.lighter(root.fillColor, Theme.dark ? 1.32 : 1.18)
+            radius: Math.min(2, width / 2)
+            color: leading ? Qt.lighter(root.fillColor, Theme.dark ? 1.36 : 1.20)
                 : filled ? root.fillColor : root.trackColor
         }
     }
@@ -152,7 +153,8 @@ Item {
         x: root.fillWidth - root.partialWidth
         width: root.partialWidth
         height: root.height
-        color: root.backlit ? Qt.lighter(root.fillColor, Theme.dark ? 1.32 : 1.18) : root.fillColor
+        radius: Math.min(2, width / 2)
+        color: root.backlit ? Qt.lighter(root.fillColor, Theme.dark ? 1.36 : 1.20) : root.fillColor
     }
 
     MouseArea {

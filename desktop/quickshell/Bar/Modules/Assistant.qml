@@ -37,5 +37,23 @@ BarModule {
         Accessible.role: Accessible.Button
         Accessible.name: I18n.tr("Ask Cybex")
         onClicked: Assistant.toggleShown(root.host ? root.host.outputName : "")
+
+        // Luminous cyan aura halo around the Ask Cybex orb when active or working.
+        Rectangle {
+            visible: icon.lit && Theme.opticalEffects
+            anchors.fill: parent
+            anchors.margins: -3
+            z: -1
+            radius: width / 2
+            color: Theme.barAccentGlow
+            opacity: Assistant.busy ? 0.45 : 0.28
+
+            SequentialAnimation on opacity {
+                running: Assistant.busy && icon.visible && Theme.opticalEffects
+                loops: Animation.Infinite
+                NumberAnimation { to: 0.52; duration: 900; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 0.22; duration: 900; easing.type: Easing.InOutSine }
+            }
+        }
     }
 }

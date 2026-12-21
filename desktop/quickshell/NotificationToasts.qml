@@ -570,6 +570,17 @@ Scope {
                                     }
                                 }
 
+                                // Subtle overhead glass skylight wash inside floating toast cards.
+                                Rectangle {
+                                    visible: Theme.glassActive
+                                    anchors.fill: parent
+                                    radius: parent.radius
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                                        GradientStop { position: 0.48; color: "transparent" }
+                                    }
+                                }
+
                                 // One-shot chamfered frosted arrival sheen sweep when a new
                                 // toast arrives while Theme.opticalEffects is enabled (0 fps after).
                                 Rectangle {
@@ -585,7 +596,7 @@ Scope {
                                         GradientStop { position: 0.0; color: "transparent" }
                                         GradientStop {
                                             position: 0.5
-                                            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.42)
+                                            color: Theme.dark ? Qt.rgba(0.68, 0.90, 1.0, 0.16) : Qt.rgba(1, 1, 1, 0.48)
                                         }
                                         GradientStop { position: 1.0; color: "transparent" }
                                     }

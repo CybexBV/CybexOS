@@ -36,7 +36,7 @@ Rectangle {
     readonly property real tailHeight: Theme.scaled(8)
     readonly property real tailCenter: Math.max(radius + tailWidth / 2 + 2,
         Math.min(width - radius - tailWidth / 2 - 2, tailX))
-    readonly property color topFill: Qt.tint(fill, Theme.dark ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(1, 1, 1, 0.7))
+    readonly property color topFill: Qt.tint(fill, Theme.dark ? Qt.rgba(0.65, 0.85, 1.0, 0.07) : Qt.rgba(1, 1, 1, 0.78))
     readonly property color tailFill: tailSide === "bottom" ? fill : topFill
     readonly property color shadowInk: Theme.dark ? Qt.rgba(0, 0, 0, 1) : Qt.rgba(0.08, 0.12, 0.3, 1)
 
@@ -80,7 +80,7 @@ Rectangle {
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.5; color: Theme.dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.9) }
+            GradientStop { position: 0.5; color: Theme.dark ? Qt.rgba(0.84, 0.94, 1.0, 0.24) : Qt.rgba(1, 1, 1, 0.92) }
             GradientStop { position: 1; color: "transparent" }
         }
     }
@@ -127,6 +127,7 @@ Rectangle {
         anchors.fill: parent
         z: 50
         radius: root.radius
+        rimStrength: 1.15
         grainStrength: 0.7
     }
 }

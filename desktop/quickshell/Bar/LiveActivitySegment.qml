@@ -83,22 +83,49 @@ Row {
             }
         }
 
-        // Work in progress breathes quietly after the label; finished states
-        // (Update ready, Needs answer) hold still.
-        Rectangle {
+        // Harmonic three-filament cyan wave pulse while background work runs;
+        // finished states (Update ready, Needs answer) hold still, and hidden
+        // or reduced-motion states stop at 0 fps.
+        Row {
             id: pulseDot
             visible: root.current !== null && root.current.pulse === true
             anchors.verticalCenter: parent.verticalCenter
-            width: 5
-            height: 5
-            radius: 2.5
-            color: root.activity.toneColor
+            spacing: 2
+            height: 11
 
-            SequentialAnimation on opacity {
-                running: pulseDot.visible && !Theme.reducedMotion
-                loops: Animation.Infinite
-                NumberAnimation { to: 0.25; duration: 700; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+            Repeater {
+                model: 3
+
+                delegate: Rectangle {
+                    id: strand
+                    required property int index
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 2
+                    height: strand.index === 1 ? 8 : 5
+                    radius: 1
+                    color: root.activity.toneColor
+                    opacity: 0.9
+
+                    SequentialAnimation on height {
+                        running: pulseDot.visible && root.visible && !Theme.reducedMotion
+                        loops: Animation.Infinite
+                        onRunningChanged: {
+                            if (!running)
+                                strand.height = strand.index === 1 ? 8 : 5;
+                        }
+                        PauseAnimation { duration: strand.index * 150 }
+                        NumberAnimation {
+                            to: strand.index === 1 ? 11 : 9
+                            duration: 360
+                            easing.type: Easing.InOutSine
+                        }
+                        NumberAnimation {
+                            to: 3
+                            duration: 380
+                            easing.type: Easing.InOutSine
+                        }
+                    }
+                }
             }
         }
 
