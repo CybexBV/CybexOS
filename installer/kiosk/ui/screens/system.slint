@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store, Choice } from "../store.slint";
-import { Icon, Lead, Btn, Row, Tag } from "../widgets.slint";
+import { SystemLogo, Icon, Lead, Btn, Row, Tag } from "../widgets.slint";
 import { Footer } from "shared.slint";
 
 component SystemCard inherits Row {
@@ -22,18 +22,11 @@ component SystemCard inherits Row {
     border-radius: 18px;
     border-width: 1.5px;
     border-color: root.selected ? Theme.accent : Theme.line-2;
-    Rectangle {
+    SystemLogo {
         x: 32px;
-        y: 32px;
-        width: 54px;
-        height: 54px;
-        border-radius: 14px;
-        background: root.selected ? Theme.accent-tint : Theme.bg-deep;
-        Icon {
-            d: root.arch ? Icons.refresh : Icons.shield;
-            size: 28px;
-            tint: root.selected ? Theme.accent : Theme.fog;
-        }
+        y: 28px;
+        size: 60px;
+        base: root.option.key;
     }
     Rectangle {
         x: parent.width - 58px;
@@ -140,7 +133,7 @@ export component SystemScreen inherits Rectangle {
             x: 64px;
             y: 156px;
             width: 1152px;
-            text: "Both run the same Cybex OS desktop. The main difference is how you get software updates.";
+            text: "Both run Cybex OS. Each system delivers desktop features and updates on its own schedule.";
         }
         HorizontalLayout {
             x: 64px;

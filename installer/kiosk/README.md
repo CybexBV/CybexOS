@@ -177,3 +177,16 @@ Font SHA-256 at import: SpaceGrotesk-Regular
 JetBrainsMono-Regular `a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f`,
 Medium `31c92d01a8a08528b718a43addf0ad3df0af2ca4b7b3290a452f70f358e14d3d`, Bold
 `5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb`.
+
+## Operating system logos
+
+The installer embeds both logos for offline use. The marks identify the
+base systems on the System cards and in the Review picker.
+
+- [NixOS snowflake](https://github.com/NixOS/nixos-artwork/blob/master/logo/nix-snowflake-colours.svg)
+  by Simon Frankau, Tim Cuthbertson and the NixOS community, under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  The SVG omits editor metadata and unused styling.
+- [Arch Linux](https://archlinux.org/art/) by the Arch Linux project.
+  The blue symbol is extracted from the official SVG without the wordmark.
+  The [Arch Linux trademark policy](https://terms.archlinux.org/docs/trademark-policy/) applies.

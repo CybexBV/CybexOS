@@ -164,6 +164,9 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("10g-software-arch", json!({"draft": {"screen": "software", "base": "arch"}}), none),
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
         ("11d-review-arch", json!({"phase": "review", "draft": {"screen": "software", "base": "arch"}}), none),
+        ("11e-review-base", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
+            store.invoke_open_sheet(SharedString::from("base"));
+        }),
         ("11a-review-software", several(json!({"phase": "review", "draft": {"screen": "software"}})), none),
         ("11b-review-test-build", json!({"phase": "review", "unreleased": true, "draft": {"screen": "software"}}), none),
         ("11c-review-offline", json!({"phase": "review", "draft": {"screen": "software"},
