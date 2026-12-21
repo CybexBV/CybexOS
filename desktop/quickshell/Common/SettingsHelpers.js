@@ -400,44 +400,44 @@ function defaults() {
         wallDir: "~/Pictures/Wallpapers",
         shuffle: "Off",
         themeMode: "dark",
-        glassEnabled: false,
-        opticalEffects: false,
+        glassEnabled: true,
+        opticalEffects: true,
         highContrast: false,
         reducedMotion: false,
         shellFontSize: 14,
         shellScale: 100,
         surfaceBorderMode: "accent",
-        surfaceBorderColor: "#9ecbeb",
+        surfaceBorderColor: "#52b4ff",
         surfaceBorderWidth: 0,
         surfaceBorderOpacity: 100,
         surfaceCornerRadius: 16,
         pluginScale: 100,
         pluginBorderMode: "inherit",
-        pluginBorderColor: "#9ecbeb",
+        pluginBorderColor: "#52b4ff",
         pluginBorderWidth: 2,
         pluginBorderOpacity: 100,
         pluginRadius: -1,
         pluginThemeOverrides: {},
         textScale: "default",
         interfaceDensity: "default",
-        // The accent and palette below are the Prompt theme's
-        // (themes/prompt/theme.json), as applying it sets them: a fresh
-        // installation looks like Prompt. Its bar is the default preset,
+        // The accent and palette below are the Cybex OS flagship Obsidian Glass
+        // theme's (themes/cybexos/theme.json), as applying it sets them: a fresh
+        // installation looks like Cybex OS. Its bar is the default preset,
         // the shell's own base, so the bar matches the terminal.
         // theme-helpers.test.cjs keeps the two equal.
         barColorMode: "default",
-        barCustomHue: 230,
-        barCustomSaturation: 14,
-        barCustomLightness: 9,
-        barHeight: 36,
-        barRadius: 11,
-        font: "grotesk",
-        iconStyle: "terminal",
-        accent: "#d4d7e1",
+        barCustomHue: 222,
+        barCustomSaturation: 25,
+        barCustomLightness: 8,
+        barHeight: 34,
+        barRadius: 12,
+        font: "inter",
+        iconStyle: "system",
+        accent: "#52b4ff",
         paletteMode: "fixed",
         // The named theme applied last ("" for none) and its explicit
         // palette, copied in when it was applied (ThemeHelpers.js). The
-        // default is no applied theme; Themes.current still names Prompt,
+        // default is no applied theme; Themes.current still names Cybex OS,
         // because these defaults match it exactly.
         theme: "",
         themePalette: defaultAppearancePalette(),
@@ -488,7 +488,7 @@ function defaults() {
         drawerTabs: defaultDrawerTabs(),
         drawerOverview: defaultDrawerOverview(),
         drawerHover: "open",
-        compactControls: false,
+        compactControls: true,
         drawerWidth: 410,
         // The Control Center button's icon, and whether the fish prompt
         // shows it too (off: the prompt keeps the operating system's icon).
@@ -647,12 +647,12 @@ function semanticPalette(background, onSurface, onSurfaceVariant) {
     return ColorHelpers.semanticPalette(background, onSurface, onSurfaceVariant);
 }
 function defaultThemePalette() { return ColorHelpers.defaultThemePalette(); }
-// The default look's palette: the Prompt theme's colours. An empty palette
-// (defaultThemePalette) is what normalization falls back to.
+// The default look's palette: Cybex OS Obsidian Glass colours. An empty
+// palette (defaultThemePalette) is what normalization falls back to.
 function defaultAppearancePalette() {
-    return { mode: "dark", background: "#1a1917", surface: "#313341",
-        surfaceRaised: "#3b3e4f", text: "#f8f8f2", textMuted: "#d4d7e1",
-        textDim: "#9aa0b5", red: "#f7607a", amber: "#ffc46b", green: "#7ee2a0" };
+    return { mode: "dark", background: "#0f1219", surface: "#161a24",
+        surfaceRaised: "#1e2432", text: "#f4f7fc", textMuted: "#c2cad8",
+        textDim: "#98a3b8", red: "#ff6b81", amber: "#ffc266", green: "#4ee29c" };
 }
 function themePaletteIn(value) { return ColorHelpers.themePaletteIn(value); }
 function themeIdIn(value) { return ColorHelpers.themeIdIn(value); }

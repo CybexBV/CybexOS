@@ -176,12 +176,27 @@ AssistantSurface {
         }
     }
 
+    // Living cyan-blue silk ribbon while Ask Cybex thinks and streams so the
+    // signature futuristic wave appears during typed turns too, stopping at
+    // 0 fps once hidden, waiting or idle.
+    AssistantVisualizer {
+        id: thinkingRibbon
+        x: -root.padding + 1
+        width: parent.width + root.padding * 2 - 2
+        height: visible ? Theme.scaled(36) : 0
+        visible: header.visible && !Assistant.waiting && root.visible && Theme.opticalEffects
+        level: 0.34
+        running: visible
+    }
+
     // Keep Stop and Minimise available even when app permissions, a second
     // question or several approvals need more than the remaining height.
     Flickable {
         id: tasks
         width: parent.width
-        height: Math.min(contentHeight, Math.max(0, root.room - root.padding * 2 - (header.visible ? header.height + root.spacing : 0)))
+        height: Math.min(contentHeight, Math.max(0, root.room - root.padding * 2
+            - (header.visible ? header.height + root.spacing : 0)
+            - (thinkingRibbon.visible ? thinkingRibbon.height + root.spacing : 0)))
         // Children determine contentHeight and inherit visibility. Hiding
         // at zero would prevent the first streamed line from appearing.
         contentWidth: width

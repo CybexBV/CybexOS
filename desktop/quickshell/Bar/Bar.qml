@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Services.SystemTray
 import Quickshell.Wayland
 import "../Common"
@@ -954,6 +955,25 @@ PanelWindow {
                 }
             }
 
+            // Crisp fallback horizon line when optical effects are off on an
+            // edge-attached bar so the bar stays cleanly separated from windows.
+            Rectangle {
+                visible: !Theme.opticalEffects && !Theme.barFloating && !Theme.barHug
+                anchors.left: parent.left
+                anchors.right: parent.right
+                y: Settings.position === "bottom" ? 0 : parent.height - 1
+                height: 1
+                color: Theme.barStroke
+            }
+        }
+
+        BarSheen {
+            anchors.fill: barSlab
+            radius: barSlab.radius
+            hovered: barWindow.tooltipPointerInside
+            pointerX: barWindow.tooltipPointerPosition.x - Theme.barSideMargin
+            bottomBar: Settings.position === "bottom"
+            edgeInset: Theme.barHug ? Theme.hugCornerSize : 0
         }
 
         HugCorner {
@@ -1046,14 +1066,12 @@ PanelWindow {
 
             BarIcon {
                 host: barWindow
-                shape: "pill"
+                shape: "round"
                 glyph: "search"
                 glyphSize: Theme.barIconSize
                 glyphWeight: 500
                 idleColor: Theme.barIcon
-                restFill: Launcher.open && Launcher.screen === barWindow.screen
-                    ? Theme.barChipHover : "transparent"
-                hPadding: 5
+                held: Launcher.open && Launcher.screen === barWindow.screen
                 tooltip: I18n.tr("Search  ·  Super Space")
                 tooltipAlign: -1
                 onClicked: Launcher.toggle(barWindow.screen)
@@ -1074,6 +1092,101 @@ PanelWindow {
                 col: "left"
                 model: Settings.mods.left
                 onImplicitWidthChanged: barWindow.scheduleFit()
+            }
+
+            // Quiet macOS-style active application label on the focused wide
+            // display: tracks Hyprland's activewindow stream immediately and
+            // opens Window Overview on click.
+            Row {
+                id: activeAppRow
+                property string liveClass: ""
+
+                Component.onCompleted: Hyprland.refreshToplevels()
+
+                Connections {
+                    target: Hyprland
+                    function onRawEvent(event) {
+                        if (!event)
+                            return;
+                        if (event.name === "activewindow") {
+                            const raw = String(event.data || "");
+                            const comma = raw.indexOf(",");
+                            activeAppRow.liveClass = (comma >= 0 ? raw.slice(0, comma) : raw).trim();
+                        } else if (event.name === "activewindowv2") {
+                            const addr = String(event.data || "").trim();
+                            if (addr === "" || addr === "0" || addr === "0x0")
+                                activeAppRow.liveClass = "";
+                        }
+                    }
+                }
+
+                readonly property string rawAppId: {
+                    if (liveClass !== "")
+                        return liveClass;
+                    const wl = ToplevelManager.activeToplevel;
+                    if (wl && wl.appId)
+                        return String(wl.appId).trim();
+                    const wlList = ToplevelManager.toplevels.values;
+                    const activeWl = wlList.find(entry => entry && entry.activated && entry.appId);
+                    if (activeWl)
+                        return String(activeWl.appId).trim();
+                    const top = Hyprland.activeToplevel;
+                    if (!top)
+                        return "";
+                    const ipc = top.lastIpcObject || {};
+                    const wayland = top.wayland;
+                    return String((wayland && wayland.appId) || ipc.class || ipc.initialClass || "").trim();
+                }
+                readonly property string appName: {
+                    void DesktopEntries.applications.values;
+                    const rawId = rawAppId;
+                    if (rawId === "")
+                        return "";
+                    const direct = DesktopEntries.byId(rawId)
+                        || DesktopEntries.byId(rawId.toLowerCase())
+                        || DesktopEntries.heuristicLookup(rawId);
+                    if (direct && direct.name) {
+                        const label = String(direct.name).trim();
+                        return label === label.toLowerCase() && /^[a-z]/.test(label)
+                            ? label.charAt(0).toUpperCase() + label.slice(1) : label;
+                    }
+                    const clean = rawId.replace(/\.desktop$/i, "").split(".").pop() || rawId;
+                    return clean.split(/[-_]+/).filter(Boolean)
+                        .map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+                }
+                readonly property bool onFocusedScreen: barWindow.outputName !== ""
+                    && Screens.focused !== null && barWindow.outputName === Screens.focused.name
+                visible: onFocusedScreen && appName !== "" && barWindow.width >= 1100
+                    && barWindow.compactIds.length === 0 && barWindow.overflowIds.length === 0
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.barSpacing
+                onVisibleChanged: barWindow.scheduleFit()
+                onImplicitWidthChanged: barWindow.scheduleFit()
+
+                Divider {
+                    kind: "rule"
+                }
+
+                BarChip {
+                    host: barWindow
+                    isle: "left"
+                    radius: height / 2
+                    hPadding: 8
+                    tooltip: I18n.tr("Window overview  ·  Super Tab")
+                    tooltipAlign: -1
+                    onClicked: Overview.toggle(barWindow.screen)
+
+                    AnimatedText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, Theme.scaled(168))
+                        text: activeAppRow.appName
+                        elide: Text.ElideRight
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.bar
+                        font.weight: Theme.weightSemibold
+                        color: Theme.barTextHi
+                    }
+                }
             }
         }
 

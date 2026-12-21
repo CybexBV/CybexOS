@@ -160,7 +160,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
     const settings = read("Common/Settings.qml");
 
     assert.match(look, /local function persisted_glass_enabled\(\)/);
-    assert.match(look, /return enabled\("glassEnabled"\) and not enabled\("highContrast"\)/);
+    assert.match(look, /return flag\("glassEnabled", true\) and not flag\("highContrast", false\)/);
     assert.match(look,
         /quickshell_blur_rule = hl\.layer_rule\(\{[\s\S]*?enabled = persisted_glass_enabled\(\)/);
     assert.match(look,
@@ -223,7 +223,7 @@ test("a compositor reload keeps blur off under high contrast", {
     skip: luajit ? false : "luajit is not installed",
 }, t => {
     const json = value => JSON.stringify(value, null, 4);
-    assert.equal(persistedBlur(t), "false", "no stored settings: glass is off by default");
+    assert.equal(persistedBlur(t), "true", "no stored settings: glass is on by default");
     assert.equal(persistedBlur(t, json({ glassEnabled: true })), "true");
     assert.equal(persistedBlur(t, json({ glassEnabled: false })), "false");
     assert.equal(persistedBlur(t, json({ glassEnabled: true, highContrast: true })), "false",

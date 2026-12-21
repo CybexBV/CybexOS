@@ -56,7 +56,7 @@ Rectangle {
     readonly property bool inner: shape === "inner"
     property real pillHeight: inner ? Theme.chipInnerHeight : Theme.chipHeight
 
-    property real hPadding: 7
+    property real hPadding: inner ? 8 : 7
     property real spacing: 5
     property real leftPadding: hPadding
     property real rightPadding: hPadding
@@ -101,7 +101,7 @@ Rectangle {
 
     implicitHeight: pillHeight
     implicitWidth: naturalWidth + minimumInset * 2
-    radius: Theme.chipRadius
+    radius: pillHeight / 2
     color: held ? hoverFill : restFill
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     // Reduced motion keeps the press tint but not the shrink.

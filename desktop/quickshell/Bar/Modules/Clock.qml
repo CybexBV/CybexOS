@@ -46,6 +46,7 @@ BarModule {
         id: chip
 
         host: root.host
+        shape: root.inPill ? "inner" : "pill"
         panelName: "calendar"
         isle: root.isle
         anchorItem: root.groupAnchor ?? chip

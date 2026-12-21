@@ -10,7 +10,7 @@ AppWindow {
     title: "Cybex OS Settings" // i18n: untranslated (compositor identity)
     open: Settings.panelOpen
     openScreen: Screens.byName(Settings.panelScreenName) ?? Screens.focused
-    color: Theme.background
+    color: Theme.panelSurface
     // 960 by 700 (2026-10 redesign): room for the rail's nineteen entries
     // without scrolling; smaller screens get a scrolling rail.
     implicitWidth: Math.min(Theme.scaled(960, Theme.contentScale),
@@ -79,6 +79,15 @@ AppWindow {
                 Settings.closePanel();
             event.accepted = true;
         }
+    }
+
+    OpticalRim {
+        anchors.fill: parent
+        z: 50
+        radius: Theme.surfaceRadius
+        trackPointer: false
+        rimStrength: 0.75
+        grainStrength: 0.5
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).

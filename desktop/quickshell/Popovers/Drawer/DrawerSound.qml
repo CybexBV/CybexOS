@@ -153,8 +153,11 @@ Column {
         value: Audio.level
         ready: Audio.ready
         showValue: true
+        iconClickable: true
+        plain: true
         accessibleName: I18n.tr("Output volume")
         onMoved: v => Audio.setVolume(v)
+        onIconClicked: Audio.toggleMuted()
     }
 
     // ---- output devices --------------------------------------------------

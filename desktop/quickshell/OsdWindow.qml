@@ -93,8 +93,8 @@ PanelWindow {
         // starts with a jump.
         y: root.pad + (Osd.active || Theme.reducedMotion ? 0 : root.atTop ? -16 : 16)
         opacity: Osd.active ? 1 : 0
-        implicitWidth: row.implicitWidth + Theme.panelPadding * 2
-        implicitHeight: Math.max(Theme.controlHeight, row.implicitHeight + Theme.scaled(20))
+        implicitWidth: row.implicitWidth + Theme.scaled(10) + Theme.panelPadding
+        implicitHeight: Math.max(Theme.controlHeight, row.implicitHeight + Theme.scaled(18))
         radius: height / 2
         color: Theme.panelSurface
         border.width: Math.max(1, Theme.surfaceBorderWidth)
@@ -120,22 +120,45 @@ PanelWindow {
             }
         }
 
+        // Delicate top glass skylight catch inside the floating OSD capsule.
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
+
         Row {
             id: row
-            x: Theme.panelPadding
+            x: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.controlSpacing
+            spacing: Theme.scaled(10)
 
-            Sym {
+            Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.iconMedium
-                horizontalAlignment: Text.AlignHCenter
-                name: root.playerKind ? (root.muted ? "volume_off" : "music_note")
-                    : root.volumeKind
-                    ? (root.muted || root.value === 0 ? "volume_off" : root.value < 0.5 ? "volume_down" : "volume_up")
-                    : "light_mode"
-                size: Theme.iconMedium
-                color: root.muted ? Theme.redText : Theme.textHi
+                width: Theme.scaled(30)
+                height: Theme.scaled(30)
+                radius: width / 2
+                color: root.muted ? Theme.redBgSoft
+                    : Theme.accentAlpha(Theme.dark ? 0.16 : 0.12)
+                border.width: Theme.glassActive ? 1 : 0
+                border.color: root.muted ? Theme.redBorder
+                    : Theme.accentAlpha(Theme.dark ? 0.34 : 0.24)
+
+                Sym {
+                    anchors.centerIn: parent
+                    width: Theme.iconMedium
+                    horizontalAlignment: Text.AlignHCenter
+                    name: root.playerKind ? (root.muted ? "volume_off" : "music_note")
+                        : root.volumeKind
+                        ? (root.muted || root.value === 0 ? "volume_off" : root.value < 0.5 ? "volume_down" : "volume_up")
+                        : "light_mode"
+                    size: Theme.iconMedium
+                    color: root.muted ? Theme.redText : Theme.accentText
+                }
             }
 
             // Whose volume this is: the output's is unnamed, a player's is not.
@@ -153,11 +176,12 @@ PanelWindow {
 
             BlockMeter {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(160)
-                height: Theme.scaled(8)
+                width: Theme.scaled(180)
+                height: Theme.scaled(16)
+                pillMode: true
                 backlit: Theme.opticalEffects && !root.muted
                 fillColor: root.muted ? Qt.rgba(232 / 255, 131 / 255, 122 / 255, 0.45) : Theme.accent
-                value: Math.round(root.shown * width / (blockWidth + gap)) * (blockWidth + gap) / width
+                value: root.shown
             }
 
             Item {

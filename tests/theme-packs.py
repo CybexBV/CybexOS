@@ -106,8 +106,8 @@ class Schema(Scratch):
             # Stored canonically, so a re-save never churns the vendor files.
             self.assertEqual((directory / 'theme.json').read_text(), packs.canonical(theme))
 
-    def test_the_prompt_preset_is_the_default_look(self):
-        self.assertEqual(packs.DEFAULT_THEME, 'prompt')
+    def test_the_cybexos_preset_is_the_default_look(self):
+        self.assertEqual(packs.DEFAULT_THEME, 'cybexos')
         patch = packs.settings_patch(packs.find(packs.DEFAULT_THEME))
         defaults = packs.APPEARANCE_DEFAULTS
         for key in ('themeMode', 'paletteMode', 'accent', 'barColorMode', 'themePalette'):
@@ -118,9 +118,9 @@ class Schema(Scratch):
         # A fresh installation shows the theme without having applied it.
         self.assertEqual(defaults['theme'], '')
         self.assertNotIn('font', patch, 'the default theme leaves the font alone')
-        # The original look stays available as an explicit choice.
-        cybexos = packs.settings_patch(packs.find('cybexos'))
-        self.assertEqual((cybexos['accent'], cybexos['paletteMode']), ('#60a5fa', 'fixed'))
+        # The Prompt look stays available as an explicit choice.
+        prompt = packs.settings_patch(packs.find('prompt'))
+        self.assertEqual((prompt['accent'], prompt['paletteMode']), ('#d4d7e1', 'fixed'))
 
     def test_settings_patch(self):
         nord = packs.settings_patch(packs.find('nord'))

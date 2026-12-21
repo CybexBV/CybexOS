@@ -84,10 +84,20 @@ Controls.Popup {
     }
 
     background: Rectangle {
-        radius: 10
-        color: Theme.menuBg
+        id: menuBgRect
+        radius: Theme.scaled(12)
+        color: Theme.surfaceMenu
         border.width: 1
-        border.color: Theme.hairline
+        border.color: Theme.cardEdge
+
+        OpticalRim {
+            anchors.fill: parent
+            z: 50
+            radius: menuBgRect.radius
+            trackPointer: false
+            rimStrength: 0.85
+            grainStrength: 0.5
+        }
     }
 
     contentItem: Column {

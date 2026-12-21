@@ -57,7 +57,9 @@ Row {
         radius: root.compact ? Theme.scaled(16) : Theme.rowRadius + 2
         color: Theme.chip
         border.width: Theme.cardEdgeWidth
-        border.color: Theme.cardEdge
+        border.color: card.on && Theme.opticalEffects
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.28 : 0.24)
+            : Theme.cardEdge
         scale: (toggleMouse.pressed || openMouse.pressed) && !Theme.reducedMotion ? 0.98 : 1.0
 
         Behavior on scale {
@@ -65,6 +67,46 @@ Row {
                 duration: Theme.pressDuration
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: Theme.springCurve
+            }
+        }
+
+        // Layered frosted glass volume + ambient cyan light spill from active orb.
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.55; color: "transparent" }
+            }
+        }
+
+        Rectangle {
+            visible: card.on && Theme.opticalEffects
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop {
+                    position: 0.0
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                        Theme.dark ? 0.17 : 0.11)
+                }
+                GradientStop { position: 0.68; color: "transparent" }
+            }
+        }
+
+        Rectangle {
+            visible: Theme.glassActive
+            x: parent.radius
+            y: 1
+            width: Math.max(0, parent.width - parent.radius * 2)
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.5; color: Theme.cardSheenEdge }
+                GradientStop { position: 1.0; color: "transparent" }
             }
         }
 
@@ -83,6 +125,60 @@ Row {
 
             Behavior on color {
                 ColorAnimation { duration: Theme.chipFadeDuration }
+            }
+
+            // Two-tier luminous cyan aura behind active glass orbs.
+            Rectangle {
+                visible: card.on && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -6
+                z: -2
+                radius: width / 2
+                color: Theme.accentGlow
+                opacity: 0.18
+            }
+
+            Rectangle {
+                visible: card.on && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -2
+                z: -1
+                radius: width / 2
+                color: Theme.accentGlow
+                opacity: 0.34
+            }
+
+            // 3D curved Liquid Glass dome gloss on active orbs, recessed frosted
+            // catch on inactive orbs.
+            Rectangle {
+                visible: Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: card.on ? Qt.rgba(1, 1, 1, 0.42) : Theme.cardSheenTop
+                    }
+                    GradientStop {
+                        position: 0.52
+                        color: card.on ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: card.on ? Qt.rgba(0, 0.08, 0.24, 0.26) : "transparent"
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: Theme.glassActive && badge.border.width === 0
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 1
+                border.color: card.on
+                    ? Qt.rgba(1, 1, 1, Theme.dark ? 0.36 : 0.48)
+                    : Theme.orbRimInactive
             }
 
             Sym {

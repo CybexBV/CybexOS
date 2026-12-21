@@ -30,9 +30,15 @@ package() {
   local lib="$pkgdir/usr/lib/cybexos/hardware" share="$pkgdir/usr/share/cybexos/hardware"
   install -Dm755 -t "$lib" hardware/xps/xps-haptic-touchpad hardware/xps/xps-speaker-tuning \
     arch/hardware/bin/xps-panel-link
-  # Hyprland volume bindings invoke xps-speaker-tuning via PATH (desktop/hypr/bindings.lua).
-  install -d "$pkgdir/usr/bin"
-  ln -s /usr/lib/cybexos/hardware/xps-speaker-tuning "$pkgdir/usr/bin/xps-speaker-tuning"
+  # Expose xps-speaker-tuning on PATH with LV2 paths, matching nix/modules/hardware.nix
+  # so Hyprland's hardware volume bindings control the underlying physical speaker
+  # sink and trigger the Volume OSD.
+  cat <<'EOF' | install -Dm755 /dev/stdin "$pkgdir/usr/bin/xps-speaker-tuning"
+#!/usr/bin/env bash
+export CYBEXOS_LSP_LV2=/usr/lib/lv2
+export LV2_PATH=/usr/lib/lv2
+exec /usr/lib/cybexos/hardware/xps-speaker-tuning "$@"
+EOF
   install -Dm755 arch/hardware/bin/cybexos-lpmd-policy "$pkgdir/usr/lib/cybexos/cybexos-lpmd-policy"
   install -Dm644 arch/hardware/pacman/92-cybexos-lpmd-policy.hook \
     "$pkgdir/usr/share/libalpm/hooks/92-cybexos-lpmd-policy.hook"

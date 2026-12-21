@@ -169,10 +169,10 @@ Controls.ComboBox {
             Controls.ScrollIndicator.vertical: Controls.ScrollIndicator {}
         }
         background: Rectangle {
-            color: Theme.popBg
-            radius: Theme.chipRadius + 2
+            color: Theme.surfaceMenu
+            radius: Theme.chipRadius + 3
             border.width: 1
-            border.color: Theme.stroke
+            border.color: Theme.cardEdge
         }
     }
 }

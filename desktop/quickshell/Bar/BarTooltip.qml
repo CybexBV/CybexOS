@@ -113,8 +113,8 @@ Item {
         // others (2026-11-24 review).
         radius: Theme.chipRadius
         color: Theme.surfaceMenu
-        border.width: Theme.surfaceBorderWidth
-        border.color: Theme.surfaceBorderColor
+        border.width: Math.max(1, Theme.surfaceBorderWidth)
+        border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
 
         Text {
             id: label

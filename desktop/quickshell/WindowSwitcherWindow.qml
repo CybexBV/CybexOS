@@ -212,6 +212,15 @@ PanelWindow {
                         height: stage.cardHeight
 
                         Rectangle {
+                            visible: card.chosen && Theme.opticalEffects
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            z: -1
+                            radius: Theme.rowRadius + 5
+                            color: Theme.accentAlpha(Theme.dark ? 0.24 : 0.16)
+                        }
+
+                        Rectangle {
                             anchors.fill: parent
                             radius: Theme.rowRadius + 2
                             color: card.chosen ? Theme.chipHover : Theme.chip
@@ -220,6 +229,16 @@ PanelWindow {
 
                             Behavior on border.color {
                                 ColorAnimation { duration: Theme.chipFadeDuration }
+                            }
+
+                            Rectangle {
+                                visible: Theme.glassActive
+                                anchors.fill: parent
+                                radius: parent.radius
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                                    GradientStop { position: 0.55; color: "transparent" }
+                                }
                             }
                         }
 

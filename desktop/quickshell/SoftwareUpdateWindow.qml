@@ -9,7 +9,7 @@ AppWindow {
 
     title: "Software Update" // i18n: untranslated (compositor identity)
     open: Updates.appOpen
-    color: Theme.panelSurface
+    color: Theme.appSurface
     implicitWidth: Math.min(Theme.scaled(720, Theme.contentScale),
         screen ? screen.width - Theme.panelPadding * 2 : 720)
     implicitHeight: Math.min(Theme.scaled(700),
@@ -43,6 +43,15 @@ AppWindow {
             if (Updates.whatsNew !== null) Updates.closeWhatsNew();
             else Updates.close();
         }
+    }
+
+    OpticalRim {
+        anchors.fill: parent
+        z: 50
+        radius: Theme.surfaceRadius
+        trackPointer: false
+        rimStrength: 0.75
+        grainStrength: 0.5
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).

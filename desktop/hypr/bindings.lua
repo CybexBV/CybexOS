@@ -233,9 +233,9 @@ local volumeUp = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
 local volumeDown = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
 local volumeMute = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
 if features.xps_2026 then
-  volumeUp = "xps-speaker-tuning control up || " .. volumeUp
-  volumeDown = "xps-speaker-tuning control down || " .. volumeDown
-  volumeMute = "xps-speaker-tuning control mute || " .. volumeMute
+  volumeUp = "xps-speaker-tuning control up || /usr/lib/cybexos/hardware/xps-speaker-tuning control up || " .. volumeUp
+  volumeDown = "xps-speaker-tuning control down || /usr/lib/cybexos/hardware/xps-speaker-tuning control down || " .. volumeDown
+  volumeMute = "xps-speaker-tuning control mute || /usr/lib/cybexos/hardware/xps-speaker-tuning control mute || " .. volumeMute
 end
 bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(volumeUp),
   { locked = true, repeating = true, description = "Hardware keys: Volume up" }, "hardware.volume-up")

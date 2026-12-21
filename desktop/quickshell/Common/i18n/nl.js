@@ -3466,6 +3466,7 @@ var MESSAGES = {
     "Wind": "Wind",
     "Window": "Venster",
     "Window manager": "Vensterbeheer",
+    "Window overview  ·  Super Tab": "Vensteroverzicht  ·  Super Tab",
     "Window surface": "Vensteroppervlak",
     "Windows": "Vensters",
     "Wired": "Bekabeld",

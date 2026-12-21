@@ -69,12 +69,14 @@ Item {
         visible: root.overview
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.scaled(4)
+        spacing: Theme.scaled(6)
 
         DrawerIconButton {
             objectName: "compactSettings"
             anchors.verticalCenter: parent.verticalCenter
             glyph: "settings"
+            radius: width / 2
+            color: Theme.chip
             accessibleName: I18n.tr("Settings")
             onClicked: Settings.showPanel(undefined, Popouts.hostScreenName)
         }
@@ -85,7 +87,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             glyph: "power_settings_new"
             radius: width / 2
-            color: Theme.hoverFill
+            color: Theme.chip
             accessibleName: I18n.tr("Session and power")
             Accessible.role: Accessible.ButtonMenu
             Accessible.description: I18n.tr("Sleep, restart, shut down or log out")

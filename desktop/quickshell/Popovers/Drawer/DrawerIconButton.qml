@@ -19,17 +19,38 @@ Rectangle {
     Controls.ToolTip.visible: mouse.containsMouse || (activeFocus && FocusModality.keyboard)
     Controls.ToolTip.text: accessibleName
 
+    readonly property int ringWidth: Theme.focusWidth(activeFocus)
+
     width: Theme.inlineActionHeight
     height: Theme.inlineActionHeight
     radius: Theme.rowRadius
     color: "transparent"
     opacity: enabled ? 1 : 0.4
+    scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.94 : 1.0
     activeFocusOnTab: enabled && visible
-    border.width: Theme.focusWidth(activeFocus)
-    border.color: Theme.focusRing
+    border.width: ringWidth > 0 ? ringWidth : (color.a > 0 ? Theme.cardEdgeWidth : 0)
+    border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
     Accessible.role: Accessible.Button
     Accessible.name: accessibleName
     Accessible.onPressAction: if (root.enabled) root.clicked()
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.pressDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.springCurve
+        }
+    }
+
+    Rectangle {
+        visible: Theme.glassActive && root.color.a > 0
+        anchors.fill: parent
+        radius: parent.radius
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Theme.cardSheenTop }
+            GradientStop { position: 0.55; color: "transparent" }
+        }
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter

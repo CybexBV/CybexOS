@@ -224,6 +224,26 @@ Surface {
             }
         }
 
+        Rectangle {
+            visible: button.filled && Theme.opticalEffects
+            anchors.fill: parent
+            anchors.margins: -4
+            z: -1
+            radius: width / 2
+            color: Theme.accentGlow
+            opacity: 0.24
+        }
+
+        Rectangle {
+            visible: button.filled && Theme.opticalEffects
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.30) }
+                GradientStop { position: 0.6; color: "transparent" }
+            }
+        }
+
         readonly property color inkColor: button.filled ? Qt.rgba(root.surfaceColor.r, root.surfaceColor.g, root.surfaceColor.b, 1)
             : button.active ? Theme.accentText
             : button.hovered ? Theme.textHi : Theme.icon

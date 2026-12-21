@@ -1,26 +1,29 @@
 -- Keep compositor blur in step with the shell's persisted glass setting from
 -- the first frame. Quickshell updates the named rule below at runtime; this
 -- lightweight read covers compositor reloads and restarts before the shell has
--- a reason to emit a setting change. Without a stored choice glass is off, as
+-- a reason to emit a setting change. Without a stored choice glass is on, as
 -- it is in the shell's defaults. High contrast turns glass off in the shell
 -- (Theme.glassActive, Settings.applyGlassEffect), so it turns blur off here
 -- too; reading glassEnabled alone brought blur back on every reload.
 local function persisted_glass_enabled()
   local home = os.getenv("HOME")
-  if not home then return false end
+  if not home then return true end
 
   local file = io.open(home .. "/.config/cybexos/shell.json", "r")
   if not file then
     file = io.open(home .. "/.local/state/quickshell/shell-settings.json", "r")
   end
-  if not file then return false end
+  if not file then return true end
   local contents = file:read("*a")
   file:close()
 
-  local function enabled(key)
-    return contents:match('[,{]%s*"' .. key .. '"%s*:%s*(%a+)') == "true"
+  local function flag(key, default)
+    local value = contents:match('[,{]%s*"' .. key .. '"%s*:%s*(%a+)')
+    if value == "true" then return true end
+    if value == "false" then return false end
+    return default
   end
-  return enabled("glassEnabled") and not enabled("highContrast")
+  return flag("glassEnabled", true) and not flag("highContrast", false)
 end
 
 -- Settings -> Appearance -> Pointer: hiding the pointer while typing and after
@@ -55,26 +58,37 @@ hl.config({
   general = {
     gaps_in = 5,
     gaps_out = 10,
+    gaps_workspaces = 24,
     border_size = 1,
     layout = "dwindle",
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
-    col = { active_border = "rgb(666561)", inactive_border = "rgb(3a3936)" },
+    col = { active_border = "rgb(6b6e76)", inactive_border = "rgb(2a2e37)" },
   },
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
   decoration = {
-    -- Match Quickshell's Theme.hugCornerSize so tiled window corners continue
-    -- the menubar's inverted edge curve at the reserved boundary.
+    -- Match Quickshell's Theme.hugCornerSize (16 px) with the same circular
+    -- corner curve as HugCorner.qml (rounding_power = 2.0).
     rounding = 16,
-    -- Blur separates translucent surfaces from the wallpaper. One pass keeps
-    -- compositing work down on high-resolution, high-refresh-rate displays;
-    -- vibrancy stands in for the design's saturate(1.7).
+    rounding_power = 2.0,
+    -- Whisper-light dimming separates active foreground focus from background
+    -- windows without dulling readability; media apps opt out with no_dim.
+    dim_inactive = true,
+    dim_strength = 0.06,
+    dim_around = 0.28,
+    dim_special = 0.22,
+    -- One Dual Kawase pass keeps 5K@120Hz workspace animations locked at
+    -- 120 FPS while preserving rich frosted Liquid Glass vibrancy.
     blur = {
-      enabled = true, size = 6, passes = 1, new_optimizations = true,
-      vibrancy = 0.25, noise = 0.012,
+      enabled = true, size = 8, passes = 1, new_optimizations = true,
+      ignore_opacity = true, vibrancy = 0.36, vibrancy_darkness = 0.08,
+      noise = 0.013, contrast = 1.04, brightness = 0.98, popups = true,
     },
-    shadow = { enabled = true, range = 20, render_power = 3, color = "rgba(00000080)" },
+    shadow = {
+      enabled = true, range = 36, render_power = 3, offset = { 0, 8 },
+      color = "rgba(000000a8)", color_inactive = "rgba(00000052)",
+    },
   },
   animations = { enabled = true },
   -- SDDM owns crash recovery: a new desktop requires a new authenticated login.
@@ -84,7 +98,8 @@ hl.config({
   -- boot splash before it, for the moment before the early wallpaper fades
   -- in (early_wallpaper.lua); the shell's wallpaper then takes its place.
   misc = { force_default_wallpaper = 0, disable_hyprland_logo = true, disable_splash_rendering = true,
-           focus_on_activate = false, disable_watchdog_warning = true, background_color = "rgb(000000)" },
+           focus_on_activate = false, disable_watchdog_warning = true, background_color = "rgb(000000)",
+           animate_manual_resizes = true },
   -- Cybex OS brings Hyprland's updates with its own release notes: no
   -- "what's new" window after an update and no donation window twice a year.
   ecosystem = { no_update_news = true, no_donation_nag = true },
@@ -93,20 +108,51 @@ hl.config({
   },
   group = {
     col = {
-      border_active = "rgb(60a5fa)", border_inactive = "rgb(3a3936)",
-      border_locked_active = "rgb(ff8f8f)", border_locked_inactive = "rgb(3a3936)",
+      border_active = "rgb(52b4ff)", border_inactive = "rgb(2a2e37)",
+      border_locked_active = "rgb(ff8fa0)", border_locked_inactive = "rgb(2a2e37)",
     },
     groupbar = {
+      font_family = "Inter",
+      font_size = 11,
+      font_weight_active = 600,
+      font_weight_inactive = 500,
+      height = 24,
+      indicator_height = 0,
+      gradients = true,
+      gradient_rounding = 8,
+      gradient_rounding_power = 2.0,
+      gradient_round_only_edges = false,
+      rounding = 8,
+      rounding_power = 2.0,
+      round_only_edges = false,
+      gaps_in = 4,
+      gaps_out = 4,
+      text_padding = 8,
+      blur = true,
       col = {
-        active = "rgb(60a5fa)", inactive = "rgb(3a3936)",
-        locked_active = "rgb(ff8f8f)", locked_inactive = "rgb(3a3936)",
+        active = "rgba(52b4ffe0)", inactive = "rgba(1e2432c7)",
+        locked_active = "rgba(ff8fa0e0)", locked_inactive = "rgba(1e2432c7)",
       },
-      text_color = "rgb(f2f0ea)", text_color_inactive = "rgb(b3afa4)",
-      text_color_locked_active = "rgb(f2f0ea)", text_color_locked_inactive = "rgb(b3afa4)",
+      text_color = "rgb(0f1219)", text_color_inactive = "rgb(c2cad8)",
+      text_color_locked_active = "rgb(0f1219)", text_color_locked_inactive = "rgb(c2cad8)",
     },
   },
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
 })
+
+-- Capability-gated Hyprland 0.57+ predictive render scheduling.
+-- Older 0.56 compositors skip this cleanly without recording config errors.
+-- `render.new_render_scheduling` predicts VBlank deadlines so 5K@120Hz
+-- dual-tile displays stay locked at 120 FPS instead of dropping frames.
+local function has_config(key)
+  if type(hl.get_config) ~= "function" then return false end
+  local ok, value = pcall(hl.get_config, key)
+  return ok and value ~= nil
+end
+
+if has_config("render.new_render_scheduling") then
+  hl.config({ render = { new_render_scheduling = true } })
+end
 
 -- The system theme. The shell renders its colours into
 -- ~/.local/state/cybexos/theme/hyprland.lua, a data-only table of the keys
@@ -127,7 +173,7 @@ local system_theme = rawget(_G, "__cybexos_system_theme") or {}
 _G.__cybexos_system_theme = system_theme
 local THEME_KEYS = {
   "general.col.active_border", "general.col.inactive_border",
-  "decoration.shadow.color",
+  "decoration.shadow.color", "decoration.shadow.color_inactive",
   "group.col.border_active", "group.col.border_inactive",
   "group.col.border_locked_active", "group.col.border_locked_inactive",
   "group.groupbar.col.active", "group.groupbar.col.inactive",
@@ -243,26 +289,37 @@ end
 -- The baseline a live change compares against, taken before user.lua runs.
 system_theme.applied = system_theme_snapshot()
 
--- Windows and workspaces move on the shell's clock: its enter curve
--- (Theme.popoutEnterCurve) and about its durations, so a workspace switch
--- feels as quick as opening a panel. Speed is in tenths of a second; the
--- wiki's sample values (7 and 6) took 700 and 600 ms, the last quarter of
--- them a crawl.
+-- Windows and workspaces move on silky deceleration curves tuned for 120 Hz.
+-- Window open/close uses Hyprland's community-favorite easeOutQuint + popin 87%
+-- with fast almostLinear opacity fades, so new windows settle effortlessly
+-- without bounce. Speed is in tenths of a second.
+hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1.0 }, { 0.32, 1.0 } } })
+hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1.0 } } })
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
 hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
-hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 1.0 }, { 0.36, 1.0 } } })
-hl.curve("cybexExit", { type = "bezier", points = { { 0.4, 0.0 }, { 1.0, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 3, bezier = "cybexEnter" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, bezier = "cybexSpring", style = "popin 92%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 2, bezier = "cybexExit", style = "popin 90%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.2, bezier = "cybexGlide" })
+hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 0.88 }, { 0.36, 1.0 } } })
+hl.curve("cybexExit", { type = "bezier", points = { { 0.36, 0.0 }, { 0.80, 1.0 } } })
+hl.animation({ leaf = "windows", enabled = true, speed = 4.2, bezier = "easeOutQuint" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOutQuint", style = "popin 87%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.5, bezier = "linear", style = "popin 87%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.8, bezier = "easeOutQuint" })
 hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.5, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "cybexEnter" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "cybexGlide", style = "slidefade 10%" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.2, bezier = "cybexEnter", style = "slidefadevert -8%" })
+hl.animation({ leaf = "fade", enabled = true, speed = 2.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.4, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.2, bezier = "cybexGlide" })
+hl.animation({ leaf = "layersIn", enabled = true, speed = 2.2, bezier = "cybexSpring", style = "popin 92%" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "cybexExit", style = "fade" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.2, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.5, bezier = "cybexExit" })
+hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.0, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.4, bezier = "cybexExit" })
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "cybexGlide" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.2, bezier = "cybexGlide", style = "slide" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.0, bezier = "cybexGlide", style = "slidevert" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would
 -- show as the whole desktop shrinking into place just as the boot splash
@@ -409,7 +466,7 @@ if power_saver.restore then hl.config(power_saver_config) end
 
 hl.window_rule({ match = { title = [[^Cybex OS Settings$]] }, float = true, center = true })
 hl.window_rule({ match = { title = [[^Software Update$]] }, float = true, center = true })
-hl.window_rule({ match = { class = [[xdg-desktop-portal-gtk]] }, float = true })
+hl.window_rule({ match = { class = [[xdg-desktop-portal-gtk]] }, float = true, dim_around = true })
 -- GNOME Online Accounts' sign-in dialog, opened by Settings
 -- (cybexos-goa-account): small and floating in the top-right corner, so it
 -- neither fills an empty workspace nor covers the browser page it opens.
@@ -417,7 +474,7 @@ hl.window_rule({ match = { class = [[^cybexos-online-accounts$]] }, float = true
 -- Folio's Open and Save dialogs, for every app that asks the portal: a
 -- window of their own (not attached to the app), so float and centre them
 -- at the size Folio opens them, over whatever asked.
-hl.window_rule({ match = { class = [[^folio-chooser$]] }, float = true, center = true, size = { 875, 600 } })
+hl.window_rule({ match = { class = [[^folio-chooser$]] }, float = true, center = true, size = { 875, 600 }, dim_around = true })
 -- A lone tiled window uses 70% of an external display's logical width.
 -- Laptop displays and workspaces with multiple tiled windows keep normal gaps.
 local previous = rawget(_G, "__cybexos_single_window_width")
@@ -559,11 +616,11 @@ hl.window_rule({ match = { class = [[.*]] }, opacity = "1.0 1.0" })
 -- Tiled windows sit in a 10 px grid; drop shadows belong to floating windows
 -- so shadows never bleed across tiled gaps.
 hl.window_rule({ name = "tiled-no-shadow", match = { float = false }, no_shadow = true })
-hl.window_rule({ match = { class = [[1[pP]assword]] }, float = true, center = true, size = { 875, 600 }, no_screen_share = true })
+hl.window_rule({ match = { class = [[1[pP]assword]] }, float = true, center = true, size = { 875, 600 }, no_screen_share = true, dim_around = true })
 -- Folio's Space preview.
 hl.window_rule({ match = { class = [[^folio-preview$]] }, float = true, center = true, size = "monitor_w*0.6 monitor_h*0.7" })
 hl.window_rule({ match = { class = [[(localsend_app|org\.localsend\.localsend_app)]] }, float = true, center = true, size = { 875, 600 } })
 hl.window_rule({ match = { class = [[org\.gnome\.Calculator]] }, float = true })
 hl.window_rule({ match = { class = [[(imv|mpv)]] }, float = true, center = true })
 hl.window_rule({ match = { class = [[(google-chrome|brave-(browser|origin))]], title = [[^Notification.*]] }, float = true, no_initial_focus = true, pin = true })
-hl.window_rule({ match = { class = [[(vlc|mpv|imv|zoom)]] }, opacity = "1 1" })
+hl.window_rule({ match = { class = [[(vlc|mpv|imv|zoom)]] }, opacity = "1 1", no_dim = true })

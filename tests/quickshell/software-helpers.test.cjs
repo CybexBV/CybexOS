@@ -297,7 +297,7 @@ test("presentation helpers: sizes, colours, descriptions, licences and screensho
     assert.equal(H.brand(apps[0], null, true), "#293a56");
     assert.equal(H.brand(apps[0], null, false), "#f4e4cb");
     assert.equal(H.brand({ brand: { dark: "#123456" } }, null, false), "#123456", "one brand colour serves both themes");
-    assert.equal(H.brand({}, { color: "#ff9f5a" }, true), H.mix("#ff9f5a", "#1a1917", 0.72));
+    assert.equal(H.brand({}, { color: "#ff9f5a" }, true), H.mix("#ff9f5a", "#0f1219", 0.72));
     assert.match(H.brand({}, null, false), /^#[0-9a-f]{6}$/);
     assert.deepEqual(H.paragraphs(["First.", "• Item", "", 3]), [{ text: "First.", bullet: false }, { text: "Item", bullet: true }]);
     assert.deepEqual(H.paragraphs(null), []);

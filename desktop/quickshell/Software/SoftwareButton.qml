@@ -46,12 +46,50 @@ Rectangle {
         : custom ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.35)
         : queued ? Theme.accentAlpha(0.5) : Theme.stroke
     opacity: enabled ? 1 : 0.45
+    scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.96 : 1.0
     activeFocusOnTab: enabled && visible
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName
     Accessible.onPressAction: {
         if (root.enabled)
             root.triggered();
+    }
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.pressDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.springCurve
+        }
+    }
+
+    Rectangle {
+        visible: root.primary && !root.solid && root.enabled && Theme.opticalEffects
+        anchors.fill: parent
+        anchors.margins: -3
+        z: -1
+        radius: parent.radius + 3
+        color: Theme.accentAlpha(Theme.dark ? 0.22 : 0.16)
+    }
+
+    Rectangle {
+        visible: Theme.opticalEffects && root.enabled && !root.quiet && !root.solid
+        anchors.fill: parent
+        radius: parent.radius
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: root.primary ? Qt.rgba(1, 1, 1, 0.34) : Theme.cardSheenTop
+            }
+            GradientStop {
+                position: 0.55
+                color: root.primary ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+            }
+            GradientStop {
+                position: 1.0
+                color: root.primary ? Qt.rgba(0, 0.08, 0.24, 0.22) : "transparent"
+            }
+        }
     }
 
     Keys.onPressed: event => {

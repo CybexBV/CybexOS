@@ -131,6 +131,38 @@ PanelWindow {
         y: Math.max(0, root.height - height - root.bottomInset)
         visible: root.boxOpen
 
+        property real reveal: 1.0
+        opacity: reveal
+        scale: Theme.reducedMotion ? 1.0 : 0.965 + 0.035 * reveal
+        transformOrigin: Item.Bottom
+        transform: Translate {
+            y: Theme.reducedMotion ? 0 : (1.0 - dock.reveal) * Theme.scaled(14)
+        }
+
+        NumberAnimation {
+            id: revealAnim
+            target: dock
+            property: "reveal"
+            from: 0.0
+            to: 1.0
+            duration: Theme.popoutOpenDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.popoutEnterCurve
+        }
+
+        Connections {
+            target: root
+            function onBoxOpenChanged() {
+                if (root.boxOpen && !Theme.reducedMotion) {
+                    dock.reveal = 0.0;
+                    revealAnim.restart();
+                } else {
+                    revealAnim.stop();
+                    dock.reveal = 1.0;
+                }
+            }
+        }
+
         Keys.onEscapePressed: Assistant.hide()
 
         AssistantComposer {

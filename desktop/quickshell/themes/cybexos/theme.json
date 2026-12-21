@@ -3,9 +3,20 @@
   "id": "cybexos",
   "name": "Cybex OS",
   "mode": "dark",
-  "accent": "#60a5fa",
+  "accent": "#52b4ff",
+  "palette": {
+    "background": "#0f1219",
+    "surface": "#161a24",
+    "surfaceRaised": "#1e2432",
+    "text": "#f4f7fc",
+    "textMuted": "#c2cad8",
+    "textDim": "#98a3b8",
+    "red": "#ff6b81",
+    "amber": "#ffc266",
+    "green": "#4ee29c"
+  },
   "author": "Cybex OS",
   "license": "MIT",
   "source": "https://github.com/CybexBV/CybexOS",
-  "description": "The original Cybex OS look: Cybex blue over warm charcoal"
+  "description": "Obsidian glass with luminous Cybex cyan over deep cool slate"
 }

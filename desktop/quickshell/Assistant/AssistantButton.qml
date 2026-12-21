@@ -28,15 +28,56 @@ Rectangle {
 
     signal triggered()
 
+    readonly property int ringWidth: Theme.focusWidth(activeFocus)
+
     implicitHeight: controlHeight
     implicitWidth: round ? controlHeight
         : content.implicitWidth + Theme.scaled(label !== "" && glyph !== "" ? 20 : 22)
     radius: round ? height / 2 : Theme.assistantRowRadius
     color: primary ? Theme.accent : danger ? Theme.redBgSoft : Theme.chip
     opacity: enabled ? 1 : 0.45
+    scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.95 : 1.0
     activeFocusOnTab: enabled && visible
-    border.width: Theme.focusWidth(activeFocus)
-    border.color: Theme.focusRing
+    border.width: ringWidth > 0 ? ringWidth : (primary && Theme.opticalEffects ? 1 : color.a > 0 ? Theme.cardEdgeWidth : 0)
+    border.color: ringWidth > 0 ? Theme.focusRing
+        : primary ? Qt.rgba(1, 1, 1, Theme.dark ? 0.30 : 0.42) : Theme.cardEdge
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.pressDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.springCurve
+        }
+    }
+
+    Rectangle {
+        visible: root.primary && root.enabled && Theme.opticalEffects
+        anchors.fill: parent
+        anchors.margins: -3
+        z: -1
+        radius: parent.radius + 3
+        color: Theme.accentAlpha(Theme.dark ? 0.24 : 0.18)
+    }
+
+    Rectangle {
+        visible: Theme.opticalEffects && root.enabled && (root.primary || root.color.a > 0)
+        anchors.fill: parent
+        radius: parent.radius
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: root.primary ? Qt.rgba(1, 1, 1, 0.36) : Theme.cardSheenTop
+            }
+            GradientStop {
+                position: 0.55
+                color: root.primary ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+            }
+            GradientStop {
+                position: 1.0
+                color: root.primary ? Qt.rgba(0, 0.08, 0.24, 0.22) : "transparent"
+            }
+        }
+    }
 
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName

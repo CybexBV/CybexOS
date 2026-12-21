@@ -428,14 +428,45 @@ Surface {
             }
         }
 
-        // The focused field's accent rule, as the mockup's query row draws it.
+        // Luminous optical prism filament beneath the query field, blooming
+        // gently with cyan aura when focused or handing off to Ask Cybex.
+        Rectangle {
+            visible: Theme.opticalEffects
+            anchors.bottom: parent.bottom
+            x: -root.padding
+            width: parent.width + root.padding * 2
+            height: Theme.scaled(14)
+            opacity: search.activeFocus ? (root.asking ? 0.85 : 0.50) : 0
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop {
+                    position: 1.0
+                    color: Theme.accentAlpha(Theme.dark ? 0.22 : 0.14)
+                }
+            }
+
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.chipFadeDuration }
+            }
+        }
+
         Rectangle {
             anchors.bottom: parent.bottom
             x: -root.padding
             width: parent.width + root.padding * 2
             height: Theme.scaled(2)
-            color: Theme.accent
             opacity: search.activeFocus ? 1 : 0
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: Theme.accentAlpha(Theme.dark ? 0.25 : 0.20) }
+                GradientStop { position: 0.3; color: Theme.accent }
+                GradientStop {
+                    position: 0.5
+                    color: Theme.dark ? "#b8e6ff" : Theme.accent
+                }
+                GradientStop { position: 0.7; color: Theme.accent }
+                GradientStop { position: 1.0; color: Theme.accentAlpha(Theme.dark ? 0.25 : 0.20) }
+            }
 
             Behavior on opacity {
                 NumberAnimation { duration: Theme.chipFadeDuration }
@@ -444,22 +475,23 @@ Surface {
     }
 
     // ---- Provider tabs ---------------------------------------------------
-    // Text tabs on one rule, the chosen one underlined in the accent. A typed
-    // prefix lights the tab it belongs to.
+    // Frosted glass pill tabs over one hairline rule; a typed prefix lights
+    // the tab it belongs to.
     Item {
         width: parent.width
         height: root.tabHeight
 
         Row {
             id: tabRow
-            x: Theme.scaled(8)
-            height: parent.height
-            spacing: Theme.scaled(20)
+            x: Theme.scaled(6)
+            anchors.verticalCenter: parent.verticalCenter
+            height: Theme.scaled(26)
+            spacing: Theme.scaled(6)
 
             Repeater {
                 model: root.tabs
 
-                delegate: Item {
+                delegate: Rectangle {
                     id: providerTab
 
                     required property var modelData
@@ -475,32 +507,41 @@ Surface {
                         clipboard: "History"
                     })[modelData.id] || modelData.label
 
-                    width: tabLabel.implicitWidth
+                    width: tabLabel.implicitWidth + Theme.scaled(18)
                     height: tabRow.height
+                    radius: height / 2
+                    color: providerTab.active ? Theme.selectedFill
+                        : providerTabMouse.containsMouse ? Theme.chip : "transparent"
+                    border.width: providerTab.active ? Theme.cardEdgeWidth : 0
+                    border.color: Theme.accentAlpha(Theme.dark ? 0.34 : 0.24)
+
+                    Behavior on color {
+                        ColorAnimation { duration: Theme.chipFadeDuration }
+                    }
+
+                    Rectangle {
+                        visible: providerTab.active && Theme.glassActive
+                        anchors.fill: parent
+                        radius: parent.radius
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                            GradientStop { position: 0.6; color: "transparent" }
+                        }
+                    }
 
                     Text {
                         id: tabLabel
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: -Theme.scaled(1)
+                        anchors.centerIn: parent
                         text: I18n.tr(providerTab.label)
                         font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.body
-                        font.weight: providerTab.active ? Theme.weightMedium : Theme.weightRegular
+                        font.pixelSize: Theme.typography.secondary
+                        font.weight: providerTab.active ? Theme.weightSemibold : Theme.weightMedium
                         color: providerTab.active ? Theme.textHi
                             : providerTabMouse.containsMouse ? Theme.textMid : Theme.textDim
 
                         Behavior on color {
                             ColorAnimation { duration: Theme.chipFadeDuration }
                         }
-                    }
-
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        height: Theme.scaled(3)
-                        radius: height / 2
-                        color: Theme.accent
-                        visible: providerTab.active
                     }
 
                     Accessible.role: Accessible.PageTab
@@ -512,7 +553,6 @@ Surface {
                     MouseArea {
                         id: providerTabMouse
                         anchors.fill: parent
-                        anchors.margins: -Theme.scaled(6)
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.selectTab(providerTab.modelData.id)
@@ -526,7 +566,7 @@ Surface {
             x: -root.padding
             width: parent.width + root.padding * 2
             height: 1
-            color: Theme.hairline
+            color: Theme.hairlineSoft
         }
     }
 
@@ -578,7 +618,17 @@ Surface {
                 NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
             }
 
-            // Delicate top chamfer catch across the gliding glass lens.
+            // Delicate top chamfer catch + liquid-glass volume sheen across
+            // the gliding selection lens.
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                    GradientStop { position: 0.6; color: "transparent" }
+                }
+            }
+
             Rectangle {
                 x: parent.radius
                 y: 1
@@ -586,9 +636,9 @@ Surface {
                 height: 1
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: "transparent" }
-                    GradientStop { position: 0.5; color: Theme.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.72) }
-                    GradientStop { position: 1; color: "transparent" }
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 0.5; color: Theme.dark ? Qt.rgba(0.86, 0.95, 1.0, 0.24) : Qt.rgba(1, 1, 1, 0.78) }
+                    GradientStop { position: 1.0; color: "transparent" }
                 }
             }
         }
@@ -644,8 +694,24 @@ Surface {
                     width: parent.width
                     height: parent.height
                     radius: Theme.rowRadius
+                    clip: true
                     color: resultRow.isSelected && !Theme.opticalEffects ? Theme.accentBgSoft
                         : rowMouse.containsMouse && !resultRow.isSelected ? Theme.chip : "transparent"
+
+                    // Subtle cyan glass sheen behind the Ask Cybex handoff row.
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        visible: resultRow.asking && Theme.opticalEffects
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop {
+                                position: 0.0
+                                color: Theme.accentAlpha(Theme.dark ? 0.16 : 0.11)
+                            }
+                            GradientStop { position: 0.72; color: "transparent" }
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -927,17 +993,27 @@ Surface {
         }
     }
 
-    // A key as a small outlined cap: the query row's Esc, a row's shortcut
-    // and the footer's hints.
+    // A key as a sleek frosted glass cap: the query row's Esc, a row's
+    // shortcut and the footer's hints.
     component Keycap: Rectangle {
         property string label: ""
 
-        width: Math.max(height, keycapText.implicitWidth + Theme.scaled(10))
-        height: Theme.scaled(20)
-        radius: Theme.scaled(5)
+        width: Math.max(height, keycapText.implicitWidth + Theme.scaled(11))
+        height: Theme.scaled(21)
+        radius: Theme.scaled(6)
         color: Theme.chip
         border.width: 1
-        border.color: Theme.hairline
+        border.color: Theme.cardEdge
+
+        Rectangle {
+            visible: Theme.glassActive
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                GradientStop { position: 0.6; color: "transparent" }
+            }
+        }
 
         Text {
             id: keycapText
@@ -947,7 +1023,7 @@ Surface {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.metadata
             font.weight: Theme.weightMedium
-            color: Theme.textDim
+            color: Theme.textMid
         }
     }
 }

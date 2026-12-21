@@ -931,10 +931,18 @@ Item {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "transparent" }
                 GradientStop {
+                    position: 0.35
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.38)
+                }
+                GradientStop {
                     position: 0.5
                     color: Theme.dark
-                        ? Qt.rgba(1, 1, 1, 0.55)
-                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
+                        ? Qt.rgba(0.92, 0.97, 1.0, 0.72)
+                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62)
+                }
+                GradientStop {
+                    position: 0.65
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.38)
                 }
                 GradientStop { position: 1.0; color: "transparent" }
             }

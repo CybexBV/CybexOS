@@ -39,6 +39,14 @@ hl.config({
       scroll_factor = persisted_scroll_factor(),
     },
   },
+  gestures = {
+    workspace_swipe_distance = 220,
+    workspace_swipe_cancel_ratio = 0.25,
+    workspace_swipe_min_speed_to_force = 15,
+    workspace_swipe_direction_lock = true,
+    workspace_swipe_direction_lock_threshold = 10,
+    workspace_swipe_create_new = true,
+  },
 })
 
 -- Touchpad gestures: three fingers sideways switch workspace, three fingers

@@ -257,10 +257,10 @@ test("schema twenty-three keeps safe defaults and exposes accessibility preferen
     assert.match(helpers, /warmth:\s*3400/);
     assert.match(helpers, /osd:\s*"bottom"/);
     assert.match(helpers, /themeMode:\s*"dark"/);
-    assert.match(helpers, /barHeight:\s*36/);
-    assert.match(helpers, /barRadius:\s*11/);
-    assert.match(helpers, /glassEnabled:\s*false/);
-    // The default look is the Prompt theme's fixed colours; the bar is the
+    assert.match(helpers, /barHeight:\s*34/);
+    assert.match(helpers, /barRadius:\s*12/);
+    assert.match(helpers, /glassEnabled:\s*true/);
+    // The default look is the Cybex OS Obsidian Glass palette; the bar is the
     // default preset, the shell's base, matching the terminal.
     assert.match(helpers, /barColorMode:\s*"default"/);
     assert.match(helpers, /paletteMode:\s*"fixed"/);

@@ -30,10 +30,11 @@ HEADER = '# Cybex OS lock screen, rendered by the system theme (theme_hyprlock.p
 # over a pure white or black wallpaper. The floor keeps a busy wallpaper calm.
 SCRIM_STEPS = tuple(step / 100 for step in range(50, 95, 5))
 BLUR_PASSES = 3
-BLUR_SIZE = 8
-# The password field's fill over whatever is behind it: opaque enough that its
-# copy reads against the fill, as it did in the vendor file.
-FIELD_ALPHA = 0.85
+BLUR_SIZE = 10
+# The password field's frosted glass fill over whatever is behind it:
+# translucent enough to catch the blurred wallpaper while keeping copy at 4.5:1.
+FIELD_ALPHA = 0.72
+RIM_ALPHA = 0.72
 TEXT_CONTRAST = 4.5
 
 
@@ -75,9 +76,9 @@ def render(tokens):
             f'  color = {_color(base)}',
             f'  blur_passes = {BLUR_PASSES}',
             f'  blur_size = {BLUR_SIZE}',
-            '  noise = 0.015',
-            '  vibrancy = 0.28',
-            '  vibrancy_darkness = 0.18',
+            '  noise = 0.014',
+            '  vibrancy = 0.36',
+            '  vibrancy_darkness = 0.14',
             # Neutral, so the scrim above does all of the dimming.
             '  brightness = 1.0',
             '  contrast = 1.0',
@@ -107,6 +108,7 @@ def render(tokens):
         return scaled(value, tokens)
 
     field_width, field_height, field_y = size(300), size(54), -size(18)
+    rim = mix(colors['stroke'], colors['text'], 0.34)
 
     lines = [
         HEADER,
@@ -120,13 +122,13 @@ def render(tokens):
         '',
         'animations {',
         f'  enabled = {"false" if tokens.get("reducedMotion") else "true"}',
-        '  bezier = cybexEnter, 0.05, 0.7, 0.1, 1.0',
-        '  bezier = cybexSpring, 0.16, 1.04, 0.30, 1.0',
-        '  animation = fadeIn, 1, 2.5, cybexEnter',
-        '  animation = fadeOut, 1, 2, cybexEnter',
+        '  bezier = cybexGlide, 0.16, 1.0, 0.30, 1.0',
+        '  bezier = cybexSpring, 0.16, 1.05, 0.30, 1.0',
+        '  animation = fadeIn, 1, 2.8, cybexGlide',
+        '  animation = fadeOut, 1, 2.0, cybexGlide',
         '  animation = inputFieldDots, 1, 1.8, cybexSpring',
-        '  animation = inputFieldColors, 1, 2.5, cybexEnter',
-        '  animation = inputFieldFade, 1, 2, cybexEnter',
+        '  animation = inputFieldColors, 1, 2.4, cybexGlide',
+        '  animation = inputFieldFade, 1, 2.0, cybexGlide',
         '}',
         '',
         *background,
@@ -140,9 +142,9 @@ def render(tokens):
         f'  position = 0, {size(150)}',
         '  halign = center',
         '  valign = center',
-        '  shadow_passes = 2',
-        '  shadow_size = 6',
-        '  shadow_boost = 0.45',
+        '  shadow_passes = 3',
+        '  shadow_size = 10',
+        '  shadow_boost = 0.55',
         '}',
         '',
         'label {',
@@ -163,7 +165,7 @@ def render(tokens):
         '  dots_size = 0.28',
         '  dots_spacing = 0.22',
         '  dots_center = true',
-        f'  outer_color = {_color(colors["stroke"])}',
+        f'  outer_color = {_color(rim, RIM_ALPHA)}',
         f'  inner_color = {_color(colors["surface"], FIELD_ALPHA)}',
         f'  font_color = {_color(_readable(colors["text"], field))}',
         '  fade_on_empty = false',
@@ -175,13 +177,13 @@ def render(tokens):
         + _readable(colors['red'], field) + '">$FAIL</span>',
         f'  check_color = {_color(colors["accent"])}',
         f'  fail_color = {_color(colors["red"])}',
-        '  rounding = 12',
+        '  rounding = -1',
         '  font_family = $font',
         f'  position = 0, {field_y}',
         '  halign = center',
         '  valign = center',
-        '  shadow_passes = 2',
-        '  shadow_size = 8',
+        '  shadow_passes = 3',
+        '  shadow_size = 12',
         '}',
         '',
         # The fingerprint prompt: empty, and so invisible, unless

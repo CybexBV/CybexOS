@@ -4,6 +4,17 @@ export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_DESKTOP
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland XMODIFIERS=@im=ibus
 export CYBEXOS_USER_CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/cybexos"
 export CYBEXOS_PLUGIN_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/cybexos/plugins"
+# Import session feature/hardware flags from systemd --user (Arch environment.d)
+# when not already exported by the login shell (as NixOS profile does), so
+# Hyprland's features.lua sees CYBEXOS_XPS_2026 and other enabled features.
+while IFS='=' read -r name value || [[ -n $name ]]; do
+  case $name in
+    CYBEXOS_ASSISTANT|CYBEXOS_DEVELOPER_TOOLS|CYBEXOS_PROPRIETARY_APPS|CYBEXOS_XPS_2026|\
+    QT_QPA_PLATFORMTHEME|QSG_DISTANCEFIELD_ANTIALIASING|ELECTRON_OZONE_PLATFORM_HINT|XCURSOR_PATH)
+      [[ -n ${!name+x} ]] || export "$name=$value"
+      ;;
+  esac
+done < <(systemctl --user show-environment 2>/dev/null || true)
 # The pointer chosen in Settings -> Appearance (scripts/pointer.py), before
 # Hyprland starts, so it draws that pointer from the first frame and every
 # application inherits it. Only these two names, with plain values, are taken.

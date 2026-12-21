@@ -13,11 +13,7 @@ BarModule {
         isle: root.isle
         anchorItem: root.groupAnchor ?? controlButton
         hPadding: 5
-        // A chip, so the far-right mark reads as a button rather than a
-        // close button (2026-11 review); open, it lights with an accent edge.
-        restFill: Theme.barChip
-        border.width: held ? 1 : 0
-        border.color: Theme.barAccent
+        radius: height / 2
         tooltip: I18n.tr("Control Center")
         Accessible.role: Accessible.Button
         Accessible.name: I18n.tr("Control Center")

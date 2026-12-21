@@ -147,6 +147,61 @@ Rectangle {
                 ColorAnimation { duration: Theme.chipFadeDuration }
             }
 
+            // Two-tier luminous cyan aura behind active round orbs in optical mode.
+            Rectangle {
+                visible: root.round && root.on && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -6
+                z: -2
+                radius: width / 2
+                color: Theme.accentGlow
+                opacity: 0.18
+            }
+
+            Rectangle {
+                visible: root.round && root.on && Theme.opticalEffects
+                anchors.fill: parent
+                anchors.margins: -2
+                z: -1
+                radius: width / 2
+                color: Theme.accentGlow
+                opacity: 0.34
+            }
+
+            // 3D curved Liquid Glass dome highlight on active orbs and frosted
+            // specular catch on inactive orbs.
+            Rectangle {
+                visible: root.round && Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: root.on ? Qt.rgba(1, 1, 1, 0.42) : Theme.cardSheenTop
+                    }
+                    GradientStop {
+                        position: 0.52
+                        color: root.on ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: root.on ? Qt.rgba(0, 0.08, 0.24, 0.26) : "transparent"
+                    }
+                }
+            }
+
+            // Crisp machined glass rim around both active and inactive round orbs.
+            Rectangle {
+                visible: root.round && Theme.glassActive && knob.border.width === 0
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 1
+                border.color: root.on
+                    ? Qt.rgba(1, 1, 1, Theme.dark ? 0.36 : 0.48)
+                    : Theme.orbRimInactive
+            }
+
             StateLayer {
                 visible: root.round
                 anchors.fill: parent

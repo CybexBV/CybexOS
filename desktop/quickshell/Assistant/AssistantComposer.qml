@@ -197,6 +197,25 @@ AssistantSurface {
         }
     }
 
+    // Calm ambient cyan-blue silk filament across the top of Ask Cybex while
+    // open in typing mode so the futuristic wave greets every open; halts at
+    // 0 fps when hidden, idle, or switched to the full voice ribbon.
+    AssistantVisualizer {
+        parent: root
+        x: Math.round(root.radius * 0.75)
+        y: 2
+        width: Math.max(0, root.width - Math.round(root.radius * 1.5))
+        height: Theme.scaled(22)
+        visible: !root.voice && !Assistant.setupRequired && root.visible && Theme.opticalEffects
+        opacity: input.activeFocus ? (input.text.length > 0 ? 0.72 : 0.50) : 0.30
+        level: input.text.length > 0 ? 0.24 : 0.14
+        running: visible
+
+        Behavior on opacity {
+            NumberAnimation { duration: Theme.chipFadeDuration }
+        }
+    }
+
     // ---- which conversation ----------------------------------------------------------
     Item {
         id: header
@@ -887,10 +906,20 @@ AssistantSurface {
         radius: root.innerRadius
         color: Theme.well
         border.width: 1
-        border.color: input.activeFocus ? Theme.accent : Theme.hairline
+        border.color: input.activeFocus ? Theme.accent : Theme.cardEdge
 
         Behavior on border.color {
             ColorAnimation { duration: Theme.chipFadeDuration }
+        }
+
+        // Soft luminous focus halo around the Ask Cybex composer field.
+        Rectangle {
+            visible: input.activeFocus && Theme.opticalEffects
+            anchors.fill: parent
+            anchors.margins: -3
+            z: -1
+            radius: parent.radius + 3
+            color: Theme.accentAlpha(Theme.dark ? 0.16 : 0.12)
         }
 
         Item {
@@ -1074,8 +1103,19 @@ AssistantSurface {
                 radius: height / 2
                 color: chipMouse.containsMouse ? Theme.chipHover : Theme.chip
                 activeFocusOnTab: true
-                border.width: activeFocus ? Theme.focusRingWidth : moment ? 1 : 0
-                border.color: activeFocus ? Theme.focusRing : chip.modelData.warn ? Theme.amber : Theme.accentText
+                border.width: activeFocus ? Theme.focusRingWidth : moment ? 1 : Theme.cardEdgeWidth
+                border.color: activeFocus ? Theme.focusRing
+                    : moment ? (chip.modelData.warn ? Theme.amber : Theme.accentText) : Theme.cardEdge
+
+                Rectangle {
+                    visible: Theme.glassActive
+                    anchors.fill: parent
+                    radius: parent.radius
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                        GradientStop { position: 0.6; color: "transparent" }
+                    }
+                }
                 Accessible.onPressAction: activate()
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {

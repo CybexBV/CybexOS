@@ -165,6 +165,23 @@ assert(get("animations.enabled") == true and get("decoration.blur.passes") == 1)
 `);
 });
 
+test("Hyprland 0.57+ enables predictive render scheduling without slow blur or glow effects", skip, () => {
+    runLookAndFeel(`
+-- Simulate Hyprland 0.57+ exposing modern options before looknfeel loads.
+live.decoration = {
+  blur = { variant = "kawase" },
+  glow = { enabled = false },
+  motion_blur = { enabled = false },
+}
+live.render = { new_render_scheduling = false }
+dofile(look)
+assert(get("decoration.blur.variant") == "kawase", "keep fast Kawase blur for 5K@120Hz")
+assert(get("decoration.motion_blur.enabled") == false, "keep motion blur off for crisp 120Hz")
+assert(get("decoration.glow.enabled") == false, "keep inner window glow off")
+assert(get("render.new_render_scheduling") == true, "0.57+ enables predictive VBlank render scheduling")
+`);
+});
+
 test("game mode suspends the lone-window margins, including new ones", skip, () => {
     runLookAndFeel(`
 monitors = { { name = "DP-1", width = 2560, height = 1440, scale = 1, transform = 0, is_mirror = false } }

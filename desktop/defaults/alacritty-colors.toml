@@ -5,37 +5,37 @@
 size = 12.0
 
 [colors.primary]
-foreground = "#f2f0ea"
-background = "#1a1917"
+foreground = "#f4f7fc"
+background = "#0f1219"
 
 [colors.selection]
 text = "#ffffff"
-background = "#3d5c82"
+background = "#325f89"
 
 [colors.cursor]
-text = "#1a1917"
+text = "#0f1219"
 cursor = "#d4d7e1"
 
 [colors.hints.start]
-foreground = "#1a1917"
-background = "#60a5fa"
+foreground = "#0f1219"
+background = "#52b4ff"
 
 [colors.normal]
-black = "#302f2c"
+black = "#262930"
 red = "#e8837a"
 green = "#a3c98f"
 yellow = "#d3b47e"
 blue = "#9ecbeb"
 magenta = "#c0a8dc"
 cyan = "#6ec2b2"
-white = "#b3afa4"
+white = "#c2cad8"
 
 [colors.bright]
-black = "#706f6b"
+black = "#6b6e74"
 red = "#ffb3ab"
 green = "#b8dba5"
 yellow = "#e5cb98"
 blue = "#b6dcf6"
 magenta = "#d4c0ec"
 cyan = "#8fd8ca"
-white = "#f2f0ea"
+white = "#f4f7fc"

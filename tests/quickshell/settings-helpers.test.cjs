@@ -4,13 +4,13 @@ const { load } = require("./shell.cjs");
 
 const H = load("SettingsHelpers.js");
 
-test("compact controls are opt-in and round-trip through sparse settings", () => {
+test("compact controls default on and round-trip through sparse settings", () => {
     const defaults = H.defaults();
-    assert.equal(defaults.compactControls, false);
-    assert.equal(H.merge({ v: H.VERSION, compactControls: "true" }).compactControls, false);
+    assert.equal(defaults.compactControls, true);
+    assert.equal(H.merge({ v: H.VERSION, compactControls: "false" }).compactControls, true);
     assert.equal("compactControls" in JSON.parse(H.serializeDocument(defaults, {}, [])), false);
-    const saved = H.serializeDocument({ ...defaults, compactControls: true }, {}, ["compactControls"]);
-    assert.equal(H.merge(JSON.parse(saved)).compactControls, true);
+    const saved = H.serializeDocument({ ...defaults, compactControls: false }, {}, ["compactControls"]);
+    assert.equal(H.merge(JSON.parse(saved)).compactControls, false);
 });
 
 test("defaults carry the design values", () => {
@@ -31,24 +31,24 @@ test("defaults carry the design values", () => {
     assert.equal(d.drawerHover, "open");
     assert.equal(d.drawerWidth, 410);
     assert.equal(d.themeMode, "dark");
-    assert.equal(d.glassEnabled, false);
+    assert.equal(d.glassEnabled, true);
     assert.equal(d.highContrast, false);
     assert.equal(d.reducedMotion, false);
     assert.equal(d.textScale, "default");
     assert.equal(d.interfaceDensity, "default");
-    // The Prompt theme's accent and palette are the default look; its bar
-    // is the default preset, the shell's base, matching the terminal.
+    // The Cybex OS flagship Obsidian Glass accent and palette are the default
+    // look; its bar is the default preset, the shell's base, matching the terminal.
     assert.equal(d.barColorMode, "default");
     assert.deepEqual(
         [d.barCustomHue, d.barCustomSaturation, d.barCustomLightness],
-        [230, 14, 9]);
-    assert.equal(d.barHeight, 36);
-    assert.equal(d.barRadius, 11);
-    assert.equal(d.font, "grotesk");
-    assert.equal(d.accent, "#d4d7e1");
+        [222, 25, 8]);
+    assert.equal(d.barHeight, 34);
+    assert.equal(d.barRadius, 12);
+    assert.equal(d.font, "inter");
+    assert.equal(d.accent, "#52b4ff");
     assert.equal(d.paletteMode, "fixed");
     assert.equal(d.theme, "");
-    assert.equal(d.themePalette.background, "#1a1917");
+    assert.equal(d.themePalette.background, "#0f1219");
     assert.equal(d.position, "top");
     assert.equal(d.barStyle, "hug");
     assert.equal(d.gap, 8);
@@ -190,9 +190,9 @@ test("custom menubar HSL is deterministic and persisted input is bounded", () =>
     const invalid = H.merge({
         glassEnabled: "no", barColorMode: "neon", barCustomHue: "blue"
     });
-    assert.equal(invalid.glassEnabled, false);
+    assert.equal(invalid.glassEnabled, true);
     assert.equal(invalid.barColorMode, "default");
-    assert.equal(invalid.barCustomHue, 230);
+    assert.equal(invalid.barCustomHue, 222);
 });
 
 test("the automatic menubar palette keeps copy at AA contrast", () => {
@@ -391,8 +391,8 @@ test("merge over a partial object fills the rest from defaults", () => {
     const merged = H.merge({ v: H.VERSION, barHeight: 36, unit: "f" });
     assert.equal(merged.barHeight, 36);
     assert.equal(merged.unit, "f");
-    assert.equal(merged.barRadius, 11);
-    assert.equal(merged.accent, "#d4d7e1");
+    assert.equal(merged.barRadius, 12);
+    assert.equal(merged.accent, "#52b4ff");
     assert.ok(!("v" in merged));
     assert.ok(!("bogus" in H.merge({ bogus: 1 })));
 });
@@ -432,7 +432,7 @@ test("merge clamps and snaps numeric ranges", () => {
     assert.equal(H.merge({ barHeight: 99 }).barHeight, 60);
     assert.equal(H.merge({ barHeight: 10 }).barHeight, 28);
     assert.equal(H.merge({ barHeight: 45.6 }).barHeight, 46);
-    assert.equal(H.merge({ barHeight: "30" }).barHeight, 36);
+    assert.equal(H.merge({ barHeight: "30" }).barHeight, 34);
     assert.equal(H.merge({ gap: 1 }).gap, 4);
     assert.equal(H.merge({ barRadius: -3 }).barRadius, 0);
     assert.equal(H.merge({ warmth: 3333 }).warmth, 3350);
@@ -445,8 +445,8 @@ test("merge clamps and snaps numeric ranges", () => {
 });
 
 test("merge falls back on invalid enums, colors and names", () => {
-    assert.equal(H.merge({ font: "comic-sans" }).font, "grotesk");
-    assert.equal(H.merge({ v: H.VERSION, font: "inter" }).font, "inter",
+    assert.equal(H.merge({ font: "comic-sans" }).font, "inter");
+    assert.equal(H.merge({ v: H.VERSION, font: "grotesk" }).font, "grotesk",
         "the previous menu face stays selectable");
     assert.equal(H.merge({ themeMode: "sepia" }).themeMode, "dark");
     assert.equal(H.merge({ v: H.VERSION, paletteMode: "auto" }).paletteMode,
@@ -465,7 +465,7 @@ test("merge falls back on invalid enums, colors and names", () => {
     assert.equal(invalidAccessibility.interfaceDensity, "default");
     assert.ok(!("pollMax" in H.merge({ pollMax: 120 })),
         "the retired model-usage poll ceiling must be ignored");
-    assert.equal(H.merge({ accent: "red" }).accent, "#d4d7e1");
+    assert.equal(H.merge({ accent: "red" }).accent, "#52b4ff");
     assert.equal(H.merge({ accent: "#a992e0" }).accent, "#a992e0");
     assert.equal(H.merge({ wall: "../../etc/passwd" }).wall, H.defaults().wall);
     assert.equal(H.merge({ wall: "" }).wall, H.defaults().wall);
@@ -531,9 +531,9 @@ test("schema-6 migration preserves module order and adds clock-side indicators",
 test("missing font preferences use the current default across first-run and legacy settings", () => {
     for (const raw of [null, {}, { wall: "mountain.jpg" }, { v: 3 }, { v: 6 }, { v: H.VERSION }]) {
         const merged = H.merge(raw);
-        assert.equal(merged.font, "grotesk", JSON.stringify(raw));
+        assert.equal(merged.font, "inter", JSON.stringify(raw));
         assert.equal(H.FONT_CHOICES.find(choice => choice.id === merged.font).family,
-            "Space Grotesk");
+            "Inter");
     }
     for (const font of H.FONT_IDS)
         assert.equal(H.merge({ v: H.VERSION, font }).font, font,
@@ -643,7 +643,7 @@ test("schema-4 appearance choices survive later schema upgrades", () => {
     assert.equal(previous.accent, "#9ecbeb");
     assert.equal(previous.font, "inter");
     assert.equal(previous.osd, "top");
-    assert.equal(previous.glassEnabled, false);
+    assert.equal(previous.glassEnabled, true);
     // The bar was never chosen, so it is today's default preset, which
     // follows the theme mode: the soft grey in light mode.
     assert.equal(previous.barColorMode, H.defaults().barColorMode);
@@ -651,7 +651,7 @@ test("schema-4 appearance choices survive later schema upgrades", () => {
     assert.equal(previous.paletteMode, "fixed");
     assert.equal(H.resolveBarColor(previous.barColorMode, previous.themeMode,
         previous.barCustomHue, previous.barCustomSaturation,
-        previous.barCustomLightness), "#eae9ef");
+        previous.barCustomLightness), "#ebedf3");
 });
 
 test("schema-9 retains explicit former defaults across the classic redesign", () => {
