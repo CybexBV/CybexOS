@@ -5,6 +5,8 @@ from collections import deque
 import hashlib
 from pathlib import Path
 import re
+import shutil
+import subprocess
 from typing import Any
 
 from ... import flathub, paths, software as nix_software
@@ -384,7 +386,14 @@ def build_components_manifest(
     cybexos_version: str | None = None,
 ) -> dict[str, Any]:
     """Build `/etc/cybexos/components.json` from installed pacman packages in `root`."""
-    installed = read_local_db(root)
+    root_path = Path(root)
+    installed = read_local_db(root_path)
+    existing = read(root_path / 'etc/cybexos/components.json', {})
+    existing_comp = (
+        existing.get('components')
+        if isinstance(existing, dict) and isinstance(existing.get('components'), dict)
+        else {}
+    )
     components: dict[str, str] = {}
     for comp, pkg_names in COMPONENT_PACMAN_PACKAGES.items():
         for pkg_name in pkg_names:
@@ -393,13 +402,89 @@ def build_components_manifest(
                 break
     if cybexos_version:
         components['cybexos'] = cybexos_version
-    elif 'cybexos' not in components:
-        rel = read(Path(root) / 'etc/cybexos/release.json', {})
-        if isinstance(rel, dict) and isinstance(rel.get('version'), str) and rel['version']:
-            components['cybexos'] = rel['version']
+    else:
+        rel = read(root_path / 'etc/cybexos/release.json', {})
+        rel_ver = rel.get('version') if isinstance(rel, dict) else None
+        if isinstance(rel_ver, str) and rel_ver:
+            components['cybexos'] = rel_ver
+        elif isinstance(existing_comp.get('cybexos'), str) and existing_comp['cybexos']:
+            components['cybexos'] = existing_comp['cybexos']
+        elif 'cybexos' in components:
+            # Strip pacman -pkgrel when falling back to cybexos-system package version.
+            components['cybexos'] = components['cybexos'].rsplit('-', 1)[0]
     if snapshot_label:
         components['arch'] = snapshot_label
+    elif isinstance(existing_comp.get('arch'), str) and existing_comp['arch']:
+        components['arch'] = existing_comp['arch']
     return {'schema': 1, 'components': components}
+
+
+def build_staged_highlights(
+    package_changes: list[dict[str, Any]],
+    before_components: dict[str, str],
+    after_components: dict[str, str],
+    live_db: dict[str, dict[str, Any]],
+    cand_db: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Group staged Arch package changes into components, apps, tools and background."""
+    from ... import review
+
+    comp_rows: list[dict[str, Any]] = []
+    for name in review.COMPONENTS:
+        old, new = before_components.get(name), after_components.get(name)
+        if old == new or (old is None and not before_components) or (new is None and not after_components):
+            continue
+        comp_rows.append({'id': name, 'before': old, 'after': new})
+
+    comp_pkg_names = {
+        pkg
+        for row in comp_rows
+        for pkg in COMPONENT_PACMAN_PACKAGES.get(row['id'], ())
+    }
+    apps_rows: list[dict[str, Any]] = []
+    tools_rows: list[dict[str, Any]] = []
+    shown_names = set(comp_pkg_names)
+    background_names: set[str] = set()
+
+    for change in package_changes:
+        name = change.get('name') or ''
+        if not name or name in comp_pkg_names:
+            continue
+        if change.get('kind') == 'updated' and change.get('before') == change.get('after'):
+            continue
+        meta = cand_db.get(name) or live_db.get(name) or {}
+        pkg_apps = meta.get('apps') or []
+        if pkg_apps:
+            apps_rows.append(
+                change | {'title': pkg_apps[0]['name'], 'icon': pkg_apps[0]['icon']}
+            )
+            shown_names.add(name)
+        elif meta.get('explicit'):
+            tools_rows.append(change)
+            shown_names.add(name)
+        else:
+            background_names.add(name)
+
+    for pkg_name in set(live_db) | set(cand_db):
+        if pkg_name in shown_names:
+            continue
+        old_ver = (live_db.get(pkg_name) or {}).get('version')
+        new_ver = (cand_db.get(pkg_name) or {}).get('version')
+        if old_ver != new_ver:
+            background_names.add(pkg_name)
+
+    size_change = (
+        sum(int(m.get('size') or 0) for m in cand_db.values())
+        - sum(int(m.get('size') or 0) for m in live_db.values())
+    )
+    return {
+        'schema': 1,
+        'components': comp_rows,
+        'apps': apps_rows,
+        'tools': tools_rows,
+        'background': len(background_names),
+        'sizeChange': size_change,
+    }
 
 
 def resolve_software_source(source: str | Path | None = None) -> Path:
@@ -454,31 +539,80 @@ def load_vendor_recipes(
     return recipes
 
 
-def vendor_group_upgrades(root: Path) -> list[str]:
-    """Repackage installed helpers when the same vendor version gains fixed groups.
+def _version_key(version: str) -> tuple[tuple[int, int | str], ...]:
+    """Split a version string into comparable numeric/lexical tokens."""
+    tokens = re.findall(r'\d+|[A-Za-z]+', version)
+    return tuple((0, int(t)) if t.isdigit() else (1, t.lower()) for t in tokens)
 
-    Pacman's -Su cannot see local packages. Only update our own packages,
-    after any explicit removals, using the candidate's signed recipes.
+
+def _pacman_version_older(installed_ver: str, target_ver: str) -> bool:
+    """True when `installed_ver` (`ver-rel`) is strictly older than `target_ver`."""
+    if installed_ver == target_ver:
+        return False
+    vercmp = shutil.which('vercmp')
+    if vercmp:
+        res = subprocess.run([vercmp, installed_ver, target_ver], text=True, capture_output=True, check=False)
+        if res.returncode == 0:
+            try:
+                return int(res.stdout.strip()) < 0
+            except ValueError:
+                pass
+    old_v, _, old_r = installed_ver.rpartition('-')
+    new_v, _, new_r = target_ver.rpartition('-')
+    if old_v != new_v:
+        return _version_key(old_v) < _version_key(new_v)
+    return (int(old_r) if old_r.isdigit() else 0) < (int(new_r) if new_r.isdigit() else 0)
+
+
+def vendor_upgrades(root: Path) -> list[str]:
+    """Return installed Cybex OS vendor apps whose signed candidate recipe is newer.
+
+    Pacman's -Su ignores local vendor packages. Check every installed package
+    built by `Cybex OS vendor installer` against the candidate root's signed
+    `/usr/share/cybexos/vendor/*.json` recipes so both upstream version bumps
+    and fixed-group pkgrel bumps upgrade automatically during staging.
     """
     recipes = load_vendor_recipes([root / 'usr/share/cybexos/vendor'])
-    upgrades = []
+    installed = read_local_db(root)
+    upgrades: list[str] = []
     for key, recipe in recipes.items():
-        if key != recipe['id'] or not any('gid' in g for g in recipe.get('install', {}).get('groups', [])):
+        if key != recipe['id']:
             continue
         name = vendor_package_name(recipe)
-        if not (root / f'usr/lib/sysusers.d/cybexos-vendor-{name}.conf').is_file():
+        if name not in installed:
             continue
         version = recipe['version'].replace('-', '_')
-        release = recipe['package'].get('pkgrel', 1)
-        for desc in (root / PACMAN_LOCAL_REL).glob(f'{name}-{version}-*/desc'):
-            fields = parse_pacman_desc(desc.read_text())
+        release = int((recipe.get('package') or {}).get('pkgrel', 1))
+        target = f'{version}-{release}'
+        has_fixed_groups = any('gid' in g for g in recipe.get('install', {}).get('groups', []))
+        if has_fixed_groups and not (root / f'usr/lib/sysusers.d/cybexos-vendor-{name}.conf').is_file():
+            # Same-version fixed-group rebuild requires sysusers.d; allow normal version upgrades.
+            fixed_group_ready = False
+        else:
+            fixed_group_ready = True
+        for desc in (root / PACMAN_LOCAL_REL).glob(f'{name}-*/desc'):
+            fields = parse_pacman_desc(desc.read_text(encoding='utf-8', errors='replace'))
             if fields.get('NAME') != [name] or fields.get('PACKAGER') != ['Cybex OS vendor installer']:
                 continue
-            previous, _, number = fields['VERSION'][0].rpartition('-')
-            if previous == version and number.isdigit() and int(number) < release:
+            current = (fields.get('VERSION') or [''])[0]
+            if not current:
+                continue
+            prev_ver, _, prev_rel = current.rpartition('-')
+            if prev_ver == version:
+                if has_fixed_groups and not fixed_group_ready:
+                    continue
+                if prev_rel.isdigit() and int(prev_rel) < release:
+                    upgrades.append(key)
+                    break
+            elif _pacman_version_older(current, target):
                 upgrades.append(key)
                 break
     return sorted(upgrades)
+
+
+def vendor_group_upgrades(root: Path) -> list[str]:
+    """Backwards-compatible alias for `vendor_upgrades`."""
+    return vendor_upgrades(root)
 
 
 def load_arch_mapping(source: str | Path | None = None) -> dict[str, str | None]:

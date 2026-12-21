@@ -6,7 +6,7 @@
 # IPU7 camera is not part of it: its Intel binaries are never in [cybexos].
 pkgname=cybexos-hardware-dell-xps-2026
 pkgver=1.0.71
-pkgrel=1
+pkgrel=2
 pkgdesc='Cybex OS support files for the Dell XPS 13, 14 and 16 (2026)'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'

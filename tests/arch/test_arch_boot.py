@@ -276,6 +276,23 @@ class ArchBootTests(unittest.TestCase):
                 )
         self.assertEqual(events, [('journal', 'arming'), ('grubenv', None), ('journal', 'armed')])
 
+    def test_grub_cfg_parity_timeout_gfxmode_and_candidate_closing_cfg(self):
+        snap1 = self._make_root('snap1', b'k1', b'i1')
+        closing = snap1 / 'usr/share/cybexos/boot/closing.cfg'
+        closing.parent.mkdir(parents=True, exist_ok=True)
+        closing.write_text('menuentry "Candidate Closing" {\n  reboot\n}\n', encoding='utf-8')
+        m1 = arch_boot.install_snapshot_blobs(
+            self.efi, snap1, 'snap1', cybexos_version='1.0.77',
+            kernel_version='7.3.9', root_uuid='u1',
+        )
+        cfg = arch_boot.generate_grub_cfg(
+            self.efi, [m1], default_id='snap1', root_path=snap1, check_script=False,
+        )
+        self.assertIn('set timeout=1', cfg)
+        self.assertIn("background_color '#000000'", cfg)
+        self.assertIn('1920x1080', cfg)
+        self.assertIn('Candidate Closing', cfg)
+
 
 if __name__ == '__main__':
     unittest.main()

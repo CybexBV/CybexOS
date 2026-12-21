@@ -57,6 +57,8 @@ try:
         if is_arch():
             if not Path('/').is_dir() or not Path('/usr').is_dir():
                 raise ValueError('Booted system identity missing')
+            from cybexos.backends.arch import btrfs
+            btrfs.active_root_id()
         elif not Path('/run/booted-system').exists():
             raise ValueError('Booted system identity missing')
     elif mode in ('desktop', 'desktop-required'):

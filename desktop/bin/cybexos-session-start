@@ -12,6 +12,9 @@ hyprctl setcursor "${XCURSOR_THEME:-Adwaita}" "${XCURSOR_SIZE:-24}" >/dev/null 2
 # --systemd updates both D-Bus and systemd --user in one round-trip.
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH
 # PAM starts a waiting --login daemon with the disk/login passphrase.
-# Complete startup before it times out and discards that unlock material.
-gnome-keyring-daemon --start --components=secrets >/dev/null
+# Complete startup before it times out and discards that unlock material,
+# unless systemd's gnome-keyring-daemon user service already initialized it.
+if ! systemctl --user is-active --quiet gnome-keyring-daemon.service 2>/dev/null; then
+  gnome-keyring-daemon --start --components=secrets >/dev/null
+fi
 systemctl --user start --no-block hyprland-session.target

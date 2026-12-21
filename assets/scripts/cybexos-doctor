@@ -45,7 +45,11 @@ FIRMWARE_TIMEOUT = 8
 # Every check runs at once; the whole report waits at most this long.
 DEADLINE = 12
 GIB = 1024 ** 3
-GENERIC_HOSTS = {'localhost', 'localhost.localdomain', 'nixos', 'cybexos', 'linux', 'host'}
+MIB = 1024 ** 2
+GENERIC_HOSTS = {
+    'localhost', 'localhost.localdomain', 'nixos', 'arch', 'archlinux', 'cybexos', 'linux', 'host',
+    'xps', 'dell', 'thinkpad', 'lenovo', 'framework', 'zbook', 'hp',
+}
 EFI_GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'
 
 # Filesystem roots, replaced by the tests with fixture trees.
@@ -210,13 +214,18 @@ class Scrubber:
             value = pattern.sub(label, value)
         return value
 
-    def __call__(self, value):
+    def __call__(self, value, *, key=''):
         if isinstance(value, str):
+            # Known static hardware profile identifiers (e.g. dell-xps-14-da14260)
+            # never carry personal information and must not be mangled by a
+            # matching hostname.
+            if key in ('profile', 'profileId'):
+                return value
             return self.text(value)
         if isinstance(value, list):
             return [self(item) for item in value]
         if isinstance(value, dict):
-            return {key: self(item) for key, item in value.items()}
+            return {k: self(item, key=k) for k, item in value.items()}
         return value
 
 
@@ -310,19 +319,25 @@ def check_graphics():
                        'Without a kernel driver the display runs slowly or not at all. Check '
                        '`journalctl -k -b` for errors from the graphics driver.', gpus=facts, **extra)
     if nvidia and selected and not restart:
+        if system_base() == 'arch':
+            detail = ('The open NVIDIA kernel module (nvidia-open-dkms) needs a Turing (GTX 16 or RTX 20) '
+                      'or newer GPU. Check `journalctl -k -b | grep -i nvidia`.')
+        else:
+            detail = ('The open NVIDIA kernel module needs a Turing (GTX 16 or RTX 20) or newer GPU; older '
+                      'GPUs need cybexos.hardware.nvidiaOpen = false. Check `journalctl -k -b | grep -i nvidia`.')
         return finding('problem', f"The NVIDIA driver is selected, but {nvidia[0]['name']} is not using it.",
-                       'The open NVIDIA kernel module needs a Turing (GTX 16 or RTX 20) or newer GPU; older '
-                       'GPUs need cybexos.hardware.nvidiaOpen = false. Check `journalctl -k -b | grep -i nvidia`.',
-                       gpus=facts, **extra)
+                       detail, gpus=facts, **extra)
     if nvidia and selected:
         return finding('suggestion', 'Restart to start using the NVIDIA driver.',
                        'The NVIDIA driver is part of the installed system, but this session started before it.',
                        gpus=facts, **extra)
     if nvidia:
         current = 'the basic open-source nouveau driver' if nvidia[0]['driver'] else 'no driver'
+        cfg_hint = ('hardware.nvidia in /etc/cybexos/machine.json'
+                    if system_base() == 'arch' else 'cybexos.hardware.nvidia')
         return finding('suggestion', f"{nvidia[0]['name']} uses {current}.",
-                       'The NVIDIA driver gives full performance and power management. It is an explicit choice '
-                       'in this computer\'s configuration (cybexos.hardware.nvidia), prepared for review with '
+                       f'The NVIDIA driver gives full performance and power management. It is an explicit choice '
+                       f'in this computer\'s configuration ({cfg_hint}), prepared for review with '
                        '`cybex update stage local`.', gpus=facts, **extra)
     drivers = ', '.join(sorted({fact['driver'] for fact in facts}))
     return finding('ok', f"{plural(len(gpus), 'graphics controller')} with a driver ({drivers}).", gpus=facts, **extra)
@@ -640,7 +655,8 @@ def check_storage():
             continue
         total, free, _ = values
         percent = round(100 * free / total, 1)
-        state = 'problem' if percent < 5 or free < 5 * GIB else 'suggestion' if percent < 15 else 'ok'
+        min_free = 128 * MIB if mount == '/efi' else 5 * GIB
+        state = 'problem' if percent < 5 or free < min_free else 'suggestion' if percent < 15 else 'ok'
         filesystems.append({'mount': mount, 'sizeBytes': total, 'freeBytes': free, 'freePercent': percent,
                             'state': state})
     worst = next((state for state in ('problem', 'suggestion') if any(fs['state'] == state for fs in filesystems)),

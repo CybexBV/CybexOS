@@ -556,7 +556,9 @@ def status():
             missing = saved.get(role) and user_declared.get(role, '') == saved[role] and desktop_app(saved[role]) is None
             chosen = saved[role] if missing else effective
         if chosen and not any(c['value'] == chosen for c in choices):
-            choices.insert(0, {'value': chosen, 'label': chosen + (' · unavailable' if missing else '')})
+            existing = None if missing else desktop_app(chosen)
+            label = existing.get_display_name() if existing else chosen + (' · unavailable' if missing else '')
+            choices.insert(0, {'value': chosen, 'label': label})
         result[role] = {'selected': chosen, 'effective': effective,
                         'unavailable': bool(missing), 'choices': choices,
                         # What Cybex OS and the machine's configuration choose, and

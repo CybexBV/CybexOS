@@ -15,7 +15,7 @@ Item {
     property bool highlighted: false
     property color idleColor: Theme.barIcon
     property color hoverColor: Theme.barTextHi
-    readonly property string glyph: ControlIconHelpers.barGlyph(value)
+    readonly property string glyph: ControlIconHelpers.barGlyph(value, OsBase.base)
     // Nerd Font icons are drawn a touch larger than their em so their marks
     // match the SVG mark's optical size.
     readonly property int glyphPixels: Math.round(height * 1.1)

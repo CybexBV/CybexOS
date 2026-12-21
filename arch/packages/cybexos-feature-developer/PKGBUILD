@@ -5,7 +5,7 @@
 # out; Software offers it separately.
 pkgname=cybexos-feature-developer
 pkgver=1.0.71
-pkgrel=1
+pkgrel=2
 pkgdesc='Cybex OS developer tools'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'
@@ -15,6 +15,7 @@ depends=('git-lfs' 'gcc' 'cmake' 'make' 'mold' 'sccache' 'rustup' 'nodejs' 'bun'
   'android-tools' 'mdview' 't3code-desktop')
 
 package() {
+  # /etc/cybexos/developer-enabled is written by cybexos-system-apply from
+  # machine.json so pacman and system-apply never conflict on ownership.
   printf 'CYBEXOS_DEVELOPER_TOOLS=1\n' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/91-cybexos-developer.conf"
-  printf 'enabled\n' | install -Dm644 /dev/stdin "$pkgdir/etc/cybexos/developer-enabled"
 }

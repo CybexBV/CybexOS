@@ -31,7 +31,7 @@ def load_policy(state: str | Path) -> dict[str, Any]:
         return dict(shared_maintenance.DEFAULT_POLICY)
 
 
-def _disk_space(path: str | Path) -> dict[str, Any]:
+def _disk_space(path: str | Path, *, min_low_bytes: int = 10 * 1024**3) -> dict[str, Any]:
     try:
         st = os.statvfs(str(path))
         total = int(st.f_blocks * st.f_frsize)
@@ -39,7 +39,7 @@ def _disk_space(path: str | Path) -> dict[str, Any]:
         return {
             'total': total,
             'available': avail,
-            'low': avail < max(10 * 1024**3, total // 10),
+            'low': avail < max(min_low_bytes, total // 10),
         }
     except OSError:
         return {'total': 0, 'available': 0, 'low': False}
@@ -171,7 +171,7 @@ class ArchMaintenance:
             'configurationError': '',
             'configurationChanged': False,
             'space': _disk_space(self.live_root),
-            'efiSpace': _disk_space(self.efi_dir),
+            'efiSpace': _disk_space(self.efi_dir, min_low_bytes=128 * 1024**2),
             'recoveryPending': self.pending_path.exists(),
         }
 

@@ -53,7 +53,14 @@ hardware_signature() {
 }
 
 monitor_snapshot() {
-  timeout 5s hyprctl monitors all -j 2>/dev/null
+  local output status
+  output=$(timeout 5s hyprctl monitors all -j 2>&1) && {
+    printf '%s\n' "$output"
+    return 0
+  }
+  status=$?
+  printf 'external-monitor-toggle: hyprctl monitors failed (exit %d): %s\n' "$status" "${output//$'\n'/ }" >&2
+  return 1
 }
 
 # The laptop's own panel: eDP, or LVDS/DSI on older and ARM-style hardware.
@@ -255,7 +262,7 @@ reconcile_state() {
 
   if $glasses_active || [[ $current_lid == closed && -n $external_second ]]; then
     if $panel_active; then
-      disable_edp "$monitors"
+      disable_edp "$monitors" || return 1
     fi
     return 0
   fi

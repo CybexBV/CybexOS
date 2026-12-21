@@ -36,7 +36,7 @@ function keyLine(state) {
     if (state === "missing")
         return "Security keys need the pam-u2f package.";
     if (state === "inactive")
-        return "Security keys are not enabled in the NixOS authentication policy. Check your personal modules, then preview and apply the change.";
+        return "Security keys are not enabled in the system authentication policy. Check your configuration, then preview and apply the change.";
     return "";
 }
 

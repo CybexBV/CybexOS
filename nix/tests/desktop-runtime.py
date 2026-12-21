@@ -41,13 +41,23 @@ assert b'##' in qr and len(qr.splitlines()) > 10
 omasnap = subprocess.run(['omasnap', '--version'], env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'},
                          capture_output=True, text=True, timeout=60)
 assert omasnap.returncode == 0 and omasnap.stdout.split()[:1] == ['omasnap'], omasnap
-notifier = Path(shutil.which('omasnap')).resolve().parents[1] / 'libexec/omasnap/omarchy-notification-send'
-assert os.access(notifier, os.X_OK), notifier
+omasnap_prefix = Path(shutil.which('omasnap')).resolve().parents[1]
+notifiers = (
+    omasnap_prefix / 'libexec/omasnap/omarchy-notification-send',
+    omasnap_prefix / 'lib/omasnap/bin/omarchy-notification-send',
+)
+assert any(os.access(path, os.X_OK) for path in notifiers), notifiers
 assert subprocess.check_output(['node', '-p', 'JSON.stringify({runtime:"ok"})'], text=True).strip() == '{"runtime":"ok"}'
 # Exercise the exact palette command and the shell's parser, in the wrapped
 # package environment: a developer's PATH must not hide a missing generator
 # or a change in Matugen's JSON format.
-runtime = Path(__file__).resolve().parents[1] / 'share/cybexos/runtime'
+runtime = next(
+    (p for p in (
+        Path(__file__).resolve().parents[1] / 'share/cybexos/runtime',
+        Path('/usr/share/cybexos/runtime'),
+    ) if p.is_dir()),
+    Path(__file__).resolve().parents[1] / 'share/cybexos/runtime',
+)
 with tempfile.TemporaryDirectory(prefix='cybexos-palette-') as temporary:
     image = Path(temporary) / 'sample.png'
     Image.new('RGB', (32, 32), '#6070a0').save(image)
@@ -61,13 +71,24 @@ subprocess.run(['node', '-e',
 
 versions = {
     'Gio': '2.0', 'GLibUnix': '2.0', 'NM': '1.0', 'Secret': '1',
-    'Goa': '1.0', 'EDataServer': '1.2', 'ECal': '2.0', 'ICalGLib': '3.0',
+    'Goa': '1.0', 'EDataServer': '1.2', 'ECal': '2.0',
     'Fwupd': '2.0', 'Soup': '3.0', 'Json': '1.0',
 }
 modules = {}
 for namespace, version in versions.items():
     gi.require_version(namespace, version)
     modules[namespace] = importlib.import_module('gi.repository.' + namespace)
+ical_error = None
+for ical_version in ('4.0', '3.0'):
+    try:
+        gi.require_version('ICalGLib', ical_version)
+        ical_error = None
+        break
+    except ValueError as err:
+        ical_error = err
+if ical_error is not None:
+    raise ical_error
+modules['ICalGLib'] = importlib.import_module('gi.repository.ICalGLib')
 
 # Resolve native classes/functions as well as loading typelib metadata. These
 # objects do not connect to a bus, inspect accounts or mutate persistent state.
@@ -88,7 +109,8 @@ assert callable(connect) and dbus.String('dependency-check') == 'dependency-chec
 schemas = modules['Gio'].SettingsSchemaSource.get_default()
 assert schemas is not None and schemas.lookup('org.gnome.desktop.interface', True) is not None
 assert modules['Gio'].TlsBackend.get_default().supports_tls()
-assert os.environ.get('GI_TYPELIB_PATH') and os.environ.get('GIO_EXTRA_MODULES')
+if str(Path(__file__).resolve()).startswith('/nix/store/'):
+    assert os.environ.get('GI_TYPELIB_PATH') and os.environ.get('GIO_EXTRA_MODULES')
 # Both explicit shebangs and QML's PATH-based python3 must select the rich env.
 assert shutil.which('python3') is not None
 subprocess.run(['python3', '-I', '-c',

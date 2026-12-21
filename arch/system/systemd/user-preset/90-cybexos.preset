@@ -9,3 +9,12 @@ enable gnome-keyring-daemon.socket
 # Orca's service starts unconditionally with the graphical session when enabled.
 # Leave it available for people who choose to turn the screen reader on.
 disable orca.service
+# Arch's default user preset enables all upstream units. Disable the three that
+# conflict with Cybex OS's own session management:
+# - cliphist.service bypasses clipboard-history-store's secret/password filters;
+# - hyprsunset.service forces a 6000K tint even when Night Light is off and
+#   conflicts with the shell's Night Light controller;
+# - evolution-alarm-notify.service duplicates Cybex OS's own calendar reminders.
+disable cliphist.service
+disable hyprsunset.service
+disable evolution-alarm-notify.service

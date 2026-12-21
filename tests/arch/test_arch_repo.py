@@ -823,6 +823,29 @@ class Signing(unittest.TestCase):
         self.assertEqual(current['serial'], 7)
         self.assertTrue(current['hold'])
 
+    def test_onnxruntime_opt_providers_and_top_level_soname_watch(self):
+        providers = BUILD['WATCH_PROVIDERS']['onnxruntime']
+        self.assertIn('onnxruntime-opt-cuda', providers)
+        self.assertIn('onnxruntime-opt-rocm', providers)
+        watch = runpy.run_path(str(REPO / 'soname-watch.py'))
+        # Private shared libraries in /usr/lib/<pkg>/... must not satisfy top-level SONAMEs.
+        files_tar = tar_bytes({
+            'extra-pkg-1.0-1/desc': b'%NAME%\nextra-pkg\n\n%VERSION%\n1.0-1\n',
+            'extra-pkg-1.0-1/files': b'%FILES%\nusr/lib/private-app/libfoo.so.1\nusr/lib/libbar.so.2\n',
+        }, mode='w:gz')
+
+        class _Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+
+        with patch.object(watch['urllib'].request, 'urlopen', side_effect=lambda *a, **k: _Resp(files_tar)):
+            upstream = watch['mirror_metadata'](
+                'https://mirror.example.invalid',
+                {'p.pkg.tar.zst': {'pkgname': 'p', 'needed': ['libfoo.so.1', 'libbar.so.2'], 'versions': {}}},
+            )
+        self.assertIn('libbar.so.2', upstream['sonames'])
+        self.assertNotIn('libfoo.so.1', upstream['sonames'])
+
 
 if __name__ == '__main__':
     unittest.main()

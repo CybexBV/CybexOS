@@ -892,6 +892,59 @@ class ArchMachineTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, 'non-empty directory.*linux-6\\.12-1'):
             machine._ensure_pacman_db_symlink(self.root)
 
+    def test_security_boot_services_browser_and_conflicting_user_unit_parity(self):
+        # Pre-seed stale upstream symlinks from an earlier Arch install.
+        stale_user = self.root / 'etc/systemd/user/graphical-session.target.wants'
+        stale_user.mkdir(parents=True)
+        for unit in ('cliphist.service', 'hyprsunset.service', 'evolution-alarm-notify.service'):
+            (stale_user / unit).symlink_to(f'/usr/lib/systemd/user/{unit}')
+        stale_lpmd = self.root / 'etc/systemd/system/multi-user.target.wants'
+        stale_lpmd.mkdir(parents=True)
+        (stale_lpmd / 'intel_lpmd.service').symlink_to('/usr/lib/systemd/system/intel_lpmd.service')
+
+        cfg = sample_machine_json()
+        cfg['locale'] = 'nl_NL.UTF-8'
+        cfg['features']['fingerprint'] = True
+        cfg['features']['localNetworkServices'] = True
+        cfg['hardware']['profile'] = 'dell-xps-14-da14260'
+        cfg['hardware']['xps'].update({'enable': True, 'sku': '0DB9'})
+        machine.apply_machine_config(self.root, machine_json=cfg)
+
+        # Fingerprint marker, kexec hardening, quiet boot cmdline, hotspot nftables.
+        self.assertTrue((self.root / 'etc/cybexos/fingerprint-enabled').is_file())
+        self.assertIn('kernel.kexec_load_disabled = 1', (self.root / 'etc/sysctl.d/90-cybexos.conf').read_text())
+        self.assertIn('10.42.0.0/16', (self.root / 'etc/nftables.conf').read_text())
+        params = machine.kernel_params(cfg)
+        for expected in ('udev.log_level=3', 'systemd.show_status=false', 'vt.global_cursor_default=0', 'loglevel=0'):
+            self.assertIn(expected, params)
+
+        # intel_lpmd uses graphical.target + D-Bus alias; stale multi-user link removed.
+        self.assertFalse((stale_lpmd / 'intel_lpmd.service').exists())
+        self.assertTrue((self.root / 'etc/systemd/system/graphical.target.wants/intel_lpmd.service').is_symlink())
+        self.assertTrue((self.root / 'etc/systemd/system/org.freedesktop.intel_lpmd.service').is_symlink())
+
+        # cybexos-lid-guard follows systemd-logind and is listed in health-services.json.
+        self.assertTrue((self.root / 'etc/systemd/system/systemd-logind.service.wants/cybexos-lid-guard.service').is_symlink())
+        health = json.loads((self.root / 'etc/cybexos/health-services.json').read_text())
+        self.assertIn('cybexos-lid-guard.service', health['units'])
+
+        # Conflicting upstream user units cleaned up.
+        for unit in ('cliphist.service', 'hyprsunset.service', 'evolution-alarm-notify.service'):
+            self.assertFalse((stale_user / unit).exists())
+
+        # Address-only Avahi config and SpellcheckLanguage browser policies.
+        avahi = (self.root / 'etc/avahi/avahi-daemon.conf').read_text()
+        self.assertIn('publish-addresses=yes', avahi)
+        self.assertIn('publish-hinfo=no', avahi)
+        self.assertIn('publish-workstation=no', avahi)
+        for rel in (
+            'etc/opt/chrome/policies/managed/cybexos-locale.json',
+            'etc/brave/policies/managed/cybexos-locale.json',
+            'etc/chromium/policies/managed/cybexos.json',
+        ):
+            pol = json.loads((self.root / rel).read_text())
+            self.assertEqual(pol['SpellcheckLanguage'], ['nl'])
+
 
 if __name__ == '__main__':
     unittest.main()

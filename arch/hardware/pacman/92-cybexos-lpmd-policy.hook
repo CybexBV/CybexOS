@@ -11,4 +11,3 @@ Target = cybexos-hardware-dell-xps-2026
 Description = Applying the Cybex OS Intel LPMd policy...
 When = PostTransaction
 Exec = /usr/lib/cybexos/cybexos-lpmd-policy
-Depends = intel-lpmd

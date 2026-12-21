@@ -37,7 +37,7 @@ package() {
         echo "The release has no $theme theme" >&2
         return 1
       fi
-      cp -r "$srcdir/themes/$theme" "$pkgdir/usr/share/icons/$theme"
+      cp -R "$srcdir/themes/$theme" "$pkgdir/usr/share/icons/$theme"
     done
   done
   chmod -R u+rwX,go+rX,go-w "$pkgdir/usr/share/icons"

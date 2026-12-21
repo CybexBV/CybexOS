@@ -39,7 +39,7 @@ Rectangle {
 
     readonly property int logoSize: Theme.scaled(32)
     readonly property bool cybexosIdentity:
-        SysInfo.osId.toLowerCase() === "nixos" && SysInfo.osName !== ""
+        (SysInfo.osId.toLowerCase() === "nixos" || OsBase.arch) && SysInfo.osName !== ""
     readonly property string osRelease:
         [SysInfo.osName, SysInfo.osVersion].filter(Boolean).join(" ")
     readonly property string identityLine: cybexosIdentity

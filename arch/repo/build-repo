@@ -37,11 +37,13 @@ PKGINFO = {
 WATCH = {
     'hyprland', 'aquamarine', 'hyprutils', 'hyprgraphics', 'hyprlang', 'hyprcursor',
     'layer-shell-qt', 'onnxruntime', 'onnxruntime-cpu', 'onnxruntime-opt',
+    'onnxruntime-opt-cuda', 'onnxruntime-opt-rocm',
     'onnxruntime-cuda', 'onnxruntime-rocm', 'python', 'icu', 'ffmpeg', 'libdeflate',
 }
 # Arch provides some watched virtual dependencies via concrete variant packages.
 WATCH_PROVIDERS = {
     'onnxruntime': ('onnxruntime', 'onnxruntime-cpu', 'onnxruntime-opt',
+                    'onnxruntime-opt-cuda', 'onnxruntime-opt-rocm',
                     'onnxruntime-cuda', 'onnxruntime-rocm'),
 }
 

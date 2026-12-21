@@ -788,15 +788,22 @@ post_upgrade
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
         def extract(*args):
-            self.assertEqual(args, ('bsdtar', '-xf', 'ardia.tar.xz', '-C', str(work / 'pkg'),
-                                    '--exclude=ardia/lib/ardia/chrome-sandbox', '--',
-                                    'ardia/lib', 'ardia/share/applications', 'ardia/share/icons'))
-            tree = work / 'pkg/ardia'
-            for binary in ('ardia', 'ardia-launch'):
-                write(tree / 'lib/ardia' / binary, 'binary')
-            write(tree / 'share/icons/hicolor/256x256/apps/ardia.png', 'icon')
-            write(tree / 'share/applications/ardia.desktop',
-                  '[Desktop Entry]\nExec=ardia %U\nIcon=ardia\nStartupWMClass=ardia\n')
+            if args[:2] == ('bsdtar', '-xf') and args[2] == 'ardia.tar.xz':
+                self.assertEqual(args, ('bsdtar', '-xf', 'ardia.tar.xz', '-C', str(work / 'pkg'),
+                                        '--exclude=ardia/lib/ardia/chrome-sandbox',
+                                        '--exclude=ardia/lib/ardia/libqt5_shim.so',
+                                        '--exclude=ardia/lib/ardia/ardia-update-verify', '--',
+                                        'ardia/lib', 'ardia/share/applications', 'ardia/share/icons'))
+                tree = work / 'pkg/ardia'
+                for binary in ('ardia', 'ardia-launch'):
+                    write(tree / 'lib/ardia' / binary, 'binary')
+                write(tree / f'lib/ardia/cli/ardia-cli-{recipe["version"]}-linux-x64.tar.gz', 'cli-tar')
+                write(tree / 'share/icons/hicolor/256x256/apps/ardia.png', 'icon')
+                write(tree / 'share/applications/ardia.desktop',
+                      '[Desktop Entry]\nExec=ardia %U\nIcon=ardia\nStartupWMClass=ardia\n')
+            else:
+                dest = Path(args[args.index('-C') + 1])
+                write(dest / 'bin/ardia', '#!/bin/sh\n', 0o755)
 
         layout = self.tool['lay_out']
         with mock.patch.dict(layout.__globals__, run=extract):
@@ -807,11 +814,32 @@ post_upgrade
         self.assertEqual(entry['Desktop Entry']['Actions'], 'new-private-window;')
         self.assertEqual(entry['Desktop Action new-private-window']['Exec'], '/usr/bin/ardia --incognito')
         self.assertIn('exec /usr/lib/ardia/ardia-launch "$@"', (pkg / 'usr/bin/ardia').read_text())
+        self.assertEqual(os.readlink(pkg / 'usr/bin/ardia-cli'), '/usr/lib/ardia-cli/current/bin/ardia')
+        self.assertFalse((pkg / 'usr/lib/ardia/cli').exists())
+        self.assertIn('echo managed', (pkg / 'usr/lib/ardia/ardia-update').read_text())
         self.assertEqual((pkg / 'usr/lib/ardia/package-manager').read_text(), 'pacman\n')
         self.assertNotIn('setuid', recipe['install'])
         profile = (pkg / 'etc/apparmor.d/cybexos.ardia').read_text()
         self.assertIn('profile ardia /usr/lib/ardia/ardia ', profile)
         self.assertIn('userns,', profile)
+
+    def test_brave_and_chrome_vendor_recipes_use_wayland_icons_and_chromium_native_messaging(self):
+        recipes = self.tool['load_recipes']((VENDOR,))
+        chrome_args = recipes['chrome']['install']['wrappers'][0]['args']
+        self.assertIn('--ozone-platform=wayland', chrome_args)
+        self.assertIn('--enable-wayland-ime', chrome_args)
+        brave = recipes['brave-origin']['install']
+        file_paths = {entry['path'] for entry in brave['files']}
+        self.assertIn('etc/chromium/native-messaging-hosts/com.1password.1password.json', file_paths)
+        self.assertIn('etc/chromium/native-messaging-hosts/com.anthropic.claude_code_browser_extension.json', file_paths)
+        self.assertNotIn('etc/brave/native-messaging-hosts/com.1password.1password.json', file_paths)
+        self.assertEqual(brave['icons']['name'], 'brave-browser')
+        self.assertIn('brave-origin', brave['icons'].get('aliases', []))
+        self.assertIn(
+            ['usr/share/gnome-control-center/default-apps/brave-origin.xml',
+             'usr/share/gnome-control-center/default-apps/brave-browser.xml'],
+            brave['renames'],
+        )
 
     def test_recipes_are_pinned_and_never_built_into_the_repository(self):
         allowed = set(ALLOWLIST['allowedPackages'])
@@ -1034,6 +1062,35 @@ class Files(unittest.TestCase):
         preset = (SYSTEM / 'systemd/user-preset/90-cybexos.preset').read_text()
         self.assertEqual(re.findall(r'(?m)^(enable|disable)\s+orca\.service$', preset), ['disable'])
         self.assertIn("'orca'", (PACKAGES / 'cybexos-desktop/PKGBUILD').read_text())
+
+    def test_conflicting_upstream_user_units_are_disabled_by_preset(self):
+        preset = (SYSTEM / 'systemd/user-preset/90-cybexos.preset').read_text()
+        for unit in ('cliphist.service', 'hyprsunset.service', 'evolution-alarm-notify.service'):
+            self.assertEqual(re.findall(rf'(?m)^(enable|disable)\s+{re.escape(unit)}$', preset), ['disable'])
+
+    def test_arch_desktop_and_system_runtime_parity_contracts(self):
+        desktop = (PACKAGES / 'cybexos-desktop/PKGBUILD').read_text()
+        system = (PACKAGES / 'cybexos-system/PKGBUILD').read_text()
+        xps = (PACKAGES / 'cybexos-hardware-dell-xps-2026/PKGBUILD').read_text()
+        developer = (PACKAGES / 'cybexos-feature-developer/PKGBUILD').read_text()
+        folio = (PACKAGES / 'folio/PKGBUILD').read_text()
+        self.assertIn("'socat'", desktop)
+        self.assertIn('/usr/share/unicode/emoji/emoji-test.txt', desktop)
+        self.assertIn('org.freedesktop.IBus.session.generic.service', desktop)
+        self.assertIn("'wireless-regdb'", system)
+        self.assertIn("'dnsmasq'", system)
+        self.assertIn('etc/firefox/policies/policies.json', system)
+        self.assertIn('etc/spotify-launcher.conf', system)
+        self.assertIn('avahi/avahi-daemon.conf', system)
+        self.assertIn('usr/bin/xps-speaker-tuning', xps)
+        self.assertNotIn('Depends = intel-lpmd', (HARDWARE / 'pacman/92-cybexos-lpmd-policy.hook').read_text())
+        self.assertNotIn('developer-enabled', developer.split('package()', 1)[1].split('#', 1)[0])
+        self.assertNotIn('/etc/cybexos/developer-enabled"', developer)
+        self.assertIn('plugins/localsend/manifest.json', folio)
+        self.assertIn('/usr/lib/qt6/qmlcachegen', (SYSTEM / 'bin/cybexos-compile-qmlc').read_text())
+        nft = (SYSTEM / 'nftables/cybexos.nft').read_text()
+        self.assertIn('10.42.0.0/16', nft)
+        self.assertIn('udp dport 67', nft)
 
     def test_apparmor_profile_names_the_vendor_path(self):
         self.assertIn('profile chatgpt /usr/lib/chatgpt/ChatGPT flags=(unconfined)',
