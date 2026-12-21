@@ -77,7 +77,7 @@ SettingsGroup {
             Repeater {
                 model: [
                     { mode: "cybex", value: "cybex", label: I18n.tr("Cybex OS"), detail: I18n.tr("Default") },
-                    { mode: "os", value: "os", label: I18n.tr("Operating system"), detail: "NixOS" },
+                    { mode: "os", value: "os", label: I18n.tr("Operating system"), detail: OsBase.label },
                     { mode: "custom", value: "", label: I18n.tr("Custom icon"),
                         detail: root.icon.mode === "custom" ? ControlIconHelpers.title(root.icon.name)
                             : I18n.tr("Pick any icon") }
@@ -381,7 +381,7 @@ SettingsGroup {
                                 anchors.centerIn: parent
                                 visible: !promptIcon.cybex || root.symbolsFont
                                 text: promptIcon.text === ControlIconHelpers.PROMPT_OS
-                                    ? ControlIconHelpers.glyph(ControlIconHelpers.NIXOS_CODE) : promptIcon.text
+                                    ? ControlIconHelpers.glyph(ControlIconHelpers.osCode(OsBase.base)) : promptIcon.text
                                 font.family: promptIcon.cybex ? "Cybex OS Symbols" : Theme.fontNerdIcons
                                 font.pixelSize: promptLines.textSize
                                 color: "#f8f8f2"

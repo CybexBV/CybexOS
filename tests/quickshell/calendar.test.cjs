@@ -1139,3 +1139,126 @@ test("the Day sheet follows the popover rules: one header, two button styles, pl
     const durations = editor.slice(editor.indexOf("id: durationTrack"), editor.indexOf("Recurring scope"));
     assert.doesNotMatch(durations, /fontNumeric|selectedFill/);
 });
+
+test("calendar helpers accept ICalGLib 4.0 and libical 4 IntEnum parameters", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "calendar-ical4-"));
+    try {
+        const gi = path.join(tmp, "gi");
+        fs.mkdirSync(path.join(gi, "repository"), { recursive: true });
+        fs.writeFileSync(path.join(gi, "__init__.py"), [
+            "def require_version(namespace, version):",
+            "    if namespace == 'ICalGLib' and version != '4.0':",
+            "        raise ValueError(f'Namespace {namespace} not available for version {version}')",
+        ].join("\n") + "\n");
+        fs.writeFileSync(path.join(gi, "repository", "__init__.py"), [
+            "import enum",
+            "class ParameterPartstat(enum.IntEnum):",
+            "    X = 20600",
+            "    NEEDSACTION = 20601",
+            "    ACCEPTED = 20602",
+            "class _Param:",
+            "    def __init__(self, cn='', partstat=ParameterPartstat.X):",
+            "        self._cn = cn",
+            "        self._partstat = partstat",
+            "    def get_cn(self): return self._cn",
+            "    def get_partstat(self): return self._partstat",
+            "class _Prop:",
+            "    def __init__(self, kind, val, params=None):",
+            "        self._kind, self._val, self._params = kind, val, params or {}",
+            "    def get_attendee(self): return self._val",
+            "    def get_first_parameter(self, k): return self._params.get(k)",
+            "    def get_rrule(self):",
+            "        class _Rule:",
+            "            def to_string(self): return 'FREQ=WEEKLY;BYDAY=MO'",
+            "        return _Rule()",
+            "class _Time:",
+            "    def __init__(self, s): self._s = s",
+            "    def is_null_time(self): return False",
+            "    def is_date(self): return False",
+            "    def get_timezone(self): return None",
+            "    def as_timet_with_zone(self, z): return self._s",
+            "    def as_ical_string(self): return ''",
+            "class _Comp:",
+            "    def get_uid(self): return 'u1'",
+            "    def get_summary(self): return 'Sync'",
+            "    def get_location(self): return ''",
+            "    def get_description(self): return ''",
+            "    def get_recurrenceid(self): return None",
+            "    def get_status(self): return 0",
+            "    def get_first_property(self, k):",
+            "        if k == 'ATTENDEE':",
+            "            self._att = [_Prop('ATTENDEE', 'mailto:alex@example.com', {'CN': _Param(''), 'PARTSTAT': _Param('', ParameterPartstat.NEEDSACTION)})]",
+            "            return self._att[0]",
+            "        if k == 'RRULE': return _Prop('RRULE', '')",
+            "        return None",
+            "    def get_next_property(self, k): return None",
+            "class ICalGLib:",
+            "    class Timezone:",
+            "        @staticmethod",
+            "        def get_utc_timezone(): return 'UTC'",
+            "    class ParameterKind:",
+            "        CN_PARAMETER = 'CN'",
+            "        PARTSTAT_PARAMETER = 'PARTSTAT'",
+            "    class PropertyKind:",
+            "        URL_PROPERTY = 'URL'",
+            "        RRULE_PROPERTY = 'RRULE'",
+            "        RDATE_PROPERTY = 'RDATE'",
+            "        ORGANIZER_PROPERTY = 'ORGANIZER'",
+            "        ATTENDEE_PROPERTY = 'ATTENDEE'",
+            "    class PropertyStatus:",
+            "        CANCELLED = 1",
+            "        DELETED = 2",
+            "class _CalExt:",
+            "    def get_selected(self): return True",
+            "    def get_backend_name(self): return 'local'",
+            "    def get_color(self): return '#62a0ea'",
+            "class _Source:",
+            "    def get_uid(self): return 'local'",
+            "    def get_display_name(self): return 'Personal'",
+            "    def get_enabled(self): return True",
+            "    def get_parent(self): return ''",
+            "    def has_extension(self, ext): return ext == 'Calendar'",
+            "    def get_extension(self, ext): return _CalExt()",
+            "class EDataServer:",
+            "    SOURCE_EXTENSION_CALENDAR = 'Calendar'",
+            "    SOURCE_EXTENSION_GOA = 'GOA'",
+            "    SOURCE_EXTENSION_COLLECTION = 'Collection'",
+            "    class SourceRegistry:",
+            "        @staticmethod",
+            "        def new_sync(c): return EDataServer.SourceRegistry()",
+            "        def list_sources(self, ext): return [_Source()]",
+            "        def ref_default_calendar(self): return _Source()",
+            "class ECal:",
+            "    class ClientSourceType: EVENTS = 1",
+            "    @staticmethod",
+            "    def util_get_system_timezone(): return 'UTC'",
+            "    class Client:",
+            "        @staticmethod",
+            "        def connect_sync(src, kind, wait, c): return ECal.Client()",
+            "        def set_default_timezone(self, tz): pass",
+            "        def is_readonly(self): return False",
+            "        def generate_instances_sync(self, s, e, cancellable, cb, data):",
+            "            cb(_Comp(), _Time(2000), _Time(5600), data, cancellable)",
+            "class Goa:",
+            "    class Client:",
+            "        @staticmethod",
+            "        def new_sync(c): return Goa.Client()",
+            "        def get_accounts(self): return []",
+        ].join("\n") + "\n");
+        const eventsHelper = path.join(shellDir, "scripts", "calendar-events.py");
+        const run = spawnSync("python3", ["-B", eventsHelper, "1000", "10000"], {
+            encoding: "utf8",
+            env: { ...process.env, PYTHONPATH: tmp },
+        });
+        assert.equal(run.status, 0, run.stderr);
+        const payload = JSON.parse(run.stdout);
+        assert.equal(payload.available, true, payload.error);
+        assert.equal(payload.events.length, 1);
+        assert.equal(payload.events[0].recurrenceRule, "FREQ=WEEKLY;BYDAY=MO");
+        assert.deepEqual(payload.events[0].attendees, [
+            { name: "alex@example.com", email: "alex@example.com", status: "NEEDS-ACTION" },
+        ]);
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

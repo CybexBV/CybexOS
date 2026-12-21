@@ -6,7 +6,7 @@
 # session's language without Omarchy's language file.
 pkgname=folio
 pkgver=0.7.5
-pkgrel=1
+pkgrel=2
 _commit=c306f2401a491c6ff788f1aa33cd1ba3f09e2614
 pkgdesc='Keyboard-first file manager and file chooser that follows the desktop theme'
 arch=('x86_64')
@@ -28,6 +28,11 @@ prepare() {
   grep -q 'return "en";' src/translator.cpp
   sed -i 's|return "en";|return QLocale::system().language() == QLocale::C ? QStringLiteral("en") : QLocale::system().name().section(QStringLiteral("_"), 0, 0);|' \
     src/translator.cpp
+  # Cybex OS's localsend wrapper accepts files directly and delegates to either
+  # native localsend_app or Flathub's org.localsend.localsend_app.
+  grep -q '"command": \["localsend", "--headless", "send"\]' plugins/localsend/manifest.json
+  sed -i 's|"command": \["localsend", "--headless", "send"\]|"command": ["localsend"]|' \
+    plugins/localsend/manifest.json
 }
 
 build() {

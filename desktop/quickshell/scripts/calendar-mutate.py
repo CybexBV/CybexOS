@@ -388,8 +388,19 @@ def main(raw_line: str) -> int:
 
         gi.require_version("EDataServer", "1.2")
         gi.require_version("ECal", "2.0")
-        gi.require_version("ICalGLib", "3.0")
-        from gi.repository import ECal, EDataServer, ICalGLib
+        from gi.repository import ECal, EDataServer
+
+        last_error: ValueError | None = None
+        for version in ("4.0", "3.0"):
+            try:
+                gi.require_version("ICalGLib", version)
+                last_error = None
+                break
+            except ValueError as err:
+                last_error = err
+        if last_error is not None:
+            raise last_error
+        from gi.repository import ICalGLib
     except (ImportError, ValueError) as error:
         return fail(
             "GNOME calendar support is not installed "

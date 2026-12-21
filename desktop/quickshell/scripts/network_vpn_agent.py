@@ -250,6 +250,12 @@ class Activation:
     """Register, activate, answer this profile's VPN secrets, unregister."""
 
     def __init__(self, uuid: str, deadline: float):
+        try:
+            import gi
+            gi.require_version('Gio', '2.0')
+            gi.require_version('GLib', '2.0')
+        except (ImportError, AttributeError, ValueError):
+            pass
         from gi.repository import Gio, GLib
         self.Gio, self.GLib = Gio, GLib
         self.uuid = uuid
@@ -317,8 +323,15 @@ class Activation:
                           int(self.deadline * 1000), None, self.on_activated, None)
             self.sources.append(GLib.timeout_add(int(self.deadline * 1000), self.on_deadline))
             self.sources.append(GLib.timeout_add(100, self.on_tick))
+            try:
+                import gi
+                gi.require_version('GLibUnix', '2.0')
+                from gi.repository import GLibUnix
+                signal_add = getattr(GLibUnix, 'signal_add', None) or GLibUnix.signal_add_full
+            except (ImportError, AttributeError, ValueError):
+                signal_add = GLib.unix_signal_add
             for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-                self.sources.append(GLib.unix_signal_add(GLib.PRIORITY_HIGH, signum, self.on_signal))
+                self.sources.append(signal_add(GLib.PRIORITY_HIGH, signum, self.on_signal))
             self.loop.run()
         finally:
             self.cleanup()

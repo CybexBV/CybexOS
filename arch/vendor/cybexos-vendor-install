@@ -231,6 +231,18 @@ def lay_out(recipe, download, work, share=SHARE):
                 raise Failure(f"{template['from']} no longer contains {placeholder}")
             text = text.replace(placeholder, value)
         write_text(inside(pkg, template['path']), text)
+    for item in spec.get('extract', []):
+        matches = sorted(pkg.glob(item['glob']))
+        if len(matches) != 1:
+            raise Failure(f"{item['glob']} matched {len(matches)} archives; the vendor layout changed")
+        dest = inside(pkg, item['into'])
+        dest.mkdir(parents=True, exist_ok=True)
+        args = ['bsdtar', '-xf', str(matches[0]), '-C', str(dest)]
+        if item.get('strip'):
+            args.extend(['--strip-components', str(int(item['strip']))])
+        run(*args)
+        if item.get('removeDir'):
+            shutil.rmtree(inside(pkg, item['removeDir']))
     for relative in spec.get('require', []):
         if not inside(pkg, relative).exists():
             raise Failure(f'{relative} is missing; the vendor layout changed')
@@ -244,9 +256,15 @@ def lay_out(recipe, download, work, share=SHARE):
         for path in sorted(pkg.glob(icons['glob'])):
             size = re.search(r'(\d+)\.png$', path.name)
             if size:
-                target = pkg / f"usr/share/icons/hicolor/{size[1]}x{size[1]}/apps/{icons['name']}.png"
-                target.parent.mkdir(parents=True, exist_ok=True)
+                apps_dir = pkg / f"usr/share/icons/hicolor/{size[1]}x{size[1]}/apps"
+                apps_dir.mkdir(parents=True, exist_ok=True)
+                target = apps_dir / f"{icons['name']}.png"
                 shutil.copy2(path, target)
+                for alias in icons.get('aliases', []):
+                    alias_path = apps_dir / f'{alias}.png'
+                    if alias_path.exists() or alias_path.is_symlink():
+                        alias_path.unlink()
+                    alias_path.symlink_to(target.name)
     for spec_wrapper in spec.get('wrappers', []):
         write_text(inside(pkg, spec_wrapper['path']), wrapper(spec_wrapper), 0o755)
     for relative, target in spec.get('links', {}).items():
@@ -257,7 +275,8 @@ def lay_out(recipe, download, work, share=SHARE):
         link.symlink_to(target)
     for entry in spec.get('files', []):
         if 'text' in entry:
-            write_text(inside(pkg, entry['path']), entry['text'])
+            mode = int(str(entry['mode']), 8) if 'mode' in entry else 0o644
+            write_text(inside(pkg, entry['path']), entry['text'], mode)
         else:
             source = inside(share, entry['from'])
             if not source.is_file():

@@ -30,7 +30,7 @@ prepare() {
 
 package() {
   install -d "$pkgdir/usr/lib/codex" "$pkgdir/usr/bin"
-  cp -r "$srcdir/codex/bin" "$srcdir/codex/codex-path" "$srcdir/codex/codex-resources" \
+  cp -R "$srcdir/codex/bin" "$srcdir/codex/codex-path" "$srcdir/codex/codex-resources" \
     "$srcdir/codex/codex-package.json" "$pkgdir/usr/lib/codex/"
   # current_exe resolves this link, so codex still finds its package.
   ln -s ../lib/codex/bin/codex "$pkgdir/usr/bin/codex"

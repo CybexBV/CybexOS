@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
-# Open LocalSend (Nixpkgs' localsend_app) to send the given files or folders.
+# Open LocalSend (native localsend_app on NixOS, or Flathub's
+# org.localsend.localsend_app on Arch) to send the given files or folders.
 set -euo pipefail
+# Drop Folio's legacy "--headless send" prefix if an unpatched caller passes it.
+if [[ ${1:-} == --headless && ${2:-} == send ]]; then
+  shift 2
+fi
 args=()
 for path in "$@"; do
   [[ -e $path ]] || { echo "localsend: $path does not exist" >&2; exit 2; }
   args+=("$(realpath -- "$path")")
 done
-exec localsend_app "${args[@]}"
+if command -v localsend_app >/dev/null 2>&1; then
+  exec localsend_app "${args[@]}"
+fi
+if command -v flatpak >/dev/null 2>&1 && flatpak info org.localsend.localsend_app >/dev/null 2>&1; then
+  exec flatpak run --file-forwarding org.localsend.localsend_app @@ "${args[@]}" @@
+fi
+echo "localsend: LocalSend is not installed (install it from Software)" >&2
+exit 127

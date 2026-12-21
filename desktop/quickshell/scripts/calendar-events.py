@@ -182,6 +182,18 @@ def text(value: Any, fallback: str = "", limit: int = 500) -> str:
     return cleaned[:limit]
 
 
+def require_icalglib(gi_module: Any) -> None:
+    last_error: ValueError | None = None
+    for version in ("4.0", "3.0"):
+        try:
+            gi_module.require_version("ICalGLib", version)
+            return
+        except ValueError as error:
+            last_error = error
+    if last_error is not None:
+        raise last_error
+
+
 def main(arguments: list[str]) -> int:
     global _results
     try:
@@ -194,9 +206,11 @@ def main(arguments: list[str]) -> int:
 
         gi.require_version("EDataServer", "1.2")
         gi.require_version("ECal", "2.0")
-        gi.require_version("ICalGLib", "3.0")
         gi.require_version("Goa", "1.0")
-        from gi.repository import ECal, EDataServer, Goa, ICalGLib
+        from gi.repository import ECal, EDataServer, Goa
+
+        require_icalglib(gi)
+        from gi.repository import ICalGLib
     except (ImportError, ValueError) as error:
         return unavailable(
             "GNOME calendar support is not installed "
@@ -296,7 +310,13 @@ def main(arguments: list[str]) -> int:
         param = getter(param_kind)
         if param is None:
             return ""
-        for attr in ("get_cn", "get_partstat", "get_value_as_string", "as_ical_string"):
+        if kind_name == "CN_PARAMETER":
+            attrs = ("get_cn", "get_value_as_string", "as_ical_string")
+        elif kind_name == "PARTSTAT_PARAMETER":
+            attrs = ("get_partstat", "get_value_as_string", "as_ical_string")
+        else:
+            attrs = ("get_value_as_string", "as_ical_string")
+        for attr in attrs:
             fn = getattr(param, attr, None)
             if fn is None:
                 continue
@@ -306,10 +326,20 @@ def main(arguments: list[str]) -> int:
                 continue
             if raw is None:
                 continue
-            # Enum values (e.g. PARTSTAT) expose a nick/name or string form.
-            nick = getattr(raw, "value_nick", None)
+            # Enum values (e.g. PARTSTAT) expose value_nick (libical 3) or
+            # IntEnum.name (libical 4 / PyGObject).
+            nick = getattr(raw, "value_nick", None) or getattr(raw, "name", None)
             if nick:
-                return text(nick, "", 60).upper()
+                normalized = text(nick, "", 60).upper().replace("_", "-")
+                normalized = {
+                    "NEEDSACTION": "NEEDS-ACTION",
+                    "INPROCESS": "IN-PROCESS",
+                }.get(normalized, normalized)
+                if normalized in ("NONE", "X"):
+                    continue
+                return normalized
+            if isinstance(raw, int):
+                continue
             val = text(raw, "", 200)
             if val:
                 return val
@@ -359,8 +389,11 @@ def main(arguments: list[str]) -> int:
                         rrule = text(getter(), "", 240)
                     elif hasattr(prop, "get_rrule"):
                         rule_obj = prop.get_rrule()
-                        if rule_obj is not None and hasattr(rule_obj, "as_ical_string"):
-                            rrule = text(rule_obj.as_ical_string(), "", 240)
+                        formatter = getattr(rule_obj, "to_string", None) or getattr(
+                            rule_obj, "as_ical_string", None
+                        )
+                        if formatter is not None:
+                            rrule = text(formatter(), "", 240)
 
             rdate_kind = getattr(prop_kind, "RDATE_PROPERTY", None)
             if rdate_kind is not None and get_first(rdate_kind) is not None:

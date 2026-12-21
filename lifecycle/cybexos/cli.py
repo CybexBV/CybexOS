@@ -1176,6 +1176,14 @@ def _admin_arch(action, values):
         finally:
             payload_path.unlink(missing_ok=True)
     elif action in ('update-auto', 'update-confirm') and not values:
+        if action == 'update-auto' and (state / 'maintenance-pending.json').exists():
+            try:
+                subprocess.run(
+                    ['systemctl', 'start', '--no-block', 'cybexos-maintenance-auto.service'],
+                    capture_output=True, timeout=30, check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
         tick = 'prepare' if action == 'update-auto' else 'confirm'
         result = backend.automatic_tick(tick, enqueue=enqueue_update, status=backend.update_status)
         print(json.dumps(result))

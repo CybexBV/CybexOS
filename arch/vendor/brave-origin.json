@@ -51,6 +51,10 @@
       [
         "usr/share/applications/com.brave.Origin.desktop",
         "usr/share/applications/com.brave.Browser.desktop"
+      ],
+      [
+        "usr/share/gnome-control-center/default-apps/brave-origin.xml",
+        "usr/share/gnome-control-center/default-apps/brave-browser.xml"
       ]
     ],
     "substitute": [
@@ -64,7 +68,8 @@
       },
       {
         "files": [
-          "opt/brave.com/brave/default-app-block"
+          "opt/brave.com/brave/default-app-block",
+          "usr/share/gnome-control-center/default-apps/brave-browser.xml"
         ],
         "from": "/opt/brave.com/brave-origin",
         "to": "/opt/brave.com/brave"
@@ -77,6 +82,13 @@
     "setuid": [
       "opt/brave.com/brave/chrome-sandbox"
     ],
+    "icons": {
+      "glob": "opt/brave.com/brave/product_logo_*.png",
+      "name": "brave-browser",
+      "aliases": [
+        "brave-origin"
+      ]
+    },
     "wrappers": [
       {
         "path": "usr/bin/brave-browser-stable",
@@ -102,11 +114,11 @@
         "from": "browser/policies.json"
       },
       {
-        "path": "etc/brave/native-messaging-hosts/com.1password.1password.json",
+        "path": "etc/chromium/native-messaging-hosts/com.1password.1password.json",
         "from": "browser/native-messaging/com.1password.1password.json"
       },
       {
-        "path": "etc/brave/native-messaging-hosts/com.anthropic.claude_code_browser_extension.json",
+        "path": "etc/chromium/native-messaging-hosts/com.anthropic.claude_code_browser_extension.json",
         "from": "browser/native-messaging/com.anthropic.claude_code_browser_extension.json"
       }
     ]

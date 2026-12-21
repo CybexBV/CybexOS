@@ -34,7 +34,7 @@ build() {
 package() {
   local boot="$pkgdir/usr/share/cybexos/boot"
   install -d "$boot"
-  cp -r "$srcdir/theme" "$boot/theme"
+  cp -R "$srcdir/theme" "$boot/theme"
   install -Dm644 "$srcdir/CybexOS/desktop/boot/closing.cfg" "$boot/closing.cfg"
   install -Dm644 "$srcdir/CybexOS/desktop/boot/TABLER-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/TABLER-LICENSE"
   install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

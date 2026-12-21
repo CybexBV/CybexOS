@@ -406,6 +406,7 @@ def generate_grub_cfg(
     snapshots: list[dict[str, Any]],
     *,
     default_id: str | None = None,
+    root_path: str | Path | None = None,
     closing_cfg: str | Path | None = None,
     theme_dir: str | Path | None = None,
     check_script: bool = True,
@@ -425,11 +426,17 @@ def generate_grub_cfg(
     )
 
     closing_text = ''
+    root_closing = (
+        Path(root_path) / 'usr/share/cybexos/boot/closing.cfg'
+        if root_path is not None else None
+    )
     if isinstance(closing_cfg, Path):
         if closing_cfg.is_file():
             closing_text = closing_cfg.read_text(encoding='utf-8')
     elif isinstance(closing_cfg, str):
         closing_text = closing_cfg
+    elif root_closing is not None and root_closing.is_file():
+        closing_text = root_closing.read_text(encoding='utf-8')
     elif CLOSING_CFG_DEFAULT.is_file():
         closing_text = CLOSING_CFG_DEFAULT.read_text(encoding='utf-8')
     else:
@@ -474,14 +481,15 @@ def generate_grub_cfg(
         'fi',
         '',
         'if loadfont unicode; then',
-        '  set gfxmode=auto',
+        '  set gfxmode=1920x1200,1920x1080,1366x768,1280x800,1280x720,1200x1920,1024x768,800x1280,800x600,auto',
         '  insmod all_video',
         '  insmod gfxterm',
         '  terminal_output gfxterm',
+        "  background_color '#000000'",
         'fi',
         '',
         'set timeout_style=hidden',
-        'set timeout=0',
+        'set timeout=1',
     ]
     if startup_theme:
         parts.append(startup_theme)

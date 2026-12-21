@@ -39,3 +39,5 @@ disable cybexos-splash-quit.timer
 disable docker.service
 disable docker.socket
 disable tailscaled.service
+# dnsmasq is spawned per-interface by NetworkManager for Wi-Fi hotspots only.
+disable dnsmasq.service

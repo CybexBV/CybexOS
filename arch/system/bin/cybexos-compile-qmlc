@@ -16,7 +16,13 @@
 set -uo pipefail
 
 root=${CYBEXOS_QMLC_ROOT:-/usr/share/cybexos/runtime/quickshell}
-compiler=${CYBEXOS_QMLCACHEGEN:-/usr/lib/qt6/bin/qmlcachegen}
+if [[ -n ${CYBEXOS_QMLCACHEGEN:-} ]]; then
+  compiler=$CYBEXOS_QMLCACHEGEN
+elif [[ -x /usr/lib/qt6/qmlcachegen ]]; then
+  compiler=/usr/lib/qt6/qmlcachegen
+else
+  compiler=/usr/lib/qt6/bin/qmlcachegen
+fi
 mode=compile
 case ${1:-} in
   '') ;;

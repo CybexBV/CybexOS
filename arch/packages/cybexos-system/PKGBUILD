@@ -11,7 +11,7 @@
 # drop-in, and /etc files Arch packages own are templates here.
 pkgname=cybexos-system
 pkgver=1.0.71
-pkgrel=5
+pkgrel=6
 pkgdesc='Cybex OS system configuration, units and security defaults for Arch Linux'
 arch=('any')
 url='https://github.com/CybexBV/CybexOS'
@@ -22,12 +22,12 @@ depends=(
   'python' 'libarchive' 'zstd'
   # Boot, login and the session.
   'systemd' 'sddm' 'plymouth' 'polkit' 'sudo' 'zram-generator' 'man-db'
-  'glibc-locales' 'sof-firmware' 'linux-firmware' 'bolt' 'fwupd'
+  'glibc-locales' 'sof-firmware' 'linux-firmware' 'wireless-regdb' 'bolt' 'fwupd'
   # Security (nix/modules/security.nix).
   'nftables' 'apparmor' 'pam-u2f' 'libfido2' 'fprintd' 'gnome-keyring' 'libsecret'
   # Networking (nix/modules/networking.nix and applications.nix).
   'networkmanager' 'networkmanager-openvpn' 'networkmanager-openconnect'
-  'networkmanager-strongswan' 'avahi' 'nss-mdns' 'openssh'
+  'networkmanager-strongswan' 'dnsmasq' 'avahi' 'nss-mdns' 'openssh'
   # Sound, Bluetooth, power and storage.
   'pipewire' 'pipewire-pulse' 'pipewire-alsa' 'wireplumber' 'rtkit'
   'bluez' 'bluez-utils' 'blueman' 'power-profiles-daemon' 'upower'
@@ -53,6 +53,8 @@ backup=(
   'etc/dconf/profile/user'
   'etc/dconf/db/local.d/90-cybexos'
   'etc/apparmor.d/cybexos.chatgpt'
+  'etc/firefox/policies/policies.json'
+  'etc/spotify-launcher.conf'
 )
 makedepends=('git')
 # Releases build the tagged source. CI (arch/repo/build-repo --local-source)
@@ -112,6 +114,7 @@ package() {
   install -Dm644 network/cybexos-wired.nmconnection "$share/network/cybexos-wired.nmconnection"
   install -Dm644 -t "$share/browser" browser/policies.json
   install -Dm644 -t "$share/browser/native-messaging" browser/native-messaging/*.json
+  install -Dm644 avahi/avahi-daemon.conf "$share/avahi/avahi-daemon.conf"
   install -Dm644 optional/systemd/sddm.service.d/90-cybexos-autologin-keyring.conf \
     "$share/system-optional/systemd/sddm.service.d/90-cybexos-autologin-keyring.conf"
 
@@ -138,6 +141,8 @@ package() {
   install -Dm644 gtk/settings.ini "$pkgdir/etc/xdg/gtk-4.0/settings.ini"
   install -Dm644 dconf/profile/user "$pkgdir/etc/dconf/profile/user"
   install -Dm644 dconf/db/local.d/90-cybexos "$pkgdir/etc/dconf/db/local.d/90-cybexos"
+  install -Dm644 browser/firefox-policies.json "$pkgdir/etc/firefox/policies/policies.json"
+  install -Dm644 spotify-launcher.conf "$pkgdir/etc/spotify-launcher.conf"
 
   install -Dm644 "$srcdir/CybexOS/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

@@ -17,10 +17,15 @@
 var DEFAULT = "cybex";
 // Cybex OS Symbols' only glyph, in Supplementary Private Use Area-B.
 var CYBEX_CODEPOINT = 0x1000CB;
-// nf-linux-nixos.
+// nf-linux-nixos and nf-linux-archlinux.
 var NIXOS_CODE = "f313";
+var ARCH_CODE = "f303";
 // What the prompt file holds when the prompt keeps its own OS icon.
 var PROMPT_OS = "os";
+
+function osCode(osBase) {
+    return osBase === "arch" ? ARCH_CODE : NIXOS_CODE;
+}
 
 var CUSTOM = /^nf:([a-z0-9]+(?:-[a-z0-9_]+)+):([0-9a-f]{4,5})$/;
 
@@ -71,11 +76,11 @@ function custom(name, code) {
     return normalize("nf:" + name + ":" + code);
 }
 
-function parse(value) {
+function parse(value, osBase) {
     var safe = normalize(value);
     var match = CUSTOM.exec(safe);
     return match ? { mode: "custom", name: match[1], code: match[2] }
-        : { mode: safe, name: "", code: safe === "os" ? NIXOS_CODE : "" };
+        : { mode: safe, name: "", code: safe === "os" ? osCode(osBase) : "" };
 }
 
 function glyph(code) {
@@ -85,8 +90,8 @@ function glyph(code) {
 
 // The text glyph the bar draws, or "" for the Cybex OS mark, which the bar
 // draws from its SVG.
-function barGlyph(value) {
-    var icon = parse(value);
+function barGlyph(value, osBase) {
+    var icon = parse(value, osBase);
     return icon.mode === "cybex" ? "" : glyph(icon.code);
 }
 

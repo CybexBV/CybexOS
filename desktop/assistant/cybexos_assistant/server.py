@@ -67,6 +67,7 @@ LANES = ("main", "side")
 # long nothing must have run first, and the exit status systemd answers with
 # a start of the new unit (RestartForceExitStatus in nix/modules/desktop.nix).
 UNIT = "/etc/systemd/user/cybexos-assistant.service"
+UNIT_FALLBACKS = (UNIT, "/usr/lib/systemd/user/cybexos-assistant.service")
 RENEW_TICK = 5.0
 RENEW_QUIET = 120.0
 RENEW_EXIT = 75
@@ -88,7 +89,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         self.status_path = self.env.get("CYBEXOS_ASSISTANT_STATUS") or "/var/lib/cybexos/status.json"
         self.release_path = self.env.get("CYBEXOS_ASSISTANT_RELEASE") or "/etc/cybexos/release.json"
         self.shots = screenshot_dir(self.env)
-        self.instructions = prompt.build()
+        self.instructions = prompt.build(release_path=self.release_path)
         self.clients = set()
         self.tasks = set()
         self.lanes = {name: Lane(name) for name in LANES}
@@ -111,7 +112,9 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         self.scheduler = None
         self.closing = False
         # The unit this process runs, and when a question last started or ended.
-        self.unit_path = self.env.get("CYBEXOS_ASSISTANT_UNIT") or UNIT
+        self.unit_path = self.env.get("CYBEXOS_ASSISTANT_UNIT") or next(
+            (candidate for candidate in UNIT_FALLBACKS if Path(candidate).exists()), UNIT
+        )
         self.unit = unit_identity(self.unit_path)
         self.quiet_since = time.monotonic()
         self.stopping = None
@@ -199,7 +202,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         # service outlives both, so an agent started on another day or
         # before an update starts again with current ones (the session
         # resumes, as for another model).
-        self.instructions = prompt.build()
+        self.instructions = prompt.build(release_path=self.release_path)
         adapter = lane.adapters.get(name)
         if adapter is not None and (adapter.executable != executable or adapter.instructions != self.instructions):
             self._spawn(adapter.close())

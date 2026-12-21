@@ -15,6 +15,12 @@ import sys
 # waiting for `ready` with nothing on screen. Report a missing binding as the
 # same error event every other failure uses.
 try:
+    try:
+        import gi
+        gi.require_version('Gio', '2.0')
+        gi.require_version('GLib', '2.0')
+    except (ImportError, AttributeError, ValueError):
+        pass
     from gi.repository import Gio, GLib
 except Exception as exc:  # ImportError, or a broken/mismatched typelib.
     print(json.dumps({'error': f'Bluetooth support is unavailable: {exc}'}), flush=True)
@@ -272,8 +278,15 @@ class Session:
 
     def run(self):
         GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, self.read)
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.close)
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.close)
+        try:
+            import gi
+            gi.require_version('GLibUnix', '2.0')
+            from gi.repository import GLibUnix
+            signal_add = getattr(GLibUnix, 'signal_add', None) or GLibUnix.signal_add_full
+        except (ImportError, AttributeError, ValueError):
+            signal_add = GLib.unix_signal_add
+        signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.close)
+        signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.close)
         self.emit(ready=True)
         try:
             self.loop.run()

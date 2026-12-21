@@ -144,8 +144,18 @@ def refresh(current, discovery, automatic, now):
     release = ('cybexos' in wanted and vendor.get('state') == 'available'
                and later(vendor.get('available'), current.get('availableVersion')))
     prepared_at = current.get('finishedAt') or current.get('updatedAt') or now
+    is_arch_target = current.get('base') == 'arch' or 'arch' in discovery
+    if is_arch_target:
+        staged_upstream = ((current.get('inputs') or {}).get('arch') or {}).get('snapshot')
+        if not staged_upstream:
+            for comp in (current.get('highlights') or {}).get('components') or []:
+                if isinstance(comp, dict) and comp.get('id') == 'arch' and comp.get('after'):
+                    staged_upstream = comp['after']
+                    break
+    else:
+        staged_upstream = ((current.get('inputs') or {}).get('nixpkgs') or {}).get('rev')
     packages = ('upstream' in wanted and upstream.get('state') == 'available'
-                and upstream.get('available') != ((current.get('inputs') or {}).get('nixpkgs') or {}).get('rev')
+                and upstream.get('available') != staged_upstream
                 and now - prepared_at >= OUTDATED_SECONDS)
     app_updates = ('apps' in wanted and apps.get('state') == 'available'
                    and apps.get('available') != (current.get('appUpdates') or '')

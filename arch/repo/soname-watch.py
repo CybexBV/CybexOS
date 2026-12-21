@@ -96,8 +96,11 @@ def mirror_metadata(mirror, packages):
                         hyprland = base, fields
                 elif member.name.endswith('/files'):
                     for path in tar.extractfile(member):
-                        if path.startswith(b'usr/lib/') and b'.so' in path:
-                            lib = path.rstrip().rsplit(b'/', 1)[-1].decode()
+                        cleaned = path.rstrip()
+                        # Only top-level /usr/lib/<soname> satisfies dynamic linker DT_NEEDED;
+                        # private shared objects under /usr/lib/<pkg>/... must not mask drops.
+                        if cleaned.startswith(b'usr/lib/') and cleaned.count(b'/') == 2 and b'.so' in cleaned:
+                            lib = cleaned.rsplit(b'/', 1)[-1].decode()
                             if lib in needed:
                                 sonames.add(lib)
     upstream = {'versions': versions, 'sonames': sonames}

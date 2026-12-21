@@ -466,10 +466,10 @@ def enroll_main(argv, fprintd_factory=Fprintd, emit=emit_json):
     import gi
     from gi.repository import GLib
     try:
-        # GLib 2.80 moved Unix signal sources to GLibUnix.
+        # GLib 2.80 moved Unix signal sources to GLibUnix (and 2.86+ uses signal_add).
         gi.require_version('GLibUnix', '2.0')
         from gi.repository import GLibUnix
-        signal_add = GLibUnix.signal_add_full
+        signal_add = getattr(GLibUnix, 'signal_add', None) or GLibUnix.signal_add_full
     except (ImportError, ValueError):
         signal_add = GLib.unix_signal_add
     loop = GLib.MainLoop()

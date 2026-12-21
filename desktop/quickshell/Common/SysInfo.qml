@@ -604,10 +604,10 @@ Singleton {
         onLoadFailed: root.cpuModel = ""
     }
 
-    // Discover the CPU sensor once, then use cheap FileView reloads.
+    // Discover the CPU sensor once (Intel coretemp or AMD k10temp), then use cheap FileView reloads.
     Process {
         id: sensorDiscovery
-        command: ["sh", "-c", "for h in /sys/class/hwmon/hwmon*; do [ \"$(cat \"$h/name\" 2>/dev/null)\" = coretemp ] && { printf '%s' \"$h/temp1_input\"; exit; }; done"]
+        command: ["sh", "-c", "for h in /sys/class/hwmon/hwmon*; do name=$(cat \"$h/name\" 2>/dev/null); if [ \"$name\" = coretemp ] || [ \"$name\" = k10temp ]; then printf '%s' \"$h/temp1_input\"; exit; fi; done"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: root.tempPath = text.trim()

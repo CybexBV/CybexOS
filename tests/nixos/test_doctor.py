@@ -828,6 +828,21 @@ class CommandLine(unittest.TestCase):
             cli.main()
         execute.assert_called_once_with('cybexos-doctor', ['cybexos-doctor', '--json'])
 
+    def test_generic_hardware_hostnames_and_arch_efi_storage_threshold(self):
+        with patch.object(doctor.socket, 'gethostname', return_value='xps'):
+            scrub = doctor.Scrubber()
+            self.assertEqual(scrub('dell-xps-14-da14260'), 'dell-xps-14-da14260')
+            self.assertEqual(scrub({'profileId': 'dell-xps-14-da14260'})['profileId'], 'dell-xps-14-da14260')
+        with patch.object(doctor, 'system_base', return_value='arch'), \
+             patch.object(doctor, 'arch_etc_conflicts', return_value=[]), \
+             patch.object(doctor, 'btrfs_root', return_value={}), \
+             patch.object(doctor, 'usage', side_effect=lambda m: (100 * doctor.GIB, 80 * doctor.GIB, 1) if m == '/' else (
+                 (512 * doctor.MIB, 400 * doctor.MIB, 2) if m == '/efi' else None)):
+            storage = doctor.check_storage()
+            self.assertEqual(storage['state'], 'ok')
+            efi_row = next(fs for fs in storage['facts']['filesystems'] if fs['mount'] == '/efi')
+            self.assertEqual(efi_row['state'], 'ok')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1895,7 +1895,15 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 stage(4, 'Recording hardware and your machine configuration…')
                 kernel = arch_kernel(target)
                 atomic(target / 'etc/cybexos/machine.json', machine, 0o644)
-                atomic(target / 'etc/pacman.d/mirrorlist', f'Server = {mirror}\n'.encode(), 0o644)
+                if Path('/etc/cybexos/hardware-drivers.json').is_file():
+                    atomic(
+                        target / 'etc/cybexos/hardware-drivers.json',
+                        Path('/etc/cybexos/hardware-drivers.json').read_bytes(),
+                        0o644,
+                    )
+                # Keep the tested canary snapshot mirror in target until vendor
+                # apps finish installing their dependencies against its sync DB.
+                atomic(target / 'etc/pacman.d/mirrorlist', f'Server = {arch_package_mirror(binding)}\n'.encode(), 0o644)
                 zone = target / 'usr/share/zoneinfo' / plan['timezone']
                 if not zone.is_file():
                     raise Failure(f'The new root has no time zone {plan["timezone"]}')
@@ -1919,6 +1927,9 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 vendor_installed, vendor_pending = arch_install_vendor_apps(
                     run, bootstrap, target, vendor, network=network, onepassword=onepassword)
                 later = list(dict.fromkeys(later + vendor_pending))
+                # Now that all installation packages and vendor dependencies are
+                # installed, switch the installed machine to the ordinary mirror.
+                atomic(target / 'etc/pacman.d/mirrorlist', f'Server = {mirror}\n'.encode(), 0o644)
                 root_uuid = run('blkid', '-s', 'UUID', '-o', 'value', root).strip()
                 esp_uuid = run('blkid', '-s', 'UUID', '-o', 'value', esp).strip()
                 luks_uuid = run('blkid', '-s', 'UUID', '-o', 'value', part).strip() if plan['encrypted'] else None

@@ -122,13 +122,14 @@ Singleton {
     property var panelArea: null
     readonly property bool shown: available && !GameMode.active
         && (composing || historyOpen || replyOpen || (busy && workingOpen))
-    readonly property ShellScreen screen: Screens.byName(workspaceOutput) ?? Screens.byName(output) ?? Screens.focused
+    readonly property ShellScreen screen: Screens.byName(workspaceOutput) ?? Screens.byName(output) ?? Screens.focused ?? null
     readonly property string screenName: screen ? screen.name : ""
     readonly property string workspaceOutput: DesktopWorkspaces.outputOf(workspace)
     readonly property int screenWorkspace: screen ? DesktopWorkspaces.activeWorkspaceId(screen.name) : 0
-    readonly property bool workspaceVisible: AssistantHelpers.onWorkspace(
-        false, workspace, screenWorkspace)
-    readonly property bool fullscreenHere: AssistantHelpers.fullscreenOn(Hyprland.toplevels.values, screenWorkspace)
+    readonly property bool workspaceVisible: Boolean(AssistantHelpers.onWorkspace(
+        false, workspace, screenWorkspace))
+    readonly property bool fullscreenHere: Boolean(AssistantHelpers.fullscreenOn(
+        Hyprland.toplevels ? Hyprland.toplevels.values : [], screenWorkspace))
     property bool overFullscreen: false
     readonly property bool here: workspaceVisible && (!fullscreenHere || overFullscreen)
     readonly property bool present: shown && here

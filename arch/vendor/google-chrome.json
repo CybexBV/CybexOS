@@ -59,6 +59,8 @@
         "path": "usr/bin/google-chrome-stable",
         "exec": "/opt/google/chrome/google-chrome",
         "args": [
+          "--ozone-platform=wayland",
+          "--enable-wayland-ime",
           "--password-store=gnome-libsecret",
           "--no-first-run",
           "--enable-features=WaylandWindowDecorations,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoEncoder"

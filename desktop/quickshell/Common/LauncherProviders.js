@@ -170,7 +170,7 @@ var BUILTIN_ACTIONS = [
         id: "updates-check",
         verb: "update",
         name: "Check for updates",
-        subtitle: "Look for Cybex OS and NixOS package updates",
+        subtitle: "Look for Cybex OS and system package updates",
         keywords: ["upgrade", "nix", "update"],
         glyph: "refresh",
         command: ["cybexos-runtime", "ipc", "updates", "check"]
