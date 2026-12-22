@@ -136,7 +136,7 @@ bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("game-mode toggle"),
   { description = "Shell: Game mode" }, "shell.game-mode")
 
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
-  bind(mainMod .. " + " .. direction, hl.dsp.focus({ direction = direction }),
+  bind(mainMod .. " + " .. direction, function() require("tile_marks").focus(direction) end,
     { description = "Windows: Move focus" }, "windows.focus." .. direction)
 end
 for i = 1, 10 do
