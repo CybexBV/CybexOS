@@ -226,15 +226,15 @@ in pkgs.testers.runNixOSTest {
             return next(c["workspace"] for c in hypr("clients") if c["class"] == name)
         user("${dispatch "focus" ''hl.dsp.focus({ window = "class:cxo-second" })''}")
         time.sleep(0.5)
-        # An empty workspace comes on with the window sent to it.
+        # The person goes along with a window they move.
         press("meta_l", "shift", "3")
         film("sent-along", 16)
         assert wait(lambda: place("cxo-second")["id"] == 3, 5), hypr("clients")
         press("meta_l", "1")
         assert wait(lambda: hypr("activeworkspace")["id"] == 1, 5)
         time.sleep(0.8)
-        # One that is there takes it while the person stays.
-        press("meta_l", "shift", "3")
+        # One they send goes alone.
+        press("meta_l", "shift", "alt", "3")
         film("sent-off", 16)
         assert wait(lambda: place("kitty")["id"] == 3, 5), hypr("clients")
         assert hypr("activeworkspace")["id"] == 1, "sending a window away took the person along"

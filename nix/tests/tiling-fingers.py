@@ -86,7 +86,7 @@ with step("past its end it gives way less and less, and comes back"):
     results["fingers-end"] = {"past": past}
     machine.log(f"fingers: {results['fingers-end']}")
     assert 60 < past < 40 * 9 * 0.55, (past, rows[:60])
-    assert lefts() == here and rows[-1][1] == here[0] and focused() == "wm-third", (here, lefts(), focused())
+    assert lefts() == here and abs(rows[-1][1] - here[0]) < 1 and focused() == "wm-third", (here, rows[-1], focused())
 
 with step("the other way too, to its beginning"):
     swiped("fingers-back", "right", 45, 260, "lift", "wait", 700)

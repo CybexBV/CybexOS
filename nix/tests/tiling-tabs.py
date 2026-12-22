@@ -27,6 +27,12 @@ def tabs(name="wm-third"):
     return None if answer == "nil" else dict(zip(TAB, map(float, answer.split())))
 
 
+def rested():
+    """The mark on the tab in front, and that one's window alone."""
+    now = tabs()
+    return now["mark"] == now["current"] and now["shift"] == 0 and now["under"] == 0
+
+
 def tabbed(name):
     assert wait(lambda: ask(f'wm.rows["{name}"] ~= nil') == "true", 8), name
     rows = [dict(zip(TAB, map(float, line.split()))) for line in ask(f'wm.rows["{name}"]').splitlines()]
@@ -69,7 +75,8 @@ with step("the mark glides, and the new window covers the old one before that go
     results["tabs-next"] = {"first": rows[1], "last": rows[-1], "steps between": len(moving), "faintest old": min((r["under"] for r in rows if r["fade"] < 0.99), default=1),
                             "first frame, ms": [round(r[2]["at"] - r[1]["at"]) for r in (cold, rows)]}
     machine.log(f"tabs: {results['tabs-next']}")
-    assert rows[-1]["mark"] == 1 and rows[-1]["shift"] == 0 and rows[-1]["under"] == 0 and front() == "wm-third", rows[-1]
+    assert near([rows[-1][k] for k in ("mark", "shift", "under")], [1, 0, 0], 0.5) and front() == "wm-third", rows[-1]
+    assert wait(rested, 4), tabs()
     # From the left, where its tab is; until it covers the old window that one is whole.
     assert rows[1]["shift"] < -20 and max(r["shift"] for r in rows) < 1, rows[:4]
     assert all(r["under"] > 0.999 for r in rows[2:] if r["fade"] < 0.99), rows[:12]
@@ -103,9 +110,8 @@ with step("the mark goes out when the group isn't in use"):
 with step("quickly on and back it ends right, with one window there"):
     for _ in range(3):
         lua('hl.dispatch(hl.dsp.group.next()); wm.later(40, function() hl.dispatch(hl.dsp.group.next()) end); wm.later(90, function() hl.dispatch(hl.dsp.group.prev()) end)')
-        time.sleep(1)
-        now = tabs()
-        assert now["mark"] == now["current"] and now["shift"] == 0 and now["under"] == 0, now
+        time.sleep(0.4)
+        assert wait(rested, 4), tabs()
     # Left with the group's third tab, as before: the same picture.
     while front() != "wm-third":
         lua('hl.dispatch(hl.dsp.group.next())')
@@ -125,8 +131,7 @@ with step("it survives a tab that closes, and a plugin that goes, halfway"):
     lua('hl.dispatch(hl.dsp.group.next()); hl.dispatch(hl.dsp.window.close({ window = wm.window("wm-flown") }))')
     assert wait(lambda: client("wm-flown") is None, 10)
     alive("closing a tab that slides in")
-    now = tabs()
-    assert now["count"] == 2 and now["mark"] == now["current"], now
+    assert wait(rested, 4) and tabs()["count"] == 2, tabs()
     lua('hl.dispatch(hl.dsp.group.next())')
     user(f"hyprctl -i 0 plugin unload {PLUGIN}")
     alive("unloading while a tab slides in")

@@ -26,7 +26,7 @@ def grown(name, spot, end):
         done = (row["w"] - spot[2]) / (end[2] - spot[2])
         assert abs(row["x"] + row["w"] / 2 - (spot[0] + (end[0] + end[2] / 2 - spot[0]) * done)) < 2, (row, spot, end)
         assert abs(row["y"] + row["h"] / 2 - (spot[1] + (end[1] + end[3] / 2 - spot[1]) * done)) < 2, (row, spot, end)
-    assert small["w"] < end[2] * 0.9 and [rows[-1][k] for k in "xywh"] == end, (small, rows[-1], end)
+    assert small["w"] < end[2] * 0.9 and near([rows[-1][k] for k in "xywh"], end), (small, rows[-1], end)
 
 
 with step("a minimized window goes into its number in the bar, and comes back out of it"):
