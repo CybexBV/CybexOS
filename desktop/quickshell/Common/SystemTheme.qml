@@ -84,6 +84,15 @@ Singleton {
             applyTimer.restart();
     }
 
+    // The apps were given a change of appearance, or could not be.
+    signal applied()
+
+    // Without the pause below: the screen is covered while a change between
+    // dark and light happens (ScreenCover.qml), so the apps follow at once.
+    function applySoon() {
+        Qt.callLater(root.start);
+    }
+
     function start() {
         if (!settled || applyProc.running)
             return;
@@ -160,6 +169,8 @@ Singleton {
             }
             if (root.error !== "")
                 console.warn("system theme:", root.error);
+            if (root.serialized === root.appliedSerialized)
+                root.applied();
             if (root.serialized !== root.appliedSerialized || root.forceNext)
                 applyTimer.restart();
         }

@@ -9,6 +9,7 @@ LauncherWindow LauncherWindow.qml
 NotificationToasts NotificationToasts.qml
 NetworkOverlayWindow NetworkOverlayWindow.qml
 OsdWindow OsdWindow.qml
+ScreenCoverWindow ScreenCoverWindow.qml
 DictationPill DictationPill.qml
 DictationOffer DictationOffer.qml
 DictationHistory DictationHistory.qml

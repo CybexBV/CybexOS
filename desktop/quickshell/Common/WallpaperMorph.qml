@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// Optional 700 ms organic mist dissolve when the wallpaper changes and a
-// 550 ms optical reveal wave when toggling Dark/Light mode. Unloads completely
-// back to the plain wallpaper Image (0 fps) once the transition settles.
+// Optional 700 ms organic mist dissolve when the wallpaper changes. Unloads
+// completely back to the plain wallpaper Image (0 fps) once it settles.
+// Dark and light melt into each other with the rest of the screen
+// (ScreenCover.qml).
 Item {
     id: root
 
@@ -16,7 +17,6 @@ Item {
     property url outgoingUrl: ""
     property bool pendingMorph: false
     property bool morphing: false
-    property bool themeWave: false
 
     function beginMorphIfReady() {
         if (!pendingMorph)
@@ -28,7 +28,6 @@ Item {
         }
         if (wallpaperImage.status === Image.Ready) {
             pendingMorph = false;
-            themeWave = false;
             morphing = true;
         } else if (wallpaperImage.status === Image.Error || wallpaperImage.status === Image.Null) {
             pendingMorph = false;
@@ -62,17 +61,6 @@ Item {
         }
     }
 
-    Connections {
-        target: Theme
-
-        function onDarkChanged() {
-            if (!root.presented || !Theme.opticalEffects || !root.gpuReady || root.morphing)
-                return;
-            root.themeWave = false;
-            root.themeWave = true;
-        }
-    }
-
     Image {
         id: outgoingWallpaper
         anchors.fill: parent
@@ -85,15 +73,15 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: (root.morphing || root.themeWave) && Theme.opticalEffects && root.gpuReady
+        active: root.morphing && Theme.opticalEffects && root.gpuReady
         sourceComponent: Item {
             anchors.fill: parent
 
             ShaderEffectSource {
                 id: fromSource
                 visible: false
-                sourceItem: root.morphing ? outgoingWallpaper : root.wallpaperImage
-                live: root.morphing
+                sourceItem: outgoingWallpaper
+                live: true
                 hideSource: false
             }
 
@@ -101,7 +89,7 @@ Item {
                 id: toSource
                 visible: false
                 sourceItem: root.wallpaperImage
-                live: root.morphing
+                live: true
                 hideSource: false
             }
 
@@ -111,12 +99,10 @@ Item {
                 readonly property var u_fromTex: fromSource
                 readonly property var u_toTex: toSource
                 readonly property color u_tint: Theme.dark ? Theme.accent : Qt.rgba(1, 0.98, 0.94, 1)
-                readonly property vector2d u_origin: root.themeWave
-                    ? Qt.vector2d(0.5, Settings.position === "bottom" ? 1.0 : 0.0)
-                    : Qt.vector2d(0.5, 0.5)
+                readonly property vector2d u_origin: Qt.vector2d(0.5, 0.5)
                 property real u_progress: 0.0
                 readonly property real u_aspect: width / Math.max(1, height)
-                readonly property real u_tintOnly: root.themeWave ? 1.0 : 0.0
+                readonly property real u_tintOnly: 0.0
 
                 fragmentShader: Qt.resolvedUrl("../Shaders/wallpaper_morph.frag.qsb")
 
@@ -125,12 +111,11 @@ Item {
                     uniform: "u_progress"
                     from: 0.0
                     to: 1.0
-                    duration: root.themeWave ? 550 : 700
+                    duration: 700
                     easing.type: Easing.InOutCubic
                     running: true
                     onFinished: {
                         root.morphing = false;
-                        root.themeWave = false;
                         root.outgoingUrl = "";
                     }
                 }

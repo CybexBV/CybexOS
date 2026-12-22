@@ -135,7 +135,9 @@ Surface {
     // first open after the host loads the panel does not, because the panel
     // is already visible when it finishes loading.
     function openOnToday() {
+        monthTurns = false;
         monthOffset = 0;
+        monthTurns = true;
         const now = new Date();
         selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         emptyAnchorDayMs = -1;
@@ -165,6 +167,19 @@ Surface {
             activePicker = "";
             formError = "";
         }
+    }
+
+    // Opening on today is no turn of the page.
+    property bool monthTurns: false
+    property int turnedFrom: 0
+    onMonthOffsetChanged: {
+        const way = Math.sign(monthOffset - turnedFrom);
+        if (monthTurns && visible && !Theme.reducedMotion && way !== 0) {
+            leftMonth.month = new Date(clock.date.getFullYear(), clock.date.getMonth() + turnedFrom, 1);
+            monthLeave.play(way);
+            monthEnter.play(way);
+        }
+        turnedFrom = monthOffset;
     }
 
     onShownMonthChanged: {
@@ -997,13 +1012,45 @@ Surface {
                 }
             }
 
-            MonthGrid {
+            // The next month comes in from the right, an earlier one from
+            // the left, as the one before it leaves (Common/PageEnter.qml).
+            Item {
                 width: parent.width
-                month: root.shownMonth
-                today: clock.date
-                selected: root.selectedDate
-                events: Calendar.enabled ? Calendar.events : []
-                onChosen: date => root.chooseDay(date)
+                height: monthGrid.height
+
+                MonthGrid {
+                    id: monthGrid
+                    width: parent.width
+                    month: root.shownMonth
+                    today: clock.date
+                    selected: root.selectedDate
+                    events: Calendar.enabled ? Calendar.events : []
+                    onChosen: date => root.chooseDay(date)
+                    transform: Translate { id: monthShift }
+                }
+
+                Loader {
+                    id: leftMonth
+                    property var month: null
+                    width: parent.width
+                    active: month !== null
+                    enabled: false
+                    Accessible.ignored: true
+                    transform: Translate { id: leftMonthShift }
+                    sourceComponent: MonthGrid {
+                        month: leftMonth.month
+                        today: clock.date
+                        events: Calendar.enabled ? Calendar.events : []
+                    }
+                }
+
+                PageEnter { id: monthEnter; page: monthGrid; shift: monthShift }
+                PageLeave {
+                    id: monthLeave
+                    page: leftMonth
+                    shift: leftMonthShift
+                    onLeft: leftMonth.month = null
+                }
             }
 
             HDivider {

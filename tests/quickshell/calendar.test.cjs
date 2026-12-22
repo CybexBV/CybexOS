@@ -478,7 +478,7 @@ test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and
     // ListView schedule to that day rather than closing the popover.
     assert.match(sheet, /MonthGrid \{[\s\S]*?month: root\.shownMonth[\s\S]*?selected: root\.selectedDate[\s\S]*?onChosen: date => root\.chooseDay\(date\)/);
     // Every open, warm or the first after the panel loads, starts on today.
-    assert.match(sheet, /function openOnToday\(\) \{\s*monthOffset = 0;[\s\S]{0,600}?scrollToDay\(root\.todayDayMs, false\)/);
+    assert.match(sheet, /function openOnToday\(\) \{\s*monthTurns = false;\s*monthOffset = 0;[\s\S]{0,600}?scrollToDay\(root\.todayDayMs, false\)/);
     assert.match(sheet, /Component\.onCompleted: \{\s*if \(visible\)\s*openOnToday\(\);/);
     assert.match(sheet, /onVisibleChanged: \{\s*if \(visible\) \{\s*openOnToday\(\);/);
     assert.match(sheet, /Calendar\.ensureMonth\(shownMonth, false\)/);

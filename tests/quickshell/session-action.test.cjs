@@ -12,7 +12,7 @@ const helper = path.resolve(shellDir, "../bin/cybexos-session-action");
 // the session locked after `lockDelay` more queries), "hangs" (the unit stays
 // active and never locks), or "exits" (the unit is not active).
 function fixture({ initiallyLocked = false, locker = "locks", lockDelay = 0,
-        onBattery = "b false", lockedHint = "no", clients = [], tray = [] } = {}) {
+        onBattery = "b false", lockedHint = "no", clients = [], tray = [], cover = "", failing = "" } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "cybexos-session-action."));
     const bin = path.join(root, "bin");
     const state = path.join(root, "locked");
@@ -45,6 +45,7 @@ printf '%s\\n' "$TEST_LOCKED_HINT"
 `);
     fs.writeFileSync(path.join(bin, "systemctl"), `#!/usr/bin/env bash
 printf 'systemctl %s\\n' "$*" >> "$TEST_LOG"
+[[ -z $TEST_FAILING || $* != "$TEST_FAILING" ]] || exit 1
 if [[ $* == *'start cybexos-session-lock.service'* && $TEST_LOCKER == locks ]]; then
   printf '%s\\n' "$TEST_LOCK_DELAY" > "$TEST_PENDING"
 fi
@@ -71,6 +72,12 @@ printf 'busctl %s\\n' "$*" >> "$TEST_LOG"
 printf '%s\\n' "$TEST_ON_BATTERY"
 `);
     fs.writeFileSync(path.join(bin, "sleep"), "#!/usr/bin/env bash\nexit 0\n");
+    // The running shell, when there is one: it says whether it goes black.
+    fs.writeFileSync(path.join(bin, "cybexos-runtime"), `#!/usr/bin/env bash
+[[ -n $TEST_COVER ]] || exit 1
+printf '%s\\n' "$*" >> "$TEST_LOG"
+[[ $* != 'ipc cover black' ]] || printf '%s\\n' "$TEST_COVER"
+`);
     for (const name of fs.readdirSync(bin)) fs.chmodSync(path.join(bin, name), 0o755);
 
     return {
@@ -89,6 +96,8 @@ printf '%s\\n' "$TEST_ON_BATTERY"
                     TEST_LOCK_DELAY: String(lockDelay),
                     TEST_LOCKED_HINT: lockedHint,
                     TEST_ON_BATTERY: onBattery,
+                    TEST_COVER: cover,
+                    TEST_FAILING: failing,
                     TEST_CLIENTS: JSON.stringify(clients.map(pid => ({ pid }))),
                     TEST_TRAY: tray.join("\n")
                 }
@@ -303,4 +312,29 @@ test("idle suspend rejects an unknown condition without suspending", t => {
     assert.equal(result.status, 2);
     assert.match(result.stderr, /Usage:/);
     assert.equal(f.calls(), "");
+});
+
+test("the screen goes black before the session ends, and comes back when it does not", t => {
+    for (const [action, command] of [["logout", "hyprctl dispatch hl.dsp.exit()"],
+        ["reboot", "systemctl reboot"], ["shutdown", "systemctl poweroff"]]) {
+        const f = fixture({ cover: "yes" });
+        t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+        const result = f.run(action);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(f.calls(), `ipc cover black\n${command}\n`, action);
+    }
+    const failed = fixture({ cover: "yes", failing: "reboot" });
+    t.after(() => fs.rmSync(failed.root, { recursive: true, force: true }));
+    assert.notEqual(failed.run("reboot").status, 0);
+    assert.equal(failed.calls(), "ipc cover black\nsystemctl reboot\nipc cover clear\n");
+    // Under Reduce motion the shell says no: nothing to undo either.
+    const plain = fixture({ cover: "no", failing: "reboot" });
+    t.after(() => fs.rmSync(plain.root, { recursive: true, force: true }));
+    assert.notEqual(plain.run("reboot").status, 0);
+    assert.equal(plain.calls(), "ipc cover black\nsystemctl reboot\n");
+    // Locking and sleeping never touch it.
+    const lock = fixture({ cover: "yes" });
+    t.after(() => fs.rmSync(lock.root, { recursive: true, force: true }));
+    assert.equal(lock.run("suspend").status, 0);
+    assert.doesNotMatch(lock.calls(), /cover/);
 });

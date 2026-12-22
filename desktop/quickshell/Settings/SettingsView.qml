@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Popovers"
+import "../Common/MotionHelpers.js" as MotionHelpers
 
 // The Settings workspace (2026-10 redesign). A rail on the left — the search
 // that opens the palette, then Home and three groups of six pages — and the
@@ -113,6 +114,23 @@ PopoutPanel {
         // Whoever opened the palette has found it; the tip has done its job.
         searchHintSeen = true;
         palette.show(text || "");
+    }
+
+    // Which way the next page comes in: down the rail (or along a page's
+    // tabs) from the right, up it and Back from the left. The first page the
+    // window opens on is simply there.
+    readonly property string place: Settings.page + "/" + (currentTab ? currentTab.id : "")
+    property string lastPlace: ""
+    property int pageWay: 0
+    onPlaceChanged: {
+        const order = [];
+        for (const page of Settings.pages) {
+            for (const tab of page.tabs || [{ id: "" }])
+                order.push(page.id + "/" + tab.id);
+        }
+        pageWay = !Settings.panelOpen || lastPlace === "" ? 0
+            : Settings.restoringPage ? -1 : MotionHelpers.direction(order, lastPlace, place);
+        lastPlace = place;
     }
 
     function openChanges() {
@@ -779,6 +797,11 @@ PopoutPanel {
             width: parent.width - root.gutter * 2
             height: parent.height - y - root.gutter
             focus: true
+            transform: Translate { id: pageShift }
+            onLoaded: {
+                pageEnter.play(root.pageWay);
+                root.pageWay = 0;
+            }
             sourceComponent: {
                 const tab = root.currentTab ? root.currentTab.id : "";
                 switch (Settings.page) {
@@ -804,6 +827,8 @@ PopoutPanel {
                 }
             }
         }
+
+        PageEnter { id: pageEnter; page: pageLoader; shift: pageShift; wait: 0 }
 
         Component { id: homePage; HomePage {} }
         Component { id: appearancePage; AppearancePage {} }

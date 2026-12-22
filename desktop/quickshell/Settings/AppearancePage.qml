@@ -690,6 +690,14 @@ SettingsPage {
                     ? I18n.format("After %1 seconds without moving", [Settings.pointerHideIdle])
                     : I18n.tr("The pointer stays visible")
             }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Shake to find the pointer")
+                settingKey: "pointerShake"
+                resetLabel: "Shake to find the pointer"
+                description: I18n.tr("Shake the mouse and the pointer grows for a moment")
+                disabledReason: Theme.reducedMotion ? I18n.tr("Off while Reduce motion is on") : ""
+            }
         }
 
         SettingsGroup {

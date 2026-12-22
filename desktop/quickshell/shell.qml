@@ -415,6 +415,37 @@ ShellRoot {
         }
     }
 
+    // What covers the whole screen for a moment (ScreenCover.qml). hypridle
+    // dims before its lock and wakes at the first input; cybexos-session-action
+    // goes black before the apps close, and clears that if the session stays.
+    IpcHandler {
+        target: "cover"
+
+        function dim(seconds: string): void {
+            ScreenCover.dim(seconds);
+        }
+
+        function wake(): void {
+            ScreenCover.wake();
+        }
+
+        function black(): string {
+            return ScreenCover.goBlack() ? "yes" : "no";
+        }
+
+        function clear(): void {
+            ScreenCover.clear();
+        }
+    }
+
+    // Made once the desktop is up, so that it only has to be mapped when it
+    // is needed: a picture of the screen must be there before anyone notices.
+    Variants {
+        model: FirstFrame.passed ? Screens.layerSurfaceModel : []
+
+        ScreenCoverWindow {}
+    }
+
     // Timer services call this after delivering a reminder so the indicator
     // and an open manager update without waiting for their polling fallback.
     IpcHandler {
@@ -813,6 +844,7 @@ ShellRoot {
     }
 
     Component.onCompleted: {
+        Settings.modeTransition = change => ScreenCover.through(change);
         void DesktopWorkspaces.ready;
         void WindowSwitcher.open;
         void OmarchyPlugins.ready;

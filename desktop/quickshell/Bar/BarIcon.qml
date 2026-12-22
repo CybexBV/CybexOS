@@ -228,6 +228,7 @@ Rectangle {
                 size: root.glyphSize
                 symWeight: root.glyphWeight
                 color: root.fg
+                blend: true
                 transformOrigin: Item.Top
             }
         }

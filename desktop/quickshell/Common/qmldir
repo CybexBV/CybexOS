@@ -55,6 +55,7 @@ singleton Tailscale Tailscale.qml
 singleton Updates Updates.qml
 singleton Recorder Recorder.qml
 singleton GameMode GameMode.qml
+singleton ScreenCover ScreenCover.qml
 singleton Dictation Dictation.qml
 singleton Assistant Assistant.qml
 singleton AssistantTools AssistantTools.qml
@@ -88,6 +89,8 @@ NotifSnoozes NotifSnoozes.qml
 NotifCard NotifCard.qml
 NotifIcon NotifIcon.qml
 Revealer Revealer.qml
+PageEnter PageEnter.qml
+PageLeave PageLeave.qml
 ScrollChrome ScrollChrome.qml
 StatusPlaceholder StatusPlaceholder.qml
 Toggle Toggle.qml

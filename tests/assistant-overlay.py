@@ -1144,7 +1144,9 @@ def main():
             session.click_item("assistantNightLight")
             session.wait(lambda: session.item("assistantNightResult").get("visible"), "Night light result")
             session.screenshot("assistant-night-light.png")
-            assert json.loads(session.preferences.read_text()).get("nightLight") is True
+            # The answer shows at once; the shell saves a moment after a change.
+            session.wait(lambda: json.loads(session.preferences.read_text()).get("nightLight") is True,
+                         "Night light to be saved")
             session.click_item("assistantNightLight")
             session.wait(lambda: not json.loads(session.preferences.read_text()).get("nightLight"), "Undo Night light")
             session.ipc("hide")

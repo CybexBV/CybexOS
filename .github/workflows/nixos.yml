@@ -91,7 +91,7 @@ jobs:
           # rendering, so they build one at a time on a quiet runner too.
           alone=(omasnap folio shell-startup)
           desktop=(hyprland-pointer screenshots session-restarts passwordless-sudo dictation pointer
-                   lock-terminal wayland-scale browser-1password settings-audit)
+                   lock-terminal wayland-scale browser-1password settings-audit screen-cover)
           nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > "$RUNNER_TEMP/checks.json"
           python3 -I -B - "$RUNNER_TEMP/checks.json" "${#alone[@]}" "${alone[@]}" "${desktop[@]}" >> "$GITHUB_ENV" <<'PYTHON'
           import json, sys
