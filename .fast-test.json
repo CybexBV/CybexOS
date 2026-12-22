@@ -46,9 +46,25 @@
     },
     {
       "name": "lint",
-      "about": "A quick first run of the linters here, for the workflows and scripts; the regression step runs them too.",
+      "about": "A quick run of the linters here before anything else, for the workflows and scripts; the regression step runs them too.",
+      "first": true,
       "when": [".github/**", "assets/**", "arch/**", "tests/arch/**", "lifecycle/cybexos/backends/**"],
       "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint",
+      "retry": false
+    },
+    {
+      "name": "skill-drift",
+      "about": "The agent skill names only commands and paths that exist (under a second), before the regression step takes minutes to say so.",
+      "first": true,
+      "when": ["agent-skills/**", "lifecycle/cybexos/**", "nix/packages/{desktop,updater}.nix", "tests/nixos/test_skill_drift.py"],
+      "run": "python3 -B tests/nixos/test_skill_drift.py",
+      "retry": false
+    },
+    {
+      "name": "qml-lint",
+      "about": "QML lint here (about 20 seconds), beside the shell step that runs it too: a failure stops The Beast's runs instead of waiting for their end.",
+      "when": ["desktop/quickshell/**", "tests/qml-lint"],
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/qml-lint",
       "retry": false
     },
     {
