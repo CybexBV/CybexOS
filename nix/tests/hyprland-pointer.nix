@@ -20,6 +20,9 @@
 # keyboard, a click beside it reaches the window. At a fractional scale it
 # still maps and takes the keyboard.
 #
+# On that probe window, the light round a new window that the titlebars plugin
+# draws (desktop/hypr/window_light.lua): it plays, and moves nothing.
+#
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
 # aside on Hyprland's openwindow event and return on its closewindow event,
@@ -476,6 +479,21 @@ in pkgs.testers.runNixOSTest {
     assert click_reaches_probe(BESIDE), probe_log()
     assert wait(lambda: hypr("activewindow").get("class") == "cxo-probe"), hypr("activewindow")
     home_ws = hypr("activeworkspace")["id"]
+
+    # The light round a new window (desktop/hypr/window_light.lua), which the
+    # titlebars plugin draws: it played as the probe opened. Played again it
+    # leaves the window as it was, and without optical effects it stays off.
+    def window_light():
+        return user("hyprctl -i 0 repl 'return require(\"window_light\").opened(hl.get_active_window())'").strip()
+    assert "Cybex OS Light" in user("hyprctl -i 0 decorations class:cxo-probe")
+    placed = {key: probe_window()[key] for key in ("at", "size", "floating")}
+    assert window_light() == "true", user("hyprctl -i 0 repl 'return __cybexos_window_light_error'")
+    machine.screenshot("window-light")
+    time.sleep(1.5)
+    assert {key: probe_window()[key] for key in placed} == placed, (placed, probe_window())
+    user("hyprctl -i 0 eval 'cybexos_optical_effects(false)'")
+    assert window_light() == "false"
+    user("hyprctl -i 0 eval 'cybexos_optical_effects(true)'")
 
     # Put away, it takes nothing: keys and a click where it would open reach
     # the window.

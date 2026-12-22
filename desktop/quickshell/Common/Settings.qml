@@ -1186,14 +1186,18 @@ Singleton {
         scheduleSave();
         applyGlassEffect();
     }
-    onOpticalEffectsChanged: scheduleSave()
+    onOpticalEffectsChanged: {
+        scheduleSave();
+        applyMotion();
+    }
     onHighContrastChanged: {
         scheduleSave();
         applyGlassEffect();
+        applyMotion();
     }
     onReducedMotionChanged: {
         scheduleSave();
-        applyReducedMotion();
+        applyMotion();
     }
     onShellFontSizeChanged: scheduleSave()
     onShellScaleChanged: scheduleSave()
@@ -1476,25 +1480,31 @@ Singleton {
     // holds that across a config reload. It is sent on startup as well, which
     // also lifts a saver left behind by a shell that exited meanwhile.
     property bool dispatchedPowerSaver: false
-    property bool dispatchedReducedMotion: false
 
-    function applyReducedMotion() {
-        if (reducedMotionProc.running)
+    // Reduce motion turns the compositor's animations off; Optical effects
+    // decides whether opened windows get their light (window_light.lua).
+    // A compositor that started before an update may not know the second yet.
+    readonly property string motionCommand: "cybexos_reduced_motion(" + reducedMotion
+        + "); if cybexos_optical_effects then cybexos_optical_effects("
+        + (opticalEffects && !highContrast) + ") end"
+    property string dispatchedMotion: ""
+
+    function applyMotion() {
+        if (motionProc.running)
             return;
-        dispatchedReducedMotion = root.reducedMotion;
-        reducedMotionProc.command = ["hyprctl", "eval",
-            "cybexos_reduced_motion(" + (dispatchedReducedMotion ? "true" : "false") + ")"];
-        reducedMotionProc.running = true;
+        dispatchedMotion = motionCommand;
+        motionProc.command = ["hyprctl", "eval", dispatchedMotion];
+        motionProc.running = true;
     }
 
     Timer {
-        id: reducedMotionReplayTimer
+        id: motionReplayTimer
         interval: 0
-        onTriggered: root.applyReducedMotion()
+        onTriggered: root.applyMotion()
     }
 
     Process {
-        id: reducedMotionProc
+        id: motionProc
         property bool exitSeen: false
         property int lastExit: 0
 
@@ -1510,9 +1520,9 @@ Singleton {
             }
             const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
             if (code !== 0)
-                console.warn("could not apply reduced motion compositor setting:", code);
-            if (root.dispatchedReducedMotion !== root.reducedMotion)
-                reducedMotionReplayTimer.restart();
+                console.warn("could not apply compositor motion settings:", code);
+            if (root.dispatchedMotion !== root.motionCommand)
+                motionReplayTimer.restart();
         }
     }
 

@@ -44,6 +44,10 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // a scope of their own in app.slice (2026-12-05).
         // Shell shortcuts route through Hyprland in-process GlobalShortcuts so
         // they skip the cybexos-runtime -> shell-recovery -> qs IPC chain.
+        // The volume keys also tell the shell they were pressed, as an event
+        // on Hyprland's socket, for the end of the range (2026-12-22).
+        const announced = {'Hardware keys: Volume up': 'cybexos-volume-up',
+            'Hardware keys: Volume down': 'cybexos-volume-down'};
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
         const globalShortcuts = {
             'Clipboard: Clipboard history': 'quickshell:clipboardHistory',
@@ -116,6 +120,9 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
             }
             return [row];
         }).map(row => {
+            if (announced[row.options.description])
+                return {...row, dispatcher: [row.dispatcher,
+                    {name: 'event', args: [announced[row.options.description]]}]};
             const app = /^(Apps|Web apps): /.test(row.options.description)
                 || ['Hardware keys: Calculator', 'Development: Docker (lazydocker)'].includes(row.options.description);
             if (!app || row.dispatcher.name !== 'exec_cmd') return row;

@@ -29,7 +29,7 @@ local function dispatcher(name)
 end
 hl = { dsp = {}, config = function(value) events[#events+1] = value end,
   get_config = function() return 1 end, dispatch = function(value) events[#events+1] = value end }
-for _, name in ipairs({'exec_cmd','global','send_key_state','layout','focus','exit'}) do hl.dsp[name] = dispatcher(name) end
+for _, name in ipairs({'exec_cmd','global','event','send_key_state','layout','focus','exit'}) do hl.dsp[name] = dispatcher(name) end
 for group, names in pairs({window={'close','float','move','set_prop','drag','resize'},
   workspace={'toggle_special'}, group={'toggle','next','prev'}}) do
   hl.dsp[group] = {}
