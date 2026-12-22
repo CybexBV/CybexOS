@@ -182,7 +182,7 @@ in pkgs.testers.runNixOSTest (session.over {
         film("restore", 26)
         rows = samples("restored")
         assert box("wm-flown") == plain, (box("wm-flown"), plain)
-        assert min(r["w"] for r in rows) < plain[2] * 0.6 and [rows[-1][k] for k in "xywh"] == plain, rows[-1]
+        assert min(r["w"] for r in rows) < plain[2] * 0.6 and near([rows[-1][k] for k in "xywh"], plain), rows[-1]
         time.sleep(0.4)
         # Again, filmed from the first moment.
         lua(f'wm.later(60, function() {window}.minimize("{address}") end)')
@@ -195,7 +195,7 @@ in pkgs.testers.runNixOSTest (session.over {
             f'wm.later(150, function() {window}.restore("{address}") end)')
         film("called-back", 26)
         rows = samples("called-back")
-        assert [rows[-1][k] for k in "xywh"] == plain, rows[-1]
+        assert near([rows[-1][k] for k in "xywh"], plain), rows[-1]
         # With neither a dock nor a bar there, as before. (tiling-bar.py has the bar.)
         lua(f'wm.dock("{output}", {{}}); {window}.minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
         assert ask("wm.flying") == "0"

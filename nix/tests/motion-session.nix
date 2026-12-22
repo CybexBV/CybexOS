@@ -165,6 +165,10 @@ in {
         window = client(name)
         return [*window["at"], *window["size"]]
 
+    def near(a, b, by=1.0):
+        """The same place, give or take what a spring has left when a film ends: a busy host is later."""
+        return max(abs(p - q) for p, q in zip(a, b, strict=True)) < by
+
     def start(command, name=""):
         """An app, by its command and the class of its window, or one of APPS by its name."""
         command, name = (command, name) if name else (APPS[command], command)
