@@ -38,14 +38,15 @@ let
       FINGERS = "${fingers}"
 
       def fresh(layout="dwindle"):
-          """Workspace 1, empty, in that layout, without blur: drawn by the
-          processor it holds Hyprland up for half a second at a time."""
+          """Workspace 1, empty, in that layout, and the pointer in its corner:
+          a new tile goes to the side the pointer is on. Without blur: drawn by
+          the processor it holds Hyprland up for half a second at a time."""
           for window in hypr("clients"):
               lua(f'hl.dispatch(hl.dsp.window.close({{ window = "address:{window["address"]}" }}))')
           assert wait(lambda: not hypr("clients"), 15), hypr("clients")
           lua(f'require("workspaces").focus_id(1); require("workspaces").set_layout(1, "{layout}")')
           lua("hl.config({ decoration = { blur = { enabled = false } } })")
-          time.sleep(0.8)
+          away(0.8)
 
       fresh()
     '' + pkgs.lib.concatMapStrings builtins.readFile (pkgs.lib.attrValues parts);

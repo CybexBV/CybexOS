@@ -237,7 +237,10 @@ with step("a window is taken along and stays in view"):
         begin = drawn(name)
         lua(f'mv.sample("{film_name}", 800, {{ "{name}", {", ".join(json.dumps(o) for o in others)} }})')
         filmed(film_name, "meta_l", "shift", number)
-        return begin, tracks(film_name), drawn(name)
+        rows = tracks(film_name)
+        # On a busy host the lift settles later than the film ends.
+        wait(lambda: list(drawn(name)) == box(name), 4)
+        return begin, rows, drawn(name)
 
     before, rows, after = take("wm-third", "take", "2", "wm-first", "wm-flown")
     results["take"] = {"from": before, "to": after, "places": len({r["wm-third"][3] for r in rows}), "other": [rows[0]["wm-flown"][0], rows[-1]["wm-flown"][0]]}

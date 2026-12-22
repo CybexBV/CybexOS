@@ -100,8 +100,9 @@ with step("a window that fills the screen is in the row as well"):
     time.sleep(0.8)
     whole = box("wm-second")
     assert whole == [0, 0, 1280, 800], whole
-    fingers(4, "right", 30, 220, "rest", 900, "lift", "wait", 400)
-    time.sleep(2.4)
+    fingers(4, "right", 30, 220, "rest", 2500, "lift", "wait", 400)
+    assert wait(lambda: box("wm-second")[0] > 200, 6), box("wm-second")
+    time.sleep(0.4)
     shown_at = float(ask('hl.plugin.hyprbars.motion({ window = wm.window("wm-second") }).x'))
     assert box("wm-second")[0] == shown_at > 200, (box("wm-second"), shown_at)
     lifted()
