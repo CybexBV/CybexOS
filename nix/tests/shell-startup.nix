@@ -1,6 +1,9 @@
 # Shell startup must never wait for network-online.target or slow system D-Bus
-# daemons. With NetworkManager-wait-online artificially delayed by 15 s (holding
-# back network-online.target, tailscaled, and multi-user.target):
+# daemons. NetworkManager-wait-online is held (and with it
+# network-online.target, tailscaled, and multi-user.target) until the test has
+# seen all this and lets the network come up. It used to wait 15 seconds
+# instead: on a busy host the VM needs longer than that to boot at all, and
+# the race failed releases 1.0.67 and 1.0.78 for nothing.
 #   1. Quickshell reaches "Configuration Loaded" quickly after "Launching config".
 #   2. The menubar (qs-bar) is mapped and visible before network-online.target.
 #   3. power-profiles-daemon starts early without waiting on multi-user.target,
@@ -37,10 +40,11 @@ in pkgs.testers.runNixOSTest {
     networking.hostName = "machine";
     users.users.tester.initialPassword = "qualification-only";
     services.displayManager.autoLogin = { enable = true; user = "tester"; };
-    # Simulate late Wi-Fi: delay NetworkManager-wait-online (which delays
-    # network-online.target, tailscaled.service, and multi-user.target).
+    # Simulate late Wi-Fi: hold NetworkManager-wait-online (which holds
+    # network-online.target, tailscaled.service, and multi-user.target)
+    # until the test creates the file.
     systemd.services.NetworkManager-wait-online.serviceConfig.ExecStartPre =
-      [ "${pkgs.coreutils}/bin/sleep 15" ];
+      [ (pkgs.writeShellScript "hold-the-network" "until [ -e /run/cybexos-network-arrives ]; do ${pkgs.coreutils}/bin/sleep 0.2; done") ];
     # Keep the desktop uncovered on login, as on every boot after first run.
     systemd.tmpfiles.rules = [
       "d /home/tester/.local 0700 tester users -"
@@ -90,7 +94,7 @@ in pkgs.testers.runNixOSTest {
         return entries
 
     machine.start()
-    # Wait for SDDM, not multi-user.target (which is held by the 15 s network delay).
+    # Wait for SDDM, not multi-user.target (which is held with the network).
     machine.wait_for_unit("display-manager.service")
     uid = machine.succeed("id -u tester").strip()
     session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME=/home/tester DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
@@ -126,9 +130,10 @@ in pkgs.testers.runNixOSTest {
     print(f"qs-bar mapped at uptime {bar_uptime:.2f} s; "
           f"network-online.target={net_state_at_bar}, NetworkManager-wait-online={nm_wait_state_at_bar}")
     machine.screenshot("bar-before-network-online")
-    assert net_state_at_bar != "active", (
-        f"network-online.target was already {net_state_at_bar} when qs-bar appeared "
-        f"(NetworkManager-wait-online={nm_wait_state_at_bar})"
+    # The network is still held, so nothing up to here can have waited for it.
+    assert (net_state_at_bar, nm_wait_state_at_bar) == ("inactive", "activating"), (
+        f"the network was not held back: network-online.target={net_state_at_bar}, "
+        f"NetworkManager-wait-online={nm_wait_state_at_bar}"
     )
 
     # ---- fast Configuration Loaded ---------------------------------------
@@ -149,22 +154,19 @@ in pkgs.testers.runNixOSTest {
     for unit in ("systemd-user-sessions.service", "display-manager.service", "upower.service", "polkit.service", "dbus.service"):
         after = show(unit, "After").split()
         assert "network-online.target" not in after, f"{unit} waits for network-online.target: {after}"
-    machine.wait_for_unit("power-profiles-daemon.service")
+    machine.wait_for_unit("power-profiles-daemon.service", timeout=120)
     ppd_active_us = int(show("power-profiles-daemon.service", "ActiveEnterTimestampMonotonic"))
     assert show("network-online.target", "ActiveState") != "active", (
         "power-profiles-daemon did not become active before network-online.target"
     )
 
-    # ---- confirm the 15 s network delay completed later ------------------
+    # ---- the network arrives, and what waits for it follows ---------------
+    machine.succeed("touch /run/cybexos-network-arrives")
     machine.wait_for_unit("network-online.target")
     machine.wait_for_unit("multi-user.target")
     net_online_us = int(show("network-online.target", "ActiveEnterTimestampMonotonic"))
-    nm_wait_start = int(show("NetworkManager-wait-online.service", "InactiveExitTimestampMonotonic"))
-    nm_wait_exit = int(show("NetworkManager-wait-online.service", "ActiveEnterTimestampMonotonic"))
-    nm_wait_seconds = (nm_wait_exit - nm_wait_start) / 1e6
     print(f"PPD active at {ppd_active_us / 1e6:.2f} s, QS loaded at {loaded_us / 1e6:.2f} s, "
-          f"network-online at {net_online_us / 1e6:.2f} s (NM-wait-online took {nm_wait_seconds:.2f} s)")
-    assert nm_wait_seconds >= 14.0, f"artificial delay did not hold NetworkManager-wait-online ({nm_wait_seconds:.2f} s)"
+          f"network-online at {net_online_us / 1e6:.2f} s")
     assert loaded_us < net_online_us, f"Quickshell loaded ({loaded_us}) after network-online ({net_online_us})"
     assert ppd_active_us < net_online_us, f"PPD started ({ppd_active_us}) after network-online ({net_online_us})"
 

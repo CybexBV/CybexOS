@@ -131,7 +131,8 @@ in pkgs.testers.runNixOSTest {
     assert status != 0, "the download must not be part of the system"
 
     uid = machine.succeed("id -u tester").strip()
-    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME={HOME} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
+    # The shell answers later on a busy host than on a computer: the limit for VM checks (cybexos-runtime).
+    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME={HOME} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus CYBEXOS_IPC_TIMEOUT=30"
 
     def user(command):
         return machine.succeed(f"runuser -u tester -- env {session} {command}")

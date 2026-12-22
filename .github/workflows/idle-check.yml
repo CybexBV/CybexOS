@@ -1,0 +1,41 @@
+name: Idle check
+# Runs the full check in the background when nobody waits for one, so a
+# problem shows on main before a release does (owner's decision, 2026-12-22;
+# it holds nothing up). See scripts/idle-check: it starts nixos.yml for main,
+# or for an update branch whose check a release cancelled, and keeps a
+# "main-check" issue while main fails. It publishes nothing and pushes nothing.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: [NixOS qualification]
+    types: [completed]
+    branches: [main]
+permissions:
+  # actions: start the full check; issues: report.
+  actions: write
+  contents: read
+  issues: write
+concurrency:
+  group: idle-check-${{ github.event_name == 'workflow_run' && 'report' || 'start' }}
+  cancel-in-progress: false
+jobs:
+  idle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: main
+      - name: Start a background check
+        if: ${{ github.event_name != 'workflow_run' }}
+        run: python3 -I -B scripts/idle-check start
+      - name: Report a finished one
+        if: ${{ github.event_name == 'workflow_run' }}
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 -I -B scripts/idle-check report "$RUN_ID"

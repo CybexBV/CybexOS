@@ -14,13 +14,23 @@
 # backups and more) need hardware and services a VM test doesn't have; they
 # stay with the manual audit.
 #
+# Two checks run it, `part` 1 and 2, each with half of the pages (settings-runtime.py --part);
+# the second one also runs the Omarchy audit, which needs the same prepared shell.
+#
 # Test-only settings: SDDM signs the user in directly (Cybex OS's own automatic
 # login requires verified LUKS).
-{ pkgs, module, source }:
+{ pkgs, module, source, part }:
 let
+  # What the audits read, so another change to the source doesn't run them again.
+  audits = import ../package-source.nix {
+    inherit (pkgs) lib;
+    inherit source;
+    paths = [ "VERSION" "assets" "desktop" "tests/lib" "tests/omarchy-plugins" "tests/omarchy-runtime.py"
+      "tests/qml/settings-audit-ipc.fragment" "tests/settings-runtime.py" ];
+  };
   mpv = pkgs.mpv.override { scripts = [ pkgs.mpvScripts.mpris ]; };
 in pkgs.testers.runNixOSTest {
-  name = "cybexos-settings-audit";
+  name = "cybexos-settings-audit${pkgs.lib.optionalString (part > 1) "-${toString part}"}";
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 1800;
@@ -36,7 +46,7 @@ in pkgs.testers.runNixOSTest {
       graphics = true;
       diskSize = 4096;
       qemu.options = [ "-no-user-config" ];
-      additionalPaths = [ source mpv ];
+      additionalPaths = [ audits mpv ];
     };
     system.stateVersion = "26.05";
   };
@@ -58,8 +68,9 @@ in pkgs.testers.runNixOSTest {
             failed.append(name)
 
     # Both run, so one test reports every failure; the reports list each case.
-    audit("settings-audit", "${source}/tests/settings-runtime.py --prepare --report /tmp/settings-audit.json")
-    audit("omarchy-audit", "${source}/tests/omarchy-runtime.py --mpv ${mpv}/bin/mpv --report /tmp/omarchy-audit.json")
+    audit("settings-audit", "${audits}/tests/settings-runtime.py --prepare --part ${toString part} --report /tmp/settings-audit.json")
+    if ${if part == 2 then "True" else "False"}:
+        audit("omarchy-audit", "${audits}/tests/omarchy-runtime.py --mpv ${mpv}/bin/mpv --report /tmp/omarchy-audit.json")
     assert not failed, f"{', '.join(failed)} failed; see the reports and the log above"
   '';
 }

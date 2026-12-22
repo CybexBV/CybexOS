@@ -168,7 +168,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           branch=$(release/vendor-branch "$RUNNER_TEMP/changes.json")
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
-          gh workflow run nixos.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          gh workflow run nixos.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f idle=true
           {
             echo "Verified vendor updates are on \`$branch\`:"
             echo

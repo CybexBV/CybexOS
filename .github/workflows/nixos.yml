@@ -3,10 +3,13 @@ name: NixOS qualification
 # in its title; release/publish and release/promote count only runs with
 # the plain title, which upgraded from the release just before VERSION.
 run-name: ${{ inputs.from && format('NixOS qualification (upgrade from {0})', inputs.from) || 'NixOS qualification' }}
-# Only by hand, for a release (gh workflow run nixos.yml --ref release-X.Y.Z):
-# pushes to main don't start it (owner's decision, 2026-11-26). release/publish
-# and release/promote accept a successful dispatched run for the exact commit
-# (and push runs from before that decision): both check github.sha.
+# Only by hand or by a script: release/beta starts it on a release branch.
+# scripts/idle-check starts it on main in the background (owner's decision,
+# 2026-12-22), and the Nixpkgs and vendor update workflows on their branches,
+# all with `idle`. Pushes don't start it (owner's decision, 2026-11-26).
+# release/publish and release/promote accept a successful dispatched run for
+# the exact commit (and push runs from before that decision): both check
+# github.sha.
 on:
   workflow_dispatch:
     inputs:
@@ -14,27 +17,37 @@ on:
         description: 'Upgrade: the installed release (a tag such as v1.0.25). Default: the release before VERSION'
         required: false
         default: ''
+      idle:
+        description: 'Run in the background: one job at a time, and only while The Beast has room to spare'
+        type: boolean
+        default: false
 permissions:
+  # actions: scripts/image-reuse looks for an earlier run that checked the same files.
+  actions: read
   contents: read
-# One run per branch at a time: a newer dispatch replaces the older one, so
-# runs can't queue up on The Beast's runners.
+# A newer background run on a branch replaces the older one. Release rounds
+# don't cancel each other: a fix to a test alone keeps what the round before is
+# still checking, and release/beta cancels that round when Cybex OS itself changed.
 concurrency:
-  group: nixos-${{ github.ref }}
+  group: ${{ inputs.idle && format('nixos-idle-{0}', github.ref) || format('nixos-{0}', github.run_id) }}
   cancel-in-progress: true
 jobs:
-  # Two jobs, each on its own runner slot on The Beast, started at once (The
-  # Beast's memory budget usually fits two of these runners): the checks and
-  # the image job, which also runs the upgrade from the previous release.
-  # Until 2026-11-27 the upgrade was a third job after the image job; one job
-  # builds both ISOs side by side instead of one after the other.
+  # Three jobs, started at once, each in a runner lane of its own on The Beast
+  # (ci-platform's github-runners): the source tests, the flake checks with the
+  # VM tests, and the image job, which also runs the upgrade from the previous
+  # release. A lane has one slot, so a job always finds the Nix cache its last
+  # run filled; until 2026-12-22 the jobs shared three slots and met it one
+  # time in three. With `idle` all three take turns in one lane that waits for
+  # a quiet host.
   # Each job starts on a fresh disposable runner; only the slot's Nix cache at
   # /cache outlives it (scripts/ci-nix-cache, owner's decision 2026-11-26), so
   # what an earlier job on that slot built, including checks that passed with
-  # the same inputs, is substituted rather than built again. The script uses a
-  # volume all slots share at /shared-cache instead when the runners mount one
-  # (switched off again on 2026-11-27: docs/releasing.md).
-  checks:
-    runs-on: [self-hosted, linux, x64, cybexos-isolated]
+  # the same inputs, is substituted rather than built again. The VM tests'
+  # machines leave out the tests and the documentation (release/product.json),
+  # so a round that changed only those runs none of them again but the
+  # lifecycle test.
+  source:
+    runs-on: [self-hosted, linux, x64, "${{ inputs.idle && 'cybexos-idle' || 'cybexos-source' }}"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -52,78 +65,37 @@ jobs:
             cores = 0
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
-      - run: python3 -B scripts/check-ci-capacity --vm
-      # The quick checks first, so a broken source fails within minutes.
-      - id: flake
-        run: nix flake check --no-build
+      # No VM runs here, so a smaller runner does.
+      - id: capacity
+        run: python3 -B scripts/check-ci-capacity --store-gib 60 --work-gib 16 --memory-gib 14
       # Source tests, the linters (Ruff, ShellCheck, actionlint, deadnix) and the
       # retired-name check (scripts/check_leftovers.py). These test
       # steps run once more when they fail (scripts/once-more), as fast-test does.
-      # Each runs, and so do the builds below, whatever the others' result once
-      # the flake evaluates: one run reports every failure. On 2026-12-14 a
-      # Nixpkgs update's QML lint failure left its VM tests and prebuilt
-      # checks unrun.
-      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+      # Each runs whatever the others' result, so one run reports every
+      # failure. On 2026-12-14 a Nixpkgs update's QML lint failure left its VM
+      # tests and prebuilt checks unrun.
+      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c tests/run
       # QML lint and the shell's runtime tests in private headless Sways.
-      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c tests/shell-checks
-      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c python3 -B tests/assistant-overlay.py
-      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c python3 -B tests/assistant-reply-views.py
-      - if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c python3 -B tests/nixos-native
-      # Every flake check is built, in two builds. The desktop VM tests (up to
-      # 8 GiB each) go second, three at a time; everything else goes first, so
-      # a new check is never left out. One nix build shares the packages its
-      # checks need, and --keep-going reports every failing check at once.
-      # scripts/build-checks runs a failed check once more before it counts.
-      - name: Choose the checks
-        id: choose
-        if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          # Omasnap's smoke suite waits at most 5 s for each step; under the
-          # first build's load it once missed one, so it builds on its own.
-          # Folio's suite times folder reads against each other, and
-          # shell-startup measures Quickshell's startup time on software
-          # rendering, so they build one at a time on a quiet runner too.
-          alone=(omasnap folio shell-startup)
-          desktop=(hyprland-pointer screenshots session-restarts passwordless-sudo dictation pointer
-                   lock-terminal wayland-scale browser-1password settings-audit screen-cover)
-          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > "$RUNNER_TEMP/checks.json"
-          python3 -I -B - "$RUNNER_TEMP/checks.json" "${#alone[@]}" "${alone[@]}" "${desktop[@]}" >> "$GITHUB_ENV" <<'PYTHON'
-          import json, sys
-          names = json.load(open(sys.argv[1]))
-          alone = sys.argv[3:3 + int(sys.argv[2])]
-          desktop = sys.argv[3 + int(sys.argv[2]):]
-          missing = sorted(set(alone + desktop) - set(names))
-          if missing:
-              sys.exit(f'nixos.yml names checks the flake does not have: {missing}')
-          first = [name for name in names if name not in alone + desktop]
-          for key, chosen in (('ALONE', alone), ('FIRST', first), ('DESKTOP', desktop)):
-              print(f'CHECKS_{key}=' + ' '.join(f'.#checks.x86_64-linux.{name}' for name in chosen))
-          PYTHON
+      # Omasnap's smoke suite waits at most 5 s for each step; under other
+      # builds' load it once missed one. Folio's suite times folder reads
+      # against each other. So they build here, one at a time, where nothing
+      # else runs; the checks job leaves them out.
       - name: Build the checks that need a quiet runner
-        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
-        run: |
-          read -ra checks <<< "$CHECKS_ALONE"
-          scripts/build-checks --max-jobs 1 "${checks[@]}"
-      # The systems, the matched XPS and NVIDIA stacks and the other VM tests
-      # (at most 8 + 4 + 4 + 4 GiB of the runner's 32 at once: splash-handoff and
-      # three of the 4 GiB tests).
-      - name: Build the systems, the matched XPS and NVIDIA stacks and the VM tests
-        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
-        run: |
-          read -ra checks <<< "$CHECKS_FIRST"
-          scripts/build-checks "${checks[@]}"
+        if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
+        run: scripts/build-checks --max-jobs 1 .#checks.x86_64-linux.omasnap .#checks.x86_64-linux.folio
       # A fresh machine's update builds only what the updater expects: a new
-      # local build Cybex OS doesn't declare would hold every update. This and
-      # the desktop VM tests run after a failed build too, so one run reports
-      # every failure.
+      # local build Cybex OS doesn't declare would hold every update.
       - name: Check that machines build only expected packages
-        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: |
           python3 -I -B scripts/check-prebuilt
           python3 -I -B scripts/check-prebuilt --nvidia
@@ -137,11 +109,6 @@ jobs:
             echo "== $profile"
             python3 -I -B scripts/check-prebuilt --profile "$profile"
           done
-      - name: Build the desktop VM tests
-        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
-        run: |
-          read -ra checks <<< "$CHECKS_DESKTOP"
-          scripts/build-checks --max-jobs 3 "${checks[@]}"
       # Kept for the next jobs, also after a failure: passed checks and built
       # packages are substituted when their inputs are the same.
       - name: Keep what this runner built
@@ -149,17 +116,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 20
         run: python3 -B scripts/ci-nix-cache save
-  image:
-    runs-on: [self-hosted, linux, x64, cybexos-isolated]
+  checks:
+    runs-on: [self-hosted, linux, x64, "${{ inputs.idle && 'cybexos-idle' || 'cybexos-checks' }}"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-      # Every job checks the commit the run was started for, not whatever its
-      # branch points to by the time the job gets the runner: release/publish
-      # trusts this run for exactly that commit.
       - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
-      # What earlier jobs built (scripts/ci-nix-cache); it sets CI_NIX_SUBSTITUTER.
       - run: python3 -B scripts/ci-nix-cache prepare
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
         with:
@@ -168,13 +131,80 @@ jobs:
             cores = 0
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
-      # Two installation VMs of 12 GiB side by side, then the upgrade's of 16.
-      - run: python3 -B scripts/check-ci-capacity --vm --memory-gib 28
-      # This commit's ISO and the previous release's, built together; this
-      # ISO checked against the source and installed plain and encrypted; then
-      # a machine on the previous release moves to this commit with its own
-      # updater (docs/releasing.md#the-upgrade). See the script.
+      - run: python3 -B scripts/check-ci-capacity --vm
+      - id: flake
+        run: nix flake check --no-build
+      # Every flake check is built, in three steps (scripts/ci-check-groups):
+      # shell-startup alone; then everything that isn't a VM test, with the
+      # machines and disk images the VM tests run; then the other VM tests,
+      # three at a time, the longest first: they take up to 8 GiB each of the
+      # runner's 32. A new check is in one of them by itself. The steps build
+      # the derivations this one evaluates, so none evaluates them again. A
+      # failed check runs once more before it counts.
+      - name: Choose the checks
+        id: choose
+        if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          nix eval --json .#checks.x86_64-linux \
+            --apply 'builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; })' \
+            > "$RUNNER_TEMP/checks.json"
+          python3 -I -B scripts/ci-check-groups "$RUNNER_TEMP/checks.json" >> "$GITHUB_ENV"
+      # It measures Quickshell's startup time on software rendering, so nothing runs beside it.
+      - name: Time the shell's startup on a quiet runner
+        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
+        run: |
+          read -ra checks <<< "$CHECKS_ALONE"
+          scripts/build-checks --max-jobs 1 "${checks[@]}"
+      - name: Build the systems, the matched XPS and NVIDIA stacks and the VM tests' machines
+        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
+        run: |
+          read -ra checks <<< "$CHECKS_PACKAGES"
+          scripts/build-checks "${checks[@]}"
+      - name: Run the VM tests
+        if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
+        run: |
+          read -ra checks <<< "$CHECKS_VMS"
+          scripts/run-vm-checks --jobs 3 "${checks[@]}"
+      - name: Keep what this runner built
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: python3 -B scripts/ci-nix-cache save
+  image:
+    runs-on: [self-hosted, linux, x64, "${{ inputs.idle && 'cybexos-idle' || 'cybexos-image' }}"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+      - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+      # An earlier run's installations and upgrade stand when only tests, notes
+      # or documentation changed since (owner's decision, 2026-12-22).
+      - name: Look for the same Cybex OS in an earlier run
+        id: reuse
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+        run: python3 -I -B scripts/image-reuse find
+      - if: ${{ steps.reuse.outputs.run == '' }}
+        run: python3 -B scripts/ci-nix-cache prepare
+      - if: ${{ steps.reuse.outputs.run == '' }}
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            max-jobs = 4
+            cores = 0
+            extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
+            fallback = true
+      # Two installation VMs of 12 GiB side by side, or one beside the upgrade's of 16.
+      - if: ${{ steps.reuse.outputs.run == '' }}
+        run: python3 -B scripts/check-ci-capacity --vm --memory-gib 28
+      # This commit's ISO, checked against the source and installed plain and
+      # encrypted; while it builds, a machine on the previous release moves to
+      # this commit with its own updater (docs/releasing.md#the-upgrade). See
+      # the script.
       - name: Build, install and upgrade to the exact source image in isolated VMs
+        if: ${{ steps.reuse.outputs.run == '' }}
         env:
           # Raises the API rate limit for the runner's own GitHub requests,
           # and for the guest's reads of this repository through the stand-in
@@ -183,10 +213,8 @@ jobs:
           CYBEXOS_UPGRADE_PROXY_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
         run: scripts/full-check-image
-      # Kept for the next jobs, also after a failure: passed checks and built
-      # packages are substituted when their inputs are the same.
       - name: Keep what this runner built
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.reuse.outputs.run == '' }}
         continue-on-error: true
         timeout-minutes: 20
         run: python3 -B scripts/ci-nix-cache save

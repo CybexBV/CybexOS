@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Run the full check in the background, and report what it finds on main (.github/workflows/idle-check.yml).
+
+    scripts/idle-check start          start at most one background check
+    scripts/idle-check report RUN_ID  keep the "main-check" issue up to date with a finished one
+
+A failure that is already on main used to show only once a release waited for
+its check, and cost it a round. `start` runs the full check (nixos.yml, with
+its `idle` input) for the head of main, then for the Nixpkgs and vendor update
+branches, when nobody waits for a check: no other run is queued or going, and
+main has been quiet for a while. On The Beast these runs use a lane that waits
+for a quiet host and does one job at a time; release/beta cancels them, and
+the next hour starts them again (owner's decision, 2026-12-22).
+
+A head that was checked already is left alone, and so is one with exactly the
+files of a commit that passed, such as main right after a release.
+"""
+from datetime import UTC, datetime, timedelta
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = os.environ.get('GITHUB_REPOSITORY') or 'CybexBV/CybexOS'
+TITLE = 'NixOS qualification'
+BRANCHES = ('main', 'nixpkgs-update', 'vendor-update')
+QUIET = timedelta(minutes=30)  # since main's last commit: more is often landed right after
+LABEL = 'main-check'
+
+
+def gh(*arguments):
+    return subprocess.run(['gh', *arguments], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def api(path):
+    return json.loads(gh('api', f'repos/{REPO}/{path}'))
+
+
+def when(stamp):
+    return datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+
+
+def finished(run):
+    return run['status'] == 'completed' and run['conclusion'] in ('success', 'failure')
+
+
+def reason_to_wait(branch, head, runs, now):
+    """Why this branch's head needs no background check now, or None."""
+    if any(run['head_sha'] == head['sha'] and finished(run) for run in runs):
+        return 'its head was checked'
+    tree = head['commit']['tree']['sha']
+    if any(run['conclusion'] == 'success' and run['head_commit']['tree_id'] == tree for run in runs):
+        return 'a commit with the same files passed'
+    if branch == 'main' and now - when(head['commit']['committer']['date']) < QUIET:
+        return 'something landed a moment ago'
+    return None
+
+
+def start(now):
+    runs = [run for run in api('actions/workflows/nixos.yml/runs?event=workflow_dispatch&per_page=100')['workflow_runs']
+            if run['display_title'] == TITLE]
+    going = [run for run in runs if run['status'] != 'completed']
+    if going:
+        print(f'A full check is queued or running already: {going[0]["html_url"]}')
+        return
+    existing = {branch['name'] for branch in api('branches?per_page=100')}
+    for branch in BRANCHES:
+        if branch not in existing:
+            continue
+        head = api(f'branches/{branch}')['commit']
+        if branch != 'main' and api(f'compare/main...{head["sha"]}')['ahead_by'] == 0:
+            print(f'{branch}: main has it.')
+            continue
+        reason = reason_to_wait(branch, head, runs, now)
+        if reason:
+            print(f'{branch}: {reason}.')
+            continue
+        gh('workflow', 'run', 'nixos.yml', '--repo', REPO, '--ref', branch, '-f', 'idle=true')
+        print(f'{branch}: started the full check of {head["sha"][:12]}.')
+        return
+
+
+def failures(run_id):
+    jobs = api(f'actions/runs/{run_id}/jobs?per_page=100')['jobs']
+    return [f'{job["name"]}: {step["name"]} ({job["html_url"]})' for job in jobs
+            for step in job.get('steps') or () if step['conclusion'] == 'failure']
+
+
+def report(run_id):
+    run = api(f'actions/runs/{run_id}')
+    if run['head_branch'] != 'main' or run['display_title'] != TITLE or not finished(run):
+        print('Not a finished full check of main: nothing to report.')
+        return
+    issue = [sys.executable, '-I', '-B', str(ROOT / 'scripts/github-issue')]
+    if run['conclusion'] == 'success':
+        subprocess.run([*issue, 'close', '--label', LABEL, '--comment',
+                        f'The full check of main passed: {run["html_url"]}'], check=True)
+        return
+    passed = [item for item in api('actions/workflows/nixos.yml/runs?status=success&branch=main&per_page=10')['workflow_runs']
+              if item['display_title'] == TITLE and item['id'] != run['id']]
+    lines = [f'The background full check of `main` at {run["head_sha"][:12]} failed: {run["html_url"]}', '',
+             *[f'- {step}' for step in failures(run_id)], '',
+             'The next release would fail the same way. Fix it on `main` before preparing one; this issue closes when a later check passes.']
+    if passed:
+        lines += ['', f'Since the last check that passed: https://github.com/{REPO}/compare/{passed[0]["head_sha"][:12]}...{run["head_sha"][:12]}']
+    with tempfile.NamedTemporaryFile('w', suffix='.md') as body:
+        body.write('\n'.join(lines) + '\n')
+        body.flush()
+        subprocess.run([*issue, 'open', '--label', LABEL, '--title', 'The full check of main fails',
+                        '--body-file', body.name], check=True)
+
+
+def main(argv):
+    if argv == ['start']:
+        start(datetime.now(UTC))
+    elif len(argv) == 2 and argv[0] == 'report' and argv[1].isdigit():
+        report(argv[1])
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
