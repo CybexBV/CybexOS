@@ -199,6 +199,11 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   is minimized into its icon in the dock, or into the number of its workspace
   on the bar where there is no dock (`WindowFlights`): whatever starts an app
   from an icon hands `Pointer.launch()` that icon.
+- **Between tiles:** what one tile does shows in the next. They push, trade
+  places and share a gap, on one spring, so what lies between them stays as
+  wide as it is all the way. A mark (the frame of the focus, the spot under a
+  carried tile, the handle in a gap) comes with a key or the pointer and goes
+  by itself.
 
 ## Control Center
 

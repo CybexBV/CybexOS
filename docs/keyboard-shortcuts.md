@@ -356,6 +356,9 @@ works; it is just not listed. Check for mistakes with `hyprctl configerrors`.
 
 These are in the sheet too; this is what they do.
 
+- **Moving the focus.** `Super+←`/`→`/`↑`/`↓` goes to the next window that
+  way, and to the next display after the last one. When there is nothing
+  further, the window nudges and keeps the focus.
 - **To another workspace.** `Super+Shift+1` to `0` takes the active window to
   that workspace and you go along: the window stays in view and glides to its
   new place while the workspaces change behind it. `Super+Shift+Alt+1` to `0`
