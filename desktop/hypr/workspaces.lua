@@ -663,6 +663,20 @@ function M.toggle_floating(target)
   hl.dispatch(hl.dsp.window.float({ action = "toggle", window = window }))
   schedule()
 end
+-- Windows fly into their dock icon and out of it (window_flight.lua). That is
+-- only for show: without it, or if it fails, the window simply moves.
+local function flight(step, window)
+  local module = package.loaded["window_flight"]
+  local fly = type(module) == "table" and module[step]
+  if type(fly) ~= "function" then return false end
+  local ok, flew = pcall(fly, window)
+  return ok and flew == true
+end
+local function shown_member(window, members)
+  if not window.hidden then return window end
+  for _, member in ipairs(members) do if not member.hidden then return member end end
+  return window
+end
 function M.minimize(target)
   local window = live_window(target)
   if is_minimized(window) then return end
@@ -683,6 +697,9 @@ function M.minimize(target)
     floating.tag(member, MIN_TAG .. row.workspace, true)
   end
   save_session()
+  -- Its picture is taken as it is seen now, so before fullscreen ends.
+  local shown = shown_member(window, members)
+  local flew = flight("leaves", shown)
   -- Preserve fullscreen for restore; moving a fullscreen group directly into
   -- the special workspace otherwise makes a hidden fullscreen surface active.
   for _, member in ipairs(members) do
@@ -691,6 +708,7 @@ function M.minimize(target)
     end
   end
   hl.dispatch(hl.dsp.window.move({ workspace = MINIMIZED, follow = false, window = window }))
+  if flew then flight("left", shown) end
   refresh()
 end
 function M.restore(target)
@@ -722,6 +740,7 @@ function M.restore(target)
   if row.fullscreen ~= 0 then
     hl.dispatch(hl.dsp.window.fullscreen_state({ internal = row.fullscreen, client = row.fullscreenClient or row.fullscreen, action = "set", window = window }))
   end
+  flight("returns", shown_member(window, members))
   save_session(); refresh()
 end
 function M.activate(target)

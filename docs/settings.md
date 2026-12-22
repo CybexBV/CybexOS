@@ -223,6 +223,7 @@ It also has two short lights:
 Small movements that say something happened stay on without Optical effects and stop with **Reduce motion**: the dock icon of an app that is starting, the bell and its dot for a new notification, the frame in Alt+Tab, a nudge of the volume level at its limit, and:
 
 - **Where a window went.** The number (or dot) of the workspace you send a window to pops once. A minimized window's dock icon gives a little, as if it caught it.
+- **A window in your hand.** A window you drag rises 3 pixels over a deeper shadow, and settles when you let go.
 - **Icons.** Wi-Fi strength, the volume, the battery and the bell blend into their next form, and play and pause turn into each other.
 - **Things that come and go.** The dock makes room for a new app's icon and closes up when an app leaves. A dismissed notification in Control Center slides off before the others close up, and **Clear all** sends them off one after another.
 - **Pages.** A Control Center page, a calendar month and a Settings page slide in a few pixels from the side you are heading for. Settings prepares a page while your pointer rests on its name, so it is there when you click.
@@ -230,6 +231,8 @@ Small movements that say something happened stay on without Optical effects and 
 - **Notifications.** One whose time is up shrinks into the bell, where you find it later. One you dismiss slides aside.
 
 None of them repeats once it has said so, and none runs at rest.
+
+Windows and workspaces move on springs (`desktop/hypr/looknfeel.lua`). Press again while one still moves and it goes on from where it is, at the pace it has, also when you turn back halfway. Everything else in Hyprland takes one of the six lengths the shell uses: 90, 140, 210, 320, 480 or 720 milliseconds.
 
 Two more cover the whole screen for a moment. Log out, restart and shut down fade to black before the apps close; Reduce motion, Power saver and Game mode leave that out. And the screen dims over the last ten seconds before it locks by itself ([power.md](power.md#the-screen-dims-before-it-locks)).
 

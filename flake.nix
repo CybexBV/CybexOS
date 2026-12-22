@@ -174,6 +174,8 @@
         screenshots = import ./nix/tests/screenshots.nix { inherit pkgs; module = checkModule; };
         # The screen dimming, going black and melting between dark and light, and coming back each time.
         screen-cover = import ./nix/tests/screen-cover.nix { inherit pkgs; module = checkModule; };
+        # Windows that turn back, fly out of an icon and into the dock, and rise when they are dragged.
+        window-motion = import ./nix/tests/window-motion.nix { inherit pkgs; module = checkModule; };
         # Omasnap's, Omawrite's and Folio's own headless suites, which machines skip when they build them.
         omasnap = (pkgs.callPackage ./nix/packages/omasnap.nix {}).tests.smoke;
         omawrite = (pkgs.callPackage ./nix/packages/omawrite.nix {}).tests.suite;
