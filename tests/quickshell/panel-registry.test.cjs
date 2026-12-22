@@ -244,7 +244,8 @@ test("names sharing one view switch the front slot in place, never cross-fade a 
     assert.match(drawer,
         /const tab = PanelRegistry\.drawerTab\(Popouts\.currentName\);/);
     assert.match(drawer, /if \(tab === ""\)\s*return;/);
-    assert.match(drawer, /root\.tab = tab;/);
+    assert.match(drawer, /root\.showTab\(tab, turn\);/);
+    assert.match(drawer, /root\.tab = name;/);
 });
 
 test("panelName is what actually drives the panel wiring", () => {
