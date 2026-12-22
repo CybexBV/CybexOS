@@ -77,7 +77,7 @@
         "tests/settings-runtime.py", "tests/qml/settings-audit-ipc.fragment",
         "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment",
         "desktop/quickshell/Common/ScreenCover.qml", "desktop/quickshell/ScreenCoverWindow.qml", "desktop/hypr/hypridle.conf",
-        "desktop/quickshell/scripts/hypridle-config.py", "desktop/bin/cybexos-session-action",
+        "desktop/quickshell/scripts/hypridle-config.py", "desktop/bin/cybexos-session-action", "desktop/quickshell/Common/Overview.qml", "desktop/quickshell/OverviewWindow.qml",
         "installer/power-ignore-inhibitors.rules",
         "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix",
         "assets/EDM115-newline2.omp.json", "desktop/defaults/fish-config.fish", "desktop/defaults/kitty.conf",
