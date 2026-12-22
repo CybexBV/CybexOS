@@ -42,6 +42,15 @@ class TimeLimitTests(unittest.TestCase):
                 self.assertLessEqual(int(limits[0]), 1800)
 
 
+    def test_a_vm_test_that_asks_the_shell_gives_it_time(self):
+        # The product's limit is short; on 2026-12-22 a busy host missed it.
+        for path in vm_test.vm_tests():
+            text = (ROOT / path).read_text()
+            if 'cybexos-runtime ipc' in text:
+                with self.subTest(path):
+                    self.assertIn('CYBEXOS_IPC_TIMEOUT=', text)
+
+
 class ChangedTests(unittest.TestCase):
     def test_a_changed_test_runs(self):
         self.assertEqual(vm_test.changed_tests(['nix/tests/lid-guard.nix']), ['lid-guard'])

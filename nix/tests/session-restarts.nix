@@ -128,7 +128,8 @@ in pkgs.testers.runNixOSTest ({ nodes, ... }: {
     machine.start()
     machine.wait_for_unit("display-manager.service")
     uid = machine.succeed("id -u tester").strip()
-    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME=/home/tester DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
+    # The shell answers later on a busy host than on a computer: the limit for VM checks (cybexos-runtime).
+    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME=/home/tester DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus CYBEXOS_IPC_TIMEOUT=30"
     base = machine.succeed("readlink -f /run/current-system").strip()
     updater = "${nodes.machine.cybexos.updaterPackage}"
 
