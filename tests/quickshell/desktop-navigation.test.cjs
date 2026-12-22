@@ -71,14 +71,15 @@ test("a closed overview maps nothing and captures nothing", () => {
     assert.match(overviewWindow, /HyprlandFocusGrab \{\s*active: Overview\.open/);
     assert.match(overviewWindow, /onOutputPresentChanged:[\s\S]{0,120}?Overview\.close\(\)/,
         "an unplugged output takes its overview with it");
-    assert.match(overviewView, /ScreencopyView \{[\s\S]{0,200}?captureSource: thumb\.info && thumb\.info\.minimized \? null\s*: thumb\.toplevel \? thumb\.toplevel\.wayland : null[\s\S]{0,80}?live: Overview\.open/);
+    assert.match(overviewView, /ScreencopyView \{[\s\S]{0,200}?captureSource: thumb\.info && thumb\.info\.minimized \? null\s*: thumb\.toplevel \? thumb\.toplevel\.wayland : null[\s\S]{0,80}?live: \(Overview\.open \|\| Overview\.swiping\)/);
     assert.doesNotMatch(overviewView, /ClippingRectangle \{[^}]*ScreencopyView/,
         "an offscreen-clipped capture would re-render its clip on every frame");
 });
 
 test("opening refreshes window geometry, and only an open overview refreshes it again", () => {
-    assert.match(functionBody(overview, "show"), /Hyprland\.refreshToplevels\(\)/);
-    assert.match(functionBody(overview, "show"), /Popouts\.close\(\);\s*Launcher\.close\(\);\s*Session\.closeKeys\(\);/);
+    assert.match(functionBody(overview, "show"), /prepare\(targetScreen\);\s*open = true;/);
+    assert.match(functionBody(overview, "prepare"), /Hyprland\.refreshToplevels\(\)/);
+    assert.match(functionBody(overview, "prepare"), /Popouts\.close\(\);\s*Launcher\.close\(\);\s*Session\.closeKeys\(\);/);
     assert.match(overviewView, /function onRawEvent\(event\) \{[\s\S]{0,160}?refreshTimer\.restart\(\)/);
     assert.match(overviewView, /id: refreshTimer[\s\S]{0,80}?onTriggered: Hyprland\.refreshToplevels\(\)/);
     for (const name of ["openwindow", "closewindow", "movewindowv2", "changefloatingmode", "fullscreen"])
@@ -143,9 +144,9 @@ test("the overview's motion never holds input and respects reduced motion", () =
     assert.match(overviewWindow, /mask: Overview\.open \? null : passThrough/);
     // A lost view can never keep the surface up.
     assert.match(functionBody(overview, "beginGlide"), /glideGuard\.restart\(\)/);
-    assert.match(functionBody(overview, "show"), /endGlide\(\);\s*open = true;/);
+    assert.match(functionBody(overview, "prepare"), /endGlide\(\);/);
     assert.match(overviewView, /Component\.onDestruction: \{\s*if \(root\.launchAddress !== ""\)\s*Overview\.endGlide\(\);/);
-    assert.match(overviewView, /if \(Theme\.overviewDuration > 0\) \{\s*enterProgress = 1;/);
+    assert.match(overviewView, /if \(Theme\.overviewDuration > 0 && !Overview\.swiping\) \{\s*enterProgress = 1;/);
 });
 
 // ---- dock -----------------------------------------------------------------

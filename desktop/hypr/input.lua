@@ -76,7 +76,7 @@ hl.config({
 })
 
 -- Touchpad gestures: three fingers sideways switch workspace, three fingers
--- up open the overview. Settings -> Touchpad can turn the workspace swipe off
+-- up open the overview and three down close it. Settings -> Touchpad can turn the workspace swipe off
 -- through input_preferences.lua, which calls _G.__cybexos_gestures.remove().
 --
 -- Hyprland rejects a gesture that an earlier one overshadows, so a personal
@@ -164,12 +164,21 @@ if type(add_gesture) == "function" then
     gestures.active[#gestures.active + 1] = { name = name, fingers = spec.fingers, direction = spec.direction }
   end
   vendor_gesture("workspace", { fingers = 3, direction = "horizontal", action = "workspace" })
-  -- In-process global shortcut, matching Super+Tab.
-  vendor_gesture("overview", {
-    fingers = 3,
-    direction = "up",
-    action = function()
-      hl.dispatch(hl.dsp.global("quickshell:overviewToggle"))
-    end,
-  })
+  -- The overview goes with the fingers. The shell draws that and decides what
+  -- happens when they let go (Common/Overview.qml); this only tells it what
+  -- they do, over Hyprland's event socket.
+  local function overview_swipe(way)
+    local function tell(...) hl.dispatch(hl.dsp.event("cybexos-overview " .. string.format(...))) end
+    return {
+      start = function() tell("%s", way) end,
+      update = function(event)
+        if event.delta then tell("move %.2f %d", event.delta.y, math.floor(event.time_ms or 0)) end
+      end,
+      finish = function(event)
+        tell("%s %d", event.cancelled and "cancel" or "end", math.floor(event.time_ms or 0))
+      end,
+    }
+  end
+  vendor_gesture("overview", { fingers = 3, direction = "up", action = overview_swipe("up") })
+  vendor_gesture("overview-close", { fingers = 3, direction = "down", action = overview_swipe("down") })
 end

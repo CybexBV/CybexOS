@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import "Common"
+import "Common/OverviewHelpers.js" as OverviewHelpers
 
 // The window overview: a strip of every workspace and larger live previews
 // of one workspace's windows on the focused output (Super+Tab, `overview`
@@ -23,10 +24,13 @@ PanelWindow {
     // Opacity of the view's chrome; the surface stays mapped until it
     // reaches 0 so the closing fade is visible. A chosen window's preview is
     // not faded with it: it glides onto the real window (OverviewView).
-    // Reduced motion keeps a short fade and no movement.
-    property real presence: Overview.open ? 1 : 0
+    // Reduced motion keeps a short fade and no movement. Three fingers on the
+    // touchpad take it along with the windows (Overview.reach).
+    property real presence: Overview.swiping ? OverviewHelpers.swipePresence(Overview.reach)
+        : Overview.open ? 1 : 0
 
     Behavior on presence {
+        enabled: !Overview.swiping
         NumberAnimation {
             duration: Theme.overviewFadeDuration
             easing.type: Easing.BezierSpline
@@ -34,7 +38,7 @@ PanelWindow {
         }
     }
 
-    visible: Overview.open || presence > 0.001 || Overview.gliding
+    visible: Overview.open || presence > 0.001 || Overview.gliding || Overview.swiping
     screen: Overview.screen
     anchors {
         top: true
@@ -63,8 +67,7 @@ PanelWindow {
         onCleared: Overview.close()
     }
 
-    // Shell-wide and registered once. `cybexos-runtime ipc overview toggle`
-    // is also what the touchpad's three-finger swipe up runs.
+    // Shell-wide and registered once.
     IpcHandler {
         target: "overview"
 

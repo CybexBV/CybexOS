@@ -720,7 +720,46 @@ function stripMarks(windows, workspaceId, limit) {
     }), more: Math.max(0, own.length - max) };
 }
 
+// ---- three fingers on the touchpad ---------------------------------------
+
+// How far they go to open it all the way, as Hyprland's own workspace swipe
+// (gestures.workspace_swipe_distance in desktop/hypr/input.lua).
+var SWIPE_LENGTH = 220;
+
+// How far open it is, 0 to 1, with the fingers `travel` further up than where
+// they took hold of it at `base`.
+function swipeReach(base, travel) {
+    return Math.max(0, Math.min(1, base + travel / SWIPE_LENGTH));
+}
+
+// Their speed in reaches a second, evened out over a few movements: a
+// touchpad reports in small uneven steps.
+function swipeSpeed(speed, moved, ms) {
+    if (!(ms > 0))
+        return speed;
+    return speed + (moved / SWIPE_LENGTH / ms * 1000 - speed) * Math.min(1, ms / 40);
+}
+
+// Whether it opens when they let go: a flick decides by its direction, a slow
+// one by where it ends, sooner for what was meant than for turning back.
+function swipeOpens(reach, speed, wasOpen) {
+    if (Math.abs(speed) > 1.5)
+        return speed > 0;
+    return reach > (wasOpen ? 0.65 : 0.35);
+}
+
+// The wallpaper behind the windows is there before they are halfway, as when
+// a key opens it.
+function swipePresence(reach) {
+    var part = Math.max(0, Math.min(1, reach / 0.6));
+    return part * part * (3 - 2 * part);
+}
+
 var exported = {
+    swipeReach: swipeReach,
+    swipeSpeed: swipeSpeed,
+    swipeOpens: swipeOpens,
+    swipePresence: swipePresence,
     isSpecialWorkspace: isSpecialWorkspace,
     compareWorkspaces: compareWorkspaces,
     newWorkspaceId: newWorkspaceId,

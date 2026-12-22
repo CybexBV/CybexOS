@@ -29,7 +29,8 @@ import "Settings"
 // workspace's windows glide from their real place into the previews as the
 // overview opens, and a chosen window glides back onto its real place as it
 // closes. The overview closes at once, so neither the keyboard nor the
-// pointer ever waits for the glide.
+// pointer ever waits for the glide. Three fingers on the touchpad hold the
+// windows anywhere on that way (Common/Overview.qml).
 //
 // Tiles and previews are keyed by workspace id and window address, so a
 // title change or a focus event updates bindings instead of recreating a
@@ -169,6 +170,8 @@ FocusScope {
     // 1 while the previews sit on their real windows as the overview opens,
     // easing to 0; 0 to 1 for the chosen window as it closes.
     property real enterProgress: 0
+    // The same while three fingers have it (Overview.swiping).
+    readonly property real awayProgress: Overview.swiping ? 1 - Overview.reach : enterProgress
     property string launchAddress: ""
     property real launchProgress: 0
 
@@ -539,8 +542,9 @@ FocusScope {
         settleSelection();
         takeKeys();
         // The current workspace's windows start on their real place and
-        // glide into the previews. Reduced motion skips it (duration 0).
-        if (Theme.overviewDuration > 0) {
+        // glide into the previews. Reduced motion skips it (duration 0), and
+        // three fingers take them there themselves.
+        if (Theme.overviewDuration > 0 && !Overview.swiping) {
             enterProgress = 1;
             Qt.callLater(() => enterAnimation.restart());
         }
@@ -1280,9 +1284,9 @@ FocusScope {
                 // Where the window really is, in this view's coordinates.
                 readonly property var target: OverviewHelpers.screenRect(info, root.output)
                 readonly property bool entering: target !== null && !root.searching
-                    && root.enterProgress > 0 && info !== null && info.workspaceId === root.openedWorkspaceId
+                    && root.awayProgress > 0 && info !== null && info.workspaceId === root.openedWorkspaceId
                 readonly property real progress: launching ? root.launchProgress
-                    : entering ? root.enterProgress : 0
+                    : entering ? root.awayProgress : 0
                 readonly property var motion: OverviewHelpers.glide(card ? {
                     x: previewArea.x + card.x, y: previewArea.y + card.y,
                     width: card.width, height: card.height } : null, target, progress)
@@ -1354,7 +1358,7 @@ FocusScope {
                         anchors.fill: parent
                         captureSource: thumb.info && thumb.info.minimized ? null
                             : thumb.toplevel ? thumb.toplevel.wayland : null
-                        live: Overview.open && !(thumb.info && thumb.info.minimized)
+                        live: (Overview.open || Overview.swiping) && !(thumb.info && thumb.info.minimized)
                         visible: !(thumb.info && thumb.info.minimized)
                         paintCursor: false
                     }
