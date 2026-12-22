@@ -70,6 +70,14 @@ Item {
         to.start();
     }
 
+    // A window that isn't drawn, behind the lock screen or on a display that
+    // is off, moves nothing: it still has to go.
+    Timer {
+        interval: Math.max(root.closeLength, root.fadeOutLength) + Theme.steady
+        running: leaving.running
+        onTriggered: root.rest()
+    }
+
     ParallelAnimation {
         id: entering
 

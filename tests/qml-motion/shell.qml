@@ -106,6 +106,13 @@ ShellRoot {
         check(grower.scale > 0.5, "nor does one coming in: " + grower.scale);
         yield 400;
         check(mover.opacity === 1 && grower.scale === 1, "and it still arrives: " + [mover.opacity, grower.scale]);
+        // Nothing is drawn any more, as behind the lock screen.
+        window.visible = false;
+        motion.close();
+        yield 700;
+        check(!motion.present && mover.opacity === 0, "a window that isn't drawn lets go of it all the same");
+        window.visible = true;
+        yield 100;
     }
 
     // ---- RollingText ----------------------------------------------------
@@ -140,6 +147,7 @@ ShellRoot {
     }
 
     FloatingWindow {
+        id: window
         visible: true
         implicitWidth: 800
         implicitHeight: 600

@@ -149,9 +149,12 @@ PanelWindow {
             Component.onCompleted: {
                 forceActiveFocus();
                 motion.rest();
-                motion.open();
+                if (WindowSwitcher.open)
+                    motion.open();
                 Qt.callLater(() => { capturesReady = true; });
             }
+            // Its display went away halfway.
+            Component.onDestruction: root.showing = false
 
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Tab || event.key === Qt.Key_Right) {
