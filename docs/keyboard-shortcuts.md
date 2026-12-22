@@ -375,7 +375,8 @@ These are in the sheet too; this is what they do.
   It ends with the session. From a terminal: `game-mode on`, `game-mode off`,
   `game-mode toggle` or `game-mode status --json`.
 - **Touchpad gestures.** Swipe three fingers left or right to switch
-  workspace, or up to open the overview. Turn the workspace swipe off in
+  workspace, up to open the overview and down to close it. Both go along with
+  your fingers. Turn the workspace swipe off in
   **Settings → Touchpad → Swipe between workspaces**. A gesture of your own in
   `user.lua` on the same fingers and direction replaces the Cybex OS one:
 

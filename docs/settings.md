@@ -225,7 +225,9 @@ Small movements that say something happened stay on without Optical effects and 
 - **Where a window went.** The number (or dot) of the workspace you send a window to pops once. A minimized window's dock icon gives a little, as if it caught it.
 - **Icons.** Wi-Fi strength, the volume, the battery and the bell blend into their next form, and play and pause turn into each other.
 - **Things that come and go.** The dock makes room for a new app's icon and closes up when an app leaves. A dismissed notification in Control Center slides off before the others close up, and **Clear all** sends them off one after another.
-- **Pages.** A Control Center page, a calendar month and a Settings page slide in a few pixels from the side you are heading for.
+- **Pages.** A Control Center page, a calendar month and a Settings page slide in a few pixels from the side you are heading for. Settings prepares a page while your pointer rests on its name, so it is there when you click.
+- **Numbers.** In the clock, the volume, the battery and the temperature only the digits that change roll over.
+- **Notifications.** One whose time is up shrinks into the bell, where you find it later. One you dismiss slides aside.
 
 None of them repeats once it has said so, and none runs at rest.
 

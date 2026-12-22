@@ -162,10 +162,39 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   a window was sent to pops once, unless it is the one on screen. Nothing
   repeats after that, and Reduce motion shows only the result.
 - **A changed state blends:** a mark that shows a level or a state sets
-  `Sym.blend`, so it fades into its next form over 170 ms instead of jumping.
+  `Sym.blend`, so it fades into its next form instead of jumping.
   Two levels of one meter (Wi-Fi, volume, battery) keep their shared lines
   still. It is off by default: a list that reuses its rows gives them new
   names all the time.
+
+## Movement
+
+- **One rhythm:** every movement lasts one of six lengths in `Theme.qml`:
+  `quick` 90, `brief` 140, `steady` 210, `calm` 320, `slow` 480 and `grand`
+  720 ms, each half as long again as the one before. Most take a name that
+  says what they do (`pressDuration`, `pageEnterDuration`). A spinner or a
+  breath takes a `turn`, a bar with no known end a `sweep`, and a slow drift
+  says its `seconds()`. `motion-lengths.test.cjs` refuses a number typed by
+  hand. Windows and workspaces keep to the same six
+  (`desktop/hypr/looknfeel.lua`).
+- **Springs:** a mark that can be sent on before it has arrived is on a
+  `Spring`: the workspace mark, a panel moving along the bar, the drawer's
+  tabs, Alt+Tab's frame, the launcher's lens, the webcam bubble. It keeps its
+  speed when its place changes, so going on quickly or turning back never
+  jolts. Don't use Qt's `SpringAnimation`: it moves at most 62 times a second.
+- **On the render thread:** a surface comes in and goes away with
+  `SurfaceMotion`, and a page with `PageEnter` and `PageLeave`. They stay
+  smooth while the content is still being put together. What they move holds
+  its new value only once the movement has ended, so bind nothing to it.
+- **Nothing waits:** Settings puts a page together out of sight while the
+  pointer rests on its name (`SettingsView.prepare`), and keeps the page on
+  show until the next one is ready.
+- **Numbers roll:** a reading that changes now and then is a `RollingText`:
+  only the digits that change move, the last one first. Not for one that
+  changes every second or follows a held key.
+- **Where it went:** a toast whose time is up flies into the bell, whose dot
+  answers, because that is where it stays. A dismissed one goes aside, the
+  way it was pushed.
 
 ## Control Center
 
