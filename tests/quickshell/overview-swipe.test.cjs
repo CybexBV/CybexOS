@@ -65,6 +65,24 @@ print(table.concat(told, "|"))
         + "|cybexos-overview down|cybexos-overview cancel 5400");
 });
 
+test("four fingers pull the row of windows along, where Hyprland can do that", () => {
+    const gestures = version => {
+        const result = spawnSync(luaBinary(), ["-"], { encoding: "utf8", input: `
+local made = {}
+hl = { config = function() end, version = function() return ${JSON.stringify(version)} end, gesture = function(spec)
+  if type(spec.action) == "string" and spec.action ~= "unset" then made[#made + 1] = spec.fingers .. " " .. spec.direction .. " " .. spec.action end
+end }
+os.getenv = function() return nil end
+dofile(${JSON.stringify(path.resolve(shellDir, "../hypr/input.lua"))})
+print(table.concat(made, "|"))
+` });
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.trim();
+    };
+    assert.equal(gestures("v0.57.2"), "3 horizontal workspace|4 horizontal scroll_move");
+    assert.equal(gestures("0.56.2"), "3 horizontal workspace");
+});
+
 // Overview's own functions over a plain object.
 function hold(open, options = {}) {
     const root = { open, gliding: false, swiping: false, held: false, swipeWay: "", swipeBase: 0, swipeTravel: 0,

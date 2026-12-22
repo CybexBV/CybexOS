@@ -1,4 +1,5 @@
-// Windows grow out of the icon they were started from and go into the dock
+// Windows grow out of the icon they were started from and go into the dock, or
+// into the number of their workspace on the bar
 // (Common/WindowFlights.qml): where the icons are, whose window to expect, and
 // how Hyprland is told. tests/quickshell/window-motion.test.cjs holds the
 // other end, desktop/hypr/window_flight.lua.
@@ -52,6 +53,11 @@ test("Hyprland is told with numbers and quoted names only", () => {
     assert.equal(W.flightDock("DP-1", 36, [{ address: '1" }) os.exit(', x: 1, y: 1 }, { address: "5", x: NaN, y: 1 }]),
         'require("window_flight").dock("DP-1", { layer = "qs-dock", size = 36, icons = {} })');
     assert.equal(W.flightDock("a\nb", 36, []), "");
+    assert.equal(W.flightBar("DP-1", 26, [{ id: 3, x: 80, y: 20.04 }]),
+        'require("window_flight").bar("DP-1", { layer = "qs-bar", size = 26, places = {[3]={80,20}} })');
+    assert.equal(W.flightBar("DP-1", 26, [{ id: "3] = os.exit(", x: 1, y: 1 }, { id: -98, x: 1, y: 1 }, { id: 4, x: 1, y: NaN }]),
+        'require("window_flight").bar("DP-1", { layer = "qs-bar", size = 26, places = {} })');
+    assert.equal(W.flightBar("a\nb", 26, []), "");
     const whose = { names: ["kitty", 'a"b'], prefixes: [] };
     assert.equal(W.flightStarted(whose, { layer: "qs-launcher", output: "DP-1", x: 40, y: 120, size: 36 }),
         'require("window_flight").started({ names = {"kitty","a\\"b"}, prefixes = {}, layer = "qs-launcher", output = "DP-1", '
@@ -74,6 +80,17 @@ test("the dock comes before the clicked icon, and nothing is said under Reduce m
     assert.match(read("LauncherView.qml"), /LauncherProviders\.activate\(row, copyOnly === true, originOf\(row\)\)/);
 });
 
+test("the bar keeps what is minimized only where there is no dock", () => {
+    const flights = read("Common/WindowFlights.qml"), bar = read("Bar/Workspaces.qml");
+    assert.match(flights, /function barKeeps\(output\) \{ return output !== "" && docks\[output\] === undefined; \}/);
+    assert.match(bar, /away: WindowFlights\.barKeeps\(root\.monitorName\)\s+\? DesktopWorkspaces\.minimizedOn\(wsId\) : 0/);
+    assert.match(bar, /Component\.onDestruction: if \(placedOn !== ""\) WindowFlights\.setBar\(placedOn, null\)/);
+    // A click, and a press by assistive technology, do the same.
+    assert.match(bar, /onClicked: slot\.press\(\)/);
+    assert.match(bar, /Accessible\.onPressAction: \{\s+workspaceState\.pulseCenter\(\);\s+press\(\);/);
+    assert.match(bar, /if \(!focused \|\| away === 0 \|\| !DesktopWorkspaces\.restoreLast\(wsId\)\)\s+root\.focusWorkspace\(wsId\);/);
+});
+
 test("what the shell says, Hyprland's side understands", () => {
     const { spawnSync } = require("node:child_process");
     const { luaBinary } = require("./keybindings-support.cjs");
@@ -84,6 +101,7 @@ test("what the shell says, Hyprland's side understands", () => {
     const result = spawnSync(binary, ["-"], { encoding: "utf8", input: `
 package.path = ${JSON.stringify(hypr)} .. "/?.lua;" .. package.path
 local flown, layers, opened = {}, {
+  ["qs-bar"] = { x = 0, y = 4, w = 2560, h = 40, mapped = true },
   ["qs-dock"] = { x = 1000, y = 1240, w = 560, h = 200, mapped = true },
   ["qs-launcher"] = { x = 900, y = 300, w = 760, h = 620, mapped = true },
 }, nil
@@ -93,12 +111,19 @@ hl = { get_loaded_plugins = function() return { { name = "hyprbars" } } end,
   on = function(event, callback) if event == "window.open" then opened = callback end return { remove = function() end } end }
 local flight = require("window_flight")
 local function show(place) return place and ("%g %g %g %g"):format(place.x, place.y, place.w, place.h) or "nowhere" end
-local window = { address = "0x55AA", monitor = { name = "DP-1" }, class = "org.gnome.TextEditor", initial_class = "" }
+-- Hyprland's own objects are no tables.
+local function object(fields) return debug.setmetatable(io.tmpfile(), { __index = fields }) end
+local window = object({ address = "0x55AA", monitor = object({ name = "DP-1" }), workspace = object({ id = 3 }),
+  class = "org.gnome.TextEditor", initial_class = "" })
+${W.flightBar("DP-1", 26, [{ id: 2, x: 48, y: 20 }, { id: 3, x: 80, y: 20 }])}
+print(show(flight.place(window)))
 ${W.flightDock("DP-1", 36, [{ address: "55aa", x: -25, y: -40 }])}
 print(show(flight.place(window)))
 layers["qs-dock"].x, layers["qs-dock"].w = 975, 610
 print(show(flight.place(window)))
 ${W.flightDock("DP-1", 0, [])}
+print(show(flight.place(window)))
+${W.flightBar("DP-1", 1, [])}
 print(show(flight.place(window)))
 ${W.flightStarted(whose, { layer: "qs-launcher", output: "DP-1", x: 40, y: 120, size: 36 })}
 assert(opened(window)) print(show(flown[#flown])) assert(not opened(window), "once")
@@ -110,8 +135,10 @@ assert(not opened(window), "a surface that is gone has no place")
 ` });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split("\n"), [
+        "67 11 26 26", // no dock yet: the number of its workspace on the bar
         "1237 1382 36 36", // 25 left of the dock's middle, 40 above its lower edge
         "1237 1382 36 36", // the dock grew to both sides: the icon is where it was
+        "67 11 26 26", // the dock went
         "nowhere",
         "922 402 36 36",
         "1287 1382 36 36"

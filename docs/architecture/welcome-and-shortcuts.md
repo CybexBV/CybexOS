@@ -67,7 +67,8 @@ Other streams rely on these IDs:
 - **Apps:** `apps.terminal`, `apps.browser`, `apps.files`
 - **Windows:** `windows.close`, `windows.overview`, `windows.toggle-floating`
 - **Workspaces:** `workspaces.switch.1` to `workspaces.switch.10`, and
-  `workspaces.move.1` to `workspaces.move.10`
+  `workspaces.move.1` to `workspaces.move.10` (you go along);
+  `workspaces.send.1` to `workspaces.send.10` (you stay)
 - **Web apps:** `webapps.slack`, `webapps.whatsapp`, `webapps.youtube`,
   `webapps.google-photos`, `webapps.x`
 - **Other:** `clipboard.history`, `capture.region`

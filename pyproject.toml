@@ -13,3 +13,5 @@ ignore = ["E701", "E702", "E731", "B905", "UP031"]
 # Tests put the source tree on sys.path before they import it, and define
 # fixture callbacks inside loops.
 "tests/**" = ["E402", "B023"]
+# Parts of one VM test's script (tiling-motion.nix), which defines what they use.
+"nix/tests/tiling-*.py" = ["F821", "B023"]

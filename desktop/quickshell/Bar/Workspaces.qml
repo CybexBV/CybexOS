@@ -108,6 +108,46 @@ Rectangle {
         DesktopWorkspaces.focus(id);
     }
 
+    // On a screen without a dock, a minimized window goes into the number of
+    // its workspace. Hyprland flies it there, and is told in time where the
+    // numbers are: nothing announces that something beside them moved, so it
+    // is also looked at whenever another window comes into use.
+    property string placedOn: ""
+
+    function tellPlaces() {
+        if (placedOn !== "" && placedOn !== monitorName)
+            WindowFlights.setBar(placedOn, null);
+        placedOn = host ? monitorName : "";
+        if (placedOn === "")
+            return;
+        const places = visibleIds.map((id, index) => {
+            const at = pips.mapToItem(null, (index + 0.5) * WorkspaceMotion.CELL_WIDTH, pips.height / 2);
+            // A bar out of view: over the edge where it is.
+            return { id: id, x: at.x, y: Math.max(1, Math.min(host.height - 1, at.y)) };
+        });
+        WindowFlights.setBar(placedOn, { size: Theme.chipInnerHeight, places: places });
+    }
+
+    readonly property string standsOn: [monitorName, visibleIdsKey, x, width, host ? host.width : 0,
+        host ? host.hidden === true : false, Settings.position].join(" ")
+    onStandsOnChanged: placing.restart()
+    Component.onDestruction: if (placedOn !== "") WindowFlights.setBar(placedOn, null)
+
+    Timer {
+        id: placing
+        interval: Theme.calm
+        running: true
+        onTriggered: root.tellPlaces()
+    }
+
+    Connections {
+        target: Hyprland
+        function onActiveToplevelChanged() {
+            if (!placing.running)
+                root.tellPlaces();
+        }
+    }
+
     function scrollWorkspaces(wheel) {
         wheelAccumulator += wheel.angleDelta.y !== 0 ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 40;
         const steps = Math.trunc(wheelAccumulator);
@@ -262,9 +302,12 @@ Rectangle {
                 readonly property string label: entry ? entry.label : String(wsId)
                 readonly property var ws: Hyprland.workspaces.values.find(
                     workspace => workspace.id === wsId) ?? null
-                readonly property bool exists: ws !== null
+                // The windows put away here, where the bar keeps them.
+                readonly property int away: WindowFlights.barKeeps(root.monitorName)
+                    ? DesktopWorkspaces.minimizedOn(wsId) : 0
+                readonly property bool exists: ws !== null || away > 0
                 readonly property bool focused: root.focusedId === wsId
-                readonly property bool urgent: exists && ws.urgent
+                readonly property bool urgent: ws !== null && ws.urgent
                 readonly property bool showNumber: root.numbered && exists
                 // In the dots style the accent pill is the current workspace's
                 // mark, so its own dot steps aside rather than sit on it.
@@ -289,13 +332,49 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
 
                 Accessible.role: Accessible.Button
-                Accessible.name: focused ? I18n.format("Workspace %1, current", [label])
+                Accessible.name: (focused ? I18n.format("Workspace %1, current", [label])
                     : urgent ? I18n.format("Workspace %1, urgent", [label])
                     : exists ? I18n.format("Workspace %1, occupied", [label])
-                    : I18n.format("Workspace %1, empty", [label])
+                    : I18n.format("Workspace %1, empty", [label]))
+                    + (away > 0 ? ", " + awayText : "")
                 Accessible.onPressAction: {
                     workspaceState.pulseCenter();
-                    root.focusWorkspace(wsId);
+                    press();
+                }
+                readonly property string awayText: away === 1 ? I18n.tr("1 minimized window")
+                    : I18n.format("%1 minimized windows", [away])
+
+                // The number you are on brings back what was put away last.
+                function press() {
+                    if (!focused || away === 0 || !DesktopWorkspaces.restoreLast(wsId))
+                        root.focusWorkspace(wsId);
+                }
+
+                // It gives a little as a window flies in, and then stands a bit
+                // higher, over a dot for each.
+                property int lastAway: 0
+                property real caught: 1
+                property real rise: away > 0 ? 2.5 : 0
+                Behavior on rise {
+                    enabled: !Theme.reducedMotion
+                    SequentialAnimation {
+                        PauseAnimation { duration: slot.away > 0 ? slot.flight : 0 }
+                        NumberAnimation { duration: Theme.calm; easing.type: Easing.OutCubic }
+                    }
+                }
+                readonly property int flight: WindowFlights.drawn ? Theme.calm - Theme.quick : 0
+                onAwayChanged: {
+                    if (away > lastAway && !Theme.reducedMotion && root.indicatorReady)
+                        catching.restart();
+                    lastAway = away;
+                }
+
+                SequentialAnimation {
+                    id: catching
+                    PauseAnimation { duration: slot.flight }
+                    NumberAnimation { target: slot; property: "caught"; to: 1.16; duration: Theme.brief; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: slot; property: "caught"; to: 0.98; duration: Theme.brief; easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: slot; property: "caught"; to: 1; duration: Theme.quick; easing.type: Easing.InOutQuad }
                 }
 
                 // A window over there needs you: the mark breathes twice as it
@@ -392,8 +471,9 @@ Rectangle {
 
                 Text {
                     visible: slot.showNumber
-                    scale: slot.markScale
+                    scale: slot.markScale * slot.caught
                     anchors.centerIn: parent
+                    anchors.verticalCenterOffset: -slot.rise
                     text: slot.label
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
@@ -414,6 +494,45 @@ Rectangle {
                     }
                 }
 
+                Row {
+                    id: awayDots
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: (parent.height - Theme.chipInnerHeight) / 2 + 1
+                    spacing: 2.5
+                    z: 3
+
+                    Repeater {
+                        model: 3
+
+                        delegate: Rectangle {
+                            id: dot
+                            required property int index
+                            readonly property bool on: index < slot.away
+                            property real presence: on ? 1 : 0
+
+                            visible: presence > 0
+                            width: 3 * Math.min(1, presence)
+                            height: 3
+                            radius: 1.5
+                            scale: presence
+                            color: slot.focused && root.numbered ? Theme.barWsCurrentFg : Theme.barTextLow
+
+                            Behavior on presence {
+                                enabled: !Theme.reducedMotion && root.indicatorReady
+                                SequentialAnimation {
+                                    PauseAnimation { duration: dot.on ? slot.flight : 0 }
+                                    NumberAnimation {
+                                        duration: dot.on ? Theme.calm : Theme.brief
+                                        easing.type: dot.on ? Easing.OutBack : Easing.OutCubic
+                                        easing.overshoot: 3
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // The bar's full height, like every bar target; the cells
                 // already meet side by side.
                 MouseArea {
@@ -423,7 +542,7 @@ Rectangle {
                     height: Math.max(parent.height, Theme.barHeight)
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.focusWorkspace(slot.wsId)
+                    onClicked: slot.press()
                     onWheel: wheel => root.scrollWorkspaces(wheel)
                 }
 
@@ -431,6 +550,7 @@ Rectangle {
                     check: workspaceState.check
                     text: I18n.tr("Workspace") + " " + slot.label
                         + (slot.entry && slot.entry.guest ? " · " + I18n.tr("Visiting workspace") : "")
+                        + (slot.away > 0 ? " · " + slot.awayText : "")
                         + (slot.focused && root.activeWorkspace ? " · " + DesktopWorkspaces.layoutLabel(root.activeLayout, root.activeWorkspace.nativeLayout) : "")
                     y: root.height + 8
                     x: (slot.width - width) / 2

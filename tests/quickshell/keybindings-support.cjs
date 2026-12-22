@@ -37,10 +37,16 @@ for group, names in pairs({window={'close','float','move','set_prop','drag','res
 end
 package.preload.workspaces = function()
   local out = {}
-  for _, name in ipairs({'toggle_floating','focus','move','next','cycle_layout','minimize','restore_last','move_monitor'}) do
+  for _, name in ipairs({'toggle_floating','focus','move','send','next','cycle_layout','minimize','restore_last','move_monitor'}) do
     out[name] = function(...) events[#events+1] = {name=name,args=json.array({...})} end
   end
   return out
+end
+package.preload.tile_moves = function()
+  return { swap = function(...) events[#events+1] = {name='swap',args=json.array({...})} end }
+end
+package.preload.tile_marks = function()
+  return { focus = function(...) events[#events+1] = {name='focus',args=json.array({...})} end }
 end
 function hl.unbind(key) active[key] = nil end
 function hl.bind(key, action, options)

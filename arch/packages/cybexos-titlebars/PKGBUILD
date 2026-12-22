@@ -13,7 +13,7 @@
 # this package (docs/arch.md).
 pkgname=cybexos-titlebars
 pkgver=0.3.0
-pkgrel=4
+pkgrel=5
 _cybexos=1.0.71
 _revision=b351b14bbed4b04ed55e6380e03784edcee68399
 pkgdesc='Cybex OS window titlebars plugin for Hyprland'

@@ -76,7 +76,9 @@ hl.config({
 })
 
 -- Touchpad gestures: three fingers sideways switch workspace, three fingers
--- up open the overview and three down close it. Settings -> Touchpad can turn the workspace swipe off
+-- up open the overview and three down close it. Four fingers sideways pull the
+-- row of windows along in the Scrolling layout and do nothing in the others.
+-- Settings -> Touchpad can turn the workspace swipe off
 -- through input_preferences.lua, which calls _G.__cybexos_gestures.remove().
 --
 -- Hyprland rejects a gesture that an earlier one overshadows, so a personal
@@ -164,6 +166,12 @@ if type(add_gesture) == "function" then
     gestures.active[#gestures.active + 1] = { name = name, fingers = spec.fingers, direction = spec.direction }
   end
   vendor_gesture("workspace", { fingers = 3, direction = "horizontal", action = "workspace" })
+  -- The titlebars plugin keeps the row right under the fingers and lets it go
+  -- on at their speed (cybexosStrip.cpp). An older Hyprland has no such gesture.
+  local major, minor = tostring(type(hl.version) == "function" and hl.version() or ""):match("^v?(%d+)%.(%d+)")
+  if major and (tonumber(major) > 0 or tonumber(minor) >= 57) then
+    vendor_gesture("row", { fingers = 4, direction = "horizontal", action = "scroll_move" })
+  end
   -- The overview goes with the fingers. The shell draws that and decides what
   -- happens when they let go (Common/Overview.qml); this only tells it what
   -- they do, over Hyprland's event socket.

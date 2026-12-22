@@ -11,288 +11,22 @@
 # Positions are sampled inside Hyprland, every 4 ms, and what happens at a turn
 # is judged by what is the same however busy the host is. Each movement is also
 # filmed, for a person to look at: the frames are beside the log, packed.
-#
-# The display is fixed at 1280×800 and drawn by Hyprland's software renderer,
-# so this says nothing of how smooth a real GPU is.
+# The desktop it runs in is motion-session.nix.
 { pkgs, module }:
 let
-  text = name: lines: pkgs.writeShellScript "cybexos-motion-${name}-text" ''
-    printf '${lines}'
-    exec ${pkgs.coreutils}/bin/sleep 1777
-  '';
-  app = name: lines: "${pkgs.kitty}/bin/kitty -o confirm_os_window_close=0 -o font_size=13 --class ${name} ${text name lines}";
-  first = app "wm-first" "\\n  Lofoten in March\\n\\n  Fly to Bodo on Friday,\\n  then the evening ferry.\\n";
-  second = app "wm-second" "\\n  ~/Projects/fjord\\n  > npm run build\\n  built in 1.42 s\\n";
-  third = app "wm-third" "\\n  Shopping\\n\\n  Bread, coffee, two lemons\\n";
-  flown = app "wm-flown" "\\n  This one came out of an icon.\\n\\n  Its picture must never look squashed.\\n";
-  notes = pkgs.makeDesktopItem {
-    name = "wm-notes";
-    desktopName = "Fjord notes";
-    exec = app "wm-notes" "\\n  Fjord notes\\n\\n  Pack the rain jackets.\\n";
-    icon = "accessories-text-editor";
-  };
+  session = import ./motion-session.nix { inherit pkgs module; };
+  inherit (session) first second third flown;
   hideDock = pkgs.writeShellScript "cybexos-motion-hide-dock" ''
     file=$HOME/.config/cybexos/shell.json
     ${pkgs.jq}/bin/jq '.dockAutoHide = true' "$file" > "$file.new" && mv "$file.new" "$file"
   '';
-  helper = pkgs.writeText "cybexos-motion.lua" ''
-    wm = { rows = {}, timers = {} }
-    -- From here on this test says where the icons are, and nobody else.
-    function wm.alone()
-      local flight = require("window_flight")
-      wm.dock, wm.started = flight.dock, flight.started
-      for _, name in ipairs({ "dock", "started" }) do flight[name] = function() return true end end
-      __cybexos_window_flight.docks, __cybexos_window_flight.started = {}, {}
-    end
-    function wm.window(class)
-      for _, window in ipairs(hl.get_windows()) do if window.class == class then return window end end
-    end
-    local function show(place) return place and ("%g %g %g %g"):format(place.x, place.y, place.w, place.h) end
-    -- The icon in the dock of that window, and the one the next window comes out of.
-    function wm.icon(class) return show(require("window_flight").place(wm.window(class))) end
-    function wm.expected() return show((__cybexos_window_flight.started[1] or {}).from) end
-    function wm.later(ms, action) wm.timers[#wm.timers + 1] = hl.timer(action, { type = "oneshot", timeout = ms }) end
-    local function line(spec)
-      local m = hl.plugin.hyprbars.motion(spec)
-      return m and ("%.2f %.2f %.2f %.2f %.2f %.6f %.2f"):format(m.at, m.x, m.y, m.w or 0, m.h or 0, m.speed, m.lift or 0)
-    end
-    -- Where things are for the next `ms` milliseconds, one line each time.
-    function wm.sample(name, ms, spec)
-      local rows = {}
-      wm.rows[name] = nil
-      local function look() rows[#rows + 1] = line(spec) end
-      look()
-      local timer = hl.timer(look, { type = "repeat", timeout = 4 })
-      wm.timers[#wm.timers + 1] = timer
-      wm.later(ms, function() timer:set_enabled(false); wm.rows[name] = table.concat(rows, "\n") end)
-    end
-    -- Does `action` in the middle of a movement, after `ms`: where the thing was
-    -- and how fast it went just before that, and just after.
-    function wm.turn(name, ms, spec, action)
-      wm.rows[name] = nil
-      wm.later(ms, function()
-        local before = line(spec)
-        action()
-        wm.rows[name] = before .. "\n" .. line(spec)
-      end)
-    end
-    function wm.place(class, x, y, w, h)
-      local window = wm.window(class)
-      if w then hl.dispatch(hl.dsp.window.resize({ x = w, y = h, relative = false, window = window })) end
-      hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = window }))
-    end
-    -- The next window of that class, from its first moment on.
-    function wm.follow(class, name, ms)
-      local once
-      once = hl.on("window.open", function(window)
-        if window.class ~= class then return end
-        once:remove()
-        wm.sample(name, ms, { window = window })
-      end)
-    end
-  '';
-in pkgs.testers.runNixOSTest {
+in pkgs.testers.runNixOSTest (session.over {
   name = "cybexos-window-motion";
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 900;
-  nodes.machine = { ... }: {
-    imports = [ module ];
-    cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
-    environment.systemPackages = [ notes ];
-    networking.hostName = "machine";
-    users.users.tester.initialPassword = "qualification-only";
-    services.displayManager.autoLogin = { enable = true; user = "tester"; };
-    systemd.tmpfiles.rules = [
-      "d /home/tester/.config 0700 tester users -"
-      "d /home/tester/.config/cybexos 0700 tester users -"
-      "d /home/tester/Pictures 0755 tester users -"
-      "d /home/tester/Pictures/Wallpapers 0755 tester users -"
-      "L /home/tester/Pictures/Wallpapers/lake.jpg - - - - ${../../desktop/quickshell/assets/alpine/lake.jpg}"
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30,"dock":false,"idleScreenOffMins":0,"opticalEffects":false}''
-    ];
-    virtualisation = {
-      memorySize = 8192;
-      cores = 8;
-      graphics = true;
-      diskSize = 4096;
-      qemu.options = [ "-no-user-config" "-device virtio-vga,xres=1280,yres=800" ];
-    };
-    system.stateVersion = "26.05";
-  };
-  testScript = ''
-    import json
-    import shlex
-    import subprocess
-    import time
-    from contextlib import contextmanager
-    from pathlib import Path
-    from typing import Any
-
-    out = machine.out_dir
-    PLUGIN = "/etc/cybexos/titlebars.so"
-    # Rounded corners come out a little different each time they are redrawn: some
-    # sixty pixels. A shadow or a picture that stays is thousands.
-    NOISE = 300
-    results: dict[str, Any] = {}
-
-    machine.start()
-    machine.wait_for_unit("display-manager.service")
-    uid = machine.succeed("id -u tester").strip()
-    # The shell answers later on a busy host than on a computer: the limit for VM checks (cybexos-runtime).
-    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME=/home/tester DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus CYBEXOS_IPC_TIMEOUT=30"
-
-    def user(command):
-        return machine.succeed(f"runuser -u tester -- env {session} {command}")
-
-    def ipc(*call):
-        return user("cybexos-runtime ipc " + " ".join(call)).strip()
-
-    def hypr(*query):
-        return json.loads(user("hyprctl -i 0 -j " + " ".join(query)))
-
-    def lua(code):
-        """Runs it in Hyprland's configuration."""
-        answer = user("hyprctl -i 0 eval " + shlex.quote(code)).strip()
-        assert answer in ("ok", ""), (code, answer)
-
-    def ask(expression):
-        return user("hyprctl -i 0 repl " + shlex.quote(f"return tostring({expression})")).strip()
-
-    def wait(predicate, timeout=10, every=0.1):
-        deadline = time.monotonic() + timeout
-        while True:
-            value = predicate()
-            if value or time.monotonic() >= deadline:
-                return value
-            time.sleep(every)
-
-    def client(name) -> Any:
-        return next((c for c in hypr("clients") if c["class"] == name), None)
-
-    def box(name):
-        window = client(name)
-        return [*window["at"], *window["size"]]
-
-    def start(command, name):
-        user("hyprctl -i 0 dispatch " + shlex.quote(f'hl.dsp.exec_cmd("{command}")'))
-        assert wait(lambda: client(name), 40), hypr("clients")
-
-    def close(name):
-        lua(f'hl.dispatch(hl.dsp.window.close({{ window = wm.window("{name}") }}))')
-
-    def samples(name):
-        """[{at, x, y, w, h, speed, lift}], once the time is over."""
-        assert wait(lambda: ask(f'wm.rows["{name}"] ~= nil') == "true", 8), name
-        keys = ("at", "x", "y", "w", "h", "speed", "lift")
-        rows = [dict(zip(keys, map(float, line.split()))) for line in ask(f'wm.rows["{name}"]').splitlines()]
-        (out / f"{name}.json").write_text(json.dumps(rows))
-        return rows
-
-    def pace(rows, key="x", over=3.0):
-        """[(at, px a second)] over steps of about `over` ms."""
-        steps, last = [], rows[0]
-        for row in rows[1:]:
-            if row["at"] - last["at"] >= over:
-                steps.append((row["at"], (row[key] - last[key]) * 1000 / (row["at"] - last["at"])))
-                last = row
-        return steps
-
-    def jolt(rows, key="x"):
-        """The biggest change of pace from one step to the next. The spring's own
-        pull is part of it: about 2000 px a second in a step here."""
-        steps = pace(rows, key)
-        return max(abs(b[1] - a[1]) for a, b in zip(steps, steps[1:]))
-
-    # ---- pointer and pictures -------------------------------------------------
-    def send(*events):
-        assert machine.qmp_client is not None
-        arguments: Any = {"events": list(events)}
-        machine.qmp_client.send("input-send-event", arguments)
-
-    def move(x, y, pause=0.02):
-        def axis(name, value, extent):
-            return {"type": "abs", "data": {"axis": name, "value": max(0, min(32767, round(value * 32767 / (extent - 1))))}}
-        send(axis("x", x, 1280), axis("y", y, 800))
-        time.sleep(pause)
-
-    def button(down):
-        send({"type": "btn", "data": {"down": down, "button": "left"}})
-        time.sleep(0.05)
-
-    def key(name, down):
-        send({"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}})
-        time.sleep(0.05)
-
-    def dump(name) -> Path:
-        path = out / f"{name}.ppm"
-        machine.send_monitor_command(f"screendump {path}")
-        return path
-
-    def film(name, frames=26, every=0.02):
-        """Frames named by when they were taken, in milliseconds."""
-        for old in out.glob(f"{name}-[0-9]*.ppm"):
-            old.unlink()
-        begin = time.monotonic()
-        for number in range(frames):
-            time.sleep(max(0, begin + number * every - time.monotonic()))
-            dump(f"{name}-{round((time.monotonic() - begin) * 1000):04d}")
-
-    def pixels(path):
-        return path.read_bytes().split(b"\n", 3)[3]
-
-    def light(path, x, y, w, h):
-        """The mean brightness of that part of the screen, 0 to 255."""
-        data = pixels(path)
-        part = b"".join(data[(row * 1280 + x) * 3:(row * 1280 + x + w) * 3] for row in range(y, y + h))
-        return sum(part) / len(part)
-
-    def differs(a, b, top=48, bottom=712, left=0):
-        """How many pixels between the bar and the dock are not the same."""
-        first, second = pixels(a), pixels(b)
-        return sum(1 for i in range(top * 1280 * 3, bottom * 1280 * 3, 3) if i // 3 % 1280 >= left and first[i:i + 3] != second[i:i + 3] and any(abs(first[i + c] - second[i + c]) > 6 for c in range(3)))
-
-    failures: list[str] = []
-
-    @contextmanager
-    def step(name):
-        """A subtest; the others are judged too when one fails."""
-        try:
-            with subtest(name):
-                yield
-        except Exception as error:
-            failures.append(f"{name}: {error}")
-            for down in ("meta_l", "shift"):
-                key(down, False)
-            button(False)
-
-    # ---- the session ----------------------------------------------------------
-    machine.wait_until_succeeds(f"runuser -u tester -- env {session} systemctl --user is-active quickshell.service", timeout=600)
-    machine.wait_until_succeeds(f"runuser -u tester -- env {session} cybexos-runtime ipc welcome status", timeout=300)
-    assert wait(lambda: json.loads(ipc("welcome", "status"))["open"], 60)
-    ipc("welcome", "close")
-    assert wait(lambda: ipc("wallpaper", "set", "lake.jpg") == "ok", 10), ipc("wallpaper", "list")
-    compositor = machine.succeed("pgrep -u tester -f '[H]yprland.*--config' | head -n 1").strip()
-
-    def load(alone=True):
-        """The plugin and this test's own functions; a reload forgets them."""
-        assert wait(lambda: ask("type(hl.plugin.hyprbars.flight)") == "function", 10), "the plugin is not there"
-        lua('dofile("${helper}")')
-        if alone:
-            lua("wm.alone()")
-        lua('require("workspaces").set_layout(1, "floating")')
-
-    def alive(what):
-        time.sleep(0.5)
-        assert machine.succeed("pgrep -u tester -f '[H]yprland.*--config' | head -n 1").strip() == compositor, f"Hyprland went: {what}"
-        assert hypr("configerrors") in ([], [""], [{"errors": []}]), (what, hypr("configerrors"))
-        machine.log(f"window-motion: still there after {what}")
-
-    load()
-    for error in ("window_flight", "window_light", "pointer_shake", "workspaces"):
-        assert ask(f"__cybexos_{error}_error") == "nil", ask(f"__cybexos_{error}_error")
+  script = ''
     machine.log("animations: " + user("hyprctl -i 0 animations | grep -A5 -e windows -e workspaces | head -60"))
-    output = hypr("monitors")[0]["name"]
     start("${first}", "wm-first")
     lua('wm.place("wm-first", 60, 130, 520, 360)')
     # The guide's own notifications leave first.
@@ -462,7 +196,7 @@ in pkgs.testers.runNixOSTest {
         film("called-back", 26)
         rows = samples("called-back")
         assert [rows[-1][k] for k in "xywh"] == plain, rows[-1]
-        # Without a dock there, as before.
+        # With neither a dock nor a bar there, as before. (tiling-bar.py has the bar.)
         lua(f'wm.dock("{output}", {{}}); {window}.minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
         assert ask("wm.flying") == "0"
         time.sleep(0.6)
@@ -757,17 +491,5 @@ in pkgs.testers.runNixOSTest {
         lua(f'require("workspaces").restore("{address}"); cybexos_reduced_motion(false)')
         alive("Reduce motion")
 
-    # As frames they are gigabytes; most of one is the same as the next.
-    frames = sorted(path.name for path in out.glob("*.ppm"))
-    subprocess.run(["${pkgs.gnutar}/bin/tar", "-C", str(out), "-I", "${pkgs.zstd}/bin/zstd -3 --long=27 -T0", "--remove-files",
-                    "-cf", str(out / "frames.tar.zst"), *frames], check=True)
-    (out / "motion-results.json").write_text(json.dumps(results, indent=2) + "\n")
-    machine.log("window-motion results: " + json.dumps(results))
-    assert not failures, "\n".join(failures)
-    machine.fail("coredumpctl --no-pager list 2>/dev/null | grep -i hyprland")
-    compositor_log = machine.succeed("cat $(ls -t /run/user/*/hypr/*/hyprland.log | head -n 1) 2>/dev/null || true")
-    (out / "hyprland.log").write_text(compositor_log)
-    wrong = [line for line in compositor_log.splitlines() if ("ERR" in line or "CRIT" in line) and "aquamarine" not in line and any(word in line for word in ("hyprbars", "plugin", "lua", "Lua", "GL"))]
-    assert not wrong, wrong[:10]
   '';
-}
+})

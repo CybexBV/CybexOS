@@ -128,7 +128,7 @@ assert(removed == 2)
 test("the plugin offers the light, and the border no longer turns an invisible gradient", () => {
     const patch = fs.readFileSync(path.join(hypr, "titlebars-native-057.patch"), "utf8");
     assert.match(patch, /addLuaFunction\(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua\)/);
-    assert.match(patch, /appName\.cpp cybexosLight\.cpp\)/);
+    assert.match(patch, /^\+set\(SRC [^)]*\bcybexosLight\.cpp\b/m);
     // Finished, it draws nothing and asks for no frame.
     assert.match(patch, /if \(!m_progress \|\| !m_progress->isBeingAnimated\(\)\)\n\+    return;/);
     const look = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8");

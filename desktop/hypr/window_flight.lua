@@ -1,5 +1,6 @@
 -- Windows come out of the icon that was clicked, and go back into the dock
--- when they are minimized. The shell says where its icons are, through
+-- when they are minimized, or into the number of their workspace on the bar
+-- where there is no dock. The shell says where its icons are, through
 -- `hyprctl eval`; the titlebars plugin moves the window (cybexosFlight.cpp in
 -- titlebars-native-057.patch). This module only remembers the places.
 --
@@ -8,20 +9,23 @@
 --     layer = "qs-launcher", output = "DP-1", x =, y =, size =, edge = false })
 --   require("window_flight").dock("DP-1", { layer = "qs-dock", size =,
 --     icons = { ["0x55d0c0de"] = { x, y } } })
+--   require("window_flight").bar("DP-1", { layer = "qs-bar", size =,
+--     places = { [2] = { x, y } } })
 --
 -- An icon is known by its middle and its size, counted from the surface of the
 -- shell it is on: from its top left corner, or, for the dock and with `edge`,
 -- from the middle of its lower edge, which holds still while the dock grows.
 -- Hyprland knows where that surface is; the shell doesn't. Both also take
 -- { x =, y =, w =, h = } in global logical coordinates, as hyprctl reports
--- windows: started() instead of the last line, dock() for each address. Anything
+-- windows: started() instead of the last line, dock() for each address. The bar
+-- counts from its top left corner, for each workspace. Anything
 -- else than that does nothing: a wrong call may never show as an error in the
 -- configuration. Without the plugin, or with one that can't do this yet, and
 -- wherever animations are off (Reduce motion, Power saver, Game mode), windows
 -- open and minimize as Hyprland does it.
 local M = {}
 
-local MOST_STARTED, MOST_NAMES, MOST_WINDOWS, MOST_DOCKS = 6, 16, 256, 16
+local MOST_STARTED, MOST_NAMES, MOST_WINDOWS, MOST_DOCKS, MOST_WORKSPACES = 6, 16, 256, 16, 128
 local LONGEST_WAIT = 60 -- seconds
 local FARTHEST, LARGEST = 100000, 2000 -- logical pixels
 
@@ -30,7 +34,7 @@ if previous then
   for _, subscription in ipairs(previous.subscriptions) do subscription:remove() end
 end
 -- A config reload starts empty; the shell sends its places again.
-local state = { subscriptions = {}, started = {}, docks = {} }
+local state = { subscriptions = {}, started = {}, docks = {}, bars = {} }
 _G.__cybexos_window_flight = state
 
 -- hl.plugin.NAME creates a namespace for a plugin that isn't there, so ask the
@@ -158,12 +162,46 @@ function M.dock(output, windows)
   return true
 end
 
+-- Where the bar on that output shows each workspace now; it replaces what was
+-- there. Without places there is no bar.
+function M.bar(output, spec)
+  if type(output) ~= "string" or #output == 0 or #output > 128 then return false end
+  if spec ~= nil and type(spec) ~= "table" then return false end
+  spec = spec or {}
+  local places, size = spec.places, number(spec.size, 1, LARGEST)
+  if places ~= nil and (type(places) ~= "table" or type(spec.layer) ~= "string" or not size) then return false end
+  local spots, count = {}, 0
+  for id, value in pairs(places or {}) do
+    local x = type(value) == "table" and number(value[1], -FARTHEST, FARTHEST)
+    local y = type(value) == "table" and number(value[2], -FARTHEST, FARTHEST)
+    if math.type(id) == "integer" and x and y then
+      count = count + 1
+      if count > MOST_WORKSPACES then return false end
+      spots[id] = { layer = spec.layer, output = output, x = x, y = y, size = size }
+    end
+  end
+  state.bars[output] = nil
+  if count == 0 then return true end
+  local bars = 0
+  for _ in pairs(state.bars) do bars = bars + 1 end
+  if bars >= MOST_DOCKS then return false end
+  state.bars[output] = spots
+  return true
+end
+
 function M.place(window)
   local output = window and window.monitor
-  local dock = output and state.docks[type(output) == "string" and output or output.name]
-  local spot = dock and type(window.address) == "string" and dock[window.address:lower()]
-  if spot and spot.layer then return icon(spot, spot.x, spot.y, spot.size, true) end
-  return spot or nil
+  output = type(output) == "string" and output or output and output.name
+  if not output then return nil end
+  local dock = state.docks[output]
+  if dock then
+    local spot = type(window.address) == "string" and dock[window.address:lower()]
+    if spot and spot.layer then return icon(spot, spot.x, spot.y, spot.size, true) end
+    return spot or nil
+  end
+  local bar, workspace = state.bars[output], window.workspace
+  local spot = bar and workspace and bar[workspace.id]
+  return spot and icon(spot, spot.x, spot.y, spot.size, false) or nil
 end
 
 local function fly(window, how, from)
@@ -209,7 +247,7 @@ end
 state.subscriptions[1] = hl.on("window.open", M.opened)
 state.subscriptions[2] = hl.on("monitor.removed", function(monitor)
   local name = monitor and monitor.name
-  if name then state.docks[name] = nil end
+  if name then state.docks[name], state.bars[name] = nil, nil end
 end)
 
 return M

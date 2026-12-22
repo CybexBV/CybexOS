@@ -63,10 +63,16 @@ pinned grows in while the others move aside, and shrinks away when its last
 window closes. When you minimize a window, it shrinks into its app's icon, and
 the icon dips as it arrives; bring it back and it grows out of the icon again,
 to exactly where it was. A window you start from an icon grows out of that icon
-too. On a screen without a dock, a minimized window fades where it is. Reduce
-motion, power saver and Game mode keep the icons still and leave the flights
-out. The shell says where its icons are and `desktop/hypr/window_flight.lua`
-passes that on to the titlebars plugin, which draws the flight.
+too. Reduce motion, power saver and Game mode keep the icons still and leave
+the flights out. The shell says where its icons are and
+`desktop/hypr/window_flight.lua` passes that on to the titlebars plugin, which
+draws the flight.
+
+On a screen without a dock, as with Tiled and Scrolling, a minimized window
+goes into the number of its workspace on the bar. The number gets a dot for
+each window put away there, up to three; its tooltip counts them all. Click the
+number of the workspace you are on and the window you put away last grows out of
+it again, then the one before.
 
 - Click an app to open it, switch to its last-used window, or cycle through
   its windows when one is already focused.

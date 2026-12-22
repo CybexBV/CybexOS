@@ -127,6 +127,21 @@ function flightDock(output, size, places) {
         + ", icons = {" + icons.join(",") + "} })";
 }
 
+// Where the bar on an output shows each workspace (WindowFlights.qml), for the
+// windows minimized there while no dock is: `places` is [{ id, x, y }] from
+// the bar's top left corner. None: no bar there.
+function flightBar(output, size, places) {
+    var name = luaString(output), extent = luaNumber(size);
+    if (!name || !extent)
+        return "";
+    var spots = places.map(function(place) {
+        var id = regularWorkspaceId(place.id), x = luaNumber(place.x), y = luaNumber(place.y);
+        return id && x && y ? "[" + id + "]={" + x + "," + y + "}" : "";
+    }).filter(function(spot) { return spot !== ""; });
+    return 'require("window_flight").bar(' + name + ', { layer = "qs-bar", size = ' + extent
+        + ", places = {" + spots.join(",") + "} })";
+}
+
 // An app was started from an icon at `from`: { layer, output, x, y, size },
 // x and y its middle in that surface, or, with `edge`, from the middle of the
 // surface's lower edge. `whose` is DockHelpers.windowNames().
@@ -160,6 +175,11 @@ function desktopActivate(address) {
 function desktopMinimize(address) {
     var key = bareAddress(address);
     return key ? 'require("workspaces").minimize("0x' + key + '")' : "";
+}
+
+function desktopRestoreLast(workspace) {
+    var id = regularWorkspaceId(workspace);
+    return id ? 'require("workspaces").restore_last(' + id + ')' : "";
 }
 
 function desktopNew(monitor) {
@@ -226,6 +246,8 @@ var exported = {
     focusWorkspace: focusWorkspace,
     luaString: luaString,
     flightDock: flightDock,
+    flightBar: flightBar,
+    desktopRestoreLast: desktopRestoreLast,
     flightStarted: flightStarted,
     regularWorkspaceId: regularWorkspaceId,
     desktopFocus: desktopFocus,

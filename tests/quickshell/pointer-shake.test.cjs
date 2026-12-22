@@ -126,7 +126,7 @@ assert(__cybexos_pointer_shake == false and applied == 1)`);
     assert.equal(stored(JSON.stringify(H.merge({ pointerShake: false }), null, 2)), "false");
     assert.equal(stored('{"pointerShake": "no"}'), "true");
     const entry = fs.readFileSync(path.join(hypr, "hyprland.lua"), "utf8");
-    assert.match(entry, /"window_light", "pointer_shake" \}\) do\s+package\.loaded\[module\] = nil/);
+    assert.match(entry, /"pointer_shake"[^}]*\}\) do\s+package\.loaded\[module\] = nil/);
     assert.ok(entry.indexOf('pcall(require, "workspaces")') < entry.indexOf('pcall(require, "pointer_shake")'),
         "workspaces.lua loads the plugin first");
 });

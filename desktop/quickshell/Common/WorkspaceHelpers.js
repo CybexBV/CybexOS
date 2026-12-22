@@ -85,7 +85,8 @@ function parseSnapshot(text) {
             if (!address || !regularId(row.workspace))
                 throw new Error("invalid minimized window");
             return { address: address, workspace: row.workspace,
-                monitor: String(row.monitor || "").slice(0, 256) };
+                monitor: String(row.monitor || "").slice(0, 256),
+                order: Number.isInteger(row.order) && row.order > 0 ? row.order : 0 };
         });
         return {
             v: 1, mode: value.mode, defaultLayout: defaultLayout,
@@ -113,6 +114,19 @@ function workspace(snapshot, id) {
 function minimizedWindow(snapshot, address) {
     var key = addressKey(address);
     return snapshot && key ? snapshot.minimized.find(function(row) { return row.address === key; }) || null : null;
+}
+
+// How many windows are put away on that workspace. A group went as one: its
+// windows share their place in the order.
+function minimizedOn(snapshot, id) {
+    var seen = {}, count = 0;
+    (snapshot ? snapshot.minimized : []).forEach(function(row) {
+        if (row.workspace !== id || row.order > 0 && seen[row.order])
+            return;
+        seen[row.order] = true;
+        count++;
+    });
+    return count;
 }
 
 function occupied(workspace) {
@@ -189,6 +203,6 @@ var exported = { regularId: regularId, addressKey: addressKey, layout: layout, l
     numbered: numbered,
     commandSucceeded: commandSucceeded,
     parseSnapshot: parseSnapshot, monitor: monitor, workspace: workspace,
-    minimizedWindow: minimizedWindow, barEntries: barEntries, decorateOverview: decorateOverview };
+    minimizedWindow: minimizedWindow, minimizedOn: minimizedOn, barEntries: barEntries, decorateOverview: decorateOverview };
 if (typeof module !== "undefined" && module.exports)
     module.exports = exported;
