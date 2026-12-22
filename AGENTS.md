@@ -41,20 +41,27 @@
   `pyproject.toml`, `.shellcheckrc` and `.github/actionlint.yaml`) and the retired-name check
   `scripts/check_leftovers.py`. `tests/shell-checks` runs the QML lint and every
   headless shell test (Settings, Software, Software Update, Welcome, shortcuts, wallpapers and more).
-- **The full check** is the `nixos.yml` workflow on The Beast's runners: two jobs, about 52 minutes cold and
-  less once the runners' Nix cache holds earlier builds. A failing check runs once more before it counts.
-  The checks job runs the source tests, the linters and the shell tests and builds every flake check
+- **The full check** is the `nixos.yml` workflow on The Beast's runners: three jobs at once, about 30 minutes.
+  A failing check runs once more before it counts.
+  The source job runs the source tests, the linters and the shell tests; the checks job builds every flake check
   (`checks.x86_64-linux.*`, VM tests included). The image job installs this commit's ISO, plain and encrypted,
   then moves a VM on the previous release to this commit with that release's own updater
-  ([docs/releasing.md](docs/releasing.md#the-upgrade)). It runs only for a release: on the release commit before
+  ([docs/releasing.md](docs/releasing.md#the-upgrade)). It runs for a release: on the release commit before
   every beta (see Releases), which also covers everything merged since the last one. Ordinary fixes and changes land
-  on `main` without it, whatever paths they touch (owner's decision, 2026-11-26); pushes to `main` don't start it and
-  there is no nightly run. The Nixpkgs and vendor update workflows start it on their own branches (see Releases).
-  The one scheduled exception is the daily Arch canary, `arch-canary.yml` (owner's decision, 2026-12-19): it tests
-  Arch's moving repositories, not a NixOS release, and never starts `nixos.yml`. Start it with `gh workflow run nixos.yml --repo CybexBV/CybexOS --ref <branch>` and follow
-  it with `scripts/watch-full-check <run id>`, not `gh run watch`: it stops with exit 3 when a step runs far longer
-  than in the last passing run. Then look at that step's live log at once instead of waiting for the end. Never run
-  it on The Dragon.
+  on `main` without it, whatever paths they touch (owner's decision, 2026-11-26); pushes to `main` don't start it.
+  A new round keeps the VM, installation and upgrade results when only tests, notes or documentation changed
+  (owner's decision, 2026-12-22; `release/product.json` lists which files those are).
+  It also runs in the background (owner's decision, 2026-12-22): `idle-check.yml` starts it for `main` when nobody
+  waits for a check and The Beast is quiet, and keeps a `main-check` issue open while `main` fails. Never wait for
+  that run, and don't hold a landing for it. The Nixpkgs and vendor update workflows start it on their own branches
+  (see Releases).
+  The daily Arch canary, `arch-canary.yml` (owner's decision, 2026-12-19), is separate: it tests
+  Arch's moving repositories, not a NixOS release, and never starts `nixos.yml`.
+  `release/beta` starts and follows the full check for a release. Otherwise start it with
+  `gh workflow run nixos.yml --repo CybexBV/CybexOS --ref <branch>` and follow it with
+  `scripts/watch-full-check <run id>`, not `gh run watch`: it stops with exit 1 at the first failed step, and
+  with exit 3 when a step runs far longer than in the last passing run. Then act on that step's log at once instead
+  of waiting for the end. Never run it on The Dragon.
 
 ## Git workflow
 
@@ -105,20 +112,23 @@ worktree of it, not a workflow sub-agent or delegated task):
   - Rewrite `release/notes.md` in the shape the file already has: `# Cybex OS
     X.Y.Z`, one short paragraph per change that says what the person notices,
     then the closing line about ISO and qualification.
+  - Look for an open `main-check` issue (`gh issue list --label main-check`): what fails on `main` fails the release
+    too. Fix it first.
   - Commit `Prepare Cybex OS X.Y.Z release` on top of `main` (after merging
     what the release brings) and push it to a `release-X.Y.Z` branch, not to
-    `main`. Run the full check on that branch; one run covers the release
-    and the merged work. `release/publish` refuses a commit without a
-    passing dispatched `nixos.yml` run for that commit.
-    When it fails, fix forward and run it again.
-  - Once it passes, run `release/publish X.Y.Z` from a clean checkout of
-    `release-X.Y.Z` equal to its origin branch, then merge the branch into
-    `main` (`git merge --no-ff release-X.Y.Z`) and push `main`. Work that
-    landed on `main` during the check goes in the next release; it never
+    `main`.
+  - Run `release/beta X.Y.Z` from that branch, in the background, and wait for it. It starts the full check,
+    follows it, publishes to beta when it passes and merges the branch into `main`. One run covers the release
+    and the merged work; `release/publish` refuses a commit without a
+    passing dispatched `nixos.yml` run for that commit. The work goes on when your thread stops: run the same
+    command again to follow it, or with `--status`.
+  - Exit 1 means a step failed: it says which, with its log. Fix forward, commit, push and run the same command
+    again right away; don't wait for the rest of the run. A fix to a test alone keeps the other results.
+  - Work that landed on `main` during the check goes in the next release; it never
     forces another check.
     When it says the tag already exists at another commit, or the version
     is not newer than a published one, another session published first: take
-    the next version. When your own run failed after pushing the tag, run it
+    the next version. When your own run failed after pushing the tag, run `release/beta`
     again from the same commit: it finishes that release, including
     download.cybex.net's channels, which are what machines read.
 - `release/promote VERSION` moves a beta release to stable after a week on
@@ -144,6 +154,9 @@ worktree of it, not a workflow sub-agent or delegated task):
   - **Vendor updates** (`vendor-updates.yml`, daily): one
     `vendor-update` branch with a commit per verified pin update
     ([docs/releasing.md](docs/releasing.md#vendor-updates)).
+  - **Background check** (`idle-check.yml`, hourly; owner's decision, 2026-12-22): starts the full check for an
+    unchecked `main` when nobody waits for one, and opens or closes the `main-check` issue
+    ([docs/releasing.md](docs/releasing.md#the-background-check)). `release/beta` cancels it when a release starts.
   - **Arch canary** (`arch-canary.yml`, daily; owner's decision,
     2026-12-19): stages an Arch Linux update from today's mirror snapshot
     in a disposable VM. A failure sets the circuit-breaker `hold` flag in
