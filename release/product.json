@@ -1,0 +1,44 @@
+{
+  "about": "Which files are Cybex OS itself, for reusing full-check results (docs/releasing.md#what-a-new-round-reuses). A path names a file or a folder with everything in it. `not` lists what no installed system is made from: tests, documentation, the release tools; `but` what the packages take from those folders all the same. The flake's VM tests run machines built without `not`, so a commit that changes only those files leaves their results valid. `image` lists what the image job runs besides the product: its earlier result stands only when these are the same too.",
+  "not": [
+    ".fast-test.json",
+    ".gitattributes",
+    ".github",
+    ".gitignore",
+    ".shellcheckrc",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "SECURITY.md",
+    "arch/tests",
+    "docs",
+    "nix/tests",
+    "pyproject.toml",
+    "release/beta",
+    "release/notes.md",
+    "release/product.json",
+    "release/promote",
+    "release/publish",
+    "release/r2_manifest.py",
+    "release/sync-r2",
+    "release/vendor-branch",
+    "scripts",
+    "tests"
+  ],
+  "but": [
+    "nix/tests/desktop-runtime.py",
+    "scripts/build-symbols-font.py",
+    "scripts/nvidia-hardware-catalogue.py",
+    "tests/desktop-smoke",
+    "tests/lib"
+  ],
+  "image": [
+    ".github/workflows/nixos.yml",
+    "release/product.json",
+    "scripts/check-image-parity",
+    "scripts/full-check-image",
+    "scripts/qualify-installations",
+    "scripts/qualify-upgrade"
+  ]
+}

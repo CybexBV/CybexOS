@@ -30,6 +30,30 @@
           narHash = nixpkgs.lib.mkDefault (self.narHash or "unavailable");
         };
       };
+      # The checks' machines come from the product's own files, without the
+      # tests, the documentation and the release tools (release/product.json),
+      # and carry no commit: a commit that changes only those keeps every
+      # result, instead of running all VM tests again for a changed test.
+      # checks.system and the lifecycle test use the real module, whose updater
+      # compares the release with this source.
+      productFiles = nixpkgs.lib.importJSON ./release/product.json;
+      productSource = builtins.path {
+        name = "source";
+        path = self.outPath;
+        filter = path: type: let
+          relative = nixpkgs.lib.removePrefix (self.outPath + "/") path;
+          within = nixpkgs.lib.any (entry: relative == entry || nixpkgs.lib.hasPrefix (entry + "/") relative);
+          above = nixpkgs.lib.any (nixpkgs.lib.hasPrefix (relative + "/"));
+        in !(within productFiles.not) || within productFiles.but || (type == "directory" && above productFiles.but);
+      };
+      checkModule = {
+        imports = [ (productSource + "/nix/modules") ];
+        cybexos.release = {
+          version = nixpkgs.lib.mkDefault (nixpkgs.lib.trim (builtins.readFile ./VERSION));
+          revision = nixpkgs.lib.mkDefault "uncommitted";
+          narHash = nixpkgs.lib.mkDefault "unavailable";
+        };
+      };
     in {
       nixosModules = { default = module; cybexos = module; installer = ./nix/modules/installer.nix; };
       packages = each (system: let pkgs = import nixpkgs { inherit system; config.allowUnfree = true; }; in rec {
@@ -82,9 +106,9 @@
         };
         hardware-profiles = import ./nix/tests/hardware-profiles.nix { inherit nixpkgs system; };
         # An all-AMD laptop's initrd: no NVIDIA firmware, about 100 MB.
-        initrd-firmware = import ./nix/tests/initrd-firmware.nix { inherit nixpkgs pkgs module system; };
+        initrd-firmware = import ./nix/tests/initrd-firmware.nix { inherit nixpkgs pkgs system; module = checkModule; };
         xps-power-ordering = import ./nix/tests/xps-power-ordering.nix {
-          inherit nixpkgs pkgs module system;
+          inherit nixpkgs pkgs system; module = checkModule;
         };
         # Codex and Claude Code run, report their pins and offer what Ask Cybex uses.
         agent-clis = import ./nix/tests/agent-clis.nix {
@@ -96,7 +120,7 @@
         # VM/installer choices must not hide unsupported proprietary packages.
         product = (nixpkgs.lib.nixosSystem {
           inherit system;
-          modules = [ module ./nix/tests/machine.nix ({ lib, ... }: {
+          modules = [ checkModule ./nix/tests/machine.nix ({ lib, ... }: {
             cybexos.features = {
               proprietary = lib.mkForce true;
               steam = lib.mkForce true;
@@ -107,7 +131,7 @@
         nvidia-evaluation = pkgs.writeText "cybexos-nvidia-application-independence" (builtins.unsafeDiscardStringContext (
           (nixpkgs.lib.nixosSystem {
             inherit system;
-            modules = [ module ./nix/tests/machine.nix {
+            modules = [ checkModule ./nix/tests/machine.nix {
               cybexos.hardware.nvidia = true;
             } ];
           }).config.system.build.toplevel.drvPath));
@@ -116,7 +140,7 @@
         nvidia-kernels = pkgs.linkFarmFromDrvs "cybexos-nvidia-kernels"
           (nixpkgs.lib.concatMap (open: let config = (nixpkgs.lib.nixosSystem {
             inherit system;
-            modules = [ module ./nix/tests/machine.nix {
+            modules = [ checkModule ./nix/tests/machine.nix {
               cybexos.hardware = { nvidia = true; nvidiaOpen = open; };
             } ];
           }).config; in config.boot.extraModulePackages ++ [ config.hardware.nvidia.package ]) [ true false ]);
@@ -125,7 +149,7 @@
         # This remains a source/build check, never physical qualification.
         xps-system = (nixpkgs.lib.nixosSystem {
           inherit system;
-          modules = [ module ./nix/tests/machine.nix {
+          modules = [ checkModule ./nix/tests/machine.nix {
             cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = false; };
           } ];
         }).config.system.build.toplevel;
@@ -133,15 +157,15 @@
           inherit pkgs nixpkgs module inputSources;
           candidate = self.checks.${system}.system;
         };
-        boot = import ./nix/tests/boot.nix { inherit pkgs module; };
-        firmware = import ./nix/tests/firmware.nix { inherit pkgs module; };
-        hyprland-pointer = import ./nix/tests/hyprland-pointer.nix { inherit pkgs module; };
+        boot = import ./nix/tests/boot.nix { inherit pkgs; module = checkModule; };
+        firmware = import ./nix/tests/firmware.nix { inherit pkgs; module = checkModule; };
+        hyprland-pointer = import ./nix/tests/hyprland-pointer.nix { inherit pkgs; module = checkModule; };
         # The boot splash's hand-over when SDDM asks for a password, and logins not waiting for the network.
-        splash-handoff = import ./nix/tests/splash-handoff.nix { inherit pkgs module; };
+        splash-handoff = import ./nix/tests/splash-handoff.nix { inherit pkgs; module = checkModule; };
         # Shell first frame and power-profiles-daemon must never wait for network-online.target.
-        shell-startup = import ./nix/tests/shell-startup.nix { inherit pkgs module; };
+        shell-startup = import ./nix/tests/shell-startup.nix { inherit pkgs; module = checkModule; };
         # Print, Shift+Print and Alt+Print through Omasnap in a real Hyprland session.
-        screenshots = import ./nix/tests/screenshots.nix { inherit pkgs module; };
+        screenshots = import ./nix/tests/screenshots.nix { inherit pkgs; module = checkModule; };
         # Omasnap's, Omawrite's and Folio's own headless suites, which machines skip when they build them.
         omasnap = (pkgs.callPackage ./nix/packages/omasnap.nix {}).tests.smoke;
         omawrite = (pkgs.callPackage ./nix/packages/omawrite.nix {}).tests.suite;
@@ -150,34 +174,36 @@
         # skip when they build it too.
         voxtype = machine.config.cybexos.dictationPackage.overrideAttrs { doCheck = true; };
         # Installing apps leaves the shell and the assistant running; their own changes still reach them.
-        session-restarts = import ./nix/tests/session-restarts.nix { inherit pkgs module; };
+        session-restarts = import ./nix/tests/session-restarts.nix { inherit pkgs; module = checkModule; };
         # Settings -> Security -> Sudo without password: Polkit, the helper and real sudo.
-        passwordless-sudo = import ./nix/tests/passwordless-sudo.nix { inherit pkgs module; };
+        passwordless-sudo = import ./nix/tests/passwordless-sudo.nix { inherit pkgs; module = checkModule; };
         # Update history, build logs and the update steps that install nothing
         # without a password in the administrator's session.
-        update-records = import ./nix/tests/update-records.nix { inherit pkgs module; };
-        dictation = import ./nix/tests/dictation.nix { inherit pkgs module; };
+        update-records = import ./nix/tests/update-records.nix { inherit pkgs; module = checkModule; };
+        dictation = import ./nix/tests/dictation.nix { inherit pkgs; module = checkModule; };
         installer-power = import ./nix/tests/installer-power.nix { inherit pkgs; };
         lid-guard = import ./nix/tests/lid-guard.nix { inherit pkgs; };
         # Settings -> Appearance -> Pointer: a download, Hyprland and the next login.
-        pointer = import ./nix/tests/pointer.nix { inherit pkgs module; };
+        pointer = import ./nix/tests/pointer.nix { inherit pkgs; module = checkModule; };
         # The disk unlock screen, the lock screen and fastfetch in kitty.
         plymouth-unlock = import ./nix/tests/plymouth-unlock.nix { inherit pkgs; inherit (self.packages.${system}) plymouth; };
-        lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs module; };
+        lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs; module = checkModule; };
         # The login screen's theme in SDDM's own greeter, in every state it shows.
         login-screen = import ./nix/tests/login-screen.nix { inherit pkgs; theme = self.packages.${system}.sddm-theme; };
         # Every Settings page and preference, and Omarchy plugin packages, in the installed desktop.
-        settings-audit = import ./nix/tests/settings-audit.nix { inherit pkgs module; source = self; };
+        # Two halves of the pages, side by side: whole, it took eight minutes, twice as long as any other test.
+        settings-audit = import ./nix/tests/settings-audit.nix { inherit pkgs; module = checkModule; source = self; part = 1; };
+        settings-audit-2 = import ./nix/tests/settings-audit.nix { inherit pkgs; module = checkModule; source = self; part = 2; };
         # Spotify on a 2x display: the product wrapper selects native Wayland
         # without session hints; compare sharpness and pointer with explicit X11.
         wayland-scale = import ./nix/tests/wayland-scale.nix {
-          inherit module;
+          module = checkModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
         # 1Password with Google Chrome (the proprietary application choice) and
         # Brave Origin (from Software); the vendor-updates workflow runs it for Brave.
         browser-1password = import ./nix/tests/browser-1password.nix {
-          inherit module;
+          module = checkModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
       });

@@ -1152,10 +1152,18 @@ class Audit:
                 'advancedAudioWindow':True,'advancedNetworkWindow':True,
                 'settingsFileVisible':True,'wallpaperFolderVisible':True,'externalBrowserVisible':True}
 
-    def run(self, *, scalars=True):
+    # The full check runs the pages in two VMs side by side (nix/tests/settings-audit.nix):
+    # these in the first, every other page, new ones included, in the second. On
+    # 2026-12-21 they took 236 and 223 of the 459 seconds.
+    FIRST_PART = {'appearance', 'assistant', 'power', 'wallpaper', 'displays', 'touchpad'}
+
+    def run(self, *, scalars=True, part=0):
         self.test('one managed shell before audit', self.guard)
         # Every page, and the second views of the tabbed ones.
         pages = self.evaluate('Settings.validPages') + ['shortcuts', 'recovery', 'storage', 'dictation']
+        assert self.FIRST_PART <= set(pages), 'FIRST_PART names pages Settings does not have: ' + str(self.FIRST_PART - set(pages))
+        if part:
+            pages = [page for page in pages if (page in self.FIRST_PART) == (part == 1)]
         for page in pages:
             if self.test('page: '+page, lambda page=page:self.inventory(page)) and scalars:
                 rows = self.report['pages'][page]
@@ -1180,6 +1188,7 @@ def main():
     parser.add_argument('--inventory-only',action='store_true')
     parser.add_argument('--prepare',action='store_true',help='Install test instrumentation in the disposable guest only')
     parser.add_argument('--suite',choices=['preferences','extended','all'],default='preferences')
+    parser.add_argument('--part',type=int,choices=[1,2],default=0,help='Only this half of the pages (default: all)')
     parser.add_argument('--only',choices=EXTENDED+['late_credentials'],action='append',help='Run selected extended cases')
     args=parser.parse_args()
     audit=Audit(args.report)
@@ -1189,7 +1198,7 @@ def main():
         methods=args.only
     else:
         if args.suite in ['preferences','all']:
-            audit.run(scalars=not args.inventory_only)
+            audit.run(scalars=not args.inventory_only, part=args.part)
         methods=EXTENDED if args.suite in ['extended','all'] else []
     for method in methods:
         audit.test(method,getattr(audit,method))

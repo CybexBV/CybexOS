@@ -74,8 +74,9 @@ COVERS = {
     'plymouth-unlock': ('desktop/plymouth/**',),
     # The installed-desktop audits it runs: every Settings page and preference
     # and the test-only IPC target they inject, then Omarchy plugin packages.
-    'settings-audit': ('tests/settings-runtime.py', 'tests/omarchy-runtime.py',
-                       'tests/qml/settings-audit-ipc.fragment'),
+    'settings-audit': ('tests/settings-runtime.py', 'tests/qml/settings-audit-ipc.fragment'),
+    'settings-audit-2': ('tests/settings-runtime.py', 'tests/omarchy-runtime.py',
+                         'tests/qml/settings-audit-ipc.fragment'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
     # The lid policy's module and its guard's package, with real logind.
@@ -105,13 +106,13 @@ def matches(pattern, path):
 
 
 def vm_tests(root=ROOT):
-    """Map each VM test's file in nix/tests to its flake check's name."""
+    """Map each VM test's file in nix/tests to the names of its flake checks."""
     flake = (root / 'flake.nix').read_text()
     tests = {}
     for name, stem in re.findall(r'^\s*([\w-]+) = import \./nix/tests/([\w-]+)\.nix', flake, re.M):
         path = f'nix/tests/{stem}.nix'
         if 'runNixOSTest' in (root / path).read_text():
-            tests[path] = name
+            tests.setdefault(path, []).append(name)
     return tests
 
 
@@ -120,10 +121,10 @@ def changed_tests(files, root=ROOT):
     chosen = set()
     for path in files:
         if path in tests:
-            chosen.add(tests[path])
+            chosen.update(tests[path])
         elif path.startswith('nix/tests/'):
             helper = Path(path).name
-            chosen.update(name for test, name in tests.items() if helper in (root / test).read_text())
+            chosen.update(name for test, names in tests.items() if helper in (root / test).read_text() for name in names)
         chosen.update(name for name, patterns in COVERS.items() if any(matches(p, path) for p in patterns))
     return sorted(chosen)
 
