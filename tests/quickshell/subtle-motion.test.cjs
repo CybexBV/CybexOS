@@ -137,6 +137,7 @@ test("the plugin offers the light, and the border no longer turns an invisible g
 
 test("Settings sends Reduce motion and Optical effects to the compositor together", () => {
     const settings = read("Common/Settings.qml");
+    assert.match(settings, /if \(typeof applyMotion === "function"\)\s+applyMotion\(\);/, "also once the file is read");
     const expression = settings.match(/readonly property string motionCommand: ([^]*?)\n    property/)[1];
     const command = (reducedMotion, opticalEffects, highContrast) =>
         new Function("reducedMotion", "opticalEffects", "highContrast", `return ${expression};`)(

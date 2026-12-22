@@ -26,6 +26,19 @@ import "Common/DockHelpers.js" as DockHelpers
 PanelWindow {
     id: root
 
+    // An icon 1.28 times as bright, with black still black. It exists only
+    // while it is active.
+    component BrighterCopy: Loader {
+        id: copy
+        required property Item original
+
+        sourceComponent: MultiEffect {
+            source: copy.original
+            contrast: 0.28
+            brightness: 0.14
+        }
+    }
+
     required property var modelData
 
     // Move only the images. Hit areas and running indicators stay put, even
@@ -426,6 +439,7 @@ PanelWindow {
                             Item {
                                 id: iconBody
                                 anchors.fill: parent
+                                readonly property bool brightens: card.gpuReady && (item.starting || breath.running)
 
                                 IconImage {
                                     id: appIcon
@@ -449,26 +463,14 @@ PanelWindow {
                                     }
                                 }
 
-                                // A brighter copy over the icon. It exists only
-                                // while the app starts, and its picture is drawn
-                                // once: only its opacity moves.
-                                Item {
+                                // Drawn once: only its opacity moves.
+                                BrighterCopy {
                                     id: brighter
                                     anchors.fill: appIcon
                                     scale: appIcon.scale
                                     opacity: 0
-
-                                    Loader {
-                                        anchors.fill: parent
-                                        active: card.gpuReady && (item.starting || breath.running)
-                                        sourceComponent: MultiEffect {
-                                            source: appIcon
-                                            // Together 1.28 times as bright,
-                                            // with black still black.
-                                            contrast: 0.28
-                                            brightness: 0.14
-                                        }
-                                    }
+                                    original: appIcon
+                                    active: iconBody.brightens
                                 }
                             }
 

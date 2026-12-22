@@ -1013,8 +1013,8 @@ Singleton {
         applyScrollFactor();
         applyGlassEffect();
         applyPointerHiding();
-        if (typeof applyReducedMotion === "function")
-            applyReducedMotion();
+        if (typeof applyMotion === "function")
+            applyMotion();
         writePromptIcon();
         if (retainPending && !newerSchema) {
             migrationPending = false;
