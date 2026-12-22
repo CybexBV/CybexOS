@@ -23,6 +23,12 @@
 # On that probe window, the light round a new window that the titlebars plugin
 # draws (desktop/hypr/window_light.lua): it plays, and moves nothing.
 #
+# Shaking the pointer (desktop/hypr/pointer_shake.lua) makes it large, crisp
+# and with its tip where the pointer points, also on a turned display at 125%,
+# and then normal again. An ordinary fast move, a held button, Reduce motion
+# and the switch in Settings keep it as it is. The switch, another theme, a
+# changed display and the plugin leaving end it halfway.
+#
 # First, the welcome guide's Connect step on the same session: a stand-in
 # 1Password (a terminal window of its app id) must make the guide step
 # aside on Hyprland's openwindow event and return on its closewindow event,
@@ -128,6 +134,7 @@ in pkgs.testers.runNixOSTest {
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
   globalTimeout = 600;
+  extraPythonPackages = p: [ p.pillow ];
   nodes.machine = { lib, ... }: {
     imports = [ module ];
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
@@ -164,6 +171,8 @@ in pkgs.testers.runNixOSTest {
     import shlex
     import time
     from typing import Any
+
+    from PIL import Image, ImageChops
 
     QML_ERRORS = re.compile(r"TypeError|ReferenceError|Binding loop|is not a type|Type \w+ unavailable"
                             r"|Cannot assign|Unable to assign|Illegal method name|Failed to load configuration")
@@ -495,6 +504,176 @@ in pkgs.testers.runNixOSTest {
     assert window_light() == "false"
     user("hyprctl -i 0 eval 'cybexos_optical_effects(true)'")
 
+    # ---- shake to find the pointer ------------------------------------------------
+    # Beside the probe, on the wallpaper, where the pointer is an arrow.
+    def evaluate(code):
+        user("hyprctl -i 0 eval " + shlex.quote(code))
+
+    def shaking():
+        """The plugin's word: (on, how large the pointer is now, how often it grew)."""
+        on, size, times = user("hyprctl -i 0 repl " + shlex.quote(
+            'local s = hl.plugin.hyprbars.pointer_shake() '
+            'return ("%s %.2f %d"):format(tostring(s.enabled), s.size, s.times)')).split()
+        return on == "true", float(size), int(times)
+
+    def shake(spot, swings=8, pause=0.06, width=80):
+        for i in range(swings):
+            move(spot[0] + (width if i % 2 else 0), spot[1], pause)
+        move(*spot)
+
+    def screen(name):
+        machine.screenshot(name)
+        return Image.open(out / f"{name}.png").convert("RGB")
+
+    def difference(before, now, box):
+        """The box around everything that differs clearly inside `box`."""
+        found = ImageChops.difference(before.crop(box), now.crop(box)).convert("L").point(lambda v: 255 if v > 40 else 0).getbbox()
+        return found and (found[0] + box[0], found[1] + box[1], found[2] + box[0], found[3] + box[1])
+
+    def still(what):
+        time.sleep(0.4)
+        on, size, times = shaking()
+        assert size == 1 and times == grown, f"{what}: size {size}, grew {times - grown} times"
+
+    SPOT = (60, 420)
+    AROUND = (0, 340, 195, 580)
+    TUNED = 'local s = require("pointer_shake") s.tuning.hold = %d s.apply()'
+    assert shaking()[0], user("hyprctl -i 0 repl 'return __cybexos_pointer_shake_error'")
+    move(*BESIDE, 1)
+    clear = screen("shake-clear")
+    move(*SPOT, 1)
+    rest = screen("shake-rest")
+    grown = shaking()[2]
+
+    # What isn't a shake: one fast sweep and back, and to and fro at leisure.
+    for x in [*range(60, 1200, 120), *range(1200, 60, -120)]:
+        move(x, 420, 0.012)
+    still("a fast move")
+    shake(SPOT, swings=6, pause=0.35)
+    still("to and fro at leisure")
+    # A held button: text being selected in the probe.
+    move(*BESIDE, 0.2)
+    button(True)
+    shake(BESIDE)
+    still("a held button")
+    button(False, 0.8)
+
+    # A shake: large for a moment, then exactly as before.
+    move(*SPOT, 1)
+    shake(SPOT)
+    assert wait(lambda: shaking()[2] == grown + 1, 2, 0.05), shaking()
+    assert wait(lambda: shaking()[1] == 1, 3, 0.05), shaking()
+    time.sleep(0.3)
+    assert difference(rest, screen("shake-after"), AROUND) is None, "the pointer is not as it was"
+
+    # Held large to be looked at: 3.6 times the 24 px arrow, its tip where the
+    # pointer points. The arrow fills most of its picture's height.
+    def large(name, before, around):
+        assert wait(lambda: abs(shaking()[1] - 3.6) < 0.01, 3, 0.05), shaking()
+        box = difference(before, screen(name), around)
+        machine.log(f"{name}: drawn in {box}")
+        assert box, name
+        return box
+
+    evaluate(TUNED % 4000)
+    shake(SPOT)
+    box = large("shake-large", clear, AROUND)
+    assert abs(box[0] - SPOT[0]) <= 4 and abs(box[1] - SPOT[1]) <= 4 and 65 < box[3] - box[1] < 90, box
+    # It follows the pointer into the window, where the app then asks for
+    # another shape: that one is large at once.
+    move(*BESIDE, 0.5)
+    assert shaking()[1] > 3.5, shaking()
+    assert difference(clear, screen("shake-large-window"), AROUND) is None, "it left something behind"
+    terminal = machine.succeed("ps -o tty= -p $(pgrep -f '[c]ybexos-pointer-probe.py' | tail -n 1)").strip()
+    machine.succeed(f"printf '\\033]22;text\\033\\\\' > /dev/{terminal}")
+    # kitty hides its pointer a second after the last movement.
+    move(BESIDE[0] + 4, BESIDE[1], 0.2)
+    move(*BESIDE, 0.2)
+    box = large("shake-large-text", rest, (250, 140, 400, 330))
+    assert box[0] < BESIDE[0] - 5 and box[1] < BESIDE[1] - 20 and box[3] > BESIDE[1] + 20, box
+    # Turned off halfway, it is normal at once.
+    evaluate("cybexos_pointer_shake(false)")
+    grown = shaking()[2]
+    assert shaking() == (False, 1, grown), shaking()
+    machine.succeed(f"printf '\\033]22;\\033\\\\' > /dev/{terminal}")
+    evaluate("cybexos_pointer_shake(true)")
+
+    # The switch, as Settings reads it from its file and sends it on.
+    def store(value):
+        user("${python} -c " + shlex.quote(
+            "import json, os; path = '/home/tester/.config/cybexos/shell.json'; settings = json.load(open(path)); "
+            f"settings['pointerShake'] = {value}; json.dump(settings, open(path + '.new', 'w')); os.replace(path + '.new', path)"))
+        assert wait(lambda: shaking()[0] == value, 10), (value, shaking())
+    store(False)
+    shake(SPOT)
+    still("turned off in Settings")
+    store(True)
+
+    # Another theme, halfway: normal again, in the new theme.
+    evaluate(TUNED % 1000)
+    move(*SPOT, 0.5)
+    shake(SPOT)
+    assert wait(lambda: shaking()[1] > 3.5, 3, 0.05), shaking()
+    user("hyprctl -i 0 setcursor Bibata-Modern-Classic 24")
+    assert wait(lambda: shaking()[1] == 1, 6, 0.1), shaking()
+    time.sleep(0.3)
+    assert difference(rest, screen("shake-theme"), AROUND), "still the old theme's pointer"
+    user("hyprctl -i 0 setcursor Adwaita 24")
+    time.sleep(0.5)
+    assert difference(rest, screen("shake-theme-back"), AROUND) is None, "the pointer is not as it was"
+
+    # A lock, halfway: normal at once, and no shake while locked.
+    evaluate(TUNED % 4000)
+    shake(SPOT)
+    assert wait(lambda: shaking()[1] > 3.5, 3, 0.05), shaking()
+    grown = shaking()[2]
+    user("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"hyprlock\")'")
+    assert wait(lambda: hypr("locked")["locked"], 10, 0.05), hypr("locked")
+    assert wait(lambda: shaking()[1] == 1, 1, 0.05), shaking()
+    time.sleep(1)
+    shake(SPOT)
+    still("locked")
+    machine.succeed("pkill -USR1 -u tester hyprlock")
+    assert wait(lambda: not hypr("locked")["locked"], 10), hypr("locked")
+    time.sleep(1)
+
+    # The display turned a quarter at 125%, halfway: normal at once. Shaken
+    # there, it is as large and points at the same place.
+    move(*SPOT, 0.5)
+    shake(SPOT)
+    assert wait(lambda: shaking()[1] > 3.5, 3, 0.05), shaking()
+    def arrange(scale, transform):
+        evaluate(f'hl.monitor({{ output = "{monitor["name"]}", mode = "preferred", position = "0x0", scale = {scale}, transform = {transform} }})')
+        assert wait(lambda: (lambda m: abs(m["scale"] - scale) < 0.01 and m["transform"] == transform)(hypr("monitors")[0]), 10)
+    arrange(1.25, 1)
+    assert wait(lambda: shaking()[1] == 1, 1, 0.05), shaking()
+    width, height = 640, 1024
+    time.sleep(2)
+    move(20, 1000, 1)
+    turned = screen("shake-turned-clear")
+    move(300, 500, 0.5)
+    shake((300, 500))
+    # On the panel as it is wired, the desktop's top is at its left.
+    box = large("shake-turned", turned, (560, 280, 800, 470))
+    tip = (500 * 1.25, 800 - 300 * 1.25)
+    assert abs(box[0] - tip[0]) <= 5 and abs(box[3] - tip[1]) <= 5 and 80 < box[2] - box[0] < 112, (box, tip)
+    arrange(1, 0)
+    width, height = 1280, 800
+    time.sleep(2)
+    evaluate(TUNED % 320)
+    if {key: probe_window()[key] for key in placed} != placed:
+        user("${arrangeProbe}")
+        time.sleep(1)
+
+    # Reduce motion.
+    grown = shaking()[2]
+    evaluate("cybexos_reduced_motion(true)")
+    shake(SPOT)
+    still("Reduce motion")
+    evaluate("cybexos_reduced_motion(false)")
+    assert click_reaches_probe(BESIDE), probe_log()
+    machine.log("pointer-shake: passed")
+
     # Put away, it takes nothing: keys and a click where it would open reach
     # the window.
     hidden: dict[str, Any] = {"keysReachWindow": keys_reach_probe(),
@@ -722,6 +901,20 @@ in pkgs.testers.runNixOSTest {
     policies = json.loads(machine.succeed("cat /etc/firefox/policies/policies.json"))["policies"]
     assert policies["Preferences"]["widget.use-xdg-desktop-portal.file-picker"] == {"Value": 1, "Status": "default"}, policies
     machine.log("open-dialogs: passed")
+
+    # ---- the plugin leaves while the pointer is large ------------------------------
+    # Hyprland goes on, with its own pointer.
+    move(*SPOT, 1)
+    before = screen("shake-unload-before")
+    evaluate(TUNED % 4000)
+    shake(SPOT)
+    assert wait(lambda: shaking()[1] > 3.5, 3, 0.05), shaking()
+    compositor = machine.succeed("pgrep -u tester -f '[H]yprland.*--config' | head -n 1")
+    user("hyprctl -i 0 plugin unload /etc/cybexos/titlebars.so")
+    time.sleep(2)
+    assert machine.succeed("pgrep -u tester -f '[H]yprland.*--config' | head -n 1") == compositor
+    assert difference(before, screen("shake-unloaded"), AROUND) is None, "the pointer stayed large"
+    machine.log("pointer-shake unload: passed")
 
     log = shell_journal()
     # The whole log is kept; the Assistant's own files must be clean.

@@ -308,6 +308,17 @@ without Apply, and the next login starts with it.
   Hyprland's limit is 20) are Hyprland's `cursor:hide_on_key_press` and
   `cursor:inactive_timeout`. `looknfeel.lua` reads them from `shell.json` as the
   compositor starts. Settings applies a change through `hyprctl eval`.
+- **Shake to find the pointer** (`pointerShake`, on by default). Shake the
+  mouse sideways, up and down or diagonally, and the pointer grows to 3.6 times
+  its size, then shrinks back. The titlebars plugin watches for it
+  (`cybexosShake.cpp` in `desktop/hypr/titlebars-native-057.patch`); at rest it
+  runs no timer and draws nothing. `desktop/hypr/pointer_shake.lua` holds the
+  numbers: what counts as a shake, the size and the times. It keeps still while
+  a button is held, for touch and pens, while an app holds or hides the pointer,
+  on the lock screen, and with Reduce motion, Power saver or Game mode on. The
+  large pointer is the theme's largest picture (96 pixels for most), so on a
+  display at 200% it is a little softer. An app that draws a pointer of its own
+  gets the theme's arrow while it is large.
 - **Limits.**
   - Applications that let Hyprland draw their pointer change at once. One
     exception: Hyprland keeps the image already on screen until a surface sets

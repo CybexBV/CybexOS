@@ -54,7 +54,7 @@ The stable top-level setting families are:
   `idleSuspendBatteryOnly`, and the stay-awake state `idleInhibitMode` and
   `idleInhibitUntilMs`.
 - Pointer: `pointerTheme`, `pointerSize`, `pointerLeftHanded`,
-  `pointerHideTyping` and `pointerHideIdle`.
+  `pointerHideTyping`, `pointerHideIdle` and `pointerShake`.
 - Notifications: the `notif*` keys: do not disturb, quiet hours, duration,
   position, density, icons, progress, body-line limit, history and grouping.
 - Composite layout: `drawerTabs`, `drawerOverview`, `drawerHover`,

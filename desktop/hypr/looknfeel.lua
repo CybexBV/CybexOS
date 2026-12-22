@@ -66,6 +66,19 @@ local function persisted_pointer()
 end
 local pointer_hide_typing, pointer_hide_idle = persisted_pointer()
 
+-- Settings -> Appearance -> Pointer -> Shake to find the pointer, on unless
+-- turned off. pointer_shake.lua hands it to the plugin once that is loaded.
+local function persisted_pointer_shake()
+  local contents = read_shell_json(false)
+  return not contents or contents:match('[,{]%s*"pointerShake"%s*:%s*(%a+)') ~= "false"
+end
+function cybexos_pointer_shake(enabled)
+  _G.__cybexos_pointer_shake = enabled == true
+  local shake = package.loaded["pointer_shake"]
+  if type(shake) == "table" then shake.apply() end
+end
+cybexos_pointer_shake(persisted_pointer_shake())
+
 local function persisted_reduced_motion()
   local contents = read_shell_json(false)
   if not contents then return false end

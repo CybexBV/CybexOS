@@ -1,10 +1,11 @@
 --- a/main.cpp
 +++ b/main.cpp
-@@ -22,0 +23,3 @@
+@@ -22,0 +23,4 @@
 +#include "cybexosBuildId.hpp"
 +#include "cybexosLight.hpp"
++#include "cybexosShake.hpp"
 +
-@@ -142,0 +146,13 @@
+@@ -142,0 +147,13 @@
 +// Configuration/theme hooks can replace the complete button set without
 +// accumulating duplicates or retaining textures from the previous theme.
 +static int clearOmarchyFloatingLuaButtons(lua_State *L) {
@@ -18,27 +19,31 @@
 +  return 0;
 +}
 +
-@@ -143,0 +160,5 @@
+@@ -143,0 +161,5 @@
 +  // A Nixpkgs rebuild may keep the source/API hash while changing
 +  // the executable ABI. Never enter plugin state against another ELF build.
 +  if (cybexosHyprlandBuildId() != CYBEXOS_HYPRLAND_BUILD_ID)
 +    throw std::runtime_error("[hyprbars] Nixpkgs Hyprland build ID mismatch; rebuild native titlebars");
 +
-@@ -228,0 +250,2 @@
+@@ -228,0 +251,3 @@
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "clear_buttons", ::clearOmarchyFloatingLuaButtons);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua);
-@@ -249,0 +273 @@
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "pointer_shake", ::cybexosShakeLua);
+@@ -249,0 +275,2 @@
 +  cybexosLightExit();
++  cybexosShakeExit();
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11 +11 @@
 -set(SRC main.cpp barDeco.cpp BarPassElement.cpp appName.cpp)
-+set(SRC main.cpp barDeco.cpp BarPassElement.cpp appName.cpp cybexosLight.cpp)
++set(SRC main.cpp barDeco.cpp BarPassElement.cpp cybexosShake.cpp appName.cpp cybexosLight.cpp)
 @@ -20,0 +21,4 @@
 +if(NOT CYBEXOS_HYPRLAND_BUILD_ID MATCHES "^[0-9a-f]+$")
 +  message(FATAL_ERROR "CYBEXOS_HYPRLAND_BUILD_ID must identify the installed Nixpkgs Hyprland executable")
 +endif()
 +target_compile_definitions(titlebars PRIVATE CYBEXOS_HYPRLAND_BUILD_ID="${CYBEXOS_HYPRLAND_BUILD_ID}")
+@@ -29,0 +34 @@
++  xcursor
 --- /dev/null
 +++ b/cybexosBuildId.hpp
 @@ -0,0 +1,44 @@
@@ -428,3 +433,442 @@
 +}
 +
 +void cybexosLightExit() { g_pHyprRenderer->context().m_pass.removeAllOfType("CCybexosLightGlow"); }
+--- /dev/null
++++ b/cybexosShake.hpp
+@@ -0,0 +1,13 @@
++// Cybex OS shake to find the pointer. SPDX-License-Identifier: MIT
++//
++// Shake the mouse and the pointer grows for a moment, then shrinks back.
++//   hl.plugin.hyprbars.pointer_shake({ enabled = , turns = , within = ,
++//     swing = , size = , grow = , hold = , shrink = })   sets it up
++//   hl.plugin.hyprbars.pointer_shake()   { enabled = , size = , times = }
++// desktop/hypr/pointer_shake.lua holds the numbers and says what they mean.
++#pragma once
++
++struct lua_State;
++
++int cybexosShakeLua(lua_State *);
++void cybexosShakeExit();
+--- /dev/null
++++ b/cybexosShake.cpp
+@@ -0,0 +1,420 @@
++// Cybex OS shake to find the pointer. SPDX-License-Identifier: MIT
++//
++// The large pointer is an ordinary cursor image, handed to Hyprland's own
++// pointer manager in place of the one it had: Hyprland keeps the tip where the
++// pointer points, on every output, scale and rotation, and repaints only the
++// old and the new place. While it is large Hyprland draws it itself (a cursor
++// plane is often too small for it, and would switch halfway). Hyprland's
++// renderer remembers which cursor the app under the pointer asked for, so
++// putting that back is all it takes to end.
++#define WLR_USE_UNSTABLE
++
++#define Time XTime__ // Hyprland has a namespace of that name
++#include <X11/Xcursor/Xcursor.h>
++#undef Time
++#undef None
++#undef Bool
++#undef Status
++#undef Success
++
++#include "cybexosShake.hpp"
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <cmath>
++#include <cstdlib>
++#include <memory>
++#include <string>
++#include <vector>
++
++#include <hyprland/src/animation/AnimationManager.hpp>
++#include <hyprland/src/config/ConfigValue.hpp>
++#include <hyprland/src/config/lua/bindings/LuaBindingsInternal.hpp>
++#include <hyprland/src/event/EventBus.hpp>
++#include <hyprland/src/helpers/AnimatedVariable.hpp>
++#include <hyprland/src/managers/SessionLockManager.hpp>
++#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
++#include <hyprland/src/managers/input/InputManager.hpp>
++#include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/pointer/PointerManager.hpp>
++#include <hyprland/src/pointer/cursor/CursorManager.hpp>
++#include <hyprland/src/protocols/core/Compositor.hpp>
++#include <hyprland/src/protocols/core/Seat.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
++#include <hyprutils/animation/AnimationConfig.hpp>
++#include <hyprutils/animation/BezierCurve.hpp>
++
++extern "C" {
++#include <lauxlib.h>
++#include <lua.h>
++}
++
++namespace {
++using Clock = std::chrono::steady_clock;
++using Millis = std::chrono::milliseconds;
++
++constexpr double TREMOR = 3; // px back that are no turn: a hand is never quite still
++constexpr size_t MOST_TURNS = 16;
++
++struct STuning {
++  int turns = 0;     // changes of direction that make a shake ...
++  Millis within{0};  // ... inside this time ...
++  double swing = 0;  // ... each after a swing of at least this many logical px
++  double size = 0;   // how many times larger the pointer gets
++  Millis grow{0}, hold{0}, shrink{0};
++};
++
++// The pointer theme and size in use, which Hyprland keeps to itself. An
++// explicit instantiation may name a private member.
++template <typename Tag, typename Tag::Type Member> struct SPeek {
++  friend typename Tag::Type peek(Tag) { return Member; }
++};
++struct STheme {
++  using Type = std::string Pointer::Cursor::CCursorManager::*;
++  friend Type peek(STheme);
++};
++struct SSize {
++  using Type = int Pointer::Cursor::CCursorManager::*;
++  friend Type peek(SSize);
++};
++template struct SPeek<STheme, &Pointer::Cursor::CCursorManager::m_theme>;
++template struct SPeek<SSize, &Pointer::Cursor::CCursorManager::m_size>;
++
++// One direction of the pointer's movement, sideways or up and down.
++class CSwings {
++public:
++  // Whether the pointer just turned round after a swing of `least` or more.
++  bool turned(double at, double least) {
++    if (m_heading == 0) {
++      if (!m_started) {
++        m_started = true;
++        m_from = at;
++      } else if (std::abs(at - m_from) > TREMOR) {
++        m_heading = at > m_from ? 1 : -1;
++        m_furthest = at;
++      }
++      return false;
++    }
++    if ((at - m_furthest) * m_heading >= 0) {
++      m_furthest = at;
++      return false;
++    }
++    if (std::abs(at - m_furthest) <= TREMOR)
++      return false;
++    const double SWING = std::abs(m_furthest - m_from);
++    m_from = m_furthest;
++    m_furthest = at;
++    m_heading = -m_heading;
++    return SWING >= least;
++  }
++
++  // Counts a turn; whether it is the last one a shake needs.
++  bool shaken(Clock::time_point now, const STuning &tuning) {
++    m_turns[m_count++ % MOST_TURNS] = now;
++    return m_count >= size_t(tuning.turns) && now - m_turns[(m_count - tuning.turns) % MOST_TURNS] <= tuning.within;
++  }
++
++  void forget() { m_count = 0; }
++
++private:
++  bool m_started = false;
++  int m_heading = 0;
++  double m_from = 0, m_furthest = 0;
++  std::array<Clock::time_point, MOST_TURNS> m_turns;
++  size_t m_count = 0;
++};
++
++int g_times = 0; // how often the pointer grew since the plugin loaded
++
++class CShake {
++public:
++  CShake() {
++    m_timer = makeShared<CEventLoopTimer>(std::nullopt, [this](SP<CEventLoopTimer>, void *) { onTimer(); }, nullptr);
++    g_pEventLoopManager->addTimer(m_timer);
++    m_move = Event::bus()->m_events.input.mouse.move.listen([this](const Vector2D &at, Event::SCallbackInfo &) { onMove(at); });
++  }
++
++  ~CShake() {
++    stop();
++    g_pEventLoopManager->removeTimer(m_timer);
++  }
++
++  STuning m_tuning;
++
++  double zoom() const { return m_large ? m_zoom : 1; }
++
++private:
++  // Every movement of the pointer comes by here: a few comparisons.
++  void onMove(const Vector2D &at) {
++    const bool SIDEWAYS = m_sideways.turned(at.x, m_tuning.swing);
++    const bool UPRIGHT = m_upright.turned(at.y, m_tuning.swing);
++    if (!SIDEWAYS && !UPRIGHT)
++      return;
++    if (!welcome()) {
++      m_sideways.forget();
++      m_upright.forget();
++      return;
++    }
++    const auto NOW = Clock::now();
++    const bool FIRST = SIDEWAYS && m_sideways.shaken(NOW, m_tuning), SECOND = UPRIGHT && m_upright.shaken(NOW, m_tuning);
++    if (FIRST || SECOND || m_large)
++      grow();
++  }
++
++  // Whether a large pointer has a place now. Not while something is held or
++  // drawn, in a game that holds the pointer, where there is no pointer to
++  // find, on the lock screen, or without animations (Reduce motion, Power
++  // saver and Game mode turn those off).
++  static bool welcome() {
++    static auto PANIMATIONS = CConfigValue<Config::INTEGER>("animations:enabled");
++    return *PANIMATIONS && !g_pInputManager->hasHeldButtons() && !g_pInputManager->m_lastInputTouch && !g_pInputManager->m_lastInputTablet &&
++           !g_pInputManager->isConstrained() && !g_pInputManager->isLocked() && g_pHyprRenderer->shouldRenderCursor() && !g_pSessionLockManager->isSessionLocked() &&
++           !blank();
++  }
++
++  // An app may hide the pointer with an empty picture of its own.
++  static bool blank() {
++    const auto &SURFACE = g_pHyprRenderer->m_lastCursorData.surf;
++    if (!SURFACE || !*SURFACE)
++      return false;
++    const auto RESOURCE = (*SURFACE)->resource();
++    if (!RESOURCE || !RESOURCE->m_role || RESOURCE->m_role->role() != SURFACE_ROLE_CURSOR)
++      return false;
++    const auto &PIXELS = CCursorSurfaceRole::cursorPixelData(RESOURCE);
++    return !PIXELS.empty() && std::ranges::all_of(PIXELS, [](uint8_t byte) { return byte == 0; });
++  }
++
++  void grow() {
++    if (!m_large) {
++      if (!load())
++        return;
++      m_large = true;
++      m_zoom = 1;
++      m_shrinking = true; // so that it grows below
++      g_times++;
++      for (const auto &MONITOR : State::monitorState()->monitors()) {
++        Pointer::mgr()->lockSoftwareForMonitor(MONITOR);
++        m_locked.emplace_back(MONITOR);
++      }
++      show(); // the hardware cursor is gone: no frame without a pointer
++      m_changed = Pointer::mgr()->m_events.cursorChanged.listen([this] { onCursorChanged(); });
++      m_layout = Event::bus()->m_events.monitor.layoutChanged.listen([this] { stopSoon(); });
++      m_lock = g_pSessionLockManager->m_events.lock.listen([this] { stopSoon(); });
++    }
++    if (m_stopping)
++      return;
++    m_timer->updateTimeout(m_tuning.hold);
++    if (m_shrinking)
++      animate(m_tuning.size, false);
++  }
++
++  void onTimer() {
++    if (!m_large)
++      return;
++    if (m_stopping)
++      stop();
++    else
++      animate(1, true);
++  }
++
++  // Never from inside Hyprland's own drawing or signals: the hardware cursor
++  // can't be drawn again there.
++  void stopSoon() {
++    m_stopping = true;
++    m_timer->updateTimeout(Millis(0));
++  }
++
++  void animate(double goal, bool shrinking) {
++    static Hyprutils::Animation::CAnimationConfigTree tree;
++    if (!tree.nodeExists("shake"))
++      tree.createNode("shake");
++    m_shrinking = shrinking;
++    tree.setConfigForNode("shake", 1, std::max<float>((shrinking ? m_tuning.shrink : m_tuning.grow).count(), 1) / 100.F, "linear");
++    m_from = m_zoom;
++    m_goal = goal;
++    Animation::mgr()->createAnimation(0.F, m_progress, tree.getConfig("shake"), AVARDAMAGE_NONE);
++    m_progress->setUpdateCallback([this](auto) { step(); });
++    *m_progress = 1.F;
++    m_progress->setCallbackOnEnd([this](auto) {
++      step();
++      if (m_shrinking)
++        stopSoon();
++    });
++  }
++
++  void step() {
++    static const auto CURVE = [](double x1, double y1, double x2, double y2) {
++      Hyprutils::Animation::CBezierCurve curve;
++      curve.setup({Vector2D{x1, y1}, Vector2D{x2, y2}});
++      return curve;
++    };
++    static const auto GROW = CURVE(.22, 1, .36, 1), SHRINK = CURVE(.4, 0, .2, 1);
++    if (!m_progress || m_stopping)
++      return;
++    const float DONE = m_progress->value();
++    m_zoom = m_from + (m_goal - m_from) * (DONE >= 1.F ? 1.F : (m_shrinking ? SHRINK : GROW).getYForPoint(DONE));
++    show();
++  }
++
++  void show() {
++    if (!g_pHyprRenderer->shouldRenderCursor())
++      return;
++    auto image = m_image;
++    image.scale = m_unit / m_zoom;
++    image.hotspot = m_tip / image.scale;
++    m_showing = true;
++    damage();
++    Pointer::mgr()->setCursorBuffers({image});
++    damage();
++    m_showing = false;
++  }
++
++  // Hyprland leaves this out in a full screen app with a variable refresh rate.
++  static void damage() { g_pHyprRenderer->damageBox(Pointer::mgr()->getCursorBoxGlobal().expand(4)); }
++
++  // The app under the pointer asked for another cursor. Without one (between
++  // two apps, or hidden while typing) nothing is drawn until there is again.
++  void onCursorChanged() {
++    if (m_showing || m_stopping || !g_pHyprRenderer->shouldRenderCursor())
++      return;
++    if (load())
++      show();
++    else
++      stopSoon();
++  }
++
++  // The cursor in use now as a large picture. The theme's largest size that
++  // helps; an app that draws a cursor of its own gets the theme's arrow, as
++  // its picture has one size only.
++  bool load() {
++    const auto &REAL = Pointer::mgr()->currentCursorImage();
++    if (!REAL.pBuffer && !REAL.surface)
++      return false;
++    const auto CURSORS = Pointer::Cursor::mgr().get();
++    const auto &WANTED = g_pHyprRenderer->m_lastCursorData;
++    const bool OWN = WANTED.surf.has_value();
++    const std::string NAME = OWN || WANTED.name.empty() ? "default" : WANTED.name;
++    std::string theme = CURSORS->*peek(STheme{});
++    if (const char *fallback = std::getenv("XCURSOR_THEME"); theme.empty())
++      theme = fallback && *fallback ? fallback : "default";
++    const int SIZE = std::max(CURSORS->*peek(SSize{}), 1);
++    double scale = 1;
++    for (const auto &MONITOR : State::monitorState()->monitors())
++      scale = std::max<double>(scale, MONITOR->m_scale);
++
++    XcursorImage *picture = nullptr;
++    const auto TRY = [&](const char *name) {
++      if (!picture)
++        picture = XcursorLibraryLoadImage(name, theme.c_str(), std::ceil(SIZE * m_tuning.size * scale));
++    };
++    TRY(NAME.c_str());
++    // Themes without the CSS names, as Hyprland falls back.
++    if (NAME == "pointer")
++      TRY("hand2");
++    else if (NAME == "text")
++      TRY("xterm");
++    TRY("default");
++    TRY("left_ptr");
++    if (picture) {
++      const Vector2D PIXELS{double(picture->width), double(picture->height)};
++      m_tip = {double(picture->xhot), double(picture->yhot)};
++      m_image = {};
++      m_image.pBuffer = makeShared<Pointer::Cursor::CCursorBuffer>(reinterpret_cast<const uint8_t *>(picture->pixels), PIXELS, m_tip);
++      m_image.size = PIXELS;
++      const double SMALL = REAL.logicalSize().x;
++      m_unit = OWN || SMALL <= 0 ? double(picture->size) / SIZE : PIXELS.x / SMALL;
++      XcursorImageDestroy(picture);
++    } else if (REAL.pBuffer) { // a theme in another format: the picture there is
++      m_image = REAL;
++      m_unit = REAL.scale;
++      m_tip = REAL.hotspot * REAL.scale;
++    } else
++      return false;
++    return m_unit > 0;
++  }
++
++  // Puts everything back as it was, at once.
++  void stop() {
++    m_timer->updateTimeout(std::nullopt);
++    m_sideways.forget();
++    m_upright.forget();
++    if (!m_large)
++      return;
++    m_changed.reset();
++    m_layout.reset();
++    m_lock.reset();
++    m_progress.reset();
++    damage();
++    if (Pointer::mgr()->currentCursorImage().pBuffer == m_image.pBuffer) {
++      const auto WANTED = g_pHyprRenderer->m_lastCursorData.surf;
++      const std::string NAME = g_pHyprRenderer->m_lastCursorData.name;
++      if (!g_pHyprRenderer->shouldRenderCursor())
++        Pointer::mgr()->resetCursorImage();
++      else if (WANTED)
++        g_pHyprRenderer->setCursorSurface(*WANTED, g_pHyprRenderer->m_lastCursorData.hotspotX, g_pHyprRenderer->m_lastCursorData.hotspotY, true);
++      else
++        g_pHyprRenderer->setCursorFromName(NAME.empty() ? "left_ptr" : NAME, true);
++    }
++    for (const auto &REF : m_locked)
++      if (const auto MONITOR = REF.lock())
++        Pointer::mgr()->unlockSoftwareForMonitor(MONITOR);
++    m_locked.clear();
++    m_image = {};
++    m_large = m_shrinking = m_stopping = false;
++    m_zoom = 1;
++  }
++
++  CSwings m_sideways, m_upright;
++  bool m_large = false, m_shrinking = false, m_stopping = false, m_showing = false;
++
++  Pointer::CPointerManager::SCursorImageData m_image;
++  Vector2D m_tip;            // in the picture's pixels
++  double m_unit = 1;         // the picture's pixels to one logical pixel at normal size
++  double m_zoom = 1, m_from = 1, m_goal = 1;
++
++  PHLANIMVAR<float> m_progress;
++  SP<CEventLoopTimer> m_timer; // armed only while the pointer is large
++  std::vector<PHLMONITORREF> m_locked;
++  CHyprSignalListener m_move, m_changed, m_layout, m_lock;
++};
++
++std::unique_ptr<CShake> g_shake;
++} // namespace
++
++int cybexosShakeLua(lua_State *L) {
++  namespace Lua = Config::Lua::Bindings::Internal;
++  if (lua_gettop(L) > 0) {
++    if (!lua_istable(L, 1))
++      return Lua::configError(L, "pointer_shake: expected a table { enabled, turns, within, swing, size, grow, hold, shrink }");
++    if (!Lua::tableOptBool(L, 1, "enabled").value_or(false))
++      g_shake.reset();
++    else {
++      const auto NUMBER = [L](const char *field) { return Lua::tableOptNum(L, 1, field).value_or(0); };
++      const auto TIME = [&](const char *field) { return Millis(static_cast<int64_t>(std::clamp(NUMBER(field), 0., 10000.))); };
++      const STuning TUNING{.turns = static_cast<int>(std::clamp(NUMBER("turns"), 0., double(MOST_TURNS))),
++                           .within = TIME("within"),
++                           .swing = NUMBER("swing"),
++                           .size = std::min(NUMBER("size"), 12.),
++                           .grow = TIME("grow"),
++                           .hold = TIME("hold"),
++                           .shrink = TIME("shrink")};
++      if (TUNING.turns < 2 || TUNING.within <= Millis(0) || !(TUNING.swing > 0) || !(TUNING.size > 1) || TUNING.hold <= Millis(0))
++        return Lua::configError(L, "pointer_shake: turns, within, swing, size and hold are needed");
++      if (!g_shake)
++        g_shake = std::make_unique<CShake>();
++      g_shake->m_tuning = TUNING;
++    }
++  }
++  lua_createtable(L, 0, 3);
++  lua_pushboolean(L, bool(g_shake));
++  lua_setfield(L, -2, "enabled");
++  lua_pushnumber(L, g_shake ? g_shake->zoom() : 1);
++  lua_setfield(L, -2, "size");
++  lua_pushinteger(L, g_times);
++  lua_setfield(L, -2, "times");
++  return 1;
++}
++
++void cybexosShakeExit() { g_shake.reset(); }

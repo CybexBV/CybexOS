@@ -121,7 +121,7 @@ test("every catalogue theme ships its previews, and the machine records its down
 
 test("Settings owns hiding; Pointer applies the choice and never the reverse", () => {
     const settingsQml = read("Common/Settings.qml");
-    assert.match(settingsQml, /"pointerTheme", "pointerSize", "pointerLeftHanded", "pointerHideTyping", "pointerHideIdle"\]/);
+    assert.match(settingsQml, /"pointerTheme", "pointerSize", "pointerLeftHanded", "pointerHideTyping", "pointerHideIdle", "pointerShake"\]/);
     assert.match(settingsQml, /"hl\.config\(\{ cursor = \{ hide_on_key_press = "/);
     assert.match(settingsQml, /pointerHidingProc\.command = \["hyprctl", "eval", dispatchedPointerHiding\]/);
     assert.doesNotMatch(settingsQml, /\bPointer\.(?!qml\b)\w/, "Settings never binds to Pointer");

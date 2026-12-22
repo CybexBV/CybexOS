@@ -13,14 +13,14 @@
 # this package (docs/arch.md).
 pkgname=cybexos-titlebars
 pkgver=0.3.0
-pkgrel=2
+pkgrel=3
 _cybexos=1.0.71
 _revision=b351b14bbed4b04ed55e6380e03784edcee68399
 pkgdesc='Cybex OS window titlebars plugin for Hyprland'
 arch=('x86_64')
 url='https://github.com/omacom/omarchy-hyprland-titlebars'
 license=('MIT' 'BSD-3-Clause')
-depends=('hyprland')
+depends=('hyprland' 'libxcursor')
 makedepends=('git' 'cmake' 'ninja' 'binutils' 'pkgconf' 'hyprland')
 # Releases build the tagged source. CI (arch/repo/build-repo --local-source)
 # sets CYBEXOS_LOCAL_SOURCE to the checkout it tests, so those packages are

@@ -21,7 +21,7 @@ package.path = source_dir .. "/?.lua;" .. source_dir .. "/?/init.lua;"
   .. user_dir .. "/?.lua;" .. user_dir .. "/?/init.lua;" .. package.path
 
 for _, module in ipairs({ "features", "monitors", "input", "input_preferences", "bindings", "keybinding_preferences", "keybinding_helpers", "keybinding_json", "looknfeel", "autostart", "early_wallpaper", "displays",
-    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_light" }) do
+    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_light", "pointer_shake" }) do
   package.loaded[module] = nil
 end
 
@@ -95,6 +95,10 @@ else _G.__cybexos_workspaces_error = nil end
 --   hyprctl repl 'return __cybexos_window_light_error'
 local light_ok, light_error = pcall(require, "window_light")
 _G.__cybexos_window_light_error = not light_ok and tostring(light_error) or nil
+-- Shaking the mouse to find the pointer, by the same plugin. Diagnose it with
+--   hyprctl repl 'return __cybexos_pointer_shake_error'
+local shake_ok, shake_error = pcall(require, "pointer_shake")
+_G.__cybexos_pointer_shake_error = not shake_ok and tostring(shake_error) or nil
 
 -- The existing system-theme owner remains the trigger; titlebars consume its
 -- bounded JSON tokens and need no polling or compositor reload on theme edits.
