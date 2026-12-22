@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""Check a prepared beta release, publish it and merge it into main, in one command.
+
+    release/beta VERSION [--require-arch]
+    release/beta VERSION --status
+
+Run it from the release-VERSION branch, committed and pushed (AGENTS.md,
+Releases). It starts the full check (nixos.yml) on the branch, follows it,
+runs release/publish once it passes and merges the branch into main. It
+releases, so only when the owner asked for this release.
+
+The work runs in a process of its own (a user service), which goes on when the
+thread or terminal that started it ends: 1.0.79 passed its check and was never
+published because its thread had stalled. This command follows that process;
+run it again to follow it again. It works in a clone of its own, so the
+worktree is free for the next fix.
+
+Exit codes: 0 published and merged; 1 the check, the publish or the merge
+failed; 2 it could not run; 3 a step of the check looks stuck (the run goes on).
+
+After a failure, fix it, commit, push and run the same command: that is the next
+round. A round starts as soon as the first step fails, not when the whole run
+has ended. What the round before is still checking goes on when Cybex OS itself
+did not change, for the new round to reuse (release/product.json); otherwise it
+is cancelled. Without a new commit, a failed check runs once more.
+
+Starting a release cancels the background checks (scripts/idle-check): their
+runners' memory is needed. They start again by themselves.
+"""
+import argparse
+import fcntl
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = os.environ.get('CYBEXOS_RELEASE_REPO', 'CybexBV/CybexOS')
+WORKFLOW, TITLE = 'nixos.yml', 'NixOS qualification'
+ACTIVE = {'queued', 'in_progress', 'pending', 'requested', 'waiting'}
+BACKGROUND = ('main', 'nixpkgs-update', 'vendor-update')
+SYSTEMD_OWN = {'INVOCATION_ID', 'JOURNAL_STREAM', 'SYSTEMD_EXEC_PID', 'NOTIFY_SOCKET', 'MANAGERPID', 'LISTEN_PID',
+               'LISTEN_FDS', 'LISTEN_FDNAMES', 'WATCHDOG_PID', 'WATCHDOG_USEC', 'MAINPID'}
+
+
+class Failure(Exception):
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.code = code
+
+
+def say(message):
+    print(f'{time.strftime("%H:%M")} {message}', flush=True)
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(ROOT / path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def run(*command, cwd=ROOT, check=True):
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    if check and result.returncode:
+        raise Failure(f'{" ".join(command[:3])} failed: {(result.stderr or result.stdout).strip()[-800:]}')
+    return result.stdout.strip() if check else result
+
+
+def git(*arguments, cwd=ROOT, check=True):
+    return run('git', *arguments, cwd=cwd, check=check)
+
+
+def runs(query):
+    listing = json.loads(run('gh', 'api', f'repos/{REPO}/actions/workflows/{WORKFLOW}/runs?per_page=50&{query}'))
+    return listing['workflow_runs']
+
+
+# -- What is released ----------------------------------------------------------
+
+def prepared(version):
+    """The commit to release: this branch's, committed and pushed."""
+    if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise Failure(f'{version} is not a release version (1.2.3)', 2)
+    branch = git('rev-parse', '--abbrev-ref', 'HEAD')
+    if branch != f'release-{version}':
+        raise Failure(f'run it from the branch release-{version}, not {branch}', 2)
+    if (ROOT / 'VERSION').read_text().strip() != version:
+        raise Failure(f'VERSION does not say {version}; commit the version first', 2)
+    if git('status', '--porcelain'):
+        raise Failure('commit your changes first', 2)
+    git('fetch', '--quiet', 'origin', branch)
+    commit = git('rev-parse', 'HEAD')
+    if git('rev-parse', 'FETCH_HEAD') != commit:
+        raise Failure(f'{branch} must equal origin/{branch}; push it first', 2)
+    return commit
+
+
+# -- The process that does the work ---------------------------------------------
+
+class State:
+    """The release's record and log, in the repository's own Git folder."""
+
+    def __init__(self, version):
+        self.folder = Path(git('rev-parse', '--path-format=absolute', '--git-common-dir')) / 'cybexos-release' / version
+        self.record, self.log, self.lock = (self.folder / name for name in ('state.json', 'beta.log', 'lock'))
+
+    def read(self):
+        try:
+            return json.loads(self.record.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def write(self, **fields):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temporary = self.record.with_name(f'.state.{os.getpid()}')
+        temporary.write_text(json.dumps(fields, indent=1) + '\n')
+        os.replace(temporary, self.record)
+
+    def working(self):
+        """Whether a process works on this release now."""
+        if not self.lock.exists():
+            return False
+        with open(self.lock) as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+        return False
+
+
+def cancel(run_id, why):
+    result = run('gh', 'run', 'cancel', str(run_id), '--repo', REPO, check=False)
+    say(f'Cancelled run {run_id}: {why}.' if result.returncode == 0 else
+        f'Could not cancel run {run_id} ({why}): {result.stderr.strip()[:200]}')
+
+
+def cancel_background():
+    for branch in BACKGROUND:
+        for item in runs(f'branch={branch}'):
+            if item['status'] in ACTIVE:
+                cancel(item['id'], f'the background check of {branch} makes room for the release')
+
+
+def clear_older_rounds(branch, commit, reuse):
+    """Cancel what earlier rounds still check, unless this one can use it."""
+    key = None
+    for item in runs(f'branch={branch}'):
+        if item['status'] not in ACTIVE or item['head_sha'] == commit:
+            continue
+        product = reuse.product_files()
+        key = key or reuse.image_key(reuse.commit_entries(commit, ROOT), product)
+        known = git('cat-file', '-e', item['head_sha'], check=False).returncode == 0
+        if known and reuse.image_key(reuse.commit_entries(item['head_sha'], ROOT), product) == key:
+            say(f'Run {item["id"]} checks the same Cybex OS: it goes on, and this round uses what it finds.')
+        else:
+            cancel(item['id'], 'Cybex OS changed since that round')
+
+
+def passed_or_running(commit):
+    """The commit's run that passed, else the one that still runs."""
+    own = [item for item in runs(f'head_sha={commit}')
+           if item['event'] == 'workflow_dispatch' and item['display_title'] == TITLE]
+    return (next((item for item in own if item['conclusion'] == 'success'), None)
+            or next((item for item in own if item['status'] in ACTIVE), None))
+
+
+def start_check(branch, commit, timeout=180, pause=5):
+    known = {item['id'] for item in runs(f'head_sha={commit}')}
+    run('gh', 'workflow', 'run', WORKFLOW, '--repo', REPO, '--ref', branch)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for item in runs(f'head_sha={commit}'):
+            if item['id'] not in known:
+                return item
+        time.sleep(pause)
+    raise Failure('the full check was started, but GitHub does not list it; run this command again', 2)
+
+
+def check(branch, commit, watch, reuse):
+    cancel_background()
+    item = passed_or_running(commit)
+    if item is None:
+        clear_older_rounds(branch, commit, reuse)
+        item = start_check(branch, commit)
+        say(f'Started the full check: {item["html_url"]}')
+    elif item['conclusion'] == 'success':
+        say(f'The full check passed: {item["html_url"]}')
+        return
+    else:
+        say(f'Following the full check: {item["html_url"]}')
+    code = watch.follow(item['id'], every=30)
+    if code == 1:
+        raise Failure(f'the full check failed. Fix it, commit, push {branch} and run this command again; '
+                      f'no need to wait for the rest of the run ({item["html_url"]})')
+    if code:
+        raise Failure({2: 'GitHub could not be read; run this command again to go on',
+                       3: 'a step of the full check looks stuck; look at its live log, then run this command again'}
+                      .get(code, f'the follower ended with {code}'), code)
+    say('The full check passed.')
+
+
+def merge(version, clone, attempts=5):
+    """Merge the published branch into main, as often as another push comes first."""
+    branch = f'release-{version}'
+    # The release commit's own co-authors sign the merge too.
+    trailers = git('log', '-1', '--format=%(trailers:key=Co-Authored-By,unfold)', branch, cwd=clone)
+    message = f'Merge Cybex OS {version} beta release' + (f'\n\n{trailers}' if trailers else '')
+    for _ in range(attempts):
+        git('fetch', '--quiet', 'origin', 'main', cwd=clone)
+        if git('merge-base', '--is-ancestor', branch, 'FETCH_HEAD', cwd=clone, check=False).returncode == 0:
+            return say('main has the release.')
+        git('checkout', '--quiet', '--detach', 'FETCH_HEAD', cwd=clone)
+        if git('merge', '--quiet', '--no-ff', '-m', message, branch, cwd=clone, check=False).returncode:
+            raise Failure(f'{version} is published, but {branch} does not merge into main by itself: '
+                          f'merge it by hand (git merge --no-ff {branch}) and push main')
+        if git('push', '--quiet', 'origin', 'HEAD:refs/heads/main', cwd=clone, check=False).returncode == 0:
+            return say('Merged into main and pushed.')
+    raise Failure(f'{version} is published, but main moved at every push: merge {branch} into main by hand')
+
+
+def deliver(version, commit, publish_options, watch, reuse):
+    branch = f'release-{version}'
+    issue = run('gh', 'issue', 'list', '--repo', REPO, '--label', 'main-check', '--state', 'open',
+                '--json', 'url', '--jq', '.[].url', check=False)
+    if issue.returncode == 0 and issue.stdout.strip():
+        say(f'Note: the last background check of main failed, so this one may too: {issue.stdout.strip()}')
+    check(branch, commit, watch, reuse)
+    scratch = Path('/scratch/tmp') / os.environ.get('USER', '')
+    parent = os.environ.get('TMPDIR') or (scratch if os.environ.get('USER') and scratch.is_dir() else None)
+    with tempfile.TemporaryDirectory(prefix='cybexos-beta-', dir=parent) as temporary:
+        # release/publish wants a clean checkout of the branch; the worktree
+        # may hold the next change by now.
+        clone = Path(temporary) / 'CybexOS'
+        git('clone', '--quiet', '--reference', git('rev-parse', '--path-format=absolute', '--git-common-dir'),
+            '--branch', branch, git('remote', 'get-url', 'origin'), str(clone))
+        for key in ('user.name', 'user.email'):
+            git('config', key, git('config', key), cwd=clone)
+        if git('rev-parse', 'HEAD', cwd=clone) != commit:
+            raise Failure(f'{branch} moved on origin during its check; run this command again for the new commit')
+        say(f'Publishing {version} to the beta channel.')
+        if subprocess.run(['release/publish', version, *publish_options], cwd=clone).returncode:
+            raise Failure(f'release/publish failed (above). Run this command again: it finishes {version}')
+        merge(version, clone)
+    say(f'Cybex OS {version} is on the beta channel.')
+
+
+def worker(version, commit, publish_options):
+    state = State(version)
+    state.folder.mkdir(parents=True, exist_ok=True)
+    with open(state.lock, 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        fields = {'commit': commit, 'pid': os.getpid(), 'started': time.time(), 'code': None}
+        state.write(**fields)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+        code = 2
+        try:
+            deliver(version, commit, publish_options, load('watch_full_check', 'scripts/watch-full-check'),
+                    load('image_reuse', 'scripts/image-reuse'))
+            code = 0
+        except Failure as error:
+            say(f'release/beta: {error}')
+            code = error.code
+        except SystemExit:
+            say('release/beta: stopped; another round took over or someone stopped it.')
+            code = 2
+        finally:
+            state.write(**{**fields, 'code': code})
+    return code
+
+
+def start_worker(state, version, commit, publish_options):
+    state.folder.mkdir(parents=True, exist_ok=True)
+    state.log.write_text('')
+    state.write(commit=commit, code=None, started=time.time())
+    command = [sys.executable, '-B', str(Path(__file__).resolve()), version, *publish_options, '--worker', commit]
+    if shutil.which('systemd-run') and os.environ.get('CYBEXOS_RELEASE_DETACH') != 'process':
+        # The variables by name only: systemd-run takes their values from its own environment.
+        names = sorted(name for name in os.environ if re.fullmatch(r'[A-Za-z_]\w*', name) and name not in SYSTEMD_OWN)
+        unit = f'cybexos-beta-{version.replace(".", "-")}-{int(time.time())}'
+        result = subprocess.run(['systemd-run', '--user', '--collect', '--quiet', f'--unit={unit}',
+                                 f'--description=Cybex OS {version} beta release', '--property=RuntimeMaxSec=8h',
+                                 f'--property=StandardOutput=append:{state.log}', '--property=StandardError=inherit',
+                                 f'--working-directory={ROOT}', *[f'--setenv={name}' for name in names], *command],
+                                capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+        print(f'systemd-run could not start it ({result.stderr.strip()[:200]}); starting a process instead.')
+    with open(os.devnull, 'rb') as null, open(state.log, 'ab') as log:
+        subprocess.Popen(command, cwd=ROOT, stdin=null, stdout=log, stderr=log, start_new_session=True)
+
+
+def stop_worker(state):
+    pid = state.read().get('pid')
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    for _ in range(300):
+        if not state.working():
+            return
+        time.sleep(0.1)
+    raise Failure(f'the process of the round before does not stop (pid {pid})', 2)
+
+
+def attach(state, commit, pause=0.5):
+    """Print the log until the process working on `commit` is done; its exit code."""
+    shown, idle = 0, 0
+    while True:
+        record, working = state.read(), state.working()
+        with open(state.log, errors='replace') as log:
+            log.seek(shown)
+            text = log.read()
+            shown = log.tell()
+        print(text, end='', flush=True)
+        if record.get('commit') != commit:
+            raise Failure('another round took over; run this command again to follow it', 2)
+        if record.get('code') is not None and not working:
+            return record['code']
+        idle = 0 if working else idle + 1
+        if idle * pause > 30:
+            raise Failure(f'the release process ended without a result; see {state.log}', 2)
+        time.sleep(pause)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('version')
+    parser.add_argument('--require-arch', action='store_true', help='release/publish also requires the Arch check')
+    parser.add_argument('--status', action='store_true', help='show the log so far and how it stands')
+    parser.add_argument('--worker', metavar='COMMIT', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    options = ['--require-arch'] if args.require_arch else []
+    if args.worker:
+        return worker(args.version, args.worker, options)
+    try:
+        state = State(args.version)
+        if args.status:
+            record = state.read()
+            if not record:
+                raise Failure(f'nothing was started for {args.version}', 2)
+            print(state.log.read_text(errors='replace'), end='')
+            standing = 'running' if state.working() else {None: 'ended without a result', 0: 'published and merged'}.get(
+                record.get('code'), f'ended with exit code {record.get("code")}')
+            print(f'{args.version} at {record["commit"][:12]}: {standing}')
+            return 0
+        commit = prepared(args.version)
+        if state.working() and state.read().get('commit') != commit:
+            stop_worker(state)
+        if not state.working():
+            start_worker(state, args.version, commit, options)
+        return attach(state, commit)
+    except Failure as error:
+        print(f'release/beta: {error}', file=sys.stderr)
+        return error.code
+    except KeyboardInterrupt:
+        print('\nThe release goes on; run the command again to follow it.', file=sys.stderr)
+        return 130
+
+
+if __name__ == '__main__':
+    sys.exit(main())

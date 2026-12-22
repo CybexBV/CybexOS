@@ -102,10 +102,21 @@ Development commits may be pushed directly to `main`. To publish a release:
    `release/notes.md` and commit them on top of `main`, after merging what
    the release brings. Push that commit to a `release-VERSION` branch, not to
    `main` yet.
-2. Run [the full check](#the-full-check) on that branch and wait for it to
-   pass. One check covers the release and the work merged into it: prepare
-   `VERSION` and the notes first, then check.
-3. Run `release/publish VERSION` from a clean checkout of that branch, equal
+2. Run `release/beta VERSION` from that branch (owner's decision, 2026-12-22).
+   It starts [the full check](#the-full-check) on the branch, follows it, runs
+   `release/publish` once it passes and merges the branch into `main`. The work
+   runs in a user service, so it goes on when the thread or terminal that
+   started it ends; run the command again to follow it again, or with
+   `--status` to see how it stands. When a step fails it stops at once, with
+   the end of that step's log: fix it, commit, push and run the same command
+   for the next round, without waiting for the rest of the run
+   ([what a new round reuses](#what-a-new-round-reuses)). One check covers the
+   release and the work merged into it: prepare `VERSION` and the notes first,
+   then check. Look for an open `main-check` issue before that: what
+   [the background check](#the-background-check) found on `main` fails the
+   release too.
+3. By hand it is the same steps: once a dispatched `nixos.yml` run has passed,
+   run `release/publish VERSION` from a clean checkout of the branch, equal
    to `origin/release-VERSION` (owner's decision, 2026-11-26; `main` equal to
    `origin/main` still works). Then merge the branch into `main` with
    `git merge --no-ff release-VERSION` and push `main`. Work that landed on
@@ -284,53 +295,104 @@ request's run would check a merge commit, so it never counts. Nor does a run who
 started from another release (`-f from=`, below): its title says so, and
 the gate needs the upgrade from the release just before `VERSION`.
 
-It runs by hand for a release: on the release commit before a beta, which
-covers everything merged since the last release (owner's decision,
-2026-11-26). The weekly Nixpkgs and daily vendor workflows also start it on
-their own `nixpkgs-update` and `vendor-update` branches (above). Ordinary fixes land on `main` after
-`fast-test` without it, whichever paths they touch; pushes to `main`, pull
-requests and releases don't start it, and there is no nightly run. Start it with
-`gh workflow run nixos.yml --repo CybexBV/CybexOS --ref <branch>`; a newer
-run on the same branch replaces one still going.
+`release/beta` starts it for a release, on the release commit before a beta,
+which covers everything merged since the last release (owner's decision,
+2026-11-26). Ordinary fixes land on `main` after `fast-test` without it,
+whichever paths they touch; pushes to `main` and pull requests don't start it.
+Start it by hand with
+`gh workflow run nixos.yml --repo CybexBV/CybexOS --ref <branch>`.
 
-It has two jobs, which start at once on two runner slots (The Beast's memory
-usually fits two of these runners at once): the checks job and the image
-job. The checks job runs the source tests
-(`tests/run`, which includes the linters in `tests/lint`: Ruff, ShellCheck,
-actionlint and deadnix, and the retired-name check `scripts/check_leftovers.py`), the shell tests (`tests/shell-checks`: QML lint and every
-headless Quickshell test) and then builds **every** flake check
-(`checks.x86_64-linux.*`). It lists the flake's checks itself, so a new check
-is part of the gate the moment it is added. Omasnap's smoke suite, whose
-steps wait at most 5 s each, builds first and on its own: under the load of
-the other builds it once missed one. Folio's suite, which times folder reads
-against each other, builds on its own too. Then two `nix build`s share the
-packages: first the systems, the matched XPS and NVIDIA stacks, the source
-checks and the smaller VM tests; then the desktop VM tests of up to 8 GiB,
-three at a time (their names are in the workflow; put a new one of that size
-there). Each build uses `--keep-going` and runs after a failed one before it,
-and so do the test steps after one that failed (once the flake evaluates),
-so one run reports every failing check. A failing check runs once more before
-it counts, as with `fast-test` (`scripts/build-checks`): the checks that passed
-are in the store by then, so only the failed ones run again, and a warning on
-the run names them so a flaky test stays visible. Each VM test has a time limit of its own
-(`globalTimeout`, about three times its usual run, 10 to 30 minutes), so a
-hung test fails in minutes rather than after the driver's hour and its
-retry. Follow a run with `scripts/watch-full-check <run id>`: it stops when a
-step runs half as long again as in the last passing run plus 10 minutes, so
-a stuck step is looked at while the run goes on. The job also checks what machines would
-compile. The image job (`scripts/full-check-image`) builds this commit's ISO and the
-previous release's together, checks this one against the source (`fast-test`
-compares the packages alone when how they are built changes:
-`scripts/check-image-parity --packages`) and installs
-it twice, plain and encrypted, in two VMs at once; a failed installation runs
-once more in fresh VMs before it counts. Then, whatever their result, it
-takes the path people take ([below](#the-upgrade)). Until 2026-11-27 the
-upgrade was a third job after the image job: the two ISOs built one after
-the other, and that chain took as long as the checks job.
+It has three jobs, which start at once, each in a runner lane of its own on
+The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
+
+- **source**, without VMs: the source tests (`tests/run`, which includes the
+  linters in `tests/lint`: Ruff, ShellCheck, actionlint and deadnix, and the
+  retired-name check `scripts/check_leftovers.py`), the shell tests
+  (`tests/shell-checks`: QML lint and every headless Quickshell test), the
+  assistant's, Omasnap's and Folio's own suites, which time themselves and so
+  want a quiet runner, and what machines would compile
+  (`scripts/check-prebuilt`).
+- **checks**: **every** other flake check (`checks.x86_64-linux.*`).
+  `scripts/ci-check-groups` sorts the flake's own list, so a new check is part
+  of the gate the moment it is added: `shell-startup` alone, because it measures
+  a startup time; then the systems, the matched XPS and NVIDIA stacks, the
+  source checks and the machines and disk images the VM tests run; then the VM
+  tests (`scripts/run-vm-checks`), three at a time, as they take up to 8 GiB
+  each, the longest first. Each VM test has a time limit of its own (`globalTimeout`, about three
+  times its usual run, 10 to 30 minutes), so a hung test fails in minutes
+  rather than after the driver's hour and its retry. The Settings audit is two
+  tests with half of the pages each: whole, it took eight minutes, twice as
+  long as any other.
+- **image** (`scripts/full-check-image`): builds this commit's ISO, and
+  meanwhile takes the path people take, from the previous release's ISO
+  ([below](#the-upgrade)). It checks this ISO against the source (`fast-test`
+  compares the packages alone when how they are built changes:
+  `scripts/check-image-parity --packages`) and installs it twice, plain and
+  encrypted, in two VMs at once; a failed installation runs once more in fresh
+  VMs before it counts.
+
+Every step runs after a failed one too, so one run reports every failure. A
+failing test step or check runs once more before it counts, as with `fast-test`
+(`scripts/once-more`, `scripts/build-checks`, `scripts/run-vm-checks`), and a warning on the run names it
+so a flaky test stays visible. Follow a run with
+`scripts/watch-full-check <run id>`, as `release/beta` does: it stops at the
+first failed step and shows the end of its log when GitHub has it already
+(`--to-the-end` keeps following), and when a step runs half as long again as in
+the last passing run plus 10 minutes, so a stuck step is looked at while the
+run goes on.
+
+### What a new round reuses
+
+A fix to a test, the notes or the documentation leaves Cybex OS itself the
+same, so a new round doesn't check it again (owner's decision, 2026-12-22: 7 of
+the 19 fixes between rounds since 1.0.36 were like that, and each cost a whole
+run). `release/product.json` lists which files are the product:
+
+- **VM tests and systems.** The flake builds the checks' machines from the
+  product's files alone, so such a commit gives the same derivations and the
+  lane's Nix cache has their results. The lifecycle test and `checks.system`
+  use the exact source, whose identity the updater compares, and always run.
+- **Installations and the upgrade.** The image job asks GitHub for a run whose
+  image job did the work itself and passed, at most two days ago, on a commit
+  with the same product files and the same image job, and since when no other
+  release came out (`scripts/image-reuse`). It then keeps that result; a notice
+  on the run links to it.
+
+Measured on 2026-12-22: a round that changed eight VM tests took 14.5 minutes,
+12 seconds of it for the image job. The round before it, with a new `VERSION`,
+took 53 minutes on a Beast with all 64 threads busy, 14 of them waiting for
+memory; its jobs should need about 30 on a quiet one.
+
+The source job always runs. A changed `VERSION` is a changed product, so every
+release installs and upgrades its own ISO at least once. When a new round
+starts, `release/beta` lets the run before it go on if the product is the same,
+for the new one to use, and cancels it otherwise.
+
+When a package starts to take a file from a folder `release/product.json`
+leaves out, add the file to its `but` list; `tests/nixos/test_full_check.py`
+says so.
+
+### The background check
+
+The **idle-check** workflow (`.github/workflows/idle-check.yml`,
+`scripts/idle-check`) runs the full check on `main` when nobody waits for one,
+so a problem shows before a release does (owner's decision, 2026-12-22,
+replacing "no nightly run" of 2026-11-26: that rule kept the check from holding
+up small fixes, and this one holds nothing up). Every hour it looks whether the
+head of `main` is unchecked, 30 minutes old and no other full check is queued
+or running, then starts one with the `idle` input. Its jobs take turns in the
+`cybexos-idle` lane, which starts a VM only while The Beast keeps 64 GiB free
+beside it, so a run takes an hour or more. The Nixpkgs and vendor update
+workflows start their checks in that lane too.
+
+While `main` fails, a `main-check` issue names the steps and what landed since
+the last pass; it closes with the next one that passes. `release/beta` cancels
+background checks, because their memory is needed, and the next hour starts them
+again.
 
 ### The upgrade
 
-The image job's last step installs the previous published release from its
+The image job also installs the previous published release from its
 own ISO and lets that release's own updater move the machine to this commit, as if it
 were published as the next release (`scripts/qualify-upgrade`). The previous
 release is the newest published one older than `VERSION`: on a release
@@ -364,14 +426,19 @@ ISO's checksum, each step and every request the stand-in answered.
 outside the workflow, for example with `--to` a published release. A plain
 installation in one VM of 16 GiB and 12 cores.
 
-Both jobs require a `cybexos-isolated` self-hosted runner;
-standard hosted runners do not provide enough space for the complete desktop,
+### The runners
+
+The jobs run on self-hosted runners (`cybexos-source`, `cybexos-checks`,
+`cybexos-image`, and `cybexos-idle` for background runs; the Arch workflows use
+`cybexos-isolated`): ci-platform's `github-runners` starts them on The Beast.
+Standard hosted runners do not provide enough space for the complete desktop,
 build dependencies, ISO copies and installation VMs. Provision a fresh,
 single-job disposable x86_64 Linux VM with at least 256 GiB of disk, 32 GiB
-RAM, four CPU cores and accessible nested KVM. The preflight requires 160 GiB
+RAM, four CPU cores and accessible nested KVM; for the source job 120 GiB, 16 GiB
+and no KVM do. The preflight (`scripts/check-ci-capacity`) requires 160 GiB
 free for the Nix store plus 32 GiB for work (192 GiB when they share a
-filesystem), at least 24 GiB available memory (28 GiB for the image job's two
-installation VMs of 12 GiB, followed by the upgrade's of 16 GiB), and KVM.
+filesystem), at least 24 GiB available memory (28 GiB for the image job: the
+upgrade's VM of 16 GiB beside an installation's of 12 GiB), and KVM.
 Nix runs up to four builds at once and lets each use every core of the
 runner (16 on The Beast's).
 Discard the runner, workspace and attached disks after each job, except the
@@ -382,19 +449,22 @@ substitutes it instead of building it again. That covers Cybex OS's own
 packages, kernel modules, the previous release's ISO (the previous release's
 image job built it; this one builds it again for the upgrade) and checks that
 passed: a check whose inputs did not change since a passing run is not run
-again. The installations and the upgrade always run. When a slot volume reaches
+again. When a slot volume reaches
 70% full, `ci-nix-cache` prunes the oldest unreferenced cache entries down to
 45% while keeping every kept path's transitive closure intact (falling back to
 a full clear only if pruning cannot free enough space), and refreshes timestamps
 on entries used by each run so recent builds stay warm; a cache never fails the
 job.
 
-A cache per slot misses often: a job lands on any of three slots, and in
-release 1.0.37's run the image and upgrade jobs both started empty (the
-upgrade job spent 10 of its 16 minutes rebuilding 1.0.36's ISO; that build
-now runs beside this ISO's in the image job). When the
-runners mount a volume all slots share at `/shared-cache` (ci-platform's
-github-runners `shared_cache_gib`), the script keeps the cache there instead,
+A runner boots only into memory The Beast really has free, so on a busy day a
+job can wait: both big jobs together need 64 GiB, with 32 GiB left over. On
+2026-12-22 the image job once waited 54 minutes that way.
+
+Each lane has one slot, so a job always finds the cache its last run filled.
+Until 2026-12-22 all jobs shared three slots and met it 17 times in 44 (checks)
+and 11 times in 44 (image). Two releases checked at once wait for each other.
+When the runners mount a volume all slots share at `/shared-cache`
+(ci-platform's `shared_cache_gib`), the script keeps the cache there instead,
 and falls back to the slot's own when it can't prepare it. The lane had one
 for an hour on 2026-11-27: sharing worked, but while VMs with it booted, other
 VMs' disks stayed busy after they stopped and their deletes failed (Portal's

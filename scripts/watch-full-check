@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
-"""Follow a full check (nixos.yml) and stop waiting when a step looks stuck.
+"""Follow a full check (nixos.yml), and stop waiting when a step fails or looks stuck.
 
-    scripts/watch-full-check RUN_ID [--every SECONDS]
+    scripts/watch-full-check RUN_ID [--every SECONDS] [--to-the-end]
 
 Prints each step as it starts and ends, with how long it took in the last
-passing run. Exits 0 when the run passed, 1 when it failed, 2 when GitHub
+passing run. Exits 0 when the run passed, 1 when a step failed, 2 when GitHub
 could not be read, and 3 when a step has run far longer than it did then
 (half as long again, plus 10 minutes; an hour for a step it had not): look
 at the run's live log then, rather than wait. `gh run watch` waits for the
 end whatever happens; on 2026-11-28 a hung VM test kept a release check
 going two hours after the hang showed.
+
+The first failed step ends the wait, with the end of its log when GitHub
+already has it: it has failed twice by then (every step retries), so the fix
+can start while the rest of the run goes on. Until 2026-12-22 releases lost
+23 minutes, by the median, between a failure and the next round. Run it again
+with --to-the-end to see what else fails.
 """
 import argparse
 from datetime import UTC, datetime
 import json
+import re
 import subprocess
 import sys
 import time
 
 REPO = 'CybexBV/CybexOS'
 SLACK, FACTOR, UNKNOWN = 600, 1.5, 3600
+SAVE = 'Keep what this runner built'  # may fail without failing its job
+LOG_LINES = 60
 
 
 def api(path):
@@ -67,40 +76,72 @@ def baseline(run_id):
     return {}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('run', type=int)
-    parser.add_argument('--every', type=int, default=120, help='seconds between looks (default 120)')
-    args = parser.parse_args()
+def failed_steps(jobs):
+    """The steps that failed: (job, step)."""
+    return [(job, step) for job in jobs for step in job.get('steps') or ()
+            if step.get('conclusion') == 'failure' and step['name'] != SAVE]
+
+
+def step_log(log, step):
+    """The last lines of a job's log that belong to `step`, without their timestamps."""
+    start, end = step.get('started_at') or '', step.get('completed_at') or '9'
+    lines = []
+    for line in log.splitlines():
+        stamp, _, text = line.lstrip('\ufeff').partition(' ')
+        # The log counts fractions of a second, the step whole ones.
+        if start <= stamp[:19] + 'Z' <= end:
+            lines.append(re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)[:400])
+    return lines[-LOG_LINES:]
+
+
+def show_failure(job, step):
+    print(f'watch-full-check: {job["name"]}: {step["name"]} failed.', flush=True)
+    result = subprocess.run(['gh', 'api', f'repos/{REPO}/actions/jobs/{job["id"]}/logs'], capture_output=True,
+                            text=True, errors='replace')
+    lines = step_log(result.stdout, step) if result.returncode == 0 else []
+    if lines:
+        print('\n'.join('    ' + line for line in lines), flush=True)
+    print(('The end of its log is above; the whole of it' if lines else 'GitHub has its log once the job has ended')
+          + f': gh api repos/{REPO}/actions/jobs/{job["id"]}/logs, or live at {job["html_url"]}', flush=True)
+
+
+def follow(run_id, every=120, to_the_end=False):
     try:
-        usual = baseline(args.run)
+        usual = baseline(run_id)
     except subprocess.CalledProcessError:
         print('watch-full-check: could not read the last passing run', file=sys.stderr)
         return 2
     seen, errors = {}, 0
     while True:
         try:
-            run = api(f'actions/runs/{args.run}')
-            jobs = api(f'actions/runs/{args.run}/jobs?per_page=100')['jobs']
+            run = api(f'actions/runs/{run_id}')
+            jobs = api(f'actions/runs/{run_id}/jobs?per_page=100')['jobs']
             errors = 0
         except subprocess.CalledProcessError:
             errors += 1
             if errors >= 5:
                 print('watch-full-check: GitHub could not be read five times running', file=sys.stderr)
                 return 2
-            time.sleep(args.every)
+            time.sleep(every)
             continue
         now = datetime.now(UTC)
         for job in jobs:
             for step in job.get('steps') or ():
                 key = (job['name'], step['name'])
                 state = step.get('conclusion') or step.get('status')
-                if seen.get(key) != state and state != 'queued':
+                if seen.get(key) != state and state not in ('queued', 'pending'):
                     seen[key] = state
                     took = durations([{'name': job['name'], 'steps': [step]}]).get(key)
                     told = f'{state} in {minutes(took)}' if took is not None else state
-                    print(f'{now:%H:%M} {job["name"]}: {step["name"]}: {told} (usually {minutes(usual.get(key))})',
+                    print(f'{now.astimezone():%H:%M} {job["name"]}: {step["name"]}: {told} (usually {minutes(usual.get(key))})',
                           flush=True)
+        failed = failed_steps(jobs)
+        if failed and (run['status'] == 'completed' or not to_the_end):
+            for job, step in failed:
+                show_failure(job, step)
+            if run['status'] != 'completed':
+                print(f'watch-full-check: the rest of the run goes on: {run["html_url"]}', flush=True)
+                return 1
         if run['status'] == 'completed':
             print(f'watch-full-check: {run["conclusion"]}: {run["html_url"]}', flush=True)
             return 0 if run['conclusion'] == 'success' else 1
@@ -110,7 +151,16 @@ def main():
                 print(f'watch-full-check: {job}: {step} has run {minutes(spent)}, usually {minutes(before)}: '
                       f'it may be stuck. Look at its live log: {run["html_url"]}', flush=True)
             return 3
-        time.sleep(args.every)
+        time.sleep(every)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('run', type=int)
+    parser.add_argument('--every', type=int, default=60, help='seconds between looks (default 60)')
+    parser.add_argument('--to-the-end', action='store_true', help='keep following after a step failed')
+    args = parser.parse_args()
+    return follow(args.run, args.every, args.to_the_end)
 
 
 if __name__ == '__main__':

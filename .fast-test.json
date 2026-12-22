@@ -74,6 +74,7 @@
         "desktop/quickshell/Common/EarlyWallpaper.qml",
         "nix/modules/desktop.nix", "desktop/quickshell/Common/FirstFrame.qml", "desktop/quickshell/Common/Activity.qml", "desktop/quickshell/Common/PowerProfileState.qml", "desktop/quickshell/Common/PowerProfilesBridge.qml", "desktop/quickshell/Common/Battery.qml", "desktop/quickshell/Common/UPowerBridge.qml", "desktop/quickshell/Common/WifiState.qml", "desktop/quickshell/Common/NetworkingBridge.qml", "desktop/quickshell/Common/BluetoothState.qml", "desktop/quickshell/Common/BluetoothBridge.qml",
         "desktop/plymouth/**",
+        "tests/settings-runtime.py", "tests/qml/settings-audit-ipc.fragment",
         "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment",
         "desktop/quickshell/Common/ScreenCover.qml", "desktop/quickshell/ScreenCoverWindow.qml", "desktop/hypr/hypridle.conf",
         "desktop/quickshell/scripts/hypridle-config.py", "desktop/bin/cybexos-session-action",

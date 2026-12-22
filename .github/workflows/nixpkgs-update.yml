@@ -75,7 +75,7 @@ jobs:
 
       - name: Start the full check
         if: steps.update.outputs.changed == 'true'
-        run: gh workflow run nixos.yml --repo "$GITHUB_REPOSITORY" --ref "${{ steps.update.outputs.branch }}"
+        run: gh workflow run nixos.yml --repo "$GITHUB_REPOSITORY" --ref "${{ steps.update.outputs.branch }}" -f idle=true
 
       - name: Report the update
         if: steps.update.outputs.changed == 'true'
