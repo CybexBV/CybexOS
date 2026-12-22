@@ -234,13 +234,15 @@ Small movements that say something happened stay on without Optical effects and 
 The Tiled and Scrolling layouts have some of their own, drawn in Hyprland by the titlebars plugin (`desktop/hypr/tile_marks.lua` and `tile_moves.lua`):
 
 - **The focus.** With `Super` and an arrow a frame in the accent colour runs to the next tile and fades within a second. At the last tile that way it nudges and stays, instead of jumping to one somewhere else.
-- **A tile in your hand.** An outline shows where it will land when you let go.
+- **A tile in your hand.** An outline shows where it will land when you let go. Over a window group it surrounds the group: the window becomes a tab in it.
 - **Tiles that push.** A new tile comes in from the side and pushes its neighbour along; a tile that closes is pushed out the same way.
 - **Trading places.** Two tiles you swap pass each other, yours on top.
 - **Along to another workspace.** A window you take along stays in view while the workspaces slide by behind it.
 - **The gap.** Point at the gap between two tiles and a small handle appears. Drag it, and one tile grows as the other shrinks.
 - **Groups.** The mark in the tabs of a window group glides to the next one, and its window slides in over the old one.
 - **Four fingers.** In the Scrolling layout they pull the row of windows along. Let go and it glides on at their speed until whole windows are in view; past its ends it gives way softly and comes back.
+
+**Reduce motion**, Power saver and Game mode leave the movement out; the keys, the handle and the four fingers work the same.
 
 None of them repeats once it has said so, and none runs at rest.
 
