@@ -71,7 +71,7 @@ test("each vendor fragment's fallback is the default dark render", () => {
 
 test("Ghostty reloads with SIGUSR2 when its file changes; the others need no signal", t => {
     const state = scratch(t);
-    const stubs = stubBin(t, { pkill: "exit 1" });
+    const stubs = stubBin(t, { pgrep: "exit 1" });
     const ghostty = () => stubs.calls().filter(call => call.includes("ghostty"));
     const apply = tokens => {
         const result = runDriver(state, ["apply"], JSON.stringify(tokens) + "\n", { bin: stubs.bin });
@@ -81,7 +81,7 @@ test("Ghostty reloads with SIGUSR2 when its file changes; the others need no sig
         return result.report.targets;
     };
     assert.equal(apply(darkTokens()).ghostty.changed, true);
-    assert.deepEqual(ghostty(), ["pkill --signal USR2 --uid " + process.getuid()
+    assert.deepEqual(ghostty(), ["pgrep --uid " + process.getuid()
         + " --full --exact ([^ ]*/)?\\.?ghostty(-wrapped)?( [^+].*)?"]);
     for (const name of ["ghostty.conf", "alacritty.toml", "foot.ini"])
         assert.ok(fs.existsSync(path.join(state, name)), name);

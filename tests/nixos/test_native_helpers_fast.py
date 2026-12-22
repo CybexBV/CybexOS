@@ -94,7 +94,9 @@ class CybexosWebappFastTests(unittest.TestCase):
             f'#!{sys.executable}\n'
             'import json, os, sys\n'
             'from pathlib import Path\n'
-            'Path(os.environ["APPS_LOG"]).write_text(json.dumps(sys.argv[1:]))\n'
+            'log = Path(os.environ["APPS_LOG"])\n'
+            'log.with_suffix(".part").write_text(json.dumps(sys.argv[1:]))\n'
+            'log.with_suffix(".part").replace(log)\n'
         )
         stub_apps.chmod(0o755)
 
@@ -398,11 +400,15 @@ class CybexosProcessesTests(unittest.TestCase):
                                timeout=10)
         sh_res = subprocess.run(['bash', str(PROCESSES_SH), 'list'], capture_output=True,
                                 text=True, timeout=10)
+        c_again = subprocess.run([str(self.binary), 'list'], capture_output=True, text=True,
+                                 timeout=10)
         self.assertEqual(c_res.returncode, 0, c_res.stderr)
         self.assertEqual(sh_res.returncode, 0, sh_res.stderr)
+        self.assertEqual(c_again.returncode, 0, c_again.stderr)
 
         c_hdr, c_procs = self._parse_lines(c_res.stdout)
         sh_hdr, sh_procs = self._parse_lines(sh_res.stdout)
+        _, c_after = self._parse_lines(c_again.stdout)
         self.assertTrue(c_hdr.startswith('cpu '))
         self.assertTrue(sh_hdr.startswith('cpu '))
 
@@ -420,9 +426,15 @@ class CybexosProcessesTests(unittest.TestCase):
             self.assertEqual(c_procs[pid][0], '1')
             self.assertEqual(sh_procs[pid][0], '1')
 
-        # Common PIDs between the two snapshots must agree on ownership flag.
-        common = set(c_procs) & set(sh_procs)
-        self.assertGreater(len(common), 1)
+        # Common PIDs between the two snapshots must agree on ownership flag. A
+        # process that exits meanwhile belongs to root for a moment, so only
+        # those the same before and after the bash snapshot are compared.
+        def identity(procs, pid):
+            own, stat_line = procs[pid]
+            return own, stat_line.rsplit(')', 1)[1].split()[19]  # start time
+        common = {pid for pid in set(c_procs) & set(sh_procs) & set(c_after)
+                  if identity(c_procs, pid) == identity(c_after, pid)}
+        self.assertLessEqual({os.getpid(), child.pid}, common)
         for pid in common:
             self.assertEqual(c_procs[pid][0], sh_procs[pid][0], f'ownership mismatch for {pid}')
 

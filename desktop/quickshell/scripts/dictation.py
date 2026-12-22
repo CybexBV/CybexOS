@@ -54,7 +54,7 @@ import uuid
 
 
 HF = "https://huggingface.co"
-PARAKEET_REVISION = "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce"
+PARAKEET_REVISION = "96a516af41686ac16739edcdf3f3292d8cab5789"
 PARAKEET_DIR = "parakeet-tdt-0.6b-v3-int8"
 
 

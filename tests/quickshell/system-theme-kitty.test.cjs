@@ -14,7 +14,7 @@ const vendorConf = fs.readFileSync(path.join(repoRoot, "desktop/defaults/kitty.c
 const INCLUDE = "include ~/.local/state/cybexos/theme/kitty.conf";
 const COLOR_LINE = /^([a-z0-9_]+) (#[0-9a-f]{6})$/;
 const FONT_SIZE_LINE = /^font_size (\d+\.\d)$/;
-const PKILL_ARGS = "--signal USR1 --uid " + process.getuid()
+const PGREP_ARGS = "--uid " + process.getuid()
     + " --full --exact ([^ ]*/)?kitty( \\+open)?( [^+@].*)?";
 
 function settingLines(text) {
@@ -86,50 +86,50 @@ test("the terminal's font size scales with the shell's text", () => {
 
 test("kitty is signalled only when its file changed, or on --force", t => {
     const state = scratch(t);
-    const stubs = stubBin(t, { pkill: "" });
+    const stubs = stubBin(t, { pgrep: "" });
     const apply = (tokens, args = ["apply"]) => {
         const result = runDriver(state, args, JSON.stringify(tokens) + "\n", { bin: stubs.bin });
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.report.targets.kitty.error, null);
         return result.report.targets.kitty.changed;
     };
-    // Other terminal targets (Ghostty) reload through pkill too.
-    const pkills = () => stubs.calls().filter(call => call.startsWith("pkill ") && call.includes("kitty"));
+    // Other terminal targets (Ghostty) are found with pgrep too.
+    const searches = () => stubs.calls().filter(call => call.startsWith("pgrep ") && call.includes("kitty"));
 
     assert.equal(apply(darkTokens()), true);
-    assert.deepEqual(pkills(), ["pkill " + PKILL_ARGS]);
+    assert.deepEqual(searches(), ["pgrep " + PGREP_ARGS]);
     assert.equal(fs.readFileSync(path.join(state, "kitty.conf"), "utf8"),
         renderKitty(darkTokens()));
 
     assert.equal(apply(darkTokens()), false);
-    assert.equal(pkills().length, 1, "unchanged file: no reload");
+    assert.equal(searches().length, 1, "unchanged file: no reload");
 
     assert.equal(apply(darkTokens(), ["apply", "--force"]), false);
-    assert.equal(pkills().length, 2, "--force reloads regardless");
+    assert.equal(searches().length, 2, "--force reloads regardless");
 
     assert.equal(apply(lightTokens()), true);
-    assert.equal(pkills().length, 3);
+    assert.equal(searches().length, 3);
 
     const render = runDriver(state, ["render"], "", { bin: stubs.bin });
     assert.equal(render.status, 0, render.stderr);
-    assert.equal(pkills().length, 3, "render never reloads");
+    assert.equal(searches().length, 3, "render never reloads");
 });
 
-test("no running kitty is not an error; a failing pkill is reported", t => {
-    const idle = stubBin(t, { pkill: "exit 1" });
+test("no running kitty is not an error; a failing pgrep is reported", t => {
+    const idle = stubBin(t, { pgrep: "exit 1" });
     const quiet = runDriver(scratch(t), ["apply"], JSON.stringify(darkTokens()) + "\n",
         { bin: idle.bin });
     assert.equal(quiet.status, 0, quiet.stderr);
     assert.deepEqual(quiet.report.targets.kitty, { changed: true, error: null });
     assert.equal(idle.calls().filter(call => call.includes("kitty")).length, 1);
 
-    const broken = stubBin(t, { pkill: "echo 'pkill: bad pattern' >&2; exit 2" });
+    const broken = stubBin(t, { pgrep: "echo 'pgrep: bad pattern' >&2; exit 2" });
     const state = scratch(t);
     const failed = runDriver(state, ["apply"], JSON.stringify(darkTokens()) + "\n",
         { bin: broken.bin });
     assert.equal(failed.status, 1);
     assert.equal(failed.report.success, false);
-    assert.equal(failed.report.targets.kitty.error, "pkill failed with status 2: pkill: bad pattern");
+    assert.equal(failed.report.targets.kitty.error, "pgrep failed with status 2: pgrep: bad pattern");
     assert.equal(failed.report.targets.hyprland.error, null, "other targets still ran");
     assert.ok(fs.existsSync(path.join(state, "kitty.conf")), "the file is written before reload");
 });

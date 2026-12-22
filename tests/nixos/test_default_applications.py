@@ -22,6 +22,13 @@ try:
 except ImportError:
     HAS_GIO = False
 
+# The stand-in application's log appears complete: a busy machine once let the
+# test read it between its creation and its first byte.
+WRITE_LOG = ('log = Path(os.environ["APPLICATION_LOG"])\n'
+             'log.with_suffix(".part").write_text(json.dumps(sys.argv[1:]))\n'
+             'log.with_suffix(".part").replace(log)\n')
+
+
 class MailtoTests(unittest.TestCase):
     def test_web_mail_compose_pages_keep_every_field_and_literal_plus(self):
         address = 'mailto:a@example.org,b%40example.org?Subject=Two%20words+plus&body=Line%201%0ALine%202&cc=c@example.org&bcc='
@@ -56,7 +63,7 @@ class DefaultApplicationTests(unittest.TestCase):
         self.data = self.base / 'data'; (self.data / 'applications').mkdir(parents=True)
         self.log = self.base / 'launch.json'
         self.capture = self.base / 'capture'
-        self.capture.write_text('#!' + sys.executable + '\nimport os,sys,json\nfrom pathlib import Path\nPath(os.environ["APPLICATION_LOG"]).write_text(json.dumps(sys.argv[1:]))\n')
+        self.capture.write_text('#!' + sys.executable + '\nimport os,sys,json\nfrom pathlib import Path\n' + WRITE_LOG)
         self.capture.chmod(0o755)
         self.env = os.environ | {'HOME':str(self.base), 'XDG_CONFIG_HOME':str(self.base / 'config'),
              'XDG_DATA_HOME':str(self.data), 'XDG_DATA_DIRS':str(self.base / 'empty'),
@@ -256,7 +263,7 @@ class DefaultApplicationTests(unittest.TestCase):
         # shell, a test, a pipe) would wait until the file manager closes.
         stay = self.base / 'stay'
         stay.write_text('#!' + sys.executable + '\nimport os,sys,json,time\nfrom pathlib import Path\n'
-                        'Path(os.environ["APPLICATION_LOG"]).write_text(json.dumps(sys.argv[1:]))\ntime.sleep(60)\n')
+                        + WRITE_LOG + 'time.sleep(60)\n')
         stay.chmod(0o755)
         (self.data / 'applications' / 'staying.desktop').write_text(
             '[Desktop Entry]\nType=Application\nName=Staying\nExec=' + str(stay) + ' %U\n'

@@ -357,7 +357,7 @@ class ParakeetDownloadTests(HelperTest):
 
     def test_the_pinned_parakeet_files_are_the_reviewed_ones(self) -> None:
         source = PATH.read_text()
-        self.assertIn('PARAKEET_REVISION = "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce"', source)
+        self.assertIn('PARAKEET_REVISION = "96a516af41686ac16739edcdf3f3292d8cab5789"', source)
         for name, size, digest in (
                 ("encoder-model.int8.onnx", 652183999, "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09"),
                 ("decoder_joint-model.int8.onnx", 18202004, "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70"),

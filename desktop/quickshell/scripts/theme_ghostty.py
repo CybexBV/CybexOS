@@ -10,8 +10,7 @@ and personal ones win over these.
 Ghostty's GTK application reloads its configuration on SIGUSR2 (its
 application.zig installs the handler), so running windows follow at once.
 """
-import os
-import subprocess
+import signal
 
 import theme_terminal
 
@@ -26,7 +25,6 @@ HEADER = (
 # Nix wrapper's `.ghostty-wrapped`, by any path, without a `+action` CLI
 # subcommand (those exit at once and keep SIGUSR2's default: terminate).
 GUI_PATTERN = r'([^ ]*/)?\.?ghostty(-wrapped)?( [^+].*)?'
-RELOAD_TIMEOUT = 5
 
 
 def settings(tokens):
@@ -50,18 +48,4 @@ def render(tokens):
 
 
 def reload(tokens, directory):
-    try:
-        result = subprocess.run(
-            ['pkill', '--signal', 'USR2', '--uid', str(os.getuid()), '--full', '--exact', GUI_PATTERN],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RELOAD_TIMEOUT)
-    except FileNotFoundError:
-        # A bare environment (the driver tests), not a desktop; new windows
-        # read the file regardless.
-        return
-    except subprocess.TimeoutExpired:
-        raise RuntimeError('pkill did not finish') from None
-    # 1 means no Ghostty is running: nothing to reload.
-    if result.returncode not in (0, 1):
-        detail = result.stderr.strip().splitlines()
-        raise RuntimeError(f'pkill failed with status {result.returncode}'
-                           + (f': {detail[-1]}' if detail else ''))
+    theme_terminal.reload(GUI_PATTERN, signal.SIGUSR2)
