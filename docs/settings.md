@@ -222,9 +222,11 @@ It also has two short lights:
 
 Small movements that say something happened stay on without Optical effects and stop with **Reduce motion**: the dock icon of an app that is starting, the bell and its dot for a new notification, the frame in Alt+Tab, a nudge of the volume level at its limit, and:
 
-- **Where a window went.** The number (or dot) of the workspace you send a window to pops once. A minimized window shrinks into its dock icon, which gives a little as it catches it, and grows out of it again.
+- **Where a window went.** The number (or dot) of the workspace you send a window to pops once. A minimized window shrinks into its dock icon, which gives a little as it catches it, and grows out of it again. Without a dock it goes into the number of its workspace on the bar, which keeps a dot for it.
 - **Where a window comes from.** A window you start from an icon in the dock or the launcher grows out of that icon.
 - **A window in your hand.** A window you drag rises 3 pixels over a deeper shadow, and settles when you let go.
+- **Groups.** The mark in the tabs of a window group glides to the next one, and its window slides in over the old one.
+- **Four fingers.** In the Scrolling layout they pull the row of windows along. Let go and it glides on at their speed until whole windows are in view; past its ends it gives way softly and comes back.
 - **Icons.** Wi-Fi strength, the volume, the battery and the bell blend into their next form, and play and pause turn into each other.
 - **Things that come and go.** The dock makes room for a new app's icon and closes up when an app leaves. A dismissed notification in Control Center slides off before the others close up, and **Clear all** sends them off one after another.
 - **Pages.** A Control Center page, a calendar month and a Settings page slide in a few pixels from the side you are heading for. Settings prepares a page while your pointer rests on its name, so it is there when you click.

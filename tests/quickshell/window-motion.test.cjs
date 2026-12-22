@@ -256,16 +256,54 @@ int main() {
     assert.equal(run.status, 0, run.stderr);
 });
 
+test("a row that is let go rests with whole windows, and a flick never goes back", { skip: !compiler && "no C++ compiler" }, t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cybexos-tests.row."));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const strip = added("cybexosStrip.cpp");
+    fs.writeFileSync(path.join(root, "row.cpp"), `
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <optional>
+#include <utility>
+#include <vector>
+using Columns = std::vector<std::pair<double, double>>;
+${strip.match(/^constexpr double (GIVE|CARRY|FLICK) = .*$/gm).join("\n")}
+${strip.slice(strip.indexOf("double restingPlace("), strip.indexOf("\n}", strip.indexOf("double restingPlace(")) + 2)}
+${strip.match(/^double givesWay\(.*$/m)[0]}
+int main() {
+  const Columns halves{{0, 500}, {500, 1000}, {1000, 1500}, {1500, 2000}};
+  const auto rest = [&](double at, double speed) { return restingPlace(halves, 1000, 0, 1000, at, speed); };
+  assert(rest(240, 0) == 0 && rest(260, 0) == 500 && rest(740, -300) == 500); // the nearest, never halfway a window
+  assert(rest(60, 500) == 500 && rest(960, -500) == 500);                      // a flick, however short
+  assert(rest(200, 3000) == 1000 && rest(900, -9000) == 0);                    // far, but not past the ends
+  assert(rest(1200, 800) == 1000 && rest(1200, 0) == 1000 && rest(-90, -800) == 0);
+  const Columns thirds{{0, 667}, {667, 1334}, {1334, 2001}};
+  assert(restingPlace(thirds, 1000, 0, 1001, 300, 0) == 334);                  // the second at the end of the screen
+  assert(restingPlace(Columns{{0, 1400}}, 1000, 0, 400, 390, 0) == 400);       // wider than the screen
+  assert(restingPlace(Columns{{0, 600}}, 1000, -200, -200, 70, 900) == -200);  // a row that fits stays in the middle
+  assert(givesWay(10, 1000) > 5 && givesWay(10, 1000) < 5.5 && givesWay(400, 1000) < 200 && givesWay(1e6, 1000) < 1000);
+}`);
+    const built = spawnSync(compiler, ["-std=c++20", "-o", path.join(root, "row"), path.join(root, "row.cpp")], { encoding: "utf8" });
+    assert.equal(built.status, 0, built.stderr);
+    const run = spawnSync(path.join(root, "row"), { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+});
+
 test("the plugin takes back every callback and picture before it goes", () => {
-    const leaving = patch.slice(patch.indexOf("+  cybexosLightExit();")).split("\n--- ")[0];
-    for (const part of ["Flight", "Motion", "Lift"])
-        assert.match(leaving, new RegExp(`\\+  cybexos${part}Exit\\(\\);`), part);
+    const begun = [...patch.matchAll(/^\+  cybexos(\w+)Init\(\);$/gm)].map(match => match[1]);
+    assert.ok(begun.length >= 6, begun.join());
+    for (const part of [...begun, "Flight", "Light", "Shake"])
+        assert.match(patch, new RegExp(`^\\+  cybexos${part}Exit\\(\\);$`, "m"), part);
     const motion = added("cybexosMotion.cpp"), flying = added("cybexosFlight.cpp"), lifting = added("cybexosLift.cpp");
     const gone = motion.slice(motion.indexOf("~CMotion()")).split("\n  }\n")[0];
     for (const variable of ["positionAnimation", "sizeAnimation", "m_renderOffset", "m_alpha"]) assert.ok(gone.includes(variable), variable);
     assert.match(flying, /void cybexosFlightExit\(\) \{[^]*finish\(\);[^]*cleanupForMonitor[^]*clear\(\);/);
     assert.match(lifting, /~CLifter\(\) \{[^]*?rest\(\);/);
     assert.match(lifting, /removeAllOfType\("CCybexosLiftShadow"\)/);
+    // Hyprland's own tab bars are back on every window before the class of ours is gone.
+    const tabs = added("cybexosTabs.cpp");
+    assert.match(tabs.slice(tabs.indexOf("void cybexosTabsExit()")), /g_listeners\.clear\(\);[^]*seat\([^)]*, false\);[^]*g_strips\.clear\(\);/);
     // A picture keeps what its window was: never in a shared screen when that isn't.
     assert.match(flying, /\.noScreenShare = window->m_ruleApplicator->noScreenShare\(\)/);
 });

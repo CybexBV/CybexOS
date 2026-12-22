@@ -376,7 +376,9 @@ These are in the sheet too; this is what they do.
   `game-mode toggle` or `game-mode status --json`.
 - **Touchpad gestures.** Swipe three fingers left or right to switch
   workspace, up to open the overview and down to close it. Both go along with
-  your fingers. Turn the workspace swipe off in
+  your fingers. In the Scrolling layout, four fingers left or right pull the
+  row of windows along; let go and it glides on until whole windows are in
+  view. Turn the workspace swipe off in
   **Settings → Touchpad → Swipe between workspaces**. A gesture of your own in
   `user.lua` on the same fingers and direction replaces the Cybex OS one:
 
