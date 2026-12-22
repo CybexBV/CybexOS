@@ -8,7 +8,7 @@ fresh()
 BAR = {"top": 0, "bottom": 34, "right": 250} # the numbers, not the window's title beside them
 
 
-def number(name):
+def place_in_bar(name):
     """Where the bar says that window's workspace is, once it has: its middle."""
     assert wait(lambda: ask(f'wm.icon("{name}")') != "nil", 10), f"the bar never said where {name} would go"
     x, y, w, h = map(float, ask(f'wm.icon("{name}")').split())
@@ -34,7 +34,7 @@ with step("a minimized window goes into its number in the bar, and comes back ou
     start("wm-second")
     time.sleep(1)
     away()
-    spot = number("wm-second")
+    spot = place_in_bar("wm-second")
     # The chip of workspace 1, after the search button.
     assert 30 < spot[0] < 70 and 8 < spot[1] < 28, spot
     first, second = box("wm-first"), box("wm-second")

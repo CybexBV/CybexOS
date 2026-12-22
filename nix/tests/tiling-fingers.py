@@ -15,7 +15,7 @@ def lifted():
     time.sleep(0.8)
 
 
-def row():
+def lefts():
     return [box(name)[0] for name in ROW]
 
 
@@ -55,45 +55,45 @@ with step("the row stays under four fingers, and glides on to the next window"):
         start(name)
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") }))')
     time.sleep(1.2)
-    start_of_row = row()
+    start_of_row = lefts()
     wide = start_of_row[1] - start_of_row[0]
     machine.log(f"fingers: the row {start_of_row}, {wide} from one to the next")
     rows = swiped("fingers-on", "left", 22, 260, "lift", "wait", 500, filmed=True)
     # While they pull, it is drawn where it was put: nothing trails behind.
     pulled = [r for r in rows if 20 < start_of_row[0] - r[1] < wide * 0.25]
     behind = max((abs(r[1] - r[2]) for r in pulled), default=None)
-    results["fingers-on"] = {"before": start_of_row, "after": row(), "behind": behind, "farthest": min(r[1] for r in rows)}
+    results["fingers-on"] = {"before": start_of_row, "after": lefts(), "behind": behind, "farthest": min(r[1] for r in rows)}
     machine.log(f"fingers: {results['fingers-on']}")
     assert behind is not None and behind < 30, rows[:60]
     # On by one, with whole windows in view, and the focus on the nearest of them.
-    assert row() == [x - wide for x in start_of_row] and focused() == "wm-second", (row(), focused())
+    assert lefts() == [x - wide for x in start_of_row] and focused() == "wm-second", (lefts(), focused())
     # It never stops and starts again: from the pull into the glide it only slows down at the end.
     steps = [a[1] - b[1] for a, b in zip(rows, rows[8:])][:60]
     assert min(steps) > 0, steps
 
 with step("a flick goes on however short it is, and a small pull goes back"):
-    here = row()
+    here = lefts()
     swiped("fingers-flick", "left", 7, 60, "lift", "wait", 500)
-    assert row() == [x - wide for x in here] and focused() == "wm-third", (here, row(), focused())
-    here = row()
+    assert lefts() == [x - wide for x in here] and focused() == "wm-third", (here, lefts(), focused())
+    here = lefts()
     swiped("fingers-little", "right", 6, 200, "rest", 250, "lift", "wait", 500)
-    assert row() == here and focused() == "wm-third", (here, row(), focused())
+    assert lefts() == here and focused() == "wm-third", (here, lefts(), focused())
 
 with step("past its end it gives way less and less, and comes back"):
-    here = row()
+    here = lefts()
     rows = swiped("fingers-end", "left", 40, 400, "rest", 300, "lift", "wait", 500, filmed=True)
     past = here[0] - min(r[1] for r in rows)
     results["fingers-end"] = {"past": past}
     machine.log(f"fingers: {results['fingers-end']}")
     assert 60 < past < 40 * 9 * 0.55, (past, rows[:60])
-    assert row() == here and rows[-1][1] == here[0] and focused() == "wm-third", (here, row(), focused())
+    assert lefts() == here and rows[-1][1] == here[0] and focused() == "wm-third", (here, lefts(), focused())
 
 with step("the other way too, to its beginning"):
     swiped("fingers-back", "right", 45, 260, "lift", "wait", 700)
     # The focus stays with a window that is still whole.
-    assert row() == [x + wide for x in here] and focused() == "wm-third", (here, row(), focused())
+    assert lefts() == [x + wide for x in here] and focused() == "wm-third", (here, lefts(), focused())
     swiped("fingers-begin", "right", 45, 260, "lift", "wait", 700)
-    assert row() == start_of_row and focused() == "wm-second", (start_of_row, row(), focused())
+    assert lefts() == start_of_row and focused() == "wm-second", (start_of_row, lefts(), focused())
 
 with step("a window that fills the screen is in the row as well"):
     lua('hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 2, client = 2, action = "set", window = wm.window("wm-second") }))')
@@ -102,18 +102,18 @@ with step("a window that fills the screen is in the row as well"):
     assert whole == [0, 0, 1280, 800], whole
     fingers(4, "right", 30, 220, "rest", 900, "lift", "wait", 400)
     time.sleep(2.4)
-    drawn = float(ask('hl.plugin.hyprbars.motion({ window = wm.window("wm-second") }).x'))
-    assert box("wm-second")[0] == drawn > 200, (box("wm-second"), drawn)
+    shown_at = float(ask('hl.plugin.hyprbars.motion({ window = wm.window("wm-second") }).x'))
+    assert box("wm-second")[0] == shown_at > 200, (box("wm-second"), shown_at)
     lifted()
     assert box("wm-second") == whole and focused() == "wm-second", (box("wm-second"), focused())
     # Far enough, and it makes way for the one before it.
     fingers(4, "right", 50, 260, "lift", "wait", 500)
     time.sleep(1.5)
     lifted()
-    assert box("wm-first")[0] == start_of_row[0] and focused() == "wm-first", (row(), focused())
+    assert box("wm-first")[0] == start_of_row[0] and focused() == "wm-first", (lefts(), focused())
     lua('hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, action = "set", window = wm.window("wm-second") }))')
     time.sleep(0.8)
-    assert [b - a for a, b in zip(row(), row()[1:])] == [wide] * 3, row()
+    assert [b - a for a, b in zip(lefts(), lefts()[1:])] == [wide] * 3, lefts()
 
 with step("three fingers still change the workspace there, and four do nothing in Tiled"):
     fingers(3, "left", 45, 220, "lift", "wait", 400)

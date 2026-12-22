@@ -141,11 +141,11 @@ with step("a new tile pushes its neighbour, and is pushed out again"):
 
     rows = opens("wm-third", "open-below", "wm-second", "wm-first")
     apart = gaps(rows, "open-below", "wm-second", 1, "wm-third")
-    three = boxes("wm-first", "wm-second", "wm-third")
+    laid = boxes("wm-first", "wm-second", "wm-third")
     results["open-below"] = {"from": rows[0]["wm-third"][:4], "to": rows[-1]["wm-third"][:4], "gap": [round(min(apart), 2), round(max(apart), 2)]}
     assert max(apart) - min(apart) < 0.6, results
-    assert rows[0]["wm-third"][1] >= 799 and all(row["wm-first"][:4] == three["wm-first"] for row in rows), rows[0]
-    assert rows[-1]["wm-third"][:4] == three["wm-third"]
+    assert rows[0]["wm-third"][1] >= 799 and all(row["wm-first"][:4] == laid["wm-first"] for row in rows), rows[0]
+    assert rows[-1]["wm-third"][:4] == laid["wm-third"]
 
     # Between two others: out from under the edge of its own place.
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") })); hl.dispatch(hl.dsp.layout("preselect r"))')
@@ -164,7 +164,7 @@ with step("a new tile pushes its neighbour, and is pushed out again"):
     over = max(differs(before, path, left=edge) for path in sorted(out.glob("moves-close-between-[0-9]*.ppm")))
     results["close-between"] = {"gap": [round(min(apart), 2), round(max(apart), 2)], "over others": over, "samples": len(apart)}
     assert apart and max(apart) - min(apart) < 0.6 and over < NOISE, results
-    assert boxes("wm-first", "wm-second", "wm-third") == three
+    assert boxes("wm-first", "wm-second", "wm-third") == laid
 
     # Two take the room of one, and push it out to the left.
     rows = closes("wm-first", "close-two", "wm-second", "wm-third")
@@ -248,14 +248,14 @@ with step("a window is taken along and stays in view"):
     # The same places as without all this.
     lua('cybexos_reduced_motion(true); require("workspaces").move(nil, 1)')
     time.sleep(0.4)
-    back = boxes("wm-first", "wm-second", "wm-third")
+    home = boxes("wm-first", "wm-second", "wm-third")
     lua('require("workspaces").move(nil, 2)')
     time.sleep(0.4)
     assert box("wm-third") == list(after) and hypr("activeworkspace")["id"] == 2
     lua('cybexos_reduced_motion(false)')
     before, rows, after = take("wm-third", "take-back", "1")
     straight(rows, "wm-third", before, after)
-    assert boxes("wm-first", "wm-second", "wm-third") == back
+    assert boxes("wm-first", "wm-second", "wm-third") == home
 
 with step("turned back halfway, on to a third, or left behind"):
     for name, action in (("back", 'require("workspaces").move(nil, 1)'), ("on", 'require("workspaces").move(nil, 3)'),
@@ -374,7 +374,7 @@ with step("columns in Scrolling come and go as on a strip"):
         time.sleep(0.6)
     rows = opens("wm-third", "strip-open", "wm-first", "wm-second")
     apart = gaps(rows, "strip-open", "wm-second", 0, "wm-third")
-    three = boxes("wm-first", "wm-second", "wm-third")
+    laid = boxes("wm-first", "wm-second", "wm-third")
     results["strip-open"] = {"from": rows[0]["wm-third"][0], "gap": [round(min(apart), 2), round(max(apart), 2)]}
     # Beside the last column the strip keeps 5 px more than between two: it
     # starts that much further away, to be out of sight.
@@ -386,15 +386,15 @@ with step("columns in Scrolling come and go as on a strip"):
         time.sleep(0.3)
         x, _, w, _ = box("wm-third")
         assert x >= 0 and x + w <= 1280, (way, x, w)
-        columns = sorted(box(name)[0] for name in three)
-        assert columns[1] - columns[0] == columns[2] - columns[1] == three["wm-third"][0] - three["wm-second"][0], columns
+        columns = sorted(box(name)[0] for name in laid)
+        assert columns[1] - columns[0] == columns[2] - columns[1] == laid["wm-third"][0] - laid["wm-second"][0], columns
     lua('require("tile_moves").swap("right")')
     time.sleep(0.6)
-    assert boxes("wm-first", "wm-second", "wm-third") == three, three
+    assert boxes("wm-first", "wm-second", "wm-third") == laid, laid
     rows = closes("wm-third", "strip-close", "wm-second")
     apart = gaps(rows, "strip-close", "wm-second", 0)
     results["strip-close"] = {"gap": [round(min(apart), 2), round(max(apart), 2)]}
-    assert max(apart) - min(apart) < 5.6 and box("wm-second") == three["wm-third"], results
+    assert max(apart) - min(apart) < 5.6 and box("wm-second") == laid["wm-third"], results
     machine.log(f"strip: {results}")
 fresh()
 
