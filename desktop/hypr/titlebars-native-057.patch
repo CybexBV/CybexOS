@@ -4581,7 +4581,7 @@
 +void cybexosStripExit();
 --- /dev/null
 +++ b/cybexosStrip.cpp
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,325 @@
 +// Cybex OS fingers on the row of windows. SPDX-License-Identifier: MIT
 +//
 +// The gesture is Hyprland's, on the fingers the configuration says. While it
@@ -4597,6 +4597,7 @@
 +
 +#include <algorithm>
 +#include <cmath>
++#include <memory>
 +#include <optional>
 +#include <utility>
 +#include <vector>
@@ -4688,16 +4689,6 @@
 +  return {.pulls = PULLS, .upright = WAY == TRACKPAD_GESTURE_DIR_UP || WAY == TRACKPAD_GESTURE_DIR_DOWN || WAY == TRACKPAD_GESTURE_DIR_VERTICAL, .scale = ACTIVE->deltaScale};
 +}
 +
-+struct SPull {
-+  PHLWORKSPACEREF workspace;
-+  double at = 0;      // how far along the row the fingers have the screen, in px; past its ends too
-+  double speed = 0;   // of that, px a second
-+  uint32_t last = 0;  // ms, of the last movement
-+  bool ended = false; // by Hyprland; it still has to get the speed
-+};
-+std::optional<SPull> g_pull;
-+std::vector<CHyprSignalListener> g_listeners;
-+
 +CScrollingAlgorithm *rowOf(const PHLWORKSPACE &workspace) {
 +  const auto SPACE = workspace ? workspace->space() : nullptr;
 +  const auto ALGORITHM = SPACE ? SPACE->algorithm() : nullptr;
@@ -4705,6 +4696,39 @@
 +}
 +
 +SScrollingData &dataOf(CScrollingAlgorithm &row) { return *(row.*peek(SRow{})); }
++
++struct SPull {
++  PHLWORKSPACEREF workspace;
++  double at = 0;      // how far along the row the fingers have the screen, in px; past its ends too
++  double speed = 0;   // of that, px a second
++  uint32_t last = 0;  // ms, of the last movement
++  bool ended = false; // by Hyprland; it still has to get the speed
++  bool holds = false;
++
++  explicit SPull(const PHLWORKSPACE &on, double from) : workspace(on), at(from) {}
++  ~SPull() { release(); }
++
++  // The row stays there, whatever Hyprland wants with it. With a window that fills the screen it wants a lot: every
++  // time that one moves aside, it is brought back.
++  void hold(CScrollingAlgorithm &row, double place) {
++    auto &data = dataOf(row);
++    auto &held = data.controller->getScrollInhibitor();
++    if (holds && held.isInhibited && held.offsetWhenInhibited == place)
++      return;
++    holds = true;
++    held = {.isInhibited = true, .offsetWhenInhibited = place};
++    data.controller->setOffset(place);
++    data.recalculate();
++  }
++
++  void release() {
++    if (auto *const ROW = holds ? rowOf(workspace.lock()) : nullptr)
++      dataOf(*ROW).controller->getScrollInhibitor().isInhibited = false;
++    holds = false;
++  }
++};
++std::unique_ptr<SPull> g_pull;
++std::vector<CHyprSignalListener> g_listeners;
 +
 +// One that fills the screen is in the row too, as wide as the screen.
 +template <typename F> void eachTile(const PHLWORKSPACE &workspace, F with) {
@@ -4757,6 +4781,7 @@
 +  auto &data = dataOf(row);
 +  const SPlaces PLACES{row};
 +  const double AT = restingPlace(PLACES.columns, PLACES.view, PLACES.first, PLACES.last, g_pull->at, g_pull->speed);
++  g_pull->release();
 +  data.controller->setOffset(AT);
 +  data.recalculate();
 +
@@ -4785,8 +4810,9 @@
 +void start() {
 +  const auto MONITOR = gesture().pulls ? Desktop::focusState()->monitor() : nullptr;
 +  const auto WORKSPACE = !MONITOR ? nullptr : MONITOR->m_activeSpecialWorkspace ? MONITOR->m_activeSpecialWorkspace : MONITOR->m_activeWorkspace;
-+  if (auto *const ROW = rowOf(WORKSPACE))
-+    g_pull = SPull{.workspace = WORKSPACE, .at = dataOf(*ROW).controller->getOffset()};
++  // Not a row that was told to stay where it is (`inhibit_scroll`).
++  if (auto *const ROW = rowOf(WORKSPACE); ROW && !dataOf(*ROW).controller->getScrollInhibitor().isInhibited)
++    g_pull = std::make_unique<SPull>(WORKSPACE, dataOf(*ROW).controller->getOffset());
 +}
 +
 +// Before Hyprland moves the row itself: that comes right after, and the drawing with the next step.
@@ -4818,6 +4844,7 @@
 +    g_pull->speed = 0;
 +  const auto &TAPE = *dataOf(*ROW).controller;
 +  if (!restsWhole(TAPE)) {
++    g_pull->release();
 +    g_pull->ended = true;
 +    Animation::mgr()->requestTick();
 +    return;
@@ -4841,22 +4868,18 @@
 +    g_pull.reset();
 +    return;
 +  }
-+  auto &data = dataOf(*ROW);
-+  auto &tape = *data.controller;
-+  const bool SIDEWAYS = tape.isPrimaryHorizontal();
++  const auto &TAPE = *dataOf(*ROW).controller;
++  const bool SIDEWAYS = TAPE.isPrimaryHorizontal();
 +  if (g_pull->ended) {
 +    glide(WORKSPACE, SIDEWAYS, g_pull->speed);
 +    g_pull.reset();
 +    return;
 +  }
 +  double past = 0;
-+  if (restsWhole(tape)) {
++  if (restsWhole(TAPE)) {
 +    const SPlaces PLACES{*ROW};
 +    const double AT = std::clamp(g_pull->at, PLACES.first, PLACES.last);
-+    if (tape.getOffset() != AT) {
-+      tape.setOffset(AT);
-+      data.recalculate();
-+    }
++    g_pull->hold(*ROW, AT);
 +    if (*PANIMATIONS && g_pull->at != AT)
 +      past = std::copysign(givesWay(std::abs(g_pull->at - AT), PLACES.view), AT - g_pull->at);
 +  }
