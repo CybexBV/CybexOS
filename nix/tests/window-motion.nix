@@ -6,9 +6,11 @@
 # have without them, leave nothing on the screen, and survive windows that
 # close and a plugin that is unloaded halfway.
 #
-# The shell's half (which icon is where) is played by hyprctl here; what its
-# own dock says is ignored. Positions are sampled inside Hyprland, every 4 ms. Each
-# movement is also filmed as frames beside the log, for a person to look at.
+# The shell's half (which icon is where) is played by hyprctl here, except in
+# the step with the real dock and launcher, where the pointer clicks an icon.
+# Positions are sampled inside Hyprland, every 4 ms, and what happens at a turn
+# is judged by what is the same however busy the host is. Each movement is also
+# filmed, for a person to look at: the frames are beside the log, packed.
 #
 # The display is fixed at 1280×800 and drawn by Hyprland's software renderer,
 # so this says nothing of how smooth a real GPU is.
@@ -23,9 +25,20 @@ let
   second = app "wm-second" "\\n  ~/Projects/fjord\\n  > npm run build\\n  built in 1.42 s\\n";
   third = app "wm-third" "\\n  Shopping\\n\\n  Bread, coffee, two lemons\\n";
   flown = app "wm-flown" "\\n  This one came out of an icon.\\n\\n  Its picture must never look squashed.\\n";
+  notes = pkgs.makeDesktopItem {
+    name = "wm-notes";
+    desktopName = "Fjord notes";
+    exec = app "wm-notes" "\\n  Fjord notes\\n\\n  Pack the rain jackets.\\n";
+    icon = "accessories-text-editor";
+  };
+  hideDock = pkgs.writeShellScript "cybexos-motion-hide-dock" ''
+    file=$HOME/.config/cybexos/shell.json
+    ${pkgs.jq}/bin/jq '.dockAutoHide = true' "$file" > "$file.new" && mv "$file.new" "$file"
+  '';
   helper = pkgs.writeText "cybexos-motion.lua" ''
     wm = { rows = {}, timers = {} }
-    do
+    -- From here on this test says where the icons are, and nobody else.
+    function wm.alone()
       local flight = require("window_flight")
       wm.dock, wm.started = flight.dock, flight.started
       for _, name in ipairs({ "dock", "started" }) do flight[name] = function() return true end end
@@ -34,19 +47,34 @@ let
     function wm.window(class)
       for _, window in ipairs(hl.get_windows()) do if window.class == class then return window end end
     end
+    local function show(place) return place and ("%g %g %g %g"):format(place.x, place.y, place.w, place.h) end
+    -- The icon in the dock of that window, and the one the next window comes out of.
+    function wm.icon(class) return show(require("window_flight").place(wm.window(class))) end
+    function wm.expected() return show((__cybexos_window_flight.started[1] or {}).from) end
     function wm.later(ms, action) wm.timers[#wm.timers + 1] = hl.timer(action, { type = "oneshot", timeout = ms }) end
+    local function line(spec)
+      local m = hl.plugin.hyprbars.motion(spec)
+      return m and ("%.2f %.2f %.2f %.2f %.2f %.6f %.2f"):format(m.at, m.x, m.y, m.w or 0, m.h or 0, m.speed, m.lift or 0)
+    end
     -- Where things are for the next `ms` milliseconds, one line each time.
     function wm.sample(name, ms, spec)
-      local rows, motion = {}, hl.plugin.hyprbars.motion
+      local rows = {}
       wm.rows[name] = nil
-      local function look()
-        local m = motion(spec)
-        if m then rows[#rows + 1] = ("%.2f %.2f %.2f %.2f %.2f %.3f %.2f"):format(m.at, m.x, m.y, m.w or 0, m.h or 0, m.speed, m.lift or 0) end
-      end
+      local function look() rows[#rows + 1] = line(spec) end
       look()
       local timer = hl.timer(look, { type = "repeat", timeout = 4 })
       wm.timers[#wm.timers + 1] = timer
       wm.later(ms, function() timer:set_enabled(false); wm.rows[name] = table.concat(rows, "\n") end)
+    end
+    -- Does `action` in the middle of a movement, after `ms`: where the thing was
+    -- and how fast it went just before that, and just after.
+    function wm.turn(name, ms, spec, action)
+      wm.rows[name] = nil
+      wm.later(ms, function()
+        local before = line(spec)
+        action()
+        wm.rows[name] = before .. "\n" .. line(spec)
+      end)
     end
     function wm.place(class, x, y, w, h)
       local window = wm.window(class)
@@ -71,6 +99,7 @@ in pkgs.testers.runNixOSTest {
   nodes.machine = { ... }: {
     imports = [ module ];
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
+    environment.systemPackages = [ notes ];
     networking.hostName = "machine";
     users.users.tester.initialPassword = "qualification-only";
     services.displayManager.autoLogin = { enable = true; user = "tester"; };
@@ -94,6 +123,7 @@ in pkgs.testers.runNixOSTest {
   testScript = ''
     import json
     import shlex
+    import subprocess
     import time
     from contextlib import contextmanager
     from pathlib import Path
@@ -109,7 +139,8 @@ in pkgs.testers.runNixOSTest {
     machine.start()
     machine.wait_for_unit("display-manager.service")
     uid = machine.succeed("id -u tester").strip()
-    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME=/home/tester DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
+    # The shell answers later on a busy host than on a computer: the limit for VM checks (cybexos-runtime).
+    session = f"XDG_RUNTIME_DIR=/run/user/{uid} HOME=/home/tester DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus CYBEXOS_IPC_TIMEOUT=30"
 
     def user(command):
         return machine.succeed(f"runuser -u tester -- env {session} {command}")
@@ -200,6 +231,8 @@ in pkgs.testers.runNixOSTest {
 
     def film(name, frames=26, every=0.02):
         """Frames named by when they were taken, in milliseconds."""
+        for old in out.glob(f"{name}-[0-9]*.ppm"):
+            old.unlink()
         begin = time.monotonic()
         for number in range(frames):
             time.sleep(max(0, begin + number * every - time.monotonic()))
@@ -241,10 +274,12 @@ in pkgs.testers.runNixOSTest {
     assert wait(lambda: ipc("wallpaper", "set", "lake.jpg") == "ok", 10), ipc("wallpaper", "list")
     compositor = machine.succeed("pgrep -u tester -f '[H]yprland.*--config' | head -n 1").strip()
 
-    def load():
+    def load(alone=True):
         """The plugin and this test's own functions; a reload forgets them."""
         assert wait(lambda: ask("type(hl.plugin.hyprbars.flight)") == "function", 10), "the plugin is not there"
         lua('dofile("${helper}")')
+        if alone:
+            lua("wm.alone()")
         lua('require("workspaces").set_layout(1, "floating")')
 
     def alive(what):
@@ -264,20 +299,43 @@ in pkgs.testers.runNixOSTest {
     time.sleep(8)
     move(1240, 780, 0.5)
 
+    # Blur drawn by the processor holds Hyprland up for half a second whenever
+    # a window appears: too long to see how it does. The interruptions below
+    # have it back.
+    lua("hl.config({ decoration = { blur = { enabled = false } } })")
+
+    def halfway(name, begin, tries=5):
+        """Runs `begin` until its turn came in the middle of the movement: a busy
+        host stands still now and then for longer than that takes. Returns what
+        was sampled, and the moments just before and just after the turn."""
+        for _ in range(tries):
+            begin()
+            rows, (before, after) = samples(name), samples(f"{name}-turn")
+            if before["at"] - rows[0]["at"] < 200:
+                break
+            machine.log(f"window-motion: {name} turned after {before['at'] - rows[0]['at']:.0f} ms: again")
+        return rows, before, after
+
     with step("a window turned back halfway keeps its pace"):
         for name, correct in (("plain", "false"), ("carried", "true")):
             lua(f"hl.plugin.hyprbars.motion({{ correct = {correct} }})")
-            lua('wm.place("wm-first", 60, 130)')
-            time.sleep(0.9)
-            lua(f'wm.sample("window-{name}", 1200, {{ window = wm.window("wm-first") }}); wm.place("wm-first", 700, 130); '
-                'wm.later(130, function() wm.place("wm-first", 60, 130) end)')
-            film(f"turn-{name}")
-            rows = samples(f"window-{name}")
-            results[f"window-{name}"] = {"jolt": round(jolt(rows)), "fastest": round(max(v for _, v in pace(rows))),
-                                         "farthest": max(r["x"] for r in rows), "end": rows[-1]["x"]}
+
+            def there_and_back():
+                lua('wm.place("wm-first", 60, 130)')
+                time.sleep(0.9)
+                lua(f'local first = {{ window = wm.window("wm-first") }}; wm.sample("window-{name}", 1200, first); wm.place("wm-first", 700, 130); '
+                    f'wm.turn("window-{name}-turn", 130, first, function() wm.place("wm-first", 60, 130) end)')
+                film(f"turn-{name}")
+
+            rows, before, after = halfway(f"window-{name}", there_and_back)
+            # Its speed is a share of the way it goes: 640 px there, and back what it has done.
+            results[f"window-{name}"] = {"before": round(before["speed"] * 640), "after": round(after["speed"] * (60 - before["x"])),
+                                         "jolt": round(jolt(rows)), "farthest": max(r["x"] for r in rows)}
             assert abs(rows[-1]["x"] - 60) < 0.5 and box("wm-first")[0] == 60, rows[-1]
         machine.log(f"window: {results}")
-        assert results["window-carried"]["jolt"] < results["window-plain"]["jolt"] * 0.6, results
+        plain, carried = results["window-plain"], results["window-carried"]
+        assert plain["after"] < 0 < plain["before"] and carried["before"] > 0, results
+        assert abs(carried["after"] - carried["before"]) < 2 + carried["before"] * 0.02, results
 
     with step("an arrival passes its place by less than two pixels"):
         lua('wm.sample("arrival", 1200, { window = wm.window("wm-first") }); wm.place("wm-first", 700, 330, 420, 300)')
@@ -298,13 +356,14 @@ in pkgs.testers.runNixOSTest {
                 lua(f'require("workspaces").focus_id({goals[0]})')
                 time.sleep(0.9)
                 lua("".join(f'wm.sample("{path}-{name}-{n}", 1200, {{ workspace = "{n}" }}); ' for n in (1, 2, 3))
-                    + f'require("workspaces").focus_id({goals[1]}); wm.later(130, function() require("workspaces").focus_id({goals[2]}) end)')
+                    + f'require("workspaces").focus_id({goals[1]}); '
+                    f'wm.turn("{path}-{name}-turn", 130, {{ workspace = "2" }}, function() require("workspaces").focus_id({goals[2]}) end)')
                 film(f"workspaces-{path}-{name}")
                 tracks = {n: samples(f"{path}-{name}-{n}") for n in (1, 2, 3)}
                 came = tracks[goals[2]]
                 assert abs(came[-1]["x"]) < 0.5, came[-1]
                 # The two that are to be seen from the turn on: how far apart.
-                turned = tracks[2][0]["at"] + 160
+                turned = samples(f"{path}-{name}-turn")[1]["at"]
                 apart = [abs(b["x"] - a["x"]) for a in tracks[2] for b in came
                          if a["at"] > turned and abs(a["at"] - b["at"]) < 0.2 and (abs(a["x"]) < 1300 or abs(b["x"]) < 1300)]
                 results[f"workspaces-{path}-{name}"] = {"leap": round(max(abs(b["x"] - a["x"]) for a, b in zip(came, came[1:]) if abs(a["x"]) < 1200)),
@@ -316,25 +375,27 @@ in pkgs.testers.runNixOSTest {
             assert 1304 - 12 <= low and high <= 1304 + 12, results
         time.sleep(0.8)
 
-    # Blur drawn by the processor holds Hyprland up for half a second whenever
-    # a window appears: too long to see how it does. The interruptions below
-    # have it back.
-    lua("hl.config({ decoration = { blur = { enabled = false } } })")
-
     with step("the scratchpad, called back while it leaves, comes from where it is"):
         lua('hl.dispatch(hl.dsp.window.move({ workspace = "special:scratchpad", follow = false, window = wm.window("wm-third") }))')
         toggle = 'hl.dispatch(hl.dsp.workspace.toggle_special("scratchpad"))'
         for name, correct in (("plain", "false"), ("carried", "true")):
-            lua(f"hl.plugin.hyprbars.motion({{ correct = {correct} }}); {toggle}")
-            time.sleep(0.9)
-            lua(f'wm.sample("scratchpad-{name}", 1200, {{ workspace = "special:scratchpad" }}); {toggle}; wm.later(120, function() {toggle} end)')
-            rows = samples(f"scratchpad-{name}")
+            lua(f"hl.plugin.hyprbars.motion({{ correct = {correct} }})")
+
+            def away_and_back():
+                lua(toggle)
+                time.sleep(0.9)
+                lua(f'local pad = {{ workspace = "special:scratchpad" }}; wm.sample("scratchpad-{name}", 1200, pad); {toggle}; '
+                    f'wm.turn("scratchpad-{name}-turn", 120, pad, function() {toggle} end)')
+                samples(f"scratchpad-{name}")
+                lua(toggle)
+                time.sleep(0.9)
+
+            rows, before, after = halfway(f"scratchpad-{name}", away_and_back)
             assert abs(rows[-1]["y"]) < 0.5, rows[-1]
-            results[f"scratchpad-{name}"] = {"leap": round(max(abs(b["y"] - a["y"]) for a, b in zip(rows, rows[1:]))), "farthest": round(max(abs(r["y"]) for r in rows))}
-            lua(toggle)
-            time.sleep(0.9)
+            results[f"scratchpad-{name}"] = {"left at": round(before["y"]), "came from": round(after["y"])}
         machine.log(f"scratchpad: {results}")
-        assert results["scratchpad-carried"]["farthest"] < 780 < results["scratchpad-plain"]["farthest"], results
+        # Without that it starts all over again, from the far end.
+        assert abs(results["scratchpad-carried"]["came from"]) < abs(results["scratchpad-plain"]["came from"]) * 0.95, results
         lua('hl.dispatch(hl.dsp.window.move({ workspace = "3", follow = false, window = wm.window("wm-third") }))')
         time.sleep(0.5)
 
@@ -376,14 +437,14 @@ in pkgs.testers.runNixOSTest {
         window = 'require("workspaces")'
         lua(f'assert(wm.dock("{output}", {{ ["{address}"] = {{ x = 798, y = 731, w = 46, h = 46 }} }}))')
         time.sleep(0.5)
-        lua(f'{window}.minimize("{address}")')
-        assert ask("hl.plugin.hyprbars.flight()") == "1", "no picture flew"
+        lua(f'{window}.minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
+        assert ask("wm.flying") == "1", "no picture flew"
         film("minimize-late", 4)
         assert client("wm-flown")["workspace"]["name"] == "special:cybexos-minimized", client("wm-flown")
         time.sleep(0.6)
         assert ask("hl.plugin.hyprbars.flight()") == "0"
         assert differs(desktop, dump("minimized")) < NOISE, "something stayed on the screen"
-        lua(f'wm.sample("restored", 1200, {{ window = wm.window("wm-flown") }}); {window}.restore("{address}")')
+        lua(f'{window}.restore("{address}"); wm.sample("restored", 1200, {{ window = wm.window("wm-flown") }})')
         film("restore", 26)
         rows = samples("restored")
         assert box("wm-flown") == plain, (box("wm-flown"), plain)
@@ -402,8 +463,8 @@ in pkgs.testers.runNixOSTest {
         rows = samples("called-back")
         assert [rows[-1][k] for k in "xywh"] == plain, rows[-1]
         # Without a dock there, as before.
-        lua(f'wm.dock("{output}", {{}}); {window}.minimize("{address}")')
-        assert ask("hl.plugin.hyprbars.flight()") == "0"
+        lua(f'wm.dock("{output}", {{}}); {window}.minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
+        assert ask("wm.flying") == "0"
         time.sleep(0.6)
         lua(f'{window}.restore("{address}")')
         time.sleep(0.9)
@@ -454,23 +515,27 @@ in pkgs.testers.runNixOSTest {
     def lift(name):
         return float(ask(f'hl.plugin.hyprbars.motion({{ window = wm.window("{name}") }}).lift'))
 
+    def lifted(name, height):
+        return wait(lambda: lift(name) == height, 4)
+
     with step("a dragged window rises over a deeper shadow, and settles"):
         for name, held in (("wm-flown", "meta_l"), ("wm-flown", None)):
             left, top, wide, high = box(name)
             how = "key" if held else "titlebar"
             grab(name, left + wide // 2, top + high // 2 if held else top - 17, held)
-            time.sleep(0.4)
-            assert lift(name) == 3, (how, lift(name), hypr("clients"))
+            assert lifted(name, 3), (how, lift(name), hypr("clients"))
+            time.sleep(0.2)
             left, top, wide, high = box(name)
             under = (left + 60, min(top + high + 14, 780), wide - 120, 18)
             dark = light(dump(f"drag-{how}-held"), *under)
             release(held)
             film(f"drag-{how}-release", 20)
-            time.sleep(0.4)
+            assert lifted(name, 0), (how, lift(name))
+            time.sleep(0.2)
             settled = light(dump(f"drag-{how}-after"), *under)
             results[f"drag-{how}"] = {"held": round(dark, 1), "settled": round(settled, 1)}
             machine.log(f"drag {how}: {results[f'drag-{how}']}")
-            assert lift(name) == 0 and dark < settled - 3, results
+            assert dark < settled - 3, results
         # Nothing of it stays: the same place, never lifted since.
         left, top, wide, high = box("wm-flown")
         lua(f'wm.place("wm-flown", {left} - 200, {top})')
@@ -484,13 +549,13 @@ in pkgs.testers.runNixOSTest {
         time.sleep(1)
         left, top, wide, high = box("wm-flown")
         grab("wm-flown", left + wide // 2, top + high // 2)
-        time.sleep(0.4)
-        assert lift("wm-flown") == 3
+        assert lifted("wm-flown", 3), lift("wm-flown")
         dump("drag-tiled-held")
         release()
         film("drag-tiled-release", 24)
-        time.sleep(0.5)
-        assert lift("wm-flown") == 0 and not client("wm-flown")["floating"], client("wm-flown")
+        assert lifted("wm-flown", 0), lift("wm-flown")
+        time.sleep(0.2)
+        assert not client("wm-flown")["floating"], client("wm-flown")
         # Resizing lifts nothing.
         left, top, wide, high = box("wm-flown")
         key("shift", True)
@@ -500,7 +565,111 @@ in pkgs.testers.runNixOSTest {
         key("shift", False)
         lua('require("workspaces").set_layout(1, "floating")')
 
+    with step("the real dock and launcher: out of the icon clicked, into it and back"):
+        # Hyprland reads its configuration again, and the shell, which hears of
+        # that, says once more where its icons are.
+        user("hyprctl -i 0 reload")
+        time.sleep(1.5)
+        load(alone=False)
+        lua("hl.config({ decoration = { blur = { enabled = false } } })")
+
+        def icon(name):
+            """Where Hyprland takes the dock's icon of that window to be."""
+            assert wait(lambda: ask(f'wm.icon("{name}")') != "nil", 10), f"the dock never said where {name}'s icon is"
+            return [float(number) for number in ask(f'wm.icon("{name}")').split()]
+
+        def middle(spot):
+            return spot[0] + spot[2] / 2, spot[1] + spot[3] / 2
+
+        def click():
+            send({"type": "btn", "data": {"down": True, "button": "left"}})
+            time.sleep(0.03)
+            send({"type": "btn", "data": {"down": False, "button": "left"}})
+
+        def grows(name, spot):
+            """All of it lies on the way from that icon to where it belongs."""
+            rows = samples(name)
+            to, x, y = rows[-1], *middle(spot)
+            small = min(rows, key=lambda row: row["w"])
+            results[name] = {"icon": spot, "from": small, "to": to}
+            machine.log(f"{name}: {results[name]}")
+            for row in rows:
+                done = (row["w"] - spot[2]) / (to["w"] - spot[2])
+                assert abs(row["x"] + row["w"] / 2 - (x + (to["x"] + to["w"] / 2 - x) * done)) < 2, (name, row, results[name])
+                assert abs(row["y"] + row["h"] / 2 - (y + (to["y"] + to["h"] / 2 - y) * done)) < 2, (name, row, results[name])
+            assert small["w"] < to["w"] * 0.9, results[name]
+
+        lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-flown") }))')
+        plain, spot = box("wm-flown"), icon("wm-flown")
+        move(*middle(spot), 1)
+        dump("dock-pointed")
+        # A click on the icon of the window in use minimizes it: were the icon
+        # somewhere else, the click would miss. The next one brings it back.
+        click()
+        film("dock-minimize", 34)
+        assert wait(lambda: client("wm-flown")["workspace"]["name"] == "special:cybexos-minimized", 4), client("wm-flown")
+        time.sleep(0.6)
+        lua('wm.sample("dock-restored", 1600, { window = wm.window("wm-flown") })')
+        click()
+        film("dock-restore", 40)
+        grows("dock-restored", spot)
+        assert box("wm-flown") == plain, (box("wm-flown"), plain)
+
+        # Files is pinned: two icons and the line before the first window's.
+        first_icon, next_icon = icon("wm-first"), icon("wm-second")
+        pitch = next_icon[0] - first_icon[0]
+        files = [first_icon[0] - pitch * 2.22, *first_icon[1:]]
+        move(*middle(files), 1)
+        lua('wm.follow("folio", "dock-started", 1600)')
+        click()
+        film("dock-start", 110, 0.018)
+        assert wait(lambda: client("folio"), 40), hypr("clients")
+        grows("dock-started", files)
+
+        # An app without an icon in the dock comes out of its row in the launcher.
+        close("folio")
+        assert wait(lambda: client("folio") is None, 10)
+        move(1240, 780, 0.5)
+        key("meta_l", True)
+        key("spc", True)
+        key("spc", False)
+        key("meta_l", False)
+        time.sleep(1)
+        machine.send_chars("fjord", delay=0.05)
+        time.sleep(1)
+        dump("launcher-found")
+        surface = 'hl.get_layers({ namespace = "qs-launcher" })[1]'
+        left, top, wide, high = (float(ask(f"{surface}.{key}")) for key in "xywh")
+        lua('wm.follow("wm-notes", "launcher-started", 1600)')
+        key("ret", True)
+        key("ret", False)
+        expected = ask("wm.expected()")
+        film("launcher-start", 80, 0.018)
+        assert wait(lambda: client("wm-notes"), 40), hypr("clients")
+        assert expected != "nil", "the launcher never said where its icon was"
+        row = [float(number) for number in expected.split()]
+        assert left < row[0] < left + 90 and top < row[1] < top + high, (row, left, top, wide, high)
+        grows("launcher-started", row)
+        close("wm-notes")
+        assert wait(lambda: client("wm-notes") is None, 10)
+
+        # A dock that hides itself: into the edge of the screen, where it waits.
+        user("${hideDock}")
+        assert wait(lambda: middle(icon("wm-flown"))[1] > 790, 8), icon("wm-flown")
+        address, plain = client("wm-flown")["address"], box("wm-flown")
+        lua(f'require("workspaces").minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
+        assert ask("wm.flying") == "1", "no picture flew to the hidden dock"
+        film("dock-hidden", 22)
+        time.sleep(0.4)
+        lua(f'require("workspaces").restore("{address}"); wm.sample("edge-restored", 1200, {{ window = wm.window("wm-flown") }})')
+        grows("edge-restored", icon("wm-flown"))
+        assert box("wm-flown") == plain, (box("wm-flown"), plain)
+
     # ---- interrupted ----------------------------------------------------------
+    user("hyprctl -i 0 reload")
+    time.sleep(1.5)
+    load()
+
     def ready():
         """wm-flown, in the dock's list."""
         if not client("wm-flown"):
@@ -583,11 +752,15 @@ in pkgs.testers.runNixOSTest {
         lua(f'require("workspaces").restore("{address}")')
         address = ready()
         lua("cybexos_reduced_motion(true)")
-        lua(f'require("workspaces").minimize("{address}")')
-        assert ask("hl.plugin.hyprbars.flight()") == "0"
+        lua(f'require("workspaces").minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
+        assert ask("wm.flying") == "0"
         lua(f'require("workspaces").restore("{address}"); cybexos_reduced_motion(false)')
         alive("Reduce motion")
 
+    # As frames they are gigabytes; most of one is the same as the next.
+    frames = sorted(path.name for path in out.glob("*.ppm"))
+    subprocess.run(["${pkgs.gnutar}/bin/tar", "-C", str(out), "-I", "${pkgs.zstd}/bin/zstd -3 --long=27 -T0", "--remove-files",
+                    "-cf", str(out / "frames.tar.zst"), *frames], check=True)
     (out / "motion-results.json").write_text(json.dumps(results, indent=2) + "\n")
     machine.log("window-motion results: " + json.dumps(results))
     assert not failures, "\n".join(failures)

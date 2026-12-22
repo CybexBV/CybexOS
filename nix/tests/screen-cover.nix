@@ -70,6 +70,7 @@ in pkgs.testers.runNixOSTest {
   testScript = ''
     import json
     import re
+    import subprocess
     import time
     from typing import Any
 
@@ -343,6 +344,10 @@ in pkgs.testers.runNixOSTest {
         dump("idle-woken")
         machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 locked | grep -qx true", timeout=90)
 
+    # As frames the films are gigabytes; most of one is the same as the next.
+    frames = sorted(path.name for path in out.glob("*.ppm"))
+    subprocess.run(["${pkgs.gnutar}/bin/tar", "-C", str(out), "-I", "${pkgs.zstd}/bin/zstd -3 --long=27 -T0", "--remove-files",
+                    "-cf", str(out / "frames.tar.zst"), *frames], check=True)
     journal = machine.succeed("journalctl _SYSTEMD_USER_UNIT=quickshell.service -b --no-pager -o short-monotonic")
     (out / "quickshell.log").write_text(journal)
     assert not QML_ERRORS.findall(journal), [line for line in journal.splitlines() if QML_ERRORS.search(line)][:10]
