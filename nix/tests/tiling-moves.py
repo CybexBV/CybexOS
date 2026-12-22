@@ -81,6 +81,16 @@ def aside():
     move(1240, 780, 0.2)
 
 
+def filmed(name, *keys):
+    """A shortcut, on film from the moment it is complete."""
+    for one in keys[:-1]:
+        key(one, True)
+    send({"type": "key", "data": {"down": True, "key": {"type": "qcode", "data": keys[-1]}}})
+    film(f"moves-{name}", 30, 0.018)
+    for one in reversed(keys):
+        key(one, False)
+
+
 def turned(name, ms, class_name, action):
     """`action` in the middle of a movement: where that window is drawn just before and just after."""
     lua(f'''mv.turns = mv.turns or {{}}; mv.turns["{name}"] = nil
@@ -223,14 +233,13 @@ with step("a window is taken along and stays in view"):
         time.sleep(0.3)
     time.sleep(0.4)
 
-    def take(name, film_name, action, *others):
+    def take(name, film_name, number, *others):
         begin = drawn(name)
         lua(f'mv.sample("{film_name}", 800, {{ "{name}", {", ".join(json.dumps(o) for o in others)} }})')
-        action()
-        film(f"moves-{film_name}", 30, 0.018)
+        filmed(film_name, "meta_l", "shift", number)
         return begin, tracks(film_name), drawn(name)
 
-    before, rows, after = take("wm-third", "take", lambda: combo("meta_l", "shift", "2"), "wm-first", "wm-flown")
+    before, rows, after = take("wm-third", "take", "2", "wm-first", "wm-flown")
     results["take"] = {"from": before, "to": after, "places": len({r["wm-third"][3] for r in rows}), "other": [rows[0]["wm-flown"][0], rows[-1]["wm-flown"][0]]}
     machine.log(f"take: {results['take']} {client('wm-third')}")
     assert client("wm-third")["workspace"]["id"] == 2 and hypr("activeworkspace")["id"] == 2 and hypr("activewindow")["class"] == "wm-third"
@@ -244,7 +253,7 @@ with step("a window is taken along and stays in view"):
     time.sleep(0.4)
     assert box("wm-third") == list(after) and hypr("activeworkspace")["id"] == 2
     lua('cybexos_reduced_motion(false)')
-    before, rows, after = take("wm-third", "take-back", lambda: combo("meta_l", "shift", "1"))
+    before, rows, after = take("wm-third", "take-back", "1")
     straight(rows, "wm-third", before, after)
     assert boxes("wm-first", "wm-second", "wm-third") == back
 
@@ -273,7 +282,7 @@ with step("turned back halfway, on to a third, or left behind"):
 with step("floating windows stay where they are, groups go whole, and one can be sent"):
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-third") })); require("workspaces").toggle_floating(); wm.place("wm-third", 300, 200, 500, 300)')
     time.sleep(0.6)
-    before, rows, after = take("wm-third", "take-floating", lambda: combo("meta_l", "shift", "2"))
+    before, rows, after = take("wm-third", "take-floating", "2")
     assert before == after and {row["wm-third"][0] for row in rows} == {300} and all(196.9 <= row["wm-third"][1] <= 200 for row in rows), rows[:20]
     results["take-floating"] = {"top": min(row["wm-third"][1] for row in rows)}
     lua('require("workspaces").move(nil, 1)')
@@ -285,7 +294,7 @@ with step("floating windows stay where they are, groups go whole, and one can be
     time.sleep(0.6)
     machine.log(f"group: {[(c['class'], c['grouped'], c['at'], c['size']) for c in hypr('clients')]}")
     name = hypr("activewindow")["class"]
-    before, rows, after = take(name, "take-group", lambda: combo("meta_l", "shift", "2"))
+    before, rows, after = take(name, "take-group", "2")
     straight(rows, name, before, after)
     assert client("wm-second")["workspace"]["id"] == client("wm-third")["workspace"]["id"] == 2 and len(client("wm-second")["grouped"]) == 2, hypr("clients")
     lua('hl.dispatch(hl.dsp.group.toggle())')
@@ -309,8 +318,7 @@ with step("two tiles trade places"):
     for number, (way, other) in enumerate((("right", "wm-second"), ("down", "wm-third"), ("left", "wm-second"))):
         a, b = box("wm-first"), box(other)
         lua(f'mv.sample("swap-{way}", 800, {{ "wm-first", "{other}" }}); wm.sample("swap-lift-{way}", 800, {{ window = wm.window("wm-first") }})')
-        combo("meta_l", "shift", way)
-        film(f"moves-swap-{way}", 28, 0.018)
+        filmed(f"swap-{way}", "meta_l", "shift", way)
         rows, lifts = tracks(f"swap-{way}"), samples(f"swap-lift-{way}")
         results[f"swap-{way}"] = {"lift": max(r["lift"] for r in lifts), "places": len({tuple(r["wm-first"]) for r in rows})}
         assert box("wm-first") == b and box(other) == a and rows[-1]["wm-first"][:4] == b and rows[-1][other][:4] == a, (a, b, boxes("wm-first", other))
