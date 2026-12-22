@@ -106,7 +106,8 @@ function mostRecent(addresses, recent) {
 // windows in a stable order (for cycling) and the most recent one (for a
 // plain click).
 //
-//   windows: [{ address, appId, entryId }]   (Hyprland toplevel order)
+//   windows: [{ address, appId, entryId, arriving }]   (Hyprland toplevel
+//            order; one that is arriving waits until it is known whose it is)
 //   pins:    [entryId]
 //   recent:  [address]  most recently focused first
 function groupApps(windows, pins, recent) {
@@ -118,7 +119,7 @@ function groupApps(windows, pins, recent) {
         order.push(key);
     });
     ((Array.isArray(windows) || windows instanceof Array) ? windows : []).forEach(function(window) {
-        if (!window || !window.address || isShellWindow(window.appId))
+        if (!window || !window.address || window.arriving || isShellWindow(window.appId))
             return;
         var key = appKey(window.entryId, window.appId, window.address);
         var group = groups[key];

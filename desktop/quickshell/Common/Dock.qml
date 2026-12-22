@@ -72,7 +72,9 @@ Singleton {
         return {
             address: toplevel.address,
             appId: appId,
-            entryId: root.entryIdFor(appId)
+            entryId: root.entryIdFor(appId),
+            // Hyprland announces a window a moment before what it is.
+            arriving: appId === "" && !wayland && !ipc.address
         };
     })
     readonly property var apps: DockHelpers.groupApps(windows, installedPins, recent)

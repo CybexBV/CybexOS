@@ -136,6 +136,17 @@ test("apps group by desktop entry, pins first, then running in order of appearan
     assert.ok(!apps.some(app => app.windows.includes("s1")), "the shell's own windows are not apps");
 });
 
+test("a window that has not said what it is yet is no app of its own", () => {
+    const arriving = [{ address: "a1", appId: "", entryId: "", arriving: true }];
+    const before = D.groupApps(arriving, ["kitty"], []);
+    assert.deepEqual(before.map(app => [app.key, app.running]), [["app:kitty", false]]);
+    assert.deepEqual(D.stillStarting(["app:kitty"], before), ["app:kitty"], "its app is still starting");
+    const known = [{ address: "a1", appId: "kitty", entryId: "kitty", arriving: false }];
+    const after = D.groupApps(known, ["kitty"], []);
+    assert.deepEqual(after.map(app => [app.key, app.running]), [["app:kitty", true]]);
+    assert.deepEqual(D.stillStarting(["app:kitty"], after), []);
+});
+
 test("a click launches, focuses the last window, or cycles", () => {
     const [, kitty, firefox] = D.groupApps(windows, ["org.gnome.Nautilus", "kitty"], ["f1", "k2"]);
     const files = D.groupApps([], ["org.gnome.Nautilus"], [])[0];
