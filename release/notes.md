@@ -1,15 +1,15 @@
-# Cybex OS 1.0.78
+# Cybex OS 1.0.80
 
-Ask Cybex now brings voice and typing together in one panel. It can point you to the right setting and highlight it. You can review each app change before approving it, then retry or undo it from the panel.
+A light now runs once round the edge of each new window while a soft glow appears outside it. A window that needs you breathes twice in amber, and so does its workspace in the menu bar if you are working somewhere else.
 
-Welcome lets you choose a browser and password manager before connecting your accounts. Each account can use its own password manager and browser extension. Software can install several selected apps together.
+An app you start from the dock or launcher breathes in the dock until its window opens, and then its dot grows in. The frame in Alt+Tab glides to the next window. The dock no longer flashes a stray icon while an app opens.
 
-The desktop has a new Obsidian Glass look. Settings separates the sidebar from the main page for easier reading. The menu bar, Control Center, lock screen and volume display share the same glass styling.
+The menu bar answers small events. The bell swings once for a new notification, a sweep of light crosses the battery when you plug in the charger, and the volume display gives a little at its limit. Each movement plays briefly and then stops. Reduce motion and power saver turn them all off.
 
-Windows open and close with a shorter zoom. Workspace slides use less blur to keep motion smooth on high-resolution displays. Software Update now waits for status changes instead of repeatedly checking while idle.
+Opening browsers, file managers, password managers, terminals and web apps from shortcuts is much faster. The launcher responds faster as you type, also when you search emoji and clipboard history.
 
-On fresh installations, you choose NixOS or Arch Linux in a separate step before picking a disk. The installer shows system checks and their results up front.
+Reloading the desktop and changing the theme do less background work. Saved Wi-Fi and Ethernet networks load faster in Settings, and Ask Cybex opens its conversation history and lists of changes faster.
 
-On Arch Linux, Software Update shows more detail about upgrades and rollbacks. The daily safety check can pause a faulty update. This release also fixes hotspot controls and the volume keys on XPS laptops.
+Checking and installing software on NixOS takes less time. On Arch Linux, updates leave unchanged boot files alone and scan installed packages and system settings faster.
 
 This is a source update with no new ISO. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
