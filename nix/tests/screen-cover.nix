@@ -202,14 +202,20 @@ in pkgs.testers.runNixOSTest {
             # pointer comes from elsewhere, as a hand would bring it.
             move(700, 600, 0.2)
             click(864, 245)
-            frames = [light("", path) for path in film(f"to-{mode}", 50)]
+            paths = film(f"to-{mode}", 50)
+            frames = [light("", path) for path in paths]
             assert wait(lambda: json.loads(ipc("settings", "values"))["themeMode"] == mode, 5), "the tile did not switch"
             assert wait(lambda: not covered(), 5), "the picture stayed"
             low, high = sorted((frames[0], light(f"control-after-{mode}")))
             assert high > low * 2, (low, high)
             assert min(frames) > low * 0.9, ("the screen went dark in between", frames)
             between = [value for value in frames if low * 1.25 < value < high * 0.85]
-            assert len(between) >= 2, ("it jumped instead of melting", frames)
+            # The cover waits 0.8 seconds for its picture, and without one the
+            # change simply happens: that is right on a host so busy that it
+            # began later still.
+            began = next(int(path.stem.rsplit("-", 1)[1]) for path, value in zip(paths, frames)
+                         if abs(value - frames[0]) > (high - low) * 0.2)
+            assert len(between) >= 2 or began > 1100, ("it jumped instead of melting", began, frames)
             ipc("popouts", "close")
             time.sleep(1.5)
             dump(f"desktop-{mode}-after")
@@ -282,9 +288,10 @@ in pkgs.testers.runNixOSTest {
 
         # With windows on the screen, for the film.
         press("meta_l", "3")
+        assert wait(lambda: hypr("activeworkspace")["id"] == 3, 5)
         time.sleep(1)
         # A little way up it is there, under way; then it goes back.
-        touch("up", 7, 300, "rest", 1200, "lift", "wait", 200)
+        touch("up", 5, 300, "rest", 1200, "lift", "wait", 200)
         assert wait(opened, 8, 0.05), "it did not follow the fingers"
         film("overview-back", 40, 0.05)
         assert wait(lambda: not opened(), 5), "it stayed after a small swipe"
