@@ -567,13 +567,30 @@ function M.move_id(target, workspace_id)
   if is_minimized(window) then M.restore(window.address); window = live_window(window.address) end
   perform_move(window, selected, monitor)
 end
-function M.move(target, number, name)
+local function numbered(target, number, name)
   assert(data.integer(number, 1, 10), "local workspace number must be 1–10")
   local window, monitor = live_window(target), target_monitor(name)
   local selected = number
   if preferences.mode == "per-monitor" then selected = assert(state.current[monitor.name], "monitor mapping not ready").slots[number] end
   if is_minimized(window) then M.restore(window.address); window = live_window(window.address) end
-  perform_move(window, selected, monitor)
+  return window, selected, monitor
+end
+-- Sends a window to a workspace; you stay where you are.
+function M.send(target, number, name)
+  perform_move(numbered(target, number, name))
+end
+-- Takes a window along to a workspace: you go there too. On one display it
+-- stays in view on its way (tile_moves.lua), which is only for show.
+function M.move(target, number, name)
+  local window, selected, monitor = numbered(target, number, name)
+  if window.workspace and window.workspace.id == selected then M.focus_id(selected); return end
+  local before, current = monitor_name(window.monitor), hl.get_active_monitor()
+  -- Hyprland makes a new workspace on the display in use; another one is asked for.
+  if preferences.mode == "shared" and not get_workspace(selected) and not (current and current.name == monitor.name) then show(monitor, selected) end
+  hl.dispatch(hl.dsp.window.move({ window = window, workspace = tostring(selected), follow = true }))
+  refresh()
+  local moves = package.loaded["tile_moves"]
+  if type(moves) == "table" and type(moves.along) == "function" and monitor_name(window.monitor) == before then pcall(moves.along, window) end
 end
 function M.next(direction, name)
   assert(direction == 1 or direction == -1, "direction must be -1 or 1")

@@ -46,6 +46,8 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // they skip the cybexos-runtime -> shell-recovery -> qs IPC chain.
         // The volume keys also tell the shell they were pressed, as an event
         // on Hyprland's socket, for the end of the range (2026-12-22).
+        // Super+Shift+arrow swaps tiles. A window moved to a workspace now
+        // takes you along; Super+Shift+Alt+number sends it alone (2026-12-22).
         const announced = {'Hardware keys: Volume up': 'cybexos-volume-up',
             'Hardware keys: Volume down': 'cybexos-volume-down'};
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
@@ -75,6 +77,18 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                 row = {...row, options: {...row.options, description: renamed[row.options.description]}};
             if (globalShortcuts[row.options.description])
                 return [{...row, dispatcher: {name: 'global', args: [globalShortcuts[row.options.description]]}}];
+            if (row.options.description === 'Windows: Move focus' && row.keys === 'SUPER + down')
+                return [row, ...['left', 'right', 'up', 'down'].map(way => ({
+                    keys: 'SUPER + SHIFT + ' + way,
+                    dispatcher: [{name: 'swap', args: [way]}],
+                    options: {description: 'Windows: Swap with the tile next to it'}
+                }))];
+            if (row.options.description.startsWith('Workspaces: Move window to workspace '))
+                return [row, {
+                    keys: row.keys.replace('SHIFT', 'SHIFT + ALT'),
+                    dispatcher: row.dispatcher.map(call => ({...call, name: 'send'})),
+                    options: {description: row.options.description.replace('Move', 'Send')}
+                }];
             if (row.options.description === 'Windows: Overview') {
                 return [row, {
                     ...row,
@@ -228,7 +242,8 @@ test('required public IDs exist and mouse/hardware actions are not editable', ()
     const {state} = run(`require('bindings'); require('keybinding_preferences')`, 'assistant=true');
     for (const id of ['shell.launcher','shell.settings','shell.shortcuts','shell.control-panel','shell.notifications','shell.lock','shell.exit','shell.assistant',
         'apps.terminal','apps.browser','apps.files','windows.close','windows.overview','windows.toggle-floating','webapps.slack','webapps.whatsapp','webapps.youtube','webapps.google-photos','webapps.x','clipboard.history','capture.region', 'windows.zoom-in','windows.zoom-out',
-        ...Array.from({length:10},(_,i)=>'workspaces.switch.'+(i+1)),...Array.from({length:10},(_,i)=>'workspaces.move.'+(i+1))])
+        ...Array.from({length:10},(_,i)=>'workspaces.switch.'+(i+1)),...Array.from({length:10},(_,i)=>'workspaces.move.'+(i+1)),...Array.from({length:10},(_,i)=>'workspaces.send.'+(i+1)),
+        ...['left','right','up','down'].map(way=>'windows.swap.'+way)])
         assert.ok(state.actions.some(row => row.id === id), id);
     assert.equal(new Set(state.actions.map(row => row.id)).size, state.actions.length);
     for (const row of state.actions.filter(row => row.hidden || row.keys.some(key => key.includes('mouse:')))) assert.equal(row.editable, false);
