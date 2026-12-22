@@ -38,13 +38,13 @@ Singleton {
             return;
         pendingCommand = argv;
         open = false;
-        launchTimer.interval = Theme.reducedMotion ? 16 : 160;
         launchTimer.restart();
     }
 
+    // Until the studio has faded out, or it would be in the picture.
     Timer {
         id: launchTimer
-        interval: 160
+        interval: Theme.popoutFadeOutDuration + 60
         onTriggered: {
             if (root.pendingCommand && root.pendingCommand.length > 0) {
                 Quickshell.execDetached(root.pendingCommand);

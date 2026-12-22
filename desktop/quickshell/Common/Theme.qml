@@ -859,7 +859,7 @@ Singleton {
     // the card enters. Keep its visual acknowledgment brisk and free of the
     // slower modal spring or per-result stagger.
     readonly property int launcherOpenDuration: reducedMotion ? 0 : steady
-    readonly property int launcherCloseDuration: reducedMotion ? 0 : brief
+    readonly property int launcherCloseDuration: reducedMotion ? 0 : quick
     readonly property int launcherFadeInDuration: quick
     readonly property int launcherFadeOutDuration: quick
     readonly property int launcherResizeDuration: reducedMotion ? 0 : brief

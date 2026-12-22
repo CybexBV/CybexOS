@@ -118,7 +118,7 @@ cover_screen() {
   [[ $(cybexos-runtime ipc cover black 2>/dev/null) == yes ]] || return 0
   covered=1
   trap uncover_screen EXIT
-  sleep 0.5
+  sleep 0.55
 }
 
 uncover_screen() {

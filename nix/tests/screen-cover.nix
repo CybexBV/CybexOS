@@ -10,10 +10,11 @@
 #
 # On the same desktop, the small movements that need a compositor: the
 # workspace mark that answers a window sent to it, the dock icon that catches
-# a minimized one, an app coming to and leaving the dock, dismissed
-# notifications and a turning page. The test only holds that they end where
-# they should with a clean log; it films each as frames beside its log, for a
-# person to look at.
+# a minimized one, an app coming to and leaving the dock, a notification going
+# into the bell, dismissed ones, a turning page, and the overview following
+# three fingers on a touchpad (touchpad.py). The test only holds that they end
+# where they should with a clean log; it films each as frames beside its log,
+# for a person to look at.
 #
 # The display is fixed at 1280×800 and drawn by Hyprland's software renderer,
 # so this says nothing of how smooth a real GPU is.
@@ -35,6 +36,9 @@ let
     ${pkgs.jq}/bin/jq '.idleLockMins = 1' "$file" > "$file.new" && mv "$file.new" "$file"
   '';
   extra = terminal "cxo-extra" "\\n  Another app\\n";
+  touchpad = pkgs.writeShellScript "cybexos-cover-touchpad" ''
+    exec ${pkgs.python3.withPackages (packages: [ packages.evdev ])}/bin/python3 -B ${./touchpad.py} "$@"
+  '';
 in pkgs.testers.runNixOSTest {
   name = "cybexos-screen-cover";
   # A hang fails here, not after the driver's hour (and its retry): about
@@ -258,6 +262,36 @@ in pkgs.testers.runNixOSTest {
         click(1212, 407)
         time.sleep(1)
         dump("notifications-fewer")
+
+    with subtest("a notification whose time is up goes into the bell"):
+        ipc("popouts", "close")
+        time.sleep(1)
+        user("notify-send -a Folio 'Copied 12 files' 'Everything is in Documents.'")
+        assert wait(lambda: layers("qs-notifications"), 5)
+        time.sleep(7.5)
+        film("into-the-bell", 40, 0.03)
+        assert wait(lambda: not layers("qs-notifications"), 12), "the notification stayed"
+
+    with subtest("the overview follows three fingers"):
+        def touch(*steps):
+            machine.succeed("modprobe uinput; systemd-run --quiet --collect --unit=cxo-touchpad ${touchpad} " + " ".join(str(step) for step in steps))
+
+        def opened():
+            return bool(layers("qs-overview"))
+
+        # A little way up it is there, under way; then it goes back.
+        touch("up", 7, 300, "rest", 1200, "lift", "wait", 200)
+        assert wait(opened, 8, 0.05), "it did not follow the fingers"
+        film("overview-back", 40, 0.05)
+        assert wait(lambda: not opened(), 5), "it stayed after a small swipe"
+        machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
+        # A flick opens it, and one down closes it.
+        touch("up", 16, 180, "lift", "wait", 2500, "down", 16, 180, "lift", "wait", 200)
+        assert wait(opened, 8, 0.05), "a flick did not open it"
+        film("overview-flick", 24, 0.03)
+        assert opened(), "it did not stay open"
+        assert wait(lambda: not opened(), 8, 0.05), "a flick down did not close it"
+        machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
 
     with subtest("the calendar turns its pages"):
         ipc("popouts", "open", "calendar")
