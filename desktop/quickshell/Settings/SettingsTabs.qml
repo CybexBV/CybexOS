@@ -12,6 +12,8 @@ Item {
     property var tabs: []
     property string current: ""
     signal picked(string id)
+    // The pointer came to a tab, or left it.
+    signal pointed(string id, bool inside)
 
     implicitHeight: Theme.scaled(38)
     Accessible.role: Accessible.PageTabList
@@ -99,6 +101,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
+                    onContainsMouseChanged: root.pointed(tab.modelData.id, containsMouse)
                     onClicked: {
                         tab.forceActiveFocus();
                         root.picked(tab.modelData.id);

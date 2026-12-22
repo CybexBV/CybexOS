@@ -107,6 +107,14 @@ Item {
         return null;
     }
 
+    function arriving(item) {
+        for (let node = item; node; node = node.parent) {
+            if (node.objectName === "settingsPageLoader")
+                return node.arriving;
+        }
+        return false;
+    }
+
     function mapped(item, rect) {
         const point = item.mapToItem(root, rect.x, rect.y);
         return { x: point.x, y: point.y, width: rect.width, height: rect.height };
@@ -173,7 +181,7 @@ Item {
             const found = root.findRow(root.view, Settings.guideKey)
                 ?? root.findRow(root.overlay, Settings.guideKey);
             const page = found ? root.pageOf(found) : null;
-            if (found && page && found.width > 0 && found.height > 0) {
+            if (found && page && found.width > 0 && found.height > 0 && !root.arriving(page)) {
                 const point = found.mapToItem(null, 0, 0);
                 const rect = [point.x, point.y, found.width, found.height].join(",");
                 if (rect === root.lastRect) {
@@ -286,7 +294,7 @@ Item {
         target: frame
         property: "opacity"
         to: 0
-        duration: 160
+        duration: Theme.brief
         easing.type: Easing.OutQuad
         onFinished: root.gone()
     }
@@ -362,11 +370,11 @@ Item {
                     }
                 }
                 ParallelAnimation {
-                    NumberAnimation { target: marker; property: "spread"; to: 0; duration: 260; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: ringRect; property: "opacity"; to: 1; duration: 180 }
-                    NumberAnimation { target: halo; property: "opacity"; to: 1; duration: 180 }
+                    NumberAnimation { target: marker; property: "spread"; to: 0; duration: Theme.steady; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: ringRect; property: "opacity"; to: 1; duration: Theme.brief }
+                    NumberAnimation { target: halo; property: "opacity"; to: 1; duration: Theme.brief }
                 }
-                NumberAnimation { target: halo; property: "opacity"; to: 0; duration: 520; easing.type: Easing.OutQuad }
+                NumberAnimation { target: halo; property: "opacity"; to: 0; duration: Theme.slow; easing.type: Easing.OutQuad }
             }
         }
     }

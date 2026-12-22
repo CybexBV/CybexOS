@@ -423,8 +423,9 @@ Singleton {
     }
 
     // `copyOnly` is Shift+Enter: a clipboard entry or emoji is copied
-    // without being pasted into the previous window.
-    function activate(row, copyOnly): void {
+    // without being pasted into the previous window. `origin` is the row's
+    // icon, for an app's window to grow out of.
+    function activate(row, copyOnly, origin): void {
         if (!row)
             return;
         if (row.kind === "choice" && !row.confirm) {
@@ -438,7 +439,7 @@ Singleton {
         switch (row.providerId) {
         case "apps":
             Launcher.recordLaunch(row.app);
-            Pointer.launch(row.app);
+            Pointer.launch(row.app, undefined, origin);
             Launcher.close();
             break;
         case "files":

@@ -503,7 +503,7 @@ Item {
                   RotationAnimator on rotation {
                     running: root.loadingOptions && refreshButton.visible && !Host.Theme.reducedMotion
                     from: 0; to: 360
-                    duration: 800
+                    duration: Host.Theme.turn
                     loops: Animation.Infinite
                   }
                 }

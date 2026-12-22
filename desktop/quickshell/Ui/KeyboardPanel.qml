@@ -113,7 +113,7 @@ PanelWindow {
   // Keyboard focus follows `open` (NOT `visible`). The window remains
   // mapped during the fade-out so the opacity animation has something to
   // animate, but keyboard/click ownership must release the moment the
-  // logical close fires — otherwise the user is locked out for 140ms.
+  // logical close fires — otherwise the user is locked out until it has gone.
   //
   // Prime with Exclusive on every open, then settle on OnDemand. Hyprland
   // focuses OnDemand when a surface first maps, but not when an already-mapped

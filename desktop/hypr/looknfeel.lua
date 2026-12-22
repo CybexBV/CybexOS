@@ -332,39 +332,58 @@ end
 -- The baseline a live change compares against, taken before user.lua runs.
 system_theme.applied = system_theme_snapshot()
 
--- Windows and workspaces move on silky deceleration curves tuned for 120 Hz.
--- Window open/close uses Hyprland's community-favorite easeOutQuint + popin 87%
--- with fast almostLinear opacity fades, so new windows settle effortlessly
--- without bounce. Speed is in tenths of a second.
-hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1.0 }, { 0.32, 1.0 } } })
+-- How things move. Windows and workspaces hang on one spring: press again while
+-- a window still moves and it goes on from where it is at the speed it has,
+-- also when it turns back (the titlebars plugin gives that speed its
+-- direction, cybexosMotion.cpp). It arrives in about 0.45 seconds and passes
+-- its place by less than 2 pixels. Hyprland has springs from 0.57 on; an older
+-- one keeps the curves windows had before.
+--
+-- Everything else takes one of the six lengths the shell uses too (tenths of a
+-- second here):
+--   quick 0.9   brief 1.4   steady 2.1   calm 3.2   slow 4.8   grand 7.2
+-- What leaves is brief, what comes or changes is steady, and the border and
+-- the zoom, which the eye follows, are calm.
+local BRIEF, STEADY, CALM, SLOW = 1.4, 2.1, 3.2, 4.8
+local major, minor = tostring(type(hl.version) == "function" and hl.version() or ""):match("^v?(%d+)%.(%d+)")
+local springs = major ~= nil and (tonumber(major) > 0 or tonumber(minor) >= 57)
+if springs then
+  hl.curve("cybexWindow", { type = "spring", mass = 1, stiffness = 320, damping = 32 })
+else
+  hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1.0 }, { 0.32, 1.0 } } })
+end
+local function moves(leaf, style, speed, bezier)
+  hl.animation(springs and { leaf = leaf, enabled = true, speed = 1, spring = "cybexWindow", style = style }
+    or { leaf = leaf, enabled = true, speed = speed, bezier = bezier, style = style })
+end
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1.0 } } })
 hl.curve("cybexEnter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1.0 } } })
 hl.curve("cybexSpring", { type = "bezier", points = { { 0.16, 1.04 }, { 0.30, 1.0 } } })
 hl.curve("cybexGlide", { type = "bezier", points = { { 0.22, 0.88 }, { 0.36, 1.0 } } })
 hl.curve("cybexExit", { type = "bezier", points = { { 0.36, 0.0 }, { 0.80, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.2, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOutQuint", style = "popin 87%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.5, bezier = "linear", style = "popin 87%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.8, bezier = "easeOutQuint" })
-hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
+moves("windows", nil, SLOW, "easeOutQuint")
+moves("windowsIn", "popin 87%", SLOW, "easeOutQuint")
+moves("windowsMove", nil, SLOW, "easeOutQuint")
+moves("workspaces", "slide", CALM, "cybexGlide")
+moves("specialWorkspace", "slidevert", CALM, "cybexGlide")
+hl.animation({ leaf = "windowsOut", enabled = true, speed = BRIEF, bezier = "linear", style = "popin 87%" })
+hl.animation({ leaf = "border", enabled = true, speed = CALM, bezier = "cybexEnter" })
 -- The border is one flat colour, so turning its gradient would repaint every
 -- opened and focused window for nearly a second with nothing to see.
 hl.animation({ leaf = "borderangle", enabled = false })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.2, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })
-hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.2, bezier = "cybexGlide" })
-hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.4, bezier = "cybexGlide" })
-hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.2, bezier = "cybexGlide" })
-hl.animation({ leaf = "layersIn", enabled = true, speed = 2.2, bezier = "cybexSpring", style = "popin 92%" })
-hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "cybexExit", style = "fade" })
-hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.2, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.5, bezier = "cybexExit" })
-hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.0, bezier = "cybexEnter" })
-hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.4, bezier = "cybexExit" })
-hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "cybexGlide" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.2, bezier = "cybexGlide", style = "slide" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.0, bezier = "cybexGlide", style = "slidevert" })
+hl.animation({ leaf = "fade", enabled = true, speed = STEADY, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = STEADY, bezier = "almostLinear" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = BRIEF, bezier = "almostLinear" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = STEADY, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeShadow", enabled = true, speed = STEADY, bezier = "cybexGlide" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = STEADY, bezier = "cybexGlide" })
+hl.animation({ leaf = "layersIn", enabled = true, speed = STEADY, bezier = "cybexSpring", style = "popin 92%" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = BRIEF, bezier = "cybexExit", style = "fade" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = STEADY, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = BRIEF, bezier = "cybexExit" })
+hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = STEADY, bezier = "cybexEnter" })
+hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = BRIEF, bezier = "cybexExit" })
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = CALM, bezier = "cybexGlide" })
 -- A display comes up at its real size. Hyprland zooms each new output in from
 -- twice its size, from its first frames on, which the early wallpaper would
 -- show as the whole desktop shrinking into place just as the boot splash

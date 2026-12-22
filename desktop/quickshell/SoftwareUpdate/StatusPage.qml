@@ -137,7 +137,7 @@ Flickable {
                     running: track.visible && sweep.visible && !Theme.reducedMotion
                     from: -sweep.width
                     to: track.width
-                    duration: 1400
+                    duration: Theme.sweep
                     loops: Animation.Infinite
                     easing.type: Easing.InOutQuad
                 }

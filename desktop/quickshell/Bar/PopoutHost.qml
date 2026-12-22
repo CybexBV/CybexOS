@@ -3,15 +3,15 @@ import QtQuick.Effects
 import "../Common"
 import "../Popovers"
 import "../Common/PanelRegistryData.js" as PanelRegistry
-import "../Common/Format.js" as Format
 
 // The surface every bar panel is drawn on: one detached card of glass,
 // floating a fixed gap below the bar, centred on whatever opened it.
 //
 // It springs up out of its trigger — scaled down and offset toward the bar,
-// with the transform origin pinned to the trigger's own edge — while the
-// content eases in a beat earlier, so the copy is legible before the shape has
-// finished settling. Switching panels keeps the same card and morphs its
+// about the trigger's own edge — while the content eases in a beat earlier,
+// so the copy is legible before the shape has finished settling. That runs on
+// the render thread (SurfaceMotion), so a panel arrives smoothly even while
+// it is still filling in. Switching panels keeps the same card and morphs its
 // geometry, which is what makes hovering along the bar read as one surface
 // following the pointer rather than a series of windows.
 //
@@ -88,9 +88,8 @@ Item {
     // quick actions, and not on whichever trigger opened them.
     readonly property bool centerAnchoredPanel: PanelRegistry.centerAnchored(Popouts.currentName)
 
-    // Where the card is going, and where it is now. The rendered values are
-    // what animate; the targets are recomputed whenever the panel or the
-    // output changes.
+    // Where the card is going, recomputed whenever the panel or the output
+    // changes, and where it was last sent. It gets there on the springs below.
     property real targetX: 0
     property real targetW: Theme.popWidth
     property real targetH: 0
@@ -99,8 +98,8 @@ Item {
     property real renderedW: Theme.popWidth
     property real renderedH: 0
     property real renderedCardH: 0
+    // How far the card is in, for the decisions here; it is drawn by `motion`.
     property real openProgress: 0
-    property real surfaceOpacity: 0
 
     // The point the card grows out of, in its own coordinates: the horizontal
     // centre of the trigger, clamped inside the card.
@@ -261,7 +260,7 @@ Item {
     function snapClosed(geometry) {
         geometryAnimations = false;
         openProgress = 0;
-        surfaceOpacity = 0;
+        motion.rest();
         renderedX = geometry.bodyX;
         renderedW = geometry.bodyW;
         renderedH = geometry.bodyH;
@@ -277,7 +276,7 @@ Item {
         renderedH = targetH;
         renderedCardH = targetCardH;
         openProgress = 1;
-        surfaceOpacity = 1;
+        motion.open();
     }
 
     function prepareName(name) {
@@ -440,8 +439,8 @@ Item {
         rememberTargets(geometry);
         if (firstOpen) {
             snapClosed(geometry);
-            // On first open, surfaceOpacity already fades the whole card in;
-            // keep the incoming content at opacity 1 so it does not double-fade
+            // On first open the whole card already fades in; keep the
+            // incoming content at opacity 1 so it does not double-fade
             // behind an empty glass card. Start animating immediately so the
             // very first mapped frame draws the opening card instead of waiting
             // an extra tick at opacity 0. Panel-to-panel morphs still cross-fade.
@@ -511,8 +510,8 @@ Item {
         loaderA.opacity = 0;
         loaderB.opacity = 0;
         geometryAnimations = true;
-        surfaceOpacity = 0;
         openProgress = 0;
+        motion.close();
         closeTimer.restart();
     }
 
@@ -663,7 +662,7 @@ Item {
             host.surfaceH = 0;
             host.closing = false;
             host.geometryAnimations = false;
-            host.surfaceOpacity = 0;
+            motion.rest();
             host.contentAnimations = false;
             // Keep both warm slots alive across close so Control/Notifications
             // and Calendar never evict each other; release non-warm panels.
@@ -687,92 +686,47 @@ Item {
         }
     }
 
-    Behavior on surfaceOpacity {
-        enabled: host.geometryAnimations
-        NumberAnimation {
-            duration: host.closing ? Theme.popoutFadeOutDuration : Theme.popoutFadeInDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: host.closing ? Theme.easeInCurve : Theme.easeOutCurve
-        }
-    }
+    // From one trigger to the next the card keeps the speed it has: running
+    // along the bar is one movement, not one for each panel on the way.
+    readonly property bool morphs: geometryAnimations && openProgress > 0.01
 
-    Behavior on renderedX {
-        enabled: host.geometryAnimations && host.openProgress > 0.01
-        NumberAnimation {
-            duration: Theme.popoutMorphDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.popoutMorphCurve
-        }
-    }
-
-    Behavior on renderedW {
-        enabled: host.geometryAnimations && host.openProgress > 0.01
-        NumberAnimation {
-            duration: Theme.popoutMorphDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.popoutMorphCurve
-        }
-    }
-
-    Behavior on renderedH {
-        enabled: host.geometryAnimations && host.openProgress > 0.01
-        NumberAnimation {
-            duration: Theme.popoutMorphDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.popoutMorphCurve
-        }
-    }
-
-    Behavior on renderedCardH {
-        enabled: host.geometryAnimations && host.openProgress > 0.01
-        NumberAnimation {
-            duration: Theme.popoutMorphDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.popoutMorphCurve
-        }
-    }
-
-    Behavior on originX {
-        enabled: host.geometryAnimations && host.openProgress > 0.01 && !Theme.reducedMotion
-        NumberAnimation {
-            duration: Theme.popoutMorphDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.popoutMorphCurve
-        }
-    }
+    Spring { id: cardX; to: host.renderedX; live: host.morphs; length: Theme.popoutMorphDuration }
+    Spring { id: cardW; to: host.renderedW; live: host.morphs; length: Theme.popoutMorphDuration }
+    Spring { id: cardH; to: host.renderedH; live: host.morphs; length: Theme.popoutMorphDuration }
+    Spring { id: slabH; to: host.renderedCardH; live: host.morphs; length: Theme.popoutMorphDuration }
+    Spring { id: origin; to: host.originX; live: host.morphs; length: Theme.popoutMorphDuration }
 
     // ---- the card -------------------------------------------------------
+    SurfaceMotion {
+        id: motion
+        mover: stage
+        grower: trigger
+        travel: host.bottomBar ? Theme.popoutTravel : -Theme.popoutTravel
+        smallest: Theme.popoutInitialScale
+    }
+
+    Item {
+        id: stage
+        opacity: 0
+
+        // The point the card grows out of: its trigger's centre, on the edge
+        // the bar is on.
+        Item {
+            id: trigger
+            x: cardX.value + origin.value
+            y: host.bottomBar ? host.height - host.bodyTop : host.bodyTop
+        }
+    }
+
     Item {
         id: card
 
-        readonly property real settle: Format.clamp01(host.openProgress)
-
-        x: host.renderedX
-        y: host.bottomBar
-            ? host.height - host.bodyTop - Math.max(1, host.renderedH)
-            : host.bodyTop
-        width: Math.max(1, host.renderedW)
-        height: Math.max(1, host.renderedH)
+        parent: trigger
+        x: -origin.value
+        y: host.bottomBar ? -height : 0
+        width: Math.max(1, cardW.value)
+        height: Math.max(1, cardH.value)
         visible: host.presented && host.renderedH > 0.5
-        opacity: Format.clamp01(host.surfaceOpacity)
-
-        // Grows out of the trigger: scaled toward it and nudged back against
-        // the bar, with the origin pinned to the trigger's centre on the edge
-        // the bar is on.
-        transform: [
-            Scale {
-                origin.x: host.originX
-                origin.y: host.bottomBar ? card.height : 0
-                xScale: Theme.popoutInitialScale
-                    + (1 - Theme.popoutInitialScale) * card.settle
-                yScale: Theme.popoutInitialScale
-                    + (1 - Theme.popoutInitialScale) * card.settle
-            },
-            Translate {
-                y: (host.bottomBar ? Theme.popoutTravel : -Theme.popoutTravel)
-                    * (1 - card.settle)
-            }
-        ]
 
         RectangularShadow {
             visible: !Theme.glassActive
@@ -791,7 +745,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: Math.max(1, host.renderedCardH)
+            height: Math.max(1, slabH.value)
             radius: Theme.popRadius
             color: host.activePanel ? host.activePanel.surfaceColor : Theme.popoutSurface
             border.width: Theme.surfaceBorderWidth
@@ -919,14 +873,14 @@ Item {
         // along the glass rim as the card morphs from one bar trigger to another.
         Rectangle {
             id: anchorBeam
-            visible: Theme.opticalEffects && host.presented && host.openProgress > 0.25
+            visible: Theme.opticalEffects && host.presented
             z: 51
             width: Math.min(Math.max(Theme.scaled(56), surface.width * 0.36), Theme.scaled(132))
             height: 2
             x: Math.max(surface.radius, Math.min(surface.width - surface.radius - width,
-                host.originX - width * 0.5))
+                origin.value - width * 0.5))
             y: host.bottomBar ? surface.height - height : 0
-            opacity: Format.clamp01((host.openProgress - 0.25) / 0.75) * (Theme.dark ? 0.85 : 0.7)
+            opacity: Theme.dark ? 0.85 : 0.7
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "transparent" }

@@ -146,6 +146,17 @@ TEST_IPC = '''
     function settingsRoot() { return pagesSettings.contentItem.parent || pagesSettings.contentItem; }
     IpcHandler {
         target: "settings-test"
+        // The pointer resting on a page's name, and the two places for a page.
+        function point(page: string, inside: bool): void {
+            const view = shell.settingsView();
+            view.point(view.placeOf(page), inside);
+        }
+        function places(): string {
+            const view = shell.settingsView();
+            return JSON.stringify([view.front, view.spare].map(slot => ({ place: slot.place,
+                ready: slot.status === Loader.Ready, visible: slot.visible, still: slot.leaving === false
+                    && slot.x === 0 && slot.opacity === 1, made: slot.item ? String(slot.item) : "" })));
+        }
         function alpine(scene: string, artOnly: bool): void { Themes.applyAlpine(scene, artOnly); }
         function undoTheme(): void { Settings.undoReset(); }
         function appearance(): string {
@@ -460,6 +471,33 @@ def main():
                               ('security', None), ('accounts', None), ('assistant', 'ask'), ('applications', None),
                               ('region', None), ('backup', 'backups')):
                 show(page, tab)
+
+            # The page whose name the pointer rests on is made out of sight,
+            # and is the very one that comes when it is clicked. Until it is
+            # ready the page on show stays.
+            def places():
+                return json.loads(ipc('settings-test', 'places'))
+            show('appearance')
+            wait(lambda: [p['place'] for p in places()] == ['appearance/', ''] and places()[0]['still'],
+                 'the page before it is taken apart')
+            ipc('settings-test', 'point', 'network', 'true')
+            made = wait(lambda: (p := places())[1]['place'] == 'network/' and p[1]['ready'] and p, 'a page made ahead')
+            assert made[0]['place'] == 'appearance/' and made[0]['visible'] and not made[1]['visible'], made
+            show('network')
+            after = wait(lambda: (p := places())[0]['still'] and p, 'the page has slid in')
+            assert after[0]['made'] == made[1]['made'] and after[0]['visible'], (made, after)
+            # Passing over a name makes nothing.
+            wait(lambda: places()[1]['place'] == '', 'only one page is left')
+            ipc('settings-test', 'point', 'network', 'false')
+            ipc('settings-test', 'point', 'sound', 'true')
+            ipc('settings-test', 'point', 'sound', 'false')
+            time.sleep(0.4)
+            assert places()[1]['place'] == '', places()
+            # Going on before a page has come ends on the last one asked for.
+            for page in ('sound', 'displays', 'power'):
+                ipc('settings', 'open', page)
+            wait(lambda: (p := places())[0]['place'] == 'power/' and p[0]['still'] and p[1]['place'] == '',
+                 'the last page asked for, and only that')
             # Online accounts: Settings' own picker, then GOA's dialog for the
             # chosen kind with Settings out of the way, then the result.
             show('accounts')

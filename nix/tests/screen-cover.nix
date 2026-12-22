@@ -10,10 +10,11 @@
 #
 # On the same desktop, the small movements that need a compositor: the
 # workspace mark that answers a window sent to it, the dock icon that catches
-# a minimized one, an app coming to and leaving the dock, dismissed
-# notifications and a turning page. The test only holds that they end where
-# they should with a clean log; it films each as frames beside its log, for a
-# person to look at.
+# a minimized one, an app coming to and leaving the dock, a notification going
+# into the bell, dismissed ones, a turning page, and the overview following
+# three fingers on a touchpad (touchpad.py). The test only holds that they end
+# where they should with a clean log; it films each as frames beside its log,
+# for a person to look at.
 #
 # The display is fixed at 1280×800 and drawn by Hyprland's software renderer,
 # so this says nothing of how smooth a real GPU is.
@@ -35,6 +36,9 @@ let
     ${pkgs.jq}/bin/jq '.idleLockMins = 1' "$file" > "$file.new" && mv "$file.new" "$file"
   '';
   extra = terminal "cxo-extra" "\\n  Another app\\n";
+  touchpad = pkgs.writeShellScript "cybexos-cover-touchpad" ''
+    exec ${pkgs.python3.withPackages (packages: [ packages.evdev ])}/bin/python3 -B ${./touchpad.py} "$@"
+  '';
 in pkgs.testers.runNixOSTest {
   name = "cybexos-screen-cover";
   # A hang fails here, not after the driver's hour (and its retry): about
@@ -66,6 +70,7 @@ in pkgs.testers.runNixOSTest {
   testScript = ''
     import json
     import re
+    import subprocess
     import time
     from typing import Any
 
@@ -198,14 +203,20 @@ in pkgs.testers.runNixOSTest {
             # pointer comes from elsewhere, as a hand would bring it.
             move(700, 600, 0.2)
             click(864, 245)
-            frames = [light("", path) for path in film(f"to-{mode}", 50)]
+            paths = film(f"to-{mode}", 50)
+            frames = [light("", path) for path in paths]
             assert wait(lambda: json.loads(ipc("settings", "values"))["themeMode"] == mode, 5), "the tile did not switch"
             assert wait(lambda: not covered(), 5), "the picture stayed"
             low, high = sorted((frames[0], light(f"control-after-{mode}")))
             assert high > low * 2, (low, high)
             assert min(frames) > low * 0.9, ("the screen went dark in between", frames)
             between = [value for value in frames if low * 1.25 < value < high * 0.85]
-            assert len(between) >= 2, ("it jumped instead of melting", frames)
+            # The cover waits 0.8 seconds for its picture, and without one the
+            # change simply happens: that is right on a host so busy that it
+            # began later still.
+            began = next(int(path.stem.rsplit("-", 1)[1]) for path, value in zip(paths, frames)
+                         if abs(value - frames[0]) > (high - low) * 0.2)
+            assert len(between) >= 2 or began > 1100, ("it jumped instead of melting", began, frames)
             ipc("popouts", "close")
             time.sleep(1.5)
             dump(f"desktop-{mode}-after")
@@ -260,6 +271,43 @@ in pkgs.testers.runNixOSTest {
         time.sleep(1)
         dump("notifications-fewer")
 
+    with subtest("a notification whose time is up goes into the bell"):
+        ipc("popouts", "close")
+        time.sleep(1)
+        user("notify-send -a Folio 'Copied 12 files' 'Everything is in Documents.'")
+        assert wait(lambda: layers("qs-notifications"), 5)
+        time.sleep(7.5)
+        film("into-the-bell", 40, 0.03)
+        assert wait(lambda: not layers("qs-notifications"), 12), "the notification stayed"
+
+    with subtest("the overview follows three fingers"):
+        def touch(*steps):
+            machine.succeed("modprobe uinput; systemd-run --quiet --collect --unit=cxo-touchpad ${touchpad} " + " ".join(str(step) for step in steps))
+
+        def opened():
+            return bool(layers("qs-overview"))
+
+        # With windows on the screen, for the film.
+        press("meta_l", "3")
+        assert wait(lambda: hypr("activeworkspace")["id"] == 3, 5)
+        time.sleep(1)
+        # A little way up it is there, under way; then it goes back.
+        touch("up", 5, 300, "rest", 1200, "lift", "wait", 200)
+        assert wait(opened, 8, 0.05), "it did not follow the fingers"
+        film("overview-back", 40, 0.05)
+        assert wait(lambda: not opened(), 5), "it stayed after a small swipe"
+        machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
+        # A flick opens it, and one down closes it.
+        touch("up", 16, 180, "lift", "wait", 2500, "down", 16, 180, "lift", "wait", 200)
+        assert wait(opened, 8, 0.05), "a flick did not open it"
+        film("overview-flick", 24, 0.03)
+        assert opened(), "it did not stay open"
+        film("overview-down", 60, 0.04)
+        assert wait(lambda: not opened(), 8, 0.05), "a flick down did not close it"
+        press("meta_l", "1")
+        time.sleep(0.5)
+        machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
+
     with subtest("the calendar turns its pages"):
         ipc("popouts", "open", "calendar")
         time.sleep(2)
@@ -296,6 +344,10 @@ in pkgs.testers.runNixOSTest {
         dump("idle-woken")
         machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 locked | grep -qx true", timeout=90)
 
+    # As frames the films are gigabytes; most of one is the same as the next.
+    frames = sorted(path.name for path in out.glob("*.ppm"))
+    subprocess.run(["${pkgs.gnutar}/bin/tar", "-C", str(out), "-I", "${pkgs.zstd}/bin/zstd -3 --long=27 -T0", "--remove-files",
+                    "-cf", str(out / "frames.tar.zst"), *frames], check=True)
     journal = machine.succeed("journalctl _SYSTEMD_USER_UNIT=quickshell.service -b --no-pager -o short-monotonic")
     (out / "quickshell.log").write_text(journal)
     assert not QML_ERRORS.findall(journal), [line for line in journal.splitlines() if QML_ERRORS.search(line)][:10]

@@ -153,7 +153,7 @@ Rectangle {
                             loops: Animation.Infinite
                             from: -sweep.width
                             to: sweep.parent.width
-                            duration: 1400
+                            duration: Theme.sweep
                             easing.type: Easing.InOutQuad
                         }
                     }

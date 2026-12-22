@@ -235,12 +235,12 @@ test("the plugin width slider settles instead of writing every tick", () => {
 
 test("closing settings releases the page after a short keep-alive", () => {
     const view = read("Settings/SettingsView.qml");
-    const loader = view.slice(view.indexOf("id: pageLoader"), view.indexOf("sourceComponent:", view.indexOf("id: pageLoader")));
-    assert.match(loader, /active: Settings\.panelOpen \|\| pageRelease\.running/);
-    assert.match(view, /function onPanelOpenChanged\(\) \{\s*if \(Settings\.panelOpen\) \{\s*pageRelease\.stop\(\);\s*\} else \{\s*pageRelease\.restart\(\);/);
+    const loader = view.slice(view.indexOf("component PageSlot: Loader"), view.indexOf("sourceComponent:", view.indexOf("component PageSlot: Loader")));
+    assert.match(loader, /active: place !== "" && \(Settings\.panelOpen \|\| pageRelease\.running/);
+    assert.match(view, /function onPanelOpenChanged\(\) \{\s*if \(Settings\.panelOpen\) \{\s*pageRelease\.stop\(\);\s*\} else \{\s*pageRelease\.restart\(\);\s*root\.show\(\);/);
     // Closing also folds away the palette and the review sheet, and forgets
     // the Back trail, so a reopened window starts clean.
-    assert.match(view, /pageRelease\.restart\(\);\s*palette\.hide\(\);\s*changesSheet\.hide\(\);/);
+    assert.match(view, /pageRelease\.restart\(\);\s*root\.show\(\);\s*palette\.hide\(\);\s*changesSheet\.hide\(\);/);
     assert.match(read("Common/Settings.qml"), /function closePanel\(\) \{\s*panelOpen = false;\s*pageHistory = \[\];/);
 });
 

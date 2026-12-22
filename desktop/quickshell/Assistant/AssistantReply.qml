@@ -742,7 +742,7 @@ AssistantSurface {
             id: scroller
             target: bodyFlick
             property: "contentY"
-            duration: Theme.reducedMotion ? 0 : 260
+            duration: Theme.reducedMotion ? 0 : Theme.calm
             easing.type: Easing.OutCubic
         }
 

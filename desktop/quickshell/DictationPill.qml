@@ -179,12 +179,12 @@ PanelWindow {
 
                 Behavior on u_level {
                     enabled: Theme.opticalEffects
-                    NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic }
                 }
 
                 Behavior on u_warmMix {
                     enabled: Theme.opticalEffects
-                    NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic }
                 }
 
                 fragmentShader: Qt.resolvedUrl("Shaders/voice_silk.frag.qsb")
@@ -194,7 +194,7 @@ PanelWindow {
                     uniform: "u_time"
                     from: 0.0
                     to: 62.83185
-                    duration: 62832
+                    duration: Theme.seconds(62.832)
                     loops: Animation.Infinite
                     running: pill.silkActive
                 }
@@ -226,8 +226,8 @@ PanelWindow {
                     SequentialAnimation on opacity {
                         running: root.listening && root.visible && !Theme.reducedMotion
                         loops: Animation.Infinite
-                        NumberAnimation { from: 0.28; to: 0.04; duration: 900; easing.type: Easing.OutCubic }
-                        PauseAnimation { duration: 200 }
+                        NumberAnimation { from: 0.28; to: 0.04; duration: Theme.turn; easing.type: Easing.OutCubic }
+                        PauseAnimation { duration: Theme.steady }
                     }
                 }
 
@@ -249,7 +249,7 @@ PanelWindow {
                         running: root.working && !root.tidying && root.visible && !Theme.reducedMotion
                         from: 0
                         to: 360
-                        duration: 900
+                        duration: Theme.turn
                         loops: Animation.Infinite
                         onRunningChanged: if (!running) statusGlyph.rotation = 0
                     }

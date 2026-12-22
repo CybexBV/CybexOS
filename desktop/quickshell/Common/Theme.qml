@@ -755,6 +755,37 @@ Singleton {
     })
 
     // ---- motion ------------------------------------------------------------
+    // One rhythm: every movement in the shell lasts one of six lengths, each
+    // half as long again as the one before. What moves together ends
+    // together, and nothing has a pace of its own. Windows and workspaces
+    // keep to the same six (desktop/hypr/looknfeel.lua).
+    //
+    //   quick    a tint, a mark letting go, a page making way
+    //   brief    a press, something fading in, a surface leaving
+    //   steady   something opening, growing or sliding a short way
+    //   calm     something crossing a good part of the screen
+    //   slow     a light that is only there to be noticed
+    //   grand    the whole desktop changing
+    //
+    // What repeats while it works has two of its own: a turn (a spinner, one
+    // breath in or out) and a sweep (a bar with no known end). A drift that
+    // never ends says how many seconds() it takes: that is its speed.
+    //
+    // A movement takes the name below that says what it does, or one of these;
+    // never a number (tests/quickshell/motion-lengths.test.cjs).
+    readonly property int quick: 90
+    readonly property int brief: 140
+    readonly property int steady: 210
+    readonly property int calm: 320
+    readonly property int slow: 480
+    readonly property int grand: 720
+    readonly property int turn: 900
+    readonly property int sweep: 1400
+
+    function seconds(count) {
+        return Math.round(count * 1000);
+    }
+
     // Continuous movement inside the shell uses one spring-like curve with a
     // small overshoot. A panel entering or leaving is directional instead: it
     // decelerates away from its trigger and accelerates back into it. Colour
@@ -772,52 +803,52 @@ Singleton {
     // change at once: that picture is the fade. ScreenCover.qml sets it.
     property bool covered: false
     // Hover tint and other pure colour cross-fades.
-    readonly property int chipFadeDuration: reducedMotion || covered ? 0 : 100
+    readonly property int chipFadeDuration: reducedMotion || covered ? 0 : quick
     // A control acknowledging a press (scale down and back).
-    readonly property int pressDuration: reducedMotion ? 0 : 130
+    readonly property int pressDuration: reducedMotion ? 0 : brief
     // Something growing or sliding inside the bar: a revealed tray, a
     // widening workspace pip, the media transport unfolding.
-    readonly property int expandDuration: reducedMotion ? 0 : 210
+    readonly property int expandDuration: reducedMotion ? 0 : steady
     // Surface-level colour changes — theme switch, accent change.
-    readonly property int surfaceDuration: reducedMotion || covered ? 0 : 220
+    readonly property int surfaceDuration: reducedMotion || covered ? 0 : steady
     // A panel entering: the transform moves while opacity eases, so the
     // shape arrives a beat after the content becomes legible.
-    readonly property int panelMotionDuration: reducedMotion ? 0 : 250
-    readonly property int overviewDuration: reducedMotion ? 0 : 250
-    readonly property int overviewFadeDuration: reducedMotion ? 80 : 160
+    readonly property int panelMotionDuration: reducedMotion ? 0 : steady
+    readonly property int overviewDuration: reducedMotion ? 0 : calm
+    readonly property int overviewFadeDuration: reducedMotion ? quick : brief
     // The menubar arriving at the first start of a session (Bar.qml), once
     // the desktop's wallpaper is on screen: it fades in while settling the
     // last few pixels from its screen edge. Reduced motion keeps a short
     // fade alone.
-    readonly property int barEntranceDuration: reducedMotion ? 120 : 320
+    readonly property int barEntranceDuration: reducedMotion ? brief : calm
     readonly property int barEntranceTravel: reducedMotion ? 0 : 6
     // Opacity only: kept short under reduced motion.
-    readonly property int panelFadeDuration: reducedMotion ? 80 : 165
-    readonly property int panelCloseDuration: reducedMotion ? 80 : 140
+    readonly property int panelFadeDuration: reducedMotion ? quick : brief
+    readonly property int panelCloseDuration: reducedMotion ? quick : brief
     // Cross-fade when one panel morphs into another in the same surface.
-    readonly property int popoutContentFadeDuration: reducedMotion ? 0 : 150
+    readonly property int popoutContentFadeDuration: reducedMotion ? 0 : brief
     readonly property int popoutContentRevealDelay: reducedMotion ? 0 : 30
     // One page replacing another inside a panel or window (PageEnter,
     // PageLeave): the old one is gone in a moment, the new one settles from
     // the side the person is heading for.
-    readonly property int pageEnterDuration: reducedMotion ? 0 : 240
+    readonly property int pageEnterDuration: reducedMotion ? 0 : steady
     readonly property int pageEnterTravel: reducedMotion ? 0 : scaled(18)
-    readonly property int pageLeaveDuration: reducedMotion ? 0 : 90
+    readonly property int pageLeaveDuration: reducedMotion ? 0 : quick
     readonly property int pageLeaveTravel: reducedMotion ? 0 : scaled(14)
     // One icon blending into the next (Sym.blend, PlayGlyph), and a row
     // leaving a list or the dock before the others close up.
-    readonly property int blendDuration: reducedMotion ? 0 : 170
-    readonly property int leaveDuration: reducedMotion ? 0 : 150
+    readonly property int blendDuration: reducedMotion ? 0 : steady
+    readonly property int leaveDuration: reducedMotion ? 0 : brief
     readonly property int leaveTravel: reducedMotion ? 0 : scaled(44)
-    readonly property int closeUpDuration: reducedMotion ? 0 : 230
+    readonly property int closeUpDuration: reducedMotion ? 0 : steady
 
     // Bar popouts answer more quickly than modal surfaces. Opening and closing
     // and switching between triggers settle without overshooting.
-    readonly property int popoutOpenDuration: reducedMotion ? 0 : 215
-    readonly property int popoutCloseDuration: reducedMotion ? 0 : 140
-    readonly property int popoutMorphDuration: reducedMotion ? 0 : 210
-    readonly property int popoutFadeInDuration: reducedMotion ? 120 : 170
-    readonly property int popoutFadeOutDuration: reducedMotion ? 90 : 120
+    readonly property int popoutOpenDuration: reducedMotion ? 0 : steady
+    readonly property int popoutCloseDuration: reducedMotion ? 0 : brief
+    readonly property int popoutMorphDuration: reducedMotion ? 0 : steady
+    readonly property int popoutFadeInDuration: brief
+    readonly property int popoutFadeOutDuration: reducedMotion ? quick : brief
     readonly property real popoutInitialScale: reducedMotion ? 1 : 0.975
     readonly property int popoutTravel: reducedMotion ? 0 : 10
     readonly property var popoutEnterCurve: [0.05, 0.7, 0.1, 1.0, 1.0, 1.0]
@@ -827,11 +858,11 @@ Singleton {
     // The launcher is keyboard-critical and its warm content is usable while
     // the card enters. Keep its visual acknowledgment brisk and free of the
     // slower modal spring or per-result stagger.
-    readonly property int launcherOpenDuration: reducedMotion ? 0 : 180
-    readonly property int launcherCloseDuration: reducedMotion ? 0 : 120
-    readonly property int launcherFadeInDuration: reducedMotion ? 90 : 110
-    readonly property int launcherFadeOutDuration: reducedMotion ? 70 : 80
-    readonly property int launcherResizeDuration: reducedMotion ? 0 : 140
+    readonly property int launcherOpenDuration: reducedMotion ? 0 : steady
+    readonly property int launcherCloseDuration: reducedMotion ? 0 : quick
+    readonly property int launcherFadeInDuration: quick
+    readonly property int launcherFadeOutDuration: quick
+    readonly property int launcherResizeDuration: reducedMotion ? 0 : brief
     readonly property real launcherInitialScale: reducedMotion ? 1 : 0.985
     readonly property int launcherTravel: reducedMotion ? 0 : 8
     readonly property var launcherEnterCurve: popoutEnterCurve

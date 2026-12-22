@@ -92,6 +92,30 @@ PanelWindow {
     readonly property real fullWidth: drawnKeys.reduce((width, key) => width + itemGap
         + (key === "|" ? separatorSize : itemSize), padding * 2 - itemGap)
 
+    // Where the icons are once everything has settled, for the windows that
+    // come out of them and go into them.
+    readonly property string output: modelData.screen ? modelData.screen.name : ""
+    property string placedOn: ""
+    readonly property var places: ({
+        size: iconSize,
+        icons: DockHelpers.iconPlaces(keys, {
+            padding: padding, itemGap: itemGap, itemSize: itemSize, separatorSize: separatorSize,
+            iconSize: iconSize, dockHeight: dockHeight, offset: place.offset, lift: Theme.scaled(2), hidden: hidden
+        })
+    })
+    onPlacesChanged: tellPlaces()
+    onOutputChanged: tellPlaces()
+
+    function tellPlaces() {
+        if (placedOn !== "" && placedOn !== output)
+            WindowFlights.setDock(placedOn, null);
+        placedOn = output;
+        if (output !== "")
+            WindowFlights.setDock(output, places);
+    }
+
+    Component.onDestruction: if (placedOn !== "") WindowFlights.setDock(placedOn, null)
+
     // The hover layer owns pointer events; delegates use its position for
     // their highlights and labels too.
     readonly property point pointerAt: dockHover.hovered ? dockHover.point.position : Qt.point(-1, -1)
@@ -272,12 +296,12 @@ PanelWindow {
 
                 Behavior on causticX {
                     enabled: Theme.opticalEffects
-                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Theme.brief; easing.type: Easing.OutCubic }
                 }
 
                 Behavior on causticIntensity {
                     enabled: Theme.opticalEffects
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic }
                 }
 
                 width: items.width + root.padding * 2 - root.itemGap
@@ -437,15 +461,15 @@ PanelWindow {
                                     target: item
                                     property: "presence"
                                     to: 1
-                                    duration: 260
+                                    duration: Theme.steady
                                     easing.type: Easing.BezierSpline
                                     easing.bezierCurve: Theme.springCurve
                                 }
                                 SequentialAnimation {
-                                    PauseAnimation { duration: 40 }
+                                    PauseAnimation { duration: Theme.quick / 2 }
                                     ParallelAnimation {
-                                        NumberAnimation { target: item; property: "grown"; to: 1; duration: 280; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOutCurve }
-                                        NumberAnimation { target: item; property: "opacity"; to: 1; duration: 280; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOutCurve }
+                                        NumberAnimation { target: item; property: "grown"; to: 1; duration: Theme.calm; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOutCurve }
+                                        NumberAnimation { target: item; property: "opacity"; to: 1; duration: Theme.calm; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOutCurve }
                                     }
                                 }
                             }
@@ -457,7 +481,7 @@ PanelWindow {
                                 NumberAnimation { target: item; property: "grown"; to: 0.6; duration: Theme.leaveDuration; easing.type: Easing.InQuad }
                                 NumberAnimation { target: item; property: "opacity"; to: 0; duration: Theme.leaveDuration; easing.type: Easing.InQuad }
                                 SequentialAnimation {
-                                    PauseAnimation { duration: 90 }
+                                    PauseAnimation { duration: Theme.quick }
                                     NumberAnimation {
                                         target: item
                                         property: "presence"
@@ -485,17 +509,19 @@ PanelWindow {
                             SequentialAnimation {
                                 id: catching
 
+                                // The window is on its way.
+                                PauseAnimation { duration: WindowFlights.drawn ? Theme.calm - Theme.quick : 0 }
                                 ParallelAnimation {
-                                    NumberAnimation { target: item; property: "catchDepth"; to: Theme.scaled(6); duration: 137; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: item; property: "catchScale"; to: 0.9; duration: 137; easing.type: Easing.OutCubic }
+                                    NumberAnimation { target: item; property: "catchDepth"; to: Theme.scaled(6); duration: Theme.brief; easing.type: Easing.OutCubic }
+                                    NumberAnimation { target: item; property: "catchScale"; to: 0.9; duration: Theme.brief; easing.type: Easing.OutCubic }
                                 }
                                 ParallelAnimation {
-                                    NumberAnimation { target: item; property: "catchDepth"; to: -1.5; duration: 144; easing.type: Easing.InOutQuad }
-                                    NumberAnimation { target: item; property: "catchScale"; to: 1.02; duration: 144; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { target: item; property: "catchDepth"; to: -1.5; duration: Theme.brief; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { target: item; property: "catchScale"; to: 1.02; duration: Theme.brief; easing.type: Easing.InOutQuad }
                                 }
                                 ParallelAnimation {
-                                    NumberAnimation { target: item; property: "catchDepth"; to: 0; duration: 99; easing.type: Easing.InOutQuad }
-                                    NumberAnimation { target: item; property: "catchScale"; to: 1; duration: 99; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { target: item; property: "catchDepth"; to: 0; duration: Theme.quick; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { target: item; property: "catchScale"; to: 1; duration: Theme.quick; easing.type: Easing.InOutQuad }
                                 }
                             }
 
@@ -561,12 +587,12 @@ PanelWindow {
                                 }
 
                                 SequentialAnimation {
-                                    ScaleAnimator { target: iconBody; from: 1; to: 1.06; duration: 450; easing.type: Easing.InOutSine }
-                                    ScaleAnimator { target: iconBody; from: 1.06; to: 1; duration: 450; easing.type: Easing.InOutSine }
+                                    ScaleAnimator { target: iconBody; from: 1; to: 1.06; duration: Theme.slow; easing.type: Easing.InOutSine }
+                                    ScaleAnimator { target: iconBody; from: 1.06; to: 1; duration: Theme.slow; easing.type: Easing.InOutSine }
                                 }
                                 SequentialAnimation {
-                                    OpacityAnimator { target: brighter; from: 0; to: 1; duration: 450; easing.type: Easing.InOutSine }
-                                    OpacityAnimator { target: brighter; from: 1; to: 0; duration: 450; easing.type: Easing.InOutSine }
+                                    OpacityAnimator { target: brighter; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.InOutSine }
+                                    OpacityAnimator { target: brighter; from: 1; to: 0; duration: Theme.slow; easing.type: Easing.InOutSine }
                                 }
                             }
 
@@ -632,8 +658,8 @@ PanelWindow {
                                 SequentialAnimation {
                                     id: markArrive
                                     PropertyAction { target: runningMark; property: "scale"; value: 0 }
-                                    PauseAnimation { duration: 160 }
-                                    ScaleAnimator { target: runningMark; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                                    PauseAnimation { duration: Theme.brief }
+                                    ScaleAnimator { target: runningMark; from: 0; to: 1; duration: Theme.steady; easing.type: Easing.OutCubic }
                                 }
 
                                 ScaleAnimator {
@@ -641,7 +667,7 @@ PanelWindow {
                                     target: runningMark
                                     from: 0
                                     to: 1
-                                    duration: 260
+                                    duration: Theme.steady
                                     easing.type: Easing.OutCubic
                                 }
 

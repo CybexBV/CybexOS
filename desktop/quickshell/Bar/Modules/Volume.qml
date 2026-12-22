@@ -35,7 +35,7 @@ BarModule {
             blend: true
         }
 
-        Text {
+        RollingText {
             id: percentLabel
             visible: Settings.modOpts.vol.showPct && !root.compact
             anchors.verticalCenter: parent.verticalCenter

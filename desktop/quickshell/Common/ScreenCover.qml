@@ -107,7 +107,7 @@ Singleton {
         target: root
         property: "stillLevel"
         to: 0
-        duration: 300
+        duration: Theme.calm
         easing.type: Easing.InOutQuad
         onFinished: root.stillPhase = ""
     }
@@ -133,7 +133,7 @@ Singleton {
     }
 
     NumberAnimation { id: dimFade; target: root; property: "dimLevel"; to: 1; easing.type: Easing.InOutQuad }
-    NumberAnimation { id: wakeFade; target: root; property: "dimLevel"; to: 0; duration: 160; easing.type: Easing.OutCubic }
+    NumberAnimation { id: wakeFade; target: root; property: "dimLevel"; to: 0; duration: Theme.brief; easing.type: Easing.OutCubic }
     // The lock comes when the dimming ends, and the first input after that
     // lifts it. Should neither happen, the screen comes back by itself.
     Timer { id: dimLimit; onTriggered: root.wake() }
@@ -161,8 +161,8 @@ Singleton {
             clearFade.restart();
     }
 
-    NumberAnimation { id: blackFade; target: root; property: "blackLevel"; to: 1; duration: 450; easing.type: Easing.InOutQuad }
-    NumberAnimation { id: clearFade; target: root; property: "blackLevel"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+    NumberAnimation { id: blackFade; target: root; property: "blackLevel"; to: 1; duration: Theme.slow; easing.type: Easing.InOutQuad }
+    NumberAnimation { id: clearFade; target: root; property: "blackLevel"; to: 0; duration: Theme.steady; easing.type: Easing.OutCubic }
     // Still here: the computer did not restart after all.
     Timer { id: blackLimit; interval: 25000; onTriggered: root.clear() }
 

@@ -9,6 +9,13 @@ list ship on; floating workspaces show the dock automatically.
 on the touchpad, and `cybexos-runtime ipc overview toggle` (also `open` and
 `close`), open the same overview.
 
+On the touchpad it goes along with your fingers: the windows move towards
+their previews as far as you swipe, and three fingers down bring them back.
+Let go and the overview finishes what you began, or goes back after a small
+movement. It takes no key or click until then. Hyprland tells the shell what
+the fingers do (`desktop/hypr/input.lua`), and `Common/Overview.qml` decides
+the rest. **Reduce motion** opens and closes it once you have let go.
+
 A strip across the top shows the workspaces and their app icons. Select a
 workspace to see its windows at a larger size, in screen order. Click the
 selected workspace again to go there. The last tile creates a workspace.
@@ -53,8 +60,13 @@ turn off the lift.
 An app you start breathes gently until its first window opens, for eight
 seconds at most, and then its dot grows in. The icon of an app that isn't
 pinned grows in while the others move aside, and shrinks away when its last
-window closes. When you minimize a window, its app's icon dips once. Reduce
-motion and power saver keep the icons still.
+window closes. When you minimize a window, it shrinks into its app's icon, and
+the icon dips as it arrives; bring it back and it grows out of the icon again,
+to exactly where it was. A window you start from an icon grows out of that icon
+too. On a screen without a dock, a minimized window fades where it is. Reduce
+motion, power saver and Game mode keep the icons still and leave the flights
+out. The shell says where its icons are and `desktop/hypr/window_flight.lua`
+passes that on to the titlebars plugin, which draws the flight.
 
 - Click an app to open it, switch to its last-used window, or cycle through
   its windows when one is already focused.
@@ -119,7 +131,7 @@ empty desktop and runs two samples of the process list.
 The shared NixOS module checks checks that both installation paths ship the
 same files and defaults. Live behaviour still needs checking on a Hyprland
 session: thumbnail capture, drag-to-move, multi-monitor tiles, dock auto-hide
-over a bottom bar and the touchpad gesture.
+over a bottom bar and the feel of the touchpad gesture on a real touchpad.
 
 The 2026-10-21 development-session check verified automatic dock appearance
 on an empty Floating workspace, removal on Tiled and Scrolling, and the

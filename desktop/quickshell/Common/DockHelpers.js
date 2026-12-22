@@ -305,7 +305,75 @@ function menuActions(app, pins) {
     return out;
 }
 
+// Where each app's icon will be once the dock has settled, from the middle of
+// its lower edge: { app key: { x, y } }. `m` holds the dock's measures; y
+// points down, so an icon has a negative one. A hidden dock's icons wait right
+// at the edge: Hyprland flies windows only to a place on the screen.
+function iconPlaces(keys, m) {
+    var list = (Array.isArray(keys) || keys instanceof Array) ? keys : [];
+    var span = function(key) { return (key === "|" ? m.separatorSize : m.itemSize) + m.itemGap; };
+    var width = list.reduce(function(sum, key) { return sum + span(key); }, m.padding * 2 - m.itemGap);
+    var at = -width / 2 + m.padding - m.itemGap / 2;
+    var places = {};
+    list.forEach(function(key) {
+        if (key !== "|")
+            places[key] = { x: at + span(key) / 2, y: m.hidden ? -1 : -(m.offset + m.dockHeight / 2 + m.lift) };
+        at += span(key);
+    });
+    return places;
+}
+
+// The windows of the apps that have an icon: [{ address, x, y }].
+function windowPlaces(apps, places) {
+    var out = [];
+    ((Array.isArray(apps) || apps instanceof Array) ? apps : []).forEach(function(app) {
+        var place = places[app.key];
+        if (place)
+            app.windows.forEach(function(address) { out.push({ address: address, x: place.x, y: place.y }); });
+    });
+    return out;
+}
+
+// Programs that only start another one: their name says nothing.
+var WRAPPERS = ["env", "sh", "bash", "fish", "python", "python3", "flatpak", "gtk-launch", "xdg-open", "steam",
+    "systemd-run", "uwsm", "uwsm-app"];
+
+// What the class of an app's window may be, in lower case: whole names and,
+// for a web app, whose class ends in a browser profile, beginnings.
+function windowNames(entry, webApps, terminalId) {
+    var names = [], prefixes = [];
+    var add = function(name) {
+        name = String(name || "").trim().toLowerCase();
+        if (name.length > 1 && name.length <= 128 && names.indexOf(name) === -1)
+            names.push(name);
+    };
+    var id = String(entry && entry.id || "");
+    var web = id.match(/^cybexos-webapp-(.+)$/);
+    if (web) {
+        ((Array.isArray(webApps) || webApps instanceof Array) ? webApps : []).forEach(function(app) {
+            var name = app && app.id === web[1] ? webAppName(app.url) : "";
+            if (name !== "")
+                ["chrome", "chromium", "brave", "msedge"].forEach(function(browser) {
+                    prefixes.push((browser + "-" + name + "-").toLowerCase());
+                });
+        });
+        return { names: names, prefixes: prefixes };
+    }
+    add(id);
+    add(id.split(".").pop());
+    add(entry && entry.startupClass);
+    var command = entry && entry.command && entry.command.length > 0 ? String(entry.command[0]).split("/").pop() : "";
+    if (WRAPPERS.indexOf(command) === -1)
+        add(command);
+    if (entry && entry.runInTerminal)
+        add(terminalId);
+    return { names: names.slice(0, 8), prefixes: prefixes };
+}
+
 var exported = {
+    iconPlaces: iconPlaces,
+    windowPlaces: windowPlaces,
+    windowNames: windowNames,
     showOnWorkspace: showOnWorkspace,
     webAppName: webAppName,
     webAppEntryId: webAppEntryId,

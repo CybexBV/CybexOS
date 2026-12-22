@@ -62,11 +62,10 @@ PanelWindow {
     // fill advances block-by-block rather than sliding.
     property real shown: value
 
-    // Brisker than any shared token on purpose: the level has to keep up
-    // with a held key.
+    // The level has to keep up with a held key.
     Behavior on shown {
         NumberAnimation {
-            duration: Theme.reducedMotion ? 0 : 140
+            duration: Theme.reducedMotion ? 0 : Theme.brief
             easing.type: Easing.OutCubic
         }
     }
@@ -79,9 +78,9 @@ PanelWindow {
         id: limitNudge
         property int direction: 1
 
-        NumberAnimation { target: root; property: "give"; to: 3 * limitNudge.direction; duration: 73; easing.type: Easing.OutCubic }
-        NumberAnimation { target: root; property: "give"; to: -limitNudge.direction; duration: 73; easing.type: Easing.InOutSine }
-        NumberAnimation { target: root; property: "give"; to: 0; duration: 74; easing.type: Easing.OutSine }
+        NumberAnimation { target: root; property: "give"; to: 3 * limitNudge.direction; duration: Theme.steady / 3; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "give"; to: -limitNudge.direction; duration: Theme.steady / 3; easing.type: Easing.InOutSine }
+        NumberAnimation { target: root; property: "give"; to: 0; duration: Theme.steady / 3; easing.type: Easing.OutSine }
     }
 
     Connections {
@@ -129,9 +128,9 @@ PanelWindow {
             : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
 
         // The OSD answers a key press, so it keeps the launcher's brisk
-        // timing rather than a panel's (2026-11-24 review): a fade of at most
-        // 110 ms and a short decelerating slide from the edge it sits
-        // against, with no overshoot to wait for.
+        // timing rather than a panel's (2026-11-24 review): a quick fade
+        // and a short decelerating slide from the edge it sits against, with
+        // no overshoot to wait for.
         Behavior on opacity {
             NumberAnimation {
                 duration: Osd.active ? Theme.launcherFadeInDuration : Theme.popoutFadeOutDuration
@@ -219,14 +218,14 @@ PanelWindow {
                 width: Math.max(Theme.scaled(48), pct.implicitWidth + unit.implicitWidth, muteLabel.implicitWidth)
                 height: Math.max(pct.implicitHeight, muteLabel.implicitHeight)
 
-                Text {
+                RollingText {
                     id: pct
                     visible: !root.muted
                     anchors.right: unit.left
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.volumeKind || root.playerKind
-                        ? Math.round(root.value * 100)
-                        : (SysInfo.brightness >= 0 ? SysInfo.brightness : "--")
+                        ? String(Math.round(root.value * 100))
+                        : (SysInfo.brightness >= 0 ? String(SysInfo.brightness) : "--")
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.typography.osd
                     font.weight: Theme.weightSemibold

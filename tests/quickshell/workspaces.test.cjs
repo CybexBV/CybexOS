@@ -69,10 +69,9 @@ test("the pager snaps structural changes and animates only focus transitions", (
     assert.match(workspaces,
         /x:\s*index \* WorkspaceMotion\.CELL_WIDTH[\s\S]{0,320}?z:\s*2/,
         "workspace content must stack above the travelling accent chip");
-    assert.match(workspaces, /property real leftEdge/);
-    assert.match(workspaces, /property real rightEdge/);
-    assert.match(workspaces, /Behavior on leftEdge/);
-    assert.match(workspaces, /Behavior on rightEdge/);
+    assert.match(workspaces, /Spring \{ id: leftEdge;/);
+    assert.match(workspaces, /Spring \{ id: rightEdge;/);
+    assert.match(workspaces, /if \(way === 0\) \{\s+leftEdge\.jump\(\);\s+rightEdge\.jump\(\);/);
     assert.match(workspaces, /onStructureKeyChanged:[\s\S]{0,100}?snapRequested = true/);
     assert.match(workspaces,
         /function onModOptsChanged\(\)[\s\S]{0,100}?snapRequested = true/);

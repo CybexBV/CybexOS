@@ -162,7 +162,7 @@ FocusScope {
         property: "successProgress"
         from: 0.01
         to: 1.0
-        duration: 380
+        duration: Theme.calm
         easing.type: Easing.OutCubic
         onFinished: root.successProgress = 0.0
     }
@@ -173,18 +173,18 @@ FocusScope {
         property: "failProgress"
         from: 0.01
         to: 1.0
-        duration: 320
+        duration: Theme.calm
         easing.type: Easing.OutCubic
         onFinished: root.failProgress = 0.0
     }
 
     SequentialAnimation {
         id: badgeShake
-        NumberAnimation { target: badgeOffset; property: "x"; to: -4; duration: 45; easing.type: Easing.OutQuad }
-        NumberAnimation { target: badgeOffset; property: "x"; to: 4; duration: 60; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: badgeOffset; property: "x"; to: -2.5; duration: 55; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: badgeOffset; property: "x"; to: 2.5; duration: 50; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: badgeOffset; property: "x"; to: 0; duration: 45; easing.type: Easing.OutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: -4; duration: Theme.quick / 2; easing.type: Easing.OutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: 4; duration: Theme.quick / 2; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: -2.5; duration: Theme.quick / 2; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: 2.5; duration: Theme.quick / 2; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: badgeOffset; property: "x"; to: 0; duration: Theme.quick / 2; easing.type: Easing.OutQuad }
     }
 
     Column {
@@ -227,7 +227,7 @@ FocusScope {
 
                         Behavior on u_waiting {
                             enabled: Theme.opticalEffects
-                            NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic }
                         }
 
                         fragmentShader: Qt.resolvedUrl("Shaders/biometric_halo.frag.qsb")
@@ -237,7 +237,7 @@ FocusScope {
                             uniform: "u_time"
                             from: 0.0
                             to: 1.0
-                            duration: 2400
+                            duration: Theme.seconds(2.4)
                             loops: Animation.Infinite
                             running: root.waitingHalo && root.visible && Theme.opticalEffects
                         }

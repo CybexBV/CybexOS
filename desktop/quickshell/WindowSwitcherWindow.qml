@@ -16,15 +16,9 @@ import "Common/WindowCommands.js" as WindowCommands
 PanelWindow {
     id: root
 
-    property real presence: WindowSwitcher.open ? 1 : 0
-    Behavior on presence {
-        NumberAnimation {
-            duration: WindowSwitcher.open ? Theme.popoutFadeInDuration : Theme.popoutFadeOutDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    visible: WindowSwitcher.open || presence > 0.001
+    // Whether any of it is still to be seen; the stage says so itself.
+    property bool showing: false
+    visible: WindowSwitcher.open || showing
     screen: WindowSwitcher.screen ?? Screens.focused
     anchors {
         top: true
@@ -100,14 +94,41 @@ PanelWindow {
     }
 
     Loader {
+        id: stageLoader
         active: root.visible && root.screen !== null
         anchors.fill: parent
 
         sourceComponent: Item {
             id: stage
-            anchors.fill: parent
-            opacity: root.presence
+            width: stageLoader.width
+            height: stageLoader.height
+            opacity: 0
             focus: true
+
+            Binding {
+                target: root
+                property: "showing"
+                value: motion.present
+                restoreMode: Binding.RestoreNone
+            }
+
+            // It comes in while the pictures of the windows are still arriving.
+            SurfaceMotion {
+                id: motion
+                mover: stage
+                grower: middle
+                smallest: Theme.reducedMotion ? 1 : 0.96
+            }
+
+            Connections {
+                target: WindowSwitcher
+                function onOpenChanged() {
+                    if (WindowSwitcher.open)
+                        motion.open();
+                    else
+                        motion.close();
+                }
+            }
 
             readonly property int cardWidth: Theme.scaled(196)
             readonly property int cardHeight: Theme.scaled(146)
@@ -127,8 +148,13 @@ PanelWindow {
             property real hoverStartY: -1
             Component.onCompleted: {
                 forceActiveFocus();
+                motion.rest();
+                if (WindowSwitcher.open)
+                    motion.open();
                 Qt.callLater(() => { capturesReady = true; });
             }
+            // Its display went away halfway.
+            Component.onDestruction: root.showing = false
 
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Tab || event.key === Qt.Key_Right) {
@@ -160,7 +186,13 @@ PanelWindow {
                 onClicked: WindowSwitcher.cancel()
             }
 
+            Item {
+                id: middle
+                anchors.centerIn: parent
+            }
+
             RectangularShadow {
+                parent: middle
                 visible: !Theme.glassActive
                 anchors.fill: strip
                 radius: strip.radius
@@ -172,6 +204,7 @@ PanelWindow {
 
             Rectangle {
                 id: strip
+                parent: middle
                 anchors.centerIn: parent
                 width: Math.min(stage.maxStripWidth, stage.naturalStripWidth)
                 height: stage.cardHeight + stage.pad * 2 + footerRow.height + Theme.scaled(8)
@@ -179,7 +212,6 @@ PanelWindow {
                 color: Theme.panelSurface
                 border.width: Math.max(1, Theme.surfaceBorderWidth)
                 border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
-                scale: 0.96 + 0.04 * root.presence
 
                 // Block backdrop cancel clicks on the card itself.
                 MouseArea { anchors.fill: parent }
@@ -201,45 +233,38 @@ PanelWindow {
 
                     highlightFollowsCurrentItem: false
 
-                    // The accent frame glides to the next window. It is one item
-                    // above the cards rather than a border on each, and a strip
-                    // longer than the screen scrolls along at the same pace.
-                    property real frameX: currentIndex * (stage.cardWidth + stage.cardGap)
-
-                    Behavior on frameX {
-                        enabled: !Theme.reducedMotion
-                        NumberAnimation {
-                            duration: 170
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: Theme.easeOutCurve
-                        }
+                    // The accent frame glides to the next window, and keeps its
+                    // speed while Tab goes on. It is one item above the cards
+                    // rather than a border on each, and a strip longer than the
+                    // screen scrolls along at the same pace.
+                    Spring {
+                        id: frame
+                        to: filmstrip.currentIndex * (stage.cardWidth + stage.cardGap)
                     }
-
-                    NumberAnimation {
-                        id: follow
-                        target: filmstrip
-                        property: "contentX"
-                        duration: 170
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Theme.easeOutCurve
+                    Spring {
+                        id: scroll
+                        onValueChanged: filmstrip.contentX = value
                     }
 
                     onCurrentIndexChanged: {
-                        follow.stop();
                         const from = contentX;
                         positionViewAtIndex(currentIndex, ListView.Contain);
-                        if (Theme.reducedMotion || !stage.capturesReady || contentX === from)
+                        const there = contentX;
+                        if (Theme.reducedMotion || !stage.capturesReady || there === from) {
+                            scroll.to = there;
+                            scroll.jump();
                             return;
-                        follow.to = contentX;
+                        }
                         contentX = from;
-                        follow.from = from;
-                        follow.start();
+                        const speed = scroll.speed;
+                        scroll.to = there;
+                        scroll.release(from, speed);
                     }
 
                     Rectangle {
                         visible: filmstrip.count > 0 && Theme.opticalEffects
                         z: -1
-                        x: filmstrip.frameX - 3
+                        x: frame.value - 3
                         y: -3
                         width: stage.cardWidth + 6
                         height: stage.cardHeight + 6
@@ -250,7 +275,7 @@ PanelWindow {
                     Rectangle {
                         visible: filmstrip.count > 0
                         z: 2
-                        x: filmstrip.frameX
+                        x: frame.value
                         width: stage.cardWidth
                         height: stage.cardHeight
                         radius: Theme.rowRadius + 2

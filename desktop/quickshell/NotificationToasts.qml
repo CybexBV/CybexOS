@@ -97,6 +97,10 @@ Scope {
             // bar, or a bar on the same edge.
             readonly property int edgeInset: root.guideCovers ? root.guideInset
                 : root.barSameEdge ? Theme.barTopMargin + Theme.barHeight : 0
+            // The strip of a bar on the same edge. The surface reaches over
+            // it, for a toast whose time is up to fly into the bell there;
+            // nothing else is ever drawn in it, and it takes no click.
+            readonly property int headroom: root.barSameEdge && !root.guideCovers ? root.edgeInset : 0
             readonly property int outputWidth: root.modelData.screen ? root.modelData.screen.width : 0
             readonly property int outputHeight: root.modelData.screen ? root.modelData.screen.height : 0
             // The list's band, as distances from the surface's edge, kept off
@@ -150,8 +154,8 @@ Scope {
             // card carries its own stable 10px edge gutter; these margins only clear
             // a bar on the same edge, the guide, or the assistant panel.
             // qmllint disable unqualified
-            margins.top: root.onTop ? root.band.start - root.listPad : 0
-            margins.bottom: !root.onTop ? root.band.start - root.listPad : 0
+            margins.top: root.onTop ? root.band.start - root.listPad - root.headroom : 0
+            margins.bottom: !root.onTop ? root.band.start - root.listPad - root.headroom : 0
             // qmllint enable unqualified
 
             // end-4's two current notification styles land around 344–390 logical px.
@@ -173,7 +177,7 @@ Scope {
             property real reservedListHeight: 0
             // Never below zero: before the screen attaches the band has no
             // height yet (outputHeight 0) while its inset already counts.
-            implicitHeight: Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
+            implicitHeight: headroom + Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
                 root.screen ? root.screen.height - Theme.barHeight - 32 : 800,
                 band.end - band.start + listPad * 2 + shadowRoom))
             exclusionMode: ExclusionMode.Ignore
@@ -209,24 +213,52 @@ Scope {
                 }
             }
 
+            // Until the last way out has been drawn.
             Timer {
                 id: shrinkTimer
-                interval: 180
+                interval: Theme.calm + Theme.quick
                 onTriggered: root.reservedListHeight = toastList.contentHeight
+            }
+
+            // ---- the way out ------------------------------------------------
+            // A toast whose time is up stays in the bell's list, so it goes to
+            // the bell: small and gone as it gets there. One that is dismissed
+            // goes aside, the way it was pushed. Without a bell in reach, or
+            // with Reduce motion, there is only the latter, or its fade.
+            Timer {
+                id: landing
+                interval: Theme.calm - Theme.quick
+                onTriggered: Notifs.landed(root.screenName)
+            }
+
+            function wayOut(deck: var): var {
+                if (deck === null)
+                    return { x: 0, y: 0, scale: 1, length: 0, fade: 0, flies: false };
+                const aside = Theme.reducedMotion ? 0 : Theme.leaveTravel * deck.push;
+                const bell = deck.kept && !Theme.reducedMotion ? Notifs.bellOn(root.screenName) : -1;
+                const left = root.onLeft ? 0 : root.outputWidth - root.width;
+                if (root.headroom === 0 || bell < left + root.listPad || bell > left + root.width - root.listPad)
+                    return { x: deck.x + aside, y: deck.y, scale: 1, length: Theme.brief, fade: Theme.brief, flies: false };
+                const middle = deck.mapToItem(null, deck.width / 2, deck.height / 2);
+                const strip = Theme.barTopMargin + Theme.barHeight / 2;
+                const bellY = root.onTop ? strip - (root.band.start - root.listPad - root.headroom)
+                    : root.height + (root.band.start - root.listPad - root.headroom) - strip;
+                return { x: deck.x + bell - left - middle.x, y: deck.y + bellY - middle.y, scale: 0.08,
+                    length: Theme.calm, fade: Theme.quick, flies: true };
             }
 
             ListView {
                 id: toastList
                 anchors.top: root.onTop ? parent.top : undefined
-                anchors.topMargin: root.listPad
+                anchors.topMargin: root.listPad + root.headroom
                 anchors.bottom: root.onTop ? undefined : parent.bottom
-                anchors.bottomMargin: root.listPad
+                anchors.bottomMargin: root.listPad + root.headroom
                 anchors.left: root.onLeft ? parent.left : undefined
                 anchors.leftMargin: root.edgeMargin
                 anchors.right: root.onLeft ? undefined : parent.right
                 anchors.rightMargin: root.edgeMargin
                 width: root.cardWidth
-                height: Math.min(root.reservedListHeight, root.height - root.listPad * 2 - root.shadowRoom)
+                height: Math.min(root.reservedListHeight, root.height - root.headroom - root.listPad * 2 - root.shadowRoom)
                 spacing: 8
                 interactive: contentHeight > height
                 // Only a stack taller than the screen scrolls and needs its
@@ -236,10 +268,9 @@ Scope {
                 onContentHeightChanged: root.syncListHeight()
                 Component.onCompleted: root.syncListHeight()
 
-                // A toast arrives and leaves like a bar popout: a short
-                // slide in from the screen edge with a fade, and the stack
-                // closing up behind it. Reduced motion keeps only the fade,
-                // with no sideways travel at all.
+                // A toast arrives like a bar popout: a short slide in from
+                // the screen edge with a fade. Reduced motion keeps only the
+                // fade, with no sideways travel at all.
                 add: Transition {
                     ParallelAnimation {
                         NumberAnimation {
@@ -270,29 +301,53 @@ Scope {
                 }
 
                 remove: Transition {
+                    id: removal
+                    readonly property var way: root.wayOut(removal.ViewTransition.item)
+
                     ParallelAnimation {
-                        NumberAnimation {
-                            property: "opacity"
-                            to: 0
-                            duration: Theme.popoutFadeOutDuration
-                            easing.type: Easing.InCubic
+                        SequentialAnimation {
+                            PauseAnimation { duration: removal.way.length - removal.way.fade }
+                            NumberAnimation {
+                                property: "opacity"
+                                to: 0
+                                duration: removal.way.fade
+                                easing.type: Easing.InQuad
+                            }
                         }
+                        // Sideways first and then up: a small arc.
                         NumberAnimation {
                             property: "x"
-                            to: Theme.reducedMotion ? 0 : root.onLeft ? -18 : 18
-                            duration: Theme.popoutCloseDuration
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: Theme.easeInCurve
+                            to: removal.way.x
+                            duration: removal.way.length
+                            easing.type: removal.way.flies ? Easing.InOutQuad : Easing.InQuad
                         }
+                        NumberAnimation {
+                            property: "y"
+                            to: removal.way.y
+                            duration: removal.way.length
+                            easing.type: Easing.InQuad
+                        }
+                        NumberAnimation {
+                            property: "scale"
+                            to: removal.way.scale
+                            duration: removal.way.length
+                            easing.type: Easing.InOutQuad
+                        }
+                        ScriptAction { script: if (removal.way.flies) landing.restart() }
                     }
                 }
 
+                // The others wait until most of it has gone: two texts passing
+                // over each other can't be read.
                 removeDisplaced: Transition {
-                    NumberAnimation {
-                        property: "y"
-                        duration: Theme.expandDuration
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Theme.springCurve
+                    SequentialAnimation {
+                        PauseAnimation { duration: Theme.reducedMotion ? 0 : Theme.quick }
+                        NumberAnimation {
+                            property: "y"
+                            duration: Theme.expandDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.springCurve
+                        }
                     }
                 }
 
@@ -369,8 +424,17 @@ Scope {
                 delegate: Column {
                     id: deck
                     required property var modelData
-                    readonly property var group: root.screenGroups.find(item => item.key === modelData)
-                        || ({ key: modelData, app: "", items: [] })
+                    readonly property var liveGroup: root.screenGroups.find(item => item.key === modelData) ?? null
+                    // What it showed, for as long as it takes to go.
+                    property var lastGroup: ({ key: modelData, app: "", items: [] })
+                    onLiveGroupChanged: if (liveGroup) lastGroup = liveGroup
+                    readonly property var group: liveGroup ?? lastGroup
+                    readonly property bool leaving: liveGroup === null
+                    enabled: !leaving
+                    // Its time was up, so it stays in the bell's list.
+                    property bool kept: false
+                    // Which way it goes when it doesn't: 1 to the right.
+                    property int push: root.onLeft ? -1 : 1
                     property bool expandedByUser: false
                     property bool focusedWithin: false
                     // Focus can transfer between two controls while a model
@@ -445,9 +509,14 @@ Scope {
                                 from: slot.total
                                 to: 0
                                 duration: slot.total
-                                running: !slot.critical
-                                paused: !slot.critical && deck.expanded
-                                onFinished: Notifs.hideToast(slot.modelData, true)
+                                running: !slot.critical && !deck.leaving
+                                paused: !slot.critical && deck.expanded && !deck.leaving
+                                onFinished: {
+                                    if (deck.leaving)
+                                        return;
+                                    deck.kept = true;
+                                    Notifs.hideToast(slot.modelData, true);
+                                }
                             }
 
                             // Tactile depth peek cards underneath a collapsed group's lead toast.
@@ -543,10 +612,13 @@ Scope {
                                     }
                                     onActiveChanged: {
                                         if (!active) {
-                                            if (Math.abs(card.swipeX) >= card.width * 0.32)
+                                            if (Math.abs(card.swipeX) >= card.width * 0.32) {
+                                                deck.kept = false;
+                                                deck.push = card.swipeX < 0 ? -1 : 1;
                                                 Notifs.dismiss(slot.modelData);
-                                            else
+                                            } else {
                                                 card.swipeX = 0;
+                                            }
                                         }
                                     }
                                 }
@@ -607,7 +679,7 @@ Scope {
                                         property: "x"
                                         from: -arrivalSheen.width
                                         to: card.width + arrivalSheen.width * 0.3
-                                        duration: 420
+                                        duration: Theme.slow
                                         easing.type: Easing.OutCubic
                                         running: false
                                     }

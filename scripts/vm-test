@@ -78,10 +78,15 @@ COVERS = {
     'settings-audit-2': ('tests/settings-runtime.py', 'tests/omarchy-runtime.py',
                          'tests/qml/settings-audit-ipc.fragment'),
     # What may cover the whole screen, and that it goes again: the shell's
-    # cover, hypridle's calls to it and the session's end.
+    # cover, hypridle's calls to it and the session's end. Then the overview
+    # under three fingers on a touchpad.
     'screen-cover': ('desktop/quickshell/Common/ScreenCover.qml', 'desktop/quickshell/ScreenCoverWindow.qml',
                      'desktop/hypr/hypridle.conf', 'desktop/quickshell/scripts/hypridle-config.py',
-                     'desktop/bin/cybexos-session-action'),
+                     'desktop/bin/cybexos-session-action',
+                     'desktop/quickshell/Common/Overview.qml', 'desktop/quickshell/OverviewWindow.qml'),
+    # How windows move: springs, from and to their icon, and in the hand.
+    'window-motion': ('desktop/hypr/window_flight.lua', 'desktop/hypr/titlebars-native-057.patch',
+                      'nix/packages/titlebars.nix'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
     # The lid policy's module and its guard's package, with real logind.

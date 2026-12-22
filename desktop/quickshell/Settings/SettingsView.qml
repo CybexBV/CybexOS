@@ -85,6 +85,8 @@ PopoutPanel {
     // Settings.panelOpen, so idle cost is zero while first Super+, is instant).
     property bool homeWarm: false
     Component.onCompleted: {
+        made = true;
+        show();
         Qt.callLater(() => {
             if (FirstFrame.passed)
                 root.homeWarm = true;
@@ -106,6 +108,97 @@ PopoutPanel {
             if (Settings.panelOpen)
                 root.homeWarm = false;
         }
+    }
+
+    // ---- the page on show, and the next -----------------------------------
+    // There are two places for a page. The next one is put together out of
+    // sight, already while the pointer rests on its name, and the one on show
+    // stays until it is ready. So no click waits, and nothing is ever blank.
+    property PageSlot front: slotA
+    readonly property PageSlot spare: front === slotA ? slotB : slotA
+    // The spare is to come forward as soon as it is ready.
+    property bool turning: false
+    property bool made: false
+
+    function placeOf(id, tabId) {
+        const tabs = Settings.tabsOf(id);
+        const tab = tabs.find(entry => entry.id === (tabId || Settings.pageTabs[id])) || tabs[0];
+        return id + "/" + (tab ? tab.id : "");
+    }
+
+    function show() {
+        if (!made)
+            return;
+        if (!Settings.panelOpen || front.status !== Loader.Ready) {
+            // Nothing on show to hold on to.
+            turning = false;
+            spare.clear();
+            front.place = place;
+            return;
+        }
+        turning = front.place !== place;
+        if (!turning)
+            return;
+        spareLife.stop();
+        spare.take(place);
+        if (spare.status === Loader.Ready)
+            turn();
+    }
+
+    function turn() {
+        const before = front;
+        const focused = before.focus;
+        turning = false;
+        front = spare;
+        if (focused)
+            front.focus = true;
+        before.leave(pageWay);
+        front.enter(pageWay);
+        // Tabs that weren't there come with their page, not over the last one.
+        tabsEnter.stop();
+        pageTabs.opacity = 1;
+        if (pageWay !== 0 && !Theme.reducedMotion && Settings.tabsOf(front.page).length > 0
+                && Settings.tabsOf(before.page).length === 0)
+            tabsEnter.start();
+        pageWay = 0;
+    }
+
+    function prepare(place) {
+        if (!Settings.panelOpen || turning || place === "" || place === front.place)
+            return;
+        if (spare.leaving) {
+            restTimer.restart();
+            return;
+        }
+        spare.take(place);
+        spareLife.restart();
+    }
+
+    // The page whose name the pointer rests on, "" for none.
+    property string pointedPlace: ""
+    function point(place, inside) {
+        if (inside)
+            pointedPlace = place;
+        else if (pointedPlace === place)
+            pointedPlace = "";
+    }
+    onPointedPlaceChanged: {
+        if (pointedPlace !== "")
+            restTimer.restart();
+        else
+            restTimer.stop();
+    }
+
+    Timer {
+        id: restTimer
+        interval: Theme.quick
+        onTriggered: root.prepare(root.pointedPlace)
+    }
+    // A page nobody came for after all.
+    Timer {
+        id: spareLife
+        interval: 8000
+        onTriggered: if (!root.turning) root.spare.clear()
     }
 
     function openPalette(text) {
@@ -131,6 +224,7 @@ PopoutPanel {
         pageWay = !Settings.panelOpen || lastPlace === "" ? 0
             : Settings.restoringPage ? -1 : MotionHelpers.direction(order, lastPlace, place);
         lastPlace = place;
+        show();
     }
 
     function openChanges() {
@@ -184,6 +278,7 @@ PopoutPanel {
                 pageRelease.stop();
             } else {
                 pageRelease.restart();
+                root.show();
                 palette.hide();
                 changesSheet.hide();
                 accountPicker.hide();
@@ -304,11 +399,11 @@ PopoutPanel {
             return true;
         }
         // A pending display trial answers first: Escape reverts it.
-        const displays = pageLoader.item as DisplaysPage;
+        const displays = front.item as DisplaysPage;
         if (displays && displays.handleEscape())
             return true;
         // An open Add form or reset question on Keyboard shortcuts closes first.
-        const shortcuts = pageLoader.item as ShortcutsPage;
+        const shortcuts = front.item as ShortcutsPage;
         if (shortcuts && shortcuts.handleEscape())
             return true;
         return false;
@@ -455,6 +550,7 @@ PopoutPanel {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            onContainsMouseChanged: root.point(root.placeOf(navItem.modelData.id), containsMouse)
             onClicked: {
                 navItem.forceActiveFocus();
                 Settings.page = navItem.modelData.id;
@@ -711,9 +807,9 @@ PopoutPanel {
             id: searchHint
             objectName: "settingsSearchHint"
             readonly property int columnWidth: Math.min(Theme.scaled(640, Theme.typeScale),
-                Math.max(0, pageLoader.width - 8))
+                Math.max(0, pageArea.width - 8))
             visible: root.searchHintShown
-            x: pageLoader.x + Math.max(0, Math.floor((pageLoader.width - 8 - columnWidth) / 2))
+            x: pageArea.x + Math.max(0, Math.floor((pageArea.width - 8 - columnWidth) / 2))
             y: root.gutter - Theme.scaled(6)
             width: columnWidth
             height: visible ? Math.max(Theme.inlineActionHeight + Theme.scaled(4),
@@ -762,25 +858,74 @@ PopoutPanel {
             }
         }
 
-        // A tabbed page's views, on the content column's own edges.
+        // A tabbed page's views, on the content column's own edges. They come
+        // and go with the page on show, not with the one that is still being
+        // made.
         SettingsTabs {
             id: pageTabs
+            readonly property bool ahead: root.front.page !== Settings.page
             readonly property int columnWidth: Math.min(Theme.scaled(640, Theme.typeScale),
-                Math.max(0, pageLoader.width - 8))
-            visible: root.currentTabs.length > 0
-            x: pageLoader.x + Math.max(0, Math.floor((pageLoader.width - 8 - columnWidth) / 2))
+                Math.max(0, pageArea.width - 8))
+            visible: tabs.length > 0
+            x: pageArea.x + Math.max(0, Math.floor((pageArea.width - 8 - columnWidth) / 2))
             y: searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12)
                 : root.gutter - Theme.scaled(6)
             width: columnWidth
             height: visible ? implicitHeight : 0
-            tabs: root.currentTabs
-            current: root.currentTab ? root.currentTab.id : ""
+            tabs: Settings.tabsOf(root.front.page)
+            current: ahead ? root.front.tab : root.currentTab ? root.currentTab.id : ""
             onPicked: id => Settings.setTab(Settings.page, id)
+            onPointed: (id, inside) => root.point(root.placeOf(Settings.page, id), inside)
         }
 
-        Loader {
-            id: pageLoader
-            objectName: "settingsPageLoader"
+        SequentialAnimation {
+            id: tabsEnter
+            PropertyAction { target: pageTabs; property: "opacity"; value: 0 }
+            PauseAnimation { duration: Theme.pageLeaveDuration }
+            OpacityAnimator {
+                target: pageTabs
+                from: 0
+                to: 1
+                duration: Theme.popoutContentFadeDuration
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        component PageSlot: Loader {
+            id: slot
+
+            // "page/tab", or "" when it stands empty.
+            property string place: ""
+            readonly property string page: place.split("/")[0]
+            readonly property string tab: place.split("/")[1] || ""
+            property bool leaving: false
+            // Still sliding in: what it holds isn't where it will be.
+            readonly property bool arriving: enterMotion.running
+
+            function take(next) {
+                goodbye.stop();
+                leaveMotion.settle();
+                place = next;
+            }
+
+            function clear() {
+                take("");
+            }
+
+            function enter(way) {
+                goodbye.stop();
+                leaveMotion.settle();
+                enterMotion.play(way);
+            }
+
+            function leave(way) {
+                enterMotion.stop();
+                leaving = way !== 0;
+                leaveMotion.play(way);
+                goodbye.restart();
+            }
+
+            objectName: root.front === slot && place === root.place ? "settingsPageLoader" : ""
             // Incubate pages asynchronously so switching to heavy pages such as
             // Shortcuts or Wallpaper never blocks the GUI thread; hidden Home
             // prewarm already loads HomePage before the first open.
@@ -789,22 +934,40 @@ PopoutPanel {
             // wallpaper grid holds thumbnails and models while it exists. Keep
             // it briefly so a quick reopen is instant, then release it;
             // Settings.page reopens the same page.
-            active: Settings.panelOpen || pageRelease.running || (Settings.page === "home" && root.homeWarm)
-            x: root.gutter
-            y: pageTabs.visible ? pageTabs.y + pageTabs.height + Theme.scaled(18)
-                : searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12)
-                : root.gutter
-            width: parent.width - root.gutter * 2
-            height: parent.height - y - root.gutter
-            focus: true
-            transform: Translate { id: pageShift }
+            active: place !== "" && (Settings.panelOpen || pageRelease.running || (page === "home" && root.homeWarm))
+            // Under its own tabs, also while the next page has none.
+            y: Settings.tabsOf(page).length > 0
+                ? pageTabs.y + pageTabs.implicitHeight + Theme.scaled(18) - pageArea.y : 0
+            width: parent.width
+            height: parent.height - y
+            // Out of sight a page keeps still: what it watches or measures it
+            // does only while it is visible.
+            visible: root.front === slot || leaving
+            // One that can't be made shows nothing, as an empty page does; the
+            // page before it would only seem to be it.
+            onStatusChanged: if (status === Loader.Error && root.front !== slot && root.turning) root.turn()
             onLoaded: {
-                pageEnter.play(root.pageWay);
-                root.pageWay = 0;
+                if (root.front !== slot) {
+                    if (root.turning)
+                        root.turn();
+                } else {
+                    enter(root.pageWay);
+                    root.pageWay = 0;
+                }
             }
+
+            PageEnter { id: enterMotion; page: slot }
+            PageLeave { id: leaveMotion; page: slot; onLeft: slot.leaving = false }
+            // Taking a page apart costs a moment too: not while the next one
+            // is still sliding in.
+            Timer {
+                id: goodbye
+                interval: Theme.slow
+                onTriggered: if (root.front !== slot && !root.turning) slot.clear()
+            }
+
             sourceComponent: {
-                const tab = root.currentTab ? root.currentTab.id : "";
-                switch (Settings.page) {
+                switch (page) {
                 case "home": return homePage;
                 case "wallpaper": return wallpaperPage;
                 case "bar": return barPage;
@@ -828,7 +991,27 @@ PopoutPanel {
             }
         }
 
-        PageEnter { id: pageEnter; page: pageLoader; shift: pageShift; wait: 0 }
+        Item {
+            id: pageArea
+            x: root.gutter
+            y: searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12) : root.gutter
+            width: parent.width - root.gutter * 2
+            height: parent.height - y - root.gutter
+
+            PageSlot { id: slotA; focus: true }
+            PageSlot { id: slotB }
+
+            // A page on its way out takes no click. It isn't disabled: its
+            // buttons would turn grey for the moment it is still there.
+            MouseArea {
+                anchors.fill: parent
+                z: 1
+                visible: root.turning || slotA.leaving || slotB.leaving
+                hoverEnabled: true
+                acceptedButtons: Qt.AllButtons
+                onWheel: wheel => wheel.accepted = true
+            }
+        }
 
         Component { id: homePage; HomePage {} }
         Component { id: appearancePage; AppearancePage {} }

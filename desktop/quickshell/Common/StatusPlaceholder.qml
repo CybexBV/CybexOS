@@ -27,7 +27,7 @@ Item {
     property color errorOutline: Theme.redBorder
     property int transitionDuration: Theme.expandDuration
     property int fadeDuration: Theme.chipFadeDuration
-    property int loadingDuration: 1100
+    property int loadingDuration: Theme.turn
 
     implicitHeight: shown ? content.implicitHeight + 12 : 0
     visible: shown || opacity > 0.001

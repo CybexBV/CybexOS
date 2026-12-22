@@ -200,11 +200,11 @@ Rectangle {
     SequentialAnimation {
         id: swingAnimation
 
-        RotationAnimator { target: glyphText; from: 0; to: 11; duration: 110; easing.type: Easing.OutSine }
-        RotationAnimator { target: glyphText; from: 11; to: -8; duration: 140; easing.type: Easing.InOutSine }
-        RotationAnimator { target: glyphText; from: -8; to: 5; duration: 130; easing.type: Easing.InOutSine }
-        RotationAnimator { target: glyphText; from: 5; to: -2; duration: 120; easing.type: Easing.InOutSine }
-        RotationAnimator { target: glyphText; from: -2; to: 0; duration: 120; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: 0; to: 11; duration: Theme.quick; easing.type: Easing.OutSine }
+        RotationAnimator { target: glyphText; from: 11; to: -8; duration: Theme.brief; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: -8; to: 5; duration: Theme.brief; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: 5; to: -2; duration: Theme.brief; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: -2; to: 0; duration: Theme.quick; easing.type: Easing.InOutSine }
     }
 
     Row {

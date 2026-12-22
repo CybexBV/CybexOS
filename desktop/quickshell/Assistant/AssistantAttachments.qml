@@ -154,7 +154,7 @@ Column {
                                 running: attachmentChip.pending && root.visible && !Theme.reducedMotion
                                 from: 0
                                 to: 360
-                                duration: 900
+                                duration: Theme.turn
                                 loops: Animation.Infinite
                             }
                         }

@@ -132,12 +132,15 @@ Rectangle {
 
     // Sliding selection pill behind single-row tabs so switching tabs glides
     // cleanly along the strip rather than snapping cell-to-cell.
+    Spring { id: pillX; to: root.activePillX; live: root.singleRowSlide; length: Theme.popoutMorphDuration }
+    Spring { id: pillW; to: root.activePillW; live: root.singleRowSlide; length: Theme.popoutMorphDuration }
+
     Rectangle {
         id: activePill
         visible: root.singleRowSlide && root.activePillW > 0
-        x: root.activePillX
+        x: pillX.value
         y: root.stripInset
-        width: root.activePillW
+        width: pillW.value
         height: root.segmentHeight
         radius: Theme.concentricRadius(root.radius, root.stripInset)
         color: Theme.selectedFill
@@ -154,23 +157,6 @@ Rectangle {
             }
         }
 
-        Behavior on x {
-            enabled: root.singleRowSlide
-            NumberAnimation {
-                duration: Theme.popoutMorphDuration * 0.75
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.popoutEnterCurve
-            }
-        }
-
-        Behavior on width {
-            enabled: root.singleRowSlide
-            NumberAnimation {
-                duration: Theme.popoutMorphDuration * 0.75
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.popoutEnterCurve
-            }
-        }
     }
 
     Grid {

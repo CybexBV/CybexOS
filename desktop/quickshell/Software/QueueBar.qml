@@ -280,7 +280,7 @@ Rectangle {
                 property: "position"
                 from: 0
                 to: 1
-                duration: 1400
+                duration: Theme.sweep
                 loops: Animation.Infinite
                 running: !fill.measured && bar.visible && Software.open && !Theme.reducedMotion
             }

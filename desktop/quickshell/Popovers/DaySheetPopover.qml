@@ -673,7 +673,7 @@ Surface {
         id: agendaScrollAnim
         target: agendaList
         property: "contentY"
-        duration: Theme.pressDuration * 2
+        duration: Theme.reducedMotion ? 0 : Theme.calm
         easing.type: Easing.OutCubic
     }
 
@@ -1026,7 +1026,6 @@ Surface {
                     selected: root.selectedDate
                     events: Calendar.enabled ? Calendar.events : []
                     onChosen: date => root.chooseDay(date)
-                    transform: Translate { id: monthShift }
                 }
 
                 Loader {
@@ -1036,7 +1035,6 @@ Surface {
                     active: month !== null
                     enabled: false
                     Accessible.ignored: true
-                    transform: Translate { id: leftMonthShift }
                     sourceComponent: MonthGrid {
                         month: leftMonth.month
                         today: clock.date
@@ -1044,11 +1042,10 @@ Surface {
                     }
                 }
 
-                PageEnter { id: monthEnter; page: monthGrid; shift: monthShift }
+                PageEnter { id: monthEnter; page: monthGrid }
                 PageLeave {
                     id: monthLeave
                     page: leftMonth
-                    shift: leftMonthShift
                     onLeft: leftMonth.month = null
                 }
             }

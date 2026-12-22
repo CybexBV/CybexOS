@@ -79,7 +79,7 @@ Item {
 
             Behavior on width {
                 enabled: !Theme.reducedMotion
-                NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.quick; easing.type: Easing.OutCubic }
             }
         }
 
@@ -158,7 +158,7 @@ Item {
             onMoved: v => root.moved(v)
         }
 
-        Text {
+        RollingText {
             id: readout
             visible: root.showValue
             anchors.right: detailsButton.visible ? detailsButton.left : parent.right

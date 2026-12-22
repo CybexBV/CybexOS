@@ -589,10 +589,10 @@ AssistantSurface {
                             SequentialAnimation on opacity {
                                 running: exchange.active && root.visible && !Theme.reducedMotion
                                 loops: Animation.Infinite
-                                PauseAnimation { duration: dot.index * 200 }
-                                NumberAnimation { to: 1; duration: 300 }
-                                NumberAnimation { to: 0.35; duration: 500 }
-                                PauseAnimation { duration: (2 - dot.index) * 200 }
+                                PauseAnimation { duration: dot.index * Theme.steady }
+                                NumberAnimation { to: 1; duration: Theme.calm }
+                                NumberAnimation { to: 0.35; duration: Theme.slow }
+                                PauseAnimation { duration: (2 - dot.index) * Theme.steady }
                             }
                         }
                     }

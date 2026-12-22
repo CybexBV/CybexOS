@@ -329,6 +329,6 @@ test("the menubar fades in with the desktop at the first start of a session", ()
     assert.match(read("Bar/ScreenCorners.qml"), /opacity: root\.shown \? root\.bar\.entrance : 0/);
     // Short, and under Reduce motion a short fade without movement.
     const theme = read("Common/Theme.qml");
-    assert.match(theme, /barEntranceDuration: reducedMotion \? 120 : 320/);
+    assert.match(theme, /barEntranceDuration: reducedMotion \? brief : calm/);
     assert.match(theme, /barEntranceTravel: reducedMotion \? 0 : 6/);
 });

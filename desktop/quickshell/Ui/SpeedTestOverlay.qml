@@ -250,7 +250,7 @@ PanelWindow {
     // own length; reduced motion jumps to each reading instead.
     Behavior on shown {
       enabled: !ignition.running
-      NumberAnimation { duration: Theme.reducedMotion ? 0 : 600; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.grand; easing.type: Easing.OutCubic }
     }
 
     onValueChanged: {
@@ -272,8 +272,8 @@ PanelWindow {
     // the live figures take over.
     SequentialAnimation {
       id: ignition
-      NumberAnimation { target: dial; property: "shown"; to: dial.fullScale; duration: 550; easing.type: Easing.InOutCubic }
-      NumberAnimation { target: dial; property: "shown"; to: 0; duration: 650; easing.type: Easing.OutCubic }
+      NumberAnimation { target: dial; property: "shown"; to: dial.fullScale; duration: Theme.slow; easing.type: Easing.InOutCubic }
+      NumberAnimation { target: dial; property: "shown"; to: 0; duration: Theme.grand; easing.type: Easing.OutCubic }
       onFinished: dial.shown = dial.value
     }
 

@@ -31,16 +31,37 @@ BarModule {
             markPop.from = Notifs.count > 1 ? 1 : 0;
             markPop.restart();
         }
+
+        // One whose time was up has come here to stay.
+        function onLanded(screenName) {
+            if (screenName !== root.screenName || Theme.reducedMotion)
+                return;
+            markPop.from = 1;
+            markPop.restart();
+        }
     }
+
+    readonly property string screenName: root.host !== null && root.host.screen ? root.host.screen.name : ""
+    property string bellOf: ""
+    function hang() {
+        if (bellOf !== "")
+            Notifs.setBell(bellOf, null, root.host);
+        bellOf = screenName;
+        if (bellOf !== "")
+            Notifs.setBell(bellOf, chip, root.host);
+    }
+    onScreenNameChanged: hang()
+    Component.onCompleted: hang()
+    Component.onDestruction: if (bellOf !== "") Notifs.setBell(bellOf, null, root.host)
 
     SequentialAnimation {
         id: markPop
         property real from: 0
 
         PropertyAction { target: unreadMark; property: "scale"; value: markPop.from }
-        PauseAnimation { duration: 120 }
-        ScaleAnimator { target: unreadMark; from: markPop.from; to: 1.25; duration: 160; easing.type: Easing.OutCubic }
-        ScaleAnimator { target: unreadMark; from: 1.25; to: 1; duration: 100; easing.type: Easing.InOutSine }
+        PauseAnimation { duration: Theme.quick }
+        ScaleAnimator { target: unreadMark; from: markPop.from; to: 1.25; duration: Theme.brief; easing.type: Easing.OutCubic }
+        ScaleAnimator { target: unreadMark; from: 1.25; to: 1; duration: Theme.quick; easing.type: Easing.InOutSine }
     }
 
     BarIcon {

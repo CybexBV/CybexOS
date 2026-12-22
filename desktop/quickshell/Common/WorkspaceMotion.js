@@ -3,8 +3,6 @@
 // One workspace's pointer cell: at least 32 px wide, the shell's target floor
 // (docs/shell-states.md), since the 2026-11 review measured the old 22.
 var CELL_WIDTH = 32;
-var LEADING_MS = 120;
-var TRAILING_MS = 300;
 
 // The numbered workspaces among Hyprland's list, ascending. Special
 // workspaces such as the scratchpad (special:scratchpad) carry negative ids,
@@ -47,23 +45,21 @@ function indicatorBounds(ids, focusedId) {
     return { left: index * CELL_WIDTH + 2, right: (index + 1) * CELL_WIDTH - 2 };
 }
 
-function edgeDurations(previousId, nextId, animate) {
+// Which way the mark goes: 1 to a later workspace, -1 to an earlier one, 0 when
+// it is simply there.
+function direction(previousId, nextId, animate) {
     if (!animate || !Number.isFinite(previousId) || !Number.isFinite(nextId)
             || previousId <= 0 || nextId <= 0 || previousId === nextId)
-        return { left: 0, right: 0, direction: 0 };
-    if (nextId > previousId)
-        return { left: TRAILING_MS, right: LEADING_MS, direction: 1 };
-    return { left: LEADING_MS, right: TRAILING_MS, direction: -1 };
+        return 0;
+    return nextId > previousId ? 1 : -1;
 }
 
 var exported = {
     CELL_WIDTH: CELL_WIDTH,
-    LEADING_MS: LEADING_MS,
-    TRAILING_MS: TRAILING_MS,
     regularIds: regularIds,
     visibleIds: visibleIds,
     indicatorBounds: indicatorBounds,
-    edgeDurations: edgeDurations
+    direction: direction
 };
 
 if (typeof module !== "undefined" && module.exports)

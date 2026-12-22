@@ -202,6 +202,9 @@ SettingsPage {
     // Settings paints frame 1 before spawning helper processes, and never run
     // probes while HomePage is prewarmed behind a hidden Settings window.
     property bool initialRefreshDone: false
+    // The first time it is seen it asks for the backup too. It may have been
+    // made, out of sight, a moment earlier (SettingsView.prepare).
+    property bool seen: false
     function scheduleProbes(includeBackup) {
         Qt.callLater(() => {
             if (!page.visible || !Settings.panelOpen)
@@ -214,12 +217,16 @@ SettingsPage {
     }
     Component.onCompleted: {
         initialRefreshDone = true;
-        if (page.visible && Settings.panelOpen)
+        if (page.visible && Settings.panelOpen) {
             scheduleProbes(true);
+            seen = true;
+        }
     }
     onVisibleChanged: {
-        if (visible && Settings.panelOpen && initialRefreshDone)
-            scheduleProbes(false);
+        if (visible && Settings.panelOpen && initialRefreshDone) {
+            scheduleProbes(!seen);
+            seen = true;
+        }
     }
     Connections {
         target: Settings

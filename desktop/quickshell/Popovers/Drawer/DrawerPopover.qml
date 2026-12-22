@@ -84,7 +84,6 @@ Surface {
         y: leaving ? -leftAt : 0
         active: visited
         visible: selected || leaving
-        transform: Translate { id: pageShift }
 
         function enter(way) {
             leave.settle();
@@ -98,8 +97,8 @@ Surface {
             leaving = way !== 0;
         }
 
-        PageEnter { id: pageEnter; page: page; shift: pageShift }
-        PageLeave { id: leave; page: page; shift: pageShift; onLeft: page.leaving = false }
+        PageEnter { id: pageEnter; page: page }
+        PageLeave { id: leave; page: page; onLeft: page.leaving = false }
 
         function startLeaving(way) {
             leave.play(way);
@@ -120,7 +119,7 @@ Surface {
         headerEnter.play(root.compact ? way : 0);
     }
 
-    PageEnter { id: headerEnter; page: compactHeader; shift: headerShift }
+    PageEnter { id: headerEnter; page: compactHeader }
 
     function bodyContains(item) {
         let cursor = item;
@@ -227,7 +226,6 @@ Surface {
         visible: root.compact
         width: parent.width
         tab: root.tab
-        transform: Translate { id: headerShift }
         onPowerMenuRequested: sessionFooter.togglePowerMenu()
     }
 

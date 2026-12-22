@@ -26,7 +26,7 @@ Item {
     Behavior on hoverLevel {
         enabled: Theme.opticalEffects
         NumberAnimation {
-            duration: 200
+            duration: Theme.steady
             easing.type: Easing.OutCubic
         }
     }

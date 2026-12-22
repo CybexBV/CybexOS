@@ -106,6 +106,42 @@ function regularWorkspaceId(value) {
     return typeof id === "number" && Number.isInteger(id) && id > 0 && id < 2147483647 ? String(id) : "";
 }
 
+// A place on screen, to a tenth of a pixel.
+function luaNumber(value) {
+    return typeof value === "number" && isFinite(value) && Math.abs(value) < 100000
+        ? String(Math.round(value * 10) / 10) : "";
+}
+
+// Where the dock on an output shows each window's app (WindowFlights.qml):
+// `places` is [{ address, x, y }] from the middle of the dock's lower edge.
+// None: no dock there.
+function flightDock(output, size, places) {
+    var name = luaString(output), extent = luaNumber(size);
+    if (!name || !extent)
+        return "";
+    var icons = places.map(function(place) {
+        var key = bareAddress(place.address), x = luaNumber(place.x), y = luaNumber(place.y);
+        return key && x && y ? '["0x' + key + '"]={' + x + "," + y + "}" : "";
+    }).filter(function(icon) { return icon !== ""; });
+    return 'require("window_flight").dock(' + name + ', { layer = "qs-dock", size = ' + extent
+        + ", icons = {" + icons.join(",") + "} })";
+}
+
+// An app was started from an icon at `from`: { layer, output, x, y, size },
+// x and y its middle in that surface, or, with `edge`, from the middle of the
+// surface's lower edge. `whose` is DockHelpers.windowNames().
+function flightStarted(whose, from) {
+    var layer = luaString(from.layer), output = luaString(from.output);
+    var x = luaNumber(from.x), y = luaNumber(from.y), size = luaNumber(from.size);
+    var quote = function(list) { return list.map(luaString).filter(function(name) { return name !== ""; }).join(","); };
+    var names = quote(whose.names), prefixes = quote(whose.prefixes);
+    if (!layer || !output || !x || !y || !size || (!names && !prefixes))
+        return "";
+    return 'require("window_flight").started({ names = {' + names + "}, prefixes = {" + prefixes + "}, layer = "
+        + layer + ", output = " + output + ", x = " + x + ", y = " + y + ", size = " + size
+        + ", edge = " + (from.edge === true) + " })";
+}
+
 function desktopFocus(workspace) {
     var id = regularWorkspaceId(workspace);
     return id ? 'require("workspaces").focus_id(' + id + ')' : "";
@@ -189,6 +225,8 @@ var exported = {
     moveWindow: moveWindow,
     focusWorkspace: focusWorkspace,
     luaString: luaString,
+    flightDock: flightDock,
+    flightStarted: flightStarted,
     regularWorkspaceId: regularWorkspaceId,
     desktopFocus: desktopFocus,
     desktopMove: desktopMove,
