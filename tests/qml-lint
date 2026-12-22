@@ -59,6 +59,7 @@ fi
 
 harnesses=(
   tests/qml-lifecycle/shell.qml
+  tests/qml-motion/shell.qml
   tests/user-widgets/shell.qml
   tests/omarchy-plugins/shell.qml
 )
