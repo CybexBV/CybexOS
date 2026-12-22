@@ -61,8 +61,8 @@
 - Direct commits and pushes to `main` are supported. A pull request is not required.
 - Work on your own branch. Make small, focused commits with imperative
   messages (`Apply the chosen pointer to X11 apps`).
-- End every commit message with your co-author line, for Claude
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- End every commit message with your co-author line, naming the model you run
+  as, for example `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
 - Commit `flake.lock` changes in the same commit as the change that caused
   them.
 - A workflow sub-agent or delegated task in a worktree does not push, rebase
@@ -74,10 +74,11 @@
 
 ## Direct instructions: land on main
 
-When John gives you an instruction directly in the main checkout (`/home/john/Code/CybexOS`, not a workflow
-sub-agent in a worktree):
+When John gives you an instruction directly (a session in the main checkout, `/home/john/Code/CybexOS`, or in a T3
+worktree of it, not a workflow sub-agent or delegated task):
 
-1. Implement in a worktree of your own. Other sessions use this checkout too. Commit as above.
+1. Implement in a worktree of your own; when T3 started you in one, work there. Other sessions use the main checkout
+   too. Commit as above.
 2. Verify with `fast-test` (it runs the VM tests the change touches), plus a Nix build of what changed when one
    exists (on The Beast). No full check: that
    waits for the release.
