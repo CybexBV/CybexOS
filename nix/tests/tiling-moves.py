@@ -315,7 +315,7 @@ with step("two tiles trade places"):
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") }))')
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") }))')
     places = boxes("wm-first", "wm-second", "wm-third")
-    for number, (way, other) in enumerate((("right", "wm-second"), ("down", "wm-third"), ("left", "wm-second"))):
+    for way, other in (("right", "wm-second"), ("down", "wm-third"), ("left", "wm-second")):
         a, b = box("wm-first"), box(other)
         lua(f'mv.sample("swap-{way}", 800, {{ "wm-first", "{other}" }}); wm.sample("swap-lift-{way}", 800, {{ window = wm.window("wm-first") }})')
         filmed(f"swap-{way}", "meta_l", "shift", way)

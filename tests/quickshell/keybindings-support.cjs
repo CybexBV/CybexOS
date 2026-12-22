@@ -45,6 +45,9 @@ end
 package.preload.tile_moves = function()
   return { swap = function(...) events[#events+1] = {name='swap',args=json.array({...})} end }
 end
+package.preload.tile_marks = function()
+  return { focus = function(...) events[#events+1] = {name='focus',args=json.array({...})} end }
+end
 function hl.unbind(key) active[key] = nil end
 function hl.bind(key, action, options)
   local entry = { key=key, dispatcher=action, options=options }

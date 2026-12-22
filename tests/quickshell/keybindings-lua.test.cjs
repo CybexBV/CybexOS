@@ -47,7 +47,9 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // The volume keys also tell the shell they were pressed, as an event
         // on Hyprland's socket, for the end of the range (2026-12-22).
         // Super+Shift+arrow swaps tiles. A window moved to a workspace now
-        // takes you along; Super+Shift+Alt+number sends it alone (2026-12-22).
+        // takes you along; Super+Shift+Alt+number sends it alone. Super+arrow
+        // goes through tile_marks.lua, which shows where the focus went
+        // (2026-12-22).
         const announced = {'Hardware keys: Volume up': 'cybexos-volume-up',
             'Hardware keys: Volume down': 'cybexos-volume-down'};
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
@@ -77,6 +79,8 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                 row = {...row, options: {...row.options, description: renamed[row.options.description]}};
             if (globalShortcuts[row.options.description])
                 return [{...row, dispatcher: {name: 'global', args: [globalShortcuts[row.options.description]]}}];
+            if (row.options.description === 'Windows: Move focus')
+                row = {...row, dispatcher: [{name: 'focus', args: [row.keys.split(' ').at(-1)]}]};
             if (row.options.description === 'Windows: Move focus' && row.keys === 'SUPER + down')
                 return [row, ...['left', 'right', 'up', 'down'].map(way => ({
                     keys: 'SUPER + SHIFT + ' + way,
