@@ -743,5 +743,5 @@ test("popout host syncs multi-view panels before presenting and prewarms only on
     assert.match(host, /if \(!primaryHost \|\| Popouts\.open \|\| presented \|\| slotAName !== ""\)/);
     assert.match(barPopout, /primaryHost:\s*root\.bar\.screen === Screens\.focused/);
     assert.match(drawerNet, /onReleased:\s*\{\s*root\.foldCredentials\(\);/);
-    assert.match(settingsView, /id: pageLoader[\s\S]{0,300}?asynchronous:\s*true/);
+    assert.match(settingsView, /component PageSlot: Loader \{[\s\S]*?asynchronous:\s*true/);
 });

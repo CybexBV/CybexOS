@@ -436,7 +436,7 @@ test('the editor UI is wired to the shared contract', () => {
     assert.doesNotMatch(read('Common/Keybindings.qml'), /preferencesError: \{[\s\S]*?luaReason[\s\S]*?readonly property string preferencesDetail/,
         'the sentence no longer carries the parser text');
     assert.match(page, /function handleEscape\(\): bool \{[\s\S]*?form\.opened[\s\S]*?form\.close\(\)/);
-    assert.match(read('Settings/SettingsView.qml'), /pageLoader\.item as ShortcutsPage;[\s\S]*?shortcuts\.handleEscape\(\)/);
+    assert.match(read('Settings/SettingsView.qml'), /front\.item as ShortcutsPage;[\s\S]*?shortcuts\.handleEscape\(\)/);
     assert.match(recorder, /Keybindings\.conflicts\(/);
     assert.match(recorder, /shown = false;\s*restoreFocus\(\);/, 'closing the card returns focus to its opener');
     assert.match(read('Welcome/ShortcutsStep.qml'), /fallbackFocus: root/);

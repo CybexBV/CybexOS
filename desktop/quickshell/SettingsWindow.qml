@@ -57,7 +57,7 @@ AppWindow {
 
     // Load the Settings UI by URL after the first frame paints so login
     // startup stays lean while the first Super+, opens without compile lag.
-    // SettingsView keeps its pageLoader inactive while Settings.panelOpen is
+    // SettingsView keeps its pages' loaders inactive while Settings.panelOpen is
     // false, so prewarming the shell chrome allocates no pages or Claims.
     Loader {
         id: viewLoader

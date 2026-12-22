@@ -107,6 +107,14 @@ Item {
         return null;
     }
 
+    function arriving(item) {
+        for (let node = item; node; node = node.parent) {
+            if (node.objectName === "settingsPageLoader")
+                return node.arriving;
+        }
+        return false;
+    }
+
     function mapped(item, rect) {
         const point = item.mapToItem(root, rect.x, rect.y);
         return { x: point.x, y: point.y, width: rect.width, height: rect.height };
@@ -173,7 +181,7 @@ Item {
             const found = root.findRow(root.view, Settings.guideKey)
                 ?? root.findRow(root.overlay, Settings.guideKey);
             const page = found ? root.pageOf(found) : null;
-            if (found && page && found.width > 0 && found.height > 0) {
+            if (found && page && found.width > 0 && found.height > 0 && !root.arriving(page)) {
                 const point = found.mapToItem(null, 0, 0);
                 const rect = [point.x, point.y, found.width, found.height].join(",");
                 if (rect === root.lastRect) {
