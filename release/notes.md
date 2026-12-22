@@ -8,6 +8,8 @@ The menu bar answers small events. The bell swings once for a new notification, 
 
 A terminal you open just after signing in, or while the theme changes, no longer disappears.
 
+The Fast & accurate dictation model downloads again. Its maker had moved the files.
+
 Opening browsers, file managers, password managers, terminals and web apps from shortcuts is much faster. The launcher responds faster as you type, also when you search emoji and clipboard history.
 
 Reloading the desktop and changing the theme do less background work. Saved Wi-Fi and Ethernet networks load faster in Settings, and Ask Cybex opens its conversation history and lists of changes faster.
