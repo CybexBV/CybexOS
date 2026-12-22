@@ -87,8 +87,10 @@ COVERS = {
     # How windows move: springs, from and to their icon, and in the hand.
     'window-motion': ('desktop/hypr/window_flight.lua', 'desktop/hypr/titlebars-native-057.patch',
                       'nix/packages/titlebars.nix'),
-    # How tiles move: the focus, carried tiles, gaps, neighbours that push, and group tabs.
-    'tiling-motion': ('desktop/hypr/tile_marks.lua', 'desktop/hypr/tile_moves.lua',
+    # How tiles move: the focus, carried tiles, gaps, neighbours that push,
+    # group tabs, minimized windows in the bar, and fingers on the row.
+    'tiling-motion': ('desktop/hypr/tile_marks.lua', 'desktop/hypr/tile_moves.lua', 'desktop/hypr/window_flight.lua',
+                      'desktop/quickshell/Common/WindowFlights.qml',
                       'desktop/hypr/titlebars-native-057.patch', 'nix/packages/titlebars.nix'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),

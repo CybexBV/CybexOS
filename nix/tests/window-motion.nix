@@ -196,7 +196,7 @@ in pkgs.testers.runNixOSTest (session.over {
         film("called-back", 26)
         rows = samples("called-back")
         assert [rows[-1][k] for k in "xywh"] == plain, rows[-1]
-        # Without a dock there, as before.
+        # With neither a dock nor a bar there, as before. (tiling-bar.py has the bar.)
         lua(f'wm.dock("{output}", {{}}); {window}.minimize("{address}"); wm.flying = hl.plugin.hyprbars.flight()')
         assert ask("wm.flying") == "0"
         time.sleep(0.6)

@@ -28,12 +28,12 @@ let
   };
   helper = pkgs.writeText "cybexos-motion.lua" ''
     wm = { rows = {}, timers = {} }
-    -- From here on this test says where the icons are, and nobody else.
+    -- From here on this test says where the icons are, and nobody else; the bar has no place for a window.
     function wm.alone()
       local flight = require("window_flight")
       wm.dock, wm.started = flight.dock, flight.started
-      for _, name in ipairs({ "dock", "started" }) do flight[name] = function() return true end end
-      __cybexos_window_flight.docks, __cybexos_window_flight.started = {}, {}
+      for _, name in ipairs({ "dock", "started", "bar" }) do flight[name] = function() return true end end
+      __cybexos_window_flight.docks, __cybexos_window_flight.started, __cybexos_window_flight.bars = {}, {}, {}
     end
     function wm.window(class)
       for _, window in ipairs(hl.get_windows()) do if window.class == class then return window end end
