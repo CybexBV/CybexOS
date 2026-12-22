@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Shapes
 import "TablerGlyphs.js" as Tabler
 import "NerdGlyphs.js" as NerdFontGlyphs
+import "MotionHelpers.js" as MotionHelpers
 
 // One Tabler icon in a stable square slot. Keep the semantic name API so
 // built-ins and user plugins migrate together. Unknown names draw help-circle;
@@ -34,6 +35,102 @@ Item {
     readonly property bool isSpinner: glyph.outline === Tabler.GLYPHS["loader-2"].outline
     implicitWidth: size
     implicitHeight: size
+
+    // A mark that shows a state (the signal, the bell, the volume) blends
+    // into its next form instead of jumping there. Off unless asked for: a
+    // list that reuses its rows gives them new names all the time.
+    property bool blend: false
+    property string drawnName: ""
+    property Item outgoing: null
+    property real markOpacity: 1
+    property real markScale: 1
+
+    onNameChanged: {
+        const before = drawnName;
+        drawnName = name;
+        endBlend();
+        if (blend && visible && before !== "" && name !== "" && before !== name && !Theme.reducedMotion
+                && !isSpinner && Tabler.canonical(before) !== "loader-2")
+            outgoing = blendComponent.createObject(root, {
+                before: before, ink: color,
+                steady: MotionHelpers.sameMeter(Tabler.canonical(before), Tabler.canonical(name))
+            });
+    }
+    Component.onCompleted: drawnName = name
+
+    function endBlend() {
+        if (outgoing)
+            outgoing.destroy();
+        outgoing = null;
+        markOpacity = 1;
+        markScale = 1;
+    }
+
+    // The mark it was, on its way out over the new one. It exists only for
+    // the blend.
+    Component {
+        id: blendComponent
+
+        Item {
+            id: ghost
+            required property string before
+            required property color ink
+            // The two share most of their lines, which then hold still.
+            required property bool steady
+
+            anchors.fill: parent
+
+            // By URL: a type cannot name itself.
+            Loader {
+                anchors.fill: parent
+                Component.onCompleted: setSource(Qt.resolvedUrl("Sym.qml"), {
+                    name: ghost.before, size: root.size, color: ghost.ink,
+                    animateColor: false, horizontalAlignment: root.horizontalAlignment
+                })
+            }
+
+            ParallelAnimation {
+                running: true
+                onFinished: root.endBlend()
+
+                NumberAnimation {
+                    target: root
+                    property: "markOpacity"
+                    from: 0
+                    to: 1
+                    duration: Theme.blendDuration
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: root
+                    property: "markScale"
+                    from: ghost.steady ? 1 : 0.82
+                    to: 1
+                    duration: Theme.blendDuration
+                    easing.type: Easing.OutCubic
+                }
+                SequentialAnimation {
+                    PauseAnimation { duration: ghost.steady ? 40 : 0 }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: ghost
+                            property: "opacity"
+                            to: 0
+                            duration: Theme.leaveDuration
+                            easing.type: Easing.InOutQuad
+                        }
+                        NumberAnimation {
+                            target: ghost
+                            property: "scale"
+                            to: ghost.steady ? 1 : 0.82
+                            duration: Theme.leaveDuration
+                            easing.type: Easing.InOutQuad
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Measured a hundred times larger: tight bounds come back in whole
     // pixels, which at icon sizes rounds away up to a tenth of the mark.
@@ -85,6 +182,14 @@ Item {
     }
 
     Text {
+        id: mark
+        opacity: root.markOpacity
+        transform: Scale {
+            origin.x: root.width / 2 - mark.x
+            origin.y: root.height / 2
+            xScale: root.markScale
+            yScale: root.markScale
+        }
         x: root.centreInk ? (root.width - ink.tightBoundingRect.width) / 2 - ink.tightBoundingRect.x : 0
         width: root.centreInk ? Math.max(implicitWidth, root.width) : root.width
         height: root.height

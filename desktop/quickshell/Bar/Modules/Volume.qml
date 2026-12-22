@@ -32,6 +32,7 @@ BarModule {
                 : Audio.volume < 50 ? "volume_down" : "volume_up"
             size: Theme.barIconSize
             color: chip.fg
+            blend: true
         }
 
         Text {

@@ -184,6 +184,7 @@ Row {
             Sym {
                 anchors.centerIn: parent
                 name: card.glyph
+                blend: true
                 size: Theme.iconMedium
                 color: card.on ? Theme.accentFg : Theme.textMid
             }
