@@ -79,6 +79,7 @@
         "desktop/quickshell/Common/ScreenCover.qml", "desktop/quickshell/ScreenCoverWindow.qml", "desktop/hypr/hypridle.conf",
         "desktop/quickshell/scripts/hypridle-config.py", "desktop/bin/cybexos-session-action", "desktop/quickshell/Common/Overview.qml", "desktop/quickshell/OverviewWindow.qml",
         "desktop/hypr/window_flight.lua", "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",
+        "desktop/hypr/tile_marks.lua", "desktop/hypr/tile_moves.lua", "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",
         "installer/power-ignore-inhibitors.rules",
         "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix",
         "assets/EDM115-newline2.omp.json", "desktop/defaults/fish-config.fish", "desktop/defaults/kitty.conf",

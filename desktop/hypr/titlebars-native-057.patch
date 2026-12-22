@@ -1,14 +1,17 @@
 --- a/main.cpp
 +++ b/main.cpp
-@@ -22,0 +23,7 @@
+@@ -22,0 +23,10 @@
 +#include "cybexosBuildId.hpp"
 +#include "cybexosFlight.hpp"
 +#include "cybexosLift.hpp"
 +#include "cybexosLight.hpp"
++#include "cybexosMarks.hpp"
 +#include "cybexosMotion.hpp"
++#include "cybexosMoves.hpp"
 +#include "cybexosShake.hpp"
++#include "cybexosTabs.hpp"
 +
-@@ -142,0 +150,13 @@
+@@ -142,0 +153,13 @@
 +// Configuration/theme hooks can replace the complete button set without
 +// accumulating duplicates or retaining textures from the previous theme.
 +static int clearOmarchyFloatingLuaButtons(lua_State *L) {
@@ -22,21 +25,30 @@
 +  return 0;
 +}
 +
-@@ -143,0 +164,5 @@
+@@ -143,0 +167,5 @@
 +  // A Nixpkgs rebuild may keep the source/API hash while changing
 +  // the executable ABI. Never enter plugin state against another ELF build.
 +  if (cybexosHyprlandBuildId() != CYBEXOS_HYPRLAND_BUILD_ID)
 +    throw std::runtime_error("[hyprbars] Nixpkgs Hyprland build ID mismatch; rebuild native titlebars");
 +
-@@ -228,0 +254,7 @@
+@@ -228,0 +257,13 @@
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "clear_buttons", ::clearOmarchyFloatingLuaButtons);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "pointer_shake", ::cybexosShakeLua);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "flight", ::cybexosFlightLua);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "motion", ::cybexosMotionLua);
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "marks", ::cybexosMarksLua);
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "moves", ::cybexosMovesLua);
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "tabs", ::cybexosTabsLua);
 +  cybexosMotionInit();
 +  cybexosLiftInit();
-@@ -249,0 +282,5 @@
++  cybexosMarksInit();
++  cybexosMovesInit();
++  cybexosTabsInit();
+@@ -249,0 +291,8 @@
++  cybexosTabsExit();
++  cybexosMovesExit();
++  cybexosMarksExit();
 +  cybexosLightExit();
 +  cybexosShakeExit();
 +  cybexosFlightExit();
@@ -46,7 +58,7 @@
 +++ b/CMakeLists.txt
 @@ -11 +11 @@
 -set(SRC main.cpp barDeco.cpp BarPassElement.cpp appName.cpp)
-+set(SRC main.cpp barDeco.cpp BarPassElement.cpp cybexosShake.cpp cybexosFlight.cpp cybexosLift.cpp cybexosMotion.cpp appName.cpp cybexosLight.cpp)
++set(SRC main.cpp barDeco.cpp BarPassElement.cpp cybexosShake.cpp cybexosFlight.cpp cybexosLift.cpp cybexosMotion.cpp appName.cpp cybexosLight.cpp cybexosMarks.cpp cybexosMoves.cpp cybexosTabs.cpp)
 @@ -20,0 +21,4 @@
 +if(NOT CYBEXOS_HYPRLAND_BUILD_ID MATCHES "^[0-9a-f]+$")
 +  message(FATAL_ERROR "CYBEXOS_HYPRLAND_BUILD_ID must identify the installed Nixpkgs Hyprland executable")
@@ -1220,6 +1232,31 @@
 +
 +void cybexosLightExit() { g_pHyprRenderer->context().m_pass.removeAllOfType("CCybexosLightGlow"); }
 --- /dev/null
++++ b/cybexosMarks.hpp
+@@ -0,0 +1,11 @@
++// Cybex OS marks over the tiles. SPDX-License-Identifier: MIT
++//
++// The frame that goes with the focus, the spot under a tile that is carried,
++// and the handle in the gap between two tiles.
++#pragma once
++
++struct lua_State;
++
++void cybexosMarksInit();
++int cybexosMarksLua(lua_State *);
++void cybexosMarksExit();
+--- /dev/null
++++ b/cybexosMarks.cpp
+@@ -0,0 +1,8 @@
++// Cybex OS marks over the tiles. SPDX-License-Identifier: MIT
++#define WLR_USE_UNSTABLE
++
++#include "cybexosMarks.hpp"
++
++void cybexosMarksInit() {}
++int cybexosMarksLua(lua_State *) { return 0; }
++void cybexosMarksExit() {}
+--- /dev/null
 +++ b/cybexosMotion.hpp
 @@ -0,0 +1,17 @@
 +// Cybex OS springs. SPDX-License-Identifier: MIT
@@ -1607,6 +1644,31 @@
 +}
 +
 +void cybexosMotionExit() { g_motion.reset(); }
+--- /dev/null
++++ b/cybexosMoves.hpp
+@@ -0,0 +1,11 @@
++// Cybex OS tiles that move together. SPDX-License-Identifier: MIT
++//
++// A tile that pushes its neighbour aside and is pushed out again, a window
++// taken along to another workspace, and two that trade places.
++#pragma once
++
++struct lua_State;
++
++void cybexosMovesInit();
++int cybexosMovesLua(lua_State *);
++void cybexosMovesExit();
+--- /dev/null
++++ b/cybexosMoves.cpp
+@@ -0,0 +1,8 @@
++// Cybex OS tiles that move together. SPDX-License-Identifier: MIT
++#define WLR_USE_UNSTABLE
++
++#include "cybexosMoves.hpp"
++
++void cybexosMovesInit() {}
++int cybexosMovesLua(lua_State *) { return 0; }
++void cybexosMovesExit() {}
 --- /dev/null
 +++ b/cybexosShake.hpp
 @@ -0,0 +1,13 @@
@@ -2043,3 +2105,28 @@
 +}
 +
 +void cybexosShakeExit() { g_shake.reset(); }
+--- /dev/null
++++ b/cybexosTabs.hpp
+@@ -0,0 +1,11 @@
++// Cybex OS group tabs. SPDX-License-Identifier: MIT
++//
++// The tabs of a window group, with one mark that glides from tab to tab, and
++// the window of the new tab sliding in over the old one.
++#pragma once
++
++struct lua_State;
++
++void cybexosTabsInit();
++int cybexosTabsLua(lua_State *);
++void cybexosTabsExit();
+--- /dev/null
++++ b/cybexosTabs.cpp
+@@ -0,0 +1,8 @@
++// Cybex OS group tabs. SPDX-License-Identifier: MIT
++#define WLR_USE_UNSTABLE
++
++#include "cybexosTabs.hpp"
++
++void cybexosTabsInit() {}
++int cybexosTabsLua(lua_State *) { return 0; }
++void cybexosTabsExit() {}

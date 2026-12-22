@@ -21,7 +21,7 @@ package.path = source_dir .. "/?.lua;" .. source_dir .. "/?/init.lua;"
   .. user_dir .. "/?.lua;" .. user_dir .. "/?/init.lua;" .. package.path
 
 for _, module in ipairs({ "features", "monitors", "input", "input_preferences", "bindings", "keybinding_preferences", "keybinding_helpers", "keybinding_json", "looknfeel", "autostart", "early_wallpaper", "displays",
-    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_flight", "window_light", "pointer_shake" }) do
+    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_flight", "window_light", "tile_marks", "tile_moves", "pointer_shake" }) do
   package.loaded[module] = nil
 end
 
@@ -95,6 +95,13 @@ else _G.__cybexos_workspaces_error = nil end
 --   hyprctl repl 'return __cybexos_window_flight_error'
 local flight_ok, flight_error = pcall(require, "window_flight")
 _G.__cybexos_window_flight_error = not flight_ok and tostring(flight_error) or nil
+-- What helps you see where you are between tiles, and tiles that move together.
+-- Diagnose them with
+--   hyprctl repl 'return __cybexos_tile_marks_error' (or __cybexos_tile_moves_error)
+local marks_ok, marks_error = pcall(require, "tile_marks")
+_G.__cybexos_tile_marks_error = not marks_ok and tostring(marks_error) or nil
+local moves_ok, moves_error = pcall(require, "tile_moves")
+_G.__cybexos_tile_moves_error = not moves_ok and tostring(moves_error) or nil
 -- The light on a window's edge. It needs the plugin the module above loads, and
 -- nothing in it may keep windows from opening. Diagnose it with
 --   hyprctl repl 'return __cybexos_window_light_error'
