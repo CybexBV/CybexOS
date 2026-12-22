@@ -79,6 +79,7 @@ UserWidgetHost UserWidgetHost.qml
 OmarchyBarApi OmarchyBarApi.qml
 AnimatedText AnimatedText.qml
 HSlider HSlider.qml
+SurfaceMotion SurfaceMotion.qml
 Sym Sym.qml
 BrandIcon BrandIcon.qml
 MediaArt MediaArt.qml
@@ -94,6 +95,7 @@ PageLeave PageLeave.qml
 ScrollChrome ScrollChrome.qml
 StatusPlaceholder StatusPlaceholder.qml
 Toggle Toggle.qml
+Spring Spring.qml
 StateLayer StateLayer.qml
 OpticalRim OpticalRim.qml
 WallpaperMorph WallpaperMorph.qml

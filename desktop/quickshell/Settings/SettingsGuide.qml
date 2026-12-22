@@ -286,7 +286,7 @@ Item {
         target: frame
         property: "opacity"
         to: 0
-        duration: 160
+        duration: Theme.brief
         easing.type: Easing.OutQuad
         onFinished: root.gone()
     }
@@ -362,11 +362,11 @@ Item {
                     }
                 }
                 ParallelAnimation {
-                    NumberAnimation { target: marker; property: "spread"; to: 0; duration: 260; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: ringRect; property: "opacity"; to: 1; duration: 180 }
-                    NumberAnimation { target: halo; property: "opacity"; to: 1; duration: 180 }
+                    NumberAnimation { target: marker; property: "spread"; to: 0; duration: Theme.steady; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: ringRect; property: "opacity"; to: 1; duration: Theme.brief }
+                    NumberAnimation { target: halo; property: "opacity"; to: 1; duration: Theme.brief }
                 }
-                NumberAnimation { target: halo; property: "opacity"; to: 0; duration: 520; easing.type: Easing.OutQuad }
+                NumberAnimation { target: halo; property: "opacity"; to: 0; duration: Theme.slow; easing.type: Easing.OutQuad }
             }
         }
     }

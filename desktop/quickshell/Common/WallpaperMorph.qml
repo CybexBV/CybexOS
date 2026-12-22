@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// Optional 700 ms organic mist dissolve when the wallpaper changes. Unloads
+// Optional organic mist dissolve when the wallpaper changes. Unloads
 // completely back to the plain wallpaper Image (0 fps) once it settles.
 // Dark and light melt into each other with the rest of the screen
 // (ScreenCover.qml).
@@ -111,7 +111,7 @@ Item {
                     uniform: "u_progress"
                     from: 0.0
                     to: 1.0
-                    duration: 700
+                    duration: Theme.grand
                     easing.type: Easing.InOutCubic
                     running: true
                     onFinished: {

@@ -11,7 +11,7 @@ Sym {
     RotationAnimator on rotation {
         from: 0
         to: 360
-        duration: 900
+        duration: Theme.turn
         loops: Animation.Infinite
         running: root.visible && Software.open && !Theme.reducedMotion
     }

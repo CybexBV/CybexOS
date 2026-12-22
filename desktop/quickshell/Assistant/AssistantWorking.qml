@@ -97,7 +97,7 @@ AssistantSurface {
                     running: !Assistant.waiting && header.visible && !Theme.reducedMotion
                     from: 0
                     to: 360
-                    duration: 900
+                    duration: Theme.turn
                     loops: Animation.Infinite
                 }
             }
@@ -235,7 +235,7 @@ AssistantSurface {
 
                 Behavior on height {
                     enabled: !Theme.reducedMotion
-                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Theme.brief; easing.type: Easing.OutCubic }
                 }
 
                 Text {

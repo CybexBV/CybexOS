@@ -146,7 +146,7 @@ Surface {
                     uniform: "u_time"
                     from: 0.0
                     to: 62.83185
-                    duration: 62832
+                    duration: Theme.seconds(62.832)
                     loops: Animation.Infinite
                     running: skyBackdrop.activeSky
                 }

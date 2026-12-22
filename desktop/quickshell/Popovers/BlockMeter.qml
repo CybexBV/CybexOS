@@ -119,7 +119,7 @@ Item {
 
         Behavior on x {
             enabled: !Theme.reducedMotion
-            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.quick; easing.type: Easing.OutCubic }
         }
     }
 

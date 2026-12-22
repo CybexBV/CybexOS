@@ -110,7 +110,7 @@ Item {
                     easing.type: Easing.OutCubic
                 }
                 SequentialAnimation {
-                    PauseAnimation { duration: ghost.steady ? 40 : 0 }
+                    PauseAnimation { duration: ghost.steady ? Theme.quick / 2 : 0 }
                     ParallelAnimation {
                         NumberAnimation {
                             target: ghost

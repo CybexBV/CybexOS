@@ -193,7 +193,7 @@ test("nothing loops: every one of these plays once, and none under Reduce motion
     assert.match(read("Bar/Workspaces.qml"), /urgent && !focused && !Theme\.reducedMotion/);
     assert.match(read("OsdWindow.qml"), /if \(Theme\.reducedMotion \|\| limitNudge\.running\)\s+return;/);
     assert.match(read("DockWindow.qml"), /readonly property bool starting: root\.lift/);
-    assert.match(read("WindowSwitcherWindow.qml"), /Behavior on frameX \{\s+enabled: !Theme\.reducedMotion/);
+    assert.match(read("WindowSwitcherWindow.qml"), /Spring \{\s+id: frame/, "which Reduce motion stops (spring.test.cjs)");
 });
 
 test("a row that leaves keeps its place among those that stay", () => {

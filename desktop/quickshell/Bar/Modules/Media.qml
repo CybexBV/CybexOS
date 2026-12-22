@@ -127,6 +127,8 @@ BarModule {
             readonly property real overflow: Math.max(0, fullTitle.implicitWidth - width)
             readonly property bool drifting: (mediaChip.hovered || mediaChip.held)
                 && overflow > 0 && !Theme.reducedMotion
+            // Milliseconds to each pixel of the drift: a reading speed.
+            readonly property int pace: 28
 
             visible: !root.compact && naturalWidth > 0
             anchors.verticalCenter: parent.verticalCenter
@@ -212,20 +214,20 @@ BarModule {
                         fullTitle.x = 0;
                 }
 
-                PauseAnimation { duration: 700 }
+                PauseAnimation { duration: Theme.turn }
                 NumberAnimation {
                     target: fullTitle
                     property: "x"
                     to: -titleClip.overflow
-                    duration: Math.max(800, titleClip.overflow * 28)
+                    duration: Math.max(Theme.turn, titleClip.overflow * titleClip.pace)
                     easing.type: Easing.InOutSine
                 }
-                PauseAnimation { duration: 1100 }
+                PauseAnimation { duration: Theme.turn }
                 NumberAnimation {
                     target: fullTitle
                     property: "x"
                     to: 0
-                    duration: Math.max(800, titleClip.overflow * 28)
+                    duration: Math.max(Theme.turn, titleClip.overflow * titleClip.pace)
                     easing.type: Easing.InOutSine
                 }
             }

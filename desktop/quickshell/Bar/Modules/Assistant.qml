@@ -54,8 +54,8 @@ BarModule {
                 running: button.activeWave
                 loops: Animation.Infinite
                 onRunningChanged: if (!running) emblem.breath = 1.0
-                NumberAnimation { to: 1.18; duration: 750; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 0.82; duration: 750; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 1.18; duration: Theme.turn; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 0.82; duration: Theme.turn; easing.type: Easing.InOutSine }
             }
 
             // Whisper-soft cyan aura right behind the silk crossover (no button

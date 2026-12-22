@@ -28,7 +28,7 @@ Item {
     Behavior on form {
         enabled: root.settled && root.visible && !Theme.reducedMotion
         NumberAnimation {
-            duration: Theme.blendDuration + 30
+            duration: Theme.blendDuration
             easing.type: Easing.BezierSpline
             easing.bezierCurve: Theme.easeOutCurve
         }

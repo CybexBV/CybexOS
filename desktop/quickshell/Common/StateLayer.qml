@@ -101,7 +101,7 @@ Item {
             target: sheen
             property: "opacity"
             to: 0
-            duration: Theme.pressDuration + 40
+            duration: Theme.expandDuration
             easing.type: Easing.OutCubic
         }
     }

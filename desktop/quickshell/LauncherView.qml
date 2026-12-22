@@ -590,7 +590,21 @@ Surface {
             clip: true
 
         // Spring-gliding frosted glass lens behind the selected result row when
-        // Theme.opticalEffects is enabled (0 fps once settled).
+        // Theme.opticalEffects is enabled (0 fps once settled). A held arrow key
+        // sends it on before it has arrived, so it is quick and keeps its speed.
+        Spring {
+            id: lensY
+            live: Theme.opticalEffects && Launcher.open
+            length: Theme.quick
+            to: glassLens.currentRow ? glassLens.currentRow.y : 0
+        }
+        Spring {
+            id: lensHeight
+            live: Theme.opticalEffects && Launcher.open
+            length: Theme.brief
+            to: glassLens.currentRow ? glassLens.currentRow.height : root.rowHeight
+        }
+
         Rectangle {
             id: glassLens
 
@@ -599,24 +613,14 @@ Surface {
             visible: Theme.opticalEffects && root.rows.length > 0 && currentRow !== null
             z: -1
             width: resultList.width
-            y: (currentRow ? currentRow.y : 0) - resultList.contentY
-            height: currentRow ? currentRow.height : root.rowHeight
+            y: lensY.value - resultList.contentY
+            height: lensHeight.value
             radius: Theme.rowRadius
             color: Theme.accentBgSoft
             border.width: 1
             border.color: Theme.dark
                 ? Qt.rgba(1, 1, 1, 0.10)
                 : Qt.rgba(Theme.lightInk.r, Theme.lightInk.g, Theme.lightInk.b, 0.12)
-
-            Behavior on y {
-                enabled: Theme.opticalEffects && Launcher.open && !resultList.moving
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
-            }
-
-            Behavior on height {
-                enabled: Theme.opticalEffects && Launcher.open
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
-            }
 
             // Delicate top chamfer catch + liquid-glass volume sheen across
             // the gliding selection lens.

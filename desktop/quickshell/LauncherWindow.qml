@@ -20,7 +20,7 @@ PanelWindow {
     id: root
 
     // Kept mapped through the fade-out so the exit animation is visible.
-    visible: Launcher.open || panel.opacity > 0.001
+    visible: Launcher.open || motion.present
     onVisibleChanged: {
         if (!visible)
             launcherView.resetForClose();
@@ -85,6 +85,10 @@ PanelWindow {
 
         function onOpenChanged() {
             root.dismissalGrabReady = Launcher.open && root.keyboardActive;
+            if (Launcher.open)
+                motion.open();
+            else
+                motion.close();
         }
     }
 
@@ -149,22 +153,51 @@ PanelWindow {
                 event.accepted = launcherView.handleEarlyKey(event);
         }
 
+        // The card slides down into place from the strip above it, which is
+        // what that is reserved for. None of this gates input: the warm view
+        // and its selected first row work before the first visible frame.
+        SurfaceMotion {
+            id: motion
+            mover: card
+            grower: middle
+            travel: -Theme.launcherTravel
+            smallest: Theme.launcherInitialScale
+            openLength: Theme.launcherOpenDuration
+            closeLength: Theme.launcherCloseDuration
+            fadeInLength: Theme.launcherFadeInDuration
+            fadeOutLength: Theme.launcherFadeOutDuration
+            enterCurve: Theme.launcherEnterCurve
+            exitCurve: Theme.launcherExitCurve
+            Component.onCompleted: {
+                rest();
+                if (Launcher.open)
+                    open();
+            }
+        }
+
+        Item {
+            id: card
+
+            // The card grows about its own middle.
+            Item {
+                id: middle
+                x: panel.width / 2 + root.shadowPad
+                y: panel.height / 2 + root.shadowPad + root.travel
+            }
+        }
+
         RectangularShadow {
+            parent: middle
             visible: !Theme.glassActive
             x: panel.x
             y: panel.y
             width: panel.width
             height: panel.height
             radius: panel.radius
-            opacity: panel.opacity
-            scale: panel.scale
             blur: Theme.scaled(18)
             spread: 0
             offset.y: Theme.scaled(4)
             color: Theme.shadowColor
-            transform: Translate {
-                y: panelTranslate.y
-            }
         }
 
         // The native rounded clip drops the entire launcher in Qt's
@@ -172,37 +205,15 @@ PanelWindow {
         // both backends. Its content is inset from the rounded corners.
         Rectangle {
             id: panel
+            parent: middle
             clip: true
 
-            // The entry travel slides the card down into place from `-travel`,
-            // which is what the strip above it is reserved for.
-            x: root.shadowPad
-            y: root.shadowPad + root.travel
+            x: -width / 2
+            y: -height / 2
             width: launcherView.implicitWidth
             height: launcherView.implicitHeight
             radius: Theme.popRadius
             color: Theme.panelSurface
-
-            // These animations never gate input: the warm view and selected
-            // first row are actionable before the first visible frame.
-            opacity: Launcher.open ? 1 : 0
-            scale: Launcher.open ? 1 : Theme.launcherInitialScale
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: Launcher.open ? Theme.launcherFadeInDuration : Theme.launcherFadeOutDuration
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Launcher.open ? Theme.launcherEnterCurve : Theme.launcherExitCurve
-                }
-            }
-
-            Behavior on scale {
-                NumberAnimation {
-                    duration: Launcher.open ? Theme.launcherOpenDuration : Theme.launcherCloseDuration
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Launcher.open ? Theme.launcherEnterCurve : Theme.launcherExitCurve
-                }
-            }
 
             // Results arriving or leaving roll the card open or closed. No
             // spring here: an overshoot past the content shows bare glass.
@@ -212,19 +223,6 @@ PanelWindow {
                     duration: Theme.launcherResizeDuration
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: Theme.easeOutCurve
-                }
-            }
-
-            transform: Translate {
-                id: panelTranslate
-                y: Launcher.open ? 0 : -Theme.launcherTravel
-
-                Behavior on y {
-                    NumberAnimation {
-                        duration: Launcher.open ? Theme.launcherOpenDuration : Theme.launcherCloseDuration
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Launcher.open ? Theme.launcherEnterCurve : Theme.launcherExitCurve
-                    }
                 }
             }
 

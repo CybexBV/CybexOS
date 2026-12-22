@@ -113,15 +113,15 @@ Row {
                             if (!running)
                                 strand.height = strand.index === 1 ? 8 : 5;
                         }
-                        PauseAnimation { duration: strand.index * 150 }
+                        PauseAnimation { duration: strand.index * Theme.brief }
                         NumberAnimation {
                             to: strand.index === 1 ? 11 : 9
-                            duration: 360
+                            duration: Theme.calm
                             easing.type: Easing.InOutSine
                         }
                         NumberAnimation {
                             to: 3
-                            duration: 380
+                            duration: Theme.calm
                             easing.type: Easing.InOutSine
                         }
                     }

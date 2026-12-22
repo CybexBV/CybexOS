@@ -310,7 +310,7 @@ Surface {
                 running: button.spinning && button.visible && !Theme.reducedMotion
                 from: 0
                 to: 360
-                duration: 950
+                duration: Theme.turn
                 loops: Animation.Infinite
             }
         }

@@ -17,7 +17,7 @@ Item {
     property real energy: animate ? 0.22 + 0.78 * Math.sqrt(Format.clamp01(level)) : 0.52
     Behavior on energy {
         enabled: root.animate
-        NumberAnimation { duration: 85; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.quick; easing.type: Easing.OutCubic }
     }
 
     Loader {
@@ -37,7 +37,7 @@ Item {
                 uniform: "u_time"
                 from: 0
                 to: 6.2831853
-                duration: 10000
+                duration: Theme.seconds(10)
                 loops: Animation.Infinite
                 running: root.silkActive
             }

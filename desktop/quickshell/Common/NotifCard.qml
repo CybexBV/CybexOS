@@ -527,7 +527,7 @@ Rectangle {
 
                             Behavior on width {
                                 enabled: !Theme.reducedMotion
-                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: Theme.brief; easing.type: Easing.OutCubic }
                             }
                         }
                     }

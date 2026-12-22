@@ -185,7 +185,7 @@ test("declared overflow paints and receives input outside the panel card", () =>
         /cardH:\s*contentH - overflowH[\s\S]*?targetCardH = geometry\.cardH/,
         "native extent and painted-card height must be separate geometry");
     assert.match(host,
-        /id:\s*surface[\s\S]*?height:\s*Math\.max\(1, host\.renderedCardH\)/,
+        /id:\s*surface[\s\S]*?height:\s*Math\.max\(1, slabH\.value\)/,
         "the shared background must stop before the transparent overflow tail");
     assert.match(host,
         /id:\s*cardHitRegion[\s\S]*?height:\s*Math\.max\(0, host\.targetCardH\)/);

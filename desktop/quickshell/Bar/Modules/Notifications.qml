@@ -38,9 +38,9 @@ BarModule {
         property real from: 0
 
         PropertyAction { target: unreadMark; property: "scale"; value: markPop.from }
-        PauseAnimation { duration: 120 }
-        ScaleAnimator { target: unreadMark; from: markPop.from; to: 1.25; duration: 160; easing.type: Easing.OutCubic }
-        ScaleAnimator { target: unreadMark; from: 1.25; to: 1; duration: 100; easing.type: Easing.InOutSine }
+        PauseAnimation { duration: Theme.quick }
+        ScaleAnimator { target: unreadMark; from: markPop.from; to: 1.25; duration: Theme.brief; easing.type: Easing.OutCubic }
+        ScaleAnimator { target: unreadMark; from: 1.25; to: 1; duration: Theme.quick; easing.type: Easing.InOutSine }
     }
 
     BarIcon {

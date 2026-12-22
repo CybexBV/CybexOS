@@ -330,7 +330,7 @@ Column {
                             running: netEntry.connecting && netMark.visible && !Theme.reducedMotion
                             from: 0
                             to: 360
-                            duration: 900
+                            duration: Theme.turn
                             loops: Animation.Infinite
                             onRunningChanged: if (!running) netMark.rotation = 0
                         }

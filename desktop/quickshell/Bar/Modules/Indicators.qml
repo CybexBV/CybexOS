@@ -376,7 +376,7 @@ BarModule {
                     running: button.transcribing && !Theme.reducedMotion
                     from: 0
                     to: 360
-                    duration: 850
+                    duration: Theme.turn
                     loops: Animation.Infinite
                 }
             }

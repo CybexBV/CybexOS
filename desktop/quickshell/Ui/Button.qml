@@ -179,7 +179,7 @@ BorderSurface {
       RotationAnimation on rotation {
         from: 0
         to: 360
-        duration: 900
+        duration: Host.Theme.turn
         loops: Animation.Infinite
         // A hidden button has nothing to show turning; reduced motion
         // stops the loop rather than spinning it at zero duration.

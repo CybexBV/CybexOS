@@ -74,8 +74,18 @@ PanelWindow {
         const position = CaptureHelpers.cornerPosition(Recorder.webcamCorner,
             root.placement.width, root.placement.height,
             root.placement.size, root.placement.margin);
-        bubble.x = position.x;
-        bubble.y = position.y;
+        const settled = root.placed && !Theme.reducedMotion;
+        homeX.live = homeY.live = settled;
+        homeX.to = position.x;
+        homeY.to = position.y;
+        if (!settled) {
+            bubble.x = position.x;
+            bubble.y = position.y;
+        } else {
+            // From wherever a drag has left it.
+            homeX.release(bubble.x, homeX.speed);
+            homeY.release(bubble.y, homeY.speed);
+        }
         root.placed = true;
     }
 
@@ -152,20 +162,9 @@ PanelWindow {
         width: root.placement !== null ? root.placement.size : 0
         height: width
 
-        Behavior on x {
-            enabled: root.placed && !dragArea.drag.active && !Theme.reducedMotion
-            NumberAnimation {
-                duration: Theme.expandDuration
-                easing.type: Easing.OutCubic
-            }
-        }
-        Behavior on y {
-            enabled: root.placed && !dragArea.drag.active && !Theme.reducedMotion
-            NumberAnimation {
-                duration: Theme.expandDuration
-                easing.type: Easing.OutCubic
-            }
-        }
+        // Its way to a corner.
+        Spring { id: homeX; length: Theme.calm; onValueChanged: bubble.x = value }
+        Spring { id: homeY; length: Theme.calm; onValueChanged: bubble.y = value }
 
         // VideoOutput has no radius of its own; round it with the shell's
         // masking idiom (see Popovers/MediaPopover.qml).
@@ -220,6 +219,10 @@ PanelWindow {
             drag.minimumY: 0
             drag.maximumX: root.width - bubble.width
             drag.maximumY: root.height - bubble.height
+            onPressed: {
+                homeX.halt();
+                homeY.halt();
+            }
             onReleased: {
                 if (root.placement === null)
                     return;

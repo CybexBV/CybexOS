@@ -673,7 +673,7 @@ Surface {
         id: agendaScrollAnim
         target: agendaList
         property: "contentY"
-        duration: Theme.pressDuration * 2
+        duration: Theme.reducedMotion ? 0 : Theme.calm
         easing.type: Easing.OutCubic
     }
 

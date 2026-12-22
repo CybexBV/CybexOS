@@ -607,7 +607,7 @@ Scope {
                                         property: "x"
                                         from: -arrivalSheen.width
                                         to: card.width + arrivalSheen.width * 0.3
-                                        duration: 420
+                                        duration: Theme.slow
                                         easing.type: Easing.OutCubic
                                         running: false
                                     }

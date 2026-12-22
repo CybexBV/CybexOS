@@ -191,7 +191,7 @@ Rectangle {
             NumberAnimation on at {
                 from: -band.reach
                 to: 1 + band.reach
-                duration: 850
+                duration: Theme.turn
                 easing.type: Easing.InOutSine
                 onFinished: sweepLoader.active = false
             }

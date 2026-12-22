@@ -12,7 +12,7 @@ function read(rel) {
 test("the launcher is warm before the first shortcut press", () => {
     const window = read("LauncherWindow.qml");
 
-    assert.match(window, /Rectangle \{\s*id: panel\s*clip: true/, "the card must paint on the software backend");
+    assert.match(window, /Rectangle \{\s*id: panel\s*parent: middle\s*clip: true/, "the card must paint on the software backend");
     assert.doesNotMatch(window, /ClippingRectangle/);
     assert.match(read("LauncherView.qml"), /delegate: Keycap \{[^}]*anchors.verticalCenter: trailing\.verticalCenter/,
         "removing a result detaches its keycaps from their parent");
@@ -144,7 +144,7 @@ test("the launcher's layer surface is the card's envelope, not the output", () =
     assert.match(window, /top:\s*root\.cardTop - root\.travel - root\.shadowPad/);
     assert.match(window,
         /left:\s*Math\.max\(0,\s*Math\.round\(\(root\.outputWidth - launcherView\.implicitWidth\) \/ 2\) - root\.shadowPad\)/);
-    assert.match(window, /y:\s*root\.shadowPad \+ root\.travel/);
+    assert.match(window, /y:\s*panel\.height \/ 2 \+ root\.shadowPad \+ root\.travel/);
     // The view's envelope comes from the output: the window is sized from the
     // view, so reading the window back would shrink the card on every pass.
     assert.match(window, /outputWidth:\s*root\.screen \? root\.screen\.width : 0/);

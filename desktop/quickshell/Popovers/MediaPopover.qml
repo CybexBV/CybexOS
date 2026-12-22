@@ -149,9 +149,9 @@ Surface {
                             bar.height = 3;
                     }
 
-                    PauseAnimation { duration: bar.index * 160 }
-                    NumberAnimation { to: 10; duration: 420; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 3; duration: 420; easing.type: Easing.InOutSine }
+                    PauseAnimation { duration: bar.index * Theme.brief }
+                    NumberAnimation { to: 10; duration: Theme.slow; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 3; duration: Theme.slow; easing.type: Easing.InOutSine }
                 }
             }
         }
@@ -415,7 +415,7 @@ Surface {
                         uniform: "u_time"
                         from: 0.0
                         to: 6.2831853
-                        duration: 24000
+                        duration: Theme.seconds(24)
                         loops: Animation.Infinite
                         running: root.visible && root.playing && Theme.opticalEffects
                     }
@@ -648,7 +648,7 @@ Surface {
             color: Qt.rgba(Theme.textHi.r, Theme.textHi.g, Theme.textHi.b, 0.14)
 
             Behavior on height {
-                NumberAnimation { duration: Theme.reducedMotion ? 0 : 120 }
+                NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.quick }
             }
 
             Rectangle {
@@ -669,7 +669,7 @@ Surface {
                 scale: seek.hovered ? 1 : 0
 
                 Behavior on scale {
-                    NumberAnimation { duration: Theme.reducedMotion ? 0 : 120 }
+                    NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.quick }
                 }
             }
         }

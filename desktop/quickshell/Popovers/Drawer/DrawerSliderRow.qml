@@ -79,7 +79,7 @@ Item {
 
             Behavior on width {
                 enabled: !Theme.reducedMotion
-                NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.quick; easing.type: Easing.OutCubic }
             }
         }
 

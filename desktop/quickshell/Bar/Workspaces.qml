@@ -87,13 +87,18 @@ Rectangle {
             previousFocusedId = focusedId;
             return;
         }
-        const durations = WorkspaceMotion.edgeDurations(previousFocusedId,
-            focusedId, animate && indicatorReady && !snapRequested && !Theme.reducedMotion);
-        activeLozenge.leftDuration = durations.left;
-        activeLozenge.rightDuration = durations.right;
-        activeLozenge.animateEdges = durations.direction !== 0;
-        activeLozenge.leftEdge = bounds.left;
-        activeLozenge.rightEdge = bounds.right;
+        const way = WorkspaceMotion.direction(previousFocusedId, focusedId,
+            animate && indicatorReady && !snapRequested && !Theme.reducedMotion);
+        // The edge in front leads and the one behind follows, so the mark
+        // stretches on its way.
+        leftEdge.length = way > 0 ? Theme.calm : Theme.brief;
+        rightEdge.length = way < 0 ? Theme.calm : Theme.brief;
+        leftEdge.to = bounds.left;
+        rightEdge.to = bounds.right;
+        if (way === 0) {
+            leftEdge.jump();
+            rightEdge.jump();
+        }
         indicatorReady = true;
         previousFocusedId = focusedId;
         snapRequested = false;
@@ -212,16 +217,13 @@ Rectangle {
         Rectangle {
             id: activeLozenge
 
-            property real leftEdge: -2
-            property real rightEdge: 24
-            property int leftDuration: 0
-            property int rightDuration: 0
-            property bool animateEdges: false
+            Spring { id: leftEdge; to: -2 }
+            Spring { id: rightEdge; to: 24 }
 
             visible: root.indicatorReady
-            x: leftEdge
+            x: leftEdge.value
             y: (parent.height - height) / 2
-            width: Math.max(1, rightEdge - leftEdge)
+            width: Math.max(1, rightEdge.value - leftEdge.value)
             height: root.numbered ? Theme.chipInnerHeight : root.dotSize
             radius: height / 2
             color: Theme.barWsCurrent
@@ -235,22 +237,6 @@ Rectangle {
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.26) }
                     GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.0) }
-                }
-            }
-
-            Behavior on leftEdge {
-                enabled: activeLozenge.animateEdges
-                NumberAnimation {
-                    duration: activeLozenge.leftDuration
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            Behavior on rightEdge {
-                enabled: activeLozenge.animateEdges
-                NumberAnimation {
-                    duration: activeLozenge.rightDuration
-                    easing.type: Easing.OutCubic
                 }
             }
 
@@ -346,12 +332,12 @@ Rectangle {
                     property real from: 1
 
                     SequentialAnimation {
-                        NumberAnimation { target: slot; property: "markScale"; from: arrival.from; to: 1.42; duration: 170; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: slot; property: "markScale"; to: 1; duration: 170; easing.type: Easing.InOutQuad }
+                        NumberAnimation { target: slot; property: "markScale"; from: arrival.from; to: 1.42; duration: Theme.brief; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: slot; property: "markScale"; to: 1; duration: Theme.steady; easing.type: Easing.InOutQuad }
                     }
                     SequentialAnimation {
-                        OpacityAnimator { target: arrivalLight; from: 0; to: 1; duration: 200; easing.type: Easing.OutQuad }
-                        OpacityAnimator { target: arrivalLight; from: 1; to: 0; duration: 520; easing.type: Easing.OutQuad }
+                        OpacityAnimator { target: arrivalLight; from: 0; to: 1; duration: Theme.steady; easing.type: Easing.OutQuad }
+                        OpacityAnimator { target: arrivalLight; from: 1; to: 0; duration: Theme.slow; easing.type: Easing.OutQuad }
                     }
                 }
 
@@ -370,8 +356,8 @@ Rectangle {
                 SequentialAnimation {
                     id: attention
                     loops: 2
-                    OpacityAnimator { target: pip; from: 1; to: 0.3; duration: 425; easing.type: Easing.InOutSine }
-                    OpacityAnimator { target: pip; from: 0.3; to: 1; duration: 425; easing.type: Easing.InOutSine }
+                    OpacityAnimator { target: pip; from: 1; to: 0.3; duration: Theme.slow; easing.type: Easing.InOutSine }
+                    OpacityAnimator { target: pip; from: 0.3; to: 1; duration: Theme.slow; easing.type: Easing.InOutSine }
                 }
 
                 Rectangle {

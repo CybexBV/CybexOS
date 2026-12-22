@@ -628,11 +628,11 @@ ShellRoot {
 
                         Behavior on xScale {
                             enabled: wallpaperImage.parallaxActive
-                            NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: Theme.calm; easing.type: Easing.OutCubic }
                         }
                         Behavior on yScale {
                             enabled: wallpaperImage.parallaxActive
-                            NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: Theme.calm; easing.type: Easing.OutCubic }
                         }
                     },
                     Translate {
@@ -641,7 +641,7 @@ ShellRoot {
                         Behavior on x {
                             enabled: wallpaperImage.parallaxActive
                             NumberAnimation {
-                                duration: 350
+                                duration: Theme.calm
                                 easing.type: Easing.BezierSpline
                                 easing.bezierCurve: Theme.popoutEnterCurve
                             }
