@@ -30,13 +30,15 @@
           narHash = nixpkgs.lib.mkDefault (self.narHash or "unavailable");
         };
       };
-      # The checks' machines come from the product's own files, without the
-      # tests, the documentation and the release tools (release/product.json),
-      # and carry no commit: a commit that changes only those keeps every
-      # result, instead of running all VM tests again for a changed test.
-      # checks.system and the lifecycle test use the real module, whose updater
-      # compares the release with this source.
+      # The checks' machines carry the product's own files as their source,
+      # without the tests, the documentation and the release tools
+      # (release/product.json), and no commit: a commit that changes only
+      # those keeps every result, instead of running all VM tests again for a
+      # changed test. checks.system and the lifecycle test use the real module,
+      # whose updater compares the release with this source.
       productFiles = nixpkgs.lib.importJSON ./release/product.json;
+      # Only named as a build input, never read here: `nix flake check
+      # --no-build` evaluates without writing to the store, so it isn't there.
       productSource = builtins.path {
         name = "source";
         path = self.outPath;
@@ -46,13 +48,17 @@
           above = nixpkgs.lib.any (nixpkgs.lib.hasPrefix (relative + "/"));
         in !(within productFiles.not) || within productFiles.but || (type == "directory" && above productFiles.but);
       };
-      checkModule = {
-        imports = [ (productSource + "/nix/modules") ];
+      checkModule = { lib, pkgs, ... }: {
+        imports = [ ./nix/modules ];
         cybexos.release = {
-          version = nixpkgs.lib.mkDefault (nixpkgs.lib.trim (builtins.readFile ./VERSION));
-          revision = nixpkgs.lib.mkDefault "uncommitted";
-          narHash = nixpkgs.lib.mkDefault "unavailable";
+          version = lib.mkDefault (lib.trim (builtins.readFile ./VERSION));
+          revision = lib.mkDefault "uncommitted";
+          narHash = lib.mkDefault "unavailable";
         };
+        cybexos.updaterPackage = lib.mkDefault (pkgs.callPackage ./nix/packages/updater.nix {
+          source = self;
+          installedSource = productSource;
+        });
       };
     in {
       nixosModules = { default = module; cybexos = module; installer = ./nix/modules/installer.nix; };

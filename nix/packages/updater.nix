@@ -1,4 +1,6 @@
-{ lib, stdenv, source, python3, makeBinaryWrapper, nix, openssl, gnupg, git, systemd, util-linux,
+# `installedSource` is what the system carries as the release's source: all of
+# it, but for the flake's checks (checkModule in flake.nix).
+{ lib, stdenv, source, installedSource ? source, python3, makeBinaryWrapper, nix, openssl, gnupg, git, systemd, util-linux,
   coreutils, glibc, bubblewrap, cryptsetup, parted, dosfstools, e2fsprogs, btrfs-progs, gptfdisk, shadow,
   nixos-install-tools, curl, dbus, procps, bash, callPackage, quickshell, hyprland, qt6, libxcrypt, iproute2,
   gnutar, zstd }:
@@ -6,7 +8,7 @@ let desktopPackage = callPackage ./desktop.nix { inherit source; }; in
 stdenv.mkDerivation {
   pname = "cybexos-updater";
   version = lib.trim (builtins.readFile (source + /VERSION));
-  src = source;
+  src = installedSource;
   nativeBuildInputs = [ makeBinaryWrapper python3 ];
   dontBuild = true;
   installPhase = ''
@@ -19,7 +21,7 @@ stdenv.mkDerivation {
     # own copy in ~/.claude/skills, ~/.codex/skills or ~/.agents/skills with it.
     printf '%s\n' ${lib.escapeShellArg (lib.trim (builtins.readFile (source + /VERSION)))} > $out/share/cybexos/skill/VERSION
     cp -r assets/brand $out/share/cybexos/
-    ln -s ${source} $out/share/cybexos/source
+    ln -s ${installedSource} $out/share/cybexos/source
     cp lifecycle/bin/* installer/cybexos-install $out/bin/
     cp -r tests/lib $out/share/cybexos/
     cp -r tests/desktop-smoke $out/share/cybexos/
