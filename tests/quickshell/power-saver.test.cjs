@@ -210,7 +210,7 @@ assert(layer_rules["quickshell-blur"].enabled == ${value},
 test("an active power saver is sent again after a compositor reload", () => {
     const shell = fs.readFileSync(path.join(shellDir, "shell.qml"), "utf8");
     const settings = fs.readFileSync(path.join(shellDir, "Common/Settings.qml"), "utf8");
-    assert.match(shell, /event\.name === "configreloaded"\)\s*\n\s*Settings\.compositorReloaded\(\);/);
+    assert.match(shell, /event\.name !== "configreloaded"\)\s*return;\s*Settings\.compositorReloaded\(\);/);
     const hook = settings.slice(settings.indexOf("function compositorReloaded()"));
     assert.match(hook, /if \(!Activity\.powerSaver\)\s*\n\s*return;/,
         "nothing is sent while the saver is off");

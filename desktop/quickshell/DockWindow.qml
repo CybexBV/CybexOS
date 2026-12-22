@@ -92,6 +92,30 @@ PanelWindow {
     readonly property real fullWidth: drawnKeys.reduce((width, key) => width + itemGap
         + (key === "|" ? separatorSize : itemSize), padding * 2 - itemGap)
 
+    // Where the icons are once everything has settled, for the windows that
+    // come out of them and go into them.
+    readonly property string output: modelData.screen ? modelData.screen.name : ""
+    property string placedOn: ""
+    readonly property var places: ({
+        size: iconSize,
+        icons: DockHelpers.iconPlaces(keys, {
+            padding: padding, itemGap: itemGap, itemSize: itemSize, separatorSize: separatorSize,
+            iconSize: iconSize, dockHeight: dockHeight, offset: place.offset, lift: Theme.scaled(2), hidden: hidden
+        })
+    })
+    onPlacesChanged: tellPlaces()
+    onOutputChanged: tellPlaces()
+
+    function tellPlaces() {
+        if (placedOn !== "" && placedOn !== output)
+            WindowFlights.setDock(placedOn, null);
+        placedOn = output;
+        if (output !== "")
+            WindowFlights.setDock(output, places);
+    }
+
+    Component.onDestruction: if (placedOn !== "") WindowFlights.setDock(placedOn, null)
+
     // The hover layer owns pointer events; delegates use its position for
     // their highlights and labels too.
     readonly property point pointerAt: dockHover.hovered ? dockHover.point.position : Qt.point(-1, -1)
@@ -485,6 +509,8 @@ PanelWindow {
                             SequentialAnimation {
                                 id: catching
 
+                                // The window is on its way.
+                                PauseAnimation { duration: WindowFlights.drawn ? Theme.calm - Theme.quick : 0 }
                                 ParallelAnimation {
                                     NumberAnimation { target: item; property: "catchDepth"; to: Theme.scaled(6); duration: Theme.brief; easing.type: Easing.OutCubic }
                                     NumberAnimation { target: item; property: "catchScale"; to: 0.9; duration: Theme.brief; easing.type: Easing.OutCubic }

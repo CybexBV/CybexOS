@@ -173,8 +173,18 @@ Surface {
         Qt.callLater(() => resultList.positionViewAtBeginning());
     }
 
+    // The icon of a row, in the launcher's surface; null for one out of view.
+    function originOf(row): var {
+        const at = rows.indexOf(row);
+        const item = at !== -1 ? resultList.itemAtIndex(at) : null;
+        if (!item || !Launcher.screen)
+            return null;
+        const middle = item.mapToItem(null, Theme.scaled(14) + resultIconSize / 2, rowHeight / 2);
+        return { layer: "qs-launcher", output: Launcher.screen.name, x: middle.x, y: middle.y, size: resultIconSize };
+    }
+
     function activate(row, copyOnly): void {
-        LauncherProviders.activate(row, copyOnly === true);
+        LauncherProviders.activate(row, copyOnly === true, originOf(row));
     }
 
     function selectTab(providerId): void {

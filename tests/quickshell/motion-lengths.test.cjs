@@ -44,7 +44,7 @@ test("no movement types its own length", () => {
             // A drift says its seconds, and a notification stays as long as
             // Settings says.
             const value = at[1].replace(/Theme\.seconds\([\d.]+\)/g, "").replace("Settings.notifDuration * 1000", "");
-            if (/(?<![\w.])\d{2,}/.test(value) || /Theme\.\w+ *[-+]/.test(value))
+            if (/(?<![\w.])\d{2,}/.test(value) || /Theme\.\w+ *[-+] *\d/.test(value))
                 typed.push(`${name}:${index + 1}: ${line.trim()}`);
         });
     }

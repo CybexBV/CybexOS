@@ -508,8 +508,10 @@ ShellRoot {
         target: Hyprland
 
         function onRawEvent(event) {
-            if (event.name === "configreloaded")
-                Settings.compositorReloaded();
+            if (event.name !== "configreloaded")
+                return;
+            Settings.compositorReloaded();
+            WindowFlights.compositorReloaded();
         }
     }
 
