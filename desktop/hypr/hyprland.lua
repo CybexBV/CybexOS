@@ -21,7 +21,7 @@ package.path = source_dir .. "/?.lua;" .. source_dir .. "/?/init.lua;"
   .. user_dir .. "/?.lua;" .. user_dir .. "/?/init.lua;" .. package.path
 
 for _, module in ipairs({ "features", "monitors", "input", "input_preferences", "bindings", "keybinding_preferences", "keybinding_helpers", "keybinding_json", "looknfeel", "autostart", "early_wallpaper", "displays",
-    "workspaces", "workspace_model", "workspace_state", "workspace_layouts" }) do
+    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_light" }) do
   package.loaded[module] = nil
 end
 
@@ -90,6 +90,11 @@ hl.window_rule = native_window_rule
 local workspaces_ok, workspaces_error = pcall(require, "workspaces")
 if not workspaces_ok then _G.__cybexos_workspaces_error = tostring(workspaces_error)
 else _G.__cybexos_workspaces_error = nil end
+-- The light on a window's edge. It needs the plugin the module above loads, and
+-- nothing in it may keep windows from opening. Diagnose it with
+--   hyprctl repl 'return __cybexos_window_light_error'
+local light_ok, light_error = pcall(require, "window_light")
+_G.__cybexos_window_light_error = not light_ok and tostring(light_error) or nil
 
 -- The existing system-theme owner remains the trigger; titlebars consume its
 -- bounded JSON tokens and need no polling or compositor reload on theme edits.

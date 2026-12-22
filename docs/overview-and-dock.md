@@ -50,6 +50,10 @@ the focused app has a wider accent mark. The icons lift towards the pointer
 while the click targets stay still. Reduce motion, high contrast and power saver
 turn off the lift.
 
+An app you start breathes gently until its first window opens, for eight
+seconds at most, and then its dot grows in. Reduce motion and power saver keep
+the icon still.
+
 - Click an app to open it, switch to its last-used window, or cycle through
   its windows when one is already focused.
 - Middle-click opens a new window.

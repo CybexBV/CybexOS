@@ -26,6 +26,19 @@ import "Common/DockHelpers.js" as DockHelpers
 PanelWindow {
     id: root
 
+    // An icon 1.28 times as bright, with black still black. It exists only
+    // while it is active.
+    component BrighterCopy: Loader {
+        id: copy
+        required property Item original
+
+        sourceComponent: MultiEffect {
+            source: copy.original
+            contrast: 0.28
+            brightness: 0.14
+        }
+    }
+
     required property var modelData
 
     // Move only the images. Hit areas and running indicators stay put, even
@@ -392,32 +405,96 @@ PanelWindow {
                                 pressPoint: Qt.point(itemMouse.mouseX, itemMouse.mouseY)
                             }
 
-                            IconImage {
-                                id: appIcon
-                                visible: !item.separator
-                                anchors.centerIn: parent
-                                anchors.verticalCenterOffset: -Theme.scaled(2)
-                                    - Theme.scaled(5) * item.opticalProximity
-                                implicitSize: root.iconSize
-                                scale: root.lift && itemMouse.pressed ? 0.96 : 1 + 0.16 * item.opticalProximity
-                                asynchronous: true
-                                source: item.app ? Dock.iconFor(item.app) : ""
+                            // Launched, but no window yet: the icon breathes, a
+                            // little larger and brighter, one whole breath at a
+                            // time so it never stops halfway.
+                            readonly property bool starting: root.lift && !separator
+                                && Dock.starting.indexOf(modelData) !== -1
+                            onStartingChanged: {
+                                if (starting && !breath.running)
+                                    breath.start();
+                            }
+                            // False while the item is being made, whose first
+                            // values are no change to animate.
+                            property bool drawn: false
+                            Component.onCompleted: drawn = true
 
-                                Behavior on scale {
-                                    enabled: root.lift
-                                    NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
+                            ParallelAnimation {
+                                id: breath
+                                onFinished: {
+                                    if (item.starting)
+                                        breath.start();
                                 }
 
-                                Behavior on anchors.verticalCenterOffset {
-                                    enabled: root.lift
-                                    NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
+                                SequentialAnimation {
+                                    ScaleAnimator { target: iconBody; from: 1; to: 1.06; duration: 450; easing.type: Easing.InOutSine }
+                                    ScaleAnimator { target: iconBody; from: 1.06; to: 1; duration: 450; easing.type: Easing.InOutSine }
+                                }
+                                SequentialAnimation {
+                                    OpacityAnimator { target: brighter; from: 0; to: 1; duration: 450; easing.type: Easing.InOutSine }
+                                    OpacityAnimator { target: brighter; from: 1; to: 0; duration: 450; easing.type: Easing.InOutSine }
+                                }
+                            }
+
+                            Item {
+                                id: iconBody
+                                anchors.fill: parent
+                                readonly property bool brightens: card.gpuReady && (item.starting || breath.running)
+
+                                IconImage {
+                                    id: appIcon
+                                    visible: !item.separator
+                                    anchors.centerIn: parent
+                                    anchors.verticalCenterOffset: -Theme.scaled(2)
+                                        - Theme.scaled(5) * item.opticalProximity
+                                    implicitSize: root.iconSize
+                                    scale: root.lift && itemMouse.pressed ? 0.96 : 1 + 0.16 * item.opticalProximity
+                                    asynchronous: true
+                                    source: item.app ? Dock.iconFor(item.app) : ""
+
+                                    Behavior on scale {
+                                        enabled: root.lift
+                                        NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Behavior on anchors.verticalCenterOffset {
+                                        enabled: root.lift
+                                        NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                // Drawn once: only its opacity moves.
+                                BrighterCopy {
+                                    id: brighter
+                                    anchors.fill: appIcon
+                                    scale: appIcon.scale
+                                    opacity: 0
+                                    original: appIcon
+                                    active: iconBody.brightens
                                 }
                             }
 
                             // Running apps carry a dot; the focused one a wider,
                             // accent mark — the dock's live status mark.
                             Rectangle {
-                                visible: item.app !== null && item.app.running
+                                id: runningMark
+                                readonly property bool shown: item.app !== null && item.app.running
+                                visible: shown
+                                // It grows in when the app's first window opens.
+                                onShownChanged: {
+                                    if (shown && item.drawn && root.lift)
+                                        markGrow.restart();
+                                }
+
+                                ScaleAnimator {
+                                    id: markGrow
+                                    target: runningMark
+                                    from: 0
+                                    to: 1
+                                    duration: 260
+                                    easing.type: Easing.OutCubic
+                                }
+
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: Theme.scaled(1)

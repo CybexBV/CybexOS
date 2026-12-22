@@ -46,7 +46,7 @@ test("opticalEffects defaults on, normalizes cleanly, and stays searchable on Ap
 
     const settings = read("Common/Settings.qml");
     assert.match(settings, /property bool opticalEffects: defaults\.opticalEffects/);
-    assert.match(settings, /onOpticalEffectsChanged: scheduleSave\(\)/);
+    assert.match(settings, /onOpticalEffectsChanged: \{\s*scheduleSave\(\);\s*applyMotion\(\);/);
     assert.match(settings, /appearance:\s*\[[^\]]*"opticalEffects"/);
 
     const row = SearchData.ROWS.find(entry => entry.key === "opticalEffects");

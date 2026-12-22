@@ -71,6 +71,8 @@ Singleton {
         return names;
     }
     readonly property int count: entries.length
+    // Goes up with each arrival that isn't silenced: the bell's cue to swing.
+    property int rings: 0
     readonly property bool hasUrgent: entries.some(e => e.urgency === NotificationUrgency.Critical)
 
     // ---- the drawer collision rule (NotifPolicy.drawerRoute) ---------------
@@ -508,6 +510,8 @@ Singleton {
             }
         }
         const muted = Policy.quietReason(dnd, quietActive, snoozes, entry.sourceKey, arrived);
+        if (!muted)
+            rings++;
         const existing = toasts.some(item => item.key === entry.key);
         // Suppressed arrivals enter history only. Expiry never queues replay.
         if (muted || (notif && notif.lastGeneration)) {

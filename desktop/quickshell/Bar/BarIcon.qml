@@ -115,6 +115,12 @@ Rectangle {
     // per-module tile.
     property color restFill: "transparent"
 
+    // One short swing from the top of the mark, as a bell answers.
+    function swing() {
+        if (!Theme.reducedMotion)
+            swingAnimation.restart();
+    }
+
     signal clicked(real mouseX)
     signal middleClicked
     signal wheeled(int steps)
@@ -191,6 +197,16 @@ Rectangle {
         pressPoint: Qt.point(mouse.mouseX + mouse.x, mouse.mouseY + mouse.y)
     }
 
+    SequentialAnimation {
+        id: swingAnimation
+
+        RotationAnimator { target: glyphText; from: 0; to: 11; duration: 110; easing.type: Easing.OutSine }
+        RotationAnimator { target: glyphText; from: 11; to: -8; duration: 140; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: -8; to: 5; duration: 130; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: 5; to: -2; duration: 120; easing.type: Easing.InOutSine }
+        RotationAnimator { target: glyphText; from: -2; to: 0; duration: 120; easing.type: Easing.InOutSine }
+    }
+
     Row {
         id: content
         anchors.centerIn: parent
@@ -212,6 +228,7 @@ Rectangle {
                 size: root.glyphSize
                 symWeight: root.glyphWeight
                 color: root.fg
+                transformOrigin: Item.Top
             }
         }
 

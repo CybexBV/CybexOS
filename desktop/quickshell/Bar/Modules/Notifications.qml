@@ -19,6 +19,30 @@ BarModule {
     readonly property bool showsFocus: Notifs.dnd
         && !(root.host !== null && root.host.focusOnClockSide)
 
+    // A new notification swings the bell once and pops its mark. Focus, quiet
+    // hours and a snoozed sender keep it still.
+    Connections {
+        target: Notifs
+
+        function onRingsChanged() {
+            chip.swing();
+            if (Theme.reducedMotion)
+                return;
+            markPop.from = Notifs.count > 1 ? 1 : 0;
+            markPop.restart();
+        }
+    }
+
+    SequentialAnimation {
+        id: markPop
+        property real from: 0
+
+        PropertyAction { target: unreadMark; property: "scale"; value: markPop.from }
+        PauseAnimation { duration: 120 }
+        ScaleAnimator { target: unreadMark; from: markPop.from; to: 1.25; duration: 160; easing.type: Easing.OutCubic }
+        ScaleAnimator { target: unreadMark; from: 1.25; to: 1; duration: 100; easing.type: Easing.InOutSine }
+    }
+
     BarIcon {
         id: chip
 
@@ -43,6 +67,7 @@ BarModule {
         // The unread mark, ringed in the bar surface so it reads as sitting
         // on the bell rather than beside it. Urgency keeps the red identity.
         Rectangle {
+            id: unreadMark
             visible: Notifs.count > 0
             anchors.right: parent.right
             anchors.top: parent.top

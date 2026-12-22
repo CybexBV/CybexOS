@@ -119,7 +119,7 @@ function service(){
             notifPopupGroups:3,notifPopupPerGroup:3,notifFullscreen:'away',notifDuration:8,
             notifPosition:'top-right'},
         Screens:{focused:{name:'one'}},Quickshell:{screens:[{name:'one'}]},Qt:{callLater:fn=>{if(!queue.includes(fn))queue.push(fn);}},
-        entries:[],toasts:[],snoozes:[],burstEvents:[],heldGroups:{},fullscreenOutputs:[],dnd:false,quietActive:false,
+        entries:[],toasts:[],snoozes:[],burstEvents:[],heldGroups:{},fullscreenOutputs:[],dnd:false,quietActive:false,rings:0,
         localSerial:0,historyGeneration:0,historyProcess:{running:false},historyWrite:{stop(){}},fingerprintImage:()=>'',
         I18n:{tr:s=>s},queue,
         // The drawer collision rule: closed unless a test opens it.

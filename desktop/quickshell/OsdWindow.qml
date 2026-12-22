@@ -71,8 +71,33 @@ PanelWindow {
         }
     }
 
+    // At the end of the volume range the pill gives 3 px in the direction
+    // pushed and settles, once per key press.
+    property real give: 0
+
+    SequentialAnimation {
+        id: limitNudge
+        property int direction: 1
+
+        NumberAnimation { target: root; property: "give"; to: 3 * limitNudge.direction; duration: 73; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "give"; to: -limitNudge.direction; duration: 73; easing.type: Easing.InOutSine }
+        NumberAnimation { target: root; property: "give"; to: 0; duration: 74; easing.type: Easing.OutSine }
+    }
+
+    Connections {
+        target: Osd
+
+        function onAtLimit(direction) {
+            if (Theme.reducedMotion || limitNudge.running)
+                return;
+            limitNudge.direction = direction;
+            limitNudge.start();
+        }
+    }
+
     RectangularShadow {
         visible: !Theme.glassActive
+        transform: Translate { x: root.give }
         x: pill.x
         y: pill.y
         width: pill.width
@@ -89,6 +114,8 @@ PanelWindow {
         id: pill
 
         x: root.pad
+        // A transform, so the input region stays where it is.
+        transform: Translate { x: root.give }
         // Reduced motion keeps the pill where it rests, so a fade-out never
         // starts with a jump.
         y: root.pad + (Osd.active || Theme.reducedMotion ? 0 : root.atTop ? -16 : 16)
@@ -236,6 +263,7 @@ PanelWindow {
                     Media.stepVolume(steps * 0.05);
                     Osd.showPlayer();
                 } else if (root.volumeKind) {
+                    Osd.pushVolume(steps > 0 ? 1 : -1);
                     if (root.audio)
                         root.audio.volume = Format.clamp01(root.audio.volume + steps * 0.05);
                 } else if (SysInfo.brightness < 0) {

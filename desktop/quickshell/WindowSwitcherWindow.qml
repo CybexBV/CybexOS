@@ -199,7 +199,65 @@ PanelWindow {
                     currentIndex: WindowSwitcher.selectedIndex
                     model: WindowSwitcher.items
 
-                    onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                    highlightFollowsCurrentItem: false
+
+                    // The accent frame glides to the next window. It is one item
+                    // above the cards rather than a border on each, and a strip
+                    // longer than the screen scrolls along at the same pace.
+                    property real frameX: currentIndex * (stage.cardWidth + stage.cardGap)
+
+                    Behavior on frameX {
+                        enabled: !Theme.reducedMotion
+                        NumberAnimation {
+                            duration: 170
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.easeOutCurve
+                        }
+                    }
+
+                    NumberAnimation {
+                        id: follow
+                        target: filmstrip
+                        property: "contentX"
+                        duration: 170
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.easeOutCurve
+                    }
+
+                    onCurrentIndexChanged: {
+                        follow.stop();
+                        const from = contentX;
+                        positionViewAtIndex(currentIndex, ListView.Contain);
+                        if (Theme.reducedMotion || !stage.capturesReady || contentX === from)
+                            return;
+                        follow.to = contentX;
+                        contentX = from;
+                        follow.from = from;
+                        follow.start();
+                    }
+
+                    Rectangle {
+                        visible: filmstrip.count > 0 && Theme.opticalEffects
+                        z: -1
+                        x: filmstrip.frameX - 3
+                        y: -3
+                        width: stage.cardWidth + 6
+                        height: stage.cardHeight + 6
+                        radius: Theme.rowRadius + 5
+                        color: Theme.accentAlpha(Theme.dark ? 0.24 : 0.16)
+                    }
+
+                    Rectangle {
+                        visible: filmstrip.count > 0
+                        z: 2
+                        x: filmstrip.frameX
+                        width: stage.cardWidth
+                        height: stage.cardHeight
+                        radius: Theme.rowRadius + 2
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Theme.accent
+                    }
 
                     delegate: Item {
                         id: card
@@ -212,22 +270,13 @@ PanelWindow {
                         height: stage.cardHeight
 
                         Rectangle {
-                            visible: card.chosen && Theme.opticalEffects
-                            anchors.fill: parent
-                            anchors.margins: -3
-                            z: -1
-                            radius: Theme.rowRadius + 5
-                            color: Theme.accentAlpha(Theme.dark ? 0.24 : 0.16)
-                        }
-
-                        Rectangle {
                             anchors.fill: parent
                             radius: Theme.rowRadius + 2
                             color: card.chosen ? Theme.chipHover : Theme.chip
-                            border.width: card.chosen ? 2 : Theme.cardEdgeWidth
-                            border.color: card.chosen ? Theme.accent : Theme.cardEdge
+                            border.width: Theme.cardEdgeWidth
+                            border.color: Theme.cardEdge
 
-                            Behavior on border.color {
+                            Behavior on color {
                                 ColorAnimation { duration: Theme.chipFadeDuration }
                             }
 

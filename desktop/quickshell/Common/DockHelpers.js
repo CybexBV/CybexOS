@@ -106,7 +106,8 @@ function mostRecent(addresses, recent) {
 // windows in a stable order (for cycling) and the most recent one (for a
 // plain click).
 //
-//   windows: [{ address, appId, entryId }]   (Hyprland toplevel order)
+//   windows: [{ address, appId, entryId, arriving }]   (Hyprland toplevel
+//            order; one that is arriving waits until it is known whose it is)
 //   pins:    [entryId]
 //   recent:  [address]  most recently focused first
 function groupApps(windows, pins, recent) {
@@ -118,7 +119,7 @@ function groupApps(windows, pins, recent) {
         order.push(key);
     });
     ((Array.isArray(windows) || windows instanceof Array) ? windows : []).forEach(function(window) {
-        if (!window || !window.address || isShellWindow(window.appId))
+        if (!window || !window.address || window.arriving || isShellWindow(window.appId))
             return;
         var key = appKey(window.entryId, window.appId, window.address);
         var group = groups[key];
@@ -142,6 +143,20 @@ function groupApps(windows, pins, recent) {
         group.running = group.windows.length > 0;
         group.recent = mostRecent(group.windows, recent);
         return group;
+    });
+}
+
+// Launched apps whose icon still waits for the first window: `keys` without
+// those that have one now, or that left the dock. An app that was already
+// running may only show the window it has, so it never waits.
+function stillStarting(keys, apps) {
+    var waiting = {};
+    ((Array.isArray(apps) || apps instanceof Array) ? apps : []).forEach(function(app) {
+        if (app && !app.running)
+            waiting[app.key] = true;
+    });
+    return ((Array.isArray(keys) || keys instanceof Array) ? keys : []).filter(function(key, index, all) {
+        return waiting[key] === true && all.indexOf(key) === index;
     });
 }
 
@@ -304,6 +319,7 @@ var exported = {
     appKey: appKey,
     mostRecent: mostRecent,
     groupApps: groupApps,
+    stillStarting: stillStarting,
     clickAction: clickAction,
     pin: pin,
     unpin: unpin,

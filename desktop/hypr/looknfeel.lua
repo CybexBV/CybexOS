@@ -72,6 +72,18 @@ local function persisted_reduced_motion()
   return contents:match('[,{]%s*"reducedMotion"%s*:%s*(%a+)') == "true"
 end
 
+-- Settings -> Appearance -> Optical effects, which High contrast turns off
+-- too: whether opened windows get their light (window_light.lua). Read the same
+-- way; the shell applies a change through `hyprctl eval`.
+local function persisted_optical_effects()
+  local contents = read_shell_json(false)
+  if not contents then return true end
+  return contents:match('[,{]%s*"opticalEffects"%s*:%s*(%a+)') ~= "false"
+    and contents:match('[,{]%s*"highContrast"%s*:%s*(%a+)') ~= "true"
+end
+function cybexos_optical_effects(enabled) _G.__cybexos_optical_effects = enabled == true end
+cybexos_optical_effects(persisted_optical_effects())
+
 hl.config({
   general = {
     gaps_in = 5,
@@ -322,7 +334,9 @@ hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOu
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.5, bezier = "linear", style = "popin 87%" })
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.8, bezier = "easeOutQuint" })
 hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "cybexEnter" })
-hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
+-- The border is one flat colour, so turning its gradient would repaint every
+-- opened and focused window for nearly a second with nothing to see.
+hl.animation({ leaf = "borderangle", enabled = false })
 hl.animation({ leaf = "fade", enabled = true, speed = 2.2, bezier = "cybexEnter" })
 hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })

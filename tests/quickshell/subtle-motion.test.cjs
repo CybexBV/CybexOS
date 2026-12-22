@@ -1,0 +1,193 @@
+// The small one-shot animations: the light on a window's edge
+// (desktop/hypr/window_light.lua and the titlebars plugin), the dock icon that
+// waits for its window, the bell, the charger, the volume limit and the
+// workspace marks. What they share: each plays once and stops, and nothing
+// moves under Reduce motion.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { shellDir, load } = require("./shell.cjs");
+const { luaBinary } = require("./keybindings-support.cjs");
+
+const hypr = path.resolve(shellDir, "../hypr");
+const read = relative => fs.readFileSync(path.join(shellDir, relative), "utf8");
+const D = load("DockHelpers.js");
+
+// Runs `driver` after window_light.lua, with an `hl` double whose plugin
+// records every light it is asked for.
+function windowLight(driver) {
+    const lua = luaBinary();
+    assert.ok(lua, "Lua is required: run these tests through nix develop");
+    const result = spawnSync(lua, ["-"], { encoding: "utf8", input: `
+package.path = ${JSON.stringify(hypr)} .. "/?.lua;" .. package.path
+local played, listeners, timers, removed, clock = {}, {}, {}, 0, 1000
+local plugins = { { name = "hyprbars" } }
+local config = {
+  ["group.col.border_active"] = { colors = { "0xff52b4ff" }, angle = 0 },
+  ["general.col.inactive_border"] = { colors = { "0xff2a2e37" }, angle = 0 },
+}
+os.time = function() return clock end
+local bars = { light = function(spec) played[#played + 1] = spec; return true end }
+hl = { plugin = setmetatable({}, { __index = function(_, key)
+    assert(key == "hyprbars" and #plugins > 0, "plugin namespace read before the native registry")
+    return bars
+  end }),
+  get_loaded_plugins = function() return plugins end,
+  get_config = function(key) return config[key] end,
+  timer = function(callback, options) assert(options.type == "oneshot"); timers[#timers + 1] = callback end,
+  on = function(event, callback)
+    listeners[event] = callback
+    return { remove = function() removed = removed + 1 end }
+  end }
+local function window(changes)
+  local value = { address = "0x1", mapped = true, hidden = false, active = false, size = { x = 900, y = 600 } }
+  for key, entry in pairs(changes or {}) do value[key] = entry end
+  return value
+end
+local function urgent(value)
+  listeners["window.urgent"](value)
+  while #timers > 0 do table.remove(timers, 1)() end
+end
+local light = require("window_light")
+${driver}
+print("LIGHT_OK")
+` });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(result.stdout, /LIGHT_OK/);
+}
+
+test("an opened window gets one light in the theme's accent, brighter on a dark desktop", () => {
+    windowLight(`
+listeners["window.open"](window())
+assert(#played == 1 and played[1].effect == "open" and played[1].window.address == "0x1")
+assert(played[1].edge == "rgba(90cfffff)", played[1].edge)
+assert(played[1].glow == "rgba(52b4ff43)", played[1].glow)
+config["general.col.inactive_border"] = { colors = { "0xffd0d4dc" } }
+config["group.col.border_active"] = { colors = { "0xff0a66c2" } }
+listeners["window.open"](window())
+assert(played[2].edge == "rgba(0a66c2ff)", "a light desktop keeps the accent itself")
+config = {}
+listeners["window.open"](window())
+assert(played[3].glow == "rgba(52b4ff43)", "without a theme the vendor accent lights")
+`);
+});
+
+test("windows too small, hidden or gone, and Optical effects off, stay plain", () => {
+    windowLight(`
+listeners["window.open"](window({ size = { x = 120, y = 400 } }))
+listeners["window.open"](window({ size = { x = 400, y = 60 } }))
+listeners["window.open"](window({ hidden = true }))
+listeners["window.open"](window({ mapped = false }))
+light.opened(nil)
+__cybexos_optical_effects = false
+listeners["window.open"](window())
+urgent(window())
+assert(#played == 0)
+__cybexos_optical_effects = true
+listeners["window.open"](window())
+assert(#played == 1)
+`);
+});
+
+test("without the plugin, or with one that has no light, windows simply open", () => {
+    windowLight(`
+bars.light = nil
+assert(light.opened(window()) == false)
+plugins = {}
+assert(light.opened(window()) == false and light.asked(window()) == false)
+`);
+});
+
+test("only a window left waiting asks for attention, and not again within four seconds", () => {
+    windowLight(`
+urgent(window({ active = true }))
+assert(#played == 0, "an app that is being focused is marked urgent on the way")
+urgent(window())
+assert(#played == 1 and played[1].effect == "attention" and played[1].edge == "rgba(ffc266ff)" and played[1].glow == nil)
+clock = clock + 3
+urgent(window())
+assert(#played == 1)
+urgent(window({ address = "0x2" }))
+assert(#played == 2, "another window has its own say")
+clock = clock + 4
+urgent(window())
+assert(#played == 3)
+-- A reload loads the module again; the old subscriptions go.
+package.loaded.window_light = nil
+require("window_light")
+assert(removed == 2)
+`);
+});
+
+test("the plugin offers the light, and the border no longer turns an invisible gradient", () => {
+    const patch = fs.readFileSync(path.join(hypr, "titlebars-native-057.patch"), "utf8");
+    assert.match(patch, /addLuaFunction\(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua\)/);
+    assert.match(patch, /appName\.cpp cybexosLight\.cpp\)/);
+    // Finished, it draws nothing and asks for no frame.
+    assert.match(patch, /if \(!m_progress \|\| !m_progress->isBeingAnimated\(\)\)\n\+    return;/);
+    const look = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8");
+    assert.match(look, /leaf = "borderangle", enabled = false/);
+    const entry = fs.readFileSync(path.join(hypr, "hyprland.lua"), "utf8");
+    assert.match(entry, /pcall\(require, "window_light"\)/);
+    assert.ok(entry.indexOf('pcall(require, "workspaces")') < entry.indexOf('pcall(require, "window_light")'),
+        "workspaces.lua loads the plugin first");
+});
+
+test("Settings sends Reduce motion and Optical effects to the compositor together", () => {
+    const settings = read("Common/Settings.qml");
+    assert.match(settings, /if \(typeof applyMotion === "function"\)\s+applyMotion\(\);/, "also once the file is read");
+    const expression = settings.match(/readonly property string motionCommand: ([^]*?)\n    property/)[1];
+    const command = (reducedMotion, opticalEffects, highContrast) =>
+        new Function("reducedMotion", "opticalEffects", "highContrast", `return ${expression};`)(
+            reducedMotion, opticalEffects, highContrast);
+    assert.equal(command(false, true, false), "cybexos_reduced_motion(false); "
+        + "if cybexos_optical_effects then cybexos_optical_effects(true) end");
+    assert.match(command(true, true, true), /^cybexos_reduced_motion\(true\);.*cybexos_optical_effects\(false\) end$/);
+    assert.match(command(false, false, false), /cybexos_optical_effects\(false\) end$/);
+});
+
+test("a launched app waits in the dock only until its first window", () => {
+    const app = (key, running) => ({ key, running });
+    const apps = [app("app:kitty", false), app("app:folio", true)];
+    assert.deepEqual(D.stillStarting(["app:kitty", "app:folio", "app:gone", "app:kitty"], apps), ["app:kitty"]);
+    assert.deepEqual(D.stillStarting(["app:kitty"], [app("app:kitty", true)]), []);
+    assert.deepEqual(D.stillStarting(undefined, undefined), []);
+    const dock = read("Common/Dock.qml");
+    assert.match(dock, /id: startingTimeout\s+interval: 8000\s+onTriggered: root\.starting = \[\]/);
+    assert.match(read("Common/Pointer.qml"), /Quickshell\.execDetached\(context\);\s+launched\(/);
+});
+
+test("the volume keys and the shell agree on the events", () => {
+    const bindings = fs.readFileSync(path.join(hypr, "bindings.lua"), "utf8");
+    const osd = read("Common/Osd.qml");
+    for (const event of ["cybexos-volume-up", "cybexos-volume-down"]) {
+        assert.ok(bindings.includes(`"${event}"`), event);
+        assert.ok(osd.includes(`"${event}"`), event);
+    }
+    const body = osd.match(/function pushVolume\(direction\) \{([^]*?)\n    \}/)[1];
+    const push = (volume, direction) => {
+        const seen = [];
+        new Function("sink", "show", "active", "atLimit", "direction", body)(
+            { audio: { volume } }, kind => seen.push(kind), true, way => seen.push(way), direction);
+        return seen;
+    };
+    assert.deepEqual(push(1, 1), ["volume", 1]);
+    assert.deepEqual(push(0, -1), ["volume", -1]);
+    assert.deepEqual(push(0.95, 1), [], "a real change shows itself");
+    assert.deepEqual(push(1, -1), []);
+});
+
+test("nothing loops: every one of these plays once, and none under Reduce motion", () => {
+    for (const file of ["Bar/BarIcon.qml", "Bar/BarChip.qml", "Bar/Modules/Notifications.qml",
+        "Bar/Modules/Battery.qml", "Bar/Workspaces.qml", "OsdWindow.qml", "WindowSwitcherWindow.qml", "DockWindow.qml"])
+        assert.doesNotMatch(read(file), /Animation\.Infinite/, file);
+    assert.match(read("Bar/BarIcon.qml"), /function swing\(\) \{\s+if \(!Theme\.reducedMotion\)/);
+    assert.match(read("Bar/BarChip.qml"), /function sweep\(\) \{\s+if \(!Theme\.opticalEffects\)\s+return;/);
+    assert.match(read("Bar/BarChip.qml"), /onFinished: sweepLoader\.active = false/);
+    assert.match(read("Bar/Workspaces.qml"), /urgent && !focused && !Theme\.reducedMotion/);
+    assert.match(read("OsdWindow.qml"), /if \(Theme\.reducedMotion \|\| limitNudge\.running\)\s+return;/);
+    assert.match(read("DockWindow.qml"), /readonly property bool starting: root\.lift/);
+    assert.match(read("WindowSwitcherWindow.qml"), /Behavior on frameX \{\s+enabled: !Theme\.reducedMotion/);
+});

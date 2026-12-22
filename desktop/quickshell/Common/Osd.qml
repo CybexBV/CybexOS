@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 
 // Volume / brightness OSD state (design t3, shape 3a). One instance for
 // both meters: a new key swaps the pill's content in place instead of
@@ -67,6 +68,33 @@ Singleton {
             return;
         kind = k;
         linger.restart();
+    }
+
+    // The level is at one end of its range and was pushed further: +1 at the
+    // top, -1 at the bottom. The pill shows and gives a little.
+    signal atLimit(int direction)
+
+    function pushVolume(direction) {
+        const audio = sink && sink.audio ? sink.audio : null;
+        if (!audio || (direction > 0 ? audio.volume < 0.995 : audio.volume > 0.005))
+            return;
+        show("volume");
+        if (active)
+            atLimit(direction);
+    }
+
+    // The volume keys, from desktop/hypr/bindings.lua.
+    Connections {
+        target: Hyprland
+
+        function onRawEvent(event) {
+            if (event.name !== "custom")
+                return;
+            if (event.data === "cybexos-volume-up")
+                root.pushVolume(1);
+            else if (event.data === "cybexos-volume-down")
+                root.pushVolume(-1);
+        }
     }
 
     // brightness-control pings this over IPC after brightnessctl runs:

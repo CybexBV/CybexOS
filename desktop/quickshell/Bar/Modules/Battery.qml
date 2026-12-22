@@ -20,6 +20,25 @@ BarModule {
     readonly property bool low: !Battery.pluggedIn
         && level <= Settings.modOpts.batt.warnAt
 
+    // The charger just went in: one pass of light through the chip. UPower's
+    // first readings after login are not that.
+    property bool settled: false
+
+    Timer {
+        interval: 3000
+        running: Battery.isLaptop
+        onTriggered: root.settled = true
+    }
+
+    Connections {
+        target: Battery
+
+        function onPluggedInChanged() {
+            if (Battery.pluggedIn && root.settled)
+                chip.sweep();
+        }
+    }
+
     BarChip {
         id: chip
 

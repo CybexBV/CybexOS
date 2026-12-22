@@ -1,9 +1,10 @@
 --- a/main.cpp
 +++ b/main.cpp
-@@ -22,0 +23,2 @@
+@@ -22,0 +23,3 @@
 +#include "cybexosBuildId.hpp"
++#include "cybexosLight.hpp"
 +
-@@ -142,0 +145,13 @@
+@@ -142,0 +146,13 @@
 +// Configuration/theme hooks can replace the complete button set without
 +// accumulating duplicates or retaining textures from the previous theme.
 +static int clearOmarchyFloatingLuaButtons(lua_State *L) {
@@ -17,16 +18,22 @@
 +  return 0;
 +}
 +
-@@ -143,0 +159,5 @@
+@@ -143,0 +160,5 @@
 +  // A Nixpkgs rebuild may keep the source/API hash while changing
 +  // the executable ABI. Never enter plugin state against another ELF build.
 +  if (cybexosHyprlandBuildId() != CYBEXOS_HYPRLAND_BUILD_ID)
 +    throw std::runtime_error("[hyprbars] Nixpkgs Hyprland build ID mismatch; rebuild native titlebars");
 +
-@@ -228,0 +249 @@
+@@ -228,0 +250,2 @@
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "clear_buttons", ::clearOmarchyFloatingLuaButtons);
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua);
+@@ -249,0 +273 @@
++  cybexosLightExit();
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
+@@ -11 +11 @@
+-set(SRC main.cpp barDeco.cpp BarPassElement.cpp appName.cpp)
++set(SRC main.cpp barDeco.cpp BarPassElement.cpp appName.cpp cybexosLight.cpp)
 @@ -20,0 +21,4 @@
 +if(NOT CYBEXOS_HYPRLAND_BUILD_ID MATCHES "^[0-9a-f]+$")
 +  message(FATAL_ERROR "CYBEXOS_HYPRLAND_BUILD_ID must identify the installed Nixpkgs Hyprland executable")
@@ -79,3 +86,345 @@
 +  }, &result);
 +  return result; // No build ID is a mismatch too.
 +}
+--- /dev/null
++++ b/cybexosLight.hpp
+@@ -0,0 +1,55 @@
++// Cybex OS window light. SPDX-License-Identifier: MIT
++//
++// hl.plugin.hyprbars.light({ window = , effect = , edge = , glow = }) plays one
++// short effect on a window's edge, then draws and repaints nothing at all:
++//   "open"       a light runs once round the edge while a soft glow outside it
++//                swells and fades
++//   "attention"  the edge breathes twice
++// Hyprland's own borderangle and glow can't do this: they are global, start
++// again on every focus change, and glow inwards.
++#pragma once
++
++#define WLR_USE_UNSTABLE
++
++#include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
++#include <hyprland/src/render/WindowRenderPresentation.hpp>
++#include <hyprland/src/helpers/AnimatedVariable.hpp>
++#include <hyprland/src/helpers/Color.hpp>
++
++struct lua_State;
++
++class CCybexosLight : public IHyprWindowDecoration {
++public:
++  enum class eEffect : uint8_t { OPEN, ATTENTION };
++
++  CCybexosLight(PHLWINDOW);
++  virtual ~CCybexosLight() = default;
++
++  void play(eEffect effect, const CHyprColor &edge, const CHyprColor &glow);
++
++  virtual SDecorationPositioningInfo getPositioningInfo() override;
++  virtual void onPositioningReply(const SDecorationPositioningReply &) override {}
++  virtual void draw(Render::CRenderContext &, PHLMONITOR, const float &a, const Render::SWindowRenderPresentation &) override;
++  virtual eDecorationType getDecorationType() override { return DECORATION_CUSTOM; }
++  virtual void updateWindow(PHLWINDOW) override {}
++  virtual void damageEntire() override {}
++  virtual eDecorationLayer getDecorationLayer() override { return DECORATION_LAYER_OVER; }
++  virtual uint64_t getDecorationFlags() override { return DECORATION_NON_SOLID; }
++  virtual std::string getDisplayName() override { return "Cybex OS Light"; }
++
++private:
++  // The outer edge of the window's border, in global coordinates.
++  CBox outerBox(const PHLWINDOW &, const Render::SWindowRenderPresentation &) const;
++  void damage();
++  void damageRing(const CBox &outer) const;
++
++  PHLWINDOWREF m_pWindow;
++  PHLANIMVAR<float> m_progress;
++  eEffect m_effect = eEffect::OPEN;
++  CHyprColor m_edge, m_glow;
++  CBox m_lastDrawn; // a window that moved since leaves no trace of the light
++};
++
++// hl.plugin.hyprbars.light
++int cybexosLightLua(lua_State *);
++void cybexosLightExit();
+--- /dev/null
++++ b/cybexosLight.cpp
+@@ -0,0 +1,281 @@
++// Cybex OS window light. SPDX-License-Identifier: MIT
++#include "cybexosLight.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <numbers>
++#include <string>
++
++#include <hyprland/src/animation/AnimationManager.hpp>
++#include <hyprland/src/config/ConfigValue.hpp>
++#include <hyprland/src/config/lua/bindings/LuaBindingsInternal.hpp>
++#include <hyprland/src/config/lua/types/LuaConfigColor.hpp>
++#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
++#include <hyprland/src/desktop/view/window/Window.hpp>
++#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
++#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/render/pass/BorderPassElement.hpp>
++#include <hyprutils/animation/AnimationConfig.hpp>
++
++#include "globals.hpp"
++
++extern "C" {
++#include <lauxlib.h>
++#include <lua.h>
++}
++
++namespace {
++constexpr int GLOW_RANGE = 18; // px outside the border; past the 10 px gap it is as good as gone
++constexpr float OPEN_MS = 1110.F, ATTENTION_MS = 1700.F;
++
++float span(float ms, float from, float length) { return std::clamp((ms - from) / length, 0.F, 1.F); }
++float smooth(float t) { return t * t * (3.F - 2.F * t); }
++
++// Everything the light needs at one moment of an effect.
++struct SFrame {
++  float edge = 0.F; // opacity of the light on the edge
++  float turn = 0.F; // how far it has run round, 0 to 1
++  float glow = 0.F; // opacity of the glow outside
++};
++
++SFrame frameAt(CCybexosLight::eEffect effect, float progress) {
++  if (progress <= 0.F || progress >= 1.F)
++    return {};
++  if (effect == CCybexosLight::eEffect::ATTENTION) {
++    const float breath = std::sin(progress * 2.F * std::numbers::pi_v<float>);
++    return {.edge = .9F * breath * breath};
++  }
++  const float ms = progress * OPEN_MS;
++  const float turn = span(ms, 40.F, 950.F), swell = span(ms, 60.F, 1050.F);
++  return {
++      .edge = std::min(span(turn, 0.F, .12F), 1.F - span(turn, .7F, .3F)),
++      .turn = smooth(turn),
++      .glow = swell < .28F ? smooth(swell / .28F) : 1.F - smooth((swell - .28F) / .72F),
++  };
++}
++
++// The animations' own timing. Hyprland's linear curve: frameAt() shapes it.
++SP<Hyprutils::Animation::SAnimationPropertyConfig> timing(CCybexosLight::eEffect effect) {
++  static Hyprutils::Animation::CAnimationConfigTree tree;
++  if (!tree.nodeExists("open")) {
++    tree.createNode("open");
++    tree.setConfigForNode("open", 1, OPEN_MS / 100.F, "linear");
++    tree.createNode("attention");
++    tree.setConfigForNode("attention", 1, ATTENTION_MS / 100.F, "linear");
++  }
++  return tree.getConfig(effect == CCybexosLight::eEffect::OPEN ? "open" : "attention");
++}
++
++int borderOf(const PHLWINDOW &window) { return window->presentation().borderSize(); }
++
++// Hyprland's shadow shader, coloured, all outside the window's border. The
++// shader cuts out the client's surface alone, so each quarter is drawn with
++// that cut-out moved outwards over the border and, at the top, over a titlebar.
++// It is drawn above the window, whose glass then never picks it up.
++class CCybexosLightGlow : public IPassElement {
++public:
++  struct SData {
++    PHLWINDOWREF window;
++    CBox box; // outside the glow, in monitor-local logical coordinates
++    double border = 0, bar = 0; // thickness round the surface, and height above it
++    float round = 0.F, roundingPower = 2.F, a = 1.F;
++    CHyprColor color;
++    Render::SWindowRenderPresentation presentation;
++  };
++
++  CCybexosLightGlow(SData &&data) : m_data(std::move(data)) {}
++
++  virtual std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
++    const auto MONITOR = ctx.m_data.pMonitor.lock();
++    if (!MONITOR || !m_data.window)
++      return {};
++    const auto SCALE = MONITOR->m_scale;
++    const CBox BOX = m_data.box.copy().scale(SCALE).round();
++    const double LEFT = std::round(BOX.w / 2), TOP = std::round(BOX.h / 2);
++    const auto PREVIOUS = ctx.m_data.currentWindow;
++    const CRegion DAMAGE = ctx.m_data.damage.copy();
++    ctx.m_data.currentWindow = m_data.window;
++    g_pHyprRenderer->disableScissor();
++    for (const bool RIGHT : {false, true})
++      for (const bool BOTTOM : {false, true}) {
++        ctx.m_data.damage = DAMAGE.copy().intersect(CBox{BOX.x + (RIGHT ? LEFT : 0), BOX.y + (BOTTOM ? TOP : 0), RIGHT ? BOX.w - LEFT : LEFT, BOTTOM ? BOX.h - TOP : TOP});
++        auto moved = m_data.presentation;
++        moved.floatingOffset.x += RIGHT ? m_data.border : -m_data.border;
++        moved.floatingOffset.y += BOTTOM ? m_data.border : -m_data.border - m_data.bar;
++        g_pHyprRenderer->drawShadow(ctx, BOX, m_data.round * SCALE, m_data.roundingPower, GLOW_RANGE * SCALE, Config::CGradientValueData{m_data.color}, m_data.a, moved);
++      }
++    ctx.m_data.damage = DAMAGE;
++    ctx.m_data.currentWindow = PREVIOUS;
++    return {};
++  }
++
++  virtual bool needsLiveBlur(Render::CRenderContext &) override { return false; }
++  virtual bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
++  virtual std::optional<CBox> boundingBox(Render::CRenderContext &) override { return m_data.box; }
++  virtual const char *passName() override { return "CCybexosLightGlow"; }
++  virtual ePassElementType type() override { return EK_CUSTOM; }
++
++private:
++  SData m_data;
++};
++} // namespace
++
++CCybexosLight::CCybexosLight(PHLWINDOW window) : IHyprWindowDecoration(window), m_pWindow(window) {}
++
++SDecorationPositioningInfo CCybexosLight::getPositioningInfo() {
++  // Takes no room and claims none: play() repaints the light's own ring.
++  SDecorationPositioningInfo info;
++  info.policy = DECORATION_POSITION_ABSOLUTE;
++  info.edges = DECORATION_EDGE_TOP | DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_RIGHT;
++  return info;
++}
++
++void CCybexosLight::play(eEffect effect, const CHyprColor &edge, const CHyprColor &glow) {
++  damage();
++  m_effect = effect;
++  m_edge = edge;
++  m_glow = glow;
++  Animation::mgr()->createAnimation(0.F, m_progress, timing(effect), m_pWindow.lock(), AVARDAMAGE_NONE);
++  m_progress->setUpdateCallback([this](auto) { damage(); });
++  *m_progress = 1.F;
++}
++
++CBox CCybexosLight::outerBox(const PHLWINDOW &window, const Render::SWindowRenderPresentation &presentation) const {
++  static auto PBORDERPART = CConfigValue<Config::INTEGER>("decoration:border_part_of_window");
++  CBox box = g_pDecorationPositioner->getBoxWithIncludedDecos(window);
++  if (!*PBORDERPART)
++    box.expand(borderOf(window));
++  return box.translate(presentation.workspaceOffset + presentation.floatingOffset);
++}
++
++void CCybexosLight::damageRing(const CBox &outer) const {
++  if (outer.empty())
++    return;
++  const int OUTSIDE = m_effect == eEffect::OPEN ? GLOW_RANGE + 2 : 2;
++  const auto WINDOW = m_pWindow.lock();
++  CRegion ring{outer.copy().expand(OUTSIDE)};
++  // Of the window itself only its rounded corners: wherever a glass window is
++  // repainted, Hyprland blurs what lies behind it again.
++  const CBox INNER = outer.copy().expand(-borderOf(WINDOW));
++  const double CORNER = std::ceil(WINDOW->presentation().rounding());
++  ring.subtract(CBox{INNER.x + CORNER, INNER.y, INNER.w - 2 * CORNER, INNER.h});
++  ring.subtract(CBox{INNER.x, INNER.y + CORNER, INNER.w, INNER.h - 2 * CORNER});
++  g_pHyprRenderer->damageRegion(ring);
++}
++
++void CCybexosLight::damage() {
++  const auto WINDOW = m_pWindow.lock();
++  if (!validMapped(WINDOW) || !g_pHyprRenderer->shouldRenderWindow(WINDOW))
++    return;
++  const CBox NOW = outerBox(WINDOW, WINDOW->presentation().renderPresentation());
++  if (NOW != m_lastDrawn)
++    damageRing(m_lastDrawn);
++  damageRing(NOW);
++}
++
++void CCybexosLight::draw(Render::CRenderContext &ctx, PHLMONITOR monitor, const float &a, const Render::SWindowRenderPresentation &presentation) {
++  if (!m_progress || !m_progress->isBeingAnimated())
++    return;
++  const auto WINDOW = m_pWindow.lock();
++  if (!validMapped(WINDOW) || !WINDOW->m_ruleApplicator->decorate().valueOrDefault())
++    return;
++  const auto FRAME = frameAt(m_effect, m_progress->value());
++  const int BORDER = borderOf(WINDOW);
++  const CBox OUTER = outerBox(WINDOW, presentation);
++  if (BORDER <= 0 || OUTER.w <= 2 * BORDER || OUTER.h <= 2 * BORDER)
++    return;
++  m_lastDrawn = OUTER;
++
++  // As Hyprland rounds the border's outside.
++  const float ROUND = WINDOW->presentation().rounding(), POWER = WINDOW->presentation().roundingPower();
++  const float OUTERROUND = ROUND > 0 ? ROUND + BORDER - BORDER * (std::numbers::sqrt2_v<float> - 1.F) * std::max(2.F - POWER, 0.F) : 0.F;
++  const CBox LOCAL = OUTER.copy().translate(-monitor->m_position);
++
++  if (FRAME.glow > .004F && m_glow.a > 0.F) {
++    const CBox SURFACE = WINDOW->getWindowMainSurfaceBox().translate(presentation.workspaceOffset + presentation.floatingOffset);
++    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CCybexosLightGlow>(CCybexosLightGlow::SData{
++                                                   .window = m_pWindow,
++                                                   .box = LOCAL.copy().expand(GLOW_RANGE),
++                                                   .border = static_cast<double>(BORDER),
++                                                   .bar = std::max(SURFACE.y - (OUTER.y + BORDER), 0.0),
++                                                   .round = OUTERROUND,
++                                                   .roundingPower = POWER,
++                                                   // The shader mixes in linear light, where a glow this faint
++                                                   // looks far stronger: undo that, so it swells evenly.
++                                                   .a = a * std::pow(FRAME.glow, 2.2F),
++                                                   .color = m_glow.modifyA(std::pow(m_glow.a, 2.2F)),
++                                                   .presentation = presentation,
++                                               }));
++  }
++
++  if (FRAME.edge > .004F) {
++    CBorderPassElement::SBorderData data;
++    data.box = LOCAL.copy().expand(-BORDER).scale(monitor->m_scale).round();
++    data.round = ROUND * monitor->m_scale;
++    data.outerRound = OUTERROUND * monitor->m_scale;
++    data.roundingPower = POWER;
++    data.borderSize = BORDER;
++    data.window = m_pWindow;
++    data.a = a * FRAME.edge;
++    if (m_effect == eEffect::OPEN) {
++      // Clear over half the window, then brightening: one soft light on the
++      // edge. It starts at the top left and runs clockwise.
++      const auto FADE = [&](float alpha) { return m_edge.modifyA(m_edge.a * alpha); };
++      const float ANGLE = std::fmod(225.F + 360.F * FRAME.turn, 360.F);
++      data.grad1 = Config::CGradientValueData{{FADE(0), FADE(0), FADE(0), FADE(0), FADE(.37F), FADE(.78F), FADE(1)}, ANGLE * std::numbers::pi_v<float> / 180.F};
++    } else
++      data.grad1 = Config::CGradientValueData{m_edge};
++    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBorderPassElement>(data));
++  }
++}
++
++static std::optional<CHyprColor> colorField(lua_State *L, const char *field) {
++  lua_getfield(L, 1, field);
++  Hyprutils::Utils::CScopeGuard pop([L] { lua_pop(L, 1); });
++  if (lua_isnil(L, -1))
++    return CHyprColor(0, 0, 0, 0);
++  Config::Lua::CLuaConfigColor parser(0);
++  if (parser.parse(L).errorCode != Config::Lua::PARSE_ERROR_OK)
++    return std::nullopt;
++  return CHyprColor(static_cast<uint64_t>(parser.parsed()));
++}
++
++// Returns whether the light plays. A window that is hidden, has no border or
++// animations, or is on no screen keeps still, and so does an X11 app's menu.
++int cybexosLightLua(lua_State *L) {
++  namespace Lua = Config::Lua::Bindings::Internal;
++  if (!lua_istable(L, 1))
++    return Lua::configError(L, "light: expected a table { window, effect, edge, glow }");
++  const auto EFFECT = Lua::tableOptStr(L, 1, "effect").value_or("open");
++  if (EFFECT != "open" && EFFECT != "attention")
++    return Lua::configError(L, "light: effect must be \"open\" or \"attention\"");
++  const auto EDGE = colorField(L, "edge"), GLOW = colorField(L, "glow");
++  if (!EDGE || !GLOW)
++    return Lua::configError(L, "light: failed to parse edge or glow");
++  const PHLWINDOW WINDOW = Lua::tableOptWindow(L, 1, "window", "light").value_or(nullptr);
++
++  static auto PANIMATIONS = CConfigValue<Config::INTEGER>("animations:enabled");
++  const auto PLAIN = [](const PHLWINDOW &window) {
++    const auto TRAITS = window->backend().traits();
++    return TRAITS.overrideRedirect || TRAITS.suggestsNoBorder;
++  };
++  const bool PLAYS = *PANIMATIONS && validMapped(WINDOW) && !WINDOW->isHidden() && !PLAIN(WINDOW) && borderOf(WINDOW) > 0 && !WINDOW->m_ruleApplicator->noAnim().valueOrDefault() &&
++                     g_pHyprRenderer->shouldRenderWindow(WINDOW);
++  if (PLAYS) {
++    CCybexosLight *light = nullptr;
++    for (const auto &decoration : WINDOW->presentation().decorations())
++      if (decoration->getDisplayName() == "Cybex OS Light")
++        light = static_cast<CCybexosLight *>(decoration.get());
++    if (!light) {
++      auto created = makeShared<CCybexosLight>(WINDOW);
++      light = created.get();
++      HyprlandAPI::addWindowDecoration(OMARCHY_FLOATING_PHANDLE, WINDOW, std::move(created));
++    }
++    light->play(EFFECT == "open" ? CCybexosLight::eEffect::OPEN : CCybexosLight::eEffect::ATTENTION, *EDGE, *GLOW);
++  }
++  lua_pushboolean(L, PLAYS);
++  return 1;
++}
++
++void cybexosLightExit() { g_pHyprRenderer->context().m_pass.removeAllOfType("CCybexosLightGlow"); }

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 
@@ -83,6 +84,15 @@ Rectangle {
     readonly property bool hovered: hover.over
     readonly property color fg: held || hovered ? hoverColor : idleColor
 
+    // One pass of light through the chip, for something that just began. The
+    // band exists only while it runs.
+    function sweep() {
+        if (!Theme.opticalEffects)
+            return;
+        sweepLoader.active = false;
+        sweepLoader.active = true;
+    }
+
     signal clicked()
     signal middleClicked()
     signal entered()
@@ -140,6 +150,52 @@ Rectangle {
         pressed: mouse.pressed
         tint: Theme.barTextHi
         pressPoint: Qt.point(mouse.mouseX + mouse.x, mouse.mouseY + mouse.y)
+    }
+
+    Loader {
+        id: sweepLoader
+        anchors.fill: parent
+        active: false
+        sourceComponent: Rectangle {
+            id: band
+            readonly property real reach: 0.3
+            // The band's middle, from one reach before the chip to one past it.
+            property real at: -reach
+
+            // The band's edges and middle, kept on the chip. One that is past an
+            // end waits there in the light's colour at that end, so the band
+            // slides in and out whole.
+            readonly property real tail: inside(at - reach)
+            readonly property real middle: inside(at)
+            readonly property real head: inside(at + reach)
+
+            function inside(place) {
+                return Math.max(0, Math.min(1, place));
+            }
+
+            function lightAt(place) {
+                return Qt.rgba(Theme.barAccent.r, Theme.barAccent.g, Theme.barAccent.b,
+                    0.42 * Math.max(0, 1 - Math.abs(place - at) / reach));
+            }
+
+            radius: root.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: band.lightAt(0) }
+                GradientStop { position: band.tail; color: band.lightAt(band.tail) }
+                GradientStop { position: band.middle; color: band.lightAt(band.middle) }
+                GradientStop { position: band.head; color: band.lightAt(band.head) }
+                GradientStop { position: 1; color: band.lightAt(1) }
+            }
+
+            NumberAnimation on at {
+                from: -band.reach
+                to: 1 + band.reach
+                duration: 850
+                easing.type: Easing.InOutSine
+                onFinished: sweepLoader.active = false
+            }
+        }
     }
 
     Row {

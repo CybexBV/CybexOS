@@ -154,6 +154,12 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   Control Center is open; every other bar mark keeps the shared ink.
 - **Unavailable marks:** an offline network or an unconnected Bluetooth mark
   is drawn in `barTextDisabled` (about 3:1), not faded.
+- **Something happened:** a mark may move once to say so, then rests. The bell
+  swings and its dot pops for a new notification that isn't silenced
+  (`BarIcon.swing`), a workspace's pip breathes twice when a window there
+  needs you, and one sweep of light crosses the battery chip when the charger
+  goes in (`BarChip.sweep`, part of Optical effects). Nothing repeats after
+  that, and Reduce motion shows only the result.
 
 ## Control Center
 
