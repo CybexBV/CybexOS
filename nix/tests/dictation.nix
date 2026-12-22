@@ -38,7 +38,7 @@ let
   # Parakeet v3 as the download leaves it: its files in one directory.
   parakeetFile = name: sha256: pkgs.fetchurl {
     inherit name sha256;
-    url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/${name}";
+    url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/${name}";
   };
   parakeet = pkgs.linkFarm "parakeet-tdt-0.6b-v3-int8" [
     { name = "encoder-model.int8.onnx"; path = parakeetFile "encoder-model.int8.onnx" "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09"; }
