@@ -41,7 +41,8 @@
   `pyproject.toml`, `.shellcheckrc` and `.github/actionlint.yaml`) and the retired-name check
   `scripts/check_leftovers.py`. `tests/shell-checks` runs the QML lint and every
   headless shell test (Settings, Software, Software Update, Welcome, shortcuts, wallpapers and more).
-- **The full check** is the `nixos.yml` workflow on The Beast's runners: three jobs at once, about 30 minutes.
+- **The full check** is the `nixos.yml` workflow on The Beast's runners: three jobs at once, about 30 minutes
+  when The Beast is quiet, up to an hour when it is full.
   A failing check runs once more before it counts.
   The source job runs the source tests, the linters and the shell tests; the checks job builds every flake check
   (`checks.x86_64-linux.*`, VM tests included). The image job installs this commit's ISO, plain and encrypted,

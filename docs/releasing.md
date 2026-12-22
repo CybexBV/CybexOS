@@ -358,6 +358,11 @@ run). `release/product.json` lists which files are the product:
   release came out (`scripts/image-reuse`). It then keeps that result; a notice
   on the run links to it.
 
+Measured on 2026-12-22: a round that changed eight VM tests took 14.5 minutes,
+12 seconds of it for the image job. The round before it, with a new `VERSION`,
+took 53 minutes on a Beast with all 64 threads busy, 14 of them waiting for
+memory; its jobs should need about 30 on a quiet one.
+
 The source job always runs. A changed `VERSION` is a changed product, so every
 release installs and upgrades its own ISO at least once. When a new round
 starts, `release/beta` lets the run before it go on if the product is the same,
@@ -450,6 +455,10 @@ again. When a slot volume reaches
 a full clear only if pruning cannot free enough space), and refreshes timestamps
 on entries used by each run so recent builds stay warm; a cache never fails the
 job.
+
+A runner boots only into memory The Beast really has free, so on a busy day a
+job can wait: both big jobs together need 64 GiB, with 32 GiB left over. On
+2026-12-22 the image job once waited 54 minutes that way.
 
 Each lane has one slot, so a job always finds the cache its last run filled.
 Until 2026-12-22 all jobs shared three slots and met it 17 times in 44 (checks)
