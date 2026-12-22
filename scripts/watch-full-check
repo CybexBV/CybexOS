@@ -133,7 +133,7 @@ def follow(run_id, every=120, to_the_end=False):
                     seen[key] = state
                     took = durations([{'name': job['name'], 'steps': [step]}]).get(key)
                     told = f'{state} in {minutes(took)}' if took is not None else state
-                    print(f'{now:%H:%M} {job["name"]}: {step["name"]}: {told} (usually {minutes(usual.get(key))})',
+                    print(f'{now.astimezone():%H:%M} {job["name"]}: {step["name"]}: {told} (usually {minutes(usual.get(key))})',
                           flush=True)
         failed = failed_steps(jobs)
         if failed and (run['status'] == 'completed' or not to_the_end):

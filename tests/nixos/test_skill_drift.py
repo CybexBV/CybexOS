@@ -211,7 +211,7 @@ def installed_paths():
                         installed[target] = None if source.startswith('${') else str(item.relative_to(ROOT))
                         directories.add(target)
                 continue
-            if tokens[:3] == ['ln', '-s', '${source}'] and targets:
+            if tokens[:3] == ['ln', '-s', '${installedSource}'] and targets:
                 installed[targets[0]] = '.'
                 continue
             # Everything else the phase writes there: built files and folders.
@@ -296,6 +296,10 @@ class Guard(unittest.TestCase):
         self.assertEqual(installed['skill'], 'agent-skills/cybexos')
         self.assertEqual(installed['lib'], 'tests/lib')
         self.assertEqual(installed['source'], '.')
+        # A machine carries the whole source, docs included; only the flake's
+        # checks leave parts out (checkModule in flake.nix).
+        self.assertIn('installedSource ? source,', (ROOT / 'nix/packages/updater.nix').read_text())
+        self.assertNotIn('installedSource', (ROOT / 'nix/modules/default.nix').read_text())
         self.assertEqual(installed['runtime/quickshell'], 'desktop/quickshell')
         self.assertEqual(installed['defaults/prompt.json'], 'assets/EDM115-newline2.omp.json')
         # Folders the phase only makes (mkdir -p) count as installed too.
