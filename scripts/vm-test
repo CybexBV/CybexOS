@@ -77,6 +77,11 @@ COVERS = {
     'settings-audit': ('tests/settings-runtime.py', 'tests/qml/settings-audit-ipc.fragment'),
     'settings-audit-2': ('tests/settings-runtime.py', 'tests/omarchy-runtime.py',
                          'tests/qml/settings-audit-ipc.fragment'),
+    # What may cover the whole screen, and that it goes again: the shell's
+    # cover, hypridle's calls to it and the session's end.
+    'screen-cover': ('desktop/quickshell/Common/ScreenCover.qml', 'desktop/quickshell/ScreenCoverWindow.qml',
+                     'desktop/hypr/hypridle.conf', 'desktop/quickshell/scripts/hypridle-config.py',
+                     'desktop/bin/cybexos-session-action'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
     # The lid policy's module and its guard's package, with real logind.

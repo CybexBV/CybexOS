@@ -185,6 +185,9 @@ PanelWindow {
                         : "light_mode"
                     size: Theme.iconMedium
                     color: root.muted ? Theme.redText : Theme.accentText
+                    // From the volume to the brightness is another display,
+                    // not a change of this one.
+                    blend: root.volumeKind || root.playerKind
                 }
             }
 

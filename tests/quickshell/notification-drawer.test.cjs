@@ -298,8 +298,8 @@ test("the drawer list keeps Focus as a labelled switch on the shared state", () 
     assert.match(centre, /onCloseRequested:\s*root\.dismiss\(row\)/);
     assert.match(centre, /function dismiss\(row\)[\s\S]*?Qt\.callLater\(\(\) => root\.focusCardAt\(index\)\)/,
         "focus returns to the neighbouring card after a keyboard dismiss");
-    assert.match(centre, /function shownCards\(\)[\s\S]*?if \(row && row\.visible\)\s*cards\.push\(row\.card\)/,
-        "the neighbour is a card on show, never a folded one");
+    assert.match(centre, /function shownCards\(\)[\s\S]*?if \(row && row\.visible && !row\.leave\)\s*cards\.push\(row\.card\)/,
+        "the neighbour is a card on show, never a folded one or one on its way out");
     assert.match(centre, /property bool fresh:\s*!older && modelData\.arrived > root\.shownAt/);
 });
 
@@ -341,8 +341,8 @@ test("the drawer folds repeated notifications from one app; critical ones stay o
     const centre = read("Popovers/Drawer/DrawerNotifications.qml");
     assert.match(centre, /recentFold: NotifPolicy\.historyFold\(recent, openGroups,\s*NotificationUrgency\.Critical\)/);
     assert.match(centre, /earlierFold: NotifPolicy\.historyFold\(earlier, openGroups,\s*NotificationUrgency\.Critical\)/);
-    assert.match(centre, /values: root\.recentFold\.entries/);
-    assert.match(centre, /values: root\.earlierFold\.entries/);
+    assert.match(centre, /onRecentFoldChanged: recentRows = follow\(recentRows, recentFold\)[\s\S]*?values: root\.recentRows/);
+    assert.match(centre, /onEarlierFoldChanged: earlierRows = follow\(earlierRows, earlierFold\)[\s\S]*?values: root\.earlierRows/);
     assert.match(centre, /visible: !fold\.hidden/);
     assert.match(centre, /groupCount: row\.folded \? row\.fold\.count : 1/);
     assert.match(centre, /onActivated: \{\s*if \(row\.folded\)\s*root\.toggleGroup\(row\.fold\.source, null\);\s*else\s*Notifs\.activate\(rowCard\.entry\);/);

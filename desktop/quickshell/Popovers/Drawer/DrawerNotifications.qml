@@ -4,6 +4,7 @@ import QtQuick.Window
 import Quickshell
 import Quickshell.Services.Notifications
 import "../../Common"
+import "../../Common/MotionHelpers.js" as MotionHelpers
 import "../../Common/NotifPolicy.js" as NotifPolicy
 
 // The drawer's Notifications tab: the recent hour's cards, an EARLIER block
@@ -45,6 +46,68 @@ Column {
         NotificationUrgency.Critical)
     readonly property var earlierFold: NotifPolicy.historyFold(earlier, openGroups,
         NotificationUrgency.Critical)
+    // The entries each list draws: those of its fold, and for a moment those
+    // just dismissed, which slide out before the others close up. `leaving`
+    // holds those by key, with when each starts to go and to close.
+    property var recentRows: []
+    property var earlierRows: []
+    property var leaving: ({})
+    readonly property bool anyLeaving: Object.keys(leaving).length > 0
+    // Several gone at once (Clear all) go one after the other.
+    readonly property int leaveStep: 38
+
+    onRecentFoldChanged: recentRows = follow(recentRows, recentFold)
+    onEarlierFoldChanged: earlierRows = follow(earlierRows, earlierFold)
+
+    function rowOf(key) {
+        for (const list of [recentCards, earlierCards]) {
+            for (let i = 0; i < list.count; i++) {
+                const row = list.itemAt(i);
+                if (row && row.modelData.key === key)
+                    return row;
+            }
+        }
+        return null;
+    }
+
+    function follow(rows, fold) {
+        if (!visible || Theme.reducedMotion)
+            return fold.entries;
+        const here = {};
+        for (const entry of entries)
+            here[entry.key] = true;
+        const next = {};
+        for (const entry of fold.entries)
+            next[entry.key] = entry;
+        // Gone for good, from either list, and not just folded or moved on.
+        const gone = recentRows.concat(earlierRows).filter(entry => !here[entry.key]
+            && (leaving[entry.key] || (rowOf(entry.key) && rowOf(entry.key).visible))).map(entry => entry.key);
+        const now = Object.assign({}, leaving);
+        gone.forEach((key, index) => {
+            if (!now[key])
+                now[key] = { wait: Math.min(index, 12) * leaveStep,
+                    close: 90 + Math.min(gone.length - 1, 12) * leaveStep };
+        });
+        if (Object.keys(now).length !== Object.keys(leaving).length)
+            leaving = now;
+        const drawn = {};
+        for (const entry of rows) {
+            if (now[entry.key] && !next[entry.key])
+                drawn[entry.key] = entry;
+        }
+        return MotionHelpers.withLeaving(rows.map(entry => entry.key).filter(key => drawn[key] || next[key]),
+            fold.entries.map(entry => entry.key)).map(key => next[key] || drawn[key]);
+    }
+
+    // A dismissed row has moved out.
+    function forget(key) {
+        const now = Object.assign({}, leaving);
+        delete now[key];
+        leaving = now;
+        recentRows = recentRows.filter(entry => entry.key !== key || recentFold.fold[key]);
+        earlierRows = earlierRows.filter(entry => entry.key !== key || earlierFold.fold[key]);
+    }
+
     // Visible (non-folded) rank across recent + earlier combined so only the
     // first screenful of actually shown cards builds synchronously on open.
     readonly property var visibleRanks: {
@@ -83,12 +146,17 @@ Column {
             if (!deferredReady && !root.Window.window)
                 Qt.callLater(() => { deferredReady = true; });
         } else {
+            leaving = ({});
+            recentRows = recentFold.entries;
+            earlierRows = earlierFold.entries;
             // Reset so a burst of new notifications arriving while closed still
             // defers off-screen card builds past frame 1 on the next open.
             deferredReady = false;
         }
     }
     Component.onCompleted: {
+        recentRows = recentFold.entries;
+        earlierRows = earlierFold.entries;
         if (visible && !root.Window.window)
             Qt.callLater(() => { deferredReady = true; });
     }
@@ -115,7 +183,7 @@ Column {
         for (const list of [recentCards, earlierCards]) {
             for (let i = 0; i < list.count; i++) {
                 const row = list.itemAt(i);
-                if (row && row.visible)
+                if (row && row.visible && !row.leave)
                     cards.push(row.card);
             }
         }
@@ -186,7 +254,11 @@ Column {
         required property var modelData
         required property int index
         property bool older: false
-        readonly property var fold: (older ? root.earlierFold : root.recentFold).fold[modelData.key]
+        readonly property var liveFold: (older ? root.earlierFold : root.recentFold).fold[modelData.key] ?? null
+        // A dismissed row keeps showing what it was.
+        property var lastFold: null
+        onLiveFoldChanged: if (liveFold) lastFold = liveFold
+        readonly property var fold: liveFold || lastFold
             || ({ source: "", lead: true, count: 1, hidden: false, open: false, members: [modelData] })
         // The newest of a closed group: it stands for the rest.
         readonly property bool folded: fold.lead && fold.count > 1 && !fold.open
@@ -201,6 +273,51 @@ Column {
         visible: !fold.hidden
         width: parent ? parent.width : 0
         spacing: 4
+        // The gap to the next row is part of the row, so it closes with it.
+        bottomPadding: 4
+
+        // Dismissed: it slides off to the side, then its place closes.
+        readonly property var leave: root.leaving[modelData.key] ?? null
+        property real gone: 0
+        property real room: 1
+        enabled: leave === null
+        opacity: 1 - gone
+        height: implicitHeight * room
+        transform: Translate { x: row.gone * Theme.leaveTravel }
+
+        Loader {
+            active: row.leave !== null
+            visible: false
+            sourceComponent: Item {
+                ParallelAnimation {
+                    running: true
+                    onFinished: root.forget(row.modelData.key)
+
+                    SequentialAnimation {
+                        PauseAnimation { duration: row.leave ? row.leave.wait : 0 }
+                        NumberAnimation {
+                            target: row
+                            property: "gone"
+                            to: 1
+                            duration: Theme.leaveDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.easeInCurve
+                        }
+                    }
+                    SequentialAnimation {
+                        PauseAnimation { duration: row.leave ? row.leave.close : 0 }
+                        NumberAnimation {
+                            target: row
+                            property: "room"
+                            to: 0
+                            duration: Theme.closeUpDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.easeOutCurve
+                        }
+                    }
+                }
+            }
+        }
 
         Loader {
             active: row.fold.open && row.fold.lead
@@ -385,13 +502,14 @@ Column {
     // ---- cards -----------------------------------------------------------
     Column {
         width: parent.width
-        spacing: 4
+        // Without the last row's own gap.
+        height: Math.max(0, implicitHeight - (Notifs.count > 0 ? 4 : 0))
 
         Repeater {
             id: recentCards
 
             model: ScriptModel {
-                values: root.recentFold.entries
+                values: root.recentRows
             }
 
             delegate: HistoryRow {}
@@ -400,9 +518,38 @@ Column {
         // Nothing kept at all: the drawer's one empty state (DrawerEmptyState)
         // where the cards would be. With Focus on, it says new ones arrive
         // quietly and offers to turn Focus off.
+        // After the last dismissed card it takes their place as they close.
         DrawerEmptyState {
+            id: emptyState
             objectName: "notificationsEmpty"
             visible: Notifs.count === 0
+            property real shown: 1
+            height: implicitHeight * shown
+            opacity: shown
+            transform: Translate { y: (1 - emptyState.shown) * Theme.scaled(6) }
+            onVisibleChanged: {
+                emptyArrives.stop();
+                shown = 1;
+                if (visible && root.anyLeaving) {
+                    shown = 0;
+                    emptyArrives.start();
+                }
+            }
+
+            SequentialAnimation {
+                id: emptyArrives
+                PauseAnimation {
+                    duration: Math.max(0, ...Object.values(root.leaving).map(row => row.close))
+                }
+                NumberAnimation {
+                    target: emptyState
+                    property: "shown"
+                    to: 1
+                    duration: Theme.closeUpDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.easeOutCurve
+                }
+            }
             glyph: Notifs.dnd ? "notifications_off" : "notifications"
             title: I18n.tr("You're all caught up.")
             detail: Notifs.dnd ? I18n.tr("Focus is on. New notifications arrive quietly.") : ""
@@ -413,13 +560,13 @@ Column {
         Item {
             visible: root.earlier.length > 0
             width: parent.width
-            height: 26
+            height: 30
 
             Text {
                 anchors.left: parent.left
                 anchors.leftMargin: 4
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 4
+                anchors.bottomMargin: 8
                 text: I18n.tr("EARLIER")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.section
@@ -433,7 +580,7 @@ Column {
             id: earlierCards
 
             model: ScriptModel {
-                values: root.earlierFold.entries
+                values: root.earlierRows
             }
 
             delegate: HistoryRow {
@@ -444,7 +591,12 @@ Column {
 
     // Nothing kept, nothing to say or clear: the empty state ends the tab.
     DrawerFooter {
-        visible: Notifs.count > 0
+        visible: opacity > 0
+        opacity: Notifs.count > 0 ? 1 : 0
+        Behavior on opacity {
+            enabled: root.anyLeaving
+            NumberAnimation { duration: Theme.chipFadeDuration }
+        }
         info: Notifs.count === 0 ? ""
             : Notifs.count === 1 ? I18n.tr("1 notification kept")
             : I18n.format("%1 notifications kept", [Notifs.count])

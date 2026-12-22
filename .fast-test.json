@@ -46,9 +46,25 @@
     },
     {
       "name": "lint",
-      "about": "A quick first run of the linters here, for the workflows and scripts; the regression step runs them too.",
+      "about": "A quick run of the linters here before anything else, for the workflows and scripts; the regression step runs them too.",
+      "first": true,
       "when": [".github/**", "assets/**", "arch/**", "tests/arch/**", "lifecycle/cybexos/backends/**"],
       "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint",
+      "retry": false
+    },
+    {
+      "name": "skill-drift",
+      "about": "The agent skill names only commands and paths that exist (under a second), before the regression step takes minutes to say so.",
+      "first": true,
+      "when": ["agent-skills/**", "lifecycle/cybexos/**", "nix/packages/{desktop,updater}.nix", "tests/nixos/test_skill_drift.py"],
+      "run": "python3 -B tests/nixos/test_skill_drift.py",
+      "retry": false
+    },
+    {
+      "name": "qml-lint",
+      "about": "QML lint here (about 20 seconds), beside the shell step that runs it too: a failure stops The Beast's runs instead of waiting for their end.",
+      "when": ["desktop/quickshell/**", "tests/qml-lint"],
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/qml-lint",
       "retry": false
     },
     {
@@ -59,7 +75,10 @@
         "nix/modules/desktop.nix", "desktop/quickshell/Common/FirstFrame.qml", "desktop/quickshell/Common/Activity.qml", "desktop/quickshell/Common/PowerProfileState.qml", "desktop/quickshell/Common/PowerProfilesBridge.qml", "desktop/quickshell/Common/Battery.qml", "desktop/quickshell/Common/UPowerBridge.qml", "desktop/quickshell/Common/WifiState.qml", "desktop/quickshell/Common/NetworkingBridge.qml", "desktop/quickshell/Common/BluetoothState.qml", "desktop/quickshell/Common/BluetoothBridge.qml",
         "desktop/plymouth/**",
         "tests/settings-runtime.py", "tests/qml/settings-audit-ipc.fragment",
-        "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment", "installer/power-ignore-inhibitors.rules",
+        "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment",
+        "desktop/quickshell/Common/ScreenCover.qml", "desktop/quickshell/ScreenCoverWindow.qml", "desktop/hypr/hypridle.conf",
+        "desktop/quickshell/scripts/hypridle-config.py", "desktop/bin/cybexos-session-action",
+        "installer/power-ignore-inhibitors.rules",
         "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix",
         "assets/EDM115-newline2.omp.json", "desktop/defaults/fish-config.fish", "desktop/defaults/kitty.conf",
         "desktop/defaults/fastfetch.jsonc", "desktop/quickshell/scripts/theme_kitty.py",

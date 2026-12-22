@@ -2640,6 +2640,8 @@ var MESSAGES = {
     "Settings file problem": "Probleem met instellingenbestand",
     "Settings saved.": "Instellingen opgeslagen.",
     "Settings, keyboard shortcuts and screenshot": "Instellingen, sneltoetsen en schermafbeelding",
+    "Shake the mouse and the pointer grows for a moment": "Schud met de muis en de aanwijzer wordt even groot",
+    "Shake to find the pointer": "Schudden om de aanwijzer te vinden",
     "Share": "Delen",
     "Share Wi-Fi": "Wi-Fi delen",
     "Shared": "Gedeeld",

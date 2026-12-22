@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../Common"
 import "../../Common/PanelRegistryData.js" as PanelRegistry
+import "../../Common/MotionHelpers.js" as MotionHelpers
 import ".."
 
 // The edge drawer: the one surface every status glyph opens, per the 2026-09
@@ -25,6 +26,8 @@ Surface {
 
     property string tab: "overview"
     property bool closedSinceShown: false
+    // Another panel is showing where the drawer was.
+    property bool away: false
     // Prewarm DrawerNotifications right after the prewarmed drawer finishes
     // loading. Using a synchronous load once the drawer itself is ready ensures
     // Qt actually builds the tab behind the hidden window instead of stalling
@@ -61,6 +64,63 @@ Surface {
         bodyFlick.cancelFlick();
         bodyFlick.contentY = 0;
     }
+
+    // One tab's body. Going deeper or further along the tabs it comes in
+    // from the right, going back from the left, while the one before it
+    // leaves the other way (PageEnter, PageLeave).
+    component TabPage: Loader {
+        id: page
+
+        required property string name
+        property bool visited: false
+        property bool leaving: false
+        // Where it was scrolled to when it was left.
+        property real leftAt: 0
+        readonly property bool selected: root.tab === name
+
+        onSelectedChanged: if (selected) visited = true
+        Component.onCompleted: if (selected) visited = true
+        width: parent ? parent.width : 0
+        y: leaving ? -leftAt : 0
+        active: visited
+        visible: selected || leaving
+        transform: Translate { id: pageShift }
+
+        function enter(way) {
+            leave.settle();
+            pageEnter.play(way);
+        }
+
+        // Before the tab changes, so its body is never hidden in between.
+        function prepareToLeave(way) {
+            pageEnter.stop();
+            leftAt = bodyFlick.contentY;
+            leaving = way !== 0;
+        }
+
+        PageEnter { id: pageEnter; page: page; shift: pageShift }
+        PageLeave { id: leave; page: page; shift: pageShift; onLeft: page.leaving = false }
+
+        function startLeaving(way) {
+            leave.play(way);
+        }
+    }
+
+    // Shows a tab; `turn` when the drawer was already showing another one.
+    function showTab(name: string, turn: bool): void {
+        if (name === root.tab)
+            return;
+        const way = turn ? MotionHelpers.direction(Settings.drawerTabs.map(entry => entry.id),
+            root.tab, name, root.compact ? "overview" : "") : 0;
+        const before = bodyLoader.pageFor(root.tab);
+        before.prepareToLeave(way);
+        root.tab = name;
+        before.startLeaving(way);
+        bodyLoader.pageFor(name).enter(way);
+        headerEnter.play(root.compact ? way : 0);
+    }
+
+    PageEnter { id: headerEnter; page: compactHeader; shift: headerShift }
 
     function bodyContains(item) {
         let cursor = item;
@@ -118,6 +178,8 @@ Surface {
     Component.onCompleted: {
         const name = Popouts.currentName;
         tab = PanelRegistry.drawerTab(name) || "overview";
+        // Built ahead of its first opening, which turns no page.
+        closedSinceShown = !Popouts.open;
         Qt.callLater(() => { root.notificationsWarm = true; });
     }
 
@@ -129,6 +191,8 @@ Surface {
         if (name !== "" && name !== Popouts.currentName)
             return;
         const tab = PanelRegistry.drawerTab(Popouts.currentName);
+        const turn = !root.closedSinceShown && !root.away;
+        root.away = tab === "";
         if (tab === "")
             return;
         // A new opening forgets the heights the last one held.
@@ -136,7 +200,7 @@ Surface {
             root.closedSinceShown = false;
             bodyViewport.tabHeights = ({});
         }
-        root.tab = tab;
+        root.showTab(tab, turn);
         bodyViewport.remember();
     }
 
@@ -163,6 +227,7 @@ Surface {
         visible: root.compact
         width: parent.width
         tab: root.tab
+        transform: Translate { id: headerShift }
         onPowerMenuRequested: sessionFooter.togglePowerMenu()
     }
 
@@ -172,7 +237,7 @@ Surface {
         id: drawerArrival
         width: parent.width
         currentTab: root.tab
-        onOpenNotifications: root.tab = "notifications"
+        onOpenNotifications: root.showTab("notifications", true)
     }
 
     Item {
@@ -222,92 +287,60 @@ Surface {
             flickDeceleration: 3000
             clip: true
 
-            // Keep visited tab bodies alive in per-tab Loaders gated by
-            // `visible: root.tab === "<id>"`. Hidden tabs still release every
+            // Keep visited tab bodies alive in per-tab Loaders (TabPage),
+            // visible only while selected or for the moment they leave. Hidden tabs still release every
             // Claim immediately (visible === false), while switching tabs skips
             // destroying and rebuilding 500-850 line tab trees synchronously.
             Item {
                 id: bodyLoader
 
-                readonly property var activeLoader: root.tab === "sound" ? soundLoader
-                    : root.tab === "network" ? networkLoader
-                    : root.tab === "bluetooth" ? bluetoothLoader
-                    : root.tab === "power" ? powerLoader
-                    : root.tab === "notifications" ? notificationsLoader
-                    : overviewLoader
+                function pageFor(tab: string): Loader {
+                    return tab === "sound" ? soundLoader
+                        : tab === "network" ? networkLoader
+                        : tab === "bluetooth" ? bluetoothLoader
+                        : tab === "power" ? powerLoader
+                        : tab === "notifications" ? notificationsLoader
+                        : overviewLoader;
+                }
+                readonly property var activeLoader: pageFor(root.tab)
                 readonly property var item: activeLoader ? activeLoader.item : null
 
                 width: Math.max(0, bodyFlick.width - root.scrollGutter)
                 implicitHeight: activeLoader ? activeLoader.implicitHeight : 0
                 height: implicitHeight
 
-                Loader {
+                TabPage {
                     id: overviewLoader
-                    property bool visited: false
-                    readonly property bool selected: root.tab === "overview"
-                    onSelectedChanged: if (selected) visited = true
-                    Component.onCompleted: if (selected) visited = true
-                    width: parent.width
-                    active: visited
-                    visible: selected
+                    name: "overview"
                     sourceComponent: overviewTab
                 }
-                Loader {
+                TabPage {
                     id: soundLoader
-                    property bool visited: false
-                    readonly property bool selected: root.tab === "sound"
-                    onSelectedChanged: if (selected) visited = true
-                    Component.onCompleted: if (selected) visited = true
-                    width: parent.width
-                    active: visited
-                    visible: selected
+                    name: "sound"
                     sourceComponent: soundTab
                 }
-                Loader {
+                TabPage {
                     id: networkLoader
-                    property bool visited: false
-                    readonly property bool selected: root.tab === "network"
-                    onSelectedChanged: if (selected) visited = true
-                    Component.onCompleted: if (selected) visited = true
-                    width: parent.width
-                    active: visited
-                    visible: selected
+                    name: "network"
                     sourceComponent: networkTab
                 }
-                Loader {
+                TabPage {
                     id: bluetoothLoader
-                    property bool visited: false
-                    readonly property bool selected: root.tab === "bluetooth"
-                    onSelectedChanged: if (selected) visited = true
-                    Component.onCompleted: if (selected) visited = true
-                    width: parent.width
-                    active: visited
-                    visible: selected
+                    name: "bluetooth"
                     sourceComponent: bluetoothTab
                 }
-                Loader {
+                TabPage {
                     id: powerLoader
-                    property bool visited: false
-                    readonly property bool selected: root.tab === "power"
-                    onSelectedChanged: if (selected) visited = true
-                    Component.onCompleted: if (selected) visited = true
-                    width: parent.width
-                    active: visited
-                    visible: selected
+                    name: "power"
                     sourceComponent: powerTab
                 }
-                Loader {
+                TabPage {
                     id: notificationsLoader
-                    property bool visited: false
-                    readonly property bool selected: root.tab === "notifications"
-                    onSelectedChanged: if (selected) visited = true
-                    Component.onCompleted: if (selected) visited = true
-                    width: parent.width
+                    name: "notifications"
                     // DrawerNotifications holds no Claims, subprocesses or
                     // active timers while hidden; prewarming it once the drawer
                     // finishes loading makes cold Super+N instant.
                     active: visited || root.notificationsWarm
-                    visible: selected
                     sourceComponent: notificationsTab
                 }
             }

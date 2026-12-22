@@ -172,6 +172,8 @@
         shell-startup = import ./nix/tests/shell-startup.nix { inherit pkgs; module = checkModule; };
         # Print, Shift+Print and Alt+Print through Omasnap in a real Hyprland session.
         screenshots = import ./nix/tests/screenshots.nix { inherit pkgs; module = checkModule; };
+        # The screen dimming, going black and melting between dark and light, and coming back each time.
+        screen-cover = import ./nix/tests/screen-cover.nix { inherit pkgs; module = checkModule; };
         # Omasnap's, Omawrite's and Folio's own headless suites, which machines skip when they build them.
         omasnap = (pkgs.callPackage ./nix/packages/omasnap.nix {}).tests.smoke;
         omawrite = (pkgs.callPackage ./nix/packages/omawrite.nix {}).tests.suite;

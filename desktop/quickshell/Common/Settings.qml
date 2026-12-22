@@ -146,6 +146,7 @@ Singleton {
     property bool pointerLeftHanded: defaults.pointerLeftHanded
     property bool pointerHideTyping: defaults.pointerHideTyping
     property int pointerHideIdle: defaults.pointerHideIdle
+    property bool pointerShake: defaults.pointerShake
 
     // ---- Runtime state (not persisted) -----------------------------------
     property bool panelOpen: false
@@ -365,7 +366,7 @@ Singleton {
             "textScale", "interfaceDensity", "shellFontSize", "shellScale", "surfaceBorderMode", "surfaceBorderColor", "surfaceBorderWidth", "surfaceBorderOpacity", "surfaceCornerRadius",
             "font", "iconStyle", "accent", "paletteMode", "theme", "themePalette",
             "pluginScale", "pluginBorderMode", "pluginBorderColor", "pluginBorderWidth", "pluginBorderOpacity", "pluginRadius", "pluginThemeOverrides",
-            "pointerTheme", "pointerSize", "pointerLeftHanded", "pointerHideTyping", "pointerHideIdle"],
+            "pointerTheme", "pointerSize", "pointerLeftHanded", "pointerHideTyping", "pointerHideIdle", "pointerShake"],
         // The widget layout and every widget's options belong to the Bar
         // page, which also owns the bar's background color. The dock has
         // its own place on Workspaces & dock.
@@ -592,7 +593,21 @@ Singleton {
     // changed" list (SettingsRecent) is built from these.
     signal valueSet(string key, var before, var after)
 
+    // Changes between dark and light go through this when the running shell
+    // has set it: it covers the screen, then makes the change it is given
+    // (shell.qml, ScreenCover.qml).
+    property var modeTransition: null
+
     function set(key, value) {
+        if (key === "themeMode" && modeTransition
+                && SettingsHelpers.normalizeKey(key, value) !== themeMode) {
+            modeTransition(() => root.setNow(key, value));
+            return;
+        }
+        setNow(key, value);
+    }
+
+    function setNow(key, value) {
         if (!markExplicit(key))
             return;
         clearUndo();
@@ -1295,6 +1310,10 @@ Singleton {
         scheduleSave();
         applyPointerHiding();
     }
+    onPointerShakeChanged: {
+        scheduleSave();
+        applyPointerHiding();
+    }
 
     Timer {
         id: saveTimer
@@ -1351,15 +1370,19 @@ Singleton {
         }
     }
 
-    // Hiding the pointer while typing and when it rests is Hyprland's own
-    // (looknfeel.lua reads both from this file as the compositor starts).
+    // Hiding the pointer while typing and when it rests is Hyprland's own;
+    // finding it by shaking the mouse is our plugin's (pointer_shake.lua), which
+    // a compositor that started before an update may not know yet.
+    // looknfeel.lua reads all three from this file as the compositor starts.
     // A change is sent at once; one made while hyprctl is busy follows it.
     // The pointer itself is Common/Pointer.qml's to apply.
     property string dispatchedPointerHiding: ""
 
     function pointerHidingLua() {
         return "hl.config({ cursor = { hide_on_key_press = " + (pointerHideTyping ? "true" : "false")
-            + ", inactive_timeout = " + pointerHideIdle + " } })";
+            + ", inactive_timeout = " + pointerHideIdle + " } })"
+            + "; if cybexos_pointer_shake then cybexos_pointer_shake("
+            + (pointerShake ? "true" : "false") + ") end";
     }
 
     function applyPointerHiding() {

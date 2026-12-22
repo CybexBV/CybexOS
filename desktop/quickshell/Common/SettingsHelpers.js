@@ -524,12 +524,14 @@ function defaults() {
         // chip the person can remove.
         assistantWindowContext: true,
         // The pointer: a theme's directory name ("" for the installation's
-        // own), its size and hand, and when Hyprland hides it.
+        // own), its size and hand, when Hyprland hides it, and whether
+        // shaking the mouse makes it large for a moment.
         pointerTheme: "",
         pointerSize: "default",
         pointerLeftHanded: false,
         pointerHideTyping: false,
-        pointerHideIdle: 0
+        pointerHideIdle: 0,
+        pointerShake: true
     };
 }
 
@@ -1200,7 +1202,8 @@ function merge(raw) {
         pointerSize: enumIn(parsed.pointerSize, POINTER_SIZE_IDS, d.pointerSize),
         pointerLeftHanded: boolIn(parsed.pointerLeftHanded, d.pointerLeftHanded),
         pointerHideTyping: boolIn(parsed.pointerHideTyping, d.pointerHideTyping),
-        pointerHideIdle: enumIn(parsed.pointerHideIdle, POINTER_IDLE_SECONDS, d.pointerHideIdle)
+        pointerHideIdle: enumIn(parsed.pointerHideIdle, POINTER_IDLE_SECONDS, d.pointerHideIdle),
+        pointerShake: boolIn(parsed.pointerShake, d.pointerShake)
     };
 }
 

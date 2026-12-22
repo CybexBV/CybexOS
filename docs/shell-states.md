@@ -158,8 +158,14 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   swings and its dot pops for a new notification that isn't silenced
   (`BarIcon.swing`), a workspace's pip breathes twice when a window there
   needs you, and one sweep of light crosses the battery chip when the charger
-  goes in (`BarChip.sweep`, part of Optical effects). Nothing repeats after
-  that, and Reduce motion shows only the result.
+  goes in (`BarChip.sweep`, part of Optical effects). The mark of a workspace
+  a window was sent to pops once, unless it is the one on screen. Nothing
+  repeats after that, and Reduce motion shows only the result.
+- **A changed state blends:** a mark that shows a level or a state sets
+  `Sym.blend`, so it fades into its next form over 170 ms instead of jumping.
+  Two levels of one meter (Wi-Fi, volume, battery) keep their shared lines
+  still. It is off by default: a list that reuses its rows gives them new
+  names all the time.
 
 ## Control Center
 

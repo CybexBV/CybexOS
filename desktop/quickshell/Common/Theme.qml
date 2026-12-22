@@ -768,15 +768,18 @@ Singleton {
     readonly property var easeOutCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
     readonly property var easeInCurve: [0.4, 0.0, 1.0, 1.0, 1.0, 1.0]
 
+    // Behind the picture that covers a change between dark and light colours
+    // change at once: that picture is the fade. ScreenCover.qml sets it.
+    property bool covered: false
     // Hover tint and other pure colour cross-fades.
-    readonly property int chipFadeDuration: reducedMotion ? 0 : 100
+    readonly property int chipFadeDuration: reducedMotion || covered ? 0 : 100
     // A control acknowledging a press (scale down and back).
     readonly property int pressDuration: reducedMotion ? 0 : 130
     // Something growing or sliding inside the bar: a revealed tray, a
     // widening workspace pip, the media transport unfolding.
     readonly property int expandDuration: reducedMotion ? 0 : 210
     // Surface-level colour changes — theme switch, accent change.
-    readonly property int surfaceDuration: reducedMotion ? 0 : 220
+    readonly property int surfaceDuration: reducedMotion || covered ? 0 : 220
     // A panel entering: the transform moves while opacity eases, so the
     // shape arrives a beat after the content becomes legible.
     readonly property int panelMotionDuration: reducedMotion ? 0 : 250
@@ -794,6 +797,19 @@ Singleton {
     // Cross-fade when one panel morphs into another in the same surface.
     readonly property int popoutContentFadeDuration: reducedMotion ? 0 : 150
     readonly property int popoutContentRevealDelay: reducedMotion ? 0 : 30
+    // One page replacing another inside a panel or window (PageEnter,
+    // PageLeave): the old one is gone in a moment, the new one settles from
+    // the side the person is heading for.
+    readonly property int pageEnterDuration: reducedMotion ? 0 : 240
+    readonly property int pageEnterTravel: reducedMotion ? 0 : scaled(18)
+    readonly property int pageLeaveDuration: reducedMotion ? 0 : 90
+    readonly property int pageLeaveTravel: reducedMotion ? 0 : scaled(14)
+    // One icon blending into the next (Sym.blend, PlayGlyph), and a row
+    // leaving a list or the dock before the others close up.
+    readonly property int blendDuration: reducedMotion ? 0 : 170
+    readonly property int leaveDuration: reducedMotion ? 0 : 150
+    readonly property int leaveTravel: reducedMotion ? 0 : scaled(44)
+    readonly property int closeUpDuration: reducedMotion ? 0 : 230
 
     // Bar popouts answer more quickly than modal surfaces. Opening and closing
     // and switching between triggers settle without overshooting.

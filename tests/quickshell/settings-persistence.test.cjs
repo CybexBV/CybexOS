@@ -75,14 +75,14 @@ function settingsHarness() {
         backUpCorruptFile() { calls.backups++; },
         // Runs once per full application of a loaded file.
         applyScrollFactor() {}, applyGlassEffect() { calls.applied++; }, applyPointerHiding() {},
-        writePromptIcon() {}
+        writePromptIcon() {}, modeTransition: null
     };
     context.root = context;
     context.defaults = H.defaults();
     Object.assign(context, H.defaults());
     vm.createContext(context);
     for (const name of ["snapshot", "seedWeatherFromEnv", "protectNewerFile", "assignChanged",
-            "applyLoaded", "handleLoadFailure", "saveNow", "set", "markExplicit", "scheduleSave"])
+            "applyLoaded", "handleLoadFailure", "saveNow", "set", "setNow", "markExplicit", "scheduleSave"])
         vm.runInContext(functionSource(source, name), context);
     return { context, calls };
 }

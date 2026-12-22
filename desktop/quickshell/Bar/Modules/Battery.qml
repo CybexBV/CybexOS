@@ -79,6 +79,7 @@ BarModule {
                     : "battery_1_bar"
                 size: Theme.barIconSize
                 color: chip.fg
+                blend: true
             }
         }
 

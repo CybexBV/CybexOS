@@ -85,6 +85,20 @@ Studio Display XDR was connected for this change: the picture drop, the
 ZBook Ultra G1a and the lock screen's display-off (which, per the same issue,
 can still need a replug) are not tested here.
 
+## The screen dims before it locks
+
+When nobody has touched the computer, the screen dims slowly over the last ten
+seconds before the idle lock. Any input brings it back at once and the lock does
+not come. hypridle calls the shell for it (`cybexos-runtime ipc cover dim` and
+`wake`), so whatever holds the lock off, such as a playing video or **Stay
+awake**, holds the dimming off too. It is a plain fade that warns, so **Reduce
+motion** leaves it on. Without an idle lock, or when the screen is already off
+by then, there is nothing to dim. Without the shell the lock comes as always. A
+`~/.config/cybexos/hypr/hypridle.conf` of your own dims only if it says so.
+
+`Common/ScreenCover.qml` draws it, and `nix/tests/screen-cover.nix` proves with
+the real hypridle that the screen comes back.
+
 ## Stay awake and idle timers
 
 The menubar's Stay awake control holds a systemd idle inhibitor through

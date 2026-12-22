@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import "../Common"
 import "../Common/WorkspaceMotion.js" as WorkspaceMotion
 import "../Common/WorkspaceHelpers.js" as WorkspaceHelpers
+import "../Common/MotionHelpers.js" as MotionHelpers
 
 // The screenshot's hybrid workspace strip: occupied workspaces are numbers,
 // empty slots are dots, and the current workspace is a wider accent chip. Dot
@@ -120,7 +121,39 @@ Rectangle {
         wheel.accepted = true;
     }
 
-    onFocusedIdChanged: focusSettle.restart()
+    // A window was sent to a workspace: its mark answers once, so the eye
+    // finds where the window went. The event comes a moment before the
+    // workspace it may have created. On the workspace already on screen it
+    // only means something when that has just come on, along with the window;
+    // a restored window is where the person is looking anyway.
+    signal windowArrived(int id)
+    property int expectedId: 0
+    property double focusedAt: 0
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name !== "movewindowv2" || Theme.reducedMotion || GameMode.active)
+                return;
+            const id = MotionHelpers.windowMovedTo(event.data);
+            if (id === 0 || (id === root.focusedId && Date.now() - root.focusedAt > 400))
+                return;
+            root.expectedId = id;
+            expected.restart();
+            root.windowArrived(id);
+        }
+    }
+
+    Timer {
+        id: expected
+        interval: 400
+        onTriggered: root.expectedId = 0
+    }
+
+    onFocusedIdChanged: {
+        focusedAt = Date.now();
+        focusSettle.restart();
+    }
     onStructureKeyChanged: {
         snapRequested = true;
         focusSettle.restart();
@@ -290,6 +323,50 @@ Rectangle {
                     }
                 }
 
+                function answer() {
+                    if (!arrival.running) {
+                        arrival.from = exists || focused ? 1 : 0.4;
+                        arrival.start();
+                    }
+                }
+
+                Connections {
+                    target: root
+                    function onWindowArrived(id) {
+                        if (id === slot.wsId)
+                            slot.answer();
+                    }
+                }
+                // This mark was made for the workspace the window opened.
+                Component.onCompleted: if (root.expectedId === wsId) answer()
+                property real markScale: 1
+
+                ParallelAnimation {
+                    id: arrival
+                    property real from: 1
+
+                    SequentialAnimation {
+                        NumberAnimation { target: slot; property: "markScale"; from: arrival.from; to: 1.42; duration: 170; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: slot; property: "markScale"; to: 1; duration: 170; easing.type: Easing.InOutQuad }
+                    }
+                    SequentialAnimation {
+                        OpacityAnimator { target: arrivalLight; from: 0; to: 1; duration: 200; easing.type: Easing.OutQuad }
+                        OpacityAnimator { target: arrivalLight; from: 1; to: 0; duration: 520; easing.type: Easing.OutQuad }
+                    }
+                }
+
+                Rectangle {
+                    id: arrivalLight
+                    // The accent chip is light enough.
+                    visible: !slot.focused
+                    anchors.centerIn: parent
+                    width: parent.width - 6
+                    height: Theme.chipInnerHeight
+                    radius: height / 2
+                    color: Qt.rgba(Theme.barAccent.r, Theme.barAccent.g, Theme.barAccent.b, 0.5)
+                    opacity: 0
+                }
+
                 SequentialAnimation {
                     id: attention
                     loops: 2
@@ -306,6 +383,7 @@ Rectangle {
                     color: slot.hollow ? "transparent" : slot.restingTone
                     border.width: slot.hollow ? 1.5 : 0
                     border.color: slot.focused ? Theme.barWsCurrentFg : Theme.barWsEmpty
+                    scale: slot.markScale
 
                     Behavior on color {
                         ColorAnimation { duration: Theme.chipFadeDuration }
@@ -328,6 +406,7 @@ Rectangle {
 
                 Text {
                     visible: slot.showNumber
+                    scale: slot.markScale
                     anchors.centerIn: parent
                     text: slot.label
                     width: parent.width

@@ -119,6 +119,7 @@ Item {
                 id: mark
                 anchors.centerIn: parent
                 name: root.glyph
+                blend: true
                 size: root.plain ? Theme.iconMedium + 1 : Theme.iconLarge
                 color: root.ready && root.level01 > 0 ? Theme.accentText : Theme.textMid
             }
