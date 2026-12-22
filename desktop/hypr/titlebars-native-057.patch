@@ -1,11 +1,14 @@
 --- a/main.cpp
 +++ b/main.cpp
-@@ -22,0 +23,4 @@
+@@ -22,0 +23,7 @@
 +#include "cybexosBuildId.hpp"
++#include "cybexosFlight.hpp"
++#include "cybexosLift.hpp"
 +#include "cybexosLight.hpp"
++#include "cybexosMotion.hpp"
 +#include "cybexosShake.hpp"
 +
-@@ -142,0 +147,13 @@
+@@ -142,0 +150,13 @@
 +// Configuration/theme hooks can replace the complete button set without
 +// accumulating duplicates or retaining textures from the previous theme.
 +static int clearOmarchyFloatingLuaButtons(lua_State *L) {
@@ -19,24 +22,31 @@
 +  return 0;
 +}
 +
-@@ -143,0 +161,5 @@
+@@ -143,0 +164,5 @@
 +  // A Nixpkgs rebuild may keep the source/API hash while changing
 +  // the executable ABI. Never enter plugin state against another ELF build.
 +  if (cybexosHyprlandBuildId() != CYBEXOS_HYPRLAND_BUILD_ID)
 +    throw std::runtime_error("[hyprbars] Nixpkgs Hyprland build ID mismatch; rebuild native titlebars");
 +
-@@ -228,0 +251,3 @@
+@@ -228,0 +254,7 @@
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "clear_buttons", ::clearOmarchyFloatingLuaButtons);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua);
 +  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "pointer_shake", ::cybexosShakeLua);
-@@ -249,0 +275,2 @@
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "flight", ::cybexosFlightLua);
++  HyprlandAPI::addLuaFunction(OMARCHY_FLOATING_PHANDLE, "hyprbars", "motion", ::cybexosMotionLua);
++  cybexosMotionInit();
++  cybexosLiftInit();
+@@ -249,0 +282,5 @@
 +  cybexosLightExit();
 +  cybexosShakeExit();
++  cybexosFlightExit();
++  cybexosMotionExit();
++  cybexosLiftExit();
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11 +11 @@
 -set(SRC main.cpp barDeco.cpp BarPassElement.cpp appName.cpp)
-+set(SRC main.cpp barDeco.cpp BarPassElement.cpp cybexosShake.cpp appName.cpp cybexosLight.cpp)
++set(SRC main.cpp barDeco.cpp BarPassElement.cpp cybexosShake.cpp cybexosFlight.cpp cybexosLift.cpp cybexosMotion.cpp appName.cpp cybexosLight.cpp)
 @@ -20,0 +21,4 @@
 +if(NOT CYBEXOS_HYPRLAND_BUILD_ID MATCHES "^[0-9a-f]+$")
 +  message(FATAL_ERROR "CYBEXOS_HYPRLAND_BUILD_ID must identify the installed Nixpkgs Hyprland executable")
@@ -44,6 +54,14 @@
 +target_compile_definitions(titlebars PRIVATE CYBEXOS_HYPRLAND_BUILD_ID="${CYBEXOS_HYPRLAND_BUILD_ID}")
 @@ -29,0 +34 @@
 +  xcursor
+--- a/barDeco.cpp
++++ b/barDeco.cpp
+@@ -599 +599,4 @@
+-  g_pHyprOpenGL->scissor(ctx, titleBarBox);
++  // A window that is scaled as a whole is first drawn somewhere else.
++  CBox clipBox = titleBarBox;
++  ctx.m_data.renderModif.applyToBox(clipBox);
++  g_pHyprOpenGL->scissor(ctx, clipBox.round(), ctx.m_data.transformDamage);
 --- /dev/null
 +++ b/cybexosBuildId.hpp
 @@ -0,0 +1,44 @@
@@ -90,6 +108,772 @@
 +    return 1;
 +  }, &result);
 +  return result; // No build ID is a mismatch too.
++}
+--- /dev/null
++++ b/cybexosPeek.hpp
+@@ -0,0 +1,15 @@
++// Cybex OS: reading what Hyprland keeps to itself. SPDX-License-Identifier: MIT
++//
++// An explicit instantiation may name a private member. The plugin only loads
++// into the exact Hyprland build it was compiled for (cybexosBuildId.hpp), so a
++// member found here is the one the compositor uses.
++//   struct STheme { using Type = std::string CThing::*; friend Type peek(STheme); };
++//   template struct SPeek<STheme, &CThing::m_theme>;
++//   thing.*peek(STheme{})
++#pragma once
++
++namespace { // each file's own: its tags are, too
++template <typename Tag, typename Tag::Type Member> struct SPeek {
++  friend typename Tag::Type peek(Tag) { return Member; }
++};
++} // namespace
+--- /dev/null
++++ b/cybexosFlight.hpp
+@@ -0,0 +1,23 @@
++// Cybex OS windows from and to their icon. SPDX-License-Identifier: MIT
++//
++//   hl.plugin.hyprbars.flight({ window = , how = , x = , y = , w = , h = })
++//   "open"     the window that just opened grows out of that place
++//   "restore"  so does one that comes back from being minimized
++//   "leave"    a picture of the window shrinks into it; the window itself is
++//              then moved away, and
++//   "gone"     says that it was: it doesn't fade out as well
++// Each returns whether it did; without arguments, how many pictures fly now.
++// desktop/hypr/window_flight.lua says when.
++#pragma once
++
++#include <hyprland/src/desktop/DesktopTypes.hpp>
++#include <hyprland/src/helpers/math/Math.hpp>
++
++struct lua_State;
++
++int cybexosFlightLua(lua_State *);
++void cybexosFlightExit();
++
++// Where something of this window that lies at `box` is drawn now, while the
++// window grows; global, logical.
++CBox cybexosFlightBox(const PHLWINDOW &, const CBox &box);
+--- /dev/null
++++ b/cybexosFlight.cpp
+@@ -0,0 +1,433 @@
++// Cybex OS windows from and to their icon. SPDX-License-Identifier: MIT
++//
++// Coming in, the window has its place and size at once, so the app and the
++// layout see nothing of this. Only what Hyprland draws of it is scaled, all in
++// one: its contents, titlebar, border and shadow keep their proportions.
++// Going out, a picture of it flies, as when a window closes: the window is in
++// its hidden workspace by then.
++#define WLR_USE_UNSTABLE
++
++#include "cybexosFlight.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <hyprland/src/animation/AnimationManager.hpp>
++#include <hyprland/src/config/ConfigValue.hpp>
++#include <hyprland/src/config/lua/bindings/LuaBindingsInternal.hpp>
++#include <hyprland/src/config/shared/animation/AnimationTree.hpp>
++#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
++#include <hyprland/src/desktop/state/Fadeout.hpp>
++#include <hyprland/src/desktop/state/FadingOutState.hpp>
++#include <hyprland/src/desktop/view/window/Window.hpp>
++#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
++#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
++#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
++#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
++#include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/render/Framebuffer.hpp>
++#include <hyprland/src/render/OpenGL.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/render/decorations/DecorationPositioner.hpp>
++#include <hyprland/src/render/pass/ClearPassElement.hpp>
++#include <hyprland/src/render/scene/SceneSelection.hpp>
++#include <hyprland/src/render/transformer/TransformerList.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
++#include <hyprutils/animation/AnimationConfig.hpp>
++#include <hyprutils/animation/BezierCurve.hpp>
++
++extern "C" {
++#include <lauxlib.h>
++#include <lua.h>
++}
++
++namespace {
++constexpr float LEAVE_MS = 320.F;
++constexpr float OPAQUE = .6F; // of the flight; then it fades, and is gone as it arrives
++
++// Where a window that lies at `whole` sits inside an icon: as wide as the icon,
++// in its own proportions, so that its picture is never squashed.
++CBox insideIcon(const CBox &icon, const CBox &whole) {
++  const double HEIGHT = whole.w > 0 ? icon.w * whole.h / whole.w : icon.h;
++  return {icon.x, icon.y + (icon.h - HEIGHT) / 2, icon.w, HEIGHT};
++}
++
++CBox between(const CBox &from, const CBox &to, double done) {
++  const auto MIX = [done](double a, double b) { return a + (b - a) * done; };
++  return {MIX(from.x, to.x), MIX(from.y, to.y), MIX(from.w, to.w), MIX(from.h, to.h)};
++}
++
++// The window with its titlebar and border, as it is drawn now.
++CBox wholeBox(const PHLWINDOW &window) {
++  const auto PRESENTATION = window->presentation().renderPresentation();
++  return g_pDecorationPositioner->getBoxWithIncludedDecos(window).translate(PRESENTATION.workspaceOffset + PRESENTATION.floatingOffset);
++}
++
++// Something that lay at `at` when the window lay at `from`, now that it is at `to`.
++CBox moved(const CBox &at, const CBox &from, const CBox &to) {
++  const double X = to.w / from.w, Y = to.h / from.h;
++  return {to.x + (at.x - from.x) * X, to.y + (at.y - from.y) * Y, at.w * X, at.h * Y};
++}
++
++// One window on its way in.
++class CArrival {
++public:
++  CArrival(const PHLWINDOW &window, const CBox &from) : m_window(window), m_from(from) {}
++
++  void grow() {
++    // The spring of every other window, and repainted like one.
++    Animation::mgr()->createAnimation(0.F, m_progress, Config::animationTree()->getAnimationPropertyConfig("windowsMove"), m_window.lock(), AVARDAMAGE_ENTIRE);
++    *m_progress = 1.F;
++    m_progress->setCallbackOnEnd([this](auto) { land(); });
++  }
++
++  // Takes the transformer below off the window; it is asked for nothing more.
++  void land() {
++    m_landed = true;
++    if (const auto WINDOW = m_window.lock())
++      WINDOW->effects().transformers()->removeInactive();
++  }
++
++  PHLWINDOW window() const { return m_window.lock(); }
++
++  // The last half pixel is left out, so that text is sharp as it arrives.
++  bool grows() const {
++    const auto WINDOW = m_window.lock();
++    if (m_landed || !m_progress || !m_progress->isBeingAnimated() || !validMapped(WINDOW))
++      return false;
++    const CBox WHOLE = wholeBox(WINDOW);
++    const double LEFT = std::abs(1 - m_progress->value());
++    return WHOLE.w >= 1 && WHOLE.h >= 1 &&
++           LEFT * std::max({std::abs(WHOLE.x - m_from.x), std::abs(WHOLE.y - m_from.y), std::abs(WHOLE.w - m_from.w), std::abs(WHOLE.h - m_from.h)}) > .5;
++  }
++
++  CBox at(const CBox &box, bool back = false) const {
++    const CBox WHOLE = wholeBox(m_window.lock()), NOW = between(m_from, WHOLE, m_progress->value());
++    return NOW.w < 1 || NOW.h < 1 ? box : back ? moved(box, NOW, WHOLE) : moved(box, WHOLE, NOW);
++  }
++
++private:
++  PHLWINDOWREF m_window;
++  CBox m_from; // global, logical
++  PHLANIMVAR<float> m_progress;
++  bool m_landed = false;
++};
++
++class CGrowing final : public Render::IWindowTransformer {
++public:
++  CGrowing(const SP<CArrival> &arrival) : m_arrival(arrival) {}
++
++  virtual Render::SWindowTransformBuffer transform(Render::CRenderContext &ctx, const Render::SWindowTransformBuffer &in,
++                                                   const Render::SWindowTransformContext &context) override {
++    if (!active() || context.standalone || context.renderingSnapshot || !context.monitor || !in.framebuffer || !in.framebuffer->getTexture())
++      return in;
++    const double SCALE = context.monitor->m_scale;
++    const CBox CANVAS = Render::pixelBoxForLogical(context.outputBox.copy().expand(1.0 / SCALE), SCALE);
++    if (CANVAS.empty())
++      return in;
++    const auto OUT = g_pHyprRenderer->getWorkBuffer(ctx, CANVAS.size());
++    if (!OUT)
++      return {.framebuffer = in.framebuffer, .box = in.box, .success = false};
++    const CBox TARGET = local(in.box.copy().scale(1.0 / SCALE)).scale(SCALE).translate(-CANVAS.pos());
++
++    Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
++    auto state = ctx.saveDrawState();
++    auto &data = ctx.m_data;
++    g_pHyprRenderer->bindFB(ctx, OUT);
++    data.damage = CRegion{0, 0, static_cast<int>(CANVAS.w), static_cast<int>(CANVAS.h)};
++    data.fbSize = CANVAS.size();
++    g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
++    g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
++    Render::GL::g_pHyprOpenGL->renderTexture(ctx, in.framebuffer->getTexture(), TARGET, {.damage = &data.damage, .a = 1.F});
++    return {.framebuffer = OUT, .box = CANVAS};
++  }
++
++  virtual int priority() const override { return 20; }
++  virtual bool active() const override {
++    const auto ARRIVAL = m_arrival.lock();
++    return ARRIVAL && ARRIVAL->grows();
++  }
++  virtual bool blocksDirectScanout() const override { return active(); }
++  virtual CBox transformedExtents(const CBox &box) const override { return active() ? local(box).expand(2) : box; }
++  virtual CBox sourceBoxForOutput(const CBox &out, const CBox &in) const override {
++    return active() ? local(out, true).expand(4).intersection(in) : out.intersection(in);
++  }
++  virtual CBox transformBoxForDamage(const CBox &box) const override { // the one place that speaks of the whole desktop
++    return active() ? m_arrival.lock()->at(box).expand(4) : box;
++  }
++
++private:
++  // As at(), for a box on the window's monitor.
++  CBox local(const CBox &box, bool back = false) const {
++    const auto ARRIVAL = m_arrival.lock();
++    const auto MONITOR = ARRIVAL->window()->m_monitor.lock();
++    const Vector2D ORIGIN = MONITOR ? MONITOR->m_position : Vector2D{};
++    return ARRIVAL->at(box.copy().translate(ORIGIN), back).translate(-ORIGIN);
++  }
++
++  WP<CArrival> m_arrival;
++};
++
++class CPicture final : public Desktop::IFadeout {
++public:
++  static SP<CPicture> take(const PHLWINDOW &window, const CBox &icon) {
++    static auto PXRAY = CConfigValue<Config::INTEGER>("decoration:blur:xray");
++    auto picture = SP<CPicture>(new CPicture());
++    picture->m_framebuffer = g_pHyprRenderer->makeSnapshotFB(window);
++    if (!picture->m_framebuffer)
++      return nullptr;
++    picture->m_workspaceFramebuffer = g_pHyprRenderer->makeSnapshotFB(window, Render::eSceneMode::WORKSPACE_WINDOWS);
++    picture->m_window = window;
++    picture->m_monitor = window->m_monitor;
++    picture->m_workspace = window->m_workspace;
++    picture->m_source = {
++        .type = Desktop::eFadeoutSource::WINDOW,
++        .workspace = window->m_workspace,
++        .noScreenShare = window->m_ruleApplicator->noScreenShare().valueOrDefault(),
++    };
++    picture->m_whole = wholeBox(window);
++    picture->m_from = cybexosFlightBox(window, picture->m_whole);
++    picture->m_to = insideIcon(icon, picture->m_from);
++    const auto PRESENTATION = window->presentation().renderPresentation();
++    picture->m_reach = window->getFullWindowBoundingBox().translate(PRESENTATION.workspaceOffset + PRESENTATION.floatingOffset);
++    picture->m_blurs = window->shouldBlur();
++    picture->m_xray = window->m_ruleApplicator->xray().valueOr(*PXRAY != 0);
++    picture->m_round = window->presentation().rounding();
++    picture->m_roundPower = window->presentation().roundingPower();
++    return picture;
++  }
++
++  void fly() {
++    static Hyprutils::Animation::CAnimationConfigTree tree;
++    if (!tree.nodeExists("leave")) {
++      tree.createNode("leave");
++      tree.setConfigForNode("leave", 1, LEAVE_MS / 100.F, "linear");
++    }
++    Animation::mgr()->createAnimation(0.F, m_progress, tree.getConfig("leave"), AVARDAMAGE_NONE);
++    m_progress->setUpdateCallback([this](auto) { damage(); });
++    *m_progress = 1.F;
++    damage();
++  }
++
++  // Ends it where it is; Hyprland's collector takes it at the next chance.
++  void finish() {
++    damage();
++    m_finished = true;
++  }
++
++  PHLWINDOW window() const { return m_window.lock(); }
++  CBox box() const { return between(m_from, m_to, eased()); }
++
++  virtual PHLMONITORREF monitor() const override { return m_monitor; }
++  virtual Desktop::eFadeoutPlane plane() const override { return Desktop::FADEOUT_PLANE_WINDOW_FLOATING; }
++  virtual int zIndex() const override { return 1 << 20; }
++  virtual bool done() const override { return m_finished || !m_progress || !m_progress->isBeingAnimated(); }
++  virtual float alpha() const override { return 1.F - std::clamp((share() - OPAQUE) / (1.F - OPAQUE), 0.F, 1.F); }
++
++  // The picture is one of the whole monitor, in its pixels.
++  virtual CBox renderBox() const override {
++    const auto MONITOR = m_monitor.lock();
++    if (!MONITOR || m_whole.w <= 0 || m_whole.h <= 0)
++      return {};
++    return placed({MONITOR->m_position, MONITOR->m_transformedSize / MONITOR->m_scale}).translate(-MONITOR->m_position).scale(MONITOR->m_scale);
++  }
++
++  virtual Desktop::SFadeoutRenderEffects effects() const override {
++    const auto MONITOR = m_monitor.lock();
++    if (!m_blurs || !MONITOR)
++      return {};
++    const double SHRUNK = m_whole.w > 0 ? box().w / m_whole.w : 0;
++    return {.preBlur = Desktop::SFadeoutPreBlur{
++                .box = box().translate(-MONITOR->m_position).scale(MONITOR->m_scale).round(),
++                .round = static_cast<int>(std::round(m_round * SHRUNK * MONITOR->m_scale)),
++                .roundingPower = m_roundPower,
++                .xray = m_xray,
++                .alpha = std::sqrt(std::max(alpha(), 0.F)),
++            }};
++  }
++
++  // Asked of anything on screen; Hyprland's own answer needs animations this
++  // one doesn't have.
++  virtual Vector2D position(Desktop::View::IGeometric::eGeometricValueType) const override { return box().pos(); }
++  virtual Vector2D size(Desktop::View::IGeometric::eGeometricValueType) const override { return box().size(); }
++  virtual CBox geometricBox(Desktop::View::IGeometric::eGeometricValueType) const override { return box(); }
++  virtual void finishAnimation() override { finish(); }
++
++private:
++  CPicture() = default;
++
++  float share() const { return m_progress ? m_progress->value() : 0.F; }
++
++  double eased() const {
++    static const auto CURVE = [] {
++      Hyprutils::Animation::CBezierCurve curve;
++      curve.setup({Vector2D{.4, 0.}, Vector2D{.2, 1.}});
++      return curve;
++    }();
++    const float SHARE = share();
++    return SHARE <= 0.F ? 0 : SHARE >= 1.F ? 1 : CURVE.getYForPoint(SHARE);
++  }
++
++  // Where something in the picture is now; the picture shows the window at rest.
++  CBox placed(const CBox &at) const { return moved(at, m_whole, box()); }
++
++  void damage() {
++    if (m_whole.w <= 0 || m_whole.h <= 0)
++      return;
++    const CBox NOW = placed(m_reach).expand(4);
++    g_pHyprRenderer->damageBox(m_drawn);
++    g_pHyprRenderer->damageBox(NOW);
++    m_drawn = NOW;
++  }
++
++  PHLWINDOWREF m_window;
++  PHLMONITORREF m_monitor;
++  CBox m_whole, m_from, m_to, m_reach, m_drawn; // global, logical
++  PHLANIMVAR<float> m_progress;
++  bool m_finished = false, m_blurs = false, m_xray = false;
++  float m_round = 0, m_roundPower = 2;
++};
++
++std::vector<WP<CPicture>> g_pictures;
++std::vector<SP<CArrival>> g_arrivals;
++
++SP<CArrival> arrivalOf(const PHLWINDOW &window) {
++  const auto IT = std::ranges::find_if(g_arrivals, [&](const auto &arrival) { return arrival->window() == window && arrival->grows(); });
++  return IT == g_arrivals.end() ? nullptr : *IT;
++}
++
++void forgetArrivals(const PHLWINDOW &window) {
++  std::erase_if(g_arrivals, [&](const auto &arrival) {
++    const auto WINDOW = arrival->window();
++    if (WINDOW && WINDOW != window && arrival->grows())
++      return false;
++    arrival->land();
++    return true;
++  });
++}
++
++// The picture of a window that is still on its way to its icon.
++SP<CPicture> pictureOf(const PHLWINDOW &window) {
++  for (const auto &REF : g_pictures)
++    if (const auto PICTURE = REF.lock(); PICTURE && !PICTURE->done() && PICTURE->window() == window)
++      return PICTURE;
++  return nullptr;
++}
++
++bool animates(const PHLWINDOW &window) {
++  static auto PANIMATIONS = CConfigValue<Config::INTEGER>("animations:enabled");
++  if (!*PANIMATIONS || !validMapped(window) || window->isHidden() || !window->m_monitor || !window->m_workspace || window->m_ruleApplicator->noAnim().valueOrDefault())
++    return false;
++  const auto TRAITS = window->backend().traits();
++  return !TRAITS.overrideRedirect && !TRAITS.suggestsNoBorder;
++}
++
++bool on(const PHLMONITORREF &monitor, const CBox &icon) { return monitor && monitor->logicalBox().containsPoint(icon.middle()); }
++
++bool arrive(const PHLWINDOW &window, const CBox &icon, bool opening) {
++  if (!animates(window) || !on(window->m_monitor, icon) || Fullscreen::controller()->isFullscreen(window) || !g_pHyprRenderer->shouldRenderWindow(window))
++    return false;
++  if (opening && (window->backend().parent() || window->backend().traits().modal))
++    return false;
++  // There at once; what still changes about its place later moves as ever.
++  window->finishAnimation();
++  const CBox WHOLE = wholeBox(window);
++  if (WHOLE.w < 1 || WHOLE.h < 1)
++    return false;
++
++  CBox from = insideIcon(icon, WHOLE);
++  float alpha = 0;
++  // Called back while its picture still flies: from there.
++  if (const auto PICTURE = pictureOf(window)) {
++    from = PICTURE->box();
++    alpha = PICTURE->alpha();
++    PICTURE->finish();
++  }
++
++  const auto FADE = window->presentation().alpha(Desktop::View::WINDOW_ALPHA_FADE).get();
++  window->presentation().alpha(Desktop::View::WINDOW_ALPHA_MOVE_FROM_WORKSPACE)->warp();
++  FADE->setValueAndWarp(alpha);
++  // The quickest of the configured fades (140 ms): there before it is big.
++  FADE->setConfig(Config::animationTree()->getAnimationPropertyConfig("fadeOut"));
++  *FADE = 1.F;
++  forgetArrivals(window);
++  const auto ARRIVAL = g_arrivals.emplace_back(makeShared<CArrival>(window, from));
++  ARRIVAL->grow();
++  window->effects().transformers()->emplace<CGrowing>(ARRIVAL);
++  g_pHyprRenderer->damageWindow(window);
++  return true;
++}
++
++bool leave(const PHLWINDOW &window, const CBox &icon) {
++  if (!animates(window) || !on(window->m_monitor, icon))
++    return false;
++  std::erase_if(g_pictures, [](const auto &ref) { return !ref || ref->done(); });
++  if (const auto EARLIER = pictureOf(window))
++    EARLIER->finish();
++  const auto PICTURE = CPicture::take(window, icon);
++  if (!PICTURE)
++    return false;
++  PICTURE->fly();
++  Desktop::fadingOutState()->add(PICTURE);
++  g_pictures.emplace_back(PICTURE);
++  forgetArrivals(window);
++  return true;
++}
++
++bool gone(const PHLWINDOW &window) {
++  if (!validMapped(window))
++    return false;
++  const auto &FADE = window->presentation().alpha(Desktop::View::WINDOW_ALPHA_MOVE_TO_WORKSPACE);
++  const bool FADES = FADE->isBeingAnimated();
++  FADE->warp();
++  return FADES;
++}
++} // namespace
++
++CBox cybexosFlightBox(const PHLWINDOW &window, const CBox &box) {
++  const auto ARRIVAL = arrivalOf(window);
++  return ARRIVAL ? ARRIVAL->at(box) : box;
++}
++
++int cybexosFlightLua(lua_State *L) {
++  namespace Lua = Config::Lua::Bindings::Internal;
++  if (lua_gettop(L) == 0) {
++    lua_pushinteger(L, std::ranges::count_if(g_pictures, [](const auto &ref) { return ref && !ref->done(); }));
++    return 1;
++  }
++  if (!lua_istable(L, 1))
++    return Lua::configError(L, "flight: expected a table { window, how, x, y, w, h }");
++  const auto HOW = Lua::tableOptStr(L, 1, "how").value_or("");
++  const auto WINDOW = Lua::tableOptWindow(L, 1, "window", "flight").value_or(nullptr);
++  bool did = false;
++  if (HOW == "gone")
++    did = gone(WINDOW);
++  else if (HOW == "open" || HOW == "restore" || HOW == "leave") {
++    const auto NUMBER = [L](const char *field) { return Lua::tableOptNum(L, 1, field).value_or(NAN); };
++    const CBox ICON{NUMBER("x"), NUMBER("y"), NUMBER("w"), NUMBER("h")};
++    if (std::isfinite(ICON.x) && std::isfinite(ICON.y) && ICON.w >= 1 && ICON.h >= 1 && ICON.w < 4096 && ICON.h < 4096)
++      did = HOW == "leave" ? leave(WINDOW, ICON) : arrive(WINDOW, ICON, HOW == "open");
++  } else
++    return Lua::configError(L, "flight: how must be \"open\", \"restore\", \"leave\" or \"gone\"");
++  lua_pushboolean(L, did);
++  return 1;
++}
++
++void cybexosFlightExit() {
++  for (const auto &REF : g_pictures)
++    if (const auto PICTURE = REF.lock())
++      PICTURE->finish();
++  // Hyprland's list lets go of what is done, one monitor at a time; one whose
++  // monitor went goes with any. None may stay behind without this code.
++  const auto &LEFT = Desktop::fadingOutState();
++  for (const auto &MONITOR : State::monitorState()->monitors())
++    LEFT->cleanupForMonitor(MONITOR);
++  if (std::ranges::any_of(g_pictures, [](const auto &ref) { return !!ref; }))
++    LEFT->clear();
++  g_pictures.clear();
++  for (const auto &ARRIVAL : std::exchange(g_arrivals, {}))
++    ARRIVAL->land();
++}
+--- /dev/null
++++ b/cybexosLift.hpp
+@@ -0,0 +1,8 @@
++// Cybex OS lifted windows. SPDX-License-Identifier: MIT
++//
++// A window moved with the mouse rises a little, over a second, deeper shadow;
++// both settle when it is let go.
++#pragma once
++
++void cybexosLiftInit();
++void cybexosLiftExit();
+--- /dev/null
++++ b/cybexosLift.cpp
+@@ -0,0 +1,272 @@
++// Cybex OS lifted windows. SPDX-License-Identifier: MIT
++//
++// Hyprland says when a dragged window moved and when it was let go
++// (its drag controller), which is all this listens to. The window is never
++// scaled, which would blur its text: it moves up by whole pixels.
++#define WLR_USE_UNSTABLE
++
++#include "cybexosLift.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <memory>
++#include <numbers>
++#include <vector>
++
++#include <hyprland/src/animation/AnimationManager.hpp>
++#include <hyprland/src/config/ConfigValue.hpp>
++#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
++#include <hyprland/src/desktop/view/window/Window.hpp>
++#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
++#include <hyprland/src/layout/LayoutManager.hpp>
++#include <hyprland/src/layout/target/Target.hpp>
++#include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/plugins/PluginAPI.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/render/WindowRenderPresentation.hpp>
++#include <hyprland/src/render/decorations/DecorationPositioner.hpp>
++#include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
++#include <hyprland/src/workspace/HLWorkspace.hpp>
++#include <hyprutils/animation/AnimationConfig.hpp>
++
++#include "globals.hpp"
++
++namespace {
++constexpr float RISE_MS = 210.F, SETTLE_MS = 320.F;
++constexpr double RISE = 3;               // px up
++constexpr int REACH = 52, DROP = 24;     // px the shadow reaches out, and lies lower
++constexpr float DEPTH = .62F;            // of the strength of the window's own shadow
++constexpr const char *NAME = "Cybex OS Lift";
++
++class CShadow : public IPassElement {
++public:
++  struct SData {
++    PHLWINDOWREF window;
++    CBox box; // monitor-local, logical
++    float round = 0.F, roundingPower = 2.F, a = 1.F;
++    CHyprColor color;
++    Render::SWindowRenderPresentation presentation;
++  };
++  CShadow(SData &&data) : m_data(std::move(data)) {}
++
++  virtual std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
++    const auto MONITOR = ctx.m_data.pMonitor.lock();
++    if (!MONITOR || !m_data.window)
++      return {};
++    const auto SCALE = MONITOR->m_scale;
++    const auto PREVIOUS = ctx.m_data.currentWindow;
++    ctx.m_data.currentWindow = m_data.window; // left out under the window itself
++    g_pHyprRenderer->disableScissor();
++    g_pHyprRenderer->blend(true);
++    g_pHyprRenderer->drawShadow(ctx, m_data.box.copy().scale(SCALE).round(), m_data.round * SCALE, m_data.roundingPower, REACH * SCALE,
++                                Config::CGradientValueData{m_data.color}, m_data.a, m_data.presentation);
++    ctx.m_data.currentWindow = PREVIOUS;
++    return {};
++  }
++
++  virtual bool needsLiveBlur(Render::CRenderContext &) override { return false; }
++  virtual bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
++  virtual std::optional<CBox> boundingBox(Render::CRenderContext &) override { return m_data.box; }
++  virtual const char *passName() override { return "CCybexosLiftShadow"; }
++  virtual ePassElementType type() override { return EK_CUSTOM; }
++
++private:
++  SData m_data;
++};
++
++class CLift : public IHyprWindowDecoration {
++public:
++  CLift(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {}
++
++  void go(bool up) {
++    if (m_height && (m_height->goal() == 1.F) == up)
++      return;
++    const auto WINDOW = m_window.lock();
++    if (!WINDOW)
++      return;
++    if (!m_height)
++      Animation::mgr()->createAnimation(0.F, m_height, timing(up), WINDOW, AVARDAMAGE_ENTIRE); // repaints the window as it goes
++    m_height->setConfig(timing(up));
++    m_height->setUpdateCallback([this](auto) { rise(); });
++    *m_height = up ? 1.F : 0.F;
++    reach(true);
++    rise();
++    if (!up)
++      m_height->setCallbackOnEnd([this](auto) { rest(); });
++    else
++      m_height->setCallbackOnEnd(nullptr);
++  }
++
++  // As high as it is now. A workspace that slides moves its windows by the
++  // same offset, and goes first.
++  void rise() {
++    const auto WINDOW = m_window.lock();
++    if (!validMapped(WINDOW) || !m_height || sliding(WINDOW))
++      return;
++    // A tiled window has a shadow only while it is held, and keeps this one
++    // until it has settled.
++    if (m_height->goal() > 0)
++      m_shadowed = !WINDOW->m_ruleApplicator->noShadow().valueOrDefault();
++    const auto MONITOR = WINDOW->m_monitor.lock();
++    const double SCALE = MONITOR ? MONITOR->m_scale : 1;
++    const Vector2D UP{0., -std::round(RISE * m_height->value() * SCALE) / SCALE};
++    if (WINDOW->presentation().floatingOffset() == UP)
++      return;
++    g_pHyprRenderer->damageWindow(WINDOW);
++    WINDOW->presentation().setFloatingOffset(UP);
++    g_pHyprRenderer->damageWindow(WINDOW);
++  }
++
++  void rest() {
++    if (const auto WINDOW = m_window.lock(); validMapped(WINDOW) && m_height) {
++      if (!sliding(WINDOW))
++        WINDOW->presentation().clearFloatingOffset();
++      reach(false);
++    }
++  }
++
++  virtual SDecorationPositioningInfo getPositioningInfo() override {
++    SDecorationPositioningInfo info;
++    info.policy = DECORATION_POSITION_ABSOLUTE;
++    info.edges = DECORATION_EDGE_TOP | DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_RIGHT;
++    if (m_reaches) { // what Hyprland repaints as the window moves
++      const auto WINDOW = m_window.lock();
++      const double AROUND = REACH + (WINDOW ? WINDOW->presentation().borderSize() : 0) + 2;
++      const double BAR = WINDOW ? g_pDecorationPositioner->getWindowDecorationReserved(WINDOW).topLeft.y : 0;
++      info.desiredExtents = {{AROUND, AROUND + BAR}, {AROUND, AROUND + DROP}};
++    }
++    return info;
++  }
++  virtual void onPositioningReply(const SDecorationPositioningReply &) override {}
++
++  virtual void draw(Render::CRenderContext &ctx, PHLMONITOR monitor, const float &a, const Render::SWindowRenderPresentation &presentation) override {
++    static auto PSHADOWS = CConfigValue<Config::INTEGER>("decoration:shadow:enabled");
++    static auto PCOLOR = CConfigValue<Config::IComplexConfigValue>("decoration:shadow:color");
++    const float HEIGHT = m_height ? m_height->value() : 0.F;
++    if (HEIGHT < .004F || !*PSHADOWS)
++      return;
++    const auto WINDOW = m_window.lock();
++    if (!validMapped(WINDOW) || !WINDOW->m_ruleApplicator->decorate().valueOrDefault() || !m_shadowed)
++      return;
++    const auto *const COLORS = static_cast<Config::CGradientValueData *>(PCOLOR.ptr());
++    const CHyprColor COLOR = COLORS->m_colors.empty() ? CHyprColor(0, 0, 0, .66F) : COLORS->m_colors[0];
++    const int BORDER = WINDOW->presentation().borderSize();
++    const float ROUND = WINDOW->presentation().rounding(), POWER = WINDOW->presentation().roundingPower();
++    CBox box = g_pDecorationPositioner->getBoxWithIncludedDecos(WINDOW);
++    box.translate(presentation.workspaceOffset + presentation.floatingOffset - monitor->m_position + Vector2D{0., static_cast<double>(DROP * HEIGHT)}).expand(REACH);
++    if (box.w < 1 || box.h < 1)
++      return;
++    Render::IHyprRenderer::addPassElement(
++        ctx, makeUnique<CShadow>(CShadow::SData{
++                 .window = m_window,
++                 .box = box,
++                 .round = ROUND > 0 ? ROUND + BORDER - BORDER * (std::numbers::sqrt2_v<float> - 1.F) * std::max(2.F - POWER, 0.F) : 0.F,
++                 .roundingPower = POWER,
++                 .a = a,
++                 .color = COLOR.modifyA(COLOR.a * DEPTH * HEIGHT),
++                 .presentation = presentation,
++             }));
++  }
++
++  virtual eDecorationType getDecorationType() override { return DECORATION_CUSTOM; }
++  virtual void updateWindow(PHLWINDOW) override {}
++  virtual void damageEntire() override {}
++  virtual eDecorationLayer getDecorationLayer() override { return DECORATION_LAYER_BOTTOM; }
++  virtual uint64_t getDecorationFlags() override { return DECORATION_NON_SOLID; }
++  virtual std::string getDisplayName() override { return NAME; }
++
++private:
++  static SP<Hyprutils::Animation::SAnimationPropertyConfig> timing(bool up) {
++    static Hyprutils::Animation::CAnimationConfigTree tree;
++    if (!tree.nodeExists("up")) { // Hyprland's own curve: quick at first, both ways
++      tree.createNode("up");
++      tree.setConfigForNode("up", 1, RISE_MS / 100.F, "default");
++      tree.createNode("down");
++      tree.setConfigForNode("down", 1, SETTLE_MS / 100.F, "default");
++    }
++    return tree.getConfig(up ? "up" : "down");
++  }
++
++  static bool sliding(const PHLWINDOW &window) { return window->m_workspace && window->m_workspace->m_renderOffset->isBeingAnimated(); }
++
++  void reach(bool out) {
++    if (m_reaches == out)
++      return;
++    m_reaches = out;
++    g_pDecorationPositioner->repositionDeco(this);
++  }
++
++  PHLWINDOWREF m_window;
++  PHLANIMVAR<float> m_height; // 0 at rest, 1 in the hand
++  bool m_reaches = false, m_shadowed = false;
++};
++
++class CLifter {
++public:
++  CLifter() {
++    const auto &DRAG = g_layoutManager->dragController();
++    m_moved = DRAG->m_events.motion.listen([this] { onMoved(); });
++    m_ended = DRAG->m_events.ended.listen([this] { settle(); });
++  }
++
++  ~CLifter() {
++    m_moved.reset();
++    m_ended.reset();
++    for (const auto &REF : m_touched)
++      if (const auto WINDOW = REF.lock(); validMapped(WINDOW))
++        if (auto *const LIFT = of(WINDOW))
++          LIFT->rest();
++  }
++
++private:
++  void onMoved() {
++    static auto PANIMATIONS = CConfigValue<Config::INTEGER>("animations:enabled");
++    const auto &DRAG = g_layoutManager->dragController();
++    const auto TARGET = DRAG->target();
++    const auto WINDOW = DRAG->mode() == MBIND_MOVE && TARGET ? TARGET->window() : nullptr;
++    if (WINDOW != m_held.lock())
++      settle();
++    if (!*PANIMATIONS || !validMapped(WINDOW) || !WINDOW->isFloating() || WINDOW->m_ruleApplicator->noAnim().valueOrDefault())
++      return;
++    auto *lift = of(WINDOW);
++    if (!lift) {
++      auto created = makeShared<CLift>(WINDOW);
++      lift = created.get();
++      HyprlandAPI::addWindowDecoration(OMARCHY_FLOATING_PHANDLE, WINDOW, std::move(created));
++      std::erase_if(m_touched, [](const auto &ref) { return !ref; });
++      m_touched.emplace_back(WINDOW);
++    }
++    m_held = WINDOW;
++    lift->go(true);
++    lift->rise();
++  }
++
++  void settle() {
++    const auto WINDOW = m_held.lock();
++    m_held.reset();
++    if (validMapped(WINDOW))
++      if (auto *const LIFT = of(WINDOW))
++        LIFT->go(false);
++  }
++
++  static CLift *of(const PHLWINDOW &window) {
++    for (const auto &decoration : window->presentation().decorations())
++      if (decoration->getDisplayName() == NAME)
++        return static_cast<CLift *>(decoration.get());
++    return nullptr;
++  }
++
++  PHLWINDOWREF m_held;
++  std::vector<PHLWINDOWREF> m_touched;
++  CHyprSignalListener m_moved, m_ended;
++};
++
++std::unique_ptr<CLifter> g_lifter;
++} // namespace
++
++void cybexosLiftInit() { g_lifter = std::make_unique<CLifter>(); }
++
++void cybexosLiftExit() {
++  g_lifter.reset();
++  g_pHyprRenderer->context().m_pass.removeAllOfType("CCybexosLiftShadow");
 +}
 --- /dev/null
 +++ b/cybexosLight.hpp
@@ -151,7 +935,7 @@
 +void cybexosLightExit();
 --- /dev/null
 +++ b/cybexosLight.cpp
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,283 @@
 +// Cybex OS window light. SPDX-License-Identifier: MIT
 +#include "cybexosLight.hpp"
 +
@@ -253,7 +1037,9 @@
 +    g_pHyprRenderer->disableScissor();
 +    for (const bool RIGHT : {false, true})
 +      for (const bool BOTTOM : {false, true}) {
-+        ctx.m_data.damage = DAMAGE.copy().intersect(CBox{BOX.x + (RIGHT ? LEFT : 0), BOX.y + (BOTTOM ? TOP : 0), RIGHT ? BOX.w - LEFT : LEFT, BOTTOM ? BOX.h - TOP : TOP});
++        CBox quarter{BOX.x + (RIGHT ? LEFT : 0), BOX.y + (BOTTOM ? TOP : 0), RIGHT ? BOX.w - LEFT : LEFT, BOTTOM ? BOX.h - TOP : TOP};
++        ctx.m_data.renderModif.applyToBox(quarter); // a window that flies is drawn elsewhere first
++        ctx.m_data.damage = DAMAGE.copy().intersect(quarter);
 +        auto moved = m_data.presentation;
 +        moved.floatingOffset.x += RIGHT ? m_data.border : -m_data.border;
 +        moved.floatingOffset.y += BOTTOM ? m_data.border : -m_data.border - m_data.bar;
@@ -434,6 +1220,394 @@
 +
 +void cybexosLightExit() { g_pHyprRenderer->context().m_pass.removeAllOfType("CCybexosLightGlow"); }
 --- /dev/null
++++ b/cybexosMotion.hpp
+@@ -0,0 +1,17 @@
++// Cybex OS springs. SPDX-License-Identifier: MIT
++//
++// Hyprland's springs keep a window's speed when it gets a new goal, but not
++// which way it was going: a window or workspace turned back halfway starts off
++// in the new direction at full speed. This gives the speed its direction, and
++// lets a workspace that comes in while another is still moving slide behind it
++// as one strip.
++//   hl.plugin.hyprbars.motion({ window = } or { workspace = "2" })
++//     { at = , x = , y = , w = , h = , lift = , speed = }   where it is now, for tests
++//   hl.plugin.hyprbars.motion({ correct = false })   without it, to compare
++#pragma once
++
++struct lua_State;
++
++void cybexosMotionInit();
++int cybexosMotionLua(lua_State *);
++void cybexosMotionExit();
+--- /dev/null
++++ b/cybexosMotion.cpp
+@@ -0,0 +1,365 @@
++// Cybex OS springs. SPDX-License-Identifier: MIT
++//
++// A spring runs from 0 to 1 along the line from where a window was (begun) to
++// where it goes (goal), and its speed is a share of that line a second. When
++// the goal changes, Hyprland (hyprutils 0.14) starts a new line but takes the
++// number over as it is. onAnimationBegin runs right after that with the new
++// line in place, so a begin callback on each window's position and size and on
++// each workspace's offset can put the right number there.
++#define WLR_USE_UNSTABLE
++
++#include "cybexosFlight.hpp"
++#include "cybexosMotion.hpp"
++#include "cybexosPeek.hpp"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <memory>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include <hyprland/src/animation/AnimationManager.hpp>
++#include <hyprland/src/config/lua/bindings/LuaBindingsInternal.hpp>
++#include <hyprland/src/desktop/state/WindowState.hpp>
++#include <hyprland/src/desktop/view/types/GeometricMovableAnimated.hpp>
++#include <hyprland/src/desktop/view/window/Window.hpp>
++#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
++#include <hyprland/src/event/EventBus.hpp>
++#include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/state/workspace/State.hpp>
++#include <hyprland/src/workspace/HLWorkspace.hpp>
++#include <hyprutils/animation/AnimationConfig.hpp>
++#include <hyprutils/animation/Spring.hpp>
++
++extern "C" {
++#include <lauxlib.h>
++#include <lua.h>
++}
++
++namespace {
++using Hyprutils::Animation::CBaseAnimatedVariable;
++using Clock = std::chrono::steady_clock;
++using Offset = CAnimatedVariable<Vector2D>;
++
++struct SSpeed {
++  using Type = float CBaseAnimatedVariable::*;
++  friend Type peek(SSpeed);
++};
++struct SBegin {
++  using Type = CBaseAnimatedVariable::CallbackFun CBaseAnimatedVariable::*;
++  friend Type peek(SBegin);
++};
++struct SBeginOnce {
++  using Type = bool CBaseAnimatedVariable::*;
++  friend Type peek(SBeginOnce);
++};
++template struct SPeek<SSpeed, &CBaseAnimatedVariable::m_fSpringVelocity>;
++template struct SPeek<SBegin, &CBaseAnimatedVariable::m_fBeginCallback>;
++template struct SPeek<SBeginOnce, &CBaseAnimatedVariable::m_bRemoveBeginAfterRan>;
++
++bool g_correct = true;
++
++// The speed along `now` of something that moved at `speed` along `before`:
++// the same movement on screen, or as much of it as goes the new way.
++template <typename V> float carried(float speed, const V &before, const V &now) {
++  const double LENGTH = now.x * now.x + now.y * now.y;
++  return LENGTH < 1 ? 0.F : static_cast<float>(speed * (before.x * now.x + before.y * now.y) / LENGTH);
++}
++
++void carry(Offset &offset, Vector2D &line) {
++  const Vector2D NOW = offset.goal() - offset.begun();
++  float &speed = offset.*peek(SSpeed{});
++  if (g_correct && speed != 0.F)
++    speed = carried(speed, line, NOW);
++  line = NOW;
++}
++
++// A window's position or size.
++struct SWindowBegin {
++  CBaseAnimatedVariable::CallbackFun before; // Hyprland's own, on the size: it tells the app
++  Vector2D line;
++
++  void operator()(WP<CBaseAnimatedVariable> self) {
++    carry(static_cast<Offset &>(*self), line);
++    if (before)
++      before(self);
++  }
++};
++
++// The workspace that leaves as another comes in: Hyprland starts it first,
++// and both within one call.
++struct SLeaving {
++  PHLWORKSPACEREF workspace;
++  PHLMONITORREF monitor;
++  Vector2D begun, goal;
++  float speed = 0;
++  Clock::time_point at;
++};
++SLeaving g_leaving;
++PHLWORKSPACEREF g_shown, g_before; // the last pair: the one that came, the one that left
++bool g_placing = false;
++
++bool same(const Vector2D &a, const Vector2D &b) { return std::abs(a.x - b.x) < 1 && std::abs(a.y - b.y) < 1; }
++
++void place(Offset &offset, const Vector2D &from, float speed) {
++  g_placing = true;
++  offset.setValue(from); // starts the spring again, from there
++  g_placing = false;
++  offset.*peek(SSpeed{}) = speed;
++}
++
++// The scratchpad fades too; its place below says from where it comes back.
++struct SFadeBegin {
++  float from = -1, speed = 0;
++
++  void operator()(WP<CBaseAnimatedVariable> self) {
++    const float FROM = std::exchange(from, -1.F);
++    if (FROM < 0)
++      return;
++    auto &alpha = static_cast<CAnimatedVariable<float> &>(*self);
++    alpha.setValue(FROM); // `from` is spent: this begins, and does no more
++    alpha.*peek(SSpeed{}) = speed;
++  }
++};
++
++struct SWorkspaceBegin {
++  PHLWORKSPACEREF workspace;
++  Vector2D line;
++
++  // Its last way out, for one that comes back before it was gone.
++  Vector2D begun;
++  float speed = 0;
++  Clock::time_point at;
++
++  void operator()(WP<CBaseAnimatedVariable> self) {
++    auto &offset = static_cast<Offset &>(*self);
++    const Vector2D OLDLINE = line;
++    carry(offset, line);
++    const auto WORKSPACE = workspace.lock();
++    if (g_placing || !g_correct || !WORKSPACE || !WORKSPACE->m_monitor || !offset.isSpringCurve())
++      return;
++    if (offset.goal() != Vector2D{})
++      leaves(WORKSPACE, offset);
++    else if (offset.begun() != Vector2D{} && offset.*peek(SSpeed{}) == 0.F)
++      comes(WORKSPACE, offset, OLDLINE);
++  }
++
++  void leaves(const PHLWORKSPACE &self, Offset &offset) {
++    begun = offset.begun();
++    speed = offset.*peek(SSpeed{});
++    at = Clock::now();
++    if (self->type() == Workspace::eWorkspaceType::SPECIAL)
++      return;
++    g_leaving = {.workspace = self, .monitor = self->m_monitor, .begun = begun, .goal = offset.goal(), .speed = speed, .at = at};
++    if (begun.x * line.x + begun.y * line.y >= 0)
++      return;
++    // On and on in one direction: one that is still on its way out keeps ahead.
++    g_placing = true;
++    for (const auto &REF : State::Workspace::state()->workspacesCopy()) {
++      if (!REF || REF == self || REF->m_monitor != self->m_monitor || REF->type() == Workspace::eWorkspaceType::SPECIAL || !REF->m_renderOffset ||
++          !REF->m_renderOffset->isBeingAnimated())
++        continue;
++      const Vector2D WAY = REF->m_renderOffset->goal();
++      if (WAY.x * offset.goal().x + WAY.y * offset.goal().y > 0)
++        *REF->m_renderOffset = REF->m_renderOffset->value() + line;
++    }
++    g_placing = false;
++  }
++
++  void comes(const PHLWORKSPACE &self, Offset &offset, const Vector2D &oldLine) {
++    if (self->type() == Workspace::eWorkspaceType::SPECIAL) {
++      // The scratchpad, called back while it was leaving: from where it is.
++      const auto SPRING = springOf(offset);
++      if (!SPRING || oldLine == Vector2D{} || at == Clock::time_point{})
++        return;
++      float done = 0, pace = speed;
++      Hyprutils::Animation::advanceSpring(done, pace, *SPRING, Clock::now() - at);
++      const Vector2D FROM = begun + oldLine * done;
++      at = {};
++      if (done > .98F || !same(offset.begun(), begun + oldLine))
++        return;
++      const Vector2D LINE = offset.goal() - FROM;
++      place(offset, FROM, carried(pace, oldLine, LINE));
++      line = LINE;
++      if (self->m_alpha)
++        if (auto *const FADE = ((*self->m_alpha).*peek(SBegin{})).target<SFadeBegin>()) {
++          FADE->from = std::clamp(1.F - done, 0.F, 1.F);
++          FADE->speed = -pace / std::max(done, .02F);
++        }
++      return;
++    }
++
++    const auto LEAVING = std::exchange(g_leaving, {});
++    const auto OTHER = LEAVING.workspace.lock();
++    const auto SHOWN = std::exchange(g_shown, workspace), BEFORE = std::exchange(g_before, LEAVING.workspace);
++    if (!OTHER || LEAVING.monitor != self->m_monitor || Clock::now() - LEAVING.at > std::chrono::milliseconds(20) || LEAVING.begun == Vector2D{} ||
++        !same(LEAVING.goal, offset.begun() * -1.0))
++      return;
++    // Turning back is one strip only with the workspace that was just left.
++    const bool BACK = LEAVING.begun.x * LEAVING.goal.x + LEAVING.begun.y * LEAVING.goal.y > 0;
++    if (BACK && (SHOWN.lock() != OTHER || BEFORE.lock() != self))
++      return;
++    const Vector2D FROM = offset.begun() + LEAVING.begun;
++    place(offset, FROM, LEAVING.speed); // the same distance ahead of both, so the same share
++    line = offset.goal() - FROM;
++  }
++
++  static SP<Hyprutils::Animation::SSpringCurve> springOf(const Offset &offset) {
++    constexpr std::string_view PREFIX = "spring:";
++    const std::string &NAME = offset.getBezierName();
++    return NAME.starts_with(PREFIX) ? Animation::mgr()->getSpring(NAME.substr(PREFIX.size())) : nullptr;
++  }
++};
++
++template <typename Begin, typename V> void attach(PHLANIMVAR<V> &variable, Begin begin) {
++  if (!variable)
++    return;
++  const auto &THERE = (*variable).*peek(SBegin{});
++  // Never in place of a callback that runs once: that is an answer someone waits for.
++  if (THERE.template target<Begin>() || (THERE && (*variable).*peek(SBeginOnce{})))
++    return;
++  if constexpr (requires { begin.line; })
++    if (variable->isBeingAnimated())
++      begin.line = variable->goal() - variable->begun();
++  if constexpr (requires { begin.before; })
++    begin.before = THERE;
++  else if (THERE)
++    return;
++  variable->setCallbackOnBegin(std::move(begin), false);
++}
++
++template <typename Begin, typename V> void detach(PHLANIMVAR<V> &variable) {
++  if (!variable)
++    return;
++  auto *const OURS = ((*variable).*peek(SBegin{})).template target<Begin>();
++  if (!OURS)
++    return;
++  CBaseAnimatedVariable::CallbackFun before;
++  if constexpr (requires { OURS->before; })
++    before = std::move(OURS->before);
++  variable->setCallbackOnBegin(std::move(before), false);
++}
++
++// Whether this Hyprland turns a speed round by itself: then all this rests.
++// It is asked through the function that moves its own windows.
++class CProbe final : public Desktop::View::CGeometricMovableAnimated {
++public:
++  static bool turns() {
++    Hyprutils::Animation::CAnimationConfigTree tree;
++    tree.createNode("probe");
++    tree.setConfigForNode("probe", 1, 1, "spring:default");
++    CProbe probe;
++    Animation::mgr()->createAnimation(Vector2D{}, probe.m_realPosition, tree.getConfig("probe"), AVARDAMAGE_NONE);
++    probe.move({100, 0});
++    (*probe.m_realPosition).*peek(SSpeed{}) = 1.F;
++    probe.move({-100, 0});
++    return (*probe.m_realPosition).*peek(SSpeed{}) < 0.F;
++  }
++};
++
++class CMotion {
++public:
++  CMotion() {
++    for (const auto &WINDOW : Desktop::windowState()->windows())
++      if (validMapped(WINDOW))
++        follow(WINDOW);
++    for (const auto &WORKSPACE : State::Workspace::state()->workspacesCopy())
++      follow(WORKSPACE);
++    // A window forgets every callback as it opens, and again if it is reused.
++    m_opened = Event::bus()->m_events.window.openLate.listen([this](PHLWINDOW window) { follow(window); });
++    m_created = Event::bus()->m_events.workspace.createdEarly.listen([this](PHLWORKSPACEREF workspace) { follow(workspace.lock()); });
++  }
++
++  ~CMotion() {
++    m_opened.reset();
++    m_created.reset();
++    for (const auto &REF : m_windows)
++      if (const auto WINDOW = REF.lock()) {
++        detach<SWindowBegin>(WINDOW->positionAnimation());
++        detach<SWindowBegin>(WINDOW->sizeAnimation());
++      }
++    for (const auto &REF : m_workspaces)
++      if (const auto WORKSPACE = REF.lock())
++        detach<SWorkspaceBegin>(WORKSPACE->m_renderOffset), detach<SFadeBegin>(WORKSPACE->m_alpha);
++    g_leaving = {};
++    g_shown.reset();
++    g_before.reset();
++  }
++
++private:
++  void follow(const PHLWINDOW &window) {
++    if (!window)
++      return;
++    attach(window->positionAnimation(), SWindowBegin{});
++    attach(window->sizeAnimation(), SWindowBegin{});
++    remember(m_windows, window);
++  }
++
++  void follow(const PHLWORKSPACE &workspace) {
++    if (!workspace)
++      return;
++    attach(workspace->m_renderOffset, SWorkspaceBegin{.workspace = workspace});
++    if (workspace->type() == Workspace::eWorkspaceType::SPECIAL)
++      attach(workspace->m_alpha, SFadeBegin{});
++    remember(m_workspaces, workspace);
++  }
++
++  template <typename Refs, typename T> static void remember(Refs &refs, const T &one) {
++    std::erase_if(refs, [&](const auto &ref) { return !ref || ref == one; });
++    refs.emplace_back(one);
++  }
++
++  std::vector<PHLWINDOWREF> m_windows;
++  std::vector<PHLWORKSPACEREF> m_workspaces;
++  CHyprSignalListener m_opened, m_created;
++};
++
++std::unique_ptr<CMotion> g_motion;
++} // namespace
++
++void cybexosMotionInit() {
++  if (!CProbe::turns())
++    g_motion = std::make_unique<CMotion>();
++}
++
++int cybexosMotionLua(lua_State *L) {
++  namespace Lua = Config::Lua::Bindings::Internal;
++  if (!lua_istable(L, 1))
++    return Lua::configError(L, "motion: expected a table { window } or { workspace }");
++  if (const auto CORRECT = Lua::tableOptBool(L, 1, "correct"); CORRECT) {
++    g_correct = *CORRECT;
++    lua_pushboolean(L, g_correct && g_motion);
++    return 1;
++  }
++  const auto NUMBER = [L](const char *field, double value) {
++    lua_pushnumber(L, value);
++    lua_setfield(L, -2, field);
++  };
++  const double MILLISECONDS = std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
++  if (const auto WORKSPACE = Lua::tableOptWorkspace(L, 1, "workspace", "motion").value_or(nullptr); WORKSPACE) {
++    const auto &OFFSET = *WORKSPACE->m_renderOffset;
++    lua_createtable(L, 0, 4);
++    NUMBER("at", MILLISECONDS);
++    NUMBER("x", OFFSET.value().x);
++    NUMBER("y", OFFSET.value().y);
++    NUMBER("speed", OFFSET.*peek(SSpeed{}));
++    return 1;
++  }
++  const auto WINDOW = Lua::tableOptWindow(L, 1, "window", "motion").value_or(nullptr);
++  if (!validMapped(WINDOW))
++    return 0;
++  const CBox BOX = cybexosFlightBox(WINDOW, WINDOW->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT));
++  lua_createtable(L, 0, 7);
++  NUMBER("at", MILLISECONDS);
++  NUMBER("x", BOX.x);
++  NUMBER("y", BOX.y);
++  NUMBER("w", BOX.w);
++  NUMBER("h", BOX.h);
++  NUMBER("lift", -WINDOW->presentation().floatingOffset().y);
++  NUMBER("speed", (*WINDOW->positionAnimation()).*peek(SSpeed{}));
++  return 1;
++}
++
++void cybexosMotionExit() { g_motion.reset(); }
+--- /dev/null
 +++ b/cybexosShake.hpp
 @@ -0,0 +1,13 @@
 +// Cybex OS shake to find the pointer. SPDX-License-Identifier: MIT
@@ -451,7 +1625,7 @@
 +void cybexosShakeExit();
 --- /dev/null
 +++ b/cybexosShake.cpp
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,417 @@
 +// Cybex OS shake to find the pointer. SPDX-License-Identifier: MIT
 +//
 +// The large pointer is an ordinary cursor image, handed to Hyprland's own
@@ -471,6 +1645,7 @@
 +#undef Status
 +#undef Success
 +
++#include "cybexosPeek.hpp"
 +#include "cybexosShake.hpp"
 +
 +#include <algorithm>
@@ -520,11 +1695,7 @@
 +  Millis grow{0}, hold{0}, shrink{0};
 +};
 +
-+// The pointer theme and size in use, which Hyprland keeps to itself. An
-+// explicit instantiation may name a private member.
-+template <typename Tag, typename Tag::Type Member> struct SPeek {
-+  friend typename Tag::Type peek(Tag) { return Member; }
-+};
++// The pointer theme and size in use, which Hyprland keeps to itself.
 +struct STheme {
 +  using Type = std::string Pointer::Cursor::CCursorManager::*;
 +  friend Type peek(STheme);
