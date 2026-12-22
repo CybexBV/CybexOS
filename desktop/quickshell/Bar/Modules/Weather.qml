@@ -50,7 +50,7 @@ BarModule {
             }
         }
 
-        Text {
+        RollingText {
             // No location, no reading: the mark alone is the compact state.
             visible: Weather.locationSet
             anchors.verticalCenter: parent.verticalCenter

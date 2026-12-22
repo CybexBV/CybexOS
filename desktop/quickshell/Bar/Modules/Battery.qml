@@ -83,7 +83,7 @@ BarModule {
             }
         }
 
-        Text {
+        RollingText {
             id: percentLabel
             visible: Settings.modOpts.batt.showPct && !root.compact
             anchors.verticalCenter: parent.verticalCenter

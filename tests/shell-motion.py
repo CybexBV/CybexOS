@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run tests/qml-motion/shell.qml in the real `qs` engine, with movement on.
 
-It drives the pieces the shell's movements are made of (Spring, SurfaceMotion)
+It drives the pieces the shell's movements are made of (Spring, SurfaceMotion,
+RollingText)
 on a private copy of desktop/quickshell, offscreen, with a home, runtime
 directory and session bus of its own. The harness logs MOTION_FAIL lines and
 one MOTION_RESULT. What a movement looks like, only a film can tell:
@@ -24,7 +25,7 @@ import tempfile
 import shell_fonts
 
 ROOT = Path(__file__).resolve().parents[1]
-TIMEOUT = 60
+TIMEOUT = 40
 _spec = importlib.util.spec_from_file_location('user_plugins', Path(__file__).with_name('user-plugins.py'))
 PLUGINS = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(PLUGINS)
@@ -66,7 +67,7 @@ def main():
     if 'MOTION_RESULT pass' not in output or wrong:
         print('\n'.join(output.splitlines()[-60:]))
         raise SystemExit('shell motion: the harness did not pass')
-    print('Shell motion: springs and surfaces arrive, turn back and go away whole')
+    print('Shell motion: springs, surfaces and numbers move, turn back and come to rest whole')
 
 
 if __name__ == '__main__':

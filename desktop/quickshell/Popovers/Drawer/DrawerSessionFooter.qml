@@ -428,7 +428,7 @@ Item {
                         color: Battery.charging ? Theme.accentText : Theme.textHi
                     }
 
-                    Text {
+                    RollingText {
                         id: percentText
                         visible: Battery.isLaptop
                         anchors.verticalCenter: parent.verticalCenter

@@ -27,7 +27,7 @@ test("expressive text and reveal motion use the shared timing language", () => {
         "notification actions must not vanish before the revealer closes");
 
     const clock = read("Bar/Modules/Clock.qml");
-    assert.match(clock, /AnimatedText\s*\{/);
+    assert.match(clock, /RollingText\s*\{/);
     assert.match(clock, /animateChange:\s*!Settings\.modOpts\.clock\.seconds/,
         "a seconds clock should not run a transition every second");
 });

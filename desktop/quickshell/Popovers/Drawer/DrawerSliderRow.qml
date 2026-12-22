@@ -158,7 +158,7 @@ Item {
             onMoved: v => root.moved(v)
         }
 
-        Text {
+        RollingText {
             id: readout
             visible: root.showValue
             anchors.right: detailsButton.visible ? detailsButton.left : parent.right

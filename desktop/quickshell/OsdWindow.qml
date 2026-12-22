@@ -218,14 +218,14 @@ PanelWindow {
                 width: Math.max(Theme.scaled(48), pct.implicitWidth + unit.implicitWidth, muteLabel.implicitWidth)
                 height: Math.max(pct.implicitHeight, muteLabel.implicitHeight)
 
-                Text {
+                RollingText {
                     id: pct
                     visible: !root.muted
                     anchors.right: unit.left
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.volumeKind || root.playerKind
-                        ? Math.round(root.value * 100)
-                        : (SysInfo.brightness >= 0 ? SysInfo.brightness : "--")
+                        ? String(Math.round(root.value * 100))
+                        : (SysInfo.brightness >= 0 ? String(SysInfo.brightness) : "--")
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.typography.osd
                     font.weight: Theme.weightSemibold

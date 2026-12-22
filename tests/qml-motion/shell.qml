@@ -33,6 +33,7 @@ ShellRoot {
     function* parts() {
         yield* springs();
         yield* surfaces();
+        yield* numbers();
     }
 
     // ---- Spring ---------------------------------------------------------
@@ -107,6 +108,37 @@ ShellRoot {
         check(mover.opacity === 1 && grower.scale === 1, "and it still arrives: " + [mover.opacity, grower.scale]);
     }
 
+    // ---- RollingText ----------------------------------------------------
+    function* numbers() {
+        const wide = time.implicitWidth;
+        check(time.rolling === null, "a number is there from the start");
+        time.text = "17:00";
+        check(time.rolling !== null && time.implicitWidth === wide, "it rolls in the room it has");
+        yield 45;
+        look(readings, "numbers-45");
+        yield 60;
+        look(readings, "numbers-105");
+        yield 500;
+        check(time.rolling === null, "rolled, it is one text again");
+        level.text = "10%";
+        yield 70;
+        look(readings, "numbers-wider");
+        level.text = "15%";
+        check(level.rolling === null, "changed again before it has rolled, it is simply there");
+        yield 40;
+        level.text = "20%";
+        check(level.rolling === null, "and stays so while it keeps changing");
+        yield 400;
+        level.text = "9%";
+        check(level.rolling !== null && level.turn === -1, "left alone, it rolls again, down for less");
+        yield 60;
+        look(readings, "numbers-less");
+        yield 400;
+        check(level.rolling === null && level.text === "9%", "and rests");
+        look(readings, "numbers-rest");
+        yield 60;
+    }
+
     FloatingWindow {
         visible: true
         implicitWidth: 800
@@ -132,6 +164,40 @@ ShellRoot {
                 travel: -10
                 smallest: 0.9
             }
+            Rectangle {
+                id: readings
+                x: 560
+                y: 60
+                width: 200
+                height: 120
+                color: "#1e2432"
+                Common.RollingText {
+                    id: time
+                    x: 20
+                    y: 16
+                    way: 1
+                    length: Common.Theme.calm
+                    text: "16:59"
+                    font.family: Common.Theme.fontNumeric
+                    font.pixelSize: 32
+                    font.weight: Common.Theme.weightBold
+                    font.features: Common.Theme.tabularNumberFeatures
+                    color: "#f4f7fc"
+                }
+                Common.RollingText {
+                    id: level
+                    x: 20
+                    y: 68
+                    width: 120
+                    horizontalAlignment: Text.AlignRight
+                    text: "9%"
+                    font.family: Common.Theme.fontMenu
+                    font.pixelSize: 32
+                    font.features: Common.Theme.tabularNumberFeatures
+                    color: "#f4f7fc"
+                }
+            }
+
             Item {
                 id: mover
                 Item {
@@ -152,7 +218,12 @@ ShellRoot {
         onTriggered: {
             if (root.running === null)
                 root.running = root.parts();
-            const step = root.running.next();
+            let step = { done: true };
+            try {
+                step = root.running.next();
+            } catch (error) {
+                root.check(false, String(error));
+            }
             if (step.done) {
                 console.info("MOTION_RESULT " + (root.failed ? "fail" : "pass"));
                 Qt.callLater(Qt.quit);

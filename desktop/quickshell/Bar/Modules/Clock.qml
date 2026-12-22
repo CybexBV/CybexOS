@@ -53,8 +53,10 @@ BarModule {
         spacing: 0
         tooltip: I18n.tr("Calendar")
 
-        AnimatedText {
+        RollingText {
             anchors.verticalCenter: parent.verticalCenter
+            way: 1
+            length: Theme.calm
             animateChange: !Settings.modOpts.clock.seconds && !WallClock.snapping
             text: Qt.formatDateTime(root.currentDate, Settings.clock24
                 ? (Settings.modOpts.clock.seconds ? "HH:mm:ss" : "HH:mm")
