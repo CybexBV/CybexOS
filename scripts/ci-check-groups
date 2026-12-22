@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Sort the flake's checks into the builds of the full check's checks job (.github/workflows/nixos.yml).
+
+    scripts/ci-check-groups CHECKS.json     (the names of checks.x86_64-linux, as a JSON list)
+
+Prints CHECKS_ALONE, CHECKS_PACKAGES and CHECKS_VMS for $GITHUB_ENV. Every check
+lands in one of them, except those the source job builds: a new check is
+never left out.
+"""
+import importlib.machinery
+import importlib.util
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE_JOB = {'omasnap', 'folio'}  # built in the workflow's source job
+ALONE = {'shell-startup'}
+
+
+def vm_tests():
+    loader = importlib.machinery.SourceFileLoader('vm_test', str(ROOT / 'scripts/vm-test'))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return {name for names in module.vm_tests().values() for name in names}
+
+
+def groups(names, vms):
+    missing = sorted((SOURCE_JOB | ALONE | vms) - set(names))
+    if missing:
+        raise ValueError(f'the flake does not have these checks: {", ".join(missing)}')
+    rest = [name for name in names if name not in SOURCE_JOB | ALONE]
+    return {'ALONE': sorted(ALONE), 'PACKAGES': [name for name in rest if name not in vms],
+            'VMS': [name for name in rest if name in vms]}
+
+
+def main(argv):
+    try:
+        chosen = groups(json.loads(Path(argv[0]).read_text()), vm_tests())
+    except ValueError as error:
+        sys.exit(f'ci-check-groups: {error}')
+    for key, names in chosen.items():
+        print(f'CHECKS_{key}=' + ' '.join(f'.#checks.x86_64-linux.{name}' for name in names))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

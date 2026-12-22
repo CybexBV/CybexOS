@@ -1,3 +1,7 @@
 self-hosted-runner:
   labels:
     - cybexos-isolated
+    - cybexos-source
+    - cybexos-checks
+    - cybexos-image
+    - cybexos-idle

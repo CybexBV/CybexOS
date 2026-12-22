@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Whether the full check's image job may keep an earlier run's result.
+
+    scripts/image-reuse find          the image job's first step (.github/workflows/nixos.yml)
+    scripts/image-reuse key [COMMIT]  what the image job checks, as one hash
+
+The image job builds the ISO, installs it twice and upgrades the previous
+release. A round of the full check that only fixed a test, the notes or the
+documentation checks the same Cybex OS again, so it keeps the earlier result
+(owner's decision, 2026-12-22). `find` looks for a run of nixos.yml whose
+
+  * commit has the same product files and the same image job (release/product.json),
+  * image job itself built, installed and upgraded, and passed: a reused result is
+    never reused again, so no result gets older than MAX_AGE,
+  * upgrade started from the same release: no newer one came out since.
+
+It writes the run's address as `run` to $GITHUB_OUTPUT; without such a run, or
+when GitHub can't be asked, it writes nothing and the job does its work.
+"""
+from datetime import UTC, datetime, timedelta
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = os.environ.get('GITHUB_REPOSITORY') or 'CybexBV/CybexOS'
+TITLE = 'NixOS qualification'  # a run whose upgrade starts elsewhere (`from`) has another
+JOB, STEP = 'image', 'Build, install and upgrade to the exact source image in isolated VMs'
+MAX_AGE = timedelta(days=2)
+
+
+def within(path, entries):
+    return any(path == entry or path.startswith(entry + '/') for entry in entries)
+
+
+def image_file(path, product):
+    """Whether the image job's result depends on this file."""
+    return not within(path, product['not']) or within(path, product['but']) or within(path, product['image'])
+
+
+def image_key(entries, product):
+    """One hash of the files the image job checks, from (path, mode, object) entries."""
+    chosen = sorted(f'{mode} {sha}\t{path}' for path, mode, sha in entries if image_file(path, product))
+    return hashlib.sha256('\n'.join(chosen).encode()).hexdigest()
+
+
+def product_files():
+    return json.loads((ROOT / 'release/product.json').read_text())
+
+
+def commit_entries(commit='HEAD', cwd=ROOT):
+    listing = subprocess.run(['git', 'ls-tree', '-r', '-z', commit], cwd=cwd, check=True,
+                             stdout=subprocess.PIPE, text=True).stdout
+    for line in listing.split('\0'):
+        if line:
+            meta, path = line.split('\t', 1)
+            mode, _, sha = meta.split(' ')
+            yield path, mode, sha
+
+
+def api(path):
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'cybexos-full-check',
+               'X-GitHub-Api-Version': '2022-11-28'}
+    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    request = urllib.request.Request(f'https://api.github.com/repos/{REPO}/{path}', headers=headers)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.loads(response.read())
+
+
+def remote_entries(commit):
+    tree = api(f'git/trees/{commit}?recursive=1')
+    if tree.get('truncated'):
+        raise ValueError(f'GitHub lists the files of {commit} only in part')
+    return [(item['path'], item['mode'], item['sha']) for item in tree['tree'] if item['type'] != 'tree']
+
+
+def when(stamp):
+    return datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+
+
+def worked(jobs):
+    """The image job passed, and did the work itself."""
+    return any(job['name'] == JOB and job['conclusion'] == 'success'
+               and any(step['name'] == STEP and step['conclusion'] == 'success' for step in job.get('steps') or ())
+               for job in jobs)
+
+
+def previous_release_time():
+    """When the release the upgrade starts from was published."""
+    loader = importlib.machinery.SourceFileLoader('qualify_upgrade', str(ROOT / 'scripts/qualify-upgrade'))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    release = module.previous_release(module.listing(), (ROOT / 'VERSION').read_text().strip())
+    return when(release['published_at'])
+
+
+def find(key, now, since, own_run=None):
+    """The newest run whose image result stands for `key`, or None."""
+    product = product_files()
+    for run in api('actions/workflows/nixos.yml/runs?event=workflow_dispatch&per_page=60')['workflow_runs']:
+        created = when(run['created_at'])
+        if (str(run['id']) == str(own_run) or run['display_title'] != TITLE
+                or now - created > MAX_AGE or created < since):
+            continue
+        if image_key(remote_entries(run['head_sha']), product) != key:
+            continue
+        if worked(api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs']):
+            return run
+    return None
+
+
+def main(argv):
+    if argv[:1] == ['key'] and len(argv) <= 2:
+        print(image_key(commit_entries(*argv[1:]), product_files()))
+        return 0
+    if argv != ['find']:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if os.environ.get('FROM'):
+        print('This run upgrades from a release of its own choice: nothing to reuse.')
+        return 0
+    try:
+        run = find(image_key(commit_entries(), product_files()), datetime.now(UTC), previous_release_time(),
+                   os.environ.get('GITHUB_RUN_ID'))
+    except (OSError, ValueError, KeyError, urllib.error.URLError) as error:
+        print(f'Could not look for an earlier result ({error}); the job does its work.')
+        return 0
+    if run is None:
+        print('No earlier run checked the same Cybex OS: the job does its work.')
+        return 0
+    print(f'::notice title=Image result reused::Only tests, notes or documentation changed since '
+          f'{run["head_sha"][:12]}; its installations and upgrade passed in {run["html_url"]}')
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            output.write(f'run={run["html_url"]}\n')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
