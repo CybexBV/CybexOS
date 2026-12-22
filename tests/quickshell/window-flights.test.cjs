@@ -22,7 +22,7 @@ test("icons are counted from the middle of the dock's lower edge", () => {
     assert.equal(split["app:b"].x - split["app:a"].x, 50 + 11);
     assert.equal(split["app:a"].x + split["app:b"].x, 0);
     // Out of view, windows go over the edge where it would be.
-    assert.equal(D.iconPlaces(["app:a"], { ...measures, hidden: true })["app:a"].y, 18);
+    assert.equal(D.iconPlaces(["app:a"], { ...measures, hidden: true })["app:a"].y, -1, "on the screen, at its edge");
     assert.deepEqual(D.iconPlaces(undefined, measures), {});
 });
 

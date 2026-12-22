@@ -307,7 +307,8 @@ function menuActions(app, pins) {
 
 // Where each app's icon will be once the dock has settled, from the middle of
 // its lower edge: { app key: { x, y } }. `m` holds the dock's measures; y
-// points down, so an icon has a negative one.
+// points down, so an icon has a negative one. A hidden dock's icons wait right
+// at the edge: Hyprland flies windows only to a place on the screen.
 function iconPlaces(keys, m) {
     var list = (Array.isArray(keys) || keys instanceof Array) ? keys : [];
     var span = function(key) { return (key === "|" ? m.separatorSize : m.itemSize) + m.itemGap; };
@@ -316,7 +317,7 @@ function iconPlaces(keys, m) {
     var places = {};
     list.forEach(function(key) {
         if (key !== "|")
-            places[key] = { x: at + span(key) / 2, y: m.hidden ? m.iconSize / 2 : -(m.offset + m.dockHeight / 2 + m.lift) };
+            places[key] = { x: at + span(key) / 2, y: m.hidden ? -1 : -(m.offset + m.dockHeight / 2 + m.lift) };
         at += span(key);
     });
     return places;
