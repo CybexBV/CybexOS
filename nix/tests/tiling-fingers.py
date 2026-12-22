@@ -6,6 +6,7 @@ ROW = ("wm-first", "wm-second", "wm-third", "wm-flown")
 
 def fingers(*steps):
     """They come down a second and a half later; the unit is gone once they are done."""
+    machine.wait_until_fails("systemctl is-active cxo-fingers", timeout=20)
     machine.succeed("modprobe uinput; systemd-run --quiet --collect --unit=cxo-fingers " + FINGERS + " " + " ".join(map(str, steps)))
 
 
@@ -93,6 +94,26 @@ with step("the other way too, to its beginning"):
     assert row() == [x + wide for x in here] and focused() == "wm-third", (here, row(), focused())
     swiped("fingers-begin", "right", 45, 260, "lift", "wait", 700)
     assert row() == start_of_row and focused() == "wm-second", (start_of_row, row(), focused())
+
+with step("a window that fills the screen is in the row as well"):
+    lua('hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 2, client = 2, action = "set", window = wm.window("wm-second") }))')
+    time.sleep(0.8)
+    whole = box("wm-second")
+    assert whole == [0, 0, 1280, 800], whole
+    fingers(4, "right", 30, 220, "rest", 900, "lift", "wait", 400)
+    time.sleep(2.4)
+    drawn = float(ask('hl.plugin.hyprbars.motion({ window = wm.window("wm-second") }).x'))
+    assert box("wm-second")[0] == drawn > 200, (box("wm-second"), drawn)
+    lifted()
+    assert box("wm-second") == whole and focused() == "wm-second", (box("wm-second"), focused())
+    # Far enough, and it makes way for the one before it.
+    fingers(4, "right", 50, 260, "lift", "wait", 500)
+    time.sleep(1.5)
+    lifted()
+    assert box("wm-first")[0] == start_of_row[0] and focused() == "wm-first", (row(), focused())
+    lua('hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, action = "set", window = wm.window("wm-second") }))')
+    time.sleep(0.8)
+    assert [b - a for a, b in zip(row(), row()[1:])] == [wide] * 3, row()
 
 with step("three fingers still change the workspace there, and four do nothing in Tiled"):
     fingers(3, "left", 45, 220, "lift", "wait", 400)

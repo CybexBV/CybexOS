@@ -2124,7 +2124,7 @@
 +void cybexosStripExit();
 --- /dev/null
 +++ b/cybexosStrip.cpp
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,302 @@
 +// Cybex OS fingers on the row of windows. SPDX-License-Identifier: MIT
 +//
 +// The gesture is Hyprland's, on the fingers the configuration says. While it
@@ -2249,6 +2249,7 @@
 +
 +SScrollingData &dataOf(CScrollingAlgorithm &row) { return *(row.*peek(SRow{})); }
 +
++// One that fills the screen is in the row too, as wide as the screen.
 +template <typename F> void eachTile(const PHLWORKSPACE &workspace, F with) {
 +  for (const auto &window : Desktop::windowState()->windows())
 +    if (validMapped(window) && window->m_workspace == workspace && !window->isFloating())
