@@ -237,9 +237,19 @@ if features.xps_2026 then
   volumeDown = "xps-speaker-tuning control down || /usr/lib/cybexos/hardware/xps-speaker-tuning control down || " .. volumeDown
   volumeMute = "xps-speaker-tuning control mute || /usr/lib/cybexos/hardware/xps-speaker-tuning control mute || " .. volumeMute
 end
-bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(volumeUp),
+-- PipeWire reports a change, but a key pressed at the end of the range changes
+-- nothing. The key itself also reaches the shell, as an event on the socket it
+-- already reads, so the volume display can answer there too (Osd.qml).
+local function volume_key(command, event)
+  local run, tell = hl.dsp.exec_cmd(command), hl.dsp.event(event)
+  return function()
+    hl.dispatch(run)
+    hl.dispatch(tell)
+  end
+end
+bind("XF86AudioRaiseVolume", volume_key(volumeUp, "cybexos-volume-up"),
   { locked = true, repeating = true, description = "Hardware keys: Volume up" }, "hardware.volume-up")
-bind("XF86AudioLowerVolume", hl.dsp.exec_cmd(volumeDown),
+bind("XF86AudioLowerVolume", volume_key(volumeDown, "cybexos-volume-down"),
   { locked = true, repeating = true, description = "Hardware keys: Volume down" }, "hardware.volume-down")
 bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightness-control up 5"),
   { locked = true, repeating = true, description = "Hardware keys: Brightness up" }, "hardware.brightness-up")

@@ -93,7 +93,7 @@ function service() {
             notifPosition: "top-right", notifHistoryHours: 24 },
         Screens: { focused: { name: "one" } }, Quickshell: { screens: [{ name: "one" }, { name: "two" }] },
         Qt: { callLater: fn => { if (!queue.includes(fn)) queue.push(fn); } },
-        entries: [], toasts: [], snoozes: [], burstEvents: [], heldGroups: {}, fullscreenOutputs: [],
+        entries: [], toasts: [], snoozes: [], burstEvents: [], heldGroups: {}, fullscreenOutputs: [], rings: 0,
         dnd: false, quietActive: false, localSerial: 0, historyGeneration: 0,
         historyProcess: { running: false }, historyWrite: { stop() {} }, fingerprintImage: () => "",
         I18n: { tr: s => s }, queue,

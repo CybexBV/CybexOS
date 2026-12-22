@@ -62,7 +62,7 @@ function vendorBinds(features) {
     const lua = `
 local results = {}
 local function dispatcher(value) return value or true end
-hl = { dsp = { exec_cmd = dispatcher, global = dispatcher, send_key_state = dispatcher,
+hl = { dsp = { exec_cmd = dispatcher, global = dispatcher, event = dispatcher, send_key_state = dispatcher,
   layout = dispatcher, focus = dispatcher, exit = dispatcher,
   window = { close = dispatcher, float = dispatcher, move = dispatcher, set_prop = dispatcher,
     drag = dispatcher, resize = dispatcher },

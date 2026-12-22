@@ -279,7 +279,26 @@ Rectangle {
                     root.focusWorkspace(wsId);
                 }
 
+                // A window over there needs you: the mark breathes twice as it
+                // turns red, then stays red.
+                onUrgentChanged: {
+                    if (urgent && !focused && !Theme.reducedMotion) {
+                        attention.restart();
+                    } else if (attention.running) {
+                        attention.stop();
+                        pip.opacity = 1;
+                    }
+                }
+
+                SequentialAnimation {
+                    id: attention
+                    loops: 2
+                    OpacityAnimator { target: pip; from: 1; to: 0.3; duration: 425; easing.type: Easing.InOutSine }
+                    OpacityAnimator { target: pip; from: 0.3; to: 1; duration: 425; easing.type: Easing.InOutSine }
+                }
+
                 Rectangle {
+                    id: pip
                     anchors.centerIn: parent
                     width: slot.showNumber ? Theme.chipInnerHeight : root.dotSize
                     height: slot.showNumber ? Theme.chipInnerHeight : width
