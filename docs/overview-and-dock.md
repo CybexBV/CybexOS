@@ -51,8 +51,10 @@ while the click targets stay still. Reduce motion, high contrast and power saver
 turn off the lift.
 
 An app you start breathes gently until its first window opens, for eight
-seconds at most, and then its dot grows in. Reduce motion and power saver keep
-the icon still.
+seconds at most, and then its dot grows in. The icon of an app that isn't
+pinned grows in while the others move aside, and shrinks away when its last
+window closes. When you minimize a window, its app's icon dips once. Reduce
+motion and power saver keep the icons still.
 
 - Click an app to open it, switch to its last-used window, or cycle through
   its windows when one is already focused.

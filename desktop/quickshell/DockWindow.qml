@@ -8,6 +8,7 @@ import Quickshell.Widgets
 import "Common"
 import "Common/BarGeometry.js" as BarGeometry
 import "Common/DockHelpers.js" as DockHelpers
+import "Common/MotionHelpers.js" as MotionHelpers
 
 // The dock (automatic on Floating; Settings → Workspaces & dock → Dock for all layouts): pinned and
 // running apps in a bottom-centred pill, one per output like the bar, so it
@@ -46,6 +47,8 @@ PanelWindow {
     readonly property bool lift: !Theme.reducedMotion && !Settings.highContrast && !Activity.idle
     readonly property int iconSize: Theme.scaled(36)
     readonly property int itemSize: Theme.scaled(48)
+    readonly property int separatorSize: Theme.scaled(9)
+    readonly property int itemGap: Theme.scaled(2)
     readonly property int padding: Theme.scaled(6)
     readonly property int dockHeight: itemSize + padding * 2
     readonly property int gap: Theme.scaled(8)
@@ -66,6 +69,28 @@ PanelWindow {
         autoHide: Settings.dockAutoHide
     })
     readonly property var keys: JSON.parse(Dock.appsKey)
+
+    // The items drawn: an app that has gone keeps its place until its icon
+    // has left and the others have closed up.
+    property var drawnKeys: []
+    // Icons that are there when the dock appears are simply there.
+    property bool settled: false
+
+    function dropKey(key) {
+        if (keys.indexOf(key) === -1)
+            drawnKeys = drawnKeys.filter(other => other !== key);
+    }
+
+    Timer {
+        interval: 600
+        running: true
+        onTriggered: root.settled = true
+    }
+
+    // The pill with every item at its full width. The window follows this
+    // and not the moving pill, so it is resized once per change.
+    readonly property real fullWidth: drawnKeys.reduce((width, key) => width + itemGap
+        + (key === "|" ? separatorSize : itemSize), padding * 2 - itemGap)
 
     // The hover layer owns pointer events; delegates use its position for
     // their highlights and labels too.
@@ -90,12 +115,12 @@ PanelWindow {
     }
 
     screen: modelData.screen
-    visible: keys.length > 0
+    visible: drawnKeys.length > 0
     anchors.bottom: true
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: place.exclusiveZone
     // Room either side of the pill for a name or menu over an end item.
-    implicitWidth: card.width + Theme.scaled(240)
+    implicitWidth: fullWidth + Theme.scaled(240)
     implicitHeight: headroom + dockHeight + place.offset
     color: "transparent"
 
@@ -114,6 +139,7 @@ PanelWindow {
 
     // An app that goes away under its open menu closes the menu.
     onKeysChanged: {
+        drawnKeys = lift ? MotionHelpers.withLeaving(drawnKeys, keys) : keys;
         if (menuKey !== "" && keys.indexOf(menuKey) === -1)
             closeMenu();
     }
@@ -164,6 +190,7 @@ PanelWindow {
     Component.onCompleted: {
         if (Settings.dockAutoHide)
             hideTimer.restart();
+        drawnKeys = keys;
     }
 
     // The pill, plus the open menu. Hidden, only the reveal strip.
@@ -253,7 +280,7 @@ PanelWindow {
                     NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                 }
 
-                width: items.width + root.padding * 2
+                width: items.width + root.padding * 2 - root.itemGap
                 height: parent.height
                 radius: Theme.panelRadius
                 color: Theme.panelSurface
@@ -316,19 +343,26 @@ PanelWindow {
                     id: items
                     z: 1
 
-                    x: root.padding
+                    // Each item brings half the gap on either side, so the
+                    // gap grows and closes with it.
+                    x: root.padding - root.itemGap / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.scaled(2)
 
                     Repeater {
-                        model: root.keys
+                        // Keeps every icon that stays when one comes or goes.
+                        model: ScriptModel { values: root.drawnKeys }
 
                         delegate: Item {
                             id: item
 
                             required property string modelData
                             readonly property bool separator: modelData === "|"
-                            readonly property var app: separator ? null : Dock.appByKey[modelData] ?? null
+                            readonly property bool leaving: root.keys.indexOf(modelData) === -1
+                            readonly property var liveApp: separator ? null : Dock.appByKey[modelData] ?? null
+                            // What it was, for as long as its icon still leaves.
+                            property var lastApp: null
+                            onLiveAppChanged: if (liveApp) lastApp = liveApp
+                            readonly property var app: liveApp ?? lastApp
                             readonly property bool focusedApp: app !== null
                                 && app.windows.indexOf(Dock.activeAddress) !== -1
                             readonly property bool minimizedApp: app !== null && app.windows.length > 0
@@ -374,8 +408,96 @@ PanelWindow {
                                     card.hoveredIcon = null;
                             }
 
-                            width: separator ? Theme.scaled(9) : root.itemSize
+                            width: ((separator ? root.separatorSize : root.itemSize) + root.itemGap) * presence
                             height: root.itemSize
+                            enabled: !leaving
+
+                            // How much of its place it takes, and the size of
+                            // its icon in it.
+                            property real presence: 1
+                            property real grown: 1
+
+                            onLeavingChanged: {
+                                if (leaving) {
+                                    arrive.stop();
+                                    if (root.lift)
+                                        depart.start();
+                                    else
+                                        root.dropKey(modelData);
+                                } else {
+                                    depart.stop();
+                                    arrive.restart();
+                                }
+                            }
+
+                            ParallelAnimation {
+                                id: arrive
+
+                                NumberAnimation {
+                                    target: item
+                                    property: "presence"
+                                    to: 1
+                                    duration: 260
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.springCurve
+                                }
+                                SequentialAnimation {
+                                    PauseAnimation { duration: 40 }
+                                    ParallelAnimation {
+                                        NumberAnimation { target: item; property: "grown"; to: 1; duration: 280; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOutCurve }
+                                        NumberAnimation { target: item; property: "opacity"; to: 1; duration: 280; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOutCurve }
+                                    }
+                                }
+                            }
+
+                            ParallelAnimation {
+                                id: depart
+                                onFinished: if (item.leaving) root.dropKey(item.modelData)
+
+                                NumberAnimation { target: item; property: "grown"; to: 0.6; duration: Theme.leaveDuration; easing.type: Easing.InQuad }
+                                NumberAnimation { target: item; property: "opacity"; to: 0; duration: Theme.leaveDuration; easing.type: Easing.InQuad }
+                                SequentialAnimation {
+                                    PauseAnimation { duration: 90 }
+                                    NumberAnimation {
+                                        target: item
+                                        property: "presence"
+                                        to: 0
+                                        duration: Theme.closeUpDuration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.easeOutCurve
+                                    }
+                                }
+                            }
+
+                            // A window of this app was minimized: the icon
+                            // gives a little, as if it caught it.
+                            readonly property int minimizedCount: liveApp
+                                ? liveApp.windows.filter(address => DesktopWorkspaces.isMinimized(address)).length : 0
+                            property int lastMinimized: 0
+                            property real catchDepth: 0
+                            property real catchScale: 1
+                            onMinimizedCountChanged: {
+                                if (drawn && root.lift && !leaving && minimizedCount > lastMinimized)
+                                    catching.restart();
+                                lastMinimized = minimizedCount;
+                            }
+
+                            SequentialAnimation {
+                                id: catching
+
+                                ParallelAnimation {
+                                    NumberAnimation { target: item; property: "catchDepth"; to: Theme.scaled(6); duration: 137; easing.type: Easing.OutCubic }
+                                    NumberAnimation { target: item; property: "catchScale"; to: 0.9; duration: 137; easing.type: Easing.OutCubic }
+                                }
+                                ParallelAnimation {
+                                    NumberAnimation { target: item; property: "catchDepth"; to: -1.5; duration: 144; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { target: item; property: "catchScale"; to: 1.02; duration: 144; easing.type: Easing.InOutQuad }
+                                }
+                                ParallelAnimation {
+                                    NumberAnimation { target: item; property: "catchDepth"; to: 0; duration: 99; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { target: item; property: "catchScale"; to: 1; duration: 99; easing.type: Easing.InOutQuad }
+                                }
+                            }
 
                             Accessible.role: separator ? Accessible.Separator : Accessible.Button
                             Accessible.name: separator ? "" : [item.title]
@@ -399,6 +521,8 @@ PanelWindow {
                             StateLayer {
                                 visible: !item.separator
                                 anchors.fill: parent
+                                anchors.leftMargin: root.itemGap / 2
+                                anchors.rightMargin: root.itemGap / 2
                                 radius: Theme.chipRadius
                                 hovered: item.pointed
                                 pressed: itemMouse.pressed
@@ -417,7 +541,17 @@ PanelWindow {
                             // False while the item is being made, whose first
                             // values are no change to animate.
                             property bool drawn: false
-                            Component.onCompleted: drawn = true
+                            Component.onCompleted: {
+                                drawn = true;
+                                if (!root.settled || !root.lift)
+                                    return;
+                                presence = 0;
+                                grown = 0.4;
+                                opacity = 0;
+                                arrive.start();
+                                if (runningMark.shown)
+                                    markArrive.start();
+                            }
 
                             ParallelAnimation {
                                 id: breath
@@ -439,6 +573,15 @@ PanelWindow {
                             Item {
                                 id: iconBody
                                 anchors.fill: parent
+                                transform: [
+                                    Scale {
+                                        origin.x: iconBody.width / 2
+                                        origin.y: iconBody.height / 2
+                                        xScale: item.grown * item.catchScale
+                                        yScale: item.grown * item.catchScale
+                                    },
+                                    Translate { y: item.catchDepth }
+                                ]
                                 readonly property bool brightens: card.gpuReady && (item.starting || breath.running)
 
                                 IconImage {
@@ -484,6 +627,13 @@ PanelWindow {
                                 onShownChanged: {
                                     if (shown && item.drawn && root.lift)
                                         markGrow.restart();
+                                }
+
+                                SequentialAnimation {
+                                    id: markArrive
+                                    PropertyAction { target: runningMark; property: "scale"; value: 0 }
+                                    PauseAnimation { duration: 160 }
+                                    ScaleAnimator { target: runningMark; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
                                 }
 
                                 ScaleAnimator {
