@@ -22,9 +22,9 @@
 
 - After a change, run `fast-test` in your worktree. It tests only what changed since `main` (commits, staged and
   unstaged edits, new files). The source, shell and test-script steps and the flake's evaluation run in fast-test's
-  Nix container on The Beast (the tests in the dev shell, through `tests/fast-test-container`); only the linters'
-  quick step runs here on The Dragon. `fast-test --dry-run` shows
-  what it would run and why.
+  Nix container on The Beast (the tests in the dev shell, through `tests/fast-test-container`); only the
+  linters, QML lint and the skill's drift check run here on The Dragon: they take seconds, go first or stop The
+  Beast's runs when they fail. `fast-test --dry-run` shows what it would run and why.
 - fast-test's `vm-tests` step runs the NixOS VM tests a change touches: a changed test, the tests using a changed
   helper in `nix/tests`, and the tests `scripts/vm-test` ties to code (its `COVERS`; give a new VM test the code it
   alone checks). A change touching more than three at once leaves them to the release check. To run
