@@ -4,10 +4,17 @@
 -- titlebars-native-057.patch). This module only remembers the places.
 --
 --   require("window_flight").started({ names = { "org.gnome.texteditor" },
---     prefixes = { "chrome-mail.example.com__" }, x =, y =, w =, h =, seconds = 8 })
---   require("window_flight").dock("DP-1", { ["0x55d0c0de"] = { x =, y =, w =, h = } })
+--     prefixes = { "chrome-mail.example.com__" }, seconds = 8,
+--     layer = "qs-launcher", output = "DP-1", x =, y =, size =, edge = false })
+--   require("window_flight").dock("DP-1", { layer = "qs-dock", size =,
+--     icons = { ["0x55d0c0de"] = { x, y } } })
 --
--- Places are global logical coordinates, as hyprctl reports windows. Anything
+-- An icon is known by its middle and its size, counted from the surface of the
+-- shell it is on: from its top left corner, or, for the dock and with `edge`,
+-- from the middle of its lower edge, which holds still while the dock grows.
+-- Hyprland knows where that surface is; the shell doesn't. Both also take
+-- { x =, y =, w =, h = } in global logical coordinates, as hyprctl reports
+-- windows: started() instead of the last line, dock() for each address. Anything
 -- else than that does nothing: a wrong call may never show as an error in the
 -- configuration. Without the plugin, or with one that can't do this yet, and
 -- wherever animations are off (Reduce motion, Power saver, Game mode), windows
@@ -49,6 +56,21 @@ local function place(value)
   return x and y and w and h and { x = x, y = y, w = w, h = h } or nil
 end
 
+-- The place of an icon on a surface of the shell, for as long as that is there.
+local function icon(on, x, y, size, edge)
+  x, y, size = number(x, -FARTHEST, FARTHEST), number(y, -FARTHEST, FARTHEST), number(size, 1, LARGEST)
+  if not (x and y and size) or type(on.layer) ~= "string" or type(on.output) ~= "string" then return nil end
+  local ok, found = pcall(hl.get_layers, { namespace = on.layer, monitor = on.output })
+  for _, surface in ipairs(ok and type(found) == "table" and found or {}) do
+    if surface.mapped ~= false then
+      local left = edge and surface.x + surface.w / 2 or surface.x
+      local top = edge and surface.y + surface.h or surface.y
+      return place({ x = left + x - size / 2, y = top + y - size / 2, w = size, h = size })
+    end
+  end
+  return nil
+end
+
 local function names(value)
   local list = {}
   if value == nil then return list end
@@ -87,7 +109,8 @@ end
 -- goes by one of these names, grows out of it.
 function M.started(spec)
   if type(spec) ~= "table" then return false end
-  local from, exact, prefixes = place(spec), names(spec.names), names(spec.prefixes)
+  local from = spec.layer and icon(spec, spec.x, spec.y, spec.size, spec.edge == true) or place(spec)
+  local exact, prefixes = names(spec.names), names(spec.prefixes)
   local seconds = number(spec.seconds == nil and 8 or spec.seconds, 0.1, LONGEST_WAIT)
   if not from or not exact or not prefixes or not seconds or #exact + #prefixes == 0 then return false end
   local moment = now()
@@ -106,9 +129,20 @@ end
 function M.dock(output, windows)
   if type(output) ~= "string" or #output == 0 or #output > 128 then return false end
   if windows ~= nil and type(windows) ~= "table" then return false end
+  local layer, size = nil, nil
+  if windows and windows.layer ~= nil then
+    layer, size, windows = windows.layer, number(windows.size, 1, LARGEST), windows.icons
+    if type(layer) ~= "string" or type(windows) ~= "table" or not size and next(windows) then return false end
+  end
+  -- Where on the surface; where that is, is asked when a window goes there.
+  local function on_surface(value)
+    local x, y = type(value) == "table" and number(value[1], -FARTHEST, FARTHEST), type(value) == "table" and number(value[2], -FARTHEST, FARTHEST)
+    return x and y and { layer = layer, output = output, x = x, y = y, size = size } or nil
+  end
   local places, count = {}, 0
   for address, value in pairs(windows or {}) do
-    local spot = type(address) == "string" and #address <= 18 and address:match("^0x%x+$") and place(value)
+    local spot = type(address) == "string" and #address <= 18 and address:match("^0x%x+$")
+      and (layer and on_surface(value) or not layer and place(value))
     if spot then
       count = count + 1
       if count > MOST_WINDOWS then return false end
@@ -127,7 +161,9 @@ end
 function M.place(window)
   local output = window and window.monitor
   local dock = output and state.docks[type(output) == "string" and output or output.name]
-  return dock and type(window.address) == "string" and dock[window.address:lower()] or nil
+  local spot = dock and type(window.address) == "string" and dock[window.address:lower()]
+  if spot and spot.layer then return icon(spot, spot.x, spot.y, spot.size, true) end
+  return spot or nil
 end
 
 local function fly(window, how, from)

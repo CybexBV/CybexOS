@@ -73,3 +73,47 @@ test("the dock comes before the clicked icon, and nothing is said under Reduce m
     assert.match(read("DockWindow.qml"), /PauseAnimation \{ duration: WindowFlights\.drawn \? Theme\.calm - Theme\.quick : 0 \}/);
     assert.match(read("LauncherView.qml"), /LauncherProviders\.activate\(row, copyOnly === true, originOf\(row\)\)/);
 });
+
+test("what the shell says, Hyprland's side understands", () => {
+    const { spawnSync } = require("node:child_process");
+    const { luaBinary } = require("./keybindings-support.cjs");
+    const binary = luaBinary();
+    assert.ok(binary, "Lua is required: run these tests through nix develop");
+    const hypr = path.resolve(shellDir, "../hypr");
+    const whose = D.windowNames({ id: "org.gnome.TextEditor", command: ["gnome-text-editor"] }, [], "kitty");
+    const result = spawnSync(binary, ["-"], { encoding: "utf8", input: `
+package.path = ${JSON.stringify(hypr)} .. "/?.lua;" .. package.path
+local flown, layers, opened = {}, {
+  ["qs-dock"] = { x = 1000, y = 1240, w = 560, h = 200, mapped = true },
+  ["qs-launcher"] = { x = 900, y = 300, w = 760, h = 620, mapped = true },
+}, nil
+hl = { get_loaded_plugins = function() return { { name = "hyprbars" } } end,
+  plugin = { hyprbars = { flight = function(spec) flown[#flown + 1] = spec return true end } },
+  get_layers = function(query) assert(query.monitor == "DP-1") return { layers[query.namespace] } end,
+  on = function(event, callback) if event == "window.open" then opened = callback end return { remove = function() end } end }
+local flight = require("window_flight")
+local function show(place) return place and ("%g %g %g %g"):format(place.x, place.y, place.w, place.h) or "nowhere" end
+local window = { address = "0x55AA", monitor = { name = "DP-1" }, class = "org.gnome.TextEditor", initial_class = "" }
+${W.flightDock("DP-1", 36, [{ address: "55aa", x: -25, y: -40 }])}
+print(show(flight.place(window)))
+layers["qs-dock"].x, layers["qs-dock"].w = 975, 610
+print(show(flight.place(window)))
+${W.flightDock("DP-1", 0, [])}
+print(show(flight.place(window)))
+${W.flightStarted(whose, { layer: "qs-launcher", output: "DP-1", x: 40, y: 120, size: 36 })}
+assert(opened(window)) print(show(flown[#flown])) assert(not opened(window), "once")
+${W.flightStarted(whose, { layer: "qs-dock", output: "DP-1", x: 25, y: -40, size: 36, edge: true })}
+assert(opened(window)) print(show(flown[#flown]))
+layers["qs-launcher"] = nil
+${W.flightStarted(whose, { layer: "qs-launcher", output: "DP-1", x: 40, y: 120, size: 36 })}
+assert(not opened(window), "a surface that is gone has no place")
+` });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split("\n"), [
+        "1237 1382 36 36", // 25 left of the dock's middle, 40 above its lower edge
+        "1237 1382 36 36", // the dock grew to both sides: the icon is where it was
+        "nowhere",
+        "922 402 36 36",
+        "1287 1382 36 36"
+    ]);
+});
