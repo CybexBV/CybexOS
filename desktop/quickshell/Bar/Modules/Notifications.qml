@@ -31,7 +31,28 @@ BarModule {
             markPop.from = Notifs.count > 1 ? 1 : 0;
             markPop.restart();
         }
+
+        // One whose time was up has come here to stay.
+        function onLanded(screenName) {
+            if (screenName !== root.screenName || Theme.reducedMotion)
+                return;
+            markPop.from = 1;
+            markPop.restart();
+        }
     }
+
+    readonly property string screenName: root.host !== null && root.host.screen ? root.host.screen.name : ""
+    property string bellOf: ""
+    function hang() {
+        if (bellOf !== "")
+            Notifs.setBell(bellOf, null, root.host);
+        bellOf = screenName;
+        if (bellOf !== "")
+            Notifs.setBell(bellOf, chip, root.host);
+    }
+    onScreenNameChanged: hang()
+    Component.onCompleted: hang()
+    Component.onDestruction: if (bellOf !== "") Notifs.setBell(bellOf, null, root.host)
 
     SequentialAnimation {
         id: markPop

@@ -73,6 +73,27 @@ Singleton {
     readonly property int count: entries.length
     // Goes up with each arrival that isn't silenced: the bell's cue to swing.
     property int rings: 0
+
+    // The bell in each screen's menu bar (Bar/Modules/Notifications.qml). A
+    // toast whose time is up goes there, as that is where it stays; `landed`
+    // says that it has.
+    property var bells: ({})
+    signal landed(string screenName)
+
+    function setBell(screenName, item, bar) {
+        if (item)
+            bells[screenName] = { item: item, bar: bar };
+        else if (bells[screenName] && bells[screenName].bar === bar)
+            delete bells[screenName];
+    }
+
+    // Its middle, from the left of the screen, or -1 when it isn't in view.
+    function bellOn(screenName) {
+        const bell = bells[screenName];
+        if (!bell || !bell.item || !bell.item.visible || !bell.bar.visible || bell.bar.hidden)
+            return -1;
+        return bell.item.mapToItem(null, bell.item.width / 2, 0).x;
+    }
     readonly property bool hasUrgent: entries.some(e => e.urgency === NotificationUrgency.Critical)
 
     // ---- the drawer collision rule (NotifPolicy.drawerRoute) ---------------

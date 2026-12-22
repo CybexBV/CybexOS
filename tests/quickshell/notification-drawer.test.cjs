@@ -377,8 +377,11 @@ test("the toast overlay applies the guide rule and draws an edge over dark windo
     assert.match(toasts, /Notifs\.hideToast\(entry, false\);\s*Notifs\.unreadKeys = NotifPolicy\.markKey\(Notifs\.unreadKeys, entry\.key\);/);
     assert.match(toasts, /readonly property int edgeInset: root\.guideCovers \? root\.guideInset\s*: root\.barSameEdge \? Theme\.barTopMargin \+ Theme\.barHeight : 0/);
     assert.match(toasts, /start: root\.edgeInset \+ root\.listPad,/);
-    assert.match(toasts, /margins\.top: root\.onTop \? root\.band\.start - root\.listPad : 0/);
-    assert.match(toasts, /margins\.bottom: !root\.onTop \? root\.band\.start - root\.listPad : 0/);
+    // The surface reaches over a bar on its edge, and its list stays clear.
+    assert.match(toasts, /margins\.top: root\.onTop \? root\.band\.start - root\.listPad - root\.headroom : 0/);
+    assert.match(toasts, /margins\.bottom: !root\.onTop \? root\.band\.start - root\.listPad - root\.headroom : 0/);
+    assert.match(toasts, /anchors\.topMargin: root\.listPad \+ root\.headroom/);
+    assert.match(toasts, /anchors\.bottomMargin: root\.listPad \+ root\.headroom/);
     assert.match(toasts, /NotifPolicy\.guideInset\([\s\S]*?Guide\.Kiosk\.zoom, root\.onTop\)/);
     // A hairline at least, and the person's panel border when they set one.
     assert.match(toasts, /border\.width: Math\.max\(1, Theme\.surfaceBorderWidth\)/);
