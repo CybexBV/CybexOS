@@ -914,7 +914,6 @@ PopoutPanel {
             // Out of sight a page keeps still: what it watches or measures it
             // does only while it is visible.
             visible: root.front === slot || leaving
-            enabled: root.front === slot && !root.turning
             onLoaded: {
                 if (root.front !== slot) {
                     if (root.turning)
@@ -971,6 +970,17 @@ PopoutPanel {
 
             PageSlot { id: slotA; focus: true }
             PageSlot { id: slotB }
+
+            // A page on its way out takes no click. It isn't disabled: its
+            // buttons would turn grey for the moment it is still there.
+            MouseArea {
+                anchors.fill: parent
+                z: 1
+                visible: root.turning || slotA.leaving || slotB.leaving
+                hoverEnabled: true
+                acceptedButtons: Qt.AllButtons
+                onWheel: wheel => wheel.accepted = true
+            }
         }
 
         Component { id: homePage; HomePage {} }
