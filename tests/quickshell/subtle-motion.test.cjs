@@ -1,8 +1,11 @@
 // The small one-shot animations: the light on a window's edge
 // (desktop/hypr/window_light.lua and the titlebars plugin), the dock icon that
 // waits for its window, the bell, the charger, the volume limit and the
-// workspace marks. What they share: each plays once and stops, and nothing
-// moves under Reduce motion.
+// workspace marks. And the second round (2026-12-22): the screen melting
+// between dark and light, dimming before a lock and going black before the
+// session ends (ScreenCover), the place a window was sent to, blending icons,
+// the dock making room, dismissed notifications and turning pages. What they
+// share: each plays once and stops, and nothing moves under Reduce motion.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -14,6 +17,7 @@ const { luaBinary } = require("./keybindings-support.cjs");
 const hypr = path.resolve(shellDir, "../hypr");
 const read = relative => fs.readFileSync(path.join(shellDir, relative), "utf8");
 const D = load("DockHelpers.js");
+const M = load("MotionHelpers.js");
 
 // Runs `driver` after window_light.lua, with an `hl` double whose plugin
 // records every light it is asked for.
@@ -190,4 +194,98 @@ test("nothing loops: every one of these plays once, and none under Reduce motion
     assert.match(read("OsdWindow.qml"), /if \(Theme\.reducedMotion \|\| limitNudge\.running\)\s+return;/);
     assert.match(read("DockWindow.qml"), /readonly property bool starting: root\.lift/);
     assert.match(read("WindowSwitcherWindow.qml"), /Behavior on frameX \{\s+enabled: !Theme\.reducedMotion/);
+});
+
+test("a row that leaves keeps its place among those that stay", () => {
+    assert.deepEqual(M.withLeaving(["a", "b", "c"], ["a", "c"]), ["a", "b", "c"]);
+    assert.deepEqual(M.withLeaving(["a", "b", "c"], ["c"]), ["a", "b", "c"]);
+    assert.deepEqual(M.withLeaving(["a", "b"], []), ["a", "b"]);
+    // The new order leads; what comes at the same moment is not displaced.
+    assert.deepEqual(M.withLeaving(["a", "|", "x"], ["a", "y", "|", "z"]), ["a", "y", "|", "x", "z"]);
+    assert.deepEqual(M.withLeaving([], ["a"]), ["a"]);
+    assert.deepEqual(M.withLeaving(undefined, undefined), []);
+});
+
+test("pages turn the way the person goes", () => {
+    const tabs = ["overview", "sound", "network", "notifications"];
+    assert.equal(M.direction(tabs, "sound", "network"), 1);
+    assert.equal(M.direction(tabs, "network", "sound"), -1);
+    assert.equal(M.direction(tabs, "sound", "sound"), 0);
+    // The compact Control Center: every tab hangs under the overview.
+    const moved = ["notifications", "network", "overview"];
+    assert.equal(M.direction(moved, "overview", "notifications", "overview"), 1);
+    assert.equal(M.direction(moved, "network", "overview", "overview"), -1);
+    assert.equal(M.direction(moved, "notifications", "network", "overview"), 1);
+});
+
+test("a window sent to a numbered workspace is told from one that is hidden", () => {
+    assert.equal(M.windowMovedTo("55d0c8a1b2c0,3,3"), 3);
+    assert.equal(M.windowMovedTo("55d0c8a1b2c0,-98,special:cybexos-minimized"), 0);
+    assert.equal(M.windowMovedTo("55d0c8a1b2c0"), 0);
+    assert.equal(M.windowMovedTo(undefined), 0);
+});
+
+test("levels of one meter blend in place, other marks also grow in", () => {
+    assert.ok(M.sameMeter("wifi-2", "wifi"));
+    assert.ok(M.sameMeter("volume", "volume-2"));
+    assert.ok(!M.sameMeter("bell", "bell-off"));
+    assert.ok(!M.sameMeter("wifi", "volume"));
+});
+
+test("dark and light change behind the cover when the shell offers one", () => {
+    const settings = read("Common/Settings.qml");
+    const body = settings.match(/\n    function set\(key, value\) \{([^]*?)\n    \}/)[1];
+    const run = (transition, key, value) => {
+        const done = [];
+        const set = (...change) => done.push(change);
+        new Function("key", "value", "modeTransition", "themeMode", "SettingsHelpers", "root", "setNow", body)(
+            key, value, transition, "dark", { normalizeKey: (_, given) => given }, { setNow: set }, set);
+        return done;
+    };
+    let held = null;
+    const cover = change => { held = change; };
+    assert.deepEqual(run(cover, "themeMode", "light"), [], "waits for the cover");
+    held();
+    held = null;
+    assert.deepEqual(run(cover, "themeMode", "dark"), [["themeMode", "dark"]], "no change, no cover");
+    assert.deepEqual(run(cover, "accent", "#52b4ff"), [["accent", "#52b4ff"]]);
+    assert.deepEqual(run(null, "themeMode", "light"), [["themeMode", "light"]]);
+    assert.equal(held, null);
+    assert.match(read("shell.qml"), /Settings\.modeTransition = change => ScreenCover\.through\(change\)/);
+});
+
+test("nothing can stay in front of the screen", () => {
+    const cover = read("Common/ScreenCover.qml");
+    assert.match(cover, /id: stillLimit; interval: 800; onTriggered: root\.changeBehind\(\)/);
+    assert.match(cover, /id: holdLimit; interval: 800; onTriggered: root\.melt\(\)/);
+    assert.match(cover, /dimLimit\.interval = \(length \+ 20\) \* 1000/);
+    assert.match(cover, /id: blackLimit; interval: 25000; onTriggered: root\.clear\(\)/);
+    assert.match(cover, /if \(NetworkOverlayState\.authenticationActive\)\s+root\.clear\(\)/, "a password prompt is seen");
+    assert.match(cover, /!Theme\.opticalEffects \|\| GameMode\.active/);
+    assert.match(cover, /if \(Theme\.reducedMotion \|\| GameMode\.active\)\s+return false;/);
+    const window = read("ScreenCoverWindow.qml");
+    assert.match(window, /mask: ScreenCover\.black \? null : passThrough/, "clicks pass through a dimmed screen");
+    assert.match(window, /keyboardFocus: WlrKeyboardFocus\.None/);
+    // Hyprland's first picture can be empty; a later one is waited for, and
+    // nothing opaque sits behind it that would turn an empty one black.
+    assert.match(window, /readonly property int enough: 3/);
+    assert.match(window, /still\.frames === still\.enough\)\s+ScreenCover\.stillShown\(\)/);
+    // Hyprland would otherwise pop the cover in like any other layer.
+    const look = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8");
+    assert.match(look, /name = "quickshell-no-animation",\s+match = \{ namespace = [^\n]*\|cover\)/);
+});
+
+test("the second round also plays once, and stops under Reduce motion", () => {
+    for (const file of ["Common/ScreenCover.qml", "ScreenCoverWindow.qml", "Common/PageEnter.qml", "Common/PageLeave.qml",
+        "Common/PlayGlyph.qml", "Common/Sym.qml", "Popovers/Drawer/DrawerNotifications.qml",
+        "Popovers/Drawer/DrawerPopover.qml"])
+        assert.doesNotMatch(read(file), /Animation\.Infinite|loops:/, file);
+    assert.match(read("Common/Sym.qml"), /if \(blend && visible [^]*?!Theme\.reducedMotion/);
+    assert.match(read("Common/Sym.qml"), /property bool blend: false/, "a list that reuses its rows does not blend");
+    assert.match(read("Common/PlayGlyph.qml"), /enabled: root\.settled && root\.visible && !Theme\.reducedMotion/);
+    for (const page of ["Common/PageEnter.qml", "Common/PageLeave.qml"])
+        assert.match(read(page), /if \(Theme\.reducedMotion \|\| !way\)/, page);
+    assert.match(read("Bar/Workspaces.qml"), /event\.name !== "movewindowv2" \|\| Theme\.reducedMotion \|\| GameMode\.active/);
+    assert.match(read("DockWindow.qml"), /drawnKeys = lift \? MotionHelpers\.withLeaving\(drawnKeys, keys\) : keys;/);
+    assert.match(read("Popovers/Drawer/DrawerNotifications.qml"), /if \(!visible \|\| Theme\.reducedMotion\)\s+return fold\.entries;/);
 });

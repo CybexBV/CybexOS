@@ -211,14 +211,25 @@ If you hide the cards or sliders, **More** keeps their detail pages available.
 
 ## Optical effects
 
-**Appearance → Theme → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper and theme transitions, a living media aura, atmospheric weather skies, caustic dock lighting, voice silk waves, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
+**Appearance → Theme → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper transitions, a living media aura, atmospheric weather skies, caustic dock lighting, voice silk waves, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
+
+Switching between dark and light also belongs to it: the whole screen melts from one look to the other, apps included (`Common/ScreenCover.qml`). A still picture of the screen covers it while the shell, the windows' borders and the apps change behind it, for 0.8 seconds at most, and then fades in 0.3 seconds. When no picture comes in that time, the change simply happens. **Game mode** turns it off too.
 
 It also has two short lights:
 
 - **A new window.** A light runs once round its edge and a soft glow swells outside it, about a second in all. The titlebars plugin draws both in Hyprland and repaints only the window's edge while they play (`desktop/hypr/window_light.lua`). A window that asks for attention while you work in another breathes twice in amber on its edge, at most once every four seconds. **Game mode** turns both off too.
 - **The charger.** One sweep of light crosses the battery chip when you plug it in.
 
-Small movements that say something happened stay on without Optical effects and stop with **Reduce motion**: the dock icon of an app that is starting, the bell and its dot for a new notification, the frame in Alt+Tab, and a nudge of the volume level at its limit. None of them repeats once it has said so, and none runs at rest.
+Small movements that say something happened stay on without Optical effects and stop with **Reduce motion**: the dock icon of an app that is starting, the bell and its dot for a new notification, the frame in Alt+Tab, a nudge of the volume level at its limit, and:
+
+- **Where a window went.** The number (or dot) of the workspace you send a window to pops once. A minimized window's dock icon gives a little, as if it caught it.
+- **Icons.** Wi-Fi strength, the volume, the battery and the bell blend into their next form, and play and pause turn into each other.
+- **Things that come and go.** The dock makes room for a new app's icon and closes up when an app leaves. A dismissed notification in Control Center slides off before the others close up, and **Clear all** sends them off one after another.
+- **Pages.** A Control Center page, a calendar month and a Settings page slide in a few pixels from the side you are heading for.
+
+None of them repeats once it has said so, and none runs at rest.
+
+Two more cover the whole screen for a moment. Log out, restart and shut down fade to black before the apps close; Reduce motion, Power saver and Game mode leave that out. And the screen dims over the last ten seconds before it locks by itself ([power.md](power.md#the-screen-dims-before-it-locks)).
 
 ## Pointer
 
