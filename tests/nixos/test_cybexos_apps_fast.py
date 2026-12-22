@@ -418,7 +418,9 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
             f'#!{sys.executable}\n'
             'import json, os, sys\n'
             'from pathlib import Path\n'
-            'Path(os.environ["APP_LOG"]).write_text(json.dumps(sys.argv[1:]))\n'
+            'log = Path(os.environ["APP_LOG"])\n'
+            'log.with_suffix(".part").write_text(json.dumps(sys.argv[1:]))\n'
+            'log.with_suffix(".part").replace(log)\n'
         )
         self.capture.chmod(0o755)
         self.env = os.environ | {
@@ -616,7 +618,9 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
             f'#!{sys.executable}\n'
             'import json, os, sys\n'
             'from pathlib import Path\n'
-            'Path(os.environ["WEBAPP_LOG"]).write_text(json.dumps(sys.argv[1:]))\n'
+            'log = Path(os.environ["WEBAPP_LOG"])\n'
+            'log.with_suffix(".part").write_text(json.dumps(sys.argv[1:]))\n'
+            'log.with_suffix(".part").replace(log)\n'
         )
         stub_apps.chmod(0o755)
         wdir = self.data_home / 'cybexos' / 'webapps' / 'slack'
