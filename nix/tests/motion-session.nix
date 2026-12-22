@@ -216,6 +216,12 @@ in {
         send(axis("x", x, 1280), axis("y", y, 800))
         time.sleep(pause)
 
+    def away(pause=0.3):
+        """The pointer out of the way of what is compared. Hyprland may have put it somewhere else
+        since the last time, and the kernel doesn't pass on a place it has passed on before."""
+        move(1200, 770)
+        move(1240, 780, pause)
+
     def button(down):
         send({"type": "btn", "data": {"down": down, "button": "left"}})
         time.sleep(0.05)
@@ -247,10 +253,10 @@ in {
         part = b"".join(data[(row * 1280 + x) * 3:(row * 1280 + x + w) * 3] for row in range(y, y + h))
         return sum(part) / len(part)
 
-    def differs(a, b, top=48, bottom=712, left=0):
+    def differs(a, b, top=48, bottom=712, left=0, right=1280):
         """How many pixels between the bar and the dock are not the same."""
         first, second = pixels(a), pixels(b)
-        return sum(1 for i in range(top * 1280 * 3, bottom * 1280 * 3, 3) if i // 3 % 1280 >= left and first[i:i + 3] != second[i:i + 3] and any(abs(first[i + c] - second[i + c]) > 6 for c in range(3)))
+        return sum(1 for i in range(top * 1280 * 3, bottom * 1280 * 3, 3) if left <= i // 3 % 1280 < right and first[i:i + 3] != second[i:i + 3] and any(abs(first[i + c] - second[i + c]) > 6 for c in range(3)))
 
     failures: list[str] = []
 
