@@ -178,6 +178,11 @@ class FollowerTests(unittest.TestCase):
         self.assertNotIn('after', out)
         self.assertIn('the rest of the run goes on', out)
 
+    def test_steps_that_have_not_started_are_not_listed(self):
+        for status in ('queued', 'pending'):
+            _, out = self.follow('completed', {'name': 'Later step', 'status': status, 'conclusion': None})
+            self.assertNotIn('Later step', out)
+
     def test_a_finished_run_shows_its_failures_too(self):
         code, out = self.follow('completed', self.STEP, to_the_end=True)
         self.assertEqual(code, 1)

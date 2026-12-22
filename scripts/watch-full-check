@@ -129,7 +129,7 @@ def follow(run_id, every=120, to_the_end=False):
             for step in job.get('steps') or ():
                 key = (job['name'], step['name'])
                 state = step.get('conclusion') or step.get('status')
-                if seen.get(key) != state and state != 'queued':
+                if seen.get(key) != state and state not in ('queued', 'pending'):
                     seen[key] = state
                     took = durations([{'name': job['name'], 'steps': [step]}]).get(key)
                     told = f'{state} in {minutes(took)}' if took is not None else state
