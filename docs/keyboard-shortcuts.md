@@ -356,6 +356,14 @@ works; it is just not listed. Check for mistakes with `hyprctl configerrors`.
 
 These are in the sheet too; this is what they do.
 
+- **To another workspace.** `Super+Shift+1` to `0` takes the active window to
+  that workspace and you go along: the window stays in view and glides to its
+  new place while the workspaces change behind it. `Super+Shift+Alt+1` to `0`
+  sends it there and you stay where you are. A window in a group takes the
+  whole group with it.
+- **Swap tiles.** `Super+Shift+←`/`→`/`↑`/`↓` trades places with the tile on
+  that side: the one you would reach with `Super` and the same arrow. A group
+  moves as one tile. Floating windows stay where they are.
 - **Scratchpad.** `Super+-` shows or hides the scratchpad, a special
   workspace that opens over the current one. `Super+Shift+-` moves the active
   window there without showing it. The workspace strip in the menubar never

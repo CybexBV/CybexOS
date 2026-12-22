@@ -139,13 +139,21 @@ for _, direction in ipairs({ "left", "right", "up", "down" }) do
   bind(mainMod .. " + " .. direction, hl.dsp.focus({ direction = direction }),
     { description = "Windows: Move focus" }, "windows.focus." .. direction)
 end
+for _, direction in ipairs({ "left", "right", "up", "down" }) do
+  local selected = direction
+  bind(mainMod .. " + SHIFT + " .. direction, function() require("tile_moves").swap(selected) end,
+    { description = "Windows: Swap with the tile next to it" }, "windows.swap." .. direction)
+end
 for i = 1, 10 do
   local key = i % 10
   local number = i
   bind(mainMod .. " + " .. key, function() require("workspaces").focus(number) end,
     { description = "Workspaces: Switch to workspace " .. i }, "workspaces.switch." .. i)
+  -- You go along with a window you move; one you send goes alone.
   bind(mainMod .. " + SHIFT + " .. key, function() require("workspaces").move(nil, number) end,
     { description = "Workspaces: Move window to workspace " .. i }, "workspaces.move." .. i)
+  bind(mainMod .. " + SHIFT + ALT + " .. key, function() require("workspaces").send(nil, number) end,
+    { description = "Workspaces: Send window to workspace " .. i }, "workspaces.send." .. i)
 end
 bind(mainMod .. " + mouse_down", function() require("workspaces").next(1) end, { description = "Workspaces: Next workspace" }, "workspaces.next-workspace")
 bind(mainMod .. " + mouse_up", function() require("workspaces").next(-1) end, { description = "Workspaces: Previous workspace" }, "workspaces.previous-workspace")
