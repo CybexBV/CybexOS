@@ -107,7 +107,7 @@ test("a locked screen goes dark a minute after the last input", t => {
     // A manual lock at 60 s and the five-minute idle lock at 360 s; the
     // unlocked screen-off listener remains at ten minutes, before suspend.
     const rows = listeners(render(t, {}));
-    assert.deepEqual(rows.map(row => row.timeout), [60, 300, 360, 600, 1800]);
+    assert.deepEqual(rows.map(row => row.timeout), [60, 290, 300, 360, 600, 1800]);
     const defaults = lockedOff({});
     assert.deepEqual(defaults.map(row => row.timeout), [60, 360]);
     for (const row of defaults) {
@@ -126,8 +126,19 @@ test("a locked screen goes dark a minute after the last input", t => {
         .every(row => !/dpms/.test(row.onTimeout)));
 
     const late = listeners(render(t, { idleLockMins: 1, idleScreenOffMins: 5 }));
-    assert.deepEqual(late.map(row => row.timeout), [60, 60, 120, 300, 1800]);
-    assert.equal(late[0].onTimeout, "systemctl --user start cybexos-session-lock.service");
+    assert.deepEqual(late.map(row => row.timeout), [50, 60, 60, 120, 300, 1800]);
+    assert.equal(late[1].onTimeout, "systemctl --user start cybexos-session-lock.service");
+});
+
+test("the screen dims ten seconds before the idle lock, and only then", t => {
+    const dims = settings => listeners(render(t, settings)).filter(row => /cover dim/.test(row.onTimeout));
+    assert.deepEqual(dims({}), [{ timeout: 290, condition: "hyprctl locked | grep -qx false", retry: "",
+        onTimeout: "cybexos-runtime ipc cover dim 10", onResume: "cybexos-runtime ipc cover wake" }]);
+    assert.deepEqual(dims({ idleLockMins: 1 }).map(row => row.timeout), [50]);
+    assert.deepEqual(dims({ idleLockMins: 0 }), [], "no lock, no warning");
+    assert.deepEqual(dims({ idleLockMins: 5, idleScreenOffMins: 2 }), [], "the screen is off by then");
+    assert.equal(dims({ idleLockMins: 5, idleScreenOffMins: 5 }).length, 1);
+    assert.equal(dims({ idleLockMins: 5, idleScreenOffMins: 0 }).length, 1);
 });
 
 function resolverFixture(t) {

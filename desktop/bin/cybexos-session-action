@@ -109,6 +109,26 @@ quit_apps() {
   return 0
 }
 
+# The screen fades to black before the apps close behind it, so nobody
+# watches them go one by one (Common/ScreenCover.qml). The shell answers "yes"
+# when it does; under Reduce motion, in game mode or without the shell the
+# apps simply close. If the session does not end after all, it fades back.
+covered=
+cover_screen() {
+  [[ $(cybexos-runtime ipc cover black 2>/dev/null) == yes ]] || return 0
+  covered=1
+  trap uncover_screen EXIT
+  sleep 0.5
+}
+
+uncover_screen() {
+  local status=$?
+  if ((status != 0)) && [[ -n $covered ]]; then
+    cybexos-runtime ipc cover clear >/dev/null 2>&1 || true
+  fi
+  return "$status"
+}
+
 case $action in
   lock)
     ensure_locked
@@ -140,14 +160,17 @@ case $action in
   logout)
     # Hyprland's Lua config wraps the argument in hl.dispatch(), so the
     # dispatcher is a Lua expression; a bare `exit` is nil there.
+    cover_screen
     quit_apps
     hyprctl dispatch 'hl.dsp.exit()'
     ;;
   reboot)
+    cover_screen
     quit_apps
     systemctl reboot
     ;;
   shutdown)
+    cover_screen
     quit_apps
     systemctl poweroff
     ;;

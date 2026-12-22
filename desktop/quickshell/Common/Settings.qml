@@ -592,7 +592,21 @@ Singleton {
     // changed" list (SettingsRecent) is built from these.
     signal valueSet(string key, var before, var after)
 
+    // Changes between dark and light go through this when the running shell
+    // has set it: it covers the screen, then makes the change it is given
+    // (shell.qml, ScreenCover.qml).
+    property var modeTransition: null
+
     function set(key, value) {
+        if (key === "themeMode" && modeTransition
+                && SettingsHelpers.normalizeKey(key, value) !== themeMode) {
+            modeTransition(() => root.setNow(key, value));
+            return;
+        }
+        setNow(key, value);
+    }
+
+    function setNow(key, value) {
         if (!markExplicit(key))
             return;
         clearUndo();

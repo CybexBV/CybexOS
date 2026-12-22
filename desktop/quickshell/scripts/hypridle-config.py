@@ -32,6 +32,13 @@ DPMS_ON = "hyprctl eval 'hl.dispatch(hl.dsp.dpms({ action = \"on\" }))'"
 # the matching on-resume, so a listener with this condition acts only on a
 # locked session.
 IS_LOCKED = "hyprctl locked | grep -qx true"
+# The screen dims over the last seconds before an idle lock, and any input
+# lifts it (Common/ScreenCover.qml). Only a warning: with the shell gone the
+# call fails and the lock comes as it always did.
+DIM_SECS = 10
+DIM = f"cybexos-runtime ipc cover dim {DIM_SECS}"
+WAKE = "cybexos-runtime ipc cover wake"
+IS_UNLOCKED = "hyprctl locked | grep -qx false"
 # Seconds between battery checks while battery-only idle suspend waits on
 # mains power. hypridle drops a pending retry at the next input.
 BATTERY_RETRY_SECS = 60
@@ -88,6 +95,10 @@ def render(settings, session_action):
         "}\n")
     listeners = []
     if lock:
+        # A screen that is already off has nothing to dim.
+        if not screen_off or screen_off > lock - DIM_SECS:
+            listeners.append((lock - DIM_SECS, listener(
+                lock - DIM_SECS, DIM, WAKE, IS_UNLOCKED)))
         listeners.append((lock, listener(lock, LOCK)))
     if screen_off:
         # hypridle fires a listener once per idle stretch, so a manual lock

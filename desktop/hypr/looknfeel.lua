@@ -362,7 +362,7 @@ hl.animation({ leaf = "monitorAdded", enabled = false })
 -- instantaneous so the menubar itself never replays a layer animation.
 hl.layer_rule({
   name = "quickshell-no-animation",
-  match = { namespace = [[^(qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|wallpaper|overview|switcher|capture-studio|dock|assistant|screen-corners|welcome|welcome-resume|dictation|dictation-offer|dictation-history|network-overlay|webcam|polkit|recovery)|omarchy-(keyboard-panel|keyboard-panel-dismiss|speed-test))$]] },
+  match = { namespace = [[^(qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|wallpaper|overview|switcher|capture-studio|dock|assistant|screen-corners|welcome|welcome-resume|dictation|dictation-offer|dictation-history|network-overlay|webcam|polkit|recovery|cover)|omarchy-(keyboard-panel|keyboard-panel-dismiss|speed-test))$]] },
   no_anim = true,
 })
 
