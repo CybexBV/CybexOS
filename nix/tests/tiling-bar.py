@@ -1,5 +1,9 @@
 # Minimized windows on a screen without a dock: into their workspace's number in the bar, and back.
 # A part of tiling-motion.nix: it runs in that test's script, with the functions of motion-session.nix.
+# Here the shell says where things are: with the configuration as it comes.
+user("hyprctl -i 0 reload")
+time.sleep(1.5)
+load(alone=False, layout="dwindle")
 fresh()
 BAR = {"top": 0, "bottom": 34, "right": 250} # the numbers, not the window's title beside them
 
