@@ -198,7 +198,7 @@ test("apply writes the lock screen and reload touches nothing", t => {
     const state = scratch(t);
     // Other targets' reloads may need commands this PATH lacks; only the
     // lock screen's report matters here.
-    const stubs = stubBin(t, { hyprlock: "exit 1", pkill: "exit 1", loginctl: "exit 1" });
+    const stubs = stubBin(t, { hyprlock: "exit 1", pgrep: "exit 1", loginctl: "exit 1" });
     const first = runDriver(state, ["apply"], JSON.stringify(darkTokens()) + "\n", { bin: stubs.bin });
     assert.ok(first.report, first.stderr);
     assert.deepEqual(first.report.targets.hyprlock, { changed: true, error: null });
@@ -208,8 +208,8 @@ test("apply writes the lock screen and reload touches nothing", t => {
     const again = runDriver(state, ["apply", "--force"], JSON.stringify(darkTokens()) + "\n",
         { bin: stubs.bin });
     assert.deepEqual(again.report.targets.hyprlock, { changed: false, error: null });
-    // pkill is the kitty target's reload; nothing may start or signal a lock.
-    assert.deepEqual(stubs.calls().filter(call => !call.startsWith("pkill ")), []);
+    // pgrep finds the terminals to reload; nothing may start or signal a lock.
+    assert.deepEqual(stubs.calls().filter(call => !call.startsWith("pgrep ")), []);
 });
 
 test("the vendor lock screen uses the same plain background and dark controls", () => {

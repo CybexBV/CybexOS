@@ -11,8 +11,7 @@ kitty re-reads its configuration, includes and all, on SIGUSR1. Its
 auto_reload_config watcher is only given the top-level kitty.conf, so it never
 notices this file changing.
 """
-import os
-import subprocess
+import signal
 
 import theme_terminal
 import theme_tokens
@@ -29,11 +28,9 @@ HEADER = (
 # ending in /kitty, or either with arguments that are not a `+` or `@`
 # subcommand (kitty's own is_kitty_gui_cmdline(), which also counts `+open`).
 # Python kittens run as `kitty +runpy ...` in overlay windows and die on
-# SIGUSR1, whose default action is to terminate, so a plain `pkill -x kitty`
-# would close an open Python kitten's overlay. (kitty reads SIGUSR1 through a
-# signalfd rather than a handler, so `pkill --require-handler` misses it.)
+# SIGUSR1, whose default action is to terminate, so signalling every kitty
+# would close an open Python kitten's overlay.
 GUI_PATTERN = r'([^ ]*/)?kitty( \+open)?( [^+@].*)?'
-RELOAD_TIMEOUT = 5
 
 
 def settings(tokens):
@@ -81,20 +78,4 @@ def render(tokens):
 
 
 def reload(tokens, directory):
-    try:
-        result = subprocess.run(
-            ['pkill', '--signal', 'USR1', '--uid', str(os.getuid()), '--full', '--exact',
-             GUI_PATTERN],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RELOAD_TIMEOUT)
-    except FileNotFoundError:
-        # procps-ng ships pkill on every Cybex OS install, so a PATH without it
-        # is a bare environment (the driver tests run with an empty one), not
-        # a desktop. New kitty windows read the file regardless.
-        return
-    except subprocess.TimeoutExpired:
-        raise RuntimeError('pkill did not finish') from None
-    # 1 means no kitty is running: nothing to reload.
-    if result.returncode not in (0, 1):
-        detail = result.stderr.strip().splitlines()
-        raise RuntimeError(f'pkill failed with status {result.returncode}'
-                           + (f': {detail[-1]}' if detail else ''))
+    theme_terminal.reload(GUI_PATTERN, signal.SIGUSR1)
