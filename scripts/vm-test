@@ -81,6 +81,9 @@ COVERS = {
     'screen-cover': ('desktop/quickshell/Common/ScreenCover.qml', 'desktop/quickshell/ScreenCoverWindow.qml',
                      'desktop/hypr/hypridle.conf', 'desktop/quickshell/scripts/hypridle-config.py',
                      'desktop/bin/cybexos-session-action'),
+    # How windows move: springs, from and to their icon, and in the hand.
+    'window-motion': ('desktop/hypr/window_flight.lua', 'desktop/hypr/titlebars-native-057.patch',
+                      'nix/packages/titlebars.nix'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
     # The lid policy's module and its guard's package, with real logind.
