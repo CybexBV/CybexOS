@@ -315,24 +315,25 @@ The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
 - **checks**: **every** other flake check (`checks.x86_64-linux.*`).
   `scripts/ci-check-groups` sorts the flake's own list, so a new check is part
   of the gate the moment it is added: `shell-startup` alone, because it measures
-  a startup time; then the systems, the matched XPS and NVIDIA stacks and the
-  source checks; then the VM tests, three at a time, as they take up to 8 GiB
-  each. Each VM test has a time limit of its own (`globalTimeout`, about three
+  a startup time; then the systems, the matched XPS and NVIDIA stacks, the
+  source checks and the machines and disk images the VM tests run; then the VM
+  tests (`scripts/run-vm-checks`), three at a time, as they take up to 8 GiB
+  each, the longest first. Each VM test has a time limit of its own (`globalTimeout`, about three
   times its usual run, 10 to 30 minutes), so a hung test fails in minutes
   rather than after the driver's hour and its retry. The Settings audit is two
   tests with half of the pages each: whole, it took eight minutes, twice as
   long as any other.
-- **image** (`scripts/full-check-image`): builds this commit's ISO and the
-  previous release's together, checks this one against the source (`fast-test`
+- **image** (`scripts/full-check-image`): builds this commit's ISO, and
+  meanwhile takes the path people take, from the previous release's ISO
+  ([below](#the-upgrade)). It checks this ISO against the source (`fast-test`
   compares the packages alone when how they are built changes:
   `scripts/check-image-parity --packages`) and installs it twice, plain and
   encrypted, in two VMs at once; a failed installation runs once more in fresh
-  VMs before it counts. Then, whatever their result, it takes the path people
-  take ([below](#the-upgrade)).
+  VMs before it counts.
 
 Every step runs after a failed one too, so one run reports every failure. A
 failing test step or check runs once more before it counts, as with `fast-test`
-(`scripts/once-more`, `scripts/build-checks`), and a warning on the run names it
+(`scripts/once-more`, `scripts/build-checks`, `scripts/run-vm-checks`), and a warning on the run names it
 so a flaky test stays visible. Follow a run with
 `scripts/watch-full-check <run id>`, as `release/beta` does: it stops at the
 first failed step and shows the end of its log when GitHub has it already
@@ -386,7 +387,7 @@ again.
 
 ### The upgrade
 
-The image job's last step installs the previous published release from its
+The image job also installs the previous published release from its
 own ISO and lets that release's own updater move the machine to this commit, as if it
 were published as the next release (`scripts/qualify-upgrade`). The previous
 release is the newest published one older than `VERSION`: on a release
@@ -431,8 +432,8 @@ single-job disposable x86_64 Linux VM with at least 256 GiB of disk, 32 GiB
 RAM, four CPU cores and accessible nested KVM; for the source job 120 GiB, 16 GiB
 and no KVM do. The preflight (`scripts/check-ci-capacity`) requires 160 GiB
 free for the Nix store plus 32 GiB for work (192 GiB when they share a
-filesystem), at least 24 GiB available memory (28 GiB for the image job's two
-installation VMs of 12 GiB, followed by the upgrade's of 16 GiB), and KVM.
+filesystem), at least 24 GiB available memory (28 GiB for the image job: the
+upgrade's VM of 16 GiB beside an installation's of 12 GiB), and KVM.
 Nix runs up to four builds at once and lets each use every core of the
 runner (16 on The Beast's).
 Discard the runner, workspace and attached disks after each job, except the

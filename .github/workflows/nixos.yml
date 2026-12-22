@@ -134,18 +134,21 @@ jobs:
       - run: python3 -B scripts/check-ci-capacity --vm
       - id: flake
         run: nix flake check --no-build
-      # Every flake check is built, in three builds (scripts/ci-check-groups):
-      # shell-startup alone, then everything that isn't a VM test, then the
-      # other VM tests, three at a time: they take up to 8 GiB each of the
-      # runner's 32. A new check is in one of them by itself. --keep-going
-      # reports every failing check at once, and scripts/build-checks runs a
-      # failed check once more before it counts.
+      # Every flake check is built, in three steps (scripts/ci-check-groups):
+      # shell-startup alone; then everything that isn't a VM test, with the
+      # machines and disk images the VM tests run; then the other VM tests,
+      # three at a time, the longest first: they take up to 8 GiB each of the
+      # runner's 32. A new check is in one of them by itself. The steps build
+      # the derivations this one evaluates, so none evaluates them again. A
+      # failed check runs once more before it counts.
       - name: Choose the checks
         id: choose
         if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
         run: |
           set -euo pipefail
-          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > "$RUNNER_TEMP/checks.json"
+          nix eval --json .#checks.x86_64-linux \
+            --apply 'builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; })' \
+            > "$RUNNER_TEMP/checks.json"
           python3 -I -B scripts/ci-check-groups "$RUNNER_TEMP/checks.json" >> "$GITHUB_ENV"
       # It measures Quickshell's startup time on software rendering, so nothing runs beside it.
       - name: Time the shell's startup on a quiet runner
@@ -153,16 +156,16 @@ jobs:
         run: |
           read -ra checks <<< "$CHECKS_ALONE"
           scripts/build-checks --max-jobs 1 "${checks[@]}"
-      - name: Build the systems, the matched XPS and NVIDIA stacks and the source checks
+      - name: Build the systems, the matched XPS and NVIDIA stacks and the VM tests' machines
         if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |
           read -ra checks <<< "$CHECKS_PACKAGES"
           scripts/build-checks "${checks[@]}"
-      - name: Build the VM tests
+      - name: Run the VM tests
         if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |
           read -ra checks <<< "$CHECKS_VMS"
-          scripts/build-checks --max-jobs 3 "${checks[@]}"
+          scripts/run-vm-checks --jobs 3 "${checks[@]}"
       - name: Keep what this runner built
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -193,13 +196,13 @@ jobs:
             cores = 0
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
-      # Two installation VMs of 12 GiB side by side, then the upgrade's of 16.
+      # Two installation VMs of 12 GiB side by side, or one beside the upgrade's of 16.
       - if: ${{ steps.reuse.outputs.run == '' }}
         run: python3 -B scripts/check-ci-capacity --vm --memory-gib 28
-      # This commit's ISO and the previous release's, built together; this
-      # ISO checked against the source and installed plain and encrypted; then
-      # a machine on the previous release moves to this commit with its own
-      # updater (docs/releasing.md#the-upgrade). See the script.
+      # This commit's ISO, checked against the source and installed plain and
+      # encrypted; while it builds, a machine on the previous release moves to
+      # this commit with its own updater (docs/releasing.md#the-upgrade). See
+      # the script.
       - name: Build, install and upgrade to the exact source image in isolated VMs
         if: ${{ steps.reuse.outputs.run == '' }}
         env:

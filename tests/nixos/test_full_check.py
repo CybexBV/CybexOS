@@ -27,6 +27,8 @@ def load(name, path):
 
 reuse = load('image_reuse', 'scripts/image-reuse')
 groups = load('ci_check_groups', 'scripts/ci-check-groups')
+run_vms = load('run_vm_checks', 'scripts/run-vm-checks')
+vm_test = load('vm_test', 'scripts/vm-test')
 watch = load('watch_full_check', 'scripts/watch-full-check')
 idle = load('idle_check', 'scripts/idle-check')
 PRODUCT = reuse.product_files()
@@ -78,6 +80,13 @@ class ProductFilesTests(unittest.TestCase):
         self.assertEqual({path for path, same in changed.items() if same},
                          {'tests/nixos/test_boot.py', 'release/notes.md', 'scripts/vm-test', 'docs/arch.md'})
         self.assertNotEqual(reuse.image_key([(p, '100755' if p == 'VERSION' else m, s) for p, m, s in base], PRODUCT), key)
+
+    def test_the_image_job_never_runs_more_than_28_gib_of_vms(self):
+        # The upgrade (16) and one installation (12), or two installations.
+        script = (ROOT / 'scripts/full-check-image').read_text()
+        order = [script.index(line) for line in ('\nqualify_upgrade &\n', '\nif ! build_iso . ', '\nqualify_installation plain &\n',
+                                                 '\nwait "$upgrade" ||', '\nqualify_installation encrypted ||')]
+        self.assertEqual(order, sorted(order))
 
     def test_what_the_image_job_runs_counts(self):
         script = (ROOT / 'scripts/full-check-image').read_text()
@@ -135,19 +144,50 @@ class ImageReuseTests(unittest.TestCase):
 
 
 class CheckGroupTests(unittest.TestCase):
-    def test_every_check_is_built_once(self):
-        vms = groups.vm_tests()
-        names = sorted(vms | {'omasnap', 'folio', 'a-new-check', 'system'})
-        chosen = groups.groups(names, vms)
-        built = [name for part in chosen.values() for name in part] + sorted(groups.SOURCE_JOB)
-        self.assertEqual(sorted(built), names)
-        self.assertEqual(chosen['PACKAGES'], ['a-new-check', 'system'])
-        self.assertIn('settings-audit-2', chosen['VMS'])
-        self.assertEqual(chosen['ALONE'], ['shell-startup'])
+    @staticmethod
+    def checks(*extra, without=()):
+        vms = {name for names in vm_test.vm_tests().values() for name in names}
+        names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
+        return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None}
+                for name in names}, vms
+
+    def test_every_check_is_built_and_every_vm_test_runs(self):
+        checks, vms = self.checks('a-new-check')
+        chosen = groups.groups(checks)
+        built = {path for part in chosen.values() for path in part}
+        self.assertEqual({name for name, check in checks.items() if check['drv'] not in built}, groups.SOURCE_JOB)
+        self.assertEqual(chosen['ALONE'], ['/nix/store/shell-startup.drv'])
+        # The machines are built before the tests that run them.
+        self.assertEqual({path for path in chosen['PACKAGES'] if path.endswith('-driver.drv')},
+                         {f'/nix/store/{name}-driver.drv' for name in vms - groups.ALONE})
+        self.assertEqual(sorted(chosen['VMS']), sorted(f'/nix/store/{name}.drv' for name in vms - groups.ALONE))
+        self.assertEqual(chosen['VMS'][:2], ['/nix/store/settings-audit.drv', '/nix/store/settings-audit-2.drv'])
 
     def test_a_check_the_flake_lost_is_an_error(self):
-        with self.assertRaisesRegex(ValueError, 'folio'):
-            groups.groups(sorted(groups.vm_tests() | {'omasnap'}), groups.vm_tests())
+        for name in ('folio', 'boot'):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, name):
+                groups.groups(self.checks(without=[name])[0])
+
+    def run_vms(self, outcomes):
+        """Runs the script's main with a nix that gives each test its next outcome; the order it saw and the exit code."""
+        order = []
+
+        def start(command, **_):
+            name = command[-1]
+            order.append(name)
+            return mock.Mock(stdout=[f'{name}> output\n'], wait=mock.Mock(return_value=outcomes[name].pop(0)))
+        with mock.patch.object(run_vms.subprocess, 'Popen', side_effect=start), \
+                mock.patch.object(run_vms.sys, 'argv', ['run-vm-checks', '--jobs', '1', *outcomes]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            return run_vms.main(), order, out.getvalue()
+
+    def test_vm_tests_run_in_order_and_a_failed_one_once_more_at_the_end(self):
+        code, order, out = self.run_vms({'long': [1, 0], 'short': [0]})
+        self.assertEqual((code, order), (0, ['long', 'short', 'long']))
+        self.assertIn('::warning title=Checks retried::These failed and run once more: long', out)
+        code, order, out = self.run_vms({'long': [1, 1], 'short': [0]})
+        self.assertEqual(code, 1)
+        self.assertIn('run-vm-checks: failed: long', out)
 
     def test_the_source_job_builds_what_the_checks_job_leaves_out(self):
         source = WORKFLOW.split('\n  source:\n', 1)[1].split('\n  checks:\n', 1)[0]

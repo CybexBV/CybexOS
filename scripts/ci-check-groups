@@ -1,46 +1,44 @@
 #!/usr/bin/env python3
 """Sort the flake's checks into the builds of the full check's checks job (.github/workflows/nixos.yml).
 
-    scripts/ci-check-groups CHECKS.json     (the names of checks.x86_64-linux, as a JSON list)
+    scripts/ci-check-groups CHECKS.json
 
-Prints CHECKS_ALONE, CHECKS_PACKAGES and CHECKS_VMS for $GITHUB_ENV. Every check
-lands in one of them, except those the source job builds: a new check is
-never left out.
+CHECKS.json holds, for each of checks.x86_64-linux, its derivation (`drv`) and,
+for a VM test, its driver's (`driver`: the machines and disk images it runs).
+Prints CHECKS_ALONE, CHECKS_PACKAGES (with the drivers, so the VM tests only
+have to run) and CHECKS_VMS for $GITHUB_ENV. Every check lands in one of them,
+except those the source job builds: a new check is never left out.
 """
-import importlib.machinery
-import importlib.util
 import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parent.parent
 SOURCE_JOB = {'omasnap', 'folio'}  # built in the workflow's source job
 ALONE = {'shell-startup'}
+# The VM tests that take longest start first; any order gives a right result.
+LONGEST = ('settings-audit', 'settings-audit-2', 'boot', 'vm', 'dictation', 'session-restarts', 'wayland-scale',
+           'hyprland-pointer', 'browser-1password', 'lock-terminal')
 
 
-def vm_tests():
-    loader = importlib.machinery.SourceFileLoader('vm_test', str(ROOT / 'scripts/vm-test'))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-    loader.exec_module(module)
-    return {name for names in module.vm_tests().values() for name in names}
-
-
-def groups(names, vms):
-    missing = sorted((SOURCE_JOB | ALONE | vms) - set(names))
+def groups(checks):
+    missing = sorted((SOURCE_JOB | ALONE | set(LONGEST)) - set(checks))
     if missing:
         raise ValueError(f'the flake does not have these checks: {", ".join(missing)}')
-    rest = [name for name in names if name not in SOURCE_JOB | ALONE]
-    return {'ALONE': sorted(ALONE), 'PACKAGES': [name for name in rest if name not in vms],
-            'VMS': [name for name in rest if name in vms]}
+    rest = {name: check for name, check in checks.items() if name not in SOURCE_JOB | ALONE}
+    vms = sorted((name for name, check in rest.items() if check['driver']),
+                 key=lambda name: LONGEST.index(name) if name in LONGEST else len(LONGEST))
+    return {'ALONE': [checks[name]['drv'] for name in sorted(ALONE)],
+            'PACKAGES': [check['driver'] or check['drv'] for check in rest.values()],
+            'VMS': [rest[name]['drv'] for name in vms]}
 
 
 def main(argv):
     try:
-        chosen = groups(json.loads(Path(argv[0]).read_text()), vm_tests())
+        chosen = groups(json.loads(Path(argv[0]).read_text()))
     except ValueError as error:
         sys.exit(f'ci-check-groups: {error}')
-    for key, names in chosen.items():
-        print(f'CHECKS_{key}=' + ' '.join(f'.#checks.x86_64-linux.{name}' for name in names))
+    for key, derivations in chosen.items():
+        print(f'CHECKS_{key}=' + ' '.join(f'{derivation}^*' for derivation in derivations))
     return 0
 
 
