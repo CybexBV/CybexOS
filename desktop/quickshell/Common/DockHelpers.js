@@ -145,6 +145,20 @@ function groupApps(windows, pins, recent) {
     });
 }
 
+// Launched apps whose icon still waits for the first window: `keys` without
+// those that have one now, or that left the dock. An app that was already
+// running may only show the window it has, so it never waits.
+function stillStarting(keys, apps) {
+    var waiting = {};
+    ((Array.isArray(apps) || apps instanceof Array) ? apps : []).forEach(function(app) {
+        if (app && !app.running)
+            waiting[app.key] = true;
+    });
+    return ((Array.isArray(keys) || keys instanceof Array) ? keys : []).filter(function(key, index, all) {
+        return waiting[key] === true && all.indexOf(key) === index;
+    });
+}
+
 // What a left click on an item does:
 //   not running         → launch it (when it has a desktop entry)
 //   running, not active → focus its most recent window
@@ -304,6 +318,7 @@ var exported = {
     appKey: appKey,
     mostRecent: mostRecent,
     groupApps: groupApps,
+    stillStarting: stillStarting,
     clickAction: clickAction,
     pin: pin,
     unpin: unpin,

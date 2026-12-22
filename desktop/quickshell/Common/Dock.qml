@@ -86,6 +86,35 @@ Singleton {
         return map;
     }
 
+    // Apps started from anywhere in the shell whose first window isn't there
+    // yet: their icon breathes until it is (DockWindow.qml). An app that never
+    // opens one stops waiting after a while.
+    property var starting: []
+
+    onAppsChanged: {
+        if (starting.length > 0)
+            starting = DockHelpers.stillStarting(starting, apps);
+    }
+
+    Connections {
+        target: Pointer
+
+        function onLaunched(id) {
+            const next = DockHelpers.stillStarting(
+                root.starting.concat([DockHelpers.appKey(id, "", "")]), root.apps);
+            if (next.length === 0)
+                return;
+            root.starting = next;
+            startingTimeout.restart();
+        }
+    }
+
+    Timer {
+        id: startingTimeout
+        interval: 8000
+        onTriggered: root.starting = []
+    }
+
     function entryIdFor(appId) {
         if (appId === "" || DockHelpers.isShellWindow(appId))
             return "";

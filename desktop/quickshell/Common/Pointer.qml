@@ -61,6 +61,9 @@ Singleton {
     readonly property string wantedRecord: wanted + (resolved.explicit ? " explicit" : "")
     readonly property bool busy: downloading !== "" || removing !== ""
 
+    // An app was started by the shell (Dock.qml waits for its window).
+    signal launched(string id)
+
     // Starts a desktop entry as DesktopEntry.execute() does, with the pointer
     // in use now rather than the one this shell inherited at login, the
     // session's Qt platform theme rather than the shell's
@@ -73,6 +76,7 @@ Singleton {
             AppEnvironment.overrides);
         context.command = AppEnvironment.scoped(context.command);
         Quickshell.execDetached(context);
+        launched(desktopEntry.id || "");
     }
 
     function entry(id) {
