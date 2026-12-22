@@ -104,6 +104,10 @@ hl.config({
     gaps_workspaces = 24,
     border_size = 1,
     layout = "dwindle",
+    -- Super and an arrow stop at the last window that way (it gives a nudge,
+    -- tile_marks.lua) instead of jumping to one somewhere else. A monitor on
+    -- that side still takes the focus.
+    no_focus_fallback = true,
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
     col = { active_border = "rgb(6b6e76)", inactive_border = "rgb(2a2e37)" },
@@ -181,6 +185,8 @@ hl.config({
     },
   },
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },
+  -- The strip has two ends, too.
+  scrolling = { wrap_focus = false },
 })
 
 -- Capability-gated Hyprland 0.57+ predictive render scheduling.
