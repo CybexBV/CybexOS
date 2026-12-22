@@ -112,6 +112,7 @@ var ROWS = [
     { page: "appearance", pageLabel: "Appearance", group: "Pointer", label: "Left-handed pointer", key: "pointerLeftHanded", terms: "cursor mouse left hand mirrored" },
     { page: "appearance", pageLabel: "Appearance", group: "Pointer", label: "Hide pointer while typing", key: "pointerHideTyping", terms: "cursor mouse hide typing keyboard" },
     { page: "appearance", pageLabel: "Appearance", group: "Pointer", label: "Hide idle pointer", key: "pointerHideIdle", terms: "cursor mouse hide inactive timeout idle" },
+    { page: "appearance", pageLabel: "Appearance", group: "Pointer", label: "Shake to find the pointer", key: "pointerShake", terms: "cursor mouse shake wiggle find locate lost large big enlarge" },
     { page: "appearance", pageLabel: "Appearance", group: "Panels", label: "Panel border", key: "surfaceBorderMode", terms: "accent subtle custom outline" },
     { page: "appearance", pageLabel: "Appearance", group: "Panels", label: "Panel border colour", key: "surfaceBorderColor", terms: "color colour hex" },
     { page: "appearance", pageLabel: "Appearance", group: "Panels", label: "Panel border width", key: "surfaceBorderWidth", terms: "outline" },
