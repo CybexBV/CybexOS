@@ -175,13 +175,14 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   says what they do (`pressDuration`, `pageEnterDuration`). A spinner or a
   breath takes a `turn`, a bar with no known end a `sweep`, and a slow drift
   says its `seconds()`. `motion-lengths.test.cjs` refuses a number typed by
-  hand. Windows and workspaces keep to the same six
+  hand. Hyprland's own fades and layers keep to the same six
   (`desktop/hypr/looknfeel.lua`).
 - **Springs:** a mark that can be sent on before it has arrived is on a
   `Spring`: the workspace mark, a panel moving along the bar, the drawer's
   tabs, Alt+Tab's frame, the launcher's lens, the webcam bubble. It keeps its
   speed when its place changes, so going on quickly or turning back never
-  jolts. Don't use Qt's `SpringAnimation`: it moves at most 62 times a second.
+  jolts. Windows and workspaces hang on one in Hyprland. Don't use Qt's
+  `SpringAnimation`: it moves at most 62 times a second.
 - **On the render thread:** a surface comes in and goes away with
   `SurfaceMotion`, and a page with `PageEnter` and `PageLeave`. They stay
   smooth while the content is still being put together. What they move holds
@@ -194,7 +195,9 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   changes every second or follows a held key.
 - **Where it went:** a toast whose time is up flies into the bell, whose dot
   answers, because that is where it stays. A dismissed one goes aside, the
-  way it was pushed.
+  way it was pushed. A window grows out of the icon it was started from and
+  is minimized into its icon in the dock (`WindowFlights`): whatever starts
+  an app from an icon hands `Pointer.launch()` that icon.
 
 ## Control Center
 
