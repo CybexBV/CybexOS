@@ -6,6 +6,8 @@ An app you start from the dock or launcher breathes in the dock until its window
 
 The menu bar answers small events. The bell swings once for a new notification, a sweep of light crosses the battery when you plug in the charger, and the volume display gives a little at its limit. Each movement plays briefly and then stops. Reduce motion and power saver turn them all off.
 
+A terminal you open just after signing in, or while the theme changes, no longer disappears.
+
 Opening browsers, file managers, password managers, terminals and web apps from shortcuts is much faster. The launcher responds faster as you type, also when you search emoji and clipboard history.
 
 Reloading the desktop and changing the theme do less background work. Saved Wi-Fi and Ethernet networks load faster in Settings, and Ask Cybex opens its conversation history and lists of changes faster.
