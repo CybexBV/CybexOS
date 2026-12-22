@@ -177,6 +177,7 @@ local function validate_session(document)
     assert(data.string(row.monitor, 128) and data.integer(row.pid, 0, 2147483647), "invalid minimized origin")
     assert(type(row.floating) == "boolean" and data.integer(row.fullscreen, 0, 3), "invalid minimized state")
     assert(row.fullscreenClient == nil or data.integer(row.fullscreenClient, 0, 3), "invalid minimized client state")
+    assert(row.order == nil or data.integer(row.order, 0, 2147483647), "invalid minimized order")
     validate_geometry(row.geometry)
     seen[row.address] = true
   end
@@ -353,7 +354,8 @@ local function write_snapshot()
   end
   for _, row in ipairs(monitor_rows) do row.workspaces.n = #row.workspaces end
   for _, entry in pairs(state.minimized) do
-    minimized_rows[#minimized_rows + 1] = { address = entry.address, workspace = entry.workspace, monitor = entry.monitor }
+    minimized_rows[#minimized_rows + 1] = { address = entry.address, workspace = entry.workspace, monitor = entry.monitor,
+      order = entry.order or 0 }
   end
   table.sort(minimized_rows, function(a, b) return a.address < b.address end)
   monitor_rows.n, workspace_rows.n, minimized_rows.n = #monitor_rows, #workspace_rows, #minimized_rows
@@ -686,12 +688,15 @@ function M.minimize(target)
   assert(type(members) == "table", "cannot inspect window group")
   local count = 0; for _ in pairs(state.minimized) do count = count + 1 end
   assert(count + #members <= 256, "too many minimized windows")
+  -- Which went last comes back first; a group goes, and comes back, as one.
+  local order = 1
+  for _, entry in pairs(state.minimized) do order = math.max(order, (entry.order or 0) + 1) end
   -- Record all members before the compositor propagates a group move.
   for _, member in ipairs(members) do
     assert(model.regular(member.workspace) and not member.pinned, "cannot minimize this group")
     local row = { address = member.address, pid = member.pid or 0, workspace = member.workspace.id,
       monitor = monitor_name(member.monitor) or "", floating = member.floating == true,
-      fullscreen = member.fullscreen or 0, geometry = floating.geometry(member) }
+      fullscreen = member.fullscreen or 0, geometry = floating.geometry(member), order = order }
     row.fullscreenClient = member.fullscreen_client or row.fullscreen
     state.minimized[member.address] = row
     floating.tag(member, MIN_TAG .. row.workspace, true)
@@ -749,11 +754,24 @@ function M.activate(target)
   hl.dispatch(hl.dsp.focus({ window = window }))
   refresh()
 end
-function M.restore_last()
+-- The window minimized last, of all, or on that workspace after a click on its
+-- number in the bar. The pointer stays there then, for the one before.
+function M.restore_last(workspace_id)
   local selected
-  for _, entry in pairs(state.minimized) do if not selected or entry.address > selected then selected = entry.address end end
+  for _, entry in pairs(state.minimized) do
+    if (workspace_id == nil or entry.workspace == workspace_id) and (not selected
+        or (entry.order or 0) > (selected.order or 0)
+        or (entry.order or 0) == (selected.order or 0) and entry.address > selected.address) then
+      selected = entry
+    end
+  end
   assert(selected, "no minimized window")
-  M.activate(selected)
+  local known, stays = pcall(hl.get_config, "cursor.no_warps")
+  local clicked = workspace_id ~= nil and known and stays == false
+  if clicked then hl.config({ cursor = { no_warps = true } }) end
+  local ok, problem = pcall(M.activate, selected.address)
+  if clicked then hl.config({ cursor = { no_warps = false } }) end
+  if not ok then error(problem, 0) end
 end
 function M.move_monitor(direction, target)
   local allowed = { left = true, right = true, up = true, down = true, next = true, previous = true }

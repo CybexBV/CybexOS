@@ -7,7 +7,8 @@ import "WindowCommands.js" as WindowCommands
 
 // Where windows come from and go to: the first window of an app grows out of
 // the icon it was started from, and a minimized one goes into its icon in the
-// dock and comes back out of it. Hyprland draws that
+// dock, or, where there is none, into the number of its workspace on the bar,
+// and comes back out of it. Hyprland draws that
 // (desktop/hypr/window_flight.lua, with the titlebars plugin); this only tells
 // it where the icons are, and whose window to expect. Without the plugin
 // nothing listens, and windows open and go as they always did.
@@ -19,8 +20,26 @@ Singleton {
     // dock's lower edge, which holds still while the dock grows and shrinks.
     property var docks: ({})
 
-    // Whether Hyprland has the plugin that draws them: the dock's icon then
-    // catches a minimized window only as it gets there.
+    // The workspaces on each output's bar (Bar/Workspaces.qml): { size,
+    // places: [{ id, x, y }] }, counted from the bar's top left corner.
+    property var bars: ({})
+
+    function setBar(output, bar) {
+        const next = Object.assign({}, bars);
+        if (bar)
+            next[output] = bar;
+        else
+            delete next[output];
+        if (JSON.stringify(next) !== JSON.stringify(bars))
+            bars = next;
+    }
+
+    // Whether the bar keeps what is minimized on that output: only while there
+    // is no dock, which shows it better.
+    function barKeeps(output) { return output !== "" && docks[output] === undefined; }
+
+    // Whether Hyprland has the plugin that draws them: the dock's icon, or the
+    // number on the bar, then catches a minimized window only as it gets there.
     readonly property bool drawn: DesktopWorkspaces.titlebarsAvailable
 
     function setDock(output, dock) {
@@ -32,13 +51,16 @@ Singleton {
         docks = next;
     }
 
-    // What Hyprland was last told of each output, and what it is to be told.
+    // What Hyprland was last told of each output's dock and bar, and what it is
+    // to be told.
     property var told: ({})
     readonly property var wanted: {
         const lines = {};
         for (const output of Object.keys(docks))
-            lines[output] = WindowCommands.flightDock(output, docks[output].size,
+            lines["dock " + output] = WindowCommands.flightDock(output, docks[output].size,
                 DockHelpers.windowPlaces(Dock.apps, docks[output].icons));
+        for (const output of Object.keys(bars))
+            lines["bar " + output] = WindowCommands.flightBar(output, bars[output].size, bars[output].places);
         return lines;
     }
     onWantedChanged: settle.restart()
@@ -54,13 +76,15 @@ Singleton {
     function tell() {
         if (teller.running)
             return;
-        for (const output of new Set([...Object.keys(wanted), ...Object.keys(told)])) {
-            const line = wanted[output] ?? WindowCommands.flightDock(output, 0, []);
-            if (line === "" || line === (told[output] ?? ""))
+        for (const whose of new Set([...Object.keys(wanted), ...Object.keys(told)])) {
+            const output = whose.slice(whose.indexOf(" ") + 1);
+            const line = wanted[whose] ?? (whose.startsWith("bar ") ? WindowCommands.flightBar(output, 1, [])
+                : WindowCommands.flightDock(output, 0, []));
+            if (line === "" || line === (told[whose] ?? ""))
                 continue;
-            told[output] = line;
-            if (wanted[output] === undefined)
-                delete told[output];
+            told[whose] = line;
+            if (wanted[whose] === undefined)
+                delete told[whose];
             teller.command = ["hyprctl", "eval", line];
             teller.running = true;
             return;

@@ -52,6 +52,7 @@ Singleton {
     }
     function minimizedWindow(address) { return WorkspaceHelpers.minimizedWindow(snapshot, address); }
     function isMinimized(address) { return minimizedWindow(address) !== null; }
+    function minimizedOn(id) { return WorkspaceHelpers.minimizedOn(snapshot, id); }
     function isLive(address) {
         const key = WindowCommands.bareAddress(address);
         return key !== "" && Hyprland.toplevels.values.some(win =>
@@ -129,6 +130,10 @@ Singleton {
     function move(address, target) { return dispatch(moveCommand(address, target), address); }
     function minimize(address) {
         return canMinimize(address) && dispatch(WindowCommands.desktopMinimize(address), address);
+    }
+    // Brings back the window that was put away last on that workspace.
+    function restoreLast(id) {
+        return ready && minimizedOn(id) > 0 && dispatch(WindowCommands.desktopRestoreLast(targetWorkspace(id)));
     }
     function next(direction, name) {
         return ready && dispatch(WindowCommands.desktopNext(direction, name));

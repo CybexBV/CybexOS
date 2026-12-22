@@ -146,8 +146,10 @@ function hl.get_config(key)
   if key == "scrolling.column_width" and world.native_scrolling then return 0.5 end
   if key == "general.layout" then return world.general_layout end
   if key == "input.follow_mouse" then return 1 end
+  if key == "cursor.no_warps" then return world.no_warps == true end
 end
 function hl.config(spec)
+  if spec.cursor then world.no_warps = spec.cursor.no_warps return end
   world.config = spec
   if spec.plugin and spec.plugin.hyprbars then
     assert(world.plugin_loaded and not world.plugin_name, "plugin config accessed before native registry")
@@ -215,7 +217,7 @@ function hl.dsp.focus(spec) return function()
     end
     world.focused.active_workspace = ws
   end
-  if spec.window then world.active_window = spec.window; world.focused = spec.window.monitor; world.focused.active_workspace = spec.window.workspace end
+  if spec.window then world.warped = not world.no_warps; world.active_window = spec.window; world.focused = spec.window.monitor; world.focused.active_workspace = spec.window.workspace end
 end end
 function hl.dsp.workspace.move(spec) return function() move_workspace(assert(workspace(spec.workspace)), assert(monitor_named(spec.monitor))) end end
 function hl.dsp.window.tag(spec) return function()
@@ -572,8 +574,20 @@ check(independent.at.x >= bounds.x and independent.at.y >= bounds.y and independ
   and independent.at.y + independent.size.y <= bounds.y + bounds.height, "restored geometry escaped usable rotated/scaled bounds")
 ws.minimize(grouped1.address)
 check(#ws.snapshot.minimized == 2 and grouped2.workspace.special, "group minimize stranded another member")
-ws.activate(grouped2.address)
-check(#ws.snapshot.minimized == 0 and grouped1.workspace.id == 1, "group restore stranded another member")
+-- What went last comes back first, whatever its address; a group went as one.
+ws.minimize(first.address)
+local function order(window)
+  for _, row in ipairs(ws.snapshot.minimized) do if row.address == window.address then return row.order end end
+end
+check(order(grouped1) == order(grouped2) and order(first) > order(grouped1), "the order of what was minimized is lost")
+ws = load()
+check(not pcall(ws.restore_last, 2) and #ws.snapshot.minimized == 3, "another workspace gave up its window")
+ws.restore_last(1)
+check(first.workspace.id == 1 and #ws.snapshot.minimized == 2, "the last window minimized did not come back first")
+check(not world.warped and not world.no_warps, "the pointer left the number that was clicked, or stays behind for good")
+ws.restore_last()
+check(world.warped, "a shortcut left the pointer behind")
+check(#ws.snapshot.minimized == 0 and grouped1.workspace.id == 1 and grouped2.workspace.id == 1, "group restore stranded another member")
 -- Display move is separate from local number move and scales placement.
 ws.move_monitor("right", independent.address); flush()
 check(independent.monitor == external, "display move did not move to independent display")

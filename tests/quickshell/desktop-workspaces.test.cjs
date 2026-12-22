@@ -119,6 +119,18 @@ test("minimized address lookups normalize hex without admitting selectors", () =
     assert.equal(H.minimizedWindow(null, "abc"), null);
 });
 
+test("a workspace counts what is put away on it, a group once", () => {
+    const value = fixture();
+    value.minimized = [{ address: "0xa", workspace: 8, order: 1 }, { address: "0xb", workspace: 8, order: 3 },
+        { address: "0xc", workspace: 8, order: 3 }, { address: "0xd", workspace: 41, order: 2 }];
+    const state = H.parseSnapshot(JSON.stringify(value));
+    assert.deepEqual([8, 41, 7].map(id => H.minimizedOn(state, id)), [2, 1, 0]);
+    // Put away before Hyprland's side kept an order.
+    value.minimized = [{ address: "0xa", workspace: 8 }, { address: "0xb", workspace: 8, order: "x" }];
+    assert.equal(H.minimizedOn(H.parseSnapshot(JSON.stringify(value)), 8), 2);
+    assert.equal(H.minimizedOn(null, 8), 0);
+});
+
 test("module builders constrain operations, modes, IDs and addresses", () => {
     assert.equal(W.desktopActivate("0xABC"), 'require("workspaces").activate("0xabc")');
     assert.equal(W.desktopMove("abc", { id: 65 }), 'require("workspaces").move_id("0xabc", 65)');
@@ -126,8 +138,10 @@ test("module builders constrain operations, modes, IDs and addresses", () => {
     assert.equal(W.desktopNewAndMove("abc", "DP-3"),
         'require("workspaces").move_id("0xabc", require("workspaces").new_workspace("DP-3"))');
     assert.equal(W.desktopTitlebars(false), 'require("workspaces").set_titlebars_enabled(false)');
+    assert.equal(W.desktopRestoreLast(8), 'require("workspaces").restore_last(8)');
     for (const value of [0, -98, -1337, 1.5, "4", NaN, Infinity, 2147483647]) {
         assert.equal(W.desktopFocus(value), "");
+        assert.equal(W.desktopRestoreLast(value), "");
         assert.equal(W.desktopMove("abc", value), "");
     }
     assert.equal(W.desktopDefaultLayout('floating");error("x")'), "");
