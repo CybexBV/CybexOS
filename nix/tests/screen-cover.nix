@@ -279,6 +279,9 @@ in pkgs.testers.runNixOSTest {
         def opened():
             return bool(layers("qs-overview"))
 
+        # With windows on the screen, for the film.
+        press("meta_l", "3")
+        time.sleep(1)
         # A little way up it is there, under way; then it goes back.
         touch("up", 7, 300, "rest", 1200, "lift", "wait", 200)
         assert wait(opened, 8, 0.05), "it did not follow the fingers"
@@ -290,7 +293,10 @@ in pkgs.testers.runNixOSTest {
         assert wait(opened, 8, 0.05), "a flick did not open it"
         film("overview-flick", 24, 0.03)
         assert opened(), "it did not stay open"
+        film("overview-down", 60, 0.04)
         assert wait(lambda: not opened(), 8, 0.05), "a flick down did not close it"
+        press("meta_l", "1")
+        time.sleep(0.5)
         machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
 
     with subtest("the calendar turns its pages"):

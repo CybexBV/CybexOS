@@ -97,6 +97,8 @@ Singleton {
         near: 0.001
         onMovingChanged: if (!moving && !root.held) root.swiping = false
     }
+    // Opened or closed by something else before it had come to rest.
+    onOpenChanged: if (swiping && !held) swipe.to = open ? 1 : 0
 
     function swipeStart(way) {
         swipeWay = way;

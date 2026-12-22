@@ -154,12 +154,22 @@ PopoutPanel {
             front.focus = true;
         before.leave(pageWay);
         front.enter(pageWay);
+        // Tabs that weren't there come with their page, not over the last one.
+        tabsEnter.stop();
+        pageTabs.opacity = 1;
+        if (pageWay !== 0 && !Theme.reducedMotion && Settings.tabsOf(front.page).length > 0
+                && Settings.tabsOf(before.page).length === 0)
+            tabsEnter.start();
         pageWay = 0;
     }
 
     function prepare(place) {
-        if (!Settings.panelOpen || turning || place === front.place || spare.leaving)
+        if (!Settings.panelOpen || turning || place === "" || place === front.place)
             return;
+        if (spare.leaving) {
+            restTimer.restart();
+            return;
+        }
         spare.take(place);
         spareLife.restart();
     }
@@ -848,21 +858,37 @@ PopoutPanel {
             }
         }
 
-        // A tabbed page's views, on the content column's own edges.
+        // A tabbed page's views, on the content column's own edges. They come
+        // and go with the page on show, not with the one that is still being
+        // made.
         SettingsTabs {
             id: pageTabs
+            readonly property bool ahead: root.front.page !== Settings.page
             readonly property int columnWidth: Math.min(Theme.scaled(640, Theme.typeScale),
                 Math.max(0, pageArea.width - 8))
-            visible: root.currentTabs.length > 0
+            visible: tabs.length > 0
             x: pageArea.x + Math.max(0, Math.floor((pageArea.width - 8 - columnWidth) / 2))
             y: searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12)
                 : root.gutter - Theme.scaled(6)
             width: columnWidth
             height: visible ? implicitHeight : 0
-            tabs: root.currentTabs
-            current: root.currentTab ? root.currentTab.id : ""
+            tabs: Settings.tabsOf(root.front.page)
+            current: ahead ? root.front.tab : root.currentTab ? root.currentTab.id : ""
             onPicked: id => Settings.setTab(Settings.page, id)
             onPointed: (id, inside) => root.point(root.placeOf(Settings.page, id), inside)
+        }
+
+        SequentialAnimation {
+            id: tabsEnter
+            PropertyAction { target: pageTabs; property: "opacity"; value: 0 }
+            PauseAnimation { duration: Theme.pageLeaveDuration }
+            OpacityAnimator {
+                target: pageTabs
+                from: 0
+                to: 1
+                duration: Theme.popoutContentFadeDuration
+                easing.type: Easing.OutCubic
+            }
         }
 
         component PageSlot: Loader {
@@ -909,11 +935,17 @@ PopoutPanel {
             // it briefly so a quick reopen is instant, then release it;
             // Settings.page reopens the same page.
             active: place !== "" && (Settings.panelOpen || pageRelease.running || (page === "home" && root.homeWarm))
+            // Under its own tabs, also while the next page has none.
+            y: Settings.tabsOf(page).length > 0
+                ? pageTabs.y + pageTabs.implicitHeight + Theme.scaled(18) - pageArea.y : 0
             width: parent.width
-            height: parent.height
+            height: parent.height - y
             // Out of sight a page keeps still: what it watches or measures it
             // does only while it is visible.
             visible: root.front === slot || leaving
+            // One that can't be made shows nothing, as an empty page does; the
+            // page before it would only seem to be it.
+            onStatusChanged: if (status === Loader.Error && root.front !== slot && root.turning) root.turn()
             onLoaded: {
                 if (root.front !== slot) {
                     if (root.turning)
@@ -962,9 +994,7 @@ PopoutPanel {
         Item {
             id: pageArea
             x: root.gutter
-            y: pageTabs.visible ? pageTabs.y + pageTabs.height + Theme.scaled(18)
-                : searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12)
-                : root.gutter
+            y: searchHint.visible ? searchHint.y + searchHint.height + Theme.scaled(12) : root.gutter
             width: parent.width - root.gutter * 2
             height: parent.height - y - root.gutter
 

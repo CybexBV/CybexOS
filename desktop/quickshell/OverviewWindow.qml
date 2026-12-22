@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -60,9 +61,24 @@ PanelWindow {
     mask: Overview.open ? null : passThrough
 
     // The surface covers its output, so this clears only on a click on
-    // another output or when another surface takes the keyboard.
+    // another output or when another surface takes the keyboard. It waits
+    // until the overview has the keyboard itself: Hyprland ends any grab when
+    // a surface that is already on screen takes it, as this one does once
+    // three fingers let go.
+    readonly property bool keyboardActive: root.contentItem.Window.active
+    property bool keyboardCame: false
+    onKeyboardActiveChanged: if (keyboardActive && Overview.open) keyboardCame = true
+
+    Connections {
+        target: Overview
+
+        function onOpenChanged() {
+            root.keyboardCame = Overview.open && root.keyboardActive;
+        }
+    }
+
     HyprlandFocusGrab {
-        active: Overview.open
+        active: Overview.open && root.keyboardCame
         windows: [root]
         onCleared: Overview.close()
     }
