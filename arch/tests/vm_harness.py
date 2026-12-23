@@ -755,6 +755,9 @@ def _materialize_baseline(staging, channel, cache, previous, passed_repo, candid
     repo.mkdir(parents=True)
     hashes = {'cybexos.db': manifest['dbSha256'], 'cybexos.db.sig': manifest['dbSigSha256']}
     hashes.update({name: item['sha256'] for name, item in manifest['packages'].items()})
+    # pacman also downloads each package's detached signature. The manifest has no hash for those: the package
+    # itself is checked here, and pacman checks its signature against cybexos-keyring, as on a real machine.
+    hashes.update({name + '.sig': None for name in manifest['packages']})
     for name, expected in hashes.items():
         url = manifest['repoUrl'].rstrip('/') + '/' + name
         path = repo / name
@@ -762,6 +765,8 @@ def _materialize_baseline(staging, channel, cache, previous, passed_repo, candid
         with urllib.request.urlopen(request, timeout=120) as response, path.open('xb') as dest:
             trust.https(response.url, trust.HOSTS)
             shutil.copyfileobj(response, dest)
+        if expected is None:
+            continue
         with path.open('rb') as src:
             if hashlib.file_digest(src, 'sha256').hexdigest() != expected:
                 raise BaselineError(f'Baseline digest mismatch for {name}')

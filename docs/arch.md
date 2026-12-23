@@ -218,9 +218,10 @@ package signatures, and never accepts a serial older than one it has seen
 ### Canary and hold
 
 `arch-canary.yml` runs daily (owner's decision, 2026-12-19). It stages an
-update from that day's snapshot of Arch's archive
+update from the newest daily snapshot of Arch's archive
 (`https://archive.archlinux.org/repos/YYYY/MM/DD/`) in a disposable VM,
-trial-boots it and checks the desktop. It publishes its verdict as a second,
+trial-boots it and checks the desktop. Arch publishes a day's folder around
+12:45 UTC; a run before that tests the day before. It publishes its verdict as a second,
 separate record, `channels/<channel>-hold.json`, signed with the canary's own
 key (`arch-canary-1`). That key can only sign hold records: it can never sign
 a channel manifest, and the release key never signs a hold record.

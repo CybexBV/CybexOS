@@ -137,6 +137,35 @@ class ArchWorkflowContractTests(unittest.TestCase):
                         else:
                             self.assertNotIn(flag, args)
 
+    def test_daily_canary_takes_the_newest_snapshot_arch_has_published(self):
+        text = (WORKFLOWS / 'arch-canary.yml').read_text()
+        step = text.split('id: snapshot', 1)[1].split('run: |', 1)[1].split('      - name:', 1)[0]
+        stub = """
+        date() { case "$*" in *today*) echo 2026/12/23;; *yesterday*) echo 2026/12/22;; esac; }
+        curl() { for last; do :; done; echo "$last" >> "$RUNNER_TEMP/asked"
+                 case " $PUBLISHED " in *" $(cut -d/ -f5-7 <<< "$last") "*) return 0;; esac; return 22; }
+        """
+        for published, chosen, given in (('2026/12/23 2026/12/22', '2026/12/23', ''), ('2026/12/22', '2026/12/22', ''),
+                                         ('', None, ''), ('', '2026/12/19', '2026/12/19')):
+            with self.subTest(published=published, given=given), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / 'outputs'
+                output.touch()
+                env = dict(PATH=os.environ['PATH'], RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output),
+                           PUBLISHED=published, INPUT_DATE=given)
+                result = subprocess.run(['bash', '-c', stub + textwrap.dedent(step)], env=env,
+                                        capture_output=True, text=True)
+                if chosen is None:
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(output.read_text(), '')
+                    self.assertIn('no snapshot', result.stderr)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text().splitlines(),
+                                 [f'date={chosen}', f'url=https://archive.archlinux.org/repos/{chosen}'])
+                if not given:
+                    asked = (Path(tmp) / 'asked').read_text()
+                    self.assertIn('{core/os/x86_64/core,extra/os/x86_64/extra}.db', asked)
+
     def test_canary_setup_exports_only_verified_generation_and_exits_two_on_failure(self):
         with patch.object(sys, 'path', [str(ROOT / 'lifecycle'), *sys.path]):
             from cybexos import trust
