@@ -39,12 +39,14 @@ class FeatureListTests(unittest.TestCase):
 
     def test_both_front_ends_use_one_keyboard_table(self):
         self.assertIs(daemon.LAYOUTS, install_features.LAYOUTS)
-        # Each listed console keymap suggests its own desktop layout, whose
+        # Each listed console keymap suggests a desktop layout that uses it, whose
         # name differs for most of them (sv-latin1 is XKB's se).
         for layout, _, console in install_features.LAYOUTS:
-            self.assertEqual(install_features.desktop_layout(console), layout)
+            suggested = install_features.desktop_layout(console)
+            self.assertIn((suggested, console), [(key, keymap) for key, _, keymap in install_features.LAYOUTS])
         self.assertEqual(install_features.desktop_layout('sv-latin1'), 'se')
-        self.assertEqual(install_features.desktop_layout('dvorak'), 'dvorak', 'an unlisted keymap keeps its name')
+        self.assertEqual(install_features.desktop_layout('de-latin1'), 'de', 'Austrian uses it too, German comes first')
+        self.assertEqual(install_features.desktop_layout('dvorak-uk'), 'dvorak-uk', 'an unlisted keymap keeps its name')
 
     def test_lists_name_only_plan_features(self):
         features = set(install_features.FEATURES)

@@ -637,7 +637,7 @@ class Daemon:
         if not isinstance(plan, dict):
             return None
         return {key: plan.get(key) for key in ('base', 'disk', 'serial', 'hostname', 'username', 'fullName', 'timezone',
-                                               'locale', 'keyboard', 'desktopKeyboard', 'encrypted', 'autoLogin', 'nvidiaOpen',
+                                               'locale', 'keyboard', 'desktopKeyboard', 'desktopKeyboardVariant', 'encrypted', 'autoLogin', 'nvidiaOpen',
                                                'features', 'software', 'arch')}
 
     # ── software ─────────────────────────────────────────────────────────────
@@ -715,9 +715,11 @@ class Daemon:
         if zone is None:
             raise Failure('Choose a time zone from the list.')
         console = next(entry[2] for entry in LAYOUTS if entry[0] == draft['layout'])
+        layout, variant = install_features.split_layout(draft['layout'])
         plan = {'base': draft['base'], 'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname,
                 'username': draft['username'],
-                'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': draft['layout'],
+                'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': layout,
+                **({'desktopKeyboardVariant': variant} if variant else {}),
                 'encrypted': bool(draft['encrypted']), 'autoLogin': bool(draft['encrypted']),
                 'nvidiaOpen': bool(draft['nvidiaOpen']), 'keepNetwork': bool(draft['keepNetwork'])}
         software = self.software()
@@ -930,7 +932,10 @@ class Daemon:
         # gone, so it is retyped with the layout that will unlock the disk.
         RUNTIME.mkdir(parents=True, exist_ok=True)
         temporary = KEYBOARD_ENV.with_suffix('.tmp')
-        temporary.write_text(f'XKB_DEFAULT_LAYOUT={layout}\n')
+        # Where the layout has no Latin letters, the installer types with the
+        # US layout the disk is unlocked with.
+        name, variant = install_features.desktop_layouts(*install_features.split_layout(layout))[0]
+        temporary.write_text(f'XKB_DEFAULT_LAYOUT={name}\nXKB_DEFAULT_VARIANT={variant}\n')
         temporary.chmod(0o644)
         os.replace(temporary, KEYBOARD_ENV)
         console = next(entry[2] for entry in LAYOUTS if entry[0] == layout)

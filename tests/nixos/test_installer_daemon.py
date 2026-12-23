@@ -967,9 +967,21 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         await self.setup_phase()
         await self.send(action='keyboard', layout='de')
         await self.until(lambda m: m['type'] == 'restart')
-        self.assertEqual((self.root / 'run/keyboard.env').read_text(), 'XKB_DEFAULT_LAYOUT=de\n')
+        self.assertEqual((self.root / 'run/keyboard.env').read_text(), 'XKB_DEFAULT_LAYOUT=de\nXKB_DEFAULT_VARIANT=\n')
         await asyncio.sleep(0.05)
         self.assertIn(['loadkeys', 'de-latin1'], self.commands)
+        # A variant reaches the plan apart from its layout; the screen's draft keeps the key it chose.
+        self.service.change_draft({'username': 'ada'})
+        for layout, environment, console, desktop in (
+                ('us:intl', 'XKB_DEFAULT_LAYOUT=us\nXKB_DEFAULT_VARIANT=intl\n', 'us-acentos', ('us', 'intl')),
+                # Greek has no Latin letters: the installer types with the layout that unlocks the disk.
+                ('gr', 'XKB_DEFAULT_LAYOUT=us\nXKB_DEFAULT_VARIANT=\n', 'us', ('gr', None))):
+            self.service.set_keyboard(layout)
+            self.assertEqual((self.root / 'run/keyboard.env').read_text(), environment)
+            plan = self.service.plan()
+            self.assertEqual((plan['keyboard'], plan['desktopKeyboard'], plan.get('desktopKeyboardVariant')), (console, *desktop))
+            self.assertEqual(self.service.draft['layout'], layout)
+        self.service.set_keyboard('de')
         await self.send(action='keyboard', layout='not-a-layout')
         await self.send(action='hello')
         state = await self.until(lambda m: m['type'] == 'state')

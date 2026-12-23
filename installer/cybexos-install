@@ -384,7 +384,7 @@ def validate_field(key, value):
     patterns = {'hostname': r'[a-z][a-z0-9-]{0,30}', 'username': r'[a-z][a-z0-9-]{0,30}',
                 'timezone': r'[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*',
                 'locale': r'[A-Za-z][A-Za-z0-9_@.-]{0,79}', 'keyboard': r'[A-Za-z0-9_-]{1,80}',
-                'desktopKeyboard': r'[a-z][a-z0-9_-]{0,31}'}
+                'desktopKeyboard': r'[a-z][a-z0-9_-]{0,31}', 'desktopKeyboardVariant': r'[A-Za-z0-9_-]{0,64}'}
     if not isinstance(value, str) or not re.fullmatch(patterns[key], value) or '..' in value:
         hints = {'hostname': 'Use a computer name starting with a lowercase letter, followed by letters, digits or hyphens (31 characters maximum)',
                  'username': 'Use a username starting with a lowercase letter, followed by letters, digits or hyphens (31 characters maximum)'}
@@ -422,7 +422,7 @@ def validate_full_name(value):
 def validate(plan):
     required = {'disk', 'serial', 'hostname', 'username', 'timezone', 'locale', 'keyboard', 'encrypted', 'autoLogin', 'nvidiaOpen'}
     optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch', 'extraKernelParams',
-                'keepNetwork'}
+                'keepNetwork', 'desktopKeyboardVariant'}
     if not isinstance(plan, dict) or not required.issubset(plan) or set(plan) - required - optional:
         raise Failure('Installation plan has missing or unknown fields')
     # A plan without a base installs NixOS, exactly as before Arch Linux.
@@ -468,7 +468,16 @@ def validate(plan):
     if plan['autoLogin'] and not plan['encrypted']:
         raise Failure('Automatic login requires encryption')
     validate_field('desktopKeyboard', plan.get('desktopKeyboard', plan['keyboard']))
+    # A variant belongs to a named layout; plans without one stay valid.
+    validate_field('desktopKeyboardVariant', plan.get('desktopKeyboardVariant', ''))
+    if plan.get('desktopKeyboardVariant') and 'desktopKeyboard' not in plan:
+        raise Failure('Invalid desktopKeyboardVariant')
     return plan
+
+
+def plan_keyboard(plan):
+    """The plan's desktop keyboard: XKB layout and variant."""
+    return plan.get('desktopKeyboard', plan['keyboard']), plan.get('desktopKeyboardVariant', '')
 
 
 def check_platform():
@@ -894,7 +903,9 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             # Installation choices are defaults. Settings' typed regional
             # declarations override them, while personal normal-priority
             # declarations still take precedence over the Settings UI.
-            machine += f'  networking.hostName = {nix(plan["hostname"])}; time.timeZone = lib.mkDefault {nix(plan["timezone"])}; i18n.defaultLocale = lib.mkDefault {nix(plan["locale"])}; console.keyMap = {nix(plan["keyboard"])}; services.xserver.xkb.layout = {nix(plan.get("desktopKeyboard", plan["keyboard"]))};\n'
+            machine += f'  networking.hostName = {nix(plan["hostname"])}; time.timeZone = lib.mkDefault {nix(plan["timezone"])}; i18n.defaultLocale = lib.mkDefault {nix(plan["locale"])}; console.keyMap = {nix(plan["keyboard"])};'
+            machine += ''.join(f' services.xserver.xkb.{key} = {nix(value)};'
+                               for key, value in install_features.xkb_settings(*plan_keyboard(plan)).items()) + '\n'
             machine += '  system.stateVersion = "26.11";\n}\n'
             atomic(config / 'machine.nix', machine.encode(), 0o644)
             # Seed only the root Nixpkgs node, keeping its branch selector.
@@ -938,7 +949,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             user_config.mkdir(parents=True, exist_ok=True)
             input_preferences = user_config / 'input.json'
             if not input_preferences.exists():
-                atomic(input_preferences, {'v': 1, 'keyboard': {'layouts': [{'layout': plan.get('desktopKeyboard', plan['keyboard'])}]}}, 0o600)
+                atomic(input_preferences, install_features.input_preferences(*plan_keyboard(plan)), 0o600)
             for path in (user_config.parent, user_config, input_preferences):
                 os.chown(path, int(passwd[2]), int(passwd[3]))
             atomic(target / 'var/lib/cybexos/installation.json', {'revision': revision, 'narHash': nar_hash, 'channel': channel, 'hardware': hardware,
@@ -1415,7 +1426,9 @@ def arch_machine(plan, hardware, profiles, *, channel, version, repo_url=None, e
         'schema': 1, 'hostname': plan['hostname'], 'primaryUser': plan['username'],
         'encrypted': plan['encrypted'], 'autoLogin': plan['autoLogin'], 'channel': channel, 'updateCadence': 'weekly',
         'timezone': plan['timezone'], 'locale': plan['locale'], 'keyboard': plan['keyboard'],
-        'desktopKeyboard': plan.get('desktopKeyboard', plan['keyboard']),
+        'desktopKeyboard': plan_keyboard(plan)[0],
+        # Only when there is one: an older cybexos-system reads the rest.
+        **({'desktopKeyboardVariant': plan_keyboard(plan)[1]} if plan_keyboard(plan)[1] else {}),
         'features': {key: value for key, value in plan.get('features', {}).items() if key in VALID_FEATURES},
         'hardware': {
             'profile': arch_profile_id(hardware, profiles), 'nvidia': bool(hardware.get('nvidia')),
@@ -2120,7 +2133,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 user_config.mkdir(mode=0o700, exist_ok=True)
                 input_preferences = user_config / 'input.json'
                 if not input_preferences.exists():
-                    atomic(input_preferences, {'v': 1, 'keyboard': {'layouts': [{'layout': plan.get('desktopKeyboard', plan['keyboard'])}]}}, 0o600)
+                    atomic(input_preferences, install_features.input_preferences(*plan_keyboard(plan)), 0o600)
                 for path in (user_config.parent, user_config, input_preferences):
                     os.chown(path, int(passwd[2]), int(passwd[3]))
                 stage(6, 'Installing the boot loader and the first snapshot…')

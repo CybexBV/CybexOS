@@ -777,6 +777,11 @@ class GeneratedFileTests(unittest.TestCase):
     def test_machine_json_is_a_valid_schema_1_declaration(self):
         machine = installer.arch_machine(plan(fullName='Ada Lovelace'), hardware(), PROFILES, channel='beta', version='2.0.3')
         self.assertEqual(arch_machine.validate_machine_config(machine, profiles_doc=PROFILES)['schema'], 1)
+        self.assertNotIn('desktopKeyboardVariant', machine)
+        variant = installer.arch_machine(plan(keyboard='us-acentos', desktopKeyboard='us', desktopKeyboardVariant='intl'),
+                                         hardware(), PROFILES, channel='beta', version='2.0.3')
+        self.assertEqual((variant['keyboard'], variant['desktopKeyboard'], variant['desktopKeyboardVariant']),
+                         ('us-acentos', 'us', 'intl'))
         self.assertEqual((machine['hostname'], machine['primaryUser'], machine['channel'], machine['version']),
                          ('cybexos-test', 'tester', 'beta', '2.0.3'))
         self.assertTrue(machine['encrypted'] and machine['autoLogin'])

@@ -57,13 +57,17 @@ class PlanTests(unittest.TestCase):
         invalid = [('autoLogin', 'true'), ('encrypted', False), ('hostname', '../etc'),
                    ('username', 'root'), ('disk', '/dev/vda1'), ('timezone', '../../etc'), ('timezone', '/etc/passwd'), ('locale', 'en/US'),
                    ('features', {'unknown': True}), ('features', {'steam': 1}),
-                   ('desktopKeyboard', 'us;echo unsafe'), ('keepNetwork', 'yes'), ('serial', 'a\nb'), ('locale', None)]
+                   ('desktopKeyboard', 'us;echo unsafe'), ('keepNetwork', 'yes'), ('desktopKeyboardVariant', 'intl'), ('desktopKeyboardVariant', 5), ('serial', 'a\nb'), ('locale', None)]
         for key, value in invalid:
             choice = plan(); choice[key] = value
             with self.subTest(key=key, value=value), self.assertRaises(installer.Failure):
                 installer.validate(choice)
         with self.assertRaises(installer.Failure):
             installer.validate([])
+        choice = plan() | {'keyboard': 'us-acentos', 'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'intl', 'keepNetwork': True}
+        self.assertEqual(installer.validate(choice), choice)
+        with self.assertRaises(installer.Failure):
+            installer.validate(choice | {'desktopKeyboardVariant': 'intl";'})
 
     def test_software_choices_are_valid_distinct_package_attributes(self):
         choice = plan(); choice['software'] = {'packages': ['zed-editor', 'kdePackages.okular', 'python3Packages.black']}
@@ -774,7 +778,15 @@ class DiskSafetyTests(unittest.TestCase):
             return {'/sys/firmware/efi':efi, '/sys/firmware/efi/efivars':variables}.get(value, real_path(value, *args))
         choice = plan(); choice.update(encrypted=False, autoLogin=False)
         hardware = {'camera':False, 'nvidia':False, 'nvidiaPrime':{'enable':False}, 'xps':False}
-        for channel in ('beta', 'stable'):
+        for channel, keyboard, xkb in (
+                ('beta', {}, ' services.xserver.xkb.layout = "us";'),
+                ('stable', {'keyboard': 'us-acentos', 'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'intl'},
+                 ' services.xserver.xkb.layout = "us"; services.xserver.xkb.variant = "intl";'),
+                ('stable', {'desktopKeyboard': 'gr'},
+                 ' services.xserver.xkb.layout = "us,gr"; services.xserver.xkb.options = "grp:alt_shift_toggle";')):
+            choice.update(keyboard)
+            if 'desktopKeyboardVariant' not in keyboard:
+                choice.pop('desktopKeyboardVariant', None)
             machine = []
             def run(*args, **kwargs):
                 if args[0] == 'nixos-generate-config':
@@ -794,6 +806,7 @@ class DiskSafetyTests(unittest.TestCase):
             self.assertTrue(machine[0].startswith('{ lib, ... }:'))
             self.assertIn('time.timeZone = lib.mkDefault ', machine[0])
             self.assertIn('i18n.defaultLocale = lib.mkDefault ', machine[0])
+            self.assertIn(f' console.keyMap = "{choice["keyboard"]}";{xkb}\n', machine[0])
         for channel in (None, '', 'nightly', ['beta']):
             run = Mock()
             with self.subTest(channel=channel), patch.object(installer, 'disk_guard') as guard, self.assertRaisesRegex(installer.Failure, 'supported release channel'):
