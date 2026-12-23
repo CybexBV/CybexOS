@@ -29,7 +29,7 @@ let
   browser = if cfg.features.proprietary then "google-chrome.desktop" else "firefox.desktop";
   webStore = "https://clients2.google.com/service/update2/crx";
   # Chromium-family browsers each read their own system directory: Chrome
-  # /etc/opt/chrome, Chromium /etc/chromium and Brave Origin /etc/brave.
+  # /etc/opt/chrome, Chromium and Ardia /etc/chromium, Brave Origin /etc/brave.
   # Whichever of them a person uses gets the same namespaced policy file.
   policies = lib.mkIf (cfg.browser.policies != { }) { text = builtins.toJSON cfg.browser.policies; };
   # 1Password writes its browser-extension host into the browser profiles it
@@ -59,6 +59,7 @@ let
   omasnap = pkgs.callPackage ../packages/omasnap.nix { pin = cfg.apps.pins.omasnap or null; };
   omawrite = pkgs.callPackage ../packages/omawrite.nix { pin = cfg.apps.pins.omawrite or null; };
   claudeCode = pkgs.callPackage ../packages/claude-code { pin = cfg.apps.pins.claude-code or null; };
+  inherit (cfg.software.optionalPackages) ardia ardia-nightly;
   braveOrigin = cfg.software.optionalPackages.brave-origin;
   # Claude in Chrome reaches Claude Code through a native messaging host.
   # Claude Code writes its own entry into each browser profile it knows on
@@ -87,8 +88,8 @@ in {
     default = {};
     description = ''
       Machine-managed upstream release pins for Cybex OS vendor applications
-      (Folio, Omasnap, Omawrite, Codex, Claude Code, Brave Origin). A pin takes
-      effect only when its version is newer than the release's built-in pin.
+      (Folio, Omasnap, Omawrite, Codex, Claude Code, Brave Origin, Ardia and
+      Ardia Nightly). A pin takes effect only when its version is newer than the release's built-in pin.
     '';
   };
   options.cybexos.browser.policies = lib.mkOption {
@@ -291,6 +292,16 @@ in {
     environment.etc."opt/chrome/policies/managed/cybexos.json" = policies;
     environment.etc."chromium/policies/managed/cybexos.json" = policies;
     environment.etc."brave/policies/managed/cybexos.json" = policies;
+    # 1Password links only to browsers it knows, and Ardia is not one: its
+    # name belongs in this list (ardia.dev, Settings and the Linux notes).
+    # There from the start, since 1Password reads it as it starts. 1Password
+    # and Ardia want a real file only root can write, hence the mode, which
+    # makes NixOS copy it instead of linking to the store. A personal
+    # module's own lines are added to it.
+    environment.etc."1password/custom_allowed_browsers" = lib.mkIf (cfg.features.proprietary && config.programs._1password-gui.enable) {
+      text = "ardia";
+      mode = lib.mkDefault "0644";
+    };
     environment.etc."opt/chrome/native-messaging-hosts/com.1password.1password.json" = onePasswordHost;
     environment.etc."chromium/native-messaging-hosts/com.1password.1password.json" = onePasswordHost;
     environment.etc."opt/chrome/native-messaging-hosts/com.anthropic.claude_code_browser_extension.json" = claudeHost;
@@ -336,6 +347,8 @@ in {
         codex = codexCli.defaultVersion;
         claude-code = claudeCode.defaultVersion;
         brave-origin = braveOrigin.defaultVersion;
+        ardia = ardia.defaultVersion;
+        ardia-nightly = ardia-nightly.defaultVersion;
       };
     };
     environment.etc."cybexos/emoji-test.txt".source = "${pkgs.unicode-emoji}/share/unicode/emoji/emoji-test.txt";

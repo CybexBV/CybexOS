@@ -983,6 +983,19 @@ class ArchMachineTests(unittest.TestCase):
             pol = json.loads((self.root / rel).read_text())
             self.assertEqual(pol['SpellcheckLanguage'], ['nl'])
 
+    def test_onepassword_list_gains_ardia_and_keeps_the_owners_browsers(self):
+        listed = self.root / 'etc/1password/custom_allowed_browsers'
+        machine._reconcile_onepassword_browsers(self.root)
+        self.assertEqual((listed.read_text(), listed.stat().st_mode & 0o777), ('ardia\n', 0o644))
+        listed.write_text('vivaldi-bin\nwavebox')
+        for _ in range(2):
+            machine._reconcile_onepassword_browsers(self.root)
+            self.assertEqual(listed.read_text(), 'vivaldi-bin\nwavebox\nardia\n')
+        listed.unlink()
+        listed.symlink_to('/etc/passwd')
+        self.assertEqual(machine._reconcile_onepassword_browsers(self.root), [])
+        self.assertTrue(listed.is_symlink())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1392,6 +1392,24 @@ def _reconcile_browser_policies(root_path: Path, cfg: dict[str, Any]) -> list[st
     return written
 
 
+def _reconcile_onepassword_browsers(root_path: Path) -> list[str]:
+    """Let 1Password link to Ardia, a browser it does not know by itself.
+
+    1Password reads the browsers' names from this list as it starts, so Ardia
+    is on it before anyone installs either. The list is also the owner's:
+    other names in it stay. 1Password and Ardia want a real file only root
+    can write, so a link in its place is left alone.
+    """
+    rel = 'etc/1password/custom_allowed_browsers'
+    target = root_path / rel
+    if target.is_symlink() or target.parent.is_symlink():
+        return []
+    listed = target.read_text(encoding='utf-8', errors='replace') if target.is_file() else ''
+    if 'ardia' not in (line.strip() for line in listed.splitlines()):
+        listed += ('\n' if listed and not listed.endswith('\n') else '') + 'ardia\n'
+    return [_write_managed(root_path, rel, listed, 0o644)]
+
+
 def _ensure_pacman_db_symlink(root: Path) -> None:
     """Ensure `/usr/lib/sysimage/pacman` exists and `/var/lib/pacman` symlinks to it."""
     sysimage_db = root / 'usr/lib/sysimage/pacman'
@@ -2207,6 +2225,7 @@ def _apply_machine_config_inner(
         0o644,
     ))
     written.extend(_reconcile_browser_policies(root_path, cfg))
+    written.extend(_reconcile_onepassword_browsers(root_path))
 
     # Hardware profile modprobe drop-ins & ZBook smartPc opt-out.
     written.extend(_reconcile_modprobe_dropins(
