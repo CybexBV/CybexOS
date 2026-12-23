@@ -14,9 +14,9 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         anchors.bottomMargin: Kiosk.px(root.small ? 2 : 3)
-        anchors.margins: Math.max(1, Kiosk.px(1))
-        anchors.topMargin: Math.max(1, Kiosk.px(1))
-        radius: root.radius - Math.max(1, Kiosk.px(1))
+        anchors.margins: Kiosk.hair
+        anchors.topMargin: Kiosk.hair
+        radius: root.radius - Kiosk.hair
         color: root.locked ? Kiosk.card : Kiosk.bgDeep
     }
     KioskText {

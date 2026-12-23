@@ -3,8 +3,9 @@ import QtQuick
 import Quickshell
 import "../Settings/InputDraft.js" as Draft
 
-// The installer sheets' searchable list: a search field over 54 px rows. The
-// row in use carries a tick; the chosen row is tinted with an accent edge.
+// The installer sheets' searchable list: a search field over 54 px rows,
+// each a name and, at the right, its code. The row in use carries a tick;
+// the chosen row is tinted, with an edge.
 // Up and Down move from the field into the list; Return chooses.
 FocusScope {
     id: root
@@ -33,8 +34,6 @@ FocusScope {
         anchors.topMargin: Kiosk.px(12)
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: -Kiosk.px(8)
-        anchors.rightMargin: -Kiosk.px(8)
         anchors.bottom: parent.bottom
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -56,38 +55,37 @@ FocusScope {
             required property int index
             readonly property bool chosen: root.selected === modelData.value
             readonly property bool focused: list.activeFocus && list.currentIndex === index
-            x: Kiosk.px(8)
-            width: list.width - Kiosk.px(16)
+            width: list.width
             height: Kiosk.px(54)
             radius: Kiosk.px(12)
             color: chosen ? Kiosk.accentSoft : rowMouse.containsMouse || focused ? Kiosk.card2 : "transparent"
-            border.width: chosen || focused ? Math.max(1, Kiosk.px(1)) : 0
-            border.color: focused ? Kiosk.accent : Kiosk.accentLine
+            border.width: chosen || focused ? Kiosk.hair : 0
+            border.color: focused ? Kiosk.accent : Kiosk.line2
             Accessible.role: Accessible.ListItem
             Accessible.name: modelData.label
             Accessible.selected: chosen
             Accessible.onPressAction: root.chosen(modelData.value)
-            Column {
+            KioskText {
                 anchors.left: parent.left
                 anchors.leftMargin: Kiosk.px(14)
-                anchors.right: tick.left
-                anchors.rightMargin: Kiosk.px(10)
+                anchors.right: detail.left
+                anchors.rightMargin: Kiosk.px(12)
                 anchors.verticalCenter: parent.verticalCenter
-                KioskText {
-                    width: parent.width
-                    text: row.modelData.label
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-                KioskText {
-                    width: parent.width
-                    visible: !!row.modelData.detail
-                    text: row.modelData.detail || ""
-                    mono: true
-                    size: 12.5
-                    tone: "faint"
-                    elide: Text.ElideRight
-                }
+                text: row.modelData.label
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+            KioskText {
+                id: detail
+                anchors.right: tick.visible ? tick.left : parent.right
+                anchors.rightMargin: Kiosk.px(tick.visible ? 12 : 14)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, row.width * 0.5)
+                text: row.modelData.detail || ""
+                mono: true
+                size: 12.5
+                tone: "faint"
+                elide: Text.ElideMiddle
             }
             KioskIcon {
                 id: tick

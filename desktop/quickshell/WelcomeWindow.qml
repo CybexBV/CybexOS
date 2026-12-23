@@ -101,6 +101,7 @@ Scope {
             property: "zoom"
             value: Guide.Kiosk.zoomFor(guide.width, guide.height, guide.screen ? guide.screen.devicePixelRatio : 1)
         }
+        Binding { target: Guide.Kiosk; property: "margin"; value: viewLoader.x }
         // The installer's page colour beyond the canvas, gone while peeking.
         Rectangle {
             anchors.fill: parent

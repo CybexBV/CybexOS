@@ -28,7 +28,7 @@ FocusScope {
         height: parent.height - y - Kiosk.px(24)
         radius: Kiosk.px(22)
         color: Kiosk.card
-        border.width: Math.max(1, Kiosk.px(1))
+        border.width: Kiosk.hair
         border.color: Kiosk.line2
         Accessible.role: Accessible.Dialog
         Accessible.name: root.title
@@ -65,6 +65,8 @@ FocusScope {
             height: width
             radius: width / 2
             color: Kiosk.card2
+            border.width: Kiosk.hair
+            border.color: closeMouse.containsMouse || activeFocus && FocusModality.keyboard ? Kiosk.fog : Kiosk.line
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: I18n.tr("Close")
@@ -76,8 +78,8 @@ FocusScope {
                 }
             }
             KioskFocusRing { visible: closeButton.activeFocus; gap: 3; baseRadius: closeButton.radius }
-            KioskIcon { anchors.centerIn: parent; name: "close" }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.closed() }
+            KioskIcon { anchors.centerIn: parent; name: "close"; color: Kiosk.ink }
+            MouseArea { id: closeMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closed() }
         }
         Item {
             id: body

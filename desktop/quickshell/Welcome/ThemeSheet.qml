@@ -19,8 +19,6 @@ KioskSheet {
         anchors.bottomMargin: Kiosk.px(10)
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: -Kiosk.px(8)
-        anchors.rightMargin: -Kiosk.px(8)
         clip: true
         focus: true
         boundsBehavior: Flickable.StopAtBounds
@@ -39,13 +37,12 @@ KioskSheet {
             readonly property var swatches: ThemeHelpers.swatches(modelData, {
                 dark: {background: Theme.darkBackground.toString(), text: Theme.darkTextHi.toString()},
                 light: {background: Theme.lightBackground.toString(), text: Theme.lightTextHi.toString()}})
-            x: Kiosk.px(8)
-            width: list.width - Kiosk.px(16)
+            width: list.width
             height: Kiosk.px(58)
             radius: Kiosk.px(12)
             color: chosen ? Kiosk.accentSoft : rowMouse.containsMouse || focused ? Kiosk.card2 : "transparent"
-            border.width: chosen || focused ? Math.max(1, Kiosk.px(1)) : 0
-            border.color: focused ? Kiosk.accent : Kiosk.accentLine
+            border.width: chosen || focused ? Kiosk.hair : 0
+            border.color: focused ? Kiosk.accent : Kiosk.line2
             Accessible.role: Accessible.ListItem
             Accessible.name: modelData.name
             Accessible.selected: chosen
@@ -63,7 +60,7 @@ KioskSheet {
                         height: width
                         radius: width / 2
                         color: modelData
-                        border.width: Math.max(1, Kiosk.px(1))
+                        border.width: Kiosk.hair
                         border.color: "#33ffffff"
                     }
                 }
@@ -75,7 +72,7 @@ KioskSheet {
                 anchors.rightMargin: Kiosk.px(10)
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.name
-                font.weight: Font.DemiBold
+                font.weight: Font.Bold
                 elide: Text.ElideRight
             }
             KioskIcon {
@@ -104,7 +101,7 @@ KioskSheet {
         visible: text !== ""
         text: Themes.error || (Themes.busy ? I18n.tr("Applying…") : "")
         size: 13.5
-        tone: Themes.error ? "red" : "fog"
+        tone: Themes.error ? "amber" : "fog"
         wrapMode: Text.WordWrap
     }
     Row {

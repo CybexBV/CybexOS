@@ -1,22 +1,16 @@
 import QtQuick
 
-// installer/kiosk/ui/widgets.slint, Chip: the top bar's 36 px pills. Without
-// text it is a round icon button.
-Rectangle {
+// installer/kiosk/ui/widgets.slint, Chip: an icon and a word in the top bar,
+// or an icon alone, without a box around it.
+Item {
     id: root
     property string text: ""
     property string icon: ""
     property bool warn: false
-    property bool large: false
-    property bool done: false
     signal clicked()
-    readonly property real side: Kiosk.px(large ? 44 : 36)
-    implicitHeight: side
-    implicitWidth: text === "" ? side : content.implicitWidth + Kiosk.px(large ? 36 : 28)
-    radius: height / 2
-    color: Kiosk.card
-    border.width: Math.max(1, Kiosk.px(1))
-    border.color: warn ? Kiosk.amberLine : mouse.containsMouse ? Kiosk.line2 : Kiosk.line
+    readonly property color ink: warn ? Kiosk.amber : mouse.containsMouse ? Kiosk.ink : Kiosk.fog
+    implicitHeight: Kiosk.px(36)
+    implicitWidth: content.implicitWidth + Kiosk.px(12)
     opacity: enabled ? 1 : 0.55
     activeFocusOnTab: enabled && visible
     Accessible.role: Accessible.Button
@@ -29,31 +23,26 @@ Rectangle {
             event.accepted = true;
         }
     }
-    KioskFocusRing { visible: root.activeFocus; gap: 3; baseRadius: root.radius }
+    KioskFocusRing { visible: root.activeFocus; gap: 3; baseRadius: Kiosk.px(10) }
     Row {
         id: content
         anchors.centerIn: parent
-        spacing: Kiosk.px(8)
+        spacing: Kiosk.px(9)
         KioskIcon {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.icon !== ""
             name: root.icon
-            designSize: root.large ? 18 : 16
-            color: root.warn ? Kiosk.amber : mouse.containsMouse && !root.large ? Kiosk.ink : Kiosk.fog
+            designSize: 22
+            color: root.ink
         }
         KioskText {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.text !== ""
+            width: Math.min(implicitWidth, Kiosk.px(168))
             text: root.text
-            size: root.large ? 15 : 14
-            tone: root.warn ? "amber" : root.large || mouse.containsMouse ? "ink" : "fog"
-        }
-        KioskIcon {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.done
-            name: "check"
-            designSize: 18
-            color: Kiosk.accent
+            size: 16
+            color: root.ink
+            elide: Text.ElideRight
         }
     }
     MouseArea {

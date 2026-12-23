@@ -1,56 +1,59 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import "../Common/SettingsHelpers.js" as SettingsHelpers
 
 // The installer's design tokens, so the welcome guide continues the screen
 // people just installed with. The colours are installer/kiosk/ui/theme.slint
 // verbatim (welcome-kiosk.test.cjs keeps them equal) and do not follow the
-// desktop's theme: the guide is drawn in the fixed brand palette, and the
-// Style step previews the user's own choice instead.
+// desktop's theme: the guide is black, off-white and the brand's red, and the
+// Style step previews the user's own choice instead. Red is the X and the tip
+// of the step line, amber is anything that needs the person. There is no blue.
 //
 // Every length is written in the installer's 1280×800 design pixels and
 // drawn through px(), which applies the zoom WelcomeWindow derives from the
 // screen with the installer's rule (installer/kiosk/src/zoom.rs).
 Singleton {
-    readonly property color bg: "#1a1b1e"
-    readonly property color bgDeep: "#141517"
-    readonly property color card: "#202125"
-    readonly property color card2: "#26272c"
-    readonly property color line: "#2f3136"
-    readonly property color line2: "#3b3d43"
+    readonly property color bg: "#000000"
+    readonly property color bgDeep: "#0a0a0b"
+    readonly property color card: "#0c0c0e"
+    readonly property color card2: "#1a1a1d"
+    readonly property color line: "#2a2a2d"
+    readonly property color line2: "#55544f"
     readonly property color ink: "#f3f2ec"
-    readonly property color fog: "#a6a8a1"
-    readonly property color faint: "#8f918a"
-    readonly property color accent: "#60a5fa"
-    readonly property color accentInk: "#1a1b1e"
-    readonly property color accentTint: "#2060a5fa"
-    readonly property color accentSoft: "#1460a5fa"
-    readonly property color red: "#ff6b57"
-    readonly property color redTint: "#14ff6b57"
-    readonly property color redLine: "#59ff6b57"
+    readonly property color fog: "#aeada7"
+    readonly property color faint: "#8f8e88"
+    readonly property color accent: "#f3f2ec"
+    readonly property color accentInk: "#0a0a0b"
+    readonly property color accentTint: "#24f3f2ec"
+    readonly property color accentSoft: "#14f3f2ec"
+    readonly property color red: "#ff2740"
+    readonly property color redTint: "#14ff2740"
+    readonly property color redLine: "#59ff2740"
     readonly property color amber: "#f2c14e"
     readonly property color amberTint: "#1ff2c14e"
-    readonly property color switchOffTrack: "#4d8f918a"
-    readonly property color scrim: "#9e0a0a0b"
-    readonly property color boot: "#0d0d0d"
-    // From the design reference's CSS (installer/ui-reference/index.html):
-    // the selected-card ring, a selected row's edge and the focused field glow.
-    readonly property color accentRing: "#1a60a5fa"
-    readonly property color accentLine: "#5960a5fa"
-    readonly property color accentGlow: "#2960a5fa"
-    readonly property color amberLine: "#66f2c14e"
-    // Faint copy (captions, details) lifted to 4.5:1 on the card, the lighter
-    // of the two surfaces it sits on; it measured 3.2:1. `faint` stays the
-    // installer's token for rules and glyphs.
-    readonly property color faintText: SettingsHelpers.ensureContrast(faint.toString(), card.toString(), 4.5)
+    readonly property color scrim: "#b8000000"
+    // What the installer's controls write out themselves (widgets.slint and
+    // screens/system.slint): a switch that is off, a choice not taken, and
+    // the same while the pointer is on it. All text here keeps 4.5:1.
+    readonly property color switchOffTrack: "#4d8f8e88"
+    readonly property color unchosen: "#77766f"
+    readonly property color unchosenHover: "#c9c8c2"
+    // The off-white a control's edge and a focused field's glow take.
+    readonly property color accentLine: "#59f3f2ec"
+    readonly property color accentGlow: "#29f3f2ec"
 
     readonly property string sans: "Space Grotesk"
     readonly property string mono: "JetBrains Mono"
 
     // Design pixels to logical pixels on the guide's screen.
     property real zoom: 1
+    // Logical pixels of the screen left and right of the canvas, which the
+    // line of steps crosses too (WelcomeWindow).
+    property real margin: 0
     function px(value: real): real { return value * zoom; }
+    // A hairline and the step line never fall between two pixels.
+    readonly property real hair: Math.max(1, px(1))
+    readonly property real rule: Math.max(2, px(3))
 
     // installer/kiosk/src/zoom.rs: the 1280×800 canvas fitted to the panel's
     // physical pixels, two decimals. Two differences: the guide rounds down,
