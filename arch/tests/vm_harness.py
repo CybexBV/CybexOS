@@ -41,6 +41,11 @@ VM_EOF = (EOFError, pexpect.EOF) if pexpect else (EOFError,)
 DEFAULT_PASSWORD = 'Cybexos8!'
 DEFAULT_USERNAME = 'cybexqa'
 ARCHIVE = 'https://archive.archlinux.org/repos/'
+FAST_MIRROR = 'https://geo.mirror.pkgbuild.com'
+# pacman gives a download up after ten silent seconds, which the archive
+# sometimes is for several files at once. The relay reconnects well before.
+STALL_SECONDS = 3
+RELAY_ATTEMPTS = 40
 CANARY_USER_AGENT = 'CybexOS-Updater/1'
 MIRROR_SUFFIX = '/$repo/os/$arch'
 UNIX_PATH_SAFE_LIMIT = 100
@@ -545,8 +550,8 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
             self.server.record(self.command, self.path, 'mirror', 404)
             return
         # Archive snapshots contain packages, but no live bootstrap tarball.
-        if mirror.startswith('https://archive.archlinux.org/repos/') and rel_path.startswith('iso/latest/'):
-            mirror = 'https://geo.mirror.pkgbuild.com'
+        if mirror.startswith(ARCHIVE) and rel_path.startswith('iso/latest/'):
+            mirror = FAST_MIRROR
         parsed = urllib.parse.urlsplit(mirror.rstrip('/') + '/' + rel_path.lstrip('/'))
         if parsed.scheme not in ('http', 'https') or not parsed.hostname:
             self._send(502, b'Invalid upstream mirror URL\n', [('Content-Type', 'text/plain')])
@@ -560,69 +565,88 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
             if cache_file.is_file():
                 self._serve_cached(cache_file, 'mirror')
                 return
-        conn_cls = (
-            http.client.HTTPSConnection
-            if parsed.scheme == 'https' else http.client.HTTPConnection
-        )
-        kwargs: dict[str, Any] = {'timeout': 120}
-        if parsed.scheme == 'https':
-            kwargs['context'] = ssl.create_default_context()
-        conn = conn_cls(parsed.hostname, parsed.port, **kwargs)
-        req_path = parsed.path + (f'?{parsed.query}' if parsed.query else '')
+        # A package is the same file on every mirror, and pacman checks its
+        # signature and the archive's checksum: the fast mirror goes first.
+        sources = [mirror]
+        if mirror.startswith(ARCHIVE) and re.search(r'\.pkg\.tar\.[a-z0-9]+(?:\.sig)?$', rel_path):
+            sources.insert(0, FAST_MIRROR)
         headers = {
             k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS
         }
-        headers_sent = False
+        resumable = self.command == 'GET' and 'range' not in {k.lower() for k in headers}
+        partial = cache_file.with_name(
+            f'{cache_file.name}.{os.getpid()}.{threading.get_ident()}.tmp') if cache_file else None
+        status = length = None
+        total = 0
+        error = 'Upstream mirror error'
+        out = partial.open('wb') if partial else None
         try:
-            conn.request(self.command, req_path, headers=headers)
-            resp = conn.getresponse()
-            length = resp.getheader('Content-Length')
-            resp_headers = [
-                (k, v) for k, v in resp.getheaders() if k.lower() not in HOP_BY_HOP_HEADERS
-            ]
-            self.send_response(resp.status)
-            for k, v in resp_headers:
-                self.send_header(k, v)
-            if length is not None:
-                self.send_header('Content-Length', length)
-            self.send_header('Connection', 'close')
-            self.end_headers()
-            self.close_connection = True
-            headers_sent = True
-            if self.command != 'HEAD':
-                tmp_cache = None
-                if cache_file is not None and resp.status == 200:
-                    tmp_cache = cache_file.with_name(
-                        f'{cache_file.name}.{os.getpid()}.{threading.get_ident()}.tmp'
-                    )
-                out = tmp_cache.open('wb') if tmp_cache is not None else None
+            for attempt in range(RELAY_ATTEMPTS):
+                source = sources[attempt % len(sources)]
                 try:
-                    total = 0
-                    while chunk := resp.read(65536):
-                        self.wfile.write(chunk)
-                        if out is not None:
-                            out.write(chunk)
-                        total += len(chunk)
-                    if out is not None:
-                        out.close()
-                        out = None
-                        if length is None or total == int(length):
-                            os.replace(tmp_cache, cache_file)
-                        else:
-                            tmp_cache.unlink(missing_ok=True)
-                except BaseException:
-                    if out is not None:
-                        out.close()
-                    if tmp_cache is not None:
-                        tmp_cache.unlink(missing_ok=True)
-                    raise
-            self.server.record(self.command, self.path, 'mirror', resp.status)
-        except (OSError, http.client.HTTPException) as error:
-            if not headers_sent:
-                self._send(502, f'Upstream mirror error: {type(error).__name__}\n'.encode())
-            self.server.record(self.command, self.path, 'mirror', 502)
+                    with self._upstream(source, rel_path, headers, total) as resp:
+                        if status is None:
+                            if resp.status >= 400 and len(sources) > 1:
+                                sources.remove(source)
+                                continue
+                            status, length = resp.status, resp.getheader('Content-Length')
+                            self._relay_head(resp, length)
+                            if self.command == 'HEAD':
+                                break
+                        elif resp.status != 206:
+                            continue
+                        while chunk := resp.read1(65536):
+                            total += len(chunk)
+                            if out is not None:
+                                out.write(chunk)
+                            try:
+                                self.wfile.write(chunk)
+                            except OSError:
+                                return  # the guest hung up
+                except (OSError, http.client.HTTPException) as failure:
+                    error = f'Upstream mirror error: {type(failure).__name__}'
+                if status is not None and (length is None or total >= int(length) or not resumable):
+                    break
+            if status is None:
+                self._send(502, f'{error}\n'.encode())
+            complete = length is None or total == int(length)
+            if out is not None:
+                out.close()
+                if status == 200 and complete:
+                    os.replace(partial, cache_file)
+            ended = status is not None and (complete or self.command == 'HEAD')
+            self.server.record(self.command, self.path, 'mirror', status if ended else 502)
+        finally:
+            if out is not None:
+                out.close()
+                partial.unlink(missing_ok=True)
+
+    @contextmanager
+    def _upstream(self, source: str, rel_path: str, headers: dict[str, str], start: int):
+        """One request to `source`, from byte `start`. A silent source raises TimeoutError."""
+        parsed = urllib.parse.urlsplit(source.rstrip('/') + '/' + rel_path.lstrip('/'))
+        if parsed.scheme == 'https':
+            conn = http.client.HTTPSConnection(
+                parsed.hostname, parsed.port, timeout=STALL_SECONDS, context=ssl.create_default_context())
+        else:
+            conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=STALL_SECONDS)
+        try:
+            conn.request(self.command, parsed.path + (f'?{parsed.query}' if parsed.query else ''),
+                         headers=headers | ({'Range': f'bytes={start}-'} if start else {}))
+            yield conn.getresponse()
         finally:
             conn.close()
+
+    def _relay_head(self, resp: http.client.HTTPResponse, length: str | None) -> None:
+        self.send_response(resp.status)
+        for name, value in resp.getheaders():
+            if name.lower() not in HOP_BY_HOP_HEADERS:
+                self.send_header(name, value)
+        if length is not None:
+            self.send_header('Content-Length', length)
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
 
     def _serve(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
