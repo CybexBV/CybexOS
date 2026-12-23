@@ -120,41 +120,41 @@ screen restart, whether for a keyboard change, a crash or Ctrl+Alt+Backspace
 unit uses `KillMode=process`, and the worker keeps installing if its output is
 lost, so a restarted screen or service never interrupts an installation.
 
-The flow is **Welcome → System → Disk → You → Software → Review → Installing → Done**:
+The flow is **Start → Base → Disk → You → Apps → Review → Installing → Done**. One line runs along the bottom of every
+screen: it shows the steps, any finished one can be opened again, and it becomes the progress line of the installation.
 
-- **Welcome** sets the language and keyboard and shows the system check:
-  firmware (UEFI, Secure Boot), network, release, disks, graphics and memory.
-  Final media use **Get started**, with no beta/test-build prompt; the release
-  row reads "Bundled installation source, verified". Without a network, **Connect to Wi-Fi** opens
-  the network sheet, which uses the desktop's own NetworkManager helper.
-- **System** chooses the base for Cybex OS. Desktop updates reach the two
-  systems on separate schedules.
-  **NixOS** is selected by default. It uses stable releases with package
-  versions tested together and most packages on the installation media.
-  **[Arch Linux](arch.md)** downloads the system during installation and
-  gets newer software through rolling updates. Changes arrive more often
-  and can occasionally cause issues. You can change your choice on Review.
-  After installation, switching systems requires a fresh installation.
-- **Disk** lists usable whole disks with model, size and contents; the only
-  usable disk is preselected. **More options** shows serial numbers and the
-  disks that cannot be used, with the reason. Encryption (LUKS2) is on by
-  default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module contract.
-- **You** asks for an optional name, a username, the password twice, the time
-  zone and the computer name. Names follow the rules below. The passwords stay
-  on the screen until the Software step's **Continue** asks for the review.
-- **Software** asks what the computer is for: six software profiles from the
-  release catalogue (see [Software profiles](#software-profiles)), any number of
-  them. Software Development is chosen and recommended by default. **Customize
-  apps** turns single apps and the system features on or off.
-- **Review** names the disk and what is on it, and summarizes every choice with
-  **Change** or **Customize** (the NVIDIA driver when an NVIDIA GPU is
-  detected). **Change** on the Software row, Back and Escape return to the
-  Software step. Changes made here are reviewed again automatically.
-  Only clicking **Erase … & install** authorizes erasure; Enter never does, and
-  there is no serial or ERASE typing. The worker binds that click to the reviewed
-  plan with a fresh token and rechecks the disk's identity before writing.
-- **Installing** reports the worker's six real stages and the elapsed time,
-  without an invented percentage or estimate. **Show installation details**
+- **Start** sets the language and keyboard. The system check (firmware, Secure Boot, network, release, disks, graphics,
+  hardware and memory) speaks in one line, and only names what asks for attention; **System check** shows all of it.
+  Without a network the screen says **Get online first** and lists the Wi-Fi networks right there. That is a step, not an
+  error: the medium itself was checked. Final media never ask about beta or test builds.
+- **Base** chooses the Linux under Cybex OS, by its logo. The desktop and apps are the same on both, and changing it
+  later means installing again. **NixOS** is selected by default: most of it is on the medium, most apps change twice a
+  year with a stable release, and browser, kernel and security fixes keep coming. **[Arch Linux](arch.md)** downloads
+  the system during installation and brings new versions every week, each batch after it started in a test machine. When
+  [that daily test](arch.md#canary-and-hold) has not passed, Arch Linux says **On hold today** here and can't be chosen.
+- **Disk** shows the chosen disk large, what is on it and that Cybex OS takes all of it; the only usable disk is
+  preselected, unless it is an external one, which could be somebody's backup. How a disk is connected is said only when
+  it is known. One system on it is called by its name; with more on it, all of it is said to go. The service lists what is on each disk: up to twelve partitions with their label, filesystem and size,
+  where a disk's main NTFS or BitLocker partition beside an EFI or Microsoft reserved one is called Windows. **Details**
+  shows every disk with its serial number, the ones that cannot be used with the reason, and the layout. Encryption
+  (LUKS2), **Lock it with my password**, is on by default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module
+  contract.
+- **You** asks for a name, a username and the password twice, and says so when Caps Lock is on. The time zone is
+  detected and the computer name follows the username; both are one line with **Change**. The password stays in the
+  screen until the Apps step's **Continue** asks for the review.
+- **Apps** picks groups of apps by turning on their beam of light (see [Software profiles](#software-profiles)).
+  Development starts on. **Pick single apps** turns single apps and system features on or off.
+- **Review** says in one sentence what disappears and what comes instead. Every underlined part opens its own step, and
+  that step's button goes straight back to Review; a changed plan is reviewed again automatically. **Everything** lists
+  every choice, such as the graphics driver and the computer name. Erasing takes **holding the red button for a second**,
+  by mouse, touch or space bar; a click or Enter never does. **I can't hold a button** gives two separate presses
+  instead. The hold is timed by the clock, starts from nothing at every press, and ends when the button is let go,
+  covered or disabled. The worker binds that confirmation to the reviewed plan with a fresh token and rechecks the disk's identity
+  before writing.
+- **Installing** shows a [real count of packages](#the-package-count), the one being handled and the elapsed time,
+  without an estimate. The X behind it has fifty rows of light, two percent each; the last one lights only when
+  everything is done. Before and after the packages the screen says which of the worker's six stages runs. When the
+  connection drops it says **Paused** and goes on by itself. **Show details**
   opens the most recent 256 KiB of the private log `/run/cybexos-installer.log`,
   refreshed every two seconds; it can be saved to another USB stick (the medium
   itself is read-only). Arrow keys, Page Up/Down, Home and End scroll the log.
@@ -162,10 +162,11 @@ The flow is **Welcome → System → Disk → You → Software → Review → In
   log belongs to this boot only.
 - **Done** offers restart or power off; installation never reboots by itself.
 
-The system check, the software choice, the installation and its outcome
-show their state in words, status marks and the progress bar; no character
-or mascot appears in the installer. A check that warns or fails, an open
-question, and a stop that needs you are marked amber; a failure is red.
+Everything says its state in words, and no character or mascot appears in the installer. Amber means one thing: this
+needs you. Red belongs to the logo and to erasing.
+
+The installer speaks Dutch when Dutch is chosen, and English otherwise (`installer/kiosk/lang`). What it cannot
+translate, such as a technical message in the log, stays English.
 
 Before building the desktop, the installer explicitly copies already-built
 dependencies from the medium into the fresh machine's Nix store. This also
@@ -182,12 +183,48 @@ and transfer time, and the completion status retains the elapsed time.
 A stop before any disk change explains the cause and the next steps: Secure Boot
 (with **Restart into firmware settings**; the installer never turns Secure Boot
 off), a legacy BIOS boot, a medium whose bundled source does not match it or a
-missing network. A
-failure after the disk was changed says so and opens the log. The menu (⋯) has
+missing network. A missing network is not an error of the medium: the service
+says which of the two it is and checks again by itself once NetworkManager
+reports a connection. A
+failure after the disk was changed says what went wrong in plain words, that the disk was already erased, and offers
+**Try again** or **Start over**, with the log to save. The menu (⋯) has
 the installation log, a recovery shell on tty2 (Alt+F1 returns), the text
 installer, restart into firmware settings, **Reduce motion** for this session
 (animations hold still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
 and power off.
+
+#### The package count
+
+While packages are copied, downloaded or built, the service reports how many
+are done, how many there are and which one is being handled. The numbers are
+counted in the new system, about twice a second, without a process per package
+(`lifecycle/cybexos/install_progress.py`), so a download that starts over
+counts once:
+
+- **NixOS:** the store paths of the chosen machine that are complete in the
+  target's Nix store. The total is the paths copied from the medium plus what
+  a dry run says is still to be downloaded or built. That answer comes a
+  moment after the copy starts and raises the total once.
+- **Arch Linux:** pacman's own number of packages, each counted when its file
+  is downloaded and again when it is installed, so the total is twice the
+  number of packages.
+
+The count never goes down or past its total. If counting fails, the
+installation goes on without it. The private log records the last count.
+
+#### When it fails
+
+A failed installation names what kind of problem it was: `network` (the
+connection did not return), `download`, `build`, `disk`, `space`, `account`,
+`arch-hold`, `interrupted` (the worker was stopped) or `unknown`, with the
+stage and the time it took. The technical message and the log stay available.
+A transfer that stalls is tried three times before that.
+
+**Try again** starts a new worker, which checks the medium, the network and
+the disk again, and returns to the review with the same choices. The disk must
+be the same one, by its identity; nothing is erased until the person confirms
+it there once more. It needs the password the service still holds in memory,
+and is not offered against a hold on Arch Linux or a full disk.
 
 If the installation target cannot be unmounted, the worker retains its workspace
 and reports the target path in Installation details and on stderr. Unmount it
@@ -206,32 +243,30 @@ the installer lock, even if the replacement screen shows an error.
 
 The profiles come from `desktop/software/catalogue.json` (see
 `desktop/software/README.md`): Software Development, Office & Productivity,
-Graphics & Design, Audio & Video, Gaming, and Chat & Meetings. Each card shows
+Graphics & Design, Audio & Video, Gaming, and Chat & Meetings. Each beam shows
 the icons of up to five of its apps and what it brings besides them (such as
-T3 Code, Docker, Podman or Steam), whether it is on this USB stick or roughly
-how much it downloads, and how many of its apps come from their vendors under
-proprietary licenses. Every app is prebuilt: by NixOS in cache.nixos.org, or by
+T3 Code, Docker, Podman or Steam), and whether it is on this USB stick or roughly
+how much it downloads. Every app is prebuilt: by NixOS in cache.nixos.org, or by
 its vendor. Nothing compiles on the computer.
 
 The service turns the choice into the plan. Its `features` switch on what the
 chosen profiles bring (Development: `developer`, `docker`, `podman`; Gaming:
-`steam`) plus the system features from **Customize apps**: Docker, Podman,
+`steam`) plus the system features from **Pick single apps**: Docker, Podman,
 Tailscale, local network discovery, connected desktop widgets and proprietary
 applications. Proprietary apps start enabled on both bases. Docker and Podman follow Development in and out; a switch flipped
 afterwards is kept. The assistant is always included. Its `software.packages`
 are the chosen profiles' app attributes, minus the apps turned off and, without
 proprietary applications, minus the unfree apps and Steam. Claude Code, Google
 Chrome and 1Password are then not installed either; Codex still is, and Firefox
-is the default browser instead of Chrome. The strip under the cards lists what
-every installation gets, Chrome first with proprietary applications. After first login, Welcome offers other browsers including Ardia and Brave Origin, and a choice of password manager. The worker
+is the default browser instead of Chrome. After first login, Welcome offers other browsers including Ardia and Brave Origin, and a choice of password manager. The worker
 validates the packages like Software does (Nixpkgs attribute paths, at most 512,
 distinct) and writes them to the machine's `local/software.json`. Software lists
 them as added by you, and they can be removed there.
 
 The medium carries the default profiles' free apps, so the recommended choice
 needs no download. Installing still needs the internet, so without a network
-the Software step's **Continue** and the review's **Install** wait for it, and
-the footer says to connect. Choices are kept when the connection drops (owner's
+the Apps step's **Continue** and the review's red button wait for it, and
+the screen says to connect. Choices are kept when the connection drops (owner's
 decision, 2026-11-29): a chosen profile stays chosen and can be dropped, and a
 profile not on the medium can't be added until the connection returns (it
 shows **Needs internet**). The text installer asks the same profiles and the proprietary question,
@@ -255,13 +290,38 @@ One password of at least eight characters, without character-class rules, sets
 both the login and the LUKS2 key, so it is typed twice. It is held only in the
 screen and service memory until the final click, then passed to the worker over
 its private stdin; it never appears in a snapshot, the draft, a log or an
-argument. On an encrypted disk, unlocking it at startup signs you in: SDDM
+argument. The service keeps it until the installation completes, for **Try
+again**; starting over, another keyboard, restart or power off, and stopping
+the service drop it. On an encrypted disk, unlocking it at startup signs you in: SDDM
 logs in automatically once per boot after verifying the encryption, and the
 disk passphrase, cached for 2.5 minutes, unlocks GNOME Keyring. Logging out,
 restarting the login manager or a failed check returns to password login.
 Without encryption every desktop login asks for the password.
 
-Changing the keyboard writes `/run/cybexos-installer/keyboard.env` and loads the
+### Keyboards
+
+Both installers offer the same keyboards (`LAYOUTS` in
+`lifecycle/cybexos/install_features.py`): the common European layouts,
+Brazilian, Canadian French, Turkish, Greek, Ukrainian, Japanese, Dvorak,
+Colemak, and US with its International and AltGr accents variants. Each names
+an XKB layout, with a variant after a colon (`us:intl`), and a console keymap.
+The keyboard becomes the desktop's own first layout, the login screen's, and
+the console's.
+
+The password is typed with the XKB layout in the installer and with the
+console keymap at disk unlock, so every keymap types the same letters and
+digits on the same keys. A test compares each pair key by key, with the pinned
+kbd and xkeyboard-config. Czech and Slovak therefore use kbd's `cz-us-qwertz`,
+the only one of its maps with both right, and Lithuanian is the variant with
+digits on the number row. A few symbols remain that kbd types elsewhere or not
+at all, such as `~` on the German keyboard; the test lists them.
+
+Greek and Ukrainian have no Latin letters. The desktop and the login screen get
+US first and that layout second (Alt+Shift switches), and the installer and
+the disk unlock use US.
+
+Changing the keyboard writes `/run/cybexos-installer/keyboard.env`
+(`XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`) and loads the
 matching console keymap; the screen restarts with the new layout, because
 Slint's KMS backend reads the XKB layout when it starts, and clears any typed
 password so it is retyped with the layout that will unlock the disk.
@@ -304,8 +364,17 @@ The network sheet's **Refresh** requests a new Wi-Fi scan. Joining a secured
 network creates a profile and supplies its password privately over stdin.
 NetworkManager retains that profile for this live boot and reconnects when the
 access point returns. Ethernet reconnects automatically when its cable returns.
-As the sheet states, these live Wi-Fi credentials are used for installation;
-join the network again in the installed desktop.
+
+The installed system gets the Wi-Fi network the installation used (`keepNetwork`,
+on by default), so its desktop starts online. The worker copies
+NetworkManager's own profile to the new system's
+`/etc/NetworkManager/system-connections`, readable by root only, and leaves out
+what was true of this boot alone, such as the adapter's name. NixOS does not
+manage that folder, and Arch updates carry it along. The password goes from
+file to file: never into a log, a command, the Nix store or the machine's
+configuration. A company network is kept when it needs only a user name and
+password; one with a certificate or key file is not. A network that cannot be
+kept is joined again on the desktop and never stops the installation.
 
 If a download fails after disk preparation, the installer keeps the mounted
 target and waits up to 15 minutes for verified connectivity to return. Open
@@ -320,7 +389,8 @@ disk was erased; a later failure reports that the selected disk was changed.
 
 The serial console and tty2 are root shells on the physical medium; there is no
 SSH, live account or sudo. `nmtui` configures the network. `cybexos-install
---terminal` is the same installer as text; the text-mode boot entry runs it on
+--terminal` is the same installer as text, with the same keyboards (it takes any
+other console keymap by name too) and the same Wi-Fi choice; the text-mode boot entry runs it on
 tty1, and the screen's menu switches tty1 to it after cancelling the idle
 graphical worker. `cybex install`, `./install` and `./bootstrap` enter the same
 fresh installer and refuse outside the installation medium. Only one installer
@@ -336,10 +406,10 @@ from the medium instead of downloading them. The machine-specific initrd and
 configuration are built during installation; the other profiles, unfree apps
 (proprietary applications, Steam) and NVIDIA drivers still download.
 
-### Design reference and previews
+### Previews
 
-`installer/ui-reference/index.html` is the design reference for the screen.
-`installer-preview` renders every screen with the real UI and software renderer:
+`installer-preview` renders every screen with the real UI, pictures and software renderer; look at those renders when
+changing a screen. The pictures themselves are made ahead of time ([installer/kiosk/art](../installer/kiosk/art/README.md)).
 
 ```sh
 installer/cybexos-installerd --dump-static > static.json   # with lifecycle/ on PYTHONPATH
@@ -423,8 +493,9 @@ screen offers **Restart into firmware settings** so you can turn it off. See
 Automated isolated installation accepts a non-secret JSON plan with `disk`,
 `serial`, `hostname`, `username`, `timezone`, `locale`, `keyboard`, `encrypted`,
 `autoLogin`, `nvidiaOpen`, optionally `fullName`, `features`,
-`software` (`{"packages": [...]}`, Nixpkgs attributes for `local/software.json`)
-and `desktopKeyboard`, plus `{"password":"…"}` JSON through `--secrets-fd`. Stop
+`software` (`{"packages": [...]}`, Nixpkgs attributes for `local/software.json`),
+`desktopKeyboard` (an XKB layout) with `desktopKeyboardVariant`, and `keepNetwork`
+(off unless the plan says `true`), plus `{"password":"…"}` JSON through `--secrets-fd`. Stop
 `cybexos-installer-ui.service` and `cybexos-installerd.service` first; stopping the
 service cancels its idle worker and releases the installer lock. The same
 validation and disk-erasure guard run in every mode. No installer reboots

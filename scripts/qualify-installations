@@ -1019,10 +1019,18 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         self.qmp_commands({'execute': 'input-send-event', 'arguments': {'events': [button(False)]}})
         time.sleep(0.3)
 
+    def hold(self, x, y, seconds, size=(1280, 800)):
+        """Press the left button at a point of the 1280x800 canvas and let go later."""
+        self.move_pointer(x, y, size)
+        button = lambda down: [{'type': 'btn', 'data': {'button': 'left', 'down': down}}]
+        self.qmp_commands({'execute': 'input-send-event', 'arguments': {'events': button(True)}})
+        time.sleep(seconds)
+        self.qmp_commands({'execute': 'input-send-event', 'arguments': {'events': button(False)}})
+
     def installer_scrolling(self, size):
         """Real libinput wheel and mouse drags in the packaged KMS screen."""
         from PIL import Image
-        self.click(1120, 664, size)  # Customize apps
+        self.click(1160, 592, size)  # Pick single apps
         time.sleep(0.5)
         image = self.directory / 'scroll-probe.png'
         zoom = round(min(max(min(size[0] / 1280, size[1] / 800), 0.8), 3.0), 2)
@@ -1058,17 +1066,17 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             before = pixels()
             wheel('wheel-down')
             if pixels() == before:
-                raise RuntimeError('Installer KMS wheel input did not scroll Customize apps')
+                raise RuntimeError('Installer KMS wheel input did not scroll the single apps')
             wheel('wheel-up')
             before = pixels()
             drag((600, 470), (600, 250))
             if pixels() == before:
-                raise RuntimeError('Installer mouse content drag did not scroll Customize apps')
+                raise RuntimeError('Installer mouse content drag did not scroll the single apps')
             wheel('wheel-up')
             before = pixels()
             drag((988, 190), (988, 430))
             if pixels() == before:
-                raise RuntimeError('Installer scrollbar drag did not scroll Customize apps')
+                raise RuntimeError('Installer scrollbar drag did not scroll the single apps')
             return {'result': 'passed', 'wheel': True, 'contentDrag': True, 'scrollbarDrag': True,
                     'scope': 'QMP pointer input through libinput and packaged KMS screen; rendered list pixels changed'}
         finally:
@@ -1103,7 +1111,7 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             time.sleep(interval)
         raise RuntimeError(f'Timed out waiting for {what}; last phase {state.get("phase")}, error {state.get("error")!r}')
 
-    def graphical_install(self, encrypted, applications, screenshots=None):
+    def graphical_install(self, encrypted, applications, screenshots=None, base='nixos'):
         """Install through the real tty1 screen with real keyboard and pointer input.
 
         The screen (cybexos-installer) and its state service (cybexos-installerd)
@@ -1146,12 +1154,17 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         if state['draft']['base'] != 'nixos':
             raise RuntimeError('The installer did not default to NixOS')
         shot('system.png')
+        if base == 'arch':
+            self.press('right')
+            self.wait_installer(lambda s: s['draft']['base'] == 'arch', 'Arch Linux as the base system')
+            time.sleep(1)
+            shot('system-arch.png')
         self.press('ret')
         state = self.wait_installer(lambda s: s['draft']['screen'] == 'disk', 'the disk step')
         if len([d for d in state['disks'] if d['available']]) == 1 and not state['draft']['disk']:
             raise RuntimeError('The only available disk was not preselected')
         if not encrypted:
-            self.click(1169, 291, size)
+            self.click(88, 594, size)
             state = self.wait_installer(lambda s: s['draft']['encrypted'] is False, 'the encryption switch')
             evidence['encryptionSwitch'] = 'pointer click turned encryption off'
         shot('disk.png')
@@ -1174,9 +1187,9 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         shot('software.png')
         if applications == 'standard':
             evidence['installerScrolling'] = self.installer_scrolling(size)
-            # Closing Customize restores its launcher focus. Select Continue
+            # Closing the sheet restores its launcher focus. Select Continue
             # explicitly instead of expecting Enter to activate another control.
-            self.click(1140, 756, size)
+            self.click(1140, 656, size)
         else:
             self.press('ret')
         state = self.wait_installer(lambda s: s.get('phase') == 'review' and not s.get('reviewPending'), 'the review')
@@ -1190,8 +1203,14 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         evidence['reviewedPlan'] = {key: plan.get(key) for key in ('username', 'fullName', 'hostname', 'timezone', 'keyboard', 'encrypted', 'autoLogin', 'features', 'software')}
         shot('review.png')
         install_started = time.monotonic()
-        self.click(1024, 755, size)
+        # A click on the red button must erase nothing; holding it does.
+        self.click(226, 644, size)
+        time.sleep(1.5)
+        if self.installer_state().get('phase') != 'review':
+            raise RuntimeError('A short click on the red button started the installation')
+        self.hold(226, 644, 1.8, size)
         self.wait_installer(lambda s: s.get('phase') in ('installing', 'complete'), 'the erase confirmation', timeout=120)
+        evidence['eraseConfirmation'] = 'held the red button; a click did nothing'
         shot('installing.png')
         state = self.wait_installer(lambda s: s.get('phase') == 'complete', 'installation', timeout=10800, interval=20)
         shot('installation-complete.png')

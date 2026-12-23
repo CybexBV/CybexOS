@@ -17,8 +17,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use cybexos_installer::client::{Client, Event};
+use cybexos_installer::art::{self, Director};
 use cybexos_installer::ui::{App, Shared};
-use cybexos_installer::{motion, zoom, InstallerWindow};
+use cybexos_installer::{motion, zoom, InstallerWindow, Store};
 use slint::ComponentHandle;
 
 const NO_DISPLAY: i32 = 75;
@@ -61,6 +62,20 @@ fn configure_zoom(window: &InstallerWindow, degrees: u32) {
     };
     std::env::set_var("SLINT_SCALE_FACTOR", format!("{factor}"));
     eprintln!("cybexos-installer: display zoom {factor}");
+}
+
+/// The pictures behind the screens, made on their own thread at the canvas's
+/// size on this panel and handed to the window one at a time.
+fn director(window: &InstallerWindow) -> Director {
+    let scale = std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0_f32);
+    let size = ((zoom::CANVAS.0 * scale).round() as usize, (zoom::CANVAS.1 * scale).round() as usize);
+    let window = window.as_weak();
+    Director::start(art::directory(), size, move |frame, taken| {
+        let _ = window.upgrade_in_event_loop(move |window| {
+            window.global::<Store>().set_art(slint::Image::from_rgb8(frame));
+            taken.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+    })
 }
 
 fn request_text_installer() {
@@ -123,6 +138,7 @@ fn main() {
         motion::session_file(std::env::var_os("XDG_RUNTIME_DIR").as_deref()),
         std::env::var(motion::ENV).ok().as_deref(),
     );
+    app.borrow_mut().set_art(director(&window));
     APP.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&app)));
     // Each pass of the event loop fires due timers, then draws. A timer started
     // by the first pass's timer fires in the second, after the first frame.

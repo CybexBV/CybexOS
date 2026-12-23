@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 from contextlib import contextmanager
+import errno
 import fcntl
 import getpass
 import hashlib
@@ -20,14 +21,16 @@ import threading
 import time
 from urllib.parse import urlencode
 
-from cybexos.common import CommandFailure, Failure, Runner, atomic, parse, read
+from cybexos.common import CommandFailure, Failure, Runner, atomic, coded, parse, read
 from cybexos.engine import Engine, copy_config
-from cybexos import install_features
+from cybexos import install_features, installer_wifi
 from cybexos.install_features import BASE_KEYS, FEATURES, UNFREE_FEATURES
+from cybexos.install_progress import PacmanCount, StoreCount, Watch
 from cybexos.inputs import supported_branch
 from cybexos.credentials import validate_password
 from cybexos.hardware import detect, support_lines, validate_hardware
-from cybexos.installer_network import ARCH_MIRROR, ensure_internet, retry_download
+from cybexos.installer_network import ARCH_MIRROR, TRANSIENT, ensure_internet, retry_download
+from cybexos.prebuilt import dry_run
 from cybexos.software import packages as software_packages
 from cybexos.trust import ARCH_BASE, REPO, version
 
@@ -39,6 +42,10 @@ JSON_UI = False
 INSTALL_LOG = Path('/run/cybexos-installer.log')
 MAX_DETAILS = 256 * 1024
 NETWORK_WAITING = threading.Event()
+# The progress count and the activity message come from threads of their own.
+EVENTS = threading.Lock()
+# The stage and base of the running installation: they place a failed command.
+STARTED = {'stage': 0, 'base': 'nixos'}
 
 
 def installation_details():
@@ -61,17 +68,25 @@ def installation_details():
         return {'text': 'No installation log exists yet. The worker may have stopped before installation began.', 'truncated': False}
 
 
-def event(kind, **values):
+def event(kind, /, **values):
     global JSON_UI
-    if JSON_UI:
-        try:
-            print(json.dumps({'event': kind, **values}), flush=True)
-        except (BrokenPipeError, OSError):
-            # The screen's service went away. A running installation keeps
-            # going and keeps its private log; it never stops for lost output.
-            JSON_UI = False
-            with contextlib.suppress(OSError):
-                sys.stdout = open(os.devnull, 'w')
+    with EVENTS:
+        if JSON_UI:
+            try:
+                print(json.dumps({'event': kind, **values}), flush=True)
+            except (BrokenPipeError, OSError):
+                # The screen's service went away. A running installation keeps
+                # going and keeps its private log; it never stops for lost output.
+                JSON_UI = False
+                with contextlib.suppress(OSError):
+                    sys.stdout = open(os.devnull, 'w')
+
+
+def note(message):
+    """A line of the installer's own in the private log."""
+    if os.geteuid() == 0 and (ETC / 'installer').is_file():
+        with contextlib.suppress(OSError), INSTALL_LOG.open('a') as log:
+            log.write(time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()) + ' · ' + message + '\n')
 
 
 def ensure_network(run, *, disk_touched=False, base='nixos', mirror=ARCH_MIRROR, channel='stable'):
@@ -79,11 +94,6 @@ def ensure_network(run, *, disk_touched=False, base='nixos', mirror=ARCH_MIRROR,
         event('network', message=message)
         if not JSON_UI:
             print(message, flush=True)
-
-    def note(message):
-        if os.geteuid() == 0 and (ETC / 'installer').is_file():
-            with INSTALL_LOG.open('a') as log:
-                log.write(time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()) + ' · ' + message + '\n')
 
     try:
         servers = [line.split()[1] for line in Path('/etc/resolv.conf').read_text().splitlines()
@@ -124,9 +134,43 @@ def download(run, *arguments, network=None, **options):
 
 
 def stage(number, message):
+    STARTED['stage'] = number
     event('stage', stage=number, total=6, message=message)
     if not JSON_UI:
         print(f'[{number}/6] {message}', flush=True)
+
+
+DISK_COMMANDS = ('sgdisk', 'blockdev', 'udevadm', 'mkfs.vfat', 'mkfs.ext4', 'mkfs.btrfs', 'cryptsetup', 'mount', 'umount',
+                 'btrfs', 'blkid')
+NO_SPACE = re.compile(r'no space left on device|not enough free disk space|disk quota exceeded', re.IGNORECASE)
+
+
+def failure_code(error):
+    """What kind of problem stopped the installation, for the screen (contract: network, download, build, ...).
+
+    Where the code knows, the failure says so itself (coded). Otherwise the
+    failed command, its private output and the stage it ran in decide.
+    """
+    if isinstance(error, (KeyboardInterrupt, EOFError)):
+        return 'interrupted'
+    if isinstance(error, OSError):
+        return 'space' if error.errno in (errno.ENOSPC, errno.EDQUOT) else 'unknown'
+    if getattr(error, 'code', ''):
+        return error.code
+    if not isinstance(error, CommandFailure):
+        return 'unknown'
+    if NO_SPACE.search(error.output):
+        return 'space'
+    if error.returncode < 0:  # Ended by a signal, as when memory ran out.
+        return 'interrupted'
+    if error.command in DISK_COMMANDS:
+        return 'disk'
+    if error.command in ('curl', 'gpg') or TRANSIENT.search(error.output):
+        return 'download'
+    # Stage 5 sets up the account on both bases. Stage 3 is the lock of the
+    # sources on NixOS and pacman's downloads on Arch Linux.
+    kinds = {0: 'download', 3: 'download', 4: 'build', 5: 'account', 6: 'build' if STARTED['base'] == 'arch' else 'download'}
+    return kinds.get(STARTED['stage'], 'unknown')
 
 
 class Cancelled(Exception):
@@ -175,10 +219,20 @@ def password(label):
 
 
 @contextmanager
-def build_progress():
-    """Show activity without exposing private command output or inventing a percentage."""
+def build_progress(count):
+    """Show activity and a real count of packages, without private command output or an invented percentage.
+
+    `count` (install_progress) counts what has arrived in the new system. Its
+    last value also goes to the private log.
+    """
     finished = threading.Event()
     started = time.monotonic()
+    counted = [0, 0]
+
+    def progress(done, total, name):
+        counted[:] = done, total
+        event('progress', done=done, total=total, name=name)
+
     def report():
         while not finished.wait(20):
             if NETWORK_WAITING.is_set():
@@ -186,14 +240,33 @@ def build_progress():
             elapsed = int(time.monotonic() - started)
             event('activity', elapsed=elapsed, message='Building and downloading packages')
             if not JSON_UI:
-                print(f'  Building and downloading packages — {elapsed // 60}m {elapsed % 60:02d}s elapsed.', flush=True)
+                done, total = counted
+                print(f'  Building and downloading packages — {elapsed // 60}m {elapsed % 60:02d}s elapsed'
+                      + (f', {done} of {total}.' if total else '.'), flush=True)
     reporter = threading.Thread(target=report, daemon=True)
     reporter.start()
     try:
-        yield
+        with Watch(count, progress):
+            yield
     finally:
         finished.set()
         reporter.join()
+        note('Counted {} of {} package steps.'.format(*counted))
+
+
+def keep_network(plan, target, run):
+    """The installed system joins the Wi-Fi network of the installation, unless the person turned that off.
+
+    A network that cannot be kept is joined again on the installed desktop, so
+    nothing here stops the installation.
+    """
+    if not plan.get('keepNetwork'):
+        return
+    try:
+        kept = installer_wifi.keep(run, target)
+        note('The Wi-Fi network was kept for the installed system.' if kept else 'There was no Wi-Fi network to keep.')
+    except (Failure, OSError, ValueError) as error:
+        note(f'The Wi-Fi network could not be kept ({type(error).__name__}).')
 
 
 def vendor_nixpkgs(source):
@@ -249,7 +322,18 @@ def copy_initial_inputs(archived, target, run):
     atomic(target / 'var/lib/cybexos/initial-inputs.json', archived)
 
 
-def seed_prebuilt(config, target, run):
+def missing_store_paths(derivation, run):
+    """What nixos-install will download or build besides the seeded paths: exact store paths.
+
+    A dry run against the live store, whose valid paths are the seeded ones. A
+    derivation counts by its outputs, which appear when its build is done.
+    """
+    missing = dry_run(run, derivation + '^*')
+    outputs = run('nix-store', '--query', '--outputs', *missing['build']).split() if missing['build'] else []
+    return [*outputs, *missing['fetch']]
+
+
+def seed_prebuilt(config, target, run, count=None):
     """Reuse the medium's already-built outputs, including runCommandLocal.
 
     nixos-install builds in the target store. Its live-store substituter cannot
@@ -271,6 +355,15 @@ def seed_prebuilt(config, target, run):
     if not paths or any(not re.fullmatch(store_path, path) for path in paths):
         raise Failure('The prebuilt machine dependency list contains an invalid store path')
     paths = sorted(path for path in paths if not path.endswith('.drv'))
+    if count is not None:
+        count.expect(paths)
+
+        def plan():
+            # Asks the network caches, so it runs beside the copy. Without
+            # an answer the count covers the seeded paths alone.
+            with contextlib.suppress(Exception):
+                count.expect(missing_store_paths(derivation, run))
+        threading.Thread(target=plan, daemon=True).start()
     if paths:
         # The only signature exemption is this verified Nix transfer from the
         # trusted live store to our freshly formatted local target. Remote
@@ -293,7 +386,7 @@ def validate_field(key, value):
     patterns = {'hostname': r'[a-z][a-z0-9-]{0,30}', 'username': r'[a-z][a-z0-9-]{0,30}',
                 'timezone': r'[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*',
                 'locale': r'[A-Za-z][A-Za-z0-9_@.-]{0,79}', 'keyboard': r'[A-Za-z0-9_-]{1,80}',
-                'desktopKeyboard': r'[a-z][a-z0-9_-]{0,31}'}
+                'desktopKeyboard': r'[a-z][a-z0-9_-]{0,31}', 'desktopKeyboardVariant': r'[A-Za-z0-9_-]{0,64}'}
     if not isinstance(value, str) or not re.fullmatch(patterns[key], value) or '..' in value:
         hints = {'hostname': 'Use a computer name starting with a lowercase letter, followed by letters, digits or hyphens (31 characters maximum)',
                  'username': 'Use a username starting with a lowercase letter, followed by letters, digits or hyphens (31 characters maximum)'}
@@ -330,7 +423,8 @@ def validate_full_name(value):
 
 def validate(plan):
     required = {'disk', 'serial', 'hostname', 'username', 'timezone', 'locale', 'keyboard', 'encrypted', 'autoLogin', 'nvidiaOpen'}
-    optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch', 'extraKernelParams'}
+    optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch', 'extraKernelParams',
+                'keepNetwork', 'desktopKeyboardVariant'}
     if not isinstance(plan, dict) or not required.issubset(plan) or set(plan) - required - optional:
         raise Failure('Installation plan has missing or unknown fields')
     # A plan without a base installs NixOS, exactly as before Arch Linux.
@@ -371,10 +465,21 @@ def validate(plan):
         software_packages(software['packages'])
     if type(plan.get('serialConsole', False)) is not bool:
         raise Failure('Invalid serial console choice')
+    if type(plan.get('keepNetwork', False)) is not bool:
+        raise Failure('Invalid Wi-Fi choice')
     if plan['autoLogin'] and not plan['encrypted']:
         raise Failure('Automatic login requires encryption')
     validate_field('desktopKeyboard', plan.get('desktopKeyboard', plan['keyboard']))
+    # A variant belongs to a named layout; plans without one stay valid.
+    validate_field('desktopKeyboardVariant', plan.get('desktopKeyboardVariant', ''))
+    if plan.get('desktopKeyboardVariant') and 'desktopKeyboard' not in plan:
+        raise Failure('Invalid desktopKeyboardVariant')
     return plan
+
+
+def plan_keyboard(plan):
+    """The plan's desktop keyboard: XKB layout and variant."""
+    return plan.get('desktopKeyboard', plan['keyboard']), plan.get('desktopKeyboardVariant', '')
 
 
 def check_platform():
@@ -388,7 +493,44 @@ def check_platform():
 def disks():
     # PATH alone does not enable lsblk's JSON children. The safety checks must
     # see mounted partitions and open mappings beneath each whole disk.
-    return parse(subprocess.check_output(['lsblk', '--json', '--tree', '--bytes', '--output', 'PATH,TYPE,SIZE,MODEL,SERIAL,WWN,FSTYPE,MOUNTPOINTS,RO']))['blockdevices']
+    return parse(subprocess.check_output(['lsblk', '--json', '--tree', '--bytes', '--output',
+                                          'PATH,TYPE,TRAN,SIZE,MODEL,SERIAL,WWN,FSTYPE,LABEL,PARTTYPE,START,MOUNTPOINTS,RO']))['blockdevices']
+
+
+# Partition types as lsblk's PARTTYPE names them: a GUID, or an MBR type.
+WINDOWS_COMPANIONS = frozenset({'c12a7328-f81f-11d2-ba4b-00a0c93ec93b', '0xef',  # EFI system
+                                'e3c9e316-0b5c-4db8-817d-f92df00215ae'})         # Microsoft reserved
+WINDOWS_RECOVERY = 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'
+EXTENDED_PARTITIONS = frozenset({'0x5', '0xf', '0x85'})
+MAX_PARTS = 12
+
+
+def disk_parts(disk):
+    """What is on a disk, for the screen: its partitions in disk order, each with a label, filesystem and size.
+
+    The largest NTFS or BitLocker partition is called Windows when an EFI or
+    Microsoft reserved partition goes with it. Of more than twelve partitions,
+    the twelve largest are listed.
+    """
+    def number(value):
+        return int(value) if str(value or '').isdigit() else 0
+
+    def text(value, limit):
+        return ''.join(c for c in str(value or '') if c.isprintable()).strip()[:limit]
+
+    nodes = [node for node in disk.get('children') or []
+             if node.get('type') == 'part' and node.get('parttype') not in EXTENDED_PARTITIONS]
+    if not nodes and disk.get('fstype'):
+        nodes = [disk]  # A filesystem on the whole disk, without partitions.
+    windows = None
+    if any(node.get('parttype') in WINDOWS_COMPANIONS for node in nodes):
+        windows = max((node for node in nodes if node.get('fstype') in ('ntfs', 'BitLocker')
+                       and node.get('parttype') != WINDOWS_RECOVERY),
+                      key=lambda node: number(node.get('size')), default=None)
+    nodes = sorted(nodes, key=lambda node: number(node.get('size')), reverse=True)[:MAX_PARTS]
+    nodes.sort(key=lambda node: number(node.get('start')))
+    return [{'label': 'Windows' if node is windows else text(node.get('label'), 64),
+             'kind': text(node.get('fstype'), 32), 'size': number(node.get('size'))} for node in nodes]
 
 
 def disk_identity(disk):
@@ -423,19 +565,19 @@ def disk_guard(plan):
     minimum = layout()['minimumDiskGiB']
     found = next((d for d in disks() if d['path'] == plan['disk'] and d['type'] == 'disk'), None)
     if not found or found['ro'] or not disk_identity(found) or disk_identity(found) != plan['serial']:
-        raise Failure('Disk identity changed or is unavailable. Nothing has been erased.')
+        raise coded('disk', 'Disk identity changed or is unavailable. Nothing has been erased.')
     def mounted(node):
         return any(node.get('mountpoints', [])) or any(mounted(c) for c in node.get('children', []))
     if mounted(found) or found['size'] < minimum * 1024**3:
-        raise Failure(f'Selected disk is mounted or smaller than {minimum} GiB. Nothing has been erased.')
+        raise coded('disk', f'Selected disk is mounted or smaller than {minimum} GiB. Nothing has been erased.')
     def mapped(node):
         return node.get('type', 'part') not in ('disk', 'part') or any(mapped(c) for c in node.get('children', []))
     if mapped(found):
-        raise Failure('Selected disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased.')
+        raise coded('disk', 'Selected disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased.')
     swap_devices = {os.path.realpath(s.split()[0]) for s in Path('/proc/swaps').read_text().splitlines()[1:]}
     nodes = subprocess.check_output(['lsblk', '-nrpo', 'PATH', plan['disk']], text=True).splitlines()
     if swap_devices.intersection(map(os.path.realpath, nodes)):
-        raise Failure('Selected disk contains active swap. Nothing has been erased.')
+        raise coded('disk', 'Selected disk contains active swap. Nothing has been erased.')
 
 
 # Software profiles switch on developer and steam; the assistant is always
@@ -479,6 +621,33 @@ def software_choice(catalogue, profiles, features, defaults, base='nixos'):
     return result, {'packages': packages}
 
 
+def keyboard_list():
+    """The keyboards both installers offer, in columns that fit an 80-column console."""
+    entries = [f'{key:<14}{name}' for key, name, _ in install_features.LAYOUTS]
+    rows = -(-len(entries) // 2)
+    return '\n'.join(('  ' + ''.join(f'{entry:<44}' for entry in entries[row::rows])).rstrip() for row in range(rows))
+
+
+def load_keymap(keymap):
+    """The console types with the chosen keyboard from here on, so the password is the one the disk unlocks with."""
+    with contextlib.suppress(Failure, OSError):  # A serial console types with its own terminal's keyboard.
+        Runner()('loadkeys', keymap, timeout=10)
+
+
+def check_desktop_keyboard(value):
+    layout_name, variant = install_features.split_layout(value)
+    validate_field('desktopKeyboard', layout_name)
+    validate_field('desktopKeyboardVariant', variant)
+
+
+def wifi_joined():
+    """Whether this installer uses a Wi-Fi network the installed system could have too."""
+    try:
+        return installer_wifi.joined(Runner()) is not None
+    except (Failure, OSError, ValueError):
+        return False
+
+
 def interactive(release, base='nixos'):
     check_platform()
     print('\033[2J\033[H\033[1;38;2;96;165;250mCybex OS\033[0m  •  A desktop that stays yours\n')
@@ -511,6 +680,10 @@ def interactive(release, base='nixos'):
         plan['base'] = 'arch'
     profiles = [profile['id'] for profile in catalogue['profiles'] if profile.get('default') is True]
     choices = {'proprietary': defaults['proprietary']}
+    keyboard = plan['keyboard']
+    chosen_keyboard = desktop = None
+    wifi = wifi_joined()
+    consoles = {key: console for key, _, console in install_features.LAYOUTS}
     while True:
         print('\n1 of 5 · Choose a disk\n')
         available = [disk for disk in disks() if disk['type'] == 'disk' and re.fullmatch(DISK_PATTERN, disk['path'])]
@@ -530,9 +703,16 @@ def interactive(release, base='nixos'):
         plan.update(disk=disk['path'], serial=disk_identity(disk))
         print('\n2 of 5 · Make it yours\n')
         for key, label in (('username', 'Your username'), ('hostname', 'Computer name'),
-                           ('timezone', 'Timezone (for example Europe/Amsterdam)'), ('locale', 'System language / locale'),
-                           ('keyboard', 'Console keymap, including disk unlock')):
+                           ('timezone', 'Timezone (for example Europe/Amsterdam)'), ('locale', 'System language / locale')):
             plan[key] = ask(label, plan.get(key), lambda value, key=key: validate_field(key, value))
+        print('\nKeyboards:')
+        print(keyboard_list())
+        # A listed keyboard brings its console keymap; any other keymap of the
+        # console is accepted by its own name.
+        keyboard = ask('Your keyboard from this list, or a console keymap (it also unlocks the disk)', keyboard,
+                       lambda value: validate_field('keyboard', consoles.get(value, value)))
+        plan['keyboard'] = consoles.get(keyboard, keyboard)
+        load_keymap(plan['keyboard'])
         full_name = ask('Your full name (optional)', plan.get('fullName'),
                         lambda value: value and validate_full_name(value))
         if full_name:
@@ -540,9 +720,16 @@ def interactive(release, base='nixos'):
         else:
             plan.pop('fullName', None)
         # Console keymap names and XKB layout names need not match.
-        desktop_default = install_features.desktop_layout(plan['keyboard'])
-        plan['desktopKeyboard'] = ask('Desktop keyboard layout', plan.get('desktopKeyboard', desktop_default),
-                                      lambda value: validate_field('desktopKeyboard', value))
+        if keyboard != chosen_keyboard:
+            desktop, chosen_keyboard = keyboard if keyboard in consoles else install_features.desktop_layout(keyboard), keyboard
+        desktop = ask('Desktop keyboard layout (a variant after a colon, as in us:intl)', desktop, check_desktop_keyboard)
+        layout_name, variant = install_features.split_layout(desktop)
+        plan['desktopKeyboard'] = layout_name
+        plan.pop('desktopKeyboardVariant', None)
+        if variant:
+            plan['desktopKeyboardVariant'] = variant
+        if wifi:
+            plan['keepNetwork'] = yes_no('Use this Wi-Fi network on the installed system too?', plan.get('keepNetwork', True))
         print('\n3 of 5 · Software\n')
         print('What will you use this computer for? Choose as many as you like.', end=' ')
         if base == 'arch':
@@ -589,7 +776,9 @@ def interactive(release, base='nixos'):
         print(f"  Erase disk: {plan['disk']} · {disk['size'] // 1024**3} GiB" + (f' · {model}' if model else ''))
         print(f"  Disk identity: {plan['serial']}\n  Account: {plan['username']} on {plan['hostname']}")
         print(f"  Region: {plan['timezone']} · {plan['locale']}")
-        print(f"  Keyboard: console {plan['keyboard']} · desktop {plan['desktopKeyboard']}")
+        print(f"  Keyboard: console {plan['keyboard']} · desktop {desktop}")
+        if wifi:
+            print(f"  Wi-Fi network: {'kept for the installed system' if plan['keepNetwork'] else 'not kept'}")
         print(f"  Encryption: {'LUKS2' if plan['encrypted'] else 'OFF — files are not encrypted'}")
         print(f"  Desktop login: {'automatic after disk unlock' if plan['autoLogin'] else 'password required'}")
         if hardware['nvidia']:
@@ -763,7 +952,9 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             # Installation choices are defaults. Settings' typed regional
             # declarations override them, while personal normal-priority
             # declarations still take precedence over the Settings UI.
-            machine += f'  networking.hostName = {nix(plan["hostname"])}; time.timeZone = lib.mkDefault {nix(plan["timezone"])}; i18n.defaultLocale = lib.mkDefault {nix(plan["locale"])}; console.keyMap = {nix(plan["keyboard"])}; services.xserver.xkb.layout = {nix(plan.get("desktopKeyboard", plan["keyboard"]))};\n'
+            machine += f'  networking.hostName = {nix(plan["hostname"])}; time.timeZone = lib.mkDefault {nix(plan["timezone"])}; i18n.defaultLocale = lib.mkDefault {nix(plan["locale"])}; console.keyMap = {nix(plan["keyboard"])};'
+            machine += ''.join(f' services.xserver.xkb.{key} = {nix(value)};'
+                               for key, value in install_features.xkb_settings(*plan_keyboard(plan)).items()) + '\n'
             machine += '  system.stateVersion = "26.11";\n}\n'
             atomic(config / 'machine.nix', machine.encode(), 0o644)
             # Seed only the root Nixpkgs node, keeping its branch selector.
@@ -787,9 +978,10 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             stage(4, 'Building and installing your complete desktop…')
             print('  Keep power and internet connected. Downloads and builds may take a while.\n'
                   '  Private build log: tail -f /run/cybexos-installer.log on the recovery shell (Alt+F2).', flush=True)
-            with build_progress():
+            count = StoreCount(target)
+            with build_progress(count):
                 event('activity', message='Copying prebuilt packages from the installation medium…')
-                prebuilt = seed_prebuilt(config, target, run)
+                prebuilt = seed_prebuilt(config, target, run, count)
                 download(run, 'nixos-install', '--root', target, '--flake', f'path:{config}#cybexos', '--no-root-passwd', '--no-channel-copy', timeout=10800)
             stage(5, 'Setting up your account and keyboard preferences…')
             # Set the initial mutable account credential once. A declarative
@@ -797,6 +989,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             # activation. No credential belongs in the flake or Nix store.
             run('nixos-enter', '--root', target, '--command', '/run/current-system/sw/bin/chpasswd -e',
                 input=(plan['username'] + ':' + password_hash + '\n').encode(), sensitive=True)
+            keep_network(plan, target, run)
             # Seed the initial desktop layout as personal runtime data. Later
             # preferences do not require an OS rebuild or edits to vendor Lua.
             passwd = next(line.split(':') for line in (target / 'etc/passwd').read_text().splitlines()
@@ -805,7 +998,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             user_config.mkdir(parents=True, exist_ok=True)
             input_preferences = user_config / 'input.json'
             if not input_preferences.exists():
-                atomic(input_preferences, {'v': 1, 'keyboard': {'layouts': [{'layout': plan.get('desktopKeyboard', plan['keyboard'])}]}}, 0o600)
+                atomic(input_preferences, install_features.input_preferences(*plan_keyboard(plan)), 0o600)
             for path in (user_config.parent, user_config, input_preferences):
                 os.chown(path, int(passwd[2]), int(passwd[3]))
             atomic(target / 'var/lib/cybexos/installation.json', {'revision': revision, 'narHash': nar_hash, 'channel': channel, 'hardware': hardware,
@@ -1282,7 +1475,9 @@ def arch_machine(plan, hardware, profiles, *, channel, version, repo_url=None, e
         'schema': 1, 'hostname': plan['hostname'], 'primaryUser': plan['username'],
         'encrypted': plan['encrypted'], 'autoLogin': plan['autoLogin'], 'channel': channel, 'updateCadence': 'weekly',
         'timezone': plan['timezone'], 'locale': plan['locale'], 'keyboard': plan['keyboard'],
-        'desktopKeyboard': plan.get('desktopKeyboard', plan['keyboard']),
+        'desktopKeyboard': plan_keyboard(plan)[0],
+        # Only when there is one: an older cybexos-system reads the rest.
+        **({'desktopKeyboardVariant': plan_keyboard(plan)[1]} if plan_keyboard(plan)[1] else {}),
         'features': {key: value for key, value in plan.get('features', {}).items() if key in VALID_FEATURES},
         'hardware': {
             'profile': arch_profile_id(hardware, profiles), 'nvidia': bool(hardware.get('nvidia')),
@@ -1391,16 +1586,38 @@ def arch_manifest(channel, workspace, *, minimum=0, minimum_hold=0, minimum_snap
                                                   min_serial=minimum, min_hold_serial=minimum_hold,
                                                   min_snapshot_date=minimum_snapshot_date)
     except Failure as error:
-        raise Failure(f'The signed Cybex OS repository for Arch Linux is not available: {str(error).rstrip(".")}. '
-                      'Nothing has been erased.') from error
+        # A canary record that is missing or expired pauses Arch as a hold does.
+        raise coded('arch-hold' if isinstance(error, trust.ArchHoldStaleFailure) else 'download',
+                    f'The signed Cybex OS repository for Arch Linux is not available: {str(error).rstrip(".")}. '
+                    'Nothing has been erased.') from error
     if manifest['hold']:
         reason = manifest.get('holdReason') if isinstance(manifest.get('holdReason'), str) else ''
-        raise Failure(f'Arch Linux updates are on hold: {reason.strip().rstrip(".") or "the canary holds them"}. '
-                      'Install NixOS or try again later. Nothing has been erased.')
+        raise coded('arch-hold', f'Arch Linux updates are on hold: {reason.strip().rstrip(".") or "the canary holds them"}. '
+                    'Install NixOS or try again later. Nothing has been erased.')
     if trust.active_arch_canary_keys() and type(manifest.get('holdSerial')) is not int:
-        raise Failure("The Arch Linux canary's signed hold record is missing. "
+        raise coded('arch-hold', "The Arch Linux canary's signed hold record is missing. "
                       'Install NixOS or try again later. Nothing has been erased.')
     return manifest
+
+
+ARCH_UNAVAILABLE = ('The signed Cybex OS repository for Arch Linux is not available: ', 'Nothing has been erased.',
+                    'Install NixOS or try again later.')
+
+
+def arch_availability(channel, workspace):
+    """Whether Arch Linux can be installed right now, from the signed records a review checks (arch_manifest).
+
+    'hold' is a hold, or a canary record that is missing or expired;
+    'unreachable' is everything else that keeps the records from being checked.
+    """
+    try:
+        arch_manifest(channel, workspace)
+    except Failure as error:
+        reason = str(error)
+        for part in ARCH_UNAVAILABLE:
+            reason = reason.replace(part, '')
+        return {'state': 'hold' if error.code == 'arch-hold' else 'unreachable', 'reason': reason.strip()}
+    return {'state': 'ok', 'reason': ''}
 
 
 def arch_review(plan, hardware, run, *, channel, workspace=ARCH_WORKSPACE):
@@ -1580,8 +1797,8 @@ def arch_preload_onepassword(run, binding, manifest, workspace):
             raise Failure('The download does not match its pinned hash')
         return path
     except (Failure, OSError, ValueError, KeyError, TypeError, StopIteration) as error:
-        raise Failure('Could not prepare native 1Password. Retry or turn off proprietary applications. '
-                      'Nothing has been erased.') from error
+        raise coded('download', 'Could not prepare native 1Password. Retry or turn off proprietary applications. '
+                    'Nothing has been erased.') from error
 
 
 def arch_verify_onepassword(run, bootstrap, target):
@@ -1647,7 +1864,7 @@ def arch_install_vendor_apps(run, bootstrap, target, names, *, network, onepassw
             installed.append(name)
         except Failure as error:
             if name == '1password' and onepassword is not None:
-                raise Failure('Could not install native 1Password. Check the installation log and retry.') from error
+                raise coded('download', 'Could not install native 1Password. Check the installation log and retry.') from error
             event('activity', message=f'{name} could not be installed now; Software offers it after the first start.')
             pending.append(name)
     if onepassword is not None:
@@ -1886,9 +2103,11 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 # Checked again just before any package installs or any hook runs:
                 # pacstrap reads [cybexos]'s database from this copy only.
                 arch_verified_repo(bootstrap, manifest, outcome='Installation stopped before any package was installed.')
-                with build_progress():
+                count = PacmanCount(target, ARCH_DBPATH)
+                with build_progress(count):
                     download(run, *arch_isolate_args(bootstrap, target), 'pacstrap', '-K', '-M', '-C', ARCH_TARGET_CONF,
-                             '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800, network=network)
+                             '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800, network=network,
+                             watch=count.feed)
                 # The database the new root records is that verified copy.
                 from cybexos.backends.arch.machine import _ensure_pacman_db_symlink, ensure_dkms_symlink
                 from cybexos.backends.arch.staging import verify_cybexos_repo_db
@@ -1955,6 +2174,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                             *(['-c', plan['fullName']] if plan.get('fullName') else []), plan['username'])
                 arch_target(run, bootstrap, target, 'chpasswd', '-e',
                             input=(plan['username'] + ':' + password_hash + '\n').encode(), sensitive=True)
+                keep_network(plan, target, run)
                 passwd = next(line.split(':') for line in (target / 'etc/passwd').read_text().splitlines()
                               if line.split(':', 1)[0] == plan['username'])
                 user_config = target / passwd[5].lstrip('/') / '.config/cybexos'
@@ -1962,7 +2182,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 user_config.mkdir(mode=0o700, exist_ok=True)
                 input_preferences = user_config / 'input.json'
                 if not input_preferences.exists():
-                    atomic(input_preferences, {'v': 1, 'keyboard': {'layouts': [{'layout': plan.get('desktopKeyboard', plan['keyboard'])}]}}, 0o600)
+                    atomic(input_preferences, install_features.input_preferences(*plan_keyboard(plan)), 0o600)
                 for path in (user_config.parent, user_config, input_preferences):
                     os.chown(path, int(passwd[2]), int(passwd[3]))
                 stage(6, 'Installing the boot loader and the first snapshot…')
@@ -2034,6 +2254,7 @@ def main():
     parser.add_argument('--base', choices=BASE_KEYS, help='Base operating system to install: nixos (default) or arch')
     parser.add_argument('--json-ui', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--diagnostics', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--arch-availability', type=Path, metavar='FOLDER', help=argparse.SUPPRESS)
     args = parser.parse_args()
     JSON_UI = args.json_ui
     os.umask(0o077)
@@ -2045,6 +2266,14 @@ def main():
         raise Failure('Run the installer as root. The recovery shell (Alt+F2) is root')
     if args.diagnostics:
         print(json.dumps(installation_details()), flush=True)
+        return
+    if args.arch_availability:
+        # Reads signed records only: no lock, so it also answers beside the worker.
+        channel = read(ETC / 'update.json', {}).get('channel')
+        if channel not in ('stable', 'beta'):
+            raise Failure('Installation requires a supported release channel')
+        args.arch_availability.mkdir(mode=0o700, exist_ok=True)
+        print(json.dumps(arch_availability(channel, args.arch_availability)), flush=True)
         return
     # The live desktop and another terminal must never prepare disks together.
     with LOCK.open('a') as operation:
@@ -2131,12 +2360,14 @@ def graphical_session(args, runner):
     """
     check_platform()
     while True:
+        problem = 'medium'
         try:
             source, revision, nar_hash, channel, label = resolve_source(args, runner)
+            problem = 'network'  # The medium is verified; only the connection can be missing now.
             ensure_network(runner)
             break
         except Failure as error:
-            event('preflight-error', message=str(error))
+            event('preflight-error', kind=problem, message=str(error))
             if ui_request().get('action') != 'retry':
                 raise Cancelled() from error
     defaults = read(ETC / 'installer-defaults.json')
@@ -2155,8 +2386,8 @@ def graphical_session(args, runner):
                 disk_guard({'disk': disk['path'], 'serial': disk_identity(disk)})
             except Failure as error:
                 reason = str(error)
-            choices.append({key: disk.get(key) for key in ('path', 'serial', 'model', 'size')} | {'identity': disk_identity(disk),
-                'available': not reason, 'reason': reason,
+            choices.append({key: disk.get(key) for key in ('path', 'serial', 'model', 'size', 'tran')} | {'identity': disk_identity(disk),
+                'available': not reason, 'reason': reason, 'parts': disk_parts(disk),
                 'filesystems': sorted({node.get('fstype') for node in disk.get('children', []) if node.get('fstype')})})
         event('ready', disks=choices, defaults=defaults, region=regions, layout=layout(),
               release=label, unreleased=not getattr(args, 'bundled_source', False), hardware=detect())
@@ -2188,6 +2419,7 @@ def graphical_session(args, runner):
             secret = request.get('secrets')
             if args.serial_console:
                 reviewed['serialConsole'] = True
+            STARTED['base'] = reviewed.get('base', 'nixos')
             event('started')
             if reviewed.get('base') == 'arch':
                 install_arch(reviewed, secret, run=runner, channel=channel)
@@ -2243,14 +2475,14 @@ if __name__ == '__main__':
         event('cancelled')
         print('\nInstallation cancelled. Nothing has been erased. You can restart with cybex install.')
     except (KeyboardInterrupt, EOFError):
-        event('error', message='Installation was interrupted. Review the private installation log before retrying.')
+        event('error', code='interrupted', message='Installation was interrupted. Review the private installation log before retrying.')
         print('\nInstallation interrupted. Review /run/cybexos-installer.log before retrying.', file=sys.stderr)
         sys.exit(130)
     except Exception as error:
         message = str(error).rstrip('.')
         if isinstance(error, CommandFailure):
             message = str(error).partition('. Use cybex update log')[0]
-        event('error', message=message, log='/run/cybexos-installer.log')
+        event('error', message=message, code=failure_code(error), log='/run/cybexos-installer.log')
         print(f'\nInstallation stopped: {message}.\nPrivate diagnostics: less /run/cybexos-installer.log', file=sys.stderr)
         if isinstance(error, DevelopmentMedia):
             print('This development medium installs only with explicit consent.\n'

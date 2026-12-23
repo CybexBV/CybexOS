@@ -12,9 +12,8 @@ Rectangle {
     // Shell sizes are shown at this fraction, so the text stays readable.
     readonly property real ratio: 0.72
     function shellPx(value) { return Kiosk.px(value * ratio); }
-    radius: Kiosk.px(12)
     color: Kiosk.bgDeep
-    border.width: Math.max(1, Kiosk.px(1))
+    border.width: Kiosk.hair
     border.color: Kiosk.line2
     clip: true
     Accessible.role: Accessible.Graphic
@@ -83,7 +82,7 @@ Rectangle {
         height: parent.height - y - parent.height * 0.08
         radius: Math.max(Kiosk.px(6), root.shellPx(Theme.panelRadius))
         color: Theme.panelSurface
-        border.width: Math.max(1, Kiosk.px(1))
+        border.width: Kiosk.hair
         border.color: Theme.stroke
         clip: true
         Column {
@@ -118,7 +117,7 @@ Rectangle {
         }
         Rectangle {
             x: side.width + Kiosk.px(14)
-            width: Math.max(1, Kiosk.px(1))
+            width: Kiosk.hair
             height: parent.height
             color: Theme.stroke
         }
@@ -207,7 +206,7 @@ Rectangle {
         height: toast.implicitHeight + Kiosk.px(16)
         radius: Math.max(Kiosk.px(6), root.shellPx(Theme.panelRadius))
         color: Theme.panelSurface
-        border.width: Math.max(1, Kiosk.px(1))
+        border.width: Kiosk.hair
         border.color: Theme.stroke
         Row {
             id: toast

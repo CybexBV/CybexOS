@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::lang::{t, tf};
 use tz::TimeZone;
 use unicode_normalization::UnicodeNormalization;
 
@@ -364,22 +365,20 @@ impl ZoneDb {
         let _ = y;
         let time = wall.rem_euclid(86_400);
         let amount = match diff.abs() {
-            3600 => "1 hour".to_string(),
-            seconds if seconds % 3600 == 0 => format!("{} hours", seconds / 3600),
-            seconds => format!("{} minutes", seconds / 60),
+            3600 => t("1 hour"),
+            seconds if seconds % 3600 == 0 => tf("{} hours", &[&(seconds / 3600).to_string()]),
+            seconds => tf("{} minutes", &[&(seconds / 60).to_string()]),
         };
-        Some(format!(
-            "Clocks go {} {amount} on {weekday} {d} {} at {:02}:{:02}",
-            if diff < 0 { "back" } else { "forward" },
-            MONTHS[(m - 1) as usize],
-            time / 3600,
-            time % 3600 / 60
-        ))
+        Some(tf(if diff < 0 { text!("Clocks go back {} on {} at {}") } else { text!("Clocks go forward {} on {} at {}") }, &[
+            &amount,
+            &format!("{} {d} {}", t(weekday), t(MONTHS[(m - 1) as usize])),
+            &format!("{:02}:{:02}", time / 3600, time % 3600 / 60),
+        ]))
     }
 }
 
-const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS: [&str; 7] = [text!("Sun"), text!("Mon"), text!("Tue"), text!("Wed"), text!("Thu"), text!("Fri"), text!("Sat")];
+const MONTHS: [&str; 12] = [text!("Jan"), text!("Feb"), text!("Mar"), text!("Apr"), text!("May"), text!("Jun"), text!("Jul"), text!("Aug"), text!("Sep"), text!("Oct"), text!("Nov"), text!("Dec")];
 
 /// Howard Hinnant's days-to-civil conversion.
 pub fn civil_from_days(z: i64) -> (i64, i64, i64) {

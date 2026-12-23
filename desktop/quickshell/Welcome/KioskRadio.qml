@@ -1,24 +1,22 @@
 import QtQuick
 
-// A 24 px radio mark: an empty ring, or an accent ring around an accent dot.
-// A dot, not a tick: a tick in a filled circle read as a checkbox, and the
-// guide's choices here are single (2026-11-24 review). Ticks stay for lists
-// where they confirm the chosen row. The empty ring keeps 3:1 against the
-// card, as the switch's off track does.
+// The installer's mark for the one choice taken (screens/system.slint): a
+// tick in an off-white disc, or an empty ring. The empty ring keeps 3:1
+// against the page, as the switch's off track does.
 Rectangle {
     property bool checked: false
-    implicitWidth: Kiosk.px(24)
+    property real designSize: 28
+    implicitWidth: Kiosk.px(designSize)
     implicitHeight: implicitWidth
     radius: width / 2
-    color: "transparent"
-    border.width: Math.max(1, Kiosk.px(checked ? 2 : 1.5))
+    color: checked ? Kiosk.accent : "transparent"
+    border.width: checked ? 0 : Math.max(1, Kiosk.px(2))
     border.color: checked ? Kiosk.accent : Kiosk.faint
-    Rectangle {
+    KioskIcon {
         anchors.centerIn: parent
         visible: parent.checked
-        width: Math.round(parent.width * 0.5)
-        height: width
-        radius: width / 2
-        color: Kiosk.accent
+        name: "check"
+        designSize: Math.round(parent.designSize * 0.6)
+        color: Kiosk.accentInk
     }
 }

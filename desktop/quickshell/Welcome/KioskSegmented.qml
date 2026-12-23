@@ -1,39 +1,37 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// A segmented choice in the installer's field style: a deep well holding
-// 36 px segments, the chosen one raised. Each segment is a tab stop.
-Rectangle {
+// A choice between a few words on one rule, which is lit under the chosen
+// word, as the step line is up to the current step. Each word is a tab stop.
+Item {
     id: root
     // [{ value, label, icon? }]
     property var model: []
     property string current: ""
     property string label: ""
     signal picked(string value)
-    implicitWidth: segments.implicitWidth + Kiosk.px(8) + border.width * 2
-    implicitHeight: Kiosk.px(44) + border.width * 2
-    radius: Kiosk.px(12)
-    color: Kiosk.bgDeep
-    border.width: Math.max(1, Kiosk.px(1))
-    border.color: Kiosk.line2
+    implicitWidth: segments.implicitWidth
+    implicitHeight: Kiosk.px(46)
     Accessible.role: Accessible.Grouping
     Accessible.name: label
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: Math.max(1, Kiosk.px(2))
+        color: Kiosk.line
+    }
     Row {
         id: segments
-        anchors.centerIn: parent
-        spacing: Kiosk.px(4)
+        height: parent.height
+        spacing: Kiosk.px(26)
         Repeater {
             model: root.model
-            delegate: Rectangle {
+            delegate: Item {
                 id: segment
                 required property var modelData
                 readonly property bool chosen: root.current === modelData.value
-                implicitWidth: segmentRow.implicitWidth + Kiosk.px(28)
-                height: Kiosk.px(36)
-                radius: Kiosk.px(9)
-                color: chosen ? Kiosk.card2 : "transparent"
-                border.width: chosen ? Math.max(1, Kiosk.px(1)) : 0
-                border.color: Kiosk.line2
+                implicitWidth: segmentRow.implicitWidth
+                height: parent.height
                 activeFocusOnTab: root.enabled && root.visible
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData.label
@@ -47,28 +45,38 @@ Rectangle {
                         event.accepted = true;
                     }
                 }
-                KioskFocusRing { visible: segment.activeFocus; gap: 2; baseRadius: segment.radius }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: Math.max(1, Kiosk.px(2))
+                    visible: segment.chosen
+                    color: Kiosk.ink
+                }
+                KioskFocusRing { visible: segment.activeFocus; gap: 6; baseRadius: Kiosk.px(4) }
                 Row {
                     id: segmentRow
                     anchors.centerIn: parent
-                    spacing: Kiosk.px(8)
+                    spacing: Kiosk.px(9)
                     KioskIcon {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !!segment.modelData.icon
                         name: segment.modelData.icon || ""
-                        designSize: 16
-                        color: segment.chosen ? Kiosk.ink : Kiosk.fog
+                        designSize: 20
+                        color: words.color
                     }
                     KioskText {
+                        id: words
                         anchors.verticalCenter: parent.verticalCenter
                         text: segment.modelData.label
-                        size: 14
+                        size: 19
                         font.weight: Font.Medium
-                        tone: segment.chosen ? "ink" : "fog"
+                        tone: segment.chosen || segmentMouse.containsMouse ? "ink" : "fog"
                     }
                 }
                 MouseArea {
+                    id: segmentMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.picked(segment.modelData.value)
                 }

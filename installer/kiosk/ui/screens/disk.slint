@@ -1,128 +1,90 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Store, DiskRow } from "../store.slint";
-import { Icon, SlotIcon, Lead, Btn, LinkButton, Card, Toggle, Row, Tag, KeyFocus, PressArea } from "../widgets.slint";
-import { Footer } from "shared.slint";
+import { Store, DiskPart } from "../store.slint";
+import { Icon, SlotIcon, Heading, Subject, LinkButton, Toggle } from "../widgets.slint";
+import { DiskCard } from "../details.slint";
+import { Next, Back, Note } from "shared.slint";
 
 // ── disk ─────────────────────────────────────────────────────────────────────
 
-// One disk, a radio button: exactly one is chosen. Screen readers hear its
-// name and size, whether it is chosen, and the line under its name.
-component DiskCard inherits Rectangle {
-    in property <DiskRow> data;
-    callback clicked;
-    property <bool> active: root.data.available && Store.sheet == "";
-    accessible-role: radio-button;
-    accessible-label: root.data.model + ", " + root.data.size;
-    accessible-description: root.data.path + " · " + (root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason);
-    accessible-checkable: true;
-    accessible-checked: root.data.selected;
-    accessible-enabled: root.active;
-    accessible-action-default => { if (root.active) { root.clicked(); } }
-    height: 96px;
-    border-radius: 18px;
-    background: Theme.card;
-    border-width: 1.5px;
-    border-color: root.data.selected ? Theme.accent : touch.has-hover && root.data.available ? Theme.line-2 : Theme.line;
-    opacity: root.data.available ? 1 : 0.55;
-    if root.data.selected: Rectangle {
-        x: -4px;
-        y: -4px;
-        width: parent.width + 8px;
-        height: parent.height + 8px;
+// What is on the disk now, and then Cybex OS over all of it: the off-white
+// sweeps in once when the disk is shown. Still, with Reduce motion.
+component Takeover inherits Rectangle {
+    in property <[DiskPart]> parts;
+    property <float> swept: Store.reduced-motion ? 1 : 0;
+    width: 836px;
+    height: 92px;
+    border-radius: 22px;
+    background: #26262b;
+    accessible-role: text;
+    accessible-label: "Cybex OS " + Store.disk-takes;
+    animate swept { duration: 1500ms; delay: 900ms; easing: cubic-bezier(0.6, 0, 0.2, 1); }
+    init => { if (!Store.reduced-motion) { self.swept = 1; } }
+    HorizontalLayout {
+        for part[i] in root.parts: cell := Rectangle {
+            horizontal-stretch: 0;
+            width: root.width * part.share;
+            // A thin cut before each part, away from the bar's round ends.
+            if cell.x > 40px && cell.x < root.width - 40px: Rectangle {
+                x: 0;
+                width: Theme.hair;
+                background: Theme.line-2;
+            }
+            if part.share > 0.12: HorizontalLayout {
+                padding-left: 28px;
+                spacing: 14px;
+                alignment: start;
+                Text {
+                    text: part.label;
+                    font-size: 23px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                }
+                if part.share > 0.3: Text {
+                    text: part.size;
+                    font-size: 23px;
+                    color: Theme.faint;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    cover := Rectangle {
+        visible: root.swept > 0;
+        x: 0;
+        width: max(44px, parent.width * root.swept);
         border-radius: 22px;
-        border-width: 3px;
-        border-color: #60a5fa1a;
-    }
-    Rectangle {
-        x: 22px;
-        width: 52px;
-        height: 52px;
-        border-radius: 14px;
-        background: Theme.bg-deep;
-        Icon {
-            d: root.data.removable ? Icons.usb : Icons.disk;
-            size: 26px;
-        }
-    }
-    VerticalLayout {
-        x: 92px;
-        width: parent.width - 92px - 200px;
-        alignment: center;
-        spacing: 6px;
-        Text {
-            text: root.data.model;
-            font-size: 19px;
-            font-weight: 700;
-            color: Theme.ink;
-            overflow: elide;
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            Tag { text: root.data.path; }
-            Text {
-                text: root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason;
-                color: root.data.available ? Theme.fog : Theme.amber;
-                font-size: 14px;
-                vertical-alignment: center;
-                overflow: elide;
+        background: Theme.ink;
+        Rectangle {
+            clip: true;
+            HorizontalLayout {
+                x: 0;
+                width: root.width;
+                padding-left: 28px;
+                spacing: 14px;
+                alignment: start;
+                Text {
+                    text: "Cybex OS";
+                    font-size: 23px;
+                    font-weight: 700;
+                    color: Theme.accent-ink;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Store.disk-takes;
+                    font-size: 23px;
+                    color: Theme.line-2;
+                    vertical-alignment: center;
+                }
             }
         }
-        if Store.show-all-disks: Text {
-            text: "serial " + root.data.serial;
-            font-family: Theme.mono;
-            font-size: 12px;
-            color: Theme.faint;
-            overflow: elide;
-        }
     }
-    Text {
-        x: parent.width - 210px;
-        width: 150px;
-        text: root.data.size;
-        font-size: 26px;
-        font-weight: 700;
-        letter-spacing: -0.5px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
+    if root.swept > 0 && root.swept < 1: Rectangle {
+        x: cover.width - 24px;
+        y: 0;
+        width: 7px;
         height: parent.height;
-        color: Theme.ink;
-    }
-    Rectangle {
-        x: parent.width - 46px;
-        width: 24px;
-        height: 24px;
-        border-radius: 12px;
-        border-width: root.data.selected ? 0px : 1.5px;
-        border-color: Theme.line-2;
-        background: root.data.selected ? Theme.accent : transparent;
-        if root.data.selected: Icon {
-            d: Icons.check;
-            tint: Theme.accent-ink;
-            size: 14px;
-        }
-    }
-    if disk-focus.ring: Rectangle {
-        x: -3px; y: -3px;
-        width: parent.width + 6px; height: parent.height + 6px;
-        border-radius: 21px;
-        border-width: 2px; border-color: Theme.accent;
-    }
-    disk-focus := KeyFocus {
-        enabled: root.active;
-        key-pressed(event) => {
-            if (event.text == Key.Return || event.text == " ") {
-                if (!event.repeat) { root.clicked(); }
-                return accept;
-            }
-            return reject;
-        }
-    }
-    touch := PressArea {
-        enabled: root.active;
-        mouse-cursor: pointer;
-        clicked => { disk-focus.focus(); root.clicked(); }
+        background: Theme.red;
     }
 }
 
@@ -135,11 +97,11 @@ export component DiskScreen inherits Rectangle {
         key-pressed(event) => {
             if (Store.sheet != "") { return reject; }
             if (!event.repeat && event.text == Key.Return && Store.disk-chosen) {
-                Store.navigate("account");
+                Store.finish-step("account");
                 return accept;
             }
             if (event.text == Key.Escape) {
-                Store.navigate("system");
+                Store.go-back("system");
                 return accept;
             }
             if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
@@ -148,182 +110,156 @@ export component DiskScreen inherits Rectangle {
             }
             return reject;
         }
-        Text {
-            x: 64px;
-            y: 100px;
-            text: "Where should Cybex OS live?";
-            font-size: 40px;
-            font-weight: 700;
-            letter-spacing: -1px;
-            color: Theme.ink;
+        Subject {
+            x: 56px;
+            y: 172px;
+            text: @tr("Where should Cybex OS live?");
         }
-        Lead {
-            x: 64px;
-            y: 156px;
-            width: 700px;
-            text: "Cybex OS uses the whole disk. You'll review everything before anything is erased.";
-        }
-        VerticalLayout {
-            x: 64px;
-            y: 214px;
-            width: 740px;
-            spacing: 12px;
-            alignment: start;
-            for disk in Store.disks: DiskCard {
-                data: disk;
-                clicked => { Store.choose-disk(disk.path); }
-            }
-            if Store.disks.length == 0: Text {
-                text: "No installation disk was found. Connect a writable disk of at least " + Store.minimum-gib + " GiB, then refresh.";
-                color: Theme.amber;
-                font-size: 16px;
-                wrap: word-wrap;
+        if Store.disk-chosen: Rectangle {
+            Heading {
+                x: 46px;
+                y: 216px;
+                width: 900px;
+                lines: [Store.disk-size];
             }
             HorizontalLayout {
+                x: 56px;
+                y: 372px;
+                height: 34px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: Store.disk-name;
+                    font-size: 25px;
+                    font-weight: 500;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Store.disk-bus;
+                    font-size: 25px;
+                    color: Theme.faint;
+                    vertical-alignment: center;
+                }
+            }
+            Takeover {
+                x: 56px;
+                y: 452px;
+                parts: Store.disk-parts;
+            }
+            HorizontalLayout {
+                x: 56px;
+                y: 574px;
+                height: 40px;
                 spacing: 18px;
                 alignment: start;
-                height: 34px;
-                more := Row {
-                    row-height: 34px;
-                    accessible-label: more-text.text;
-                    accessible-expandable: true;
-                    accessible-expanded: Store.show-all-disks;
-                    clicked => { Store.toggle-all-disks(); }
-                    width: more-row.preferred-width;
-                    more-row := HorizontalLayout {
-                        spacing: 6px;
-                        SlotIcon {
-                            d: Store.show-all-disks ? "M 5 9 L 12 16 L 19 9" : Icons.right;
-                            size: 16px;
-                        }
-                        more-text := Text {
-                            text: Store.show-all-disks ? "Fewer details" : Store.hidden-disks > 0 ? "More options · serial numbers and " + (Store.hidden-disks == 1 ? "1 disk" : Store.hidden-disks + " disks") + " that can't be used" : "More options · serial numbers";
-                            color: Theme.fog;
-                            font-size: 15px;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-                if Store.show-all-disks: LinkButton {
-                    text: "Refresh disks";
-                    vertical-alignment: center;
-                    clicked => { Store.rescan(); }
-                }
-            }
-            if Store.disk-error != "": Text {
-                text: Store.disk-error;
-                color: Theme.red;
-                font-size: 14px;
-                wrap: word-wrap;
-            }
-        }
-        Card {
-            x: 840px;
-            y: 214px;
-            width: 376px;
-            height: options.preferred-height;
-            options := VerticalLayout {
-                alignment: start;
-                Rectangle {
-                    height: enc-text.preferred-height + 40px;
-                    SlotIcon {
-                        x: 22px;
-                        d: Icons.lock;
-                        size: 22px;
-                    }
-                    enc-text := VerticalLayout {
-                        x: 60px;
-                        width: parent.width - 60px - 84px;
-                        alignment: center;
-                        spacing: 4px;
-                        Text {
-                            text: "Encrypt the disk";
-                            font-size: 17px;
-                            font-weight: 700;
-                            color: Theme.ink;
-                        }
-                        Text {
-                            text: Store.encrypted ? "Recommended. Your password unlocks Cybex OS at startup. Without encryption, anyone holding the disk can read your files." : "Off: anyone holding this disk can read your files. Your password is still required to sign in.";
-                            font-size: 14px;
-                            color: Store.encrypted ? Theme.fog : Theme.amber;
-                            wrap: word-wrap;
-                        }
-                    }
+                VerticalLayout {
+                    alignment: center;
                     Toggle {
-                        x: parent.width - 70px;
-                        label: "Encrypt the disk";
+                        large: true;
+                        label: @tr("Lock it with my password");
                         on: Store.encrypted;
                         toggled => { Store.toggle-encrypted(); }
                     }
                 }
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
+                Text {
+                    text: @tr("Lock it with my password");
+                    font-size: 19px;
+                    font-weight: 500;
+                    color: Theme.ink;
+                    vertical-alignment: center;
                 }
-                Rectangle {
-                    height: layout-text.preferred-height + 36px;
-                    SlotIcon {
-                        x: 22px;
-                        d: Icons.disk;
-                        size: 22px;
+                Text {
+                    text: Store.encrypted ? @tr("If it's stolen, your files stay private") : @tr("Anyone with this disk can read it");
+                    font-size: 19px;
+                    color: Store.encrypted ? Theme.faint : Theme.amber;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                x: 56px;
+                y: 634px;
+                height: 34px;
+                spacing: 30px;
+                alignment: start;
+                if Store.other-disks == 1: LinkButton {
+                    text: @tr("Use the {} instead", Store.other-disk);
+                    vertical-alignment: center;
+                    clicked => { Store.choose-disk(Store.other-disk-path); }
+                }
+                if Store.other-disks > 1: LinkButton {
+                    text: @tr("Choose another disk");
+                    vertical-alignment: center;
+                    clicked => { Store.open-sheet("disks"); }
+                }
+                LinkButton {
+                    text: @tr("Details");
+                    vertical-alignment: center;
+                    clicked => { Store.open-sheet("disks"); }
+                }
+            }
+        }
+        // Several disks and none chosen yet, or none at all.
+        if !Store.disk-chosen: Rectangle {
+            Heading {
+                x: 50px;
+                y: 222px;
+                width: 900px;
+                size: 96px;
+                lines: [Store.disks.length == Store.hidden-disks ? @tr("No disk found.") : @tr("Pick a disk.")];
+            }
+            VerticalLayout {
+                x: 56px;
+                y: 330px;
+                width: 740px;
+                alignment: start;
+                for disk[i] in Store.disks: VerticalLayout {
+                    if i < 3 && disk.available: DiskCard {
+                        plain: true;
+                        data: disk;
+                        clicked => { Store.choose-disk(disk.path); }
                     }
-                    layout-text := VerticalLayout {
-                        x: 60px;
-                        width: parent.width - 80px;
-                        alignment: center;
-                        spacing: 4px;
-                        Text {
-                            text: "Layout";
-                            font-size: 17px;
-                            font-weight: 700;
-                            color: Theme.ink;
-                        }
-                        // Plain words first; the partition table follows in
-                        // smaller mono for those who want it (2026-11-24 review).
-                        Text {
-                            text: Store.encrypted ? "Encrypted whole-disk install" : "Whole-disk install, not encrypted";
-                            font-size: 15px;
-                            color: Theme.ink;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: "A " + Store.esp-gib + " GiB startup partition, then the rest of the disk" + (Store.encrypted ? ", encrypted." : ".");
-                            font-size: 14px;
-                            color: Theme.fog;
-                            wrap: word-wrap;
-                        }
-                        Rectangle { height: 2px; }
-                        Text {
-                            text: "GPT · " + Store.esp-gib + " GiB EFI system (FAT32)\nrest: " + (Store.arch ? "Btrfs snapshots" : "ext4") + (Store.encrypted ? " inside LUKS2" : "");
-                            font-family: Theme.mono;
-                            font-size: 12px;
-                            color: Theme.faint;
-                        }
-                        Text {
-                            text: "Set by the release. Minimum disk " + Store.minimum-gib + " GiB.";
-                            font-size: 13px;
-                            color: Theme.faint;
-                            wrap: word-wrap;
-                        }
+                }
+                if Store.disks.length == Store.hidden-disks: Text {
+                    text: @tr("Connect a disk of at least {} GiB that can be erased, then search again.", Store.minimum-gib);
+                    color: Theme.fog;
+                    font-size: 22px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    height: 40px;
+                    spacing: 30px;
+                    alignment: start;
+                    LinkButton {
+                        text: @tr("Search again");
+                        vertical-alignment: center;
+                        clicked => { Store.rescan(); }
+                    }
+                    if Store.hidden-disks > 0 || Store.disks.length > 3: LinkButton {
+                        text: @tr("All disks");
+                        vertical-alignment: center;
+                        clicked => { Store.open-sheet("disks"); }
                     }
                 }
             }
         }
-        Footer {
-            note: "Nothing is erased until you confirm on the review page.";
-            note-icon: Icons.shield;
-            back => { Store.navigate("system"); }
-            Btn {
-                x: 1216px - self.width;
-                y: 18px;
-                kind: "primary";
-                text: "Continue";
-                icon: Icons.right;
-                icon-right: true;
-                enabled: Store.disk-chosen;
-                clicked => { Store.navigate("account"); }
-            }
+        if Store.disk-error != "": Text {
+            x: 56px;
+            y: 678px;
+            width: 900px;
+            text: Store.disk-error;
+            color: Theme.amber;
+            font-size: 17px;
+            overflow: elide;
         }
+        Next {
+            to: "account";
+            ready: Store.disk-chosen;
+        }
+        Back { clicked => { Store.go-back("system"); } }
     }
+    // Enter, Escape and the arrows work again once a sheet is gone.
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

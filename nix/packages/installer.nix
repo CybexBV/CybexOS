@@ -9,6 +9,8 @@
 # share/cybexos-installer/software: the release's software catalogue and app
 #   icons for the Software step. The service reads the catalogue and gives
 #   the screen each icon's path.
+# share/cybexos-installer/art: the ready-made pictures of the X and the base
+#   systems' logos (installer/kiosk/art has what they are made from).
 { lib, stdenvNoCC, rustPlatform, source, python3, makeWrapper, callPackage, pkg-config,
   fontconfig, libinput, libxkbcommon, udev, seatd, networkmanager, coreutils, iproute2, iw,
   kbd, util-linux, systemd, pciutils, tzdata, makeFontsConf, dejavu_fonts }:
@@ -18,7 +20,8 @@ let
   kioskSource = builtins.path {
     name = "cybexos-installer-kiosk-source";
     path = source + "/installer/kiosk";
-    filter = path: type: !(type == "directory" && baseNameOf path == "target");
+    # The pictures behind the screens are files beside the program.
+    filter = path: type: !(type == "directory" && builtins.elem (baseNameOf path) [ "target" "art" ]);
   };
   screen = rustPlatform.buildRustPackage {
     pname = "cybexos-installer-screen";
@@ -66,7 +69,7 @@ in stdenvNoCC.mkDerivation {
     inherit lib source;
     paths = [ "installer/cybexos-installerd" "desktop/quickshell/scripts/network-tool.py"
               "desktop/software/catalogue.json" "desktop/software/icons"
-              "desktop/software/marks/THIRD_PARTY_LICENSES.md" ];
+              "desktop/software/marks/THIRD_PARTY_LICENSES.md" "installer/kiosk/assets/art" ];
   };
   nativeBuildInputs = [ makeWrapper ];
   dontBuild = true;
@@ -76,10 +79,12 @@ in stdenvNoCC.mkDerivation {
     cp desktop/quickshell/scripts/network-tool.py $out/libexec/network-tool.py
     cp -r desktop/software/catalogue.json desktop/software/icons $out/share/cybexos-installer/software/
     cp desktop/software/marks/THIRD_PARTY_LICENSES.md $out/share/cybexos-installer/software/
+    cp -r installer/kiosk/assets/art $out/share/cybexos-installer/art
     patchShebangs $out/libexec
     makeWrapper ${screen}/bin/cybexos-installer $out/bin/cybexos-installer \
       --set-default FONTCONFIG_FILE ${fonts} \
-      --set-default CYBEXOS_INSTALLER_ZOOM auto
+      --set-default CYBEXOS_INSTALLER_ZOOM auto \
+      --set-default CYBEXOS_INSTALLER_ART $out/share/cybexos-installer/art
     makeWrapper ${python}/bin/python3 $out/bin/cybexos-installerd \
       --add-flags "-B $out/libexec/cybexos-installerd" \
       --prefix PYTHONPATH : ${updater}/lib \

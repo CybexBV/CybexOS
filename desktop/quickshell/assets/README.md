@@ -17,6 +17,14 @@ The shell chooses icons by semantic role:
 see [nerd-icons/README.md](nerd-icons/README.md) for the pinned list and its
 regeneration.
 
+`x-start.webp` and `x-done.webp` are the installer's X, which the welcome
+guide shows on Hello and Ready (`Welcome/KioskArt.qml`): the red arm lit, and
+the whole X lit. They are `installer/kiosk/assets/art/start.webp` and
+`done.webp` scaled from 2880×1800 to 1920×1200 (Pillow, Lanczos, WebP quality
+90, method 6); `installer/kiosk/art/README.md` says how those are rendered.
+Scale them again when the installer's change. Reading WebP takes Qt's image
+formats, which both desktop packages bring.
+
 Online-account providers are the one exception to the allow-list:
 `Settings/AccountLogo.qml` draws the official marks GNOME Online Accounts
 itself installs into the icon theme (`goa-account-google`, `-ms365`,

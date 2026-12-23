@@ -1,11 +1,101 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store } from "../store.slint";
-import { Kicker, Heading, Lead, Btn, Card, Field } from "../widgets.slint";
-import { ListArea } from "../sheets.slint";
-import { Pick, CheckLine, Status } from "shared.slint";
+import { SlotIcon, Heading, Btn, LinkButton, Field, Toggle, Row, KeyFocus } from "../widgets.slint";
+import { Note, Strip } from "shared.slint";
 
-// ── welcome ──────────────────────────────────────────────────────────────────
+// ── start ────────────────────────────────────────────────────────────────────
+
+// The computer's own networks, on the screen itself: a laptop without a cable
+// is not a fault, it only has one step more.
+component Networks inherits VerticalLayout {
+    alignment: start;
+    for network[i] in Store.wifi: VerticalLayout {
+        // The strongest few; the network sheet has them all.
+        if i < 4 && (Store.wifi-selected < 0 || Store.wifi-selected == i || i < 3): Row {
+            row-height: 58px;
+            accessible-label: network.ssid;
+            accessible-description: network.secure ? @tr("Secured") : @tr("Open");
+            selected: false;
+            clicked => { Store.wifi-select(i); }
+            HorizontalLayout {
+                spacing: 18px;
+                SlotIcon {
+                    d: Icons.wifi;
+                    size: 22px;
+                    tint: Store.wifi-selected == i ? Theme.ink : Theme.fog;
+                }
+                Text {
+                    text: network.ssid;
+                    font-size: 25px;
+                    font-weight: Store.wifi-selected == i ? 700 : 400;
+                    color: Store.wifi-selected == i ? Theme.ink : Theme.fog;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if network.secure && Store.wifi-selected != i: SlotIcon {
+                    d: Icons.lock;
+                    size: 18px;
+                    tint: Theme.faint;
+                }
+            }
+        }
+        if Store.wifi-selected == i && !network.connected: VerticalLayout {
+            padding-left: 40px;
+            padding-bottom: 12px;
+            spacing: 14px;
+            if network.enterprise: identity := Field {
+                plain: true;
+                label: @tr("Username for {}", network.ssid);
+                placeholder: @tr("Username");
+                size: 21px;
+                height: 46px;
+                text <=> Store.wifi-identity;
+            }
+            HorizontalLayout {
+                spacing: 22px;
+                if network.secure: secret := Field {
+                    plain: true;
+                    label: @tr("Password for {}", network.ssid);
+                    placeholder: @tr("Password");
+                    password: true;
+                    size: 24px;
+                    text <=> Store.wifi-secret;
+                    accepted => { Store.wifi-connect(i, Store.wifi-secret, Store.wifi-identity); }
+                    init => { self.focus-input(); }
+                }
+                Btn {
+                    kind: "primary";
+                    height: 54px;
+                    text: Store.net-busy ? @tr("Joining…") : @tr("Join");
+                    enabled: !Store.net-busy;
+                    clicked => { Store.wifi-connect(i, Store.wifi-secret, Store.wifi-identity); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                height: 40px;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    Toggle {
+                        large: true;
+                        label: @tr("Keep this network after installing");
+                        on: Store.keep-network;
+                        toggled => { Store.toggle-keep-network(); }
+                    }
+                }
+                Text {
+                    text: @tr("Keep it after installing");
+                    font-size: 18px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
 
 export component WelcomeScreen inherits Rectangle {
     width: 1280px;
@@ -26,142 +116,145 @@ export component WelcomeScreen inherits Rectangle {
             }
             return reject;
         }
-        VerticalLayout {
-            x: 64px;
-            y: 132px;
-            width: 600px;
-            alignment: start;
-            Kicker {
-                text: Store.version == "" ? "FRESH INSTALLATION" : "FRESH INSTALLATION · " + Store.version;
-                color: Theme.accent;
+        if !Store.needs-network: Rectangle {
+            Heading {
+                x: 48px;
+                y: 296px;
+                width: 800px;
+                lines: [@tr("Make it"), @tr("yours.")];
             }
-            Rectangle { height: 14px; }
-            Heading { text: "Let's make this\ncomputer yours."; }
-            Rectangle { height: 14px; }
-            Lead { text: "Four short steps, then a review. Your disks stay untouched until you confirm."; }
-            Rectangle { height: 30px; }
-            Pick {
-                label: "LANGUAGE";
-                name: "Language";
-                value: Store.language-name;
-                clicked => { Store.open-sheet("language"); }
-            }
-            Rectangle { height: 10px; }
-            Pick {
-                label: "KEYBOARD";
-                name: "Keyboard layout";
-                value: Store.layout-name;
-                clicked => { Store.open-sheet("keyboard"); }
-            }
-            Rectangle { height: 10px; }
-            Field {
-                label: "Keyboard test";
-                placeholder: "Type here to test your keyboard";
-            }
-            Rectangle { height: 28px; }
-            if Store.development: Rectangle {
-                height: dev-text.preferred-height + 34px;
-                border-radius: 14px;
-                background: Theme.amber-tint;
-                border-width: 1px;
-                border-color: #f2c14e4d;
-                dev-text := Text {
-                    x: 18px;
-                    width: parent.width - 36px;
-                    text: Store.development-message;
-                    color: Theme.amber;
-                    font-size: 15px;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
-            }
-            if Store.development: Rectangle { height: 16px; }
-            if Store.preflight-error != "": Text {
-                text: Store.preflight-error;
-                color: Theme.red;
-                font-size: 15px;
-                wrap: word-wrap;
-            }
-            if Store.preflight-error != "": Rectangle { height: 16px; }
             HorizontalLayout {
-                spacing: 14px;
+                x: 56px;
+                y: 606px;
+                height: 68px;
+                spacing: 32px;
                 alignment: start;
                 if Store.development: Btn {
                     kind: "primary";
-                    text: "Use this test build";
+                    text: @tr("Use this test build");
                     clicked => { Store.accept-development(); }
                 }
-                if !Store.development: Btn {
+                if !Store.development && Store.preflight-error == "": Btn {
                     kind: "primary";
-                    text: "Get started";
+                    text: @tr("Start");
                     icon: Icons.right;
                     icon-right: true;
                     enabled: Store.can-start;
                     clicked => { Store.start(); }
                 }
-                if Store.offline || Store.preflight-error != "": Btn {
-                    text: "Connect to Wi-Fi";
-                    icon: Icons.wifi;
-                    clicked => { Store.open-sheet("wifi"); }
-                }
                 if Store.preflight-error != "": Btn {
-                    text: "Retry";
+                    kind: "primary";
+                    text: @tr("Try again");
                     icon: Icons.refresh;
                     clicked => { Store.retry(); }
                 }
+                LinkButton {
+                    text: Store.language-name;
+                    accessible-label: @tr("Language: {}", Store.language-name);
+                    vertical-alignment: center;
+                    font-size: 19px;
+                    clicked => { Store.open-sheet("language"); }
+                }
+                LinkButton {
+                    text: @tr("{} keyboard", Store.layout-code);
+                    accessible-label: @tr("Keyboard layout: {}", Store.layout-name);
+                    vertical-alignment: center;
+                    font-size: 19px;
+                    clicked => { Store.open-sheet("keyboard"); }
+                }
+            }
+            if Store.development || Store.preflight-error != "": Text {
+                x: 56px;
+                y: 120px;
+                width: 580px;
+                text: Store.preflight-error != "" ? Store.preflight-error : Store.development-message;
+                color: Theme.amber;
+                font-size: 19px;
+                wrap: word-wrap;
+            }
+            Strip {
+                Note {
+                    icon: Store.busy ? "" : Store.check-line == "" ? Icons.check : Icons.alert;
+                    tone: Store.busy || Store.check-line == "" ? Theme.fog : Theme.amber;
+                    text: Store.busy ? @tr("Checking this computer…") : Store.check-line == "" ? @tr("This computer is ready") : Store.check-line;
+                }
+                LinkButton {
+                    text: @tr("System check");
+                    quiet: true;
+                    horizontal-stretch: 0;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                    clicked => { Store.open-sheet("checks"); }
+                }
+                Text {
+                    text: Store.version == "" ? @tr("Nothing is erased until you say so") : @tr("Cybex OS {} · Nothing is erased until you say so", Store.version);
+                    font-size: 17px;
+                    color: Theme.faint;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
             }
         }
-        // Level with the column's first line. Tall enough for every check
-        // without scrolling; it scrolls only past the canvas's bottom margin.
-        Card {
-            x: 704px;
-            y: 132px;
-            width: 512px;
-            height: min(checks.preferred-height, 800px - 132px - 64px);
-            ListArea {
-              width: parent.width;
-              height: parent.height;
-              content-height: checks.preferred-height;
-              checks := VerticalLayout {
-                width: parent.width;
-                padding-left: 24px;
-                padding-right: 24px;
-                padding-top: 16px;
-                alignment: start;
-                HorizontalLayout {
-                    height: 30px;
-                    Kicker {
-                        text: "SYSTEM CHECK";
-                        vertical-alignment: center;
-                    }
-                    Status {
-                        state: Store.check-state;
-                        text: Store.check-summary;
-                    }
+        if Store.needs-network: Rectangle {
+            Heading {
+                x: 50px;
+                y: 140px;
+                width: 800px;
+                size: 112px;
+                lines: [@tr("Get online"), @tr("first.")];
+            }
+            Networks {
+                x: 56px;
+                y: 378px;
+                width: 500px;
+            }
+            if Store.wifi.length == 0: Text {
+                x: 56px;
+                y: 392px;
+                width: 500px;
+                text: Store.net-busy ? @tr("Looking for networks…") : Store.wifi-device ? @tr("No Wi-Fi network in reach.") : @tr("This computer has no Wi-Fi the installer can use. Plug in a cable.");
+                font-size: 22px;
+                color: Theme.fog;
+                wrap: word-wrap;
+            }
+            if Store.net-error != "": Text {
+                x: 96px;
+                y: 640px;
+                width: 480px;
+                text: Store.net-error;
+                font-size: 17px;
+                color: Theme.amber;
+                wrap: word-wrap;
+            }
+            Strip {
+                Text {
+                    text: @tr("Or plug in a cable. It connects by itself.");
+                    font-size: 17px;
+                    color: Theme.fog;
+                    vertical-alignment: center;
                 }
-                for check[i] in Store.checks: CheckLine {
-                    data: check;
-                    first: i == 0;
+                LinkButton {
+                    text: Store.net-busy ? @tr("Searching…") : @tr("Search again");
+                    enabled: !Store.net-busy;
+                    quiet: true;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                    clicked => { Store.network-refresh(); }
                 }
-                Rectangle {
-                    height: 50px;
-                    Rectangle {
-                        y: 0;
-                        height: 1px;
-                        background: Theme.line;
-                    }
-                    Text {
-                        text: "Checks run again right before the disk is erased.";
-                        color: Theme.faint;
-                        font-size: 13px;
-                        x: 0;
-                        vertical-alignment: center;
-                        height: parent.height;
-                    }
+                LinkButton {
+                    text: @tr("More networks");
+                    quiet: true;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                    clicked => { Store.open-sheet("wifi"); }
                 }
-              }
+                Rectangle { horizontal-stretch: 1; }
             }
         }
     }
+    // Enter, Escape and the arrows work again once a sheet is gone.
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

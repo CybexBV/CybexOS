@@ -2,18 +2,6 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store } from "store.slint";
 
-// Both logos stay in their own colours. The parent radio button names
-// the system and shows the selection separately.
-export component SystemLogo inherits Image {
-    in property <string> base;
-    in property <length> size;
-    width: root.size;
-    height: root.size;
-    source: root.base == "arch" ? @image-url("../assets/arch-linux.svg") : @image-url("../assets/nixos.svg");
-    image-fit: contain;
-    accessible-role: none;
-}
-
 export component Icon inherits Path {
     in property <string> d;
     in property <brush> tint: Theme.fog;
@@ -61,20 +49,34 @@ export component Kicker inherits Text {
     color: Theme.fog;
 }
 
-export component Heading inherits Text {
-    font-family: Theme.sans;
-    font-weight: 700;
-    font-size: 50px;
-    letter-spacing: -1.2px;
-    color: Theme.ink;
-    wrap: word-wrap;
+// The one big line of a screen.
+// Slint has no line height, so every line is a text of its own; the lines sit
+// 0.86 of the size apart, and `y` is the top of that tight first line.
+export component Heading inherits Rectangle {
+    in property <[string]> lines;
+    in property <length> size: 156px;
+    height: root.lines.length * root.size * 0.86;
+    accessible-role: text;
+    accessible-label: root.lines.length > 1 ? root.lines[0] + " " + root.lines[1] : root.lines[0];
+    for line[i] in root.lines: Text {
+        x: 0;
+        y: (i * 0.86 - 0.208) * root.size;
+        width: root.width;
+        text: line;
+        font-family: Theme.sans;
+        font-weight: 700;
+        font-size: root.size;
+        letter-spacing: root.size * -0.05;
+        color: Theme.ink;
+        overflow: elide;
+        accessible-role: none;
+    }
 }
 
-export component Lead inherits Text {
-    font-family: Theme.sans;
-    font-size: 19px;
+// The question or subject above it.
+export component Subject inherits Text {
+    font-size: 24px;
     color: Theme.fog;
-    wrap: word-wrap;
 }
 
 // Keyboard focus for a custom control. Its ring shows only while the person
@@ -110,22 +112,20 @@ export component Btn inherits Rectangle {
     in property <bool> keyboard-focus: true;
     in property <string> text;
     in property <string> icon;
-    in property <string> kind: "ghost";   // ghost, primary, danger
+    in property <string> kind: "ghost";   // ghost, primary
     in property <bool> enabled: true;
     in property <bool> small;
     in property <bool> icon-right;
     callback clicked;
     property <bool> active: root.enabled && (root.in-sheet || Store.sheet == "");
-    property <length> pad: root.small ? 14px : 26px;
-    property <color> ink: root.kind == "ghost" ? Theme.ink : Theme.accent-ink;
-    height: root.small ? 38px : 52px;
+    property <length> pad: root.small ? 18px : 34px;
+    property <color> ink: !root.enabled ? Theme.faint : root.kind == "ghost" ? Theme.ink : Theme.accent-ink;
+    height: root.small ? 40px : 68px;
     width: row.preferred-width + 2 * root.pad;
-    border-radius: root.small ? 10px : 12px;
-    background: root.kind == "primary" ? Theme.accent : root.kind == "danger" ? Theme.red : transparent;
-    border-width: 1px;
-    border-color: root.kind == "primary" ? Theme.accent : root.kind == "danger" ? Theme.red
-        : (touch.has-hover || focus.ring) && root.enabled ? Theme.fog : Theme.line-2;
-    opacity: root.enabled ? 1 : 0.35;
+    border-radius: self.height / 2;
+    background: root.kind == "primary" && root.enabled ? (touch.has-hover && root.enabled ? #ffffff : Theme.accent) : Theme.card-2;
+    border-width: root.kind == "primary" ? 0px : Theme.hair;
+    border-color: (touch.has-hover || focus.ring) && root.enabled ? Theme.fog : Theme.line;
     if focus.ring: Rectangle {
         x: -4px;
         y: -4px;
@@ -143,17 +143,19 @@ export component Btn inherits Rectangle {
         alignment: center;
         if root.icon != "" && !root.icon-right: SlotIcon {
             d: root.icon;
+            size: root.small ? 18px : 23px;
             tint: root.ink;
         }
         if root.text != "": Text {
             text: root.text;
             color: root.ink;
-            font-size: root.small ? 14px : 17px;
+            font-size: root.small ? 15px : 21px;
             font-weight: root.small ? 500 : 700;
             vertical-alignment: center;
         }
         if root.icon != "" && root.icon-right: SlotIcon {
             d: root.icon;
+            size: root.small ? 18px : 23px;
             tint: root.ink;
         }
     }
@@ -182,6 +184,8 @@ export component Btn inherits Rectangle {
 
 export component LinkButton inherits Text {
     in property <bool> enabled: true;
+    // Without the rule under it: Back, which has a place of its own.
+    in property <bool> quiet;
     in property <bool> in-sheet;
     in property <bool> keyboard-focus: true;
     callback clicked;
@@ -190,14 +194,22 @@ export component LinkButton inherits Text {
     accessible-label: root.text;
     accessible-enabled: root.active;
     accessible-action-default => { if (root.active) { root.clicked(); } }
-    color: Theme.accent;
-    font-size: 14px;
+    color: root.quiet && !touch.has-hover ? Theme.faint : Theme.ink;
+    font-size: 18px;
     font-weight: 500;
+    opacity: root.enabled ? 1 : 0.45;
+    if !root.quiet: Rectangle {
+        x: parent.horizontal-alignment == TextHorizontalAlignment.right ? parent.width - self.width : 0;
+        y: (parent.height + parent.preferred-height) / 2 + 1px;
+        width: min(parent.width, parent.preferred-width);
+        height: max(1phx, 1.5px);
+        background: touch.has-hover && root.active ? Theme.ink : Theme.line-2;
+    }
     if focus.ring: Rectangle {
         x: -3px;
         y: -3px;
         width: parent.width + 6px;
-        height: parent.height + 6px;
+        height: parent.height + 8px;
         border-radius: 8px;
         border-width: 2px;
         border-color: Theme.accent;
@@ -231,35 +243,33 @@ export component Chip inherits Rectangle {
     in property <bool> warn;
     in property <bool> enabled: true;
     callback clicked;
+    // On Review the red arm is behind them: ink reads there, fog does not.
     property <bool> active: root.enabled && (root.in-sheet || Store.sheet == "");
     accessible-role: button;
     accessible-label: root.name != "" ? root.name : root.text;
     accessible-enabled: root.active;
     accessible-action-default => { if (root.active) { root.clicked(); } }
     height: 36px;
-    width: root.text == "" ? 36px : row.preferred-width + 28px;
-    border-radius: 18px;
-    background: Theme.card;
-    border-width: 1px;
-    border-color: root.warn ? #f2c14e66 : touch.has-hover ? Theme.line-2 : Theme.line;
+    width: row.preferred-width + 12px;
+    border-radius: 10px;
     opacity: root.enabled ? 1 : 0.55;
     row := HorizontalLayout {
-        x: root.text == "" ? (parent.width - self.preferred-width) / 2 : 14px;
+        x: 6px;
         width: self.preferred-width;
-        spacing: 8px;
+        spacing: 9px;
         alignment: center;
         height: parent.height;
         SlotIcon {
             d: root.icon;
-            size: 16px;
-            tint: root.warn ? Theme.amber : touch.has-hover ? Theme.ink : Theme.fog;
+            size: 22px;
+            tint: root.warn ? Theme.amber : touch.has-hover || Store.screen == "review" ? Theme.ink : Theme.fog;
         }
         if root.text != "": Text {
-            max-width: 128px;
+            max-width: 168px;
             overflow: elide;
             text: root.text;
-            font-size: 14px;
-            color: root.warn ? Theme.amber : touch.has-hover ? Theme.ink : Theme.fog;
+            font-size: 16px;
+            color: root.warn ? Theme.amber : touch.has-hover || Store.screen == "review" ? Theme.ink : Theme.fog;
             vertical-alignment: center;
         }
     }
@@ -268,7 +278,7 @@ export component Chip inherits Rectangle {
         y: -3px;
         width: parent.width + 6px;
         height: parent.height + 6px;
-        border-radius: 21px;
+        border-radius: 13px;
         border-width: 2px;
         border-color: Theme.accent;
     }
@@ -292,7 +302,7 @@ export component Chip inherits Rectangle {
 
 export component Card inherits Rectangle {
     background: Theme.card;
-    border-width: 1px;
+    border-width: Theme.hair;
     border-color: Theme.line;
     border-radius: 18px;
 }
@@ -310,48 +320,64 @@ export component Field inherits Rectangle {
     in property <bool> bad;
     in property <length> right-inset: 0px;
     in property <bool> enabled: true;
+    // On a screen a field is only its text and a rule under it.
+    in property <bool> plain;
+    in property <length> size: root.mono ? 17px : 18px;
+    in property <int> weight: 400;
+    property <length> inset: root.plain ? 0px : 16px;
     out property <bool> has-focus: input.has-focus;
     callback edited(string);
     callback accepted();
     callback key(KeyEvent) -> EventResult;
     height: 52px;
     border-radius: 12px;
-    background: Theme.bg-deep;
-    border-width: 1px;
-    border-color: root.bad ? Theme.red : input.has-focus ? Theme.accent : Theme.line-2;
-    if input.has-focus: Rectangle {
+    background: root.plain ? transparent : Theme.bg-deep;
+    border-width: root.plain ? 0px : Theme.hair;
+    border-color: root.bad ? Theme.amber : input.has-focus ? Theme.accent : Theme.line-2;
+    if root.plain && root.size < 60px: Rectangle {
+        y: parent.height - 2px;
+        height: max(1phx, 2px);
+        background: root.bad ? Theme.amber : input.has-focus ? Theme.ink : Theme.line-2;
+    }
+    if input.has-focus && !root.plain: Rectangle {
         x: -3px;
         y: -3px;
         width: parent.width + 6px;
         height: parent.height + 6px;
         border-radius: parent.border-radius + 3px;
         border-width: 3px;
-        border-color: root.bad ? #ff6b5724 : #60a5fa29;
+        border-color: root.bad ? #f2c14e24 : #f3f2ec29;
     }
     if root.text == "": Text {
-        x: 16px;
-        width: parent.width - 32px - root.right-inset;
+        x: root.inset;
+        width: parent.width - 2 * root.inset - root.right-inset;
         height: parent.height;
         text: root.placeholder;
-        color: Theme.faint;
+        color: root.size > 60px ? Theme.line-2 : Theme.faint;
         font-family: root.mono ? Theme.mono : Theme.sans;
-        font-size: root.mono ? 17px : 18px;
+        font-size: root.size;
+        font-weight: root.weight;
+        letter-spacing: root.size > 60px ? root.size * -0.05 : 0px;
         vertical-alignment: center;
         overflow: elide;
     }
     input := TextInput {
         accessible-label: root.label != "" ? root.label : root.placeholder;
         accessible-placeholder-text: root.placeholder;
-        x: 16px;
-        width: parent.width - 32px - root.right-inset;
+        x: root.inset;
+        width: parent.width - 2 * root.inset - root.right-inset;
         height: parent.height;
         vertical-alignment: center;
         single-line: true;
         enabled: root.enabled && (root.in-sheet || Store.sheet == "");
         font-family: root.mono ? Theme.mono : Theme.sans;
-        font-size: root.mono ? 17px : 18px;
+        // The font's dots are as large as its capitals.
+        font-size: root.password ? root.size * 0.6 : root.size;
+        font-weight: root.weight;
+        letter-spacing: root.size > 60px ? root.size * -0.05 : root.password ? 1px : 0px;
+        text-cursor-width: max(2phx, root.size > 60px ? 5px : 1px);
         color: Theme.ink;
-        selection-background-color: #60a5fa55;
+        selection-background-color: #f3f2ec44;
         selection-foreground-color: Theme.ink;
         input-type: root.password ? InputType.password : InputType.text;
         text <=> root.text;
@@ -384,6 +410,7 @@ export component Toggle inherits Rectangle {
     in property <bool> keyboard-focus: true;
     in property <bool> on;
     in property <string> label;
+    in property <bool> large;               // on a screen, beside 19 px text
     callback toggled;
     property <bool> active: root.enabled && (root.in-sheet || Store.sheet == "");
     accessible-role: switch;
@@ -392,19 +419,19 @@ export component Toggle inherits Rectangle {
     accessible-checked: root.on;
     accessible-enabled: root.active;
     accessible-action-default => { if (root.active) { root.toggled(); } }
-    width: 48px;
-    height: 28px;
-    border-radius: 14px;
+    width: root.large ? 64px : 48px;
+    height: root.large ? 36px : 28px;
+    border-radius: root.height / 2;
     // Theme.faint at 30 %, the desktop's dark switchOffTrack. Not a Theme
     // token: the welcome guide mirrors every one (welcome-kiosk.test.cjs).
-    background: root.on ? Theme.accent : #8f918a4d;
+    background: root.on ? Theme.accent : #8f8e884d;
     border-width: root.on ? 0px : 1px;
     border-color: Theme.fog;
     // The desktop's knob: 4 px inside the track when on, 8 px when off.
     Rectangle {
-        width: root.on ? 24px : 20px;
+        width: root.height - (root.on ? 4px : 8px) - (root.large ? 6px : 0px);
         height: self.width;
-        x: root.on ? parent.width - 2px - self.width : 4px;
+        x: root.on ? parent.width - (root.height - self.width) / 2 - self.width : (root.height - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
         background: root.on ? Theme.accent-ink : Theme.fog;
@@ -414,7 +441,7 @@ export component Toggle inherits Rectangle {
         y: -4px;
         width: parent.width + 8px;
         height: parent.height + 8px;
-        border-radius: 18px;
+        border-radius: self.height / 2;
         border-width: 2px;
         border-color: Theme.accent;
     }
@@ -443,14 +470,14 @@ export component Mark inherits Rectangle {
     in property <int> state;
     in property <int> tick;
     accessible-role: image;
-    accessible-label: root.state == 0 ? "Done" : root.state == 1 ? "In progress" : root.state == 2 ? "Waiting"
-        : root.state == 3 ? "Warning" : "Problem";
+    accessible-label: root.state == 0 ? @tr("Done") : root.state == 1 ? @tr("In progress") : root.state == 2 ? @tr("Not tested")
+        : root.state == 3 ? @tr("Warning") : @tr("Problem");
     width: 24px;
     height: 24px;
     border-radius: 12px;
-    background: root.state == 0 ? Theme.accent-tint : root.state == 3 ? Theme.amber-tint : root.state == 4 ? Theme.red-tint : transparent;
+    background: root.state == 0 ? Theme.accent-tint : root.state >= 3 ? Theme.amber-tint : transparent;
     border-width: root.state == 1 || root.state == 2 ? 1.5px : 0px;
-    border-color: root.state == 1 ? Theme.line-2 : #3b3d43;
+    border-color: Theme.line-2;
     if root.state == 0: Icon {
         d: Icons.check;
         tint: Theme.accent;
@@ -473,7 +500,7 @@ export component Mark inherits Rectangle {
     }
     if root.state == 4: Icon {
         d: Icons.close;
-        tint: Theme.red;
+        tint: Theme.amber;
         size: 13px;
     }
 }
@@ -514,7 +541,7 @@ export component Row inherits Rectangle {
     border-radius: 12px;
     background: root.selected ? Theme.accent-soft : touch.has-hover ? Theme.card-2 : transparent;
     border-width: 1px;
-    border-color: root.selected ? #60a5fa59 : transparent;
+    border-color: root.selected ? Theme.line-2 : transparent;
     if focus.ring: Rectangle {
         x: -3px;
         y: -3px;
@@ -543,30 +570,19 @@ export component Row inherits Rectangle {
     @children
 }
 
+// A line that explains or warns, beside a field on a screen.
+export component Note inherits Text {
+    in property <int> tone;   // 1 plain, 3 needs you
+    font-size: 17px;
+    color: root.tone >= 2 ? Theme.amber : Theme.fog;
+    vertical-alignment: center;
+}
+
 export component Help inherits Text {
     in property <int> tone;   // 0 neutral, 1 ok, 2 problem, 3 note
     font-size: 13.5px;
-    color: root.tone == 1 ? Theme.accent : root.tone == 2 ? Theme.red : root.tone == 3 ? Theme.amber : Theme.faint;
+    color: root.tone == 2 || root.tone == 3 ? Theme.amber : root.tone == 1 ? Theme.fog : Theme.faint;
     wrap: word-wrap;
-}
-
-export component FieldLabel inherits HorizontalLayout {
-    in property <string> text;
-    in property <string> aux;
-    height: 20px;
-    Kicker {
-        text: root.text;
-        vertical-alignment: center;
-    }
-    Rectangle { }
-    Text {
-        text: root.aux;
-        color: Theme.faint;
-        font-family: Theme.mono;
-        font-size: 12px;
-        vertical-alignment: center;
-        horizontal-alignment: right;
-    }
 }
 
 // A wide pointer target around the thin thumb, with track clicks and dragging.

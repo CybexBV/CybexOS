@@ -1,126 +1,92 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store, Check } from "../store.slint";
-import { Icon, SlotIcon, Kicker, Btn, Mark, KeyFocus, PressArea } from "../widgets.slint";
+import { Icon, SlotIcon, Btn, LinkButton, Mark } from "../widgets.slint";
 
 // ── shared pieces ────────────────────────────────────────────────────────────
 
-export component Footer inherits Rectangle {
-    in property <string> note;
-    in property <string> note-icon;
-    in property <bool> show-back: true;
-    callback back;
-    x: 0;
-    y: 712px;
-    width: 1280px;
-    height: 88px;
-    Rectangle {
-        y: 0;
-        height: 1px;
-        background: Theme.line;
+// The one way forward, bottom right. After a change from Review it goes
+// straight back there.
+export component Next inherits Btn {
+    in property <string> to;
+    in property <bool> ready: true;
+    // A changed plan is checked again, and that takes the internet.
+    property <bool> stranded: Store.editing && Store.offline;
+    enabled: root.ready && !root.stranded && !Store.review-busy;
+    x: 1224px - self.width;
+    y: 622px;
+    kind: "primary";
+    text: Store.review-busy ? @tr("Checking…") : Store.editing ? @tr("Back to Review") : @tr("Continue");
+    icon: Icons.right;
+    icon-right: true;
+    clicked => { Store.finish-step(self.to); }
+    if root.stranded: Text {
+        x: parent.width - self.width;
+        y: -32px;
+        width: 480px;
+        text: @tr("Connect to the internet to go back to Review.");
+        font-size: 16px;
+        color: Theme.amber;
+        horizontal-alignment: right;
     }
-    if root.show-back: Btn {
-        x: 64px;
-        y: 18px;
-        text: "Back";
-        clicked => { root.back(); }
-    }
-    HorizontalLayout {
-        x: 190px;
-        y: 0;
-        height: parent.height;
-        width: 640px;
-        spacing: 8px;
-        alignment: start;
-        if root.note-icon != "": SlotIcon {
-            d: root.note-icon;
-            size: 16px;
-            tint: Theme.faint;
-        }
-        Text {
-            text: root.note;
-            color: Theme.faint;
-            font-size: 14px;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-    @children
 }
 
-// The welcome screen's language and keyboard: the current value, which opens
-// its sheet. `name` is the kicker in plain case, for screen readers.
-export component Pick inherits Rectangle {
-    in property <string> label;
-    in property <string> name;
-    in property <string> value;
+// Back, at the end of the steps' line.
+export component Back inherits Rectangle {
     callback clicked;
-    accessible-role: combobox;
-    accessible-label: root.name;
-    accessible-value: root.value;
-    accessible-enabled: Store.sheet == "";
-    accessible-action-default => { if (Store.sheet == "") { root.clicked(); } }
-    height: 64px;
-    border-radius: 14px;
-    background: Theme.card;
-    border-width: 1px;
-    border-color: touch.has-hover || focus.ring ? Theme.line-2 : Theme.line;
-    Kicker {
-        x: 18px;
-        text: root.label;
-        font-size: 11px;
-        color: Theme.faint;
-        vertical-alignment: center;
+    x: 1224px - self.width;
+    y: 736px;
+    width: label.preferred-width;
+    height: 44px;
+    label := LinkButton {
+        text: @tr("Back");
+        quiet: true;
+        font-size: 17px;
         height: parent.height;
-    }
-    Text {
-        x: 128px;
-        text: root.value;
-        font-size: 18px;
-        color: Theme.ink;
         vertical-alignment: center;
-        height: parent.height;
-    }
-    Icon {
-        x: parent.width - 36px;
-        d: Icons.right;
-        tint: Theme.faint;
-    }
-    // A border shade alone did not show keyboard focus (2026-11-24 review).
-    if focus.ring: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 17px;
-        border-width: 2px;
-        border-color: Theme.accent;
-    }
-    focus := KeyFocus {
-        enabled: Store.sheet == "";
-        key-pressed(event) => {
-            if (event.text == Key.Return || event.text == " ") {
-                if (!event.repeat) { root.clicked(); }
-                return accept;
-            }
-            return reject;
-        }
-    }
-    touch := PressArea {
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// Values and details wrap rather than elide, so the whole check reads
-// without scrolling (the card grows to fit; see WelcomeScreen).
+// The words under the line on screens without steps.
+export component Strip inherits HorizontalLayout {
+    x: 56px;
+    y: 736px;
+    width: 1168px;
+    height: 44px;
+    spacing: 30px;
+}
+
+// A small line with an icon.
+export component Note inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> tone: Theme.fog;
+    in property <length> size: 17px;
+    spacing: 9px;
+    alignment: start;
+    horizontal-stretch: 0;
+    if root.icon != "": SlotIcon {
+        d: root.icon;
+        tint: root.tone;
+        size: 22px;
+    }
+    Text {
+        text: root.text;
+        color: root.tone;
+        font-size: root.size;
+        vertical-alignment: center;
+    }
+}
+
+// One line of the system check. Values and details wrap rather than elide.
 export component CheckLine inherits Rectangle {
     in property <Check> data;
     in property <bool> first;
     height: max(root.data.detail == "" ? 54px : 66px, check-copy.preferred-height + 24px);
     if !root.first: Rectangle {
         y: 0;
-        height: 1px;
+        height: Theme.hair;
         background: Theme.line;
     }
     Mark {
@@ -130,7 +96,7 @@ export component CheckLine inherits Rectangle {
     }
     Text {
         x: 38px;
-        width: 90px;
+        width: 96px;
         text: root.data.label;
         color: Theme.fog;
         font-size: 15px;
@@ -138,13 +104,13 @@ export component CheckLine inherits Rectangle {
         height: parent.height;
     }
     check-copy := VerticalLayout {
-        x: 128px;
-        width: parent.width - 128px;
+        x: 138px;
+        width: parent.width - 138px;
         alignment: center;
         spacing: 2px;
         Text {
             text: root.data.value;
-            color: root.data.state == 4 ? Theme.red : root.data.state == 3 ? Theme.amber : Theme.ink;
+            color: root.data.state >= 3 ? Theme.amber : Theme.ink;
             font-size: 15px;
             wrap: word-wrap;
         }
@@ -153,68 +119,6 @@ export component CheckLine inherits Rectangle {
             color: Theme.faint;
             font-size: 13px;
             wrap: word-wrap;
-        }
-    }
-}
-
-// Where a card's process stands, at the right of its header: a small mark and
-// a few words in one tone. `state` is on Mark's scale: 0 ready, 1 working,
-// 3 your move, 4 a problem. Working blinks with the 1 Hz activity tick, solid
-// with reduced motion; the words say the same without colour.
-export component Status inherits HorizontalLayout {
-    in property <int> state;
-    in property <string> text;
-    property <color> tone: root.state == 0 ? Theme.accent : root.state == 3 ? Theme.amber
-        : root.state == 4 ? Theme.red : Theme.fog;
-    spacing: 7px;
-    alignment: end;
-    if root.state == 1: Rectangle {
-        width: 14px;
-        Rectangle {
-            width: 7px;
-            height: 7px;
-            border-radius: 3.5px;
-            background: Theme.accent;
-            opacity: Store.reduced-motion || Math.mod(Store.tick, 2) == 0 ? 1 : 0.45;
-        }
-    }
-    if root.state != 1: SlotIcon {
-        d: root.state == 0 ? Icons.check : Icons.alert;
-        tint: root.tone;
-        size: 14px;
-    }
-    Text {
-        text: root.text;
-        color: root.tone;
-        font-family: Theme.mono;
-        font-size: 12px;
-        vertical-alignment: center;
-    }
-}
-
-// An outcome at a glance, above or beside its heading: an OS icon in two
-// tinted rings, in the tone of the screen's kicker. The heading says the same
-// in words, so screen readers skip it. tone: accent, amber or red.
-export component Badge inherits Rectangle {
-    in property <string> icon;
-    in property <string> tone: "accent";
-    in property <length> size: 112px;
-    property <color> ink: root.tone == "red" ? Theme.red : root.tone == "amber" ? Theme.amber : Theme.accent;
-    width: root.size;
-    height: root.size;
-    border-radius: root.size / 2;
-    background: root.ink.with-alpha(0.06);
-    Rectangle {
-        width: root.size * 0.7;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: root.ink.with-alpha(0.12);
-        border-width: 1.5px;
-        border-color: root.ink.with-alpha(0.35);
-        Icon {
-            d: root.icon;
-            tint: root.ink;
-            size: round(root.size * 0.34 / 1px) * 1px;
         }
     }
 }

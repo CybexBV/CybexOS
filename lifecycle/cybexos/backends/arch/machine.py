@@ -12,6 +12,7 @@ from typing import Any
 
 from ... import paths, trust
 from ...common import Failure, atomic, parse, read
+from ...install_features import desktop_layouts, xkb_settings
 from . import boot as arch_boot
 from . import software as arch_software
 
@@ -438,6 +439,9 @@ def validate_machine_config(
     desktop_keyboard = raw.get('desktopKeyboard', keyboard)
     if not isinstance(desktop_keyboard, str) or not KEYMAP_RE.fullmatch(desktop_keyboard):
         raise Failure(f'Invalid desktopKeyboard layout in machine.json: {desktop_keyboard!r}')
+    desktop_variant = raw.get('desktopKeyboardVariant', '')
+    if not isinstance(desktop_variant, str) or (desktop_variant and not KEYMAP_RE.fullmatch(desktop_variant)):
+        raise Failure(f'Invalid desktopKeyboardVariant in machine.json: {desktop_variant!r}')
 
     raw_features = raw.get('features', {})
     if not isinstance(raw_features, dict):
@@ -566,6 +570,7 @@ def validate_machine_config(
         'locale': locale,
         'keyboard': keyboard,
         'desktopKeyboard': desktop_keyboard,
+        'desktopKeyboardVariant': desktop_variant,
         'features': features,
         'hardware': {
             'profile': profile,
@@ -618,6 +623,27 @@ def _write_json(root: Path, rel: str, value: Any, mode: int = 0o644) -> str:
     target = _safe_path(root, rel)
     atomic(target, value, mode)
     return '/' + rel
+
+
+XKB_FOLDERS = ('usr/share/xkeyboard-config-2', 'usr/share/X11/xkb')
+
+
+def render_weston_ini(root: Path, cfg: dict[str, Any]) -> str | None:
+    """The login screen's keyboard (SDDM's Weston), as NixOS gives it; None keeps Weston's US layout.
+
+    Weston does not start with a layout XKB cannot compile, so only one this
+    root has is named: without it there would be no login screen at all.
+    """
+    settings = xkb_settings(cfg['desktopKeyboard'], cfg['desktopKeyboardVariant'])
+    for layout, variant in desktop_layouts(cfg['desktopKeyboard'], cfg['desktopKeyboardVariant']):
+        # Arch's usr/share/X11/xkb is an absolute link to the first folder: it
+        # leads out of a root that is not the running one.
+        symbols = next((path for path in (root / folder / 'symbols' / layout for folder in XKB_FOLDERS) if path.is_file()), None)
+        if symbols is None:
+            return None
+        if variant and f'xkb_symbols "{variant}"' not in symbols.read_text(encoding='utf-8', errors='replace'):
+            return None
+    return MANAGED_HEADER + '[keyboard]\n' + ''.join(f'keymap_{key}={value}\n' for key, value in settings.items())
 
 
 def render_pacman_conf(cfg: dict[str, Any]) -> str:
@@ -2040,13 +2066,19 @@ def _apply_machine_config_inner(
         written.append(_write_managed(root_path, rel, content, 0o644))
 
     # SDDM config, KeyringMode=shared drop-in, and autologin splash-quit SocketUser drop-in.
+    weston_path = _safe_path(root_path, 'etc/cybexos/weston.ini')
+    weston_ini = render_weston_ini(root_path, cfg)
+    if weston_ini is not None:
+        written.append(_write_managed(root_path, 'etc/cybexos/weston.ini', weston_ini, 0o644))
+    elif weston_path.is_file():
+        weston_path.unlink()
     sddm_lines = [
         MANAGED_HEADER.rstrip('\n'),
         '[General]',
         'DisplayServer=wayland',
         '',
         '[Wayland]',
-        'CompositorCommand=weston --shell=kiosk',
+        'CompositorCommand=weston --shell=kiosk' + (' -c /etc/cybexos/weston.ini' if weston_ini is not None else ''),
         '',
         '[Theme]',
         'Current=cybexos',

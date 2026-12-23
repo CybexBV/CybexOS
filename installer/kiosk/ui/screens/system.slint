@@ -1,160 +1,180 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store, Choice } from "../store.slint";
-import { SystemLogo, Icon, Lead, Btn, Row, Tag } from "../widgets.slint";
-import { Footer } from "shared.slint";
+import { Icon, SlotIcon, Btn, KeyFocus, PressArea } from "../widgets.slint";
+import { Next, Back, Note } from "shared.slint";
 
-component SystemCard inherits Row {
+// ── base system ──────────────────────────────────────────────────────────────
+
+// One base system. Its official logo stands on the stage behind it (Store.art):
+// unchanged in shape and colour, lit when chosen.
+component Base inherits Rectangle {
     in property <Choice> option;
     property <bool> arch: root.option.key == "arch";
-    property <string> updates: root.arch ? "Rolling updates" : "Stable releases";
-    property <string> install: root.arch ? "Downloads the system during installation." : "Most packages are on the installation media.";
-    width: 564px;
-    row-height: 382px;
-    selected: root.option.selected;
+    property <bool> held: root.arch && Store.arch-state == "hold";
+    property <bool> active: !root.held && Store.sheet == "";
+    property <string> pace: root.arch ? @tr("Newest. Fresh versions every week.") : @tr("Steady. Most apps change twice a year.");
+    property <string> care: root.arch ? @tr("Each batch first has to start in a test machine.") : @tr("Browser, kernel and security fixes keep coming.");
+    property <string> way: root.arch ? @tr("Downloads everything. Built on pacman.") : @tr("Mostly on this stick. Configured with Nix.");
+    callback clicked;
+    y: 92px;
+    width: 384px;
+    height: 560px;
     accessible-role: radio-button;
     accessible-label: root.option.label;
-    accessible-description: root.updates + ". " + root.option.detail + " " + root.install;
+    accessible-description: root.held ? @tr("On hold today. Its daily test hasn't passed.") : root.pace + " " + root.care + " " + root.way;
     accessible-checkable: true;
-    accessible-checked: root.selected;
-    clicked => { Store.choose-base(root.option.key); }
-    background: root.selected ? Theme.accent-soft : Theme.card;
-    border-radius: 18px;
-    border-width: 1.5px;
-    border-color: root.selected ? Theme.accent : Theme.line-2;
-    SystemLogo {
-        x: 32px;
-        y: 28px;
-        size: 60px;
-        base: root.option.key;
+    accessible-checked: root.option.selected;
+    accessible-enabled: root.active;
+    accessible-action-default => { if (root.active) { root.clicked(); } }
+    property <color> strong: root.held ? Theme.line-2 : root.option.selected ? Theme.ink : touch.has-hover ? #c9c8c2 : #77766f;
+    property <color> soft: root.option.selected && !root.held ? Theme.fog : #85847e;
+    name := Text {
+        x: -4px;
+        y: 324px;
+        text: root.option.label;
+        font-size: 78px;
+        font-weight: 700;
+        letter-spacing: -3.9px;
+        color: root.strong;
     }
-    Rectangle {
-        x: parent.width - 58px;
-        y: 46px;
-        width: 26px;
-        height: 26px;
-        border-radius: 13px;
-        border-width: root.selected ? 0px : 1.5px;
-        border-color: Theme.faint;
-        background: root.selected ? Theme.accent : transparent;
-        if root.selected: Icon {
+    if !root.held: Rectangle {
+        x: name.preferred-width + 20px;
+        y: 358px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        border-width: root.option.selected ? 0px : 2px;
+        border-color: Theme.line-2;
+        background: root.option.selected ? Theme.accent : transparent;
+        if root.option.selected: Icon {
             d: Icons.check;
             tint: Theme.accent-ink;
-            size: 16px;
-        }
-    }
-    HorizontalLayout {
-        x: 32px;
-        y: 108px;
-        height: 42px;
-        alignment: start;
-        spacing: 16px;
-        Text {
-            text: root.option.label;
-            font-size: 32px;
-            font-weight: 700;
-            color: Theme.ink;
-            vertical-alignment: center;
-        }
-        if !root.arch: Rectangle {
-            width: badge.width;
-            badge := Tag { text: "Recommended"; tone: "accent"; }
+            size: 20px;
         }
     }
     Text {
-        x: 32px;
-        y: 162px;
-        text: root.updates;
-        color: Theme.ink;
-        font-size: 20px;
+        x: 0;
+        y: 430px;
+        text: root.held ? @tr("On hold today.") : root.pace;
+        font-size: 23px;
         font-weight: 500;
-    }
-    Lead {
-        x: 32px;
-        y: 200px;
-        width: parent.width - 64px;
-        text: root.option.detail;
-    }
-    Rectangle {
-        x: 32px;
-        y: 298px;
-        width: parent.width - 64px;
-        height: 1px;
-        background: Theme.line-2;
-    }
-    Icon {
-        x: 32px;
-        y: 330px;
-        d: root.arch ? Icons.download : Icons.usb;
-        tint: Theme.fog;
-        size: 20px;
+        color: root.held ? Theme.amber : root.option.selected ? Theme.ink : root.soft;
     }
     Text {
-        x: 64px;
-        y: 328px;
-        text: root.install;
-        font-size: 16px;
-        color: Theme.fog;
+        x: 0;
+        y: 467px;
+        text: root.held ? @tr("Its daily test hasn't passed. Try again tomorrow, or use NixOS.") : root.care;
+        font-size: 18.5px;
+        color: root.held ? Theme.fog : root.soft;
+    }
+    if !root.held: Note {
+        x: 0;
+        y: 508px;
+        height: 26px;
+        // Its records can't be read: it can still be chosen, and is checked again then.
+        property <bool> unread: root.arch && Store.arch-state == "unreachable";
+        icon: self.unread ? Icons.alert : root.arch ? Icons.download : Icons.usb;
+        text: self.unread ? @tr("Can't check today's test. It needs the internet.") : root.way;
+        tone: self.unread ? Theme.amber : root.soft;
+    }
+    if focus.ring: Rectangle {
+        x: -16px;
+        y: 326px;
+        width: name.preferred-width + 94px;
+        height: 100px;
+        border-radius: 16px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    focus := KeyFocus {
+        enabled: root.active;
+        key-pressed(event) => {
+            if (event.text == " ") {
+                if (!event.repeat) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := PressArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { focus.focus(); root.clicked(); }
     }
 }
 
 export component SystemScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    // Arch Linux can go on hold after it was chosen.
+    property <bool> held: Store.arch && Store.arch-state == "hold";
     keys := FocusScope {
         enabled: Store.sheet == "";
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if (Store.sheet != "" || event.repeat) { return reject; }
             if (event.text == Key.Return) {
-                Store.navigate("disk");
+                if (!root.held) { Store.finish-step("disk"); }
                 return accept;
             }
             if (event.text == Key.Escape) {
-                Store.navigate("welcome");
+                Store.go-back("welcome");
                 return accept;
             }
-            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+            if (event.text == Key.LeftArrow || (event.text == Key.RightArrow && Store.arch-state != "hold")) {
                 Store.choose-base(event.text == Key.LeftArrow ? "nixos" : "arch");
                 return accept;
             }
             return reject;
         }
         Text {
-            x: 64px;
-            y: 100px;
-            text: "Choose your operating system.";
-            font-size: 40px;
+            x: 54px;
+            y: 92px;
+            text: @tr("Choose your base system.");
+            font-size: 46px;
             font-weight: 700;
-            letter-spacing: -1px;
+            letter-spacing: -1.9px;
             color: Theme.ink;
         }
-        Lead {
-            x: 64px;
-            y: 156px;
-            width: 1152px;
-            text: "Both run Cybex OS. Each system delivers desktop features and updates on its own schedule.";
+        Text {
+            x: 640px;
+            y: 96px;
+            width: 584px;
+            text: @tr("The desktop and apps are the same on both. This is the Linux underneath, and changing it later means installing again.");
+            font-size: 18px;
+            color: Theme.fog;
+            wrap: word-wrap;
         }
-        HorizontalLayout {
-            x: 64px;
-            y: 228px;
-            spacing: 24px;
-            for base in Store.bases: SystemCard { option: base; }
+        for base[i] in Store.bases: Base {
+            x: i == 0 ? 56px : 640px;
+            option: base;
+            clicked => { Store.choose-base(base.key); }
         }
-        Footer {
-            note: "Switching systems later requires a fresh installation.";
-            note-icon: Icons.info;
-            back => { Store.navigate("welcome"); }
-            Btn {
-                x: 1216px - self.width;
-                y: 18px;
-                kind: "primary";
-                text: "Continue";
-                icon: Icons.right;
-                icon-right: true;
-                clicked => { Store.navigate("disk"); }
-            }
+        if Store.base-error != "": Text {
+            x: 56px;
+            y: 656px;
+            width: 900px;
+            text: Store.base-error;
+            font-size: 17px;
+            color: Theme.amber;
+            wrap: word-wrap;
         }
+        if Store.base-error == "": Note {
+            x: 56px;
+            y: 670px;
+            height: 26px;
+            icon: Icons.refresh;
+            text: @tr("On both, an update that won't start is undone.");
+        }
+        Next {
+            to: "disk";
+            ready: !root.held;
+        }
+        Back { clicked => { Store.go-back("welcome"); } }
     }
+    // Enter, Escape and the arrows work again once a sheet is gone.
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

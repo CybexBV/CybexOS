@@ -242,6 +242,8 @@ in {
       after = [ "NetworkManager.service" "plymouth-quit-wait.service" ];
       unitConfig.ConditionKernelCommandLine = "cybexos.text";
       environment.TERM = "linux";
+      # nmcli names the joined Wi-Fi network; loadkeys sets the chosen keyboard.
+      path = [ config.networking.networkmanager.package pkgs.kbd ];
       serviceConfig = {
         ExecStart = "${text} --terminal";
         TTYPath = "/dev/tty1";
@@ -259,6 +261,8 @@ in {
       conflicts = [ "getty@tty1.service" "cybexos-installer-ui.service" "cybexos-installerd.service" ];
       after = [ "cybexos-installer-ui.service" "cybexos-installerd.service" ];
       environment.TERM = "linux";
+      # nmcli names the joined Wi-Fi network; loadkeys sets the chosen keyboard.
+      path = [ config.networking.networkmanager.package pkgs.kbd ];
       serviceConfig = {
         ExecStart = "${text} --terminal";
         TTYPath = "/dev/tty1";

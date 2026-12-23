@@ -7,16 +7,19 @@ FinishStep FinishStep.qml
 HelloStep HelloStep.qml
 KeyboardSheet KeyboardSheet.qml
 singleton Kiosk Kiosk.qml
+KioskArt KioskArt.qml
+KioskBeam KioskBeam.qml
 KioskButton KioskButton.qml
-KioskCard KioskCard.qml
 KioskChip KioskChip.qml
+KioskFact KioskFact.qml
 KioskField KioskField.qml
 KioskFocusRing KioskFocusRing.qml
 KioskFooter KioskFooter.qml
+KioskHeading KioskHeading.qml
 KioskIcon KioskIcon.qml
+KioskIntro KioskIntro.qml
 KioskKeycap KioskKeycap.qml
 KioskKeyMap KioskKeyMap.qml
-KioskKicker KioskKicker.qml
 KioskLink KioskLink.qml
 KioskPickList KioskPickList.qml
 KioskRadio KioskRadio.qml

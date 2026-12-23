@@ -4,11 +4,11 @@ import Quickshell
 import "../Common"
 import "../Common/WallpaperNames.js" as WallpaperNames
 
-// Wallpaper, laid out like the installer's disk screen: the choices on the
-// left, a card on the right. It opens on Wallhaven. Choosing a tile applies
-// it at once; the card shows it on a miniature desktop with the colours the
-// Style step takes from it. Wallhaven lists automatically only on a known
-// unmetered connection; otherwise it asks first.
+// Wallpaper: a wall of pictures on the left that runs down to the line of
+// steps, and at the right the person's own desktop with the one in use. It
+// opens on Wallhaven. Choosing a tile applies it at once; the miniature shows
+// it with the colours the Style step takes from it. Wallhaven lists
+// automatically only on a known unmetered connection; otherwise it asks first.
 Item {
     id: root
     objectName: "welcomeWallpaperStep"
@@ -52,42 +52,21 @@ Item {
         }
     }
 
-    Column {
-        id: heading
-        x: Kiosk.px(64)
-        y: Kiosk.px(34)
-        width: parent.width - Kiosk.px(128)
-        spacing: Kiosk.px(8)
-        KioskText {
-            width: parent.width
-            text: I18n.tr("Find your view.")
-            size: 40
-            font.weight: Font.Bold
-            font.letterSpacing: -Kiosk.px(1)
-            elide: Text.ElideRight
-            Accessible.role: Accessible.Heading
-        }
-        KioskText {
-            width: parent.width
-            text: I18n.tr("Pick one and it is on your desktop at once. Its colours tint the rest of Cybex OS.")
-            size: 19
-            tone: "fog"
-            elide: Text.ElideRight
-        }
+    KioskIntro {
+        title: I18n.tr("Find your view.")
+        lead: I18n.tr("Pick one and it is on your desktop at once. Its colours tint the rest of Cybex OS.")
     }
 
     Item {
         id: choices
-        x: Kiosk.px(64)
-        anchors.top: heading.bottom
-        anchors.topMargin: Kiosk.px(22)
-        anchors.bottom: footer.top
-        anchors.bottomMargin: Kiosk.px(12)
-        width: parent.width - Kiosk.px(128) - Kiosk.px(380) - Kiosk.px(36)
+        x: Kiosk.px(56)
+        y: Kiosk.px(238)
+        width: Kiosk.px(712)
+        height: Kiosk.px(716) - y
         Row {
             id: tools
             width: parent.width
-            spacing: Kiosk.px(12)
+            spacing: Kiosk.px(32)
             KioskSegmented {
                 id: tabs
                 label: I18n.tr("Wallpaper source")
@@ -102,8 +81,7 @@ Item {
                 visible: root.online
                 width: parent.width - tabs.width - parent.spacing
                 height: tabs.height
-                designHeight: 46
-                fontSize: 16
+                plain: true
                 icon: "search"
                 placeholder: I18n.tr("Search Wallhaven")
                 label: I18n.tr("Search Wallhaven wallpapers")
@@ -119,8 +97,8 @@ Item {
                 height: tabs.height
                 verticalAlignment: Text.AlignVCenter
                 text: Settings.wallDir
-                mono: root.tab === "library"
-                size: root.tab === "library" ? 13 : 14
+                mono: true
+                size: 14
                 tone: "faint"
                 elide: Text.ElideMiddle
             }
@@ -131,10 +109,14 @@ Item {
             readonly property bool online: root.online
             readonly property real gap: Kiosk.px(12)
             anchors.top: tools.bottom
-            anchors.topMargin: Kiosk.px(14)
+            anchors.topMargin: Kiosk.px(10)
             anchors.bottom: parent.bottom
-            width: parent.width + gap
-            cellWidth: Math.floor(width / 3)
+            // Room at the edges for a tile's focus ring, which the view clips.
+            x: -leftMargin
+            leftMargin: Kiosk.px(6)
+            topMargin: Kiosk.px(6)
+            width: parent.width + gap + leftMargin
+            cellWidth: Math.floor((width - leftMargin) / 3)
             cellHeight: Kiosk.px(130) + gap
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -149,8 +131,8 @@ Item {
                 else Qt.callLater(() => { if (grid.currentItem) grid.currentItem.forceActiveFocus(); });
             }
             footer: Item {
-                width: grid.width - grid.gap
-                height: more.visible ? more.height + Kiosk.px(4) : 0
+                width: grid.width - grid.gap - grid.leftMargin
+                height: more.visible ? more.height + Kiosk.px(20) : 0
                 KioskButton {
                     id: more
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -201,64 +183,47 @@ Item {
                     }
                 }
                 Rectangle {
-                    visible: cell.chosen
-                    anchors.fill: tile
-                    anchors.margins: -Kiosk.px(3)
-                    radius: tile.radius + Kiosk.px(3)
-                    color: "transparent"
-                    border.width: Kiosk.px(3)
-                    border.color: Kiosk.accentGlow
-                }
-                Rectangle {
                     id: tile
                     width: parent.width - grid.gap
                     height: parent.height - grid.gap
-                    radius: Kiosk.px(14)
                     color: Kiosk.card
-                    clip: true
                     Image {
                         anchors.fill: parent
-                        source: root.online ? cell.modelData.thumb : Wallpaper.thumbnailFor(cell.modelData.path)
+                        source: cell.modelData.thumb || (root.online ? "" : Wallpaper.thumbnailFor(cell.modelData.path))
                         asynchronous: true
                         fillMode: Image.PreserveAspectCrop
                         sourceSize.width: 480
                     }
                     Rectangle {
+                        visible: cell.chosen || cellMouse.containsMouse
                         anchors.fill: parent
-                        radius: parent.radius
                         color: "transparent"
-                        border.width: Math.max(1, Kiosk.px(1.5))
-                        border.color: cell.chosen ? Kiosk.accent : cellMouse.containsMouse ? Kiosk.line2 : Kiosk.line
+                        border.width: Math.max(1, Kiosk.px(cell.chosen ? 3 : 2))
+                        border.color: cell.chosen ? Kiosk.ink : Kiosk.unchosenHover
                     }
                     Rectangle {
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
-                        anchors.margins: Kiosk.px(8)
-                        visible: cell.caption !== "" && width <= parent.width - Kiosk.px(16)
-                        width: captionText.implicitWidth + Kiosk.px(14)
-                        height: captionText.implicitHeight + Kiosk.px(4)
-                        radius: Kiosk.px(6)
-                        color: "#d1141517"
+                        visible: cell.caption !== "" && width <= parent.width
+                        width: captionText.implicitWidth + Kiosk.px(18)
+                        height: captionText.implicitHeight + Kiosk.px(8)
+                        color: "#c7000000"
                         KioskText {
                             id: captionText
                             anchors.centerIn: parent
                             text: cell.caption
                             mono: true
-                            size: 11
+                            size: 12
                             font.weight: Font.Medium
-                            tone: "fog"
+                            tone: cell.chosen || cellMouse.containsMouse ? "ink" : "fog"
                         }
                     }
-                    Rectangle {
+                    KioskRadio {
                         visible: cell.chosen && !cell.downloading
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: Kiosk.px(8)
-                        width: Kiosk.px(24)
-                        height: width
-                        radius: width / 2
-                        color: Kiosk.accent
-                        KioskIcon { anchors.centerIn: parent; name: "check"; designSize: 14; color: Kiosk.accentInk }
+                        anchors.margins: Kiosk.px(12)
+                        checked: true
                     }
                     Rectangle {
                         visible: cell.downloading
@@ -269,7 +234,7 @@ Item {
                         color: Kiosk.accent
                     }
                 }
-                KioskFocusRing { anchors.fill: tile; visible: cell.activeFocus; baseRadius: tile.radius }
+                KioskFocusRing { anchors.fill: tile; visible: cell.activeFocus; }
                 MouseArea {
                     id: cellMouse
                     anchors.fill: tile
@@ -280,16 +245,15 @@ Item {
             }
             // Loading, asking before Wallhaven, failures and empty folders.
             Column {
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: -grid.gap / 2
-                width: Math.min(parent.width - Kiosk.px(48), Kiosk.px(460))
-                spacing: Kiosk.px(10)
+                y: Kiosk.px(40)
+                width: Kiosk.px(560)
+                spacing: Kiosk.px(12)
                 visible: grid.count === 0
                 KioskText {
                     width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    size: 19
+                    size: 30
+                    font.letterSpacing: -Kiosk.px(1)
                     font.weight: Font.Bold
                     text: !root.online ? (Wallpaper.loading ? I18n.tr("Loading wallpapers…") : I18n.tr("No images found"))
                         : OnlineWallpapers.busy ? I18n.tr("Searching Wallhaven…")
@@ -298,9 +262,8 @@ Item {
                 }
                 KioskText {
                     width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    size: 14
+                    size: 18
                     tone: "fog"
                     visible: text !== ""
                     text: !root.online ? (Wallpaper.loading ? "" : Settings.wallDir)
@@ -310,7 +273,6 @@ Item {
                 }
                 // Secondary: Continue is the step's one primary button.
                 KioskButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
                     visible: root.online && !OnlineWallpapers.busy && (!OnlineWallpapers.searched || OnlineWallpapers.error !== "")
                     small: true
                     text: OnlineWallpapers.error !== "" ? I18n.tr("Try again") : I18n.tr("Load wallpapers")
@@ -321,93 +283,49 @@ Item {
         }
     }
 
-    KioskCard {
+    // The person's own desktop, with what was chosen.
+    Column {
         id: applied
-        anchors.right: parent.right
-        anchors.rightMargin: Kiosk.px(64)
-        anchors.top: choices.top
-        width: Kiosk.px(380)
-        height: card.implicitHeight + Kiosk.px(36)
-        Column {
-            id: card
-            x: Kiosk.px(20)
-            y: Kiosk.px(18)
-            width: parent.width - Kiosk.px(40)
-            Item {
-                width: parent.width
-                height: Kiosk.px(26)
-                KioskKicker { anchors.left: parent.left; text: I18n.tr("On your desktop") }
-                KioskText {
-                    anchors.right: parent.right
-                    text: OnlineWallpapers.downloadingId !== "" ? I18n.format("Downloading %1%", [OnlineWallpapers.downloadProgress])
-                        : I18n.tr("applied")
-                    mono: true
-                    size: 12
-                    tone: "faint"
-                }
-            }
-            DesktopPreview {
-                width: parent.width
-                height: Math.round(width * 9 / 16)
-            }
-            Item { width: 1; height: Kiosk.px(14) }
-            KioskText {
-                width: parent.width
-                text: Welcome.wallpaperName
-                size: 19
-                font.weight: Font.Bold
-                elide: Text.ElideRight
-            }
-            KioskText {
-                width: parent.width
-                text: Welcome.wallpaperSource === "wallhaven" ? I18n.tr("From Wallhaven")
-                    : Welcome.wallpaperSource === "none" ? I18n.tr("Choose a wallpaper") : I18n.tr("From your pictures")
-                size: 14
-                tone: "fog"
-                elide: Text.ElideRight
-            }
-            Item { width: 1; height: Kiosk.px(18) }
-            Item {
-                width: parent.width
-                height: Kiosk.px(22)
-                KioskKicker { anchors.left: parent.left; text: I18n.tr("Its colours") }
-                KioskText { anchors.right: parent.right; text: I18n.tr("Style uses these"); mono: true; size: 12; tone: "faint" }
-            }
-            WallpaperSwatches { size: 28 }
-            KioskText {
-                width: parent.width
-                topPadding: Kiosk.px(12)
-                visible: text !== ""
-                wrapMode: Text.WordWrap
-                text: OnlineWallpapers.rateMessage || OnlineWallpapers.downloadError
-                size: 13.5
-                tone: "red"
-            }
-        }
-    }
-
-    // Under the preview, as on Style: the hint belongs to what it shows.
-    Row {
-        anchors.left: applied.left
-        anchors.top: applied.bottom
-        anchors.topMargin: Kiosk.px(14)
-        spacing: Kiosk.px(8)
-        KioskKeycap { anchors.verticalCenter: parent.verticalCenter; small: true; text: I18n.tr("Spacebar") }
-        KioskText { anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Hold to look at your desktop"); size: 14; tone: "faint" }
-    }
-
-    KioskFooter {
-        id: footer
-        anchors.bottom: parent.bottom
-        width: parent.width
-        onNext: Welcome.move(1)
-        KioskText {
-            anchors.verticalCenter: parent.verticalCenter
+        x: Kiosk.px(812)
+        y: Kiosk.px(250)
+        width: Kiosk.px(412)
+        DesktopPreview {
             width: parent.width
-            text: Welcome.error !== "" ? Welcome.error : I18n.tr("You will find it again in Settings, under Wallpaper.")
-            size: 14
-            tone: Welcome.error !== "" ? "red" : "faint"
+            height: Math.round(width * 9 / 16)
+        }
+        Item { width: 1; height: Kiosk.px(12) }
+        KioskText {
+            width: parent.width
+            text: Welcome.wallpaperName
+            size: 24
+            font.weight: Font.Bold
+            font.letterSpacing: -Kiosk.px(0.6)
             elide: Text.ElideRight
         }
+        KioskText {
+            readonly property string problem: Welcome.error || OnlineWallpapers.rateMessage || OnlineWallpapers.downloadError
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: problem !== "" ? problem
+                : OnlineWallpapers.downloadingId !== "" ? I18n.format("Downloading %1%", [OnlineWallpapers.downloadProgress])
+                : Welcome.wallpaperSource === "wallhaven" ? I18n.tr("On your desktop, from Wallhaven")
+                : Welcome.wallpaperSource === "none" ? I18n.tr("Choose a wallpaper") : I18n.tr("On your desktop, from your pictures")
+            size: 17
+            tone: problem !== "" ? "amber" : "fog"
+        }
+        Item { width: 1; height: Kiosk.px(8) }
+        WallpaperSwatches { size: 26 }
+    }
+    KioskFooter {
+        id: footer
+        onNext: Welcome.move(1)
+    }
+    // What holding Space does belongs to the picture above it.
+    Column {
+        x: applied.x
+        anchors.verticalCenter: footer.verticalCenter
+        spacing: Kiosk.px(5)
+        KioskKeycap { small: true; text: I18n.tr("Spacebar") }
+        KioskText { width: Kiosk.px(204); wrapMode: Text.WordWrap; text: I18n.tr("Hold to look at your desktop"); size: 15; tone: "fog" }
     }
 }

@@ -41,13 +41,15 @@ in {
         StateDirectoryMode = "0700";
         UMask = "0077";
       };
-      path = [ pkgs.coreutils ];
+      path = [ pkgs.coreutils pkgs.gnugrep ];
       script = ''
         # Personal, declarative and initrd-created profiles always win. This
         # initializer never edits or replaces a connection that already exists.
+        # Wi-Fi profiles say nothing about wired connections: the installer
+        # keeps the network it was used with.
         for directory in /etc/NetworkManager/system-connections /run/NetworkManager/system-connections /usr/lib/NetworkManager/system-connections; do
           for profile in "$directory"/*; do
-            if [ -f "$profile" ]; then
+            if [ -f "$profile" ] && ! grep -Eq '^type=(wifi|802-11-wireless)$' "$profile"; then
               touch /var/lib/cybexos-network/defaults-initialized
               exit 0
             fi

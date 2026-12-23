@@ -4,6 +4,7 @@
 //! keeps working against a newer daemon. A message with another schema is
 //! rejected; the screen then shows its reconnecting state.
 
+use crate::lang::t;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -120,7 +121,51 @@ pub struct SoftwareSummary {
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
+pub struct Part {
+    pub label: String,
+    pub kind: String,
+    pub size: u64,
+}
+
+/// Packages copied, built and downloaded so far: counted, never estimated.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Progress {
+    pub done: u64,
+    pub total: u64,
+    pub name: String,
+}
+
+/// Why the start waits: `network` (the medium is fine) or `medium`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Preflight {
+    pub kind: String,
+}
+
+/// Whether Arch Linux can be installed today.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Arch {
+    pub state: String,
+    pub reason: String,
+}
+
+/// What went wrong, in a form the screen can explain (`error` has the detail).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Failed {
+    pub code: String,
+    pub retry: bool,
+    pub stage: i64,
+    pub elapsed: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Disk {
+    /// What is on it, in disk order: a name people know, the filesystem, bytes.
+    pub parts: Vec<Part>,
     pub path: String,
     pub serial: String,
     pub model: String,
@@ -209,6 +254,9 @@ pub struct Draft {
     pub features: HashMap<String, bool>,
     #[serde(rename = "nvidiaOpen")]
     pub nvidia_open: bool,
+    /// Give the installed system the Wi-Fi network joined here.
+    #[serde(rename = "keepNetwork")]
+    pub keep_network: bool,
 }
 
 impl Draft {
@@ -243,6 +291,7 @@ impl Default for Draft {
             apps_off: Vec::new(),
             features: HashMap::new(),
             nvidia_open: true,
+            keep_network: true,
         }
     }
 }
@@ -292,23 +341,27 @@ pub struct State {
     pub software: SoftwareSummary,
     #[serde(rename = "reviewPending")]
     pub review_pending: bool,
+    pub preflight: Option<Preflight>,
+    pub progress: Option<Progress>,
+    pub arch: Arch,
+    pub failure: Option<Failed>,
 }
 
 impl State {
     pub fn hardware_support(&self) -> (String, String) {
         let support = self.hardware.get("support");
         let field = |key| support.and_then(|s| s.get(key)).and_then(Value::as_str).unwrap_or("");
-        let name = if field("profileName").is_empty() { "Generic PC" } else { field("profileName") };
-        let status = if field("status").is_empty() { "generic" } else { field("status") };
+        let name = if field("profileName").is_empty() { t("Generic PC") } else { field("profileName").to_string() };
+        let status = if field("status").is_empty() { t("not on the tested list") } else { field("status").to_string() };
         let id = field("profileId");
-        let identity = if id.is_empty() { name.to_string() } else { format!("{name} ({id})") };
+        let identity = if id.is_empty() { name } else { format!("{name} ({id})") };
         let mut detail = vec![if field("summary").is_empty() {
-            "Compatibility needs testing on this computer.".to_string()
+            t("Nobody has tested this model yet.")
         } else { field("summary").to_string() }];
         if let Some(limits) = support.and_then(|s| s.get("limitations")).and_then(Value::as_array) {
             detail.extend(limits.iter().filter_map(Value::as_str).map(str::to_string));
         }
-        detail.push("Detection does not verify that every feature works.".into());
+        detail.push(t("Finding a part doesn't mean every feature of it works."));
         (format!("{identity} · {status}"), detail.join("\n"))
     }
 
@@ -373,7 +426,7 @@ pub fn parse(line: &str) -> Option<Message> {
 
 pub fn human_size(bytes: u64) -> String {
     if bytes >= 1_000_000_000_000 {
-        format!("{:.1} TB", bytes as f64 / 1e12)
+        format!("{:.1} TB", bytes as f64 / 1e12).replace(".0 ", " ")
     } else {
         format!("{} GB", (bytes as f64 / 1e9).round() as u64)
     }
@@ -440,7 +493,7 @@ mod tests {
 
     #[test]
     fn sizes_read_like_the_drive_label() {
-        assert_eq!(human_size(1_000_204_886_016), "1.0 TB");
+        assert_eq!(human_size(1_000_204_886_016), "1 TB");
         assert_eq!(human_size(500_107_862_016), "500 GB");
     }
 }

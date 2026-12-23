@@ -7,10 +7,11 @@ use std::time::Instant;
 use serde_json::json;
 use slint::{ComponentHandle, SharedString};
 
+use crate::lang::{t as lang_t, tf};
 use crate::names;
 use crate::{Filtered, InstallerWindow, Store};
 
-use super::{s, Shared};
+use super::{s, App, Shared};
 
 /// Wire every Store callback to the controller.
 pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
@@ -29,9 +30,48 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         }};
     }
 
-    on!(on_navigate, |this, store, screen: SharedString| {
+    // Back along the steps. From Review it opens one step to change, and that
+    // step's Continue returns straight to Review.
+    on!(on_go_back, |this, store, screen: SharedString| {
+        let reviewing = store.get_screen() == "review" || store.get_editing();
+        if store.get_editing() && !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
+            // Before the first step a change goes back where it came from.
+            this.request_review(&store);
+            return;
+        }
+        if store.get_screen() == "review" {
+            this.leave_review(&store);
+        }
+        store.set_editing(reviewing);
         store.set_screen(screen.clone());
         this.draft(json!({"screen": screen.as_str()}));
+        this.sync_art(&store);
+    });
+    on!(on_finish_step, |this, store, next: SharedString| {
+        if store.get_editing() {
+            this.request_review(&store);
+            return;
+        }
+        if next == "software" {
+            this.update_account(&store, "", "");
+            if !store.get_can_review() {
+                return;
+            }
+        }
+        store.set_screen(next.clone());
+        this.draft(json!({"screen": next.as_str()}));
+        this.sync_art(&store);
+    });
+    on!(on_toggle_keep_network, |this, store| {
+        let keep = !store.get_keep_network();
+        store.set_keep_network(keep);
+        this.draft(json!({"keepNetwork": keep}));
+    });
+    on!(on_try_again, |this, store| {
+        store.set_sheet(s(""));
+        this.retrying = true;
+        store.set_retrying(true);
+        this.send(json!({"action": "try-again"}));
     });
     on!(on_open_sheet, |this, store, sheet: SharedString| {
         match sheet.as_str() {
@@ -45,15 +85,20 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             "wifi" => this.send(json!({"action": "network-refresh"})),
             _ => {}
         }
+        this.release_erase(&store);
         store.set_sheet(sheet);
     });
     on!(on_close_sheet, |this, store| {
-        let _ = &this;
+        if store.get_sheet() == "hostname" {
+            // Closed without Done: the name stays what it was.
+            this.restore_hostname(&store);
+        }
         store.set_sheet(s(""));
     });
     on!(on_start, |this, store| {
         store.set_screen(s("system"));
         this.draft(json!({"screen": "system"}));
+        this.sync_art(&store);
     });
     on!(on_accept_development, |this, store| {
         let _ = &store;
@@ -107,12 +152,6 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         let encrypted = this.state.as_ref().map(|s| s.draft.encrypted).unwrap_or(true);
         this.draft(json!({"encrypted": !encrypted}));
     });
-    on!(on_toggle_all_disks, |this, store| {
-        store.set_show_all_disks(!store.get_show_all_disks());
-        if let Some(state) = this.state.clone() {
-            this.apply_disks(&store, &state);
-        }
-    });
     on!(on_rescan, |this, store| {
         let _ = &store;
         this.send(json!({"action": "rescan"}));
@@ -152,41 +191,31 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_hostname_edited, |this, store, text: SharedString, note: SharedString| {
         store.set_hostname(text.clone());
         this.host_edited = !text.is_empty();
-        store.set_host_edited(this.host_edited);
-        this.draft(json!({"hostname": text.as_str(), "hostEdited": this.host_edited}));
         this.update_account(&store, "", &note);
+    });
+    // Sent once it is a name: every change of a reviewed plan is reviewed again.
+    on!(on_hostname_done, |this, store| {
+        if store.get_hostname_tone() == 2 || store.get_hostname().is_empty() {
+            return;
+        }
+        this.draft(json!({"hostname": store.get_hostname().as_str(), "hostEdited": this.host_edited}));
+        store.set_sheet(s(""));
+    });
+    let pressed = Rc::downgrade(app);
+    store.on_erase_press(move || {
+        if let Some(app) = pressed.upgrade() {
+            App::press_erase(&app);
+        }
+    });
+    on!(on_erase_release, |this, store| {
+        this.release_erase(&store);
     });
     on!(on_passwords_edited, |this, store| {
         this.update_account(&store, "", "");
     });
-    on!(on_continue_account, |this, store| {
-        this.update_account(&store, "", "");
-        if !store.get_can_review() {
-            return;
-        }
-        // The passwords stay here until the Software step's Continue.
-        store.set_screen(s("software"));
-        this.draft(json!({"screen": "software"}));
-    });
     on!(on_continue_software, |this, store| {
         this.update_account(&store, "", "");
-        if !store.get_can_review() {
-            // A restarted screen (a keyboard change) has no password yet.
-            store.set_screen(s("account"));
-            this.draft(json!({"screen": "account"}));
-            return;
-        }
-        // Installing downloads packages, so the review waits for a connection.
-        if store.get_offline() {
-            return;
-        }
-        store.set_review_busy(true);
-        let request = json!({
-            "action": "review",
-            "password": store.get_password().as_str(),
-            "confirm": store.get_confirm().as_str(),
-        });
-        this.send(request);
+        this.request_review(&store);
     });
     on!(on_toggle_profile, |this, store, id: SharedString| {
         let _ = &store;
@@ -278,23 +307,23 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.pick(&store, &id);
     });
     on!(on_back_to_software, |this, store| {
-        let _ = &store;
-        this.send(json!({"action": "back"}));
+        this.leave_review(&store);
     });
+    // The two presses of whoever can't hold a button.
     on!(on_install, |this, store| {
-        // Installing downloads packages; the daemon refuses it offline too.
-        if store.get_offline() {
-            return;
+        if this.may_erase(&store) {
+            this.send(json!({"action": "install"}));
         }
-        this.send(json!({"action": "install"}));
     });
     on!(on_change, |this, store, action: SharedString| {
         match action.as_str() {
-            // Back from the review returns to the Software step.
-            "software" => this.send(json!({"action": "back"})),
-            "account" | "disk" => {
-                this.send(json!({"action": "back"}));
+            "system" | "account" | "disk" | "software" => {
+                store.set_sheet(s(""));
+                this.leave_review(&store);
+                store.set_editing(true);
+                store.set_screen(action.clone());
                 this.draft(json!({"screen": action.as_str()}));
+                this.sync_art(&store);
             }
             "timezone" => {
                 this.open_picker(&store);
@@ -331,8 +360,10 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         if open || network.known {
             this.send(json!({"action": "network-connect", "network": {
                 "ssid": network.ssid, "security": network.security, "uuid": network.uuid, "saved": network.known}}));
-            this.toast(&store, &format!("Connecting to {}…", network.ssid));
+            this.toast(&store, &tf("Connecting to {}…", &[&network.ssid]));
         } else {
+            store.set_wifi_secret(s(""));
+            store.set_wifi_identity(s(""));
             store.set_wifi_selected(index);
         }
     });
@@ -342,7 +373,9 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.send(json!({"action": "network-connect", "network": {
             "ssid": network.ssid, "security": network.security, "password": password.as_str(), "identity": identity.as_str()}}));
         store.set_wifi_selected(-1);
-        this.toast(&store, &format!("Connecting to {}…", network.ssid));
+        store.set_wifi_secret(s(""));
+        store.set_wifi_identity(s(""));
+        this.toast(&store, &tf("Connecting to {}…", &[&network.ssid]));
     });
     on!(on_network_refresh, |this, store| {
         let _ = &store;
@@ -359,6 +392,8 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_toggle_reduced_motion, |this, store| {
         let on = !store.get_reduced_motion();
         store.set_reduced_motion(on);
+        this.art_shown = None;
+        this.sync_art(&store);
         if let Some(file) = this.motion_file.as_deref() {
             crate::motion::save(file, on);
         }
@@ -369,7 +404,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.send(json!({"action": "usb-list"}));
     });
     on!(on_usb_save, |this, store, device: SharedString| {
-        store.set_usb_message(s("Saving…"));
+        store.set_usb_message(s(lang_t("Saving…")));
         this.send(json!({"action": "usb-save", "device": device.as_str()}));
     });
     on!(on_start_over, |this, store| {
@@ -383,7 +418,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         store.set_sheet(s(""));
         let installing = this.state.as_ref().is_some_and(|s| s.phase == "installing");
         if installing {
-            this.toast(&store, "Installation is in progress. Keep the computer on until it finishes.");
+            this.toast(&store, &lang_t("Installation is in progress. Keep the computer on until it finishes."));
             return;
         }
         this.send(json!({"action": "power", "kind": kind.as_str()}));

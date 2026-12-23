@@ -842,6 +842,10 @@ Singleton {
     readonly property int leaveTravel: reducedMotion ? 0 : scaled(44)
     readonly property int closeUpDuration: reducedMotion ? 0 : steady
 
+    // The welcome guide's step line travelling to the next step, as long as
+    // the installer's (installer/kiosk/ui/app.slint, Line).
+    readonly property int guideLineDuration: reducedMotion ? 0 : grand
+
     // Bar popouts answer more quickly than modal surfaces. Opening and closing
     // and switching between triggers settle without overshooting.
     readonly property int popoutOpenDuration: reducedMotion ? 0 : steady

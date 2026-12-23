@@ -28,7 +28,7 @@ function files(dir, keep) {
 test('the installer and the terminal greeting show no assistant character', () => {
     assert.ok(!fs.existsSync(path.join(kiosk, 'assets/wiz')), 'installer/kiosk/assets/wiz is back');
     const sources = files(kiosk, name => /\.(rs|slint|md|toml)$/.test(name))
-        .concat(['installer/cybexos-install', 'installer/cybexos-installerd', 'installer/ui-reference/index.html',
+        .concat(['installer/cybexos-install', 'installer/cybexos-installerd',
             'desktop/defaults/fish-config.fish', 'desktop/defaults/fastfetch.jsonc', 'desktop/plymouth/cybexos.script']
             .map(relative => path.join(root, relative)));
     assert.ok(sources.length > 30, sources.length);
@@ -42,15 +42,14 @@ test('the installer and the terminal greeting show no assistant character', () =
     assert.deepEqual(found, []);
 });
 
-test('the screens that showed him say where things stand instead', () => {
+test('the screens that showed him say where things stand in words', () => {
+    // One line on the first screen, and what asks for attention in it.
     const welcome = read('installer/kiosk/ui/screens/welcome.slint');
-    assert.match(welcome, /Status \{\s+state: Store\.check-state;\s+text: Store\.check-summary;/);
+    assert.match(welcome, /@tr\("This computer is ready"\)/);
+    assert.match(welcome, /: Store\.check-line;/);
     const installing = read('installer/kiosk/ui/screens/installing.slint');
-    assert.match(installing, /Status \{\s+state: Store\.install-waiting \? 3 : 1;/);
+    assert.match(installing, /lines: \[@tr\("Paused\."\)\]/);
     const outcomes = read('installer/kiosk/ui/screens/outcomes.slint');
-    // Done, stopped and failed, each with its badge.
-    assert.equal([...outcomes.matchAll(/^\s+Badge \{$/gm)].length, 3);
-    assert.match(outcomes, /icon: Icons\.tabler\(Store\.stop-icon\);/);
-    // The Software step keeps its heading and cards and gains nothing in his place.
-    assert.doesNotMatch(read('installer/kiosk/ui/screens/software.slint'), /Badge|Status \{/);
+    assert.match(outcomes, /text: Store\.fail-reason;/);
+    assert.match(outcomes, /text: Store\.stop-body;/);
 });

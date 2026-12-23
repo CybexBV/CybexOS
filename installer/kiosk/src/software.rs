@@ -1,28 +1,9 @@
-//! The Software step's wording: card tiles and tags, the footer note, the
-//! Customize rows and the review summary. The daemon decides what installs
+//! The Apps step's wording: the beams and their sizes, what the choice costs,
+//! the single apps and the review. The daemon decides what installs
 //! (`State::software`); this only describes it.
 
+use crate::lang::{t, tf};
 use crate::protocol::{Draft, Profile, Software, SoftwareSummary};
-
-/// Software that is always installed. Proprietary ones need that switch.
-/// Google Chrome is the default browser with them, Firefox without; the strip
-/// has room for "Chrome" only.
-const ALWAYS: [(&str, bool); 14] = [
-    ("Chrome", true),
-    ("Firefox", false),
-    ("Files", false),
-    ("Text Editor", false),
-    ("Documents", false),
-    ("Images", false),
-    ("mpv", false),
-    ("Calculator", false),
-    ("LocalSend", false),
-    ("1Password", true),
-    ("Claude Code", true),
-    ("Codex", false),
-    ("Ask Cybex", false),
-    ("terminal tools", false),
-];
 
 /// Tabler icons for the system feature switches.
 pub fn feature_icon(key: &str) -> &'static str {
@@ -35,10 +16,6 @@ pub fn feature_icon(key: &str) -> &'static str {
         "proprietary" => "license",
         _ => "",
     }
-}
-
-pub fn always_included(proprietary: bool) -> String {
-    ALWAYS.iter().filter(|(_, unfree)| proprietary || !unfree).map(|(name, _)| *name).collect::<Vec<_>>().join(" · ")
 }
 
 /// A two-character badge for software without an icon: "T3 Code" → "T3",
@@ -89,113 +66,95 @@ pub struct Tile<'a> {
     pub mono: bool,
 }
 
-pub fn gigabytes(bytes: u64) -> String {
-    if bytes == 0 {
-        "no download".into()
-    } else if bytes < 50_000_000 {
-        "< 0.1 GB".into()
-    } else {
-        format!("≈ {:.1} GB", bytes as f64 / 1e9)
+/// The one word under a group's beam.
+pub fn beam(profile: &Profile) -> &str {
+    match profile.id.as_str() {
+        "development" => text!("Code"),
+        "office" => text!("Office"),
+        "graphics" => text!("Design"),
+        "media" => text!("Video, audio"),
+        "gaming" => text!("Games"),
+        "chat" => text!("Chat"),
+        _ => &profile.short,
     }
 }
 
-/// The size tag and its tone: on the medium, the download, or needs internet.
-pub fn size_tag(profile: &Profile, online: bool) -> (String, &'static str) {
-    size_tag_for(profile, online, false)
+/// What the chosen groups cost, beside the question.
+pub fn note(software: &Software, summary: &SoftwareSummary, arch: bool) -> String {
+    let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
+    if chosen.is_empty() {
+        t("Just the basics. Add apps any time.")
+    } else if arch {
+        t("Downloads while it installs")
+    } else if summary.download_bytes == 0 || chosen.iter().all(|p| p.on_medium) {
+        t("All on this stick")
+    } else {
+        tf("{} to download", &[&gigabytes(summary.download_bytes)])
+    }
 }
 
-/// The size tag on a base system. Arch Linux takes nothing from the medium,
-/// and the medium's sizes are NixOS's, so its apps simply download.
-pub fn size_tag_for(profile: &Profile, online: bool, arch: bool) -> (String, &'static str) {
-    if arch {
-        if online { ("Downloads".into(), "") } else { ("Needs internet".into(), "amber") }
+/// The chosen groups inside the review's sentence: "code and games apps".
+pub fn plan(software: &Software, summary: &SoftwareSummary) -> String {
+    let names: Vec<String> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).map(|p| t(beam(p)).to_lowercase()).collect();
+    match names.split_last() {
+        None => t("just the basic apps"),
+        Some((only, [])) => tf("{} apps", &[only]),
+        Some((_, rest)) if rest.len() > 2 => tf("{} and {} more apps", &[&rest[..2].join(", "), &(names.len() - 2).to_string()]),
+        Some((last, rest)) => tf("{} and {} apps", &[&rest.join(", "), last]),
+    }
+}
+
+pub fn gigabytes(bytes: u64) -> String {
+    if bytes == 0 {
+        t("no download")
+    } else if bytes < 50_000_000 {
+        "< 0.1 GB".into()
+    } else {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    }
+}
+
+/// A beam's size and its tone: on the medium, the download, or needs internet.
+/// Arch Linux takes nothing from the medium, and the medium's sizes are
+/// NixOS's, so its apps simply download.
+pub fn size_tag(profile: &Profile, online: bool, arch: bool) -> (String, &'static str) {
+    if !online && (arch || !profile.on_medium) {
+        (t("Needs internet"), "amber")
+    } else if arch {
+        (t("Downloads"), "")
     } else if profile.on_medium {
-        ("On this USB stick".into(), "")
-    } else if !online {
-        ("Needs internet".into(), "amber")
+        (t("On this stick"), "")
     } else {
         (gigabytes(profile.download_bytes), "")
     }
 }
 
-pub fn vendor_tag(profile: &Profile, online: bool, proprietary: bool) -> String {
-    vendor_tag_for(profile, online, proprietary, false)
-}
-
-pub fn vendor_tag_for(profile: &Profile, online: bool, proprietary: bool, arch: bool) -> String {
-    match profile.vendor {
-        _ if !online && (arch || !profile.on_medium) => String::new(),
-        0 => "All open source".into(),
-        _ if !proprietary => "Vendor apps off".into(),
-        n => format!("{n} from vendor"),
-    }
-}
-
-fn names(profiles: &[&Profile], full: bool) -> String {
-    profiles.iter().map(|p| if full { p.name.as_str() } else { p.short.as_str() }).collect::<Vec<_>>().join(", ")
-}
-
-/// The footer note: a bold part and the rest, plus a Tabler icon name.
-pub fn footer(software: &Software, summary: &SoftwareSummary) -> (String, String, &'static str) {
-    footer_for(software, summary, false)
-}
-
-/// The footer note on a base system; Arch Linux downloads everything.
-pub fn footer_for(software: &Software, summary: &SoftwareSummary, arch: bool) -> (String, String, &'static str) {
-    let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
-    if !summary.online {
-        return ("Offline:".into(), "Connect to the internet to continue. Your choices are kept.".into(), "wifi-off");
-    }
-    if chosen.is_empty() {
-        return ("Essentials only.".into(), "You can add apps any time in Software.".into(), "cloud-download");
-    }
-    if arch {
-        return (names(&chosen, false), "· download from Arch Linux and Cybex OS during installation".into(), "cloud-download");
-    }
-    if chosen.iter().all(|p| p.on_medium) {
-        let verb = if chosen.len() == 1 { "is" } else { "are" };
-        return (names(&chosen, false), format!("{verb} on this USB stick: no download needed"), "usb");
-    }
-    let size = gigabytes(summary.download_bytes);
-    let size = if summary.download_bytes == 0 { "no prebuilt download".to_string() } else { format!("downloads {size}") };
-    (names(&chosen, false), format!("· {size} of prebuilt apps during installation"), "cloud-download")
-}
-
-/// The review page's Software row: its value and detail.
-pub fn review(software: &Software, summary: &SoftwareSummary, proprietary: bool) -> (String, String) {
-    review_for(software, summary, proprietary, false)
-}
-
-/// The Software row on a base system; Arch Linux downloads everything.
-pub fn review_for(software: &Software, summary: &SoftwareSummary, proprietary: bool, arch: bool) -> (String, String) {
+/// The Software row of every choice: its value and detail.
+pub fn review(software: &Software, summary: &SoftwareSummary, proprietary: bool, arch: bool) -> (String, String) {
     let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
     if chosen.is_empty() {
-        return ("Essentials only".into(), "add apps any time in Software".into());
+        return (t("Just the basics"), t("add apps any time in Software"));
     }
-    let mut value = names(&chosen, false);
-    let mut detail = if arch {
-        "downloads while installing".to_string()
+    let value = chosen.iter().map(|p| t(beam(p))).collect::<Vec<_>>().join(", ");
+    let mut details = vec![if arch {
+        t("downloads while it installs")
     } else if chosen.iter().all(|p| p.on_medium) {
-        "on this USB stick · no download".to_string()
+        t("all on this stick")
     } else {
-        format!("{} download", gigabytes(summary.download_bytes))
-    };
-    if summary.apps_off > 0 {
-        let off = format!("{} app{} off", summary.apps_off, if summary.apps_off == 1 { "" } else { "s" });
-        // The row's value has room for about 36 characters.
-        if value.chars().count() + off.len() + 3 <= 36 {
-            value = format!("{value} · {off}");
-        } else {
-            detail = format!("{off} · {detail}");
-        }
+        tf("{} to download", &[&gigabytes(summary.download_bytes)])
+    }];
+    match summary.apps_off {
+        0 => {}
+        1 => details.insert(0, t("1 app off")),
+        n => details.insert(0, tf("{} apps off", &[&n.to_string()])),
     }
     if summary.vendor > 0 {
-        detail += &format!(" · {} from vendor", summary.vendor);
+        details.push(tf("{} straight from the maker", &[&summary.vendor.to_string()]));
     }
     if !proprietary {
-        detail += " · no proprietary apps";
+        details.push(t("no proprietary apps"));
     }
-    (value, detail)
+    (value, details.join(" · "))
 }
 
 /// The profiles the Customize sheet lists: the chosen ones. A dropped
@@ -253,47 +212,31 @@ mod tests {
     }
 
     #[test]
-    fn tags_and_notes_follow_the_medium_and_the_network() {
+    fn sizes_and_the_plan_follow_the_medium_the_network_and_the_base() {
         let software = catalogue();
         let (development, graphics) = (&software.profiles[0], &software.profiles[1]);
-        assert_eq!(size_tag(development, false), ("On this USB stick".into(), ""));
-        assert_eq!(size_tag(graphics, true), ("≈ 1.6 GB".into(), ""));
-        assert_eq!(size_tag(graphics, false), ("Needs internet".into(), "amber"));
-        assert_eq!(vendor_tag(graphics, true, true), "All open source");
-        let summary = |profiles: &[&str], bytes, online| SoftwareSummary {
-            profiles: profiles.iter().map(|p| p.to_string()).collect(), download_bytes: bytes, online, ..SoftwareSummary::default()
+        assert_eq!(size_tag(development, false, false), ("On this stick".into(), ""));
+        assert_eq!(size_tag(graphics, true, false), ("1.6 GB".into(), ""));
+        assert_eq!(size_tag(graphics, false, false), ("Needs internet".into(), "amber"));
+        // Arch Linux takes nothing from the medium: every group downloads.
+        assert_eq!(size_tag(development, true, true), ("Downloads".into(), ""));
+        assert_eq!(size_tag(development, false, true), ("Needs internet".into(), "amber"));
+        let summary = |profiles: &[&str], bytes| SoftwareSummary {
+            profiles: profiles.iter().map(|p| p.to_string()).collect(), download_bytes: bytes, online: true, ..SoftwareSummary::default()
         };
-        assert_eq!(footer(&software, &summary(&["development"], 0, true)),
-                   ("Development".into(), "is on this USB stick: no download needed".into(), "usb"));
-        assert_eq!(footer(&software, &summary(&["development", "graphics"], 1_577_781_783, true)),
-                   ("Development, Graphics".into(), "· downloads ≈ 1.6 GB of prebuilt apps during installation".into(), "cloud-download"));
-        assert_eq!(footer(&software, &summary(&[], 0, true)).0, "Essentials only.");
-        assert_eq!(footer(&software, &summary(&["development"], 0, false)),
-                   ("Offline:".into(), "Connect to the internet to continue. Your choices are kept.".into(), "wifi-off"));
-        let mut two_off = summary(&["development", "graphics"], 1_577_781_783, true);
+        assert_eq!(note(&software, &summary(&["development"], 0), false), "All on this stick");
+        assert_eq!(note(&software, &summary(&["development", "graphics"], 1_577_781_783), false), "1.6 GB to download");
+        assert_eq!(note(&software, &summary(&["development"], 0), true), "Downloads while it installs");
+        assert_eq!(note(&software, &summary(&[], 0), false), "Just the basics. Add apps any time.");
+        assert_eq!(plan(&software, &summary(&[], 0)), "just the basic apps");
+        assert_eq!(plan(&software, &summary(&["development"], 0)), "code apps");
+        assert_eq!(plan(&software, &summary(&["development", "graphics"], 1)), "code and design apps");
+        let mut two_off = summary(&["development", "graphics"], 1_577_781_783);
         two_off.apps_off = 2;
-        assert_eq!(review(&software, &two_off, true), ("Development, Graphics · 2 apps off".into(), "≈ 1.6 GB download".into()));
-        let mut long = software.clone();
-        long.profiles[1].short = "Graphics, Audio & Video".into();
-        assert_eq!(review(&long, &two_off, false),
-                   ("Development, Graphics, Audio & Video".into(), "2 apps off · ≈ 1.6 GB download · no proprietary apps".into()));
-        assert_eq!(review(&software, &summary(&[], 0, true), false).0, "Essentials only");
-        // Arch Linux takes nothing from the medium: every profile downloads.
-        assert_eq!(size_tag_for(development, true, true), ("Downloads".into(), ""));
-        assert_eq!(size_tag_for(development, false, true), ("Needs internet".into(), "amber"));
-        assert_eq!(footer_for(&software, &summary(&["development"], 0, true), true).1,
-                   "· download from Arch Linux and Cybex OS during installation");
-        assert_eq!(review_for(&software, &summary(&["development"], 0, true), true, true).1, "downloads while installing");
-    }
-
-    #[test]
-    fn proprietary_applications_decide_what_is_always_included() {
-        assert!(always_included(true).starts_with("Chrome · Firefox"));
-        assert!(always_included(true).contains("Claude Code · Codex"));
-        let free = always_included(false);
-        assert!(free.starts_with("Firefox"));
-        assert!(!free.contains("Chrome") && !free.contains("1Password") && !free.contains("Claude Code"));
-        assert!(!always_included(true).contains("Brave"), "Brave is an option in Software, not included");
-        assert!(free.contains("Codex · Ask Cybex · terminal tools"));
+        assert_eq!(review(&software, &two_off, true, false), ("Code, Design".into(), "2 apps off · 1.6 GB to download".into()));
+        two_off.apps_off = 1;
+        assert_eq!(review(&software, &two_off, false, false).1, "1 app off · 1.6 GB to download · no proprietary apps");
+        assert_eq!(review(&software, &summary(&["development"], 0), true, true).1, "downloads while it installs");
+        assert_eq!(review(&software, &summary(&[], 0), true, false).0, "Just the basics");
     }
 }

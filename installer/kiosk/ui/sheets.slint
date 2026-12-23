@@ -1,9 +1,9 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store, Choice, ZoneRow, WifiRow, CustomRow, UsbRow } from "store.slint";
-import { SystemLogo, Icon, SlotIcon, Kicker, Btn, LinkButton, Card, Field, Toggle, Row, Help, ScrollHint, PressArea } from "widgets.slint";
+import { Icon, SlotIcon, Kicker, Btn, LinkButton, Card, Field, Toggle, Row, Help, ScrollHint, PressArea } from "widgets.slint";
 
-component SheetTitle inherits Rectangle {
+export component SheetTitle inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     height: subtitle-text.preferred-height + 44px;
@@ -33,14 +33,14 @@ component SheetTitle inherits Rectangle {
         small: true;
         icon: Icons.close;
         border-radius: 19px;
-        accessible-label: "Close";
+        accessible-label: @tr("Close");
         clicked => { Store.close-sheet(); }
     }
 }
 
 // A side panel over a dimmed screen. Escape or a click outside closes it.
 // `centered` shows a dialog of panel-width × panel-height in the middle.
-component Panel inherits Rectangle {
+export component Panel inherits Rectangle {
     callback key(KeyEvent) -> EventResult;
     in property <bool> wide;
     in property <bool> centered;
@@ -64,7 +64,7 @@ component Panel inherits Rectangle {
         width: root.wide ? 1232px : root.panel-width;
         height: root.wide ? 752px : root.panel-height;
         background: Theme.card;
-        border-width: 1px;
+        border-width: Theme.hair;
         border-color: Theme.line-2;
         border-radius: 22px;
         clip: true;
@@ -145,15 +145,15 @@ export component WifiSheet inherits Panel {
         alignment: start;
         spacing: 12px;
         SheetTitle {
-            title: "Network";
-            subtitle: "Ethernet connects by itself. A Wi-Fi network you join here is used only for this installation.";
+            title: @tr("Network");
+            subtitle: @tr("A cable connects by itself.");
         }
         // Ethernet's state, not a control.
         Row {
             in-sheet: true;
             keyboard-focus: false;
             accessible-role: AccessibleRole.text;
-            accessible-label: "Ethernet: " + (Store.net-connected && Store.net-kind == "ethernet" ? "connected" : "no cable connected");
+            accessible-label: Store.net-connected && Store.net-kind == "ethernet" ? @tr("Ethernet: connected") : @tr("Ethernet: no cable connected");
             selected: Store.net-connected && Store.net-kind == "ethernet";
             HorizontalLayout {
                 padding-left: 14px;
@@ -162,12 +162,12 @@ export component WifiSheet inherits Panel {
                 VerticalLayout {
                     alignment: center;
                     Text {
-                        text: "Ethernet";
+                        text: @tr("Ethernet");
                         font-weight: 700;
                         color: Theme.ink;
                     }
                     Text {
-                        text: Store.net-connected && Store.net-kind == "ethernet" ? "Connected · " + Store.net-address : "No cable connected";
+                        text: Store.net-connected && Store.net-kind == "ethernet" ? @tr("Connected · {}", Store.net-address) : @tr("No cable connected");
                         font-size: 12.5px;
                         color: Theme.faint;
                     }
@@ -177,28 +177,28 @@ export component WifiSheet inherits Panel {
         HorizontalLayout {
             height: 24px;
             Kicker {
-                text: "WI-FI NETWORKS";
+                text: @tr("Wi-Fi networks").to-uppercase();
                 vertical-alignment: center;
             }
             LinkButton {
                 in-sheet: true;
-                text: Store.net-busy ? "Working…" : "Refresh";
+                text: Store.net-busy ? @tr("Working…") : @tr("Refresh");
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 clicked => { Store.network-refresh(); }
             }
         }
         if !Store.wifi-device: Text {
-            text: "This computer has no Wi-Fi adapter that NetworkManager can use.";
+            text: @tr("This computer has no Wi-Fi adapter that NetworkManager can use.");
             color: Theme.faint;
             font-size: 14px;
             wrap: word-wrap;
         }
         ListArea {
-            height: 360px;
+            height: 330px;
             content-height: root.list-height;
             accessible-role: list;
-            accessible-label: "Wi-Fi networks";
+            accessible-label: @tr("Wi-Fi networks");
             VerticalLayout {
                 alignment: start;
                 for network[i] in Store.wifi: VerticalLayout {
@@ -206,7 +206,7 @@ export component WifiSheet inherits Panel {
                         in-sheet: true;
                         accessible-role: list-item;
                         accessible-label: network.ssid;
-                        accessible-description: (network.enterprise ? "Enterprise, username and password" : network.secure ? "Secured" : "Open")
+                        accessible-description: (network.enterprise ? @tr("Asks for a username and password") : network.secure ? @tr("Secured") : @tr("Open"))
                             + ", signal " + network.bars + " of 4" + (network.connected ? ", connected" : "");
                         accessible-item-selectable: true;
                         accessible-item-selected: network.connected || Store.wifi-selected == i;
@@ -228,7 +228,7 @@ export component WifiSheet inherits Panel {
                                     overflow: elide;
                                 }
                                 Text {
-                                    text: (network.enterprise ? "Enterprise · username and password" : network.secure ? "Secured" : "Open") + (network.connected ? " · connected" : "");
+                                    text: (network.enterprise ? @tr("Asks for a username and password") : network.secure ? @tr("Secured") : @tr("Open")) + (network.connected ? " · " + @tr("connected") : "");
                                     font-size: 12.5px;
                                     color: Theme.faint;
                                 }
@@ -263,18 +263,18 @@ export component WifiSheet inherits Panel {
                             spacing: 8px;
                             identity := Field {
                                 in-sheet: true;
-                                label: "Username for " + network.ssid;
+                                label: @tr("Username for {}", network.ssid);
                                 visible: network.enterprise;
                                 height: network.enterprise ? 44px : 0px;
-                                placeholder: "Username";
+                                placeholder: @tr("Username");
                             }
                             secret := Field {
                                 in-sheet: true;
-                                label: "Password for " + network.ssid;
+                                label: @tr("Password for {}", network.ssid);
                                 visible: network.secure;
                                 height: 44px;
                                 password: true;
-                                placeholder: "Password";
+                                placeholder: @tr("Password");
                                 accepted => { Store.wifi-connect(i, secret.text, identity.text); }
                             }
                             HorizontalLayout {
@@ -284,7 +284,7 @@ export component WifiSheet inherits Panel {
                                     in-sheet: true;
                                     small: true;
                                     kind: "primary";
-                                    text: Store.net-busy ? "Connecting…" : "Connect";
+                                    text: Store.net-busy ? @tr("Joining…") : @tr("Join");
                                     enabled: !Store.net-busy;
                                     clicked => { Store.wifi-connect(i, secret.text, identity.text); }
                                 }
@@ -292,6 +292,26 @@ export component WifiSheet inherits Panel {
                         }
                     }
                 }
+            }
+        }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 14px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Toggle {
+                    in-sheet: true;
+                    label: @tr("Keep this network after installing");
+                    on: Store.keep-network;
+                    toggled => { Store.toggle-keep-network(); }
+                }
+            }
+            Text {
+                text: @tr("Keep Wi-Fi after installing");
+                font-size: 15px;
+                color: Theme.ink;
+                vertical-alignment: center;
             }
         }
         if Store.net-error != "": Help {
@@ -360,21 +380,21 @@ export component KeyboardSheet inherits Panel {
         alignment: start;
         spacing: 12px;
         SheetTitle {
-            title: "Keyboard";
-            subtitle: "Used for typing here, unlocking the disk at startup and on your desktop.";
+            title: @tr("Keyboard");
+            subtitle: @tr("Used for typing here, unlocking the disk at startup and on your desktop.");
         }
         Field {
             in-sheet: true;
-            label: "Keyboard test";
-            placeholder: "Type to test: @ # € ß ø";
+            label: @tr("Keyboard test");
+            placeholder: @tr("Type to test: @ # € ß ø");
         }
         ChoiceList {
-            height: 470px;
-            name: "Keyboard layouts";
+            height: 412px;
+            name: @tr("Keyboard layouts");
             choices: Store.layouts;
             picked(key) => { Store.choose-layout(key); }
         }
-        Help { text: "Changing the layout redraws this screen and clears any password you typed, so you retype it with the new layout. The disk unlock keymap is shown on the right."; }
+        Help { text: @tr("Changing the layout redraws this screen and clears any password you typed, so you retype it with the new layout. The disk unlock keymap is shown on the right."); }
     }
 }
 
@@ -383,12 +403,12 @@ export component LanguageSheet inherits Panel {
         alignment: start;
         spacing: 12px;
         SheetTitle {
-            title: "Language";
-            subtitle: "Sets the system language and formats. The keyboard is chosen separately.";
+            title: @tr("Language");
+            subtitle: @tr("Sets the system language and formats. The keyboard is chosen separately.");
         }
         ChoiceList {
             height: 560px;
-            name: "Languages";
+            name: @tr("Languages");
             choices: Store.languages;
             picked(key) => { Store.choose-language(key); }
         }
@@ -456,7 +476,7 @@ component MenuSwitch inherits Row {
 component MenuDivider inherits Rectangle {
     height: 13px;
     Rectangle {
-        height: 1px;
+        height: Theme.hair;
         width: parent.width - 16px;
         background: Theme.line;
     }
@@ -474,7 +494,7 @@ export component ToolsMenu inherits Rectangle {
         width: 330px;
         height: menu.preferred-height;
         background: Theme.card;
-        border-width: 1px;
+        border-width: Theme.hair;
         border-color: Theme.line-2;
         border-radius: 16px;
         PressArea { }
@@ -491,17 +511,17 @@ export component ToolsMenu inherits Rectangle {
             padding: 8px;
             MenuItem {
                 icon: Icons.log;
-                text: "Installation log";
+                text: @tr("Installation log");
                 clicked => { Store.open-sheet("log"); }
             }
             MenuItem {
                 icon: Icons.terminal;
-                text: "Recovery shell (Alt+F1 returns)";
+                text: @tr("Recovery shell (Alt+F1 returns)");
                 clicked => { Store.tool("shell"); }
             }
             MenuItem {
                 icon: Icons.terminal;
-                text: "Use the text installer";
+                text: @tr("Use the text installer");
                 clicked => { Store.tool("text-installer"); }
             }
             MenuDivider { }
@@ -509,24 +529,24 @@ export component ToolsMenu inherits Rectangle {
             // restarts (src/motion.rs).
             MenuSwitch {
                 icon: Icons.accessible;
-                text: "Reduce motion";
+                text: @tr("Reduce motion");
                 on: Store.reduced-motion;
                 clicked => { Store.toggle-reduced-motion(); }
             }
             MenuDivider { }
             MenuItem {
                 icon: Icons.firmware;
-                text: "Restart into firmware settings";
+                text: @tr("Restart into firmware settings");
                 clicked => { Store.power("firmware"); }
             }
             MenuItem {
                 icon: Icons.restart;
-                text: "Restart";
+                text: @tr("Restart");
                 clicked => { Store.power("reboot"); }
             }
             MenuItem {
                 icon: Icons.power;
-                text: "Power off";
+                text: @tr("Power off");
                 clicked => { Store.power("poweroff"); }
             }
         }
@@ -567,14 +587,14 @@ export component LogSheet inherits Panel {
         alignment: start;
         spacing: 12px;
         SheetTitle {
-            title: "Installation details";
+            title: @tr("Installation details");
             subtitle: Store.details-note;
         }
         Rectangle {
             height: 470px;
             background: Theme.bg-deep;
             border-radius: 14px;
-            border-width: 1px;
+            border-width: Theme.hair;
             border-color: Theme.line;
             log := ListArea {
                 x: 16px;
@@ -588,7 +608,7 @@ export component LogSheet inherits Panel {
                     text: Store.details-error != "" ? Store.details-error : Store.details;
                     font-family: Theme.mono;
                     font-size: 12.5px;
-                    color: Store.details-error != "" ? Theme.red : Theme.fog;
+                    color: Store.details-error != "" ? Theme.amber : Theme.fog;
                     wrap: char-wrap;
                 }
             }
@@ -601,19 +621,19 @@ export component LogSheet inherits Panel {
                 in-sheet: true;
                 small: true;
                 icon: Icons.refresh;
-                text: "Refresh";
+                text: @tr("Refresh");
                 clicked => { Store.request-details(); }
             }
             for target in Store.usb: Btn {
                 in-sheet: true;
                 small: true;
                 icon: Icons.usb;
-                text: "Save to " + target.label + " (" + target.size + ")";
+                text: @tr("Save to {} ({})", target.label, target.size);
                 clicked => { Store.usb-save(target.device); }
             }
         }
         Help {
-            text: Store.usb-message != "" ? Store.usb-message : "Insert another USB stick to save this log. The installer medium itself is read-only.";
+            text: Store.usb-message != "" ? Store.usb-message : @tr("Insert another USB stick to save this log. The installer stick itself can't be written to.");
             tone: 0;
         }
     }
@@ -633,7 +653,7 @@ component CustomLine inherits Rectangle {
         padding-right: 14px;
         padding-top: 14px;
         Kicker {
-            text: root.data.title;
+            text: root.data.title.to-uppercase();
             font-size: 11.5px;
             vertical-alignment: center;
         }
@@ -693,7 +713,7 @@ component CustomLine inherits Rectangle {
                     height: 28px;
                     border-radius: 7px;
                     background: #2b2d33;
-                    border-width: 1px;
+                    border-width: Theme.hair;
                     border-color: Theme.line-2;
                     Text {
                         text: root.data.mono;
@@ -756,8 +776,8 @@ export component AppsSheet inherits Panel {
         alignment: start;
         spacing: 10px;
         SheetTitle {
-            title: "Customize apps";
-            subtitle: "Turn single apps on or off. Each one stays editable later in Software.";
+            title: @tr("Customize apps");
+            subtitle: @tr("Turn single apps on or off. Each one stays editable later in Software.");
         }
         list := ListArea {
             height: root.inner-height - 70px - 64px;
@@ -782,7 +802,7 @@ export component AppsSheet inherits Panel {
             height: 52px;
             Rectangle {
                 y: 0;
-                height: 1px;
+                height: Theme.hair;
                 background: Theme.line;
             }
             Btn {
@@ -790,7 +810,8 @@ export component AppsSheet inherits Panel {
                 x: parent.width - self.width;
                 y: 12px;
                 kind: "primary";
-                text: "Done";
+                small: true;
+                text: @tr("Done");
                 clicked => { Store.close-sheet(); }
             }
         }
@@ -799,12 +820,11 @@ export component AppsSheet inherits Panel {
 
 // One of a few exclusive choices, a radio button.
 component Option inherits Row {
-    in property <string> base-key;
     in-sheet: true;
     in property <string> title;
     in property <string> body;
     in property <bool> chosen;
-    row-height: root.base-key == "" ? 72px : 96px;
+    row-height: 72px;
     selected: root.chosen;
     accessible-role: radio-button;
     accessible-label: root.title;
@@ -815,13 +835,6 @@ component Option inherits Row {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 12px;
-        if root.base-key != "": Rectangle {
-            width: 34px;
-            SystemLogo {
-                base: root.base-key;
-                size: 34px;
-            }
-        }
         VerticalLayout {
             alignment: center;
             Text {
@@ -848,47 +861,25 @@ export component GpuSheet inherits Panel {
         alignment: start;
         spacing: 12px;
         SheetTitle {
-            title: "NVIDIA driver";
-            subtitle: "Detected: " + Store.gpu-names + ". A supported driver is selected automatically.";
+            title: @tr("NVIDIA driver");
+            subtitle: @tr("Found: {}. The driver that supports it is already chosen.", Store.gpu-names);
         }
         Option {
-            title: "Open kernel driver";
-            body: Store.nvidia-open-available ? "Supports the detected GPUs. Recommended." : "Does not support all detected GPUs.";
+            title: @tr("Open kernel driver");
+            body: Store.nvidia-open-available ? @tr("Supports this computer's graphics. Recommended.") : @tr("Doesn't support all of this computer's graphics.");
             enabled: Store.nvidia-open-available;
             chosen: Store.nvidia-open;
             clicked => { Store.set-nvidia-open(true); }
         }
         Option {
-            title: "Proprietary legacy driver";
-            body: Store.nvidia-closed-available ? "Supports the detected GPUs, including older cards (legacy_580)." : "Does not support all detected GPUs.";
+            title: @tr("Proprietary legacy driver");
+            body: Store.nvidia-closed-available ? @tr("Supports this computer's graphics, older cards too (legacy_580).") : @tr("Doesn't support all of this computer's graphics.");
             enabled: Store.nvidia-closed-available;
             chosen: !Store.nvidia-open;
             clicked => { Store.set-nvidia-open(false); }
         }
     }
 }
-
-// The base system under the same desktop. One choice per installation:
-// Cybex OS never moves an installed computer from one base to the other.
-export component BaseSheet inherits Panel {
-    VerticalLayout {
-        alignment: start;
-        spacing: 12px;
-        SheetTitle {
-            title: "Base system";
-            subtitle: "Switching systems later requires a fresh installation.";
-        }
-        for base in Store.bases: Option {
-            base-key: base.key;
-            title: base.label;
-            body: base.detail;
-            chosen: base.selected;
-            clicked => { Store.choose-base(base.key); }
-        }
-    }
-}
-
-// ── time zone ────────────────────────────────────────────────────────────────
 
 export component TimezoneSheet inherits Panel {
     wide: true;
@@ -902,8 +893,8 @@ export component TimezoneSheet inherits Panel {
         x: 0;
         y: 0;
         width: root.inner-width;
-        title: "Time zone";
-        subtitle: "Search for a city, a country or an offset, or click the map. Times are live.";
+        title: @tr("Time zone");
+        subtitle: @tr("Search for a city, a country or an offset, or click the map. Times are live.");
     }
     VerticalLayout {
         x: 0;
@@ -913,8 +904,8 @@ export component TimezoneSheet inherits Panel {
         spacing: 10px;
         search := Field {
             in-sheet: true;
-            label: "Search time zones";
-            placeholder: "City, country or UTC offset";
+            label: @tr("Search time zones");
+            placeholder: @tr("City, country or UTC offset");
             text <=> Store.tz-query;
             edited(text) => { Store.tz-query-edited(text); }
             accepted => { Store.tz-key("enter"); }
@@ -934,7 +925,7 @@ export component TimezoneSheet inherits Panel {
             in-sheet: true;
             row-height: 26px;
             accessible-role: checkbox;
-            accessible-label: "Include fixed UTC offsets (no daylight saving)";
+            accessible-label: @tr("Include fixed UTC offsets (no daylight saving)");
             accessible-checkable: true;
             accessible-checked: Store.tz-fixed;
             clicked => { Store.tz-toggle-fixed(); }
@@ -957,7 +948,7 @@ export component TimezoneSheet inherits Panel {
                     }
                 }
                 Text {
-                    text: "Include fixed UTC offsets (no daylight saving)";
+                    text: @tr("Include fixed UTC offsets (no daylight saving)");
                     font-size: 14px;
                     color: Theme.fog;
                     vertical-alignment: center;
@@ -968,7 +959,7 @@ export component TimezoneSheet inherits Panel {
             content-height: 58px * Store.tz-results.length;
             // `list` alone would name this element.
             accessible-role: AccessibleRole.list;
-            accessible-label: "Time zones";
+            accessible-label: @tr("Time zones");
             VerticalLayout {
                 alignment: start;
                 for zone[i] in Store.tz-results: Row {
@@ -1044,7 +1035,7 @@ export component TimezoneSheet inherits Panel {
         height: 322px;
         background: Theme.bg-deep;
         border-radius: 16px;
-        border-width: 1px;
+        border-width: Theme.hair;
         border-color: Theme.line;
         map := Image {
             x: 14px;
@@ -1077,7 +1068,7 @@ export component TimezoneSheet inherits Panel {
             height: 24px;
             border-radius: 6px;
             background: #141517eb;
-            border-width: 1px;
+            border-width: Theme.hair;
             border-color: Theme.line-2;
             hover-text := Text {
                 text: Store.tz-hover;
@@ -1092,7 +1083,7 @@ export component TimezoneSheet inherits Panel {
             height: 16px;
             spacing: 14px;
             alignment: start;
-            for legend in [{ c: #b4b7ac, t: "day" }, { c: #34363b, t: "night" }, { c: #60a5fa, t: "selected" }]: HorizontalLayout {
+            for legend in [{ c: #b4b7ac, t: @tr("day") }, { c: #34363b, t: @tr("night") }, { c: #ff2740, t: @tr("chosen") }]: HorizontalLayout {
                 spacing: 5px;
                 Rectangle {
                     width: 8px;
@@ -1101,7 +1092,7 @@ export component TimezoneSheet inherits Panel {
                         height: 8px;
                         border-radius: 4px;
                         background: legend.c;
-                        border-width: 1px;
+                        border-width: Theme.hair;
                         border-color: #4a4c52;
                     }
                 }
@@ -1161,13 +1152,13 @@ export component TimezoneSheet inherits Panel {
             x: 20px;
             y: 84px;
             width: parent.width - 40px;
-            height: 1px;
+            height: Theme.hair;
             background: Theme.line;
         }
         Text {
             x: 20px;
             y: 98px;
-            text: "Daylight saving";
+            text: @tr("Daylight saving");
             font-size: 14.5px;
             color: Theme.fog;
         }
@@ -1184,13 +1175,13 @@ export component TimezoneSheet inherits Panel {
             x: 20px;
             y: 132px;
             width: parent.width - 40px;
-            height: 1px;
+            height: Theme.hair;
             background: Theme.line;
         }
         Text {
             x: 20px;
             y: 148px;
-            text: "Source";
+            text: @tr("Source");
             font-size: 14.5px;
             color: Theme.fog;
         }
@@ -1207,7 +1198,7 @@ export component TimezoneSheet inherits Panel {
             in-sheet: true;
             x: parent.width - self.width - 20px;
             y: 148px;
-            text: Store.tz-detecting ? "Detecting…" : Store.net-connected ? "Detect again" : "Detect (needs a network)";
+            text: Store.tz-detecting ? @tr("Detecting…") : Store.net-connected ? @tr("Detect again") : @tr("Detect (needs a network)");
             clicked => { Store.tz-detect(); }
         }
     }
@@ -1216,7 +1207,7 @@ export component TimezoneSheet inherits Panel {
         x: root.inner-width - self.width;
         y: root.inner-height - self.height;
         kind: "primary";
-        text: "Use this time zone";
+        text: @tr("Use this time zone");
         clicked => { Store.tz-use(); }
     }
     init => { search.focus-input(); }

@@ -1,186 +1,228 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Store, SummaryRow } from "../store.slint";
-import { Icon, Btn, LinkButton } from "../widgets.slint";
-import { ListArea } from "../sheets.slint";
-import { Footer } from "shared.slint";
+import { Store } from "../store.slint";
+import { Heading, Btn, LinkButton, KeyFocus, PressArea } from "../widgets.slint";
+import { Back } from "shared.slint";
 
 // ── review ───────────────────────────────────────────────────────────────────
 
-component SummaryLine inherits Rectangle {
-    in property <SummaryRow> data;
-    height: 66px;
+component Say inherits Text {
+    font-size: 33px;
+    letter-spacing: -0.6px;
+    color: Theme.fog;
+    vertical-alignment: center;
+}
+
+// A part of the plan inside the sentence. It opens the place to change it.
+component Part inherits LinkButton {
+    in property <string> about;
+    accessible-label: @tr("{}: {}. Change", root.about, root.text);
+    font-size: 33px;
+    letter-spacing: -0.6px;
+    vertical-alignment: center;
+    max-width: 640px;
+    overflow: elide;
+}
+
+// Erasing takes a deliberate second: hold the button until it is full. Short
+// presses and Enter do nothing. Whoever can't hold a button uses two presses.
+// The button only says when it is pressed and let go; the controller keeps the
+// time (App::press_erase), because the fill is an animation, not a clock.
+component HoldToErase inherits Rectangle {
+    in property <bool> enabled: true;
+    property <bool> active: root.enabled && Store.sheet == "";
+    property <float> full: Store.erase-held ? 1 : 0;
+    accessible-role: button;
+    accessible-label: @tr("Hold to erase and install");
+    accessible-description: @tr("Hold the button, or the space bar, for a second.");
+    accessible-enabled: root.active;
+    animate full { duration: Store.erase-held ? 1100ms : 260ms; easing: Store.erase-held ? linear : ease-out; }
+    width: label.preferred-width + 84px;
+    height: 76px;
+    border-radius: 38px;
+    background: root.enabled ? #8d1023 : Theme.card-2;
+    opacity: root.enabled ? 1 : 0.6;
     Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.line;
-    }
-    Text {
+        visible: root.full > 0;
         x: 0;
-        width: 140px;
-        text: root.data.label;
-        color: Theme.fog;
-        font-size: 15px;
-        vertical-alignment: center;
-        height: parent.height;
+        width: max(76px, parent.width * root.full);
+        border-radius: 38px;
+        background: Theme.red;
     }
-    VerticalLayout {
-        x: 150px;
-        width: parent.width - 150px - 90px;
-        alignment: center;
-        spacing: 2px;
-        Text {
-            text: root.data.value;
-            font-family: root.data.mono ? Theme.mono : Theme.sans;
-            font-size: 16px;
-            color: root.data.warn ? Theme.amber : Theme.ink;
-            overflow: elide;
-        }
-        if root.data.detail != "": Text {
-            text: root.data.detail;
-            font-size: 13px;
-            color: Theme.faint;
-            overflow: elide;
-        }
+    label := Text {
+        text: @tr("Hold to erase and install");
+        font-size: 22px;
+        font-weight: 700;
+        color: #ffffff;
     }
-    if root.data.action != "": LinkButton {
-        x: parent.width - self.width;
-        text: root.data.action-label;
-        vertical-alignment: center;
-        height: parent.height;
-        clicked => { Store.change(root.data.action); }
+    focus := KeyFocus {
+        enabled: root.active;
+        key-pressed(event) => {
+            if (event.text == " ") {
+                if (!event.repeat) { Store.erase-press(); }
+                return accept;
+            }
+            return reject;
+        }
+        // Any key let go ends it: with AltGr down a space is another character.
+        key-released(event) => { Store.erase-release(); return accept; }
+        focus-lost => { Store.erase-release(); }
+    }
+    if focus.ring: Rectangle {
+        x: 5px;
+        y: 5px;
+        width: parent.width - 10px;
+        height: parent.height - 10px;
+        border-radius: 33px;
+        border-width: 2px;
+        border-color: #ffffff;
+    }
+    touch := PressArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                Store.keyboard-modality = false;
+                if (event.button == PointerEventButton.left) { Store.erase-press(); }
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                Store.erase-release();
+            }
+        }
+        // Sliding off the button is a way out.
+        moved => {
+            if (self.pressed && (self.mouse-x < 0px || self.mouse-y < 0px || self.mouse-x > self.width || self.mouse-y > self.height)) {
+                Store.erase-release();
+            }
+        }
     }
 }
 
 export component ReviewScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    property <bool> two-step;
+    // The second way's button takes the first one's place: a double click on
+    // the link must not reach it.
+    property <bool> settled: true;
+    Timer {
+        interval: 700ms;
+        running: !root.settled;
+        triggered => { root.settled = true; }
+    }
+    property <bool> ready: !Store.review-busy && !Store.offline;
     keys := FocusScope {
         enabled: Store.sheet == "";
         focus-on-tab-navigation: false;
         key-pressed(event) => {
-            // Enter never erases: the button must be chosen explicitly.
+            // Enter never erases: the button must be chosen and held.
             if (event.text == Key.Escape && Store.sheet == "") {
                 Store.back-to-software();
                 return accept;
             }
             return reject;
         }
-        Text {
-            x: 64px;
-            y: 100px;
-            text: "Ready when you are.";
-            font-size: 40px;
-            font-weight: 700;
-            letter-spacing: -1px;
-            color: Theme.ink;
+        Heading {
+            x: 50px;
+            y: 128px;
+            width: 900px;
+            size: 118px;
+            lines: Store.erase-heading;
         }
-        Rectangle {
-            x: 64px;
-            y: 166px;
-            width: 1152px;
-            height: 88px;
-            border-radius: 18px;
-            background: Theme.red-tint;
-            border-width: 1px;
-            border-color: Theme.red-line;
-            Rectangle {
-                x: 24px;
-                width: 48px;
-                height: 48px;
-                border-radius: 24px;
-                background: #ff6b5726;
-                Icon {
-                    d: Icons.alert;
-                    tint: Theme.red;
-                    size: 24px;
+        VerticalLayout {
+            x: 56px;
+            y: 376px;
+            width: 900px;
+            alignment: start;
+            HorizontalLayout {
+                height: 50px;
+                spacing: 9px;
+                alignment: start;
+                Part { about: @tr("Disk"); text: Store.plan-disk; clicked => { Store.change("disk"); } }
+                Say { text: @tr("becomes Cybex OS on"); }
+                Part { about: @tr("Base system"); text: Store.plan-base; clicked => { Store.change("system"); } }
+            }
+            HorizontalLayout {
+                height: 50px;
+                spacing: 9px;
+                alignment: start;
+                Say { text: @tr("for"); }
+                HorizontalLayout {
+                    Part { about: @tr("Account"); text: Store.plan-name; clicked => { Store.change("account"); } }
+                    Say { text: ","; }
+                }
+                Say { text: @tr("with"); }
+                Part { about: @tr("Apps"); text: Store.plan-apps; clicked => { Store.change("software"); } }
+            }
+            HorizontalLayout {
+                height: 50px;
+                spacing: 9px;
+                alignment: start;
+                Say { text: @tr("and a disk that"); }
+                Part {
+                    about: @tr("Disk lock");
+                    text: Store.encrypted ? @tr("only your password opens.") : @tr("anyone can read.");
+                    color: Store.encrypted ? Theme.ink : Theme.amber;
+                    clicked => { Store.change("disk"); }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 56px;
+            y: 544px;
+            height: 34px;
+            spacing: 14px;
+            alignment: start;
+            Text {
+                text: Store.plan-facts;
+                font-size: 17px;
+                color: Theme.fog;
+                vertical-alignment: center;
+            }
+            LinkButton {
+                text: @tr("Everything");
+                accessible-label: @tr("Show every choice");
+                font-size: 17px;
+                vertical-alignment: center;
+                clicked => { Store.open-sheet("summary"); }
+            }
+        }
+        HorizontalLayout {
+            x: 56px;
+            y: 606px;
+            height: 76px;
+            spacing: 26px;
+            alignment: start;
+            if !root.two-step: HoldToErase {
+                enabled: root.ready;
+            }
+            if root.two-step: VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: @tr("Yes, erase the disk and install");
+                    enabled: root.ready && root.settled;
+                    clicked => { Store.install(); }
                 }
             }
             VerticalLayout {
-                x: 92px;
-                width: parent.width - 116px;
                 alignment: center;
-                spacing: 3px;
+                spacing: 6px;
                 Text {
-                    text: Store.erase-title;
-                    font-size: 21px;
-                    font-weight: 700;
-                    color: Theme.ink;
-                    overflow: elide;
+                    text: Store.review-error != "" ? Store.review-error : Store.offline ? @tr("Connect to the internet to install. Your choices are kept.")
+                        : Store.review-busy ? @tr("Checking your choices…") : @tr("This can't be undone.");
+                    font-size: 18px;
+                    color: Store.review-error != "" || Store.offline ? Theme.amber : Theme.fog;
                 }
-                Text {
-                    text: Store.erase-detail;
-                    font-size: 15px;
-                    color: Theme.fog;
-                    overflow: elide;
-                }
-            }
-        }
-        // ListArea centres its list 10 px narrower than itself and keeps its
-        // scroll bar in the last 12 px. Its list spans x 64 to 1216 here, the
-        // width of the erase banner, with the scroll bar outside in the margin.
-        ListArea {
-            x: 59px;
-            y: 270px;
-            width: 1170px;
-            height: 360px;
-            content-height: review-body.preferred-height;
-            // Full width of the list, never of the ListArea: wider rows were
-            // centred and lost their first and last pixels to its clip.
-            review-body := VerticalLayout {
-                x: 0;
-                width: 1152px;
-                spacing: 12px;
-                alignment: start;
-                Text {
-                    text: "Hardware: " + Store.hardware-identity;
+                LinkButton {
+                    text: root.two-step ? @tr("Hold the button instead") : @tr("I can't hold a button");
+                    quiet: true;
                     font-size: 16px;
-                    color: Theme.ink;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: Store.hardware-detail;
-                    font-size: 14px;
-                    color: Theme.fog;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    spacing: 40px;
-                    VerticalLayout {
-                        alignment: start;
-                        for row in Store.summary-left: SummaryLine { data: row; }
-                    }
-                    VerticalLayout {
-                        alignment: start;
-                        for row in Store.summary-right: SummaryLine { data: row; }
-                    }
+                    clicked => { root.settled = false; root.two-step = !root.two-step; }
                 }
             }
         }
-        if Store.review-error != "": Text {
-            x: 64px;
-            y: 640px;
-            width: 1152px;
-            text: Store.review-error;
-            color: Theme.red;
-            font-size: 14px;
-            wrap: word-wrap;
-        }
-        Footer {
-            note: Store.offline ? "Connect to the internet to install. Your choices are kept."
-                : Store.review-busy ? "Updating the review…" : "The disk's identity is checked again just before it is erased.";
-            note-icon: Store.offline ? Icons.offline : Icons.shield;
-            back => { Store.back-to-software(); }
-            Btn {
-                x: 1216px - self.width;
-                y: 18px;
-                kind: "danger";
-                icon: Icons.alert;
-                text: Store.erase-button;
-                enabled: !Store.review-busy && !Store.offline;
-                clicked => { Store.install(); }
-            }
-        }
+        Back { clicked => { Store.back-to-software(); } }
     }
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

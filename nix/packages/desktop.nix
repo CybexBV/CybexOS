@@ -204,6 +204,8 @@ EOF
   preFixup = ''
     # Share the GI, GSettings and GIO environment with every helper and the
     # Quickshell process it launches, including source-development runtimes.
+    # Nixpkgs' Quickshell brings no WebP decoder: the welcome guide's pictures
+    # and WebP wallpapers need Qt's image formats beside its own plugins.
     for script in $out/bin/* $out/libexec/*; do
       wrapProgram "$script" "''${gappsWrapperArgs[@]}" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
@@ -211,6 +213,7 @@ EOF
         --prefix PATH : /run/wrappers/bin \
         --set-default XKB_CONFIG_ROOT ${xkeyboard-config}/etc/X11/xkb \
         --prefix XDG_DATA_DIRS : ${iconData}/share \
+        --prefix QT_PLUGIN_PATH : ${qt6.qtimageformats}/lib/qt-6/plugins \
         --prefix QML_IMPORT_PATH : ${lib.makeSearchPath "lib/qt-6/qml" [ images qt6.qtwebsockets qt6.qtmultimedia qt6.qt5compat ]}
     done
   '';

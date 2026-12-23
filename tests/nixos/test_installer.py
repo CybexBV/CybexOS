@@ -6,10 +6,12 @@ import importlib.util
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -40,6 +42,9 @@ def nix_lock(config, nixpkgs=None):
     (config / 'flake.lock').write_text(json.dumps(lock))
 
 
+WIFI_JOINED = installer.wifi_joined
+
+
 def plan():
     return {'disk': '/dev/vda', 'serial': 'QA-DISK', 'hostname': 'cybexos-test', 'username': 'tester',
             'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us',
@@ -56,13 +61,17 @@ class PlanTests(unittest.TestCase):
         invalid = [('autoLogin', 'true'), ('encrypted', False), ('hostname', '../etc'),
                    ('username', 'root'), ('disk', '/dev/vda1'), ('timezone', '../../etc'), ('timezone', '/etc/passwd'), ('locale', 'en/US'),
                    ('features', {'unknown': True}), ('features', {'steam': 1}),
-                   ('desktopKeyboard', 'us;echo unsafe'), ('serial', 'a\nb'), ('locale', None)]
+                   ('desktopKeyboard', 'us;echo unsafe'), ('keepNetwork', 'yes'), ('desktopKeyboardVariant', 'intl'), ('desktopKeyboardVariant', 5), ('serial', 'a\nb'), ('locale', None)]
         for key, value in invalid:
             choice = plan(); choice[key] = value
             with self.subTest(key=key, value=value), self.assertRaises(installer.Failure):
                 installer.validate(choice)
         with self.assertRaises(installer.Failure):
             installer.validate([])
+        choice = plan() | {'keyboard': 'us-acentos', 'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'intl', 'keepNetwork': True}
+        self.assertEqual(installer.validate(choice), choice)
+        with self.assertRaises(installer.Failure):
+            installer.validate(choice | {'desktopKeyboardVariant': 'intl";'})
 
     def test_software_choices_are_valid_distinct_package_attributes(self):
         choice = plan(); choice['software'] = {'packages': ['zed-editor', 'kdePackages.okular', 'python3Packages.black']}
@@ -180,6 +189,7 @@ class InteractiveTests(unittest.TestCase):
                         patch.object(installer, 'detect', return_value={'nvidia': False}),
                         patch.object(installer, 'disks', return_value=[{'path':'/dev/zram0', 'type':'disk'}, disk]), patch.object(installer, 'disk_guard'),
                         patch.object(installer, 'known_timezone', side_effect=lambda value: value == 'UTC'),
+                        patch.object(installer, 'wifi_joined', return_value=False), patch.object(installer, 'load_keymap'),
                         patch.dict(os.environ, {'CYBEXOS_UPDATER_SHARE': str(ROOT / 'assets'),
                                                 'CYBEXOS_INSTALLER_SOFTWARE': str(ROOT / 'desktop/software')})):
             fixture.start(); self.addCleanup(fixture.stop)
@@ -222,6 +232,34 @@ class InteractiveTests(unittest.TestCase):
         (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
         self.assertEqual((choice['keyboard'], choice['desktopKeyboard']), ('sv-latin1', 'se'))
         self.assertIn('Keyboard: console sv-latin1 · desktop se', output)
+
+    def test_a_listed_keyboard_brings_its_keymap_and_variant(self):
+        for keyboard, desktop, expected, shown in (
+                ('us:intl', '', ('us-acentos', 'us', 'intl'), 'console us-acentos · desktop us:intl'),
+                # A name in the list means that keyboard, not kbd's old map of the same name.
+                ('de', '', ('de-latin1', 'de', None), 'console de-latin1 · desktop de'),
+                ('gr', '', ('us', 'gr', None), 'console us · desktop gr'),
+                ('dvorak-uk', 'gb:dvorak', ('dvorak-uk', 'gb', 'dvorak'), 'console dvorak-uk · desktop gb:dvorak')):
+            answers = ['1', 'cybexqa', '', '', '', 'bad name!', keyboard, '', 'us:in tl', desktop, *[''] * 7, 'n', 'no', 'continue', 'yes']
+            with self.subTest(keyboard=keyboard):
+                (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
+                self.assertEqual((choice['keyboard'], choice['desktopKeyboard'], choice.get('desktopKeyboardVariant')), expected)
+                self.assertIn('Keyboard: ' + shown, output)
+                installer.load_keymap.assert_called_with(expected[0])
+                self.assertNotIn('keepNetwork', choice, 'nothing is asked without a Wi-Fi network')
+        for key, name, _ in installer.install_features.LAYOUTS:
+            self.assertRegex(output, rf'(?m)(^|  ){re.escape(key)} +{re.escape(name)}( |$)')
+        self.assertLessEqual(max(map(len, installer.keyboard_list().splitlines())), 79)
+
+    def test_the_wifi_network_is_kept_unless_turned_off(self):
+        with patch.object(installer, 'wifi_joined', return_value=True):
+            for answer, kept in (('', True), ('n', False)):
+                answers = ['1', 'cybexqa', '', '', '', '', '', '', answer, *[''] * 7, 'n', 'no', 'continue', 'yes']
+                (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
+                self.assertIs(choice['keepNetwork'], kept)
+                self.assertIn('Wi-Fi network: ' + ('kept' if kept else 'not kept'), output)
+        with patch.object(installer.installer_wifi, 'joined', side_effect=FileNotFoundError('nmcli')):
+            self.assertIs(WIFI_JOINED(), False)
 
     def test_review_changes_preserve_choices_and_encryption_gate(self):
         answers = ['1', 'cybexqa', '', '', '', '', 'Ada Lovelace', '', *[''] * 7, 'n', 'n', 'change',
@@ -332,6 +370,17 @@ class GraphicalProtocolTests(unittest.TestCase):
         self.assertNotIn('development', ready())
         self.assertIs(ready(bundled_source=True)['unreleased'], False)
 
+    def test_preflight_tells_a_missing_network_from_a_medium_problem(self):
+        for target, kind in (('ensure_network', 'network'), ('resolve_source', 'medium')):
+            output = io.StringIO()
+            with (self.subTest(kind=kind), patch.object(installer, 'JSON_UI', True), patch.object(installer, 'check_platform'),
+                  patch.object(installer, 'resolve_source', return_value=('path:/source', 'revision', 'nar', 'beta', 'TEST')),
+                  patch.object(installer, 'ensure_network'), patch.object(installer.sys, 'stdin', io.StringIO('{"action": "cancel"}\n')),
+                  patch.object(installer, target, side_effect=installer.Failure('stopped')),
+                  contextlib.redirect_stdout(output), self.assertRaises(installer.Cancelled)):
+                installer.graphical_session(installer.argparse.Namespace(), Mock())
+            self.assertEqual(json.loads(output.getvalue()), {'event': 'preflight-error', 'kind': kind, 'message': 'stopped'})
+
     def test_final_confirmation_binds_review_and_never_echoes_password(self):
         # An encrypted plan signs in automatically after disk unlock.
         candidate = plan(); candidate['software'] = {'packages': ['gimp', 'zed-editor']}
@@ -359,6 +408,59 @@ class GraphicalProtocolTests(unittest.TestCase):
             self.assertEqual(self.installs, [])
 
 
+class DiskPartsTests(unittest.TestCase):
+    EFI, RESERVED = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b', 'e3c9e316-0b5c-4db8-817d-f92df00215ae'
+    DATA, RECOVERY = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7', 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'
+
+    @staticmethod
+    def part(start, size, fstype=None, label=None, parttype=None, **values):
+        return {'type': 'part', 'start': start, 'size': size, 'fstype': fstype, 'label': label, 'parttype': parttype, **values}
+
+    def test_windows_is_the_main_ntfs_or_bitlocker_partition_beside_its_own_boot_partitions(self):
+        for fstype in ('ntfs', 'BitLocker'):
+            disk = {'type': 'disk', 'children': [
+                self.part(900, 700, 'ntfs', 'Recovery', self.RECOVERY), self.part(1, 100, 'vfat', 'SYSTEM', self.EFI),
+                self.part(2, 16, None, None, self.RESERVED), self.part(3, 600, fstype, 'OS', self.DATA),
+                self.part(700, 200, 'ntfs', 'Games', self.DATA)]}
+            self.assertEqual(installer.disk_parts(disk), [
+                {'label': 'SYSTEM', 'kind': 'vfat', 'size': 100}, {'label': '', 'kind': '', 'size': 16},
+                {'label': 'Windows', 'kind': fstype, 'size': 600}, {'label': 'Games', 'kind': 'ntfs', 'size': 200},
+                {'label': 'Recovery', 'kind': 'ntfs', 'size': 700}])
+
+    def test_a_data_disk_keeps_its_own_labels(self):
+        disk = {'type': 'disk', 'children': [
+            self.part(1, 500, 'ntfs', 'Photos\x07', '0x7'), self.part(600, 1, None, None, '0x5'),
+            self.part(601, 90, 'crypto_LUKS', None, '0x83', children=[{'type': 'crypt', 'fstype': 'ext4', 'size': 89}])]}
+        self.assertEqual(installer.disk_parts(disk), [{'label': 'Photos', 'kind': 'ntfs', 'size': 500},
+                                                      {'label': '', 'kind': 'crypto_LUKS', 'size': 90}])
+        self.assertEqual(installer.disk_parts({'type': 'disk', 'fstype': 'ext4', 'label': 'backup', 'size': 9}),
+                         [{'label': 'backup', 'kind': 'ext4', 'size': 9}])
+        self.assertEqual(installer.disk_parts({'type': 'disk', 'size': 9}), [])
+
+    def test_at_most_twelve_parts_the_largest_in_disk_order(self):
+        disk = {'type': 'disk', 'children': [self.part(n, 1 if n < 5 else n, 'ext4', str(n)) for n in range(1, 17)]}
+        self.assertEqual([part['label'] for part in installer.disk_parts(disk)], [str(n) for n in range(5, 17)])
+
+
+class FailureCodeTests(unittest.TestCase):
+    def test_a_failure_says_what_a_person_can_act_on(self):
+        failed, coded = installer.CommandFailure, installer.coded
+        for stage, base, error, code in (
+                (4, 'nixos', coded('network', 'The network did not return within 15 minutes.'), 'network'),
+                (4, 'nixos', failed('nixos-install', 1, 'error: unable to download \'https://cache.nixos.org\''), 'download'),
+                (4, 'nixos', failed('nixos-install', 1, 'error: builder for initrd failed with exit code 1'), 'build'),
+                (4, 'nixos', failed('nix', 1, 'error: writing to file: No space left on device'), 'space'),
+                (3, 'arch', failed('unshare', 1, 'error: Partition /mnt too full\nerror: not enough free disk space'), 'space'),
+                (3, 'arch', failed('unshare', 1, 'error: failed retrieving file'), 'download'),
+                (4, 'nixos', failed('nix', -9), 'interrupted'), (2, 'nixos', failed('/run/bin/cryptsetup', 4), 'disk'), (1, 'nixos', coded('disk', 'Disk identity changed'), 'disk'),
+                (5, 'nixos', failed('nixos-enter', 1), 'account'), (5, 'arch', failed('unshare', 1), 'account'),
+                (6, 'arch', failed('unshare', 1), 'build'), (6, 'nixos', failed('nix', 1), 'download'),
+                (3, 'arch', coded('arch-hold', 'On hold'), 'arch-hold'), (4, 'nixos', OSError(28, 'No space left on device'), 'space'),
+                (4, 'nixos', KeyboardInterrupt(), 'interrupted'), (0, 'nixos', installer.Failure('Secure Boot is on'), 'unknown')):
+            with self.subTest(error=str(error), stage=stage), patch.dict(installer.STARTED, {'stage': stage, 'base': base}):
+                self.assertEqual(installer.failure_code(error), code)
+
+
 class PrebuiltStoreTests(unittest.TestCase):
     derivation = '/nix/store/' + 'a' * 32 + '-machine.drv'
     package = '/nix/store/' + 'b' * 32 + '-prebuilt-completions'
@@ -379,6 +481,40 @@ class PrebuiltStoreTests(unittest.TestCase):
         copied = run.call_args_list[2]
         self.assertEqual(copied.args, ('nix', 'copy', '--no-check-sigs', '--to', 'local?root=/run/fresh-target', '--stdin'))
         self.assertEqual(copied.kwargs['input'], (self.package + '\n' + self.source + '\n').encode())
+
+    def test_the_package_count_covers_the_copy_and_what_is_still_missing(self):
+        built, fetched = '/nix/store/' + 'd' * 32 + '-initrd.drv', '/nix/store/' + 'e' * 32 + '-firefox-161.0'
+        output = '/nix/store/' + 'f' * 32 + '-initrd'
+        plan = (f'this derivation will be built:\n  {built}\n'
+                f'this path will be fetched (1.0 MiB download, 2.0 MiB unpacked):\n  {fetched}\n')
+        for failure in (None, installer.CommandFailure('nix', 1, 'offline')):
+            planned = threading.Event()
+
+            def run(*args, planned=planned, failure=failure, **options):
+                if args[:3] == ('nix', 'build', '--dry-run'):
+                    self.assertEqual(args[-1], self.derivation + '^*')
+                    if failure:
+                        planned.set()
+                        raise failure
+                    return plan
+                if args[:3] == ('nix-store', '--query', '--outputs'):
+                    self.assertEqual(args[3:], (built,))
+                    return output + '\n'
+                return {'eval': self.derivation, '--query': '\n'.join((self.derivation, self.package, self.source))}.get(args[1], '')
+
+            count = installer.StoreCount('/run/fresh-target')
+            expect = count.expect
+
+            def record(paths, expect=expect, planned=planned):
+                paths = list(paths)
+                expect(paths)
+                if fetched in paths:
+                    planned.set()
+            count.expect = record
+            installer.seed_prebuilt(Path('/run/new-machine'), Path('/run/fresh-target'), run, count)
+            self.assertTrue(planned.wait(5))
+            expected = {self.package, self.source} | (set() if failure else {output, fetched})
+            self.assertEqual(count.expected, {Path(path).name for path in expected})
 
     def test_rejects_invalid_dependency_metadata_before_copying(self):
         for derivation, closure in (('/tmp/unsafe.drv', self.package),
@@ -675,7 +811,15 @@ class DiskSafetyTests(unittest.TestCase):
             return {'/sys/firmware/efi':efi, '/sys/firmware/efi/efivars':variables}.get(value, real_path(value, *args))
         choice = plan(); choice.update(encrypted=False, autoLogin=False)
         hardware = {'camera':False, 'nvidia':False, 'nvidiaPrime':{'enable':False}, 'xps':False}
-        for channel in ('beta', 'stable'):
+        for channel, keyboard, xkb in (
+                ('beta', {}, ' services.xserver.xkb.layout = "us";'),
+                ('stable', {'keyboard': 'us-acentos', 'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'intl'},
+                 ' services.xserver.xkb.layout = "us"; services.xserver.xkb.variant = "intl";'),
+                ('stable', {'desktopKeyboard': 'gr'},
+                 ' services.xserver.xkb.layout = "us,gr"; services.xserver.xkb.options = "grp:alt_shift_toggle";')):
+            choice.update(keyboard)
+            if 'desktopKeyboardVariant' not in keyboard:
+                choice.pop('desktopKeyboardVariant', None)
             machine = []
             def run(*args, **kwargs):
                 if args[0] == 'nixos-generate-config':
@@ -695,6 +839,7 @@ class DiskSafetyTests(unittest.TestCase):
             self.assertTrue(machine[0].startswith('{ lib, ... }:'))
             self.assertIn('time.timeZone = lib.mkDefault ', machine[0])
             self.assertIn('i18n.defaultLocale = lib.mkDefault ', machine[0])
+            self.assertIn(f' console.keyMap = "{choice["keyboard"]}";{xkb}\n', machine[0])
         for channel in (None, '', 'nightly', ['beta']):
             run = Mock()
             with self.subTest(channel=channel), patch.object(installer, 'disk_guard') as guard, self.assertRaisesRegex(installer.Failure, 'supported release channel'):

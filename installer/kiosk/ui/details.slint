@@ -1,0 +1,310 @@
+// The panels behind a screen's "Details": the whole system check, every disk
+// and the layout, the computer's name, and every choice of the plan.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Store, DiskRow, SummaryRow } from "store.slint";
+import { Icon, LinkButton, Btn, Field, Help, Tag, KeyFocus, PressArea } from "widgets.slint";
+import { Panel, SheetTitle, ListArea } from "sheets.slint";
+import { CheckLine } from "screens/shared.slint";
+
+// One disk, a radio button: exactly one is chosen.
+export component DiskCard inherits Rectangle {
+    in property <DiskRow> data;
+    in property <bool> in-sheet;
+    in property <bool> plain;               // on a screen: a line under it, no box
+    callback clicked;
+    property <bool> active: root.data.available && (root.in-sheet || Store.sheet == "");
+    accessible-role: radio-button;
+    accessible-label: root.data.model + ", " + root.data.size;
+    accessible-description: root.data.path + " · " + (root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason);
+    accessible-checkable: true;
+    accessible-checked: root.data.selected;
+    accessible-enabled: root.active;
+    accessible-action-default => { if (root.active) { root.clicked(); } }
+    height: root.in-sheet ? 96px : 84px;
+    border-radius: 18px;
+    background: root.plain ? transparent : root.data.selected ? Theme.card-2 : Theme.card;
+    border-width: root.plain ? 0px : max(1phx, 1.5px);
+    border-color: root.data.selected ? Theme.accent : touch.has-hover && root.data.available ? Theme.line-2 : Theme.line;
+    opacity: root.data.available ? 1 : 0.6;
+    if root.plain: Rectangle {
+        y: parent.height - self.height;
+        height: Theme.hair;
+        background: touch.has-hover ? Theme.line-2 : Theme.line;
+    }
+    VerticalLayout {
+        x: root.plain ? 0 : 24px;
+        width: parent.width - 24px - 200px;
+        alignment: center;
+        spacing: 5px;
+        Text {
+            text: root.data.model;
+            font-size: 20px;
+            font-weight: 700;
+            color: Theme.ink;
+            overflow: elide;
+        }
+        Text {
+            text: root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason;
+            color: root.data.available ? Theme.fog : Theme.amber;
+            font-size: 15px;
+            overflow: elide;
+        }
+        if root.in-sheet: Text {
+            text: root.data.path + " · " + root.data.serial;
+            font-family: Theme.mono;
+            font-size: 12.5px;
+            color: Theme.faint;
+            overflow: elide;
+        }
+    }
+    Text {
+        x: parent.width - 220px;
+        width: 150px;
+        height: parent.height;
+        text: root.data.size;
+        font-size: 25px;
+        font-weight: 700;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: Theme.ink;
+    }
+    Rectangle {
+        x: parent.width - 50px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        border-width: root.data.selected ? 0px : 2px;
+        border-color: Theme.line-2;
+        background: root.data.selected ? Theme.accent : transparent;
+        if root.data.selected: Icon {
+            d: Icons.check;
+            tint: Theme.accent-ink;
+            size: 16px;
+        }
+    }
+    if disk-focus.ring: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 21px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    disk-focus := KeyFocus {
+        enabled: root.active;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (!event.repeat) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := PressArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { disk-focus.focus(); root.clicked(); }
+    }
+}
+
+export component ChecksSheet inherits Panel {
+    panel-width: 540px;
+    VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+        SheetTitle {
+            title: @tr("System check");
+            subtitle: @tr("It runs again right before the disk is erased.");
+        }
+        ListArea {
+            height: 560px;
+            content-height: lines.preferred-height;
+            lines := VerticalLayout {
+                alignment: start;
+                for check[i] in Store.checks: CheckLine {
+                    data: check;
+                    first: i == 0;
+                }
+            }
+        }
+    }
+}
+
+export component DisksSheet inherits Panel {
+    panel-width: 760px;
+    VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+        SheetTitle {
+            title: @tr("Disks");
+            subtitle: @tr("Cybex OS takes a whole disk. Nothing is erased until you say so on the last step.");
+        }
+        ListArea {
+            height: 400px;
+            content-height: cards.preferred-height;
+            cards := VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                padding: 4px;
+                for disk in Store.disks: DiskCard {
+                    in-sheet: true;
+                    data: disk;
+                    clicked => { Store.choose-disk(disk.path); }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 24px;
+            height: 30px;
+            LinkButton {
+                in-sheet: true;
+                text: @tr("Search again");
+                font-size: 16px;
+                vertical-alignment: center;
+                clicked => { Store.rescan(); }
+            }
+        }
+        Rectangle {
+            height: Theme.hair;
+            background: Theme.line;
+        }
+        Text {
+            text: @tr("What Cybex OS makes of it");
+            font-size: 17px;
+            font-weight: 700;
+            color: Theme.ink;
+        }
+        Text {
+            text: "GPT · " + Store.esp-gib + " GiB EFI (FAT32) · " + (Store.arch ? "Btrfs" : "ext4") + (Store.encrypted ? @tr(" inside LUKS2") : "");
+            font-family: Theme.mono;
+            font-size: 14px;
+            color: Theme.fog;
+        }
+        Help { text: @tr("Set by the release. A disk needs at least {} GiB.", Store.minimum-gib); }
+    }
+}
+
+export component NameSheet inherits Panel {
+    panel-height: 330px;
+    VerticalLayout {
+        alignment: start;
+        spacing: 14px;
+        SheetTitle {
+            title: @tr("Computer name");
+            subtitle: @tr("What other devices on your network see.");
+        }
+        host-field := Field {
+            in-sheet: true;
+            label: @tr("Computer name");
+            mono: true;
+            text <=> Store.hostname;
+            bad: Store.hostname-tone == 2;
+            edited(text) => {
+                let r = Store.filter-name(text, self.caret());
+                Store.hostname-edited(r.text, r.note);
+                if (r.text != text) {
+                    self.set-caret(r.caret);
+                    self.text = r.text;
+                    self.set-caret(r.caret);
+                }
+            }
+            accepted => { Store.hostname-done(); }
+        }
+        Help {
+            height: 22px;
+            text: Store.hostname-help;
+            tone: Store.hostname-tone;
+        }
+        HorizontalLayout {
+            alignment: end;
+            Btn {
+                in-sheet: true;
+                small: true;
+                kind: "primary";
+                text: @tr("Done");
+                enabled: Store.hostname-tone != 2 && Store.hostname != "";
+                clicked => { Store.hostname-done(); }
+            }
+        }
+    }
+}
+
+component SummaryLine inherits Rectangle {
+    in property <SummaryRow> data;
+    height: 62px;
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.hair;
+        background: Theme.line;
+    }
+    Text {
+        x: 0;
+        width: 130px;
+        text: root.data.label;
+        color: Theme.fog;
+        font-size: 15px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    VerticalLayout {
+        x: 138px;
+        width: parent.width - 138px - 100px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.data.value;
+            font-family: root.data.mono ? Theme.mono : Theme.sans;
+            font-size: 16px;
+            color: root.data.warn ? Theme.amber : Theme.ink;
+            overflow: elide;
+        }
+        if root.data.detail != "": Text {
+            text: root.data.detail;
+            font-size: 13px;
+            color: Theme.faint;
+            overflow: elide;
+        }
+    }
+    if root.data.action != "": LinkButton {
+        in-sheet: true;
+        x: parent.width - self.width;
+        text: @tr("Change");
+        accessible-label: @tr("Change {}", root.data.label);
+        font-size: 15px;
+        vertical-alignment: center;
+        height: parent.height;
+        clicked => { Store.change(root.data.action); }
+    }
+}
+
+export component SummarySheet inherits Panel {
+    panel-width: 680px;
+    VerticalLayout {
+        alignment: start;
+        spacing: 10px;
+        SheetTitle {
+            title: @tr("Every choice");
+            subtitle: Store.erase-detail;
+        }
+        ListArea {
+            height: 560px;
+            content-height: rows.preferred-height;
+            rows := VerticalLayout {
+                alignment: start;
+                padding-right: 6px;
+                for row in Store.summary-left: SummaryLine { data: row; }
+                for row in Store.summary-right: SummaryLine { data: row; }
+                Text {
+                    text: "\n" + Store.hardware-identity + "\n" + Store.hardware-detail;
+                    font-size: 13px;
+                    color: Theme.faint;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

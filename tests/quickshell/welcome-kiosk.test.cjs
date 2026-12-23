@@ -10,6 +10,60 @@ const {shellDir} = require('./shell.cjs');
 const root = path.resolve(shellDir, '../..');
 const read = name => fs.readFileSync(path.join(shellDir, name), 'utf8');
 
+// theme.slint writes #RRGGBBAA; QML writes #AARRGGBB.
+function slintTokens() {
+    const source = fs.readFileSync(path.join(root, 'installer/kiosk/ui/theme.slint'), 'utf8');
+    const tokens = {};
+    for (const match of source.matchAll(/out property <color> ([a-z0-9-]+): #([0-9a-f]{6})([0-9a-f]{2})?;/g)) {
+        const name = match[1].replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+        tokens[name] = '#' + (match[3] || '') + match[2];
+    }
+    return tokens;
+}
+
+test('the guide uses the installer colours verbatim', () => {
+    const qml = read('Welcome/Kiosk.qml');
+    const tokens = slintTokens();
+    assert.ok(Object.keys(tokens).length >= 18, JSON.stringify(tokens));
+    for (const [name, value] of Object.entries(tokens)) {
+        const own = qml.match(new RegExp(`readonly property color ${name}: "(#[0-9a-f]+)"`));
+        assert.ok(own, `Kiosk.qml lacks ${name}`);
+        assert.equal(own[1], value, name);
+    }
+    assert.match(qml, /readonly property string sans: "Space Grotesk"/);
+    assert.match(qml, /readonly property string mono: "JetBrains Mono"/);
+    // No Theme token reaches the guide's palette.
+    assert.doesNotMatch(qml, /Theme\./);
+    assert.deepEqual(fs.readFileSync(path.join(shellDir, 'Welcome/assets/cybexos-logo.svg')),
+        fs.readFileSync(path.join(root, 'installer/kiosk/assets/logo.svg')), 'the installer\'s wordmark');
+});
+
+test('Hello and Ready show the installer\'s X, which both systems can decode', () => {
+    for (const [step, name] of [['HelloStep', 'start'], ['FinishStep', 'done']]) {
+        assert.match(read(`Welcome/${step}.qml`), new RegExp(`KioskArt \\{ anchors\\.fill: parent; name: "${name}" \\}`));
+        const picture = fs.readFileSync(path.join(shellDir, `assets/x-${name}.webp`));
+        assert.equal(picture.toString('latin1', 0, 4) + picture.toString('latin1', 8, 16), 'RIFFWEBPVP8 ', name);
+        const [width, height] = [26, 28].map(at => picture.readUInt16LE(at) & 0x3fff);
+        assert.deepEqual([width, height], [1920, 1200], name);
+        assert.ok(picture.length < 150_000, `${name}: ${picture.length} bytes`);
+    }
+    // Neither Nixpkgs' Quickshell nor Qt itself reads WebP on its own.
+    assert.match(fs.readFileSync(path.join(root, 'nix/packages/desktop.nix'), 'utf8'),
+        /--prefix QT_PLUGIN_PATH : \$\{qt6\.qtimageformats\}\/lib\/qt-6\/plugins/);
+    assert.match(fs.readFileSync(path.join(root, 'arch/packages/cybexos-desktop/PKGBUILD'), 'utf8'), /'qt6-imageformats'/);
+});
+
+test('the line of steps goes back to a finished step and asks about waiting shortcuts like Back', () => {
+    const view = read('Welcome/WelcomeView.qml');
+    assert.match(view, /onChosen: id => Welcome\.leave\(id\)\s*onBack: Welcome\.move\(-1\)/);
+    const line = read('Welcome/KioskStepper.qml');
+    assert.match(line, /activeFocusOnTab: done\n/, 'only finished steps are tab stops');
+    assert.match(line, /enabled: step\.done\n/, 'and can be clicked');
+    // The installer's 700 ms, as the shell's nearest length, and none with Reduce motion.
+    assert.match(line, /Behavior on end \{\s*NumberAnimation \{\s*duration: Theme\.guideLineDuration/);
+    assert.match(read('Common/Theme.qml'), /guideLineDuration: reducedMotion \? 0 : grand$/m);
+});
+
 test('the canvas zoom follows installer/kiosk/src/zoom.rs', () => {
     const qml = read('Welcome/Kiosk.qml');
     const body = qml.match(/function zoomFor\(width: real, height: real, ratio: real\): real \{([^]*?)\n    \}/);
@@ -97,17 +151,17 @@ test('Connect turns its sign-ins off while known to be offline, and names only t
     assert.match(connect, /I18n\.format\("Your sign-in stays with %1;/);
 });
 
-test('switches have a 3:1 off edge, single choices a radio dot, and focus rings follow the keyboard', () => {
+test('switches and single choices have a 3:1 edge when off, and focus rings follow the keyboard', () => {
     const toggle = read('Welcome/KioskToggle.qml');
     assert.match(toggle, /color: checked \? Kiosk\.accent : Kiosk\.switchOffTrack/);
     assert.match(toggle, /border\.width: checked \? 0 : Math\.max\(1, Kiosk\.px\(1\)\)\s*border\.color: Kiosk\.fog/);
     const radio = read('Welcome/KioskRadio.qml');
-    assert.doesNotMatch(radio, /name: "check"/, 'a radio is a dot, not a tick');
+    // The installer's mark for the one choice taken (screens/system.slint).
+    assert.match(radio, /visible: parent\.checked\s*name: "check"/);
     assert.match(radio, /border\.color: checked \? Kiosk\.accent : Kiosk\.faint/);
-    // Dark and Light are chosen by a fill, not a second ring.
+    // Dark and Light are lit when chosen, not ringed: rings are focus.
     const style = read('Welcome/StyleStep.qml');
-    assert.match(style, /color: chosen \? Kiosk\.accentSoft : Kiosk\.card/);
-    assert.doesNotMatch(style, /Kiosk\.accentRing/);
+    assert.match(style, /color: mode\.chosen \? Kiosk\.ink : modeMouse\.containsMouse \? Kiosk\.unchosenHover : Kiosk\.unchosen/);
     assert.match(read('Welcome/KioskFocusRing.qml'), /opacity: FocusModality\.keyboard \? 1 : 0/);
     assert.match(style, /visible: option\.activeFocus && FocusModality\.keyboard/);
     assert.match(read('WelcomeWindow.qml'), /FocusModalityObserver \{\}/);
