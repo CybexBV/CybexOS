@@ -203,3 +203,61 @@ test("the orb keeps its shape and size whatever it hears", () => {
     // The voice shows in the light inside.
     assert.match(shader, /glow \*= stepLen \* \([^;]*ubuf\.u_level/);
 });
+
+test("the orb tells a voice from the room it is in", () => {
+    const voiceLevel = load("VoiceLevel.js");
+    // Feeds peaks as PwNodePeakMonitor reports them, 60 a second.
+    const listen = (state, seconds, peak) => {
+        const heard = [];
+        for (let i = 0; i < seconds * 60; ++i) {
+            state = voiceLevel.step(state, peak(i / 60), 1 / 60);
+            heard.push(state.voice);
+        }
+        return { state, heard, most: Math.max(...heard), mean: heard.reduce((a, b) => a + b, 0) / heard.length };
+    };
+    // Measured on a Studio Display: a silent room 0.13-0.20, speech 0.35-0.6.
+    for (const [name, gain] of [["as measured", 1], ["a quieter microphone", 0.55], ["a louder one", 1.5]]) {
+        const room = t => gain * (0.165 + 0.035 * Math.sin(t * 40));
+        const speech = t => gain * (Math.sin(t * 14) > 0 ? 0.52 : 0.20);
+        const quiet = listen(voiceLevel.QUIET, 2, room);
+        assert.ok(quiet.heard.slice(60).every(value => value < 0.25), `${name}: silence is calm (${quiet.most})`);
+        const talk = listen(quiet.state, 4, speech);
+        assert.ok(talk.most > 0.9, `${name}: speech is bright (${talk.most})`);
+        assert.ok(Math.min(...talk.heard.slice(-60)) < 0.35, `${name}: it falls between syllables`);
+        assert.ok(listen(talk.state, 1, room).mean < 0.25, `${name}: calm again after speech`);
+    }
+    // A stream that has not started is silence, and leaves the scale alone.
+    assert.equal(listen(voiceLevel.QUIET, 1, () => 0).most, 0);
+    assert.equal(listen(voiceLevel.QUIET, 1, () => 0).state.floor, voiceLevel.QUIET.floor);
+});
+
+test("the orb's window goes away with it", () => {
+    // Its opacity stays 1 with animations on: it must not keep the window, and
+    // the clock that draws it, going.
+    assert.match(orb, /visible: phase !== "" \|\| dragging \|\| orb\.appear > 0\.004 \|\| caption\.opacity > 0\.001\n/);
+});
+
+test("a dictation stops by itself after a silence, but only once something was said", () => {
+    const voiceLevel = load("VoiceLevel.js");
+    const helpers = load("SettingsHelpers.js");
+    const run = (turn, seconds, voice) => {
+        for (let i = 0; i < seconds * 60; ++i)
+            turn = voiceLevel.listen(turn, voice(i / 60), 1 / 60);
+        return turn;
+    };
+    assert.equal(run(voiceLevel.UNSPOKEN, 30, () => 0).spoke, false, "thinking first is fine");
+    // Key presses are heard for a few hundredths of a second.
+    assert.equal(run(voiceLevel.UNSPOKEN, 10, t => t % 0.25 < 0.05 ? 0.9 : 0).spoke, false, "typing is not speech");
+    const talk = run(voiceLevel.UNSPOKEN, 5, t => t % 0.4 < 0.2 ? 0.8 : 0);
+    assert.ok(talk.spoke && talk.silent < 0.5, "syllables are not pauses");
+    const paused = run(talk, 1.5, () => 0);
+    assert.ok(paused.silent > 1.4 && paused.silent < 2, "a short pause goes on");
+    assert.ok(run(paused, 0.3, () => 0.6).silent === 0, "speaking again starts over");
+    assert.ok(run(paused, 0.6, () => 0).silent >= 2, "a silence ends it");
+
+    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(root\.options\.dictationAutoStop > 0 && turn\.spoke && turn\.silent >= root\.options\.dictationAutoStop\)\s*Dictation\.stop\(\);/);
+    const kept = value => helpers.normalizeModOpts({ indicators: { dictationAutoStop: value } }).indicators.dictationAutoStop;
+    assert.deepEqual([undefined, 0, 3, 5, 1, "3"].map(kept), [2, 0, 3, 5, 2, 2]);
+    // The clock hears it with reduced motion too, and without a GPU.
+    assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
+});

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import Quickshell.Wayland
 import "Common"
+import "Common/VoiceLevel.js" as VoiceLevel
 
 // A dictation on screen (docs/dictation.md): a small glass orb that listens.
 // The light inside it follows the voice; it winds up while the words are
@@ -51,7 +52,7 @@ PanelWindow {
         onTriggered: root.settled = true
     }
 
-    visible: phase !== "" || dragging || orb.appear > 0.004 || orb.opacity > 0.001 || caption.opacity > 0.001
+    visible: phase !== "" || dragging || orb.appear > 0.004 || caption.opacity > 0.001
     screen: Screens.focused
 
     // ---- place ------------------------------------------------------------------------
@@ -277,7 +278,8 @@ PanelWindow {
         property real flow: 0
         property real level: 0
         property real swell: 0
-        property real loudest: -26
+        property var hearing: VoiceLevel.QUIET
+        property var turn: VoiceLevel.UNSPOKEN
 
         property real appear: root.orbShown ? 1 : 0
         property real think: root.working ? 1 : 0
@@ -294,23 +296,23 @@ PanelWindow {
         function begin() {
             level = 0;
             swell = 0;
-            loudest = -26;
-        }
-
-        // 0..1 from the microphone's peak. The scale follows the loudest
-        // recent speech, so a quiet microphone shows as well.
-        function heard(seconds) {
-            const peak = microphone.enabled ? microphone.peak : 0;
-            const db = peak > 0.00001 ? 20 * Math.log(peak) / Math.LN10 : -100;
-            loudest = Math.max(db, -32, loudest - 2.5 * seconds);
-            return Math.max(0, Math.min(1, (db - loudest + 30) / 30));
+            hearing = VoiceLevel.QUIET;
+            turn = VoiceLevel.UNSPOKEN;
         }
 
         function advance(seconds) {
-            const voice = heard(seconds);
+            hearing = VoiceLevel.step(hearing, microphone.enabled ? microphone.peak : 0, seconds);
+            const voice = hearing.voice;
             // Quick to rise, slower to fall: speech reads as movement, not flicker.
-            level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 26 : 7)));
+            level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 28 : 9)));
             swell += (level - swell) * (1 - Math.exp(-seconds * 4));
+            // Done speaking: stop, as the shortcut would. Before the first
+            // words it waits as long as it takes.
+            if (root.phase === "listening") {
+                turn = VoiceLevel.listen(turn, voice, seconds);
+                if (root.options.dictationAutoStop > 0 && turn.spoke && turn.silent >= root.options.dictationAutoStop)
+                    Dictation.stop();
+            }
             if (!animate)
                 return;
             time += seconds;
