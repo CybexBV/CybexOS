@@ -10,8 +10,7 @@ the one disk-writing worker, `../cybexos-install`. See
 
 The approach follows the Tiaris installer kiosk: native Slint over KMS, a
 stateless renderer of bounded status documents, display zoom from the DRM mode,
-a text fallback, an HTML design reference with headless preview renders, and
-embedded fonts. Unlike that kiosk, this screen takes input, so it uses Slint's
+a text fallback, headless preview renders, and embedded fonts. Unlike that kiosk, this screen takes input, so it uses Slint's
 libseat backend through logind rather than direct device access as root.
 
 ## Layout
@@ -19,15 +18,17 @@ libseat backend through logind rather than direct device access as root.
 | Path | Role |
 |---|---|
 | `ui/app.slint` | window, 1280×800 canvas, top bar, screen and sheet routing |
-| `ui/screens.slint`, `ui/screens/` | welcome and system check, operating system, disk, account, software, review, installing, done, stop and failure screens |
-| `ui/sheets.slint` | Wi-Fi, keyboard, language, base system (from Review), menu, log and USB save, Customize apps, NVIDIA driver, time zone picker |
+| `ui/screens.slint`, `ui/screens/` | start, base, disk, you, apps, review, installing, done, stop and failure screens |
+| `ui/sheets.slint`, `ui/details.slint` | Wi-Fi, keyboard, language, menu, log and USB save, single apps, NVIDIA driver, time zone picker; system check, disks, computer name and every choice |
 | `ui/store.slint` | the `Store` global: every property the screens show and every request they make |
 | `ui/widgets.slint`, `ui/theme.slint` | controls and brand tokens; `KeyFocus` and `PressArea` keep focus rings to keyboard use |
-| `ui/screens/shared.slint` | pieces several screens share: the footer, the welcome picks and check lines, `Status` (a card header's state in a few words) and `Badge` (an outcome's icon) |
+| `ui/screens/shared.slint` | pieces several screens share: Continue, Back, the words under the line |
+| `src/art.rs`, `assets/art/` | the pictures behind the screens and the camera's moves between them; [art/](art/README.md) makes them |
+| `src/lang.rs`, `lang/` | the Dutch catalogue for `@tr`, `t` and `tf`; `lang/texts.py` finds what is missing |
 | `ui/icons.slint` | generated Tabler icon paths, and `Icons.tabler(name)` for names that arrive as data; the names are in `assets/tabler/icons.json` |
 | `src/ui/` | daemon snapshots → `Store`, time zone picker, callbacks, requests → daemon |
 | `src/names.rs` | the username and computer-name filter (`[a-z][a-z0-9-]{0,30}`) |
-| `src/software.rs` | the Software step's wording: card tiles and tags, the footer note, the review summary |
+| `src/software.rs` | the Apps step's wording: the beams, what they download, the review |
 | `src/zones.rs` | time zone search, live local time and the next clock change from TZif data |
 | `src/map.rs` | the dot-matrix world map with day and night shading |
 | `src/protocol.rs`, `src/client.rs` | `cybexos.installer-state.v1` messages and the socket client |
@@ -47,25 +48,32 @@ cargo test
 cargo run --features preview --bin installer-preview -- /tmp/static.json /tmp/renders
 ```
 
-Dump the static message from a full checkout: the daemon reads the Software
-step's profiles from `desktop/software/catalogue.json` (or
+Dump the static message from a full checkout: the daemon reads the Apps
+step's groups from `desktop/software/catalogue.json` (or
 `CYBEXOS_INSTALLER_SOFTWARE`). Without it the preview refuses to draw the
-Software renders rather than show an empty step.
+Apps renders rather than show an empty step.
 
-Renders use fixture snapshots at a fixed moment (2026-10-23 19:00 UTC), with
-Slint's clock stopped. Compare them with the design reference,
-`../ui-reference/index.html`, when changing the screens. The time zone tests
-read the host's TZif files (`TZDIR`).
+Renders use fixture snapshots at a fixed moment (2026-10-23 19:00 UTC), after
+every movement has ended; `locale=nl_NL.UTF-8` renders them in Dutch. The time
+zone tests read the host's TZif files (`TZDIR`).
 
-The screens say where things stand in words and OS icons, with no character
-or decorative motion. The system check's card header counts what asks for
-you (`checking…`, `ready to install`, `needs a network`, `1 warning`,
-`2 problems`); the installation's stage card says whether it runs or waits
-for the network; the done, stop and failure screens show a `Badge`, a Tabler
-icon in two tinted rings in the tone of their kicker (a tick, the firmware, an
-alert). Nothing moves but the 1 Hz activity tick of a running check or stage,
-which repaints once a second. With reduced motion that tick stops blinking;
-the words, the stage list and the elapsed time still say what is happening.
+## The look (John's decision, 2026-12-23)
+
+Black, off-white and red. Amber means "this needs you"; the interface has no
+blue. One very large line per screen, no boxes on a screen (sheets are the
+exception), pill buttons and underlined links. The X stands on every screen
+except Base, where the two systems' logos are, and Apps, where the beams are.
+Slint has no line height, letter-spacing per line or rounded clipping in its
+software renderer: `Heading` places its lines itself, and shapes get their
+round corners from their own background.
+
+The pictures are ready-made, because there is no GPU: a thread unpacks, scales
+and blends them, so typing never waits. A camera move follows the clock and
+drops pictures on a slow computer; under eight a second it changes pictures
+without moving. The darkness under the words is part of the picture
+(`art::shade`), as Slint's gradients leave a bright line at each stop. With
+Reduce motion nothing moves. A question that waits for the person holds still:
+nothing repaints until something changes.
 
 Icons are Tabler outline paths, the release the desktop's icon font uses.
 `Icon` draws them at Tabler's 1.5-unit line, scaled with the icon size and
@@ -73,8 +81,7 @@ never thinner than one physical pixel. To add or change an icon, edit
 `assets/tabler/icons.json`, then run `scripts/update-installer-icons` from the
 repository root (Python standard library only). It verifies the archive
 checksum, rejects paths Slint could not parse (Slint draws nothing for them),
-and rewrites `ui/icons.slint`, `assets/tabler/LICENSE` and the design
-reference's icon table.
+and rewrites `ui/icons.slint` and `assets/tabler/LICENSE`.
 
 ## Runtime contract
 
@@ -91,7 +98,9 @@ reference's icon table.
   to the output the screen opened, never to another connected monitor;
   `CYBEXOS_INSTALLER_RESOLUTION` (`WIDTHxHEIGHT`) overrides that size for
   previews. `SLINT_SCALE_FACTOR` wins.
-- Keyboard: `XKB_DEFAULT_LAYOUT`, from `/run/cybexos-installer/keyboard.env`.
+- Pictures: `CYBEXOS_INSTALLER_ART`, the folder with `assets/art`; without it
+  the screens work on plain black.
+- Keyboard: `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, from `/run/cybexos-installer/keyboard.env`.
   Slint's KMS backend compiles the keymap once, so a layout change restarts the
   screen (exit 0; the unit restarts it).
 - Exit 75: no usable display after four attempts; the daemon was asked to put

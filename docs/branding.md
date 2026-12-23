@@ -173,10 +173,12 @@ one-glyph font built from the brand's monochrome symbol at U+1000CB
 the operating system, or turning off "Use in terminal prompt", leaves the
 prompt its own per-distribution icon, so a Distrobox shows its distribution.
 
-The graphical and terminal installers, timezone map, password dialog and
-brand controls use blue with charcoal text. New desktop preferences, the
-Cybex OS theme, terminal fallback, window borders and lock screen default to
-blue. Existing personal preferences and selectable wallpaper palettes remain
+The graphical installer is black, off-white and red (owner's decision,
+2026-12-23): red is the logo's and the erase button's, amber means "this needs
+you", and nothing is blue. The welcome guide follows it. The text installer,
+password dialog and brand controls use blue with charcoal text. New desktop
+preferences, the Cybex OS theme, terminal fallback, window borders and lock
+screen default to blue. Existing personal preferences and selectable wallpaper palettes remain
 user owned; this source update never rewrites them.
 
 This targets fresh installations under the repository lifecycle contract.
