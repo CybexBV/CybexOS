@@ -369,8 +369,10 @@ class ArchMachineTests(unittest.TestCase):
     def test_the_login_screen_types_with_the_desktop_keyboard(self):
         # The login screen types with the desktop's keyboard, but only one XKB has:
         # Weston does not start with another.
-        symbols = self.root / 'usr/share/X11/xkb/symbols'
-        symbols.mkdir(parents=True)
+        # As Arch's xkeyboard-config installs it, its link pointing out of this root.
+        symbols = self.root / 'usr/share/xkeyboard-config-2/symbols'
+        symbols.mkdir(parents=True), (self.root / 'usr/share/X11').mkdir(parents=True)
+        (self.root / 'usr/share/X11/xkb').symlink_to('/usr/share/xkeyboard-config-2')
         (symbols / 'us').write_text('xkb_symbols "basic" {};\nxkb_symbols "intl" {};\n')
         (symbols / 'gr').write_text('xkb_symbols "basic" {};\n')
         weston = self.root / 'etc/cybexos/weston.ini'

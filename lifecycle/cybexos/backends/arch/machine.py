@@ -625,6 +625,9 @@ def _write_json(root: Path, rel: str, value: Any, mode: int = 0o644) -> str:
     return '/' + rel
 
 
+XKB_FOLDERS = ('usr/share/xkeyboard-config-2', 'usr/share/X11/xkb')
+
+
 def render_weston_ini(root: Path, cfg: dict[str, Any]) -> str | None:
     """The login screen's keyboard (SDDM's Weston), as NixOS gives it; None keeps Weston's US layout.
 
@@ -633,8 +636,10 @@ def render_weston_ini(root: Path, cfg: dict[str, Any]) -> str | None:
     """
     settings = xkb_settings(cfg['desktopKeyboard'], cfg['desktopKeyboardVariant'])
     for layout, variant in desktop_layouts(cfg['desktopKeyboard'], cfg['desktopKeyboardVariant']):
-        symbols = root / 'usr/share/X11/xkb/symbols' / layout
-        if not symbols.is_file():
+        # Arch's usr/share/X11/xkb is an absolute link to the first folder: it
+        # leads out of a root that is not the running one.
+        symbols = next((path for path in (root / folder / 'symbols' / layout for folder in XKB_FOLDERS) if path.is_file()), None)
+        if symbols is None:
             return None
         if variant and f'xkb_symbols "{variant}"' not in symbols.read_text(encoding='utf-8', errors='replace'):
             return None
