@@ -2,25 +2,23 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 
-// Ready, as the installer's done screen: the headline, three cards that
-// recap the choices, what the system check found, and the optional extras
-// as pills. Each extra opens its Settings page and the guide steps aside; a
-// tick shows what the live backends report as done. The system check's
-// card shows how it went with a still status icon.
+// Ready, as the installer's last screen: the whole X lit, one very large
+// line, and under it what the person chose and what the system check found.
+// The optional extras stand under the line, which is lit from edge to edge.
+// Each extra opens its Settings page and the guide steps aside; a tick shows
+// what the live backends report as done. A still icon says how the check went.
 //
 // Each finding names where it is fixed, as Settings' Home does: Software
 // Update for firmware, its Settings page for disk space, battery, sound and
 // the clock. Drivers and the rest have no page of their own; Ask Cybex, the
-// card's secondary action, takes those (2026-11-24 review: the only action
-// was "Connect the assistant", and Ready had two blue buttons). Signed in,
+// check's own action, takes those (2026-11-24 review: the only action
+// was "Connect the assistant", and Ready had two filled buttons). Signed in,
 // "Try a question" finishes the guide and opens Ask Cybex.
 Item {
     id: root
     readonly property var labels: ({webapps: I18n.tr("Web apps"),
         fingerprint: I18n.tr("Fingerprint"), security: I18n.tr("Security keys"), backup: I18n.tr("Backups"),
         accounts: I18n.tr("Online accounts")})
-    readonly property var glyphs: ({webapps: "web", fingerprint: "passkey", security: "key",
-        backup: "archive", accounts: "account_circle"})
     readonly property string colours: Settings.paletteMode === "wallpaper" ? I18n.tr("wallpaper colours")
         : Themes.current.value !== "" && !Themes.current.modified ? I18n.format("%1 theme", [Themes.current.label])
         : I18n.tr("your own accent")
@@ -57,366 +55,307 @@ Item {
     Claim { active: root.visible; onClaimed: SystemSettings.security.acquire(); onReleased: SystemSettings.security.release() }
     Claim { active: root.visible; onClaimed: SystemSettings.accounts.acquire(); onReleased: SystemSettings.accounts.release() }
 
-    // The step's name above its summary, without a number: Ready recaps
-    // three of the stepper's steps, so 01–03 disagreed with it. The text
-    // starts at the same height in every card, so the three line up even
-    // when one title takes two lines.
-    component Recap: KioskCard {
+    // One of the person's choices, its look beside its name.
+    component Recap: KioskFact {
         id: recap
-        property string kicker: ""
         property string title: ""
         property string detail: ""
-        default property alias visual: visualSlot.data
-        readonly property real contentHeight: texts.implicitHeight + Kiosk.px(44)
-        width: (summary.width - Kiosk.px(28)) / 3
-        height: summary.cardHeight
-        Column {
-            id: texts
-            anchors.left: parent.left
-            anchors.leftMargin: Kiosk.px(22)
-            anchors.right: visualSlot.left
-            anchors.rightMargin: Kiosk.px(14)
-            anchors.top: parent.top
-            anchors.topMargin: Kiosk.px(22)
-            KioskText { width: parent.width; text: recap.kicker; mono: true; size: 13; font.weight: Font.DemiBold; tone: "accent"; elide: Text.ElideRight }
-            Item { width: 1; height: Kiosk.px(8) }
-            KioskText { width: parent.width; text: recap.title; size: 18; font.weight: Font.Bold; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-            Item { width: 1; height: Kiosk.px(4) }
-            KioskText { width: parent.width; text: recap.detail; size: 14.5; tone: "fog"; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+        property alias visual: visualSlot.data
+        // Beside the narrow of the X, where the picture leaves the room.
+        width: Kiosk.px(664)
+        Accessible.role: Accessible.StaticText
+        Accessible.name: label + ": " + title + ". " + detail // i18n: untranslated (separator)
+        KioskText {
+            id: recapTitle
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, parent.width - visualSlot.width - Kiosk.px(12))
+            text: recap.title
+            size: 19
+            font.weight: Font.Medium
+            elide: Text.ElideRight
+            Accessible.ignored: true
         }
         Item {
             id: visualSlot
-            anchors.right: parent.right
-            anchors.rightMargin: Kiosk.px(22)
+            anchors.left: recapTitle.right
+            anchors.leftMargin: width > 0 ? Kiosk.px(12) : 0
             anchors.verticalCenter: parent.verticalCenter
             width: childrenRect.width
             height: childrenRect.height
         }
+        KioskText {
+            anchors.left: visualSlot.right
+            anchors.leftMargin: Kiosk.px(12)
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: recap.detail
+            tone: "fog"
+            elide: Text.ElideRight
+            Accessible.ignored: true
+        }
     }
 
+    KioskArt { anchors.fill: parent; name: "done" }
+    // Two findings and more need the room: the line above them gives way.
+    readonly property bool full: check.shown.length > 1
+    KioskHeading {
+        id: heading
+        x: Kiosk.px(56)
+        y: Kiosk.px(root.full ? 108 : 114)
+        width: Kiosk.px(590)
+        text: I18n.format("All set,\n%1.", [Welcome.firstName])
+        size: root.full ? 104 : 124
+    }
     Column {
-        id: page
-        anchors.horizontalCenter: parent.horizontalCenter
-        // Centred when there is room; three findings take most of it.
-        y: Math.max(Kiosk.px(20), Math.min(Kiosk.px(40), (root.height - page.implicitHeight) / 2))
-        width: Kiosk.px(1000)
-        spacing: 0
+        x: Kiosk.px(56)
+        anchors.top: heading.bottom
+        anchors.topMargin: Kiosk.px(root.full ? 18 : 24)
+        width: Kiosk.px(584)
         KioskText {
             width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: I18n.format("You’re all set, %1.", [Welcome.firstName])
-            size: 50
-            font.weight: Font.Bold
-            font.letterSpacing: -Kiosk.px(1.2)
-            elide: Text.ElideRight
-            Accessible.role: Accessible.Heading
-        }
-        Item { width: 1; height: Kiosk.px(12) }
-        KioskText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: I18n.tr("Your choices are live. You will find every one of them again in Settings.")
+            text: Welcome.error !== "" ? Welcome.error
+                : I18n.tr("Your choices are live. Find them all again in Settings.")
             size: 19
-            tone: "fog"
+            tone: Welcome.error !== "" ? "amber" : "fog"
             wrapMode: Text.WordWrap
         }
-        Item { width: 1; height: Kiosk.px(26) }
-        Row {
-            id: summary
-            // The three cards share the tallest card's height.
-            readonly property real cardHeight: Math.max(Kiosk.px(116), wallpaperRecap.contentHeight,
-                styleRecap.contentHeight, shortcutsRecap.contentHeight)
-            width: parent.width
-            spacing: Kiosk.px(14)
-            Recap {
-                id: wallpaperRecap
-                kicker: I18n.tr("Wallpaper")
-                title: Welcome.wallpaperName
-                detail: Welcome.wallpaperSource === "wallhaven" ? I18n.tr("From Wallhaven")
-                    : Welcome.wallpaperSource === "none" ? I18n.tr("Choose a wallpaper") : I18n.tr("From your pictures")
-                Rectangle {
-                    width: Kiosk.px(76)
-                    height: Kiosk.px(50)
-                    radius: Kiosk.px(9)
-                    color: Kiosk.bgDeep
-                    clip: true
-                    Image {
-                        anchors.fill: parent
-                        source: Wallpaper.current
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 200
-                    }
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: parent.radius
-                        color: "transparent"
-                        border.width: Math.max(1, Kiosk.px(1))
-                        border.color: Kiosk.line2
-                    }
-                }
-            }
-            Recap {
-                id: styleRecap
-                kicker: I18n.tr("Style")
-                title: I18n.format("%1, %2", [Settings.themeMode === "light" ? I18n.tr("Light") : I18n.tr("Dark"), root.colours])
-                detail: I18n.format("%1 · glass %2", [root.textSize, Settings.glassEnabled && !Settings.highContrast ? I18n.tr("on") : I18n.tr("off")])
-                Rectangle {
-                    width: Kiosk.px(34)
-                    height: width
-                    radius: width / 2
-                    color: Theme.accent
-                    border.width: Math.max(1, Kiosk.px(1))
-                    border.color: "#24ffffff"
-                }
-            }
-            Recap {
-                id: shortcutsRecap
-                kicker: I18n.tr("Shortcuts")
-                title: I18n.tr("Super + K shows them all")
-                detail: I18n.tr("Change any in Settings")
-                KioskKeycap { text: "K" } // i18n: untranslated (key name)
+        Item { width: 1; height: Kiosk.px(root.full ? 12 : 18) }
+        Recap {
+            label: I18n.tr("Wallpaper")
+            title: Welcome.wallpaperName
+            detail: Welcome.wallpaperSource === "wallhaven" ? I18n.tr("From Wallhaven")
+                : Welcome.wallpaperSource === "none" ? I18n.tr("Choose a wallpaper") : I18n.tr("From your pictures")
+            visual: Image {
+                visible: Welcome.wallpaperSource !== "none"
+                width: visible ? Kiosk.px(44) : 0
+                height: Kiosk.px(26)
+                source: Wallpaper.current
+                asynchronous: true
+                fillMode: Image.PreserveAspectCrop
+                sourceSize.width: 200
             }
         }
-        Item { width: 1; height: Kiosk.px(22) }
+        Recap {
+            label: I18n.tr("Style")
+            title: I18n.format("%1, %2", [Settings.themeMode === "light" ? I18n.tr("Light") : I18n.tr("Dark"), root.colours])
+            detail: I18n.format("%1 · glass %2", [root.textSize, Settings.glassEnabled && !Settings.highContrast ? I18n.tr("on") : I18n.tr("off")])
+            visual: Rectangle {
+                width: Kiosk.px(18)
+                height: width
+                radius: width / 2
+                color: Theme.accent
+                border.width: Kiosk.hair
+                border.color: "#24ffffff"
+            }
+        }
+        Recap {
+            label: I18n.tr("Shortcuts")
+            title: I18n.tr("Super + K shows them all")
+            detail: I18n.tr("Change any in Settings")
+        }
+        Item { width: 1; height: Kiosk.px(root.full ? 14 : 24) }
         // What the system check found, in the shell's own words, so it reads
         // the same without an AI account: the findings, each with the place
         // that fixes it, and Ask Cybex for all of them. The guide steps aside
         // for either.
-        KioskCard {
+        Column {
             id: check
             readonly property bool waiting: Doctor.running || (Doctor.report === null && Doctor.error === "")
             readonly property bool failed: Doctor.report === null && !waiting
             readonly property int count: Doctor.attention.length
-            // Three rows fit the canvas; with more, two and a count.
-            readonly property var shown: Doctor.attention.slice(0, count > 3 ? 2 : 3)
+            // Three lines fit; with more, two and a count.
+            readonly property var shown: waiting || failed ? [] : Doctor.attention.slice(0, count > 3 ? 2 : 3)
+            readonly property bool warn: !waiting && (failed || count > 0)
             width: parent.width
-            height: Math.max(Kiosk.px(104), checkBody.implicitHeight + Kiosk.px(36))
             Accessible.role: Accessible.Grouping
             Accessible.name: I18n.tr("System check")
-            // How it went, still: searching while the check runs, a warning
-            // when it could not run or found something, a tick when all is well.
-            Rectangle {
-                id: checkIcon
-                objectName: "readyCheckIcon"
-                readonly property string glyph: check.waiting ? "search"
-                    : check.failed || check.count > 0 ? "alert-triangle" : "circle-check"
-                readonly property bool warn: !check.waiting && (check.failed || check.count > 0)
-                x: Kiosk.px(24)
-                y: Kiosk.px(24)
-                width: Kiosk.px(56)
-                height: width
-                radius: width / 2
-                color: checkIcon.warn ? Kiosk.amberTint : Kiosk.accentTint
-                Accessible.ignored: true
+            Item {
+                width: parent.width
+                height: Kiosk.px(38)
+                // How it went, still: searching while the check runs, a warning
+                // when it could not run or found something, a tick when all is well.
                 KioskIcon {
-                    anchors.centerIn: parent
-                    name: checkIcon.glyph
-                    designSize: 26
-                    color: checkIcon.warn ? Kiosk.amber : check.waiting ? Kiosk.fog : Kiosk.accent
-                }
-            }
-            Column {
-                id: checkBody
-                x: Kiosk.px(100)
-                y: Kiosk.px(18)
-                width: parent.width - x - Kiosk.px(22)
-                Item {
-                    width: parent.width
-                    height: Math.max(Kiosk.px(68), headline.implicitHeight)
-                    Column {
-                        id: headline
-                        anchors.left: parent.left
-                        anchors.right: checkAction.left
-                        anchors.rightMargin: Kiosk.px(16)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Kiosk.px(2)
-                        KioskText {
-                            width: parent.width
-                            text: check.waiting ? I18n.tr("Checking this computer…")
-                                : check.failed ? I18n.tr("The system check could not run")
-                                : check.count === 0 ? I18n.tr("This computer looks good")
-                                : check.count === 1 ? I18n.tr("1 thing to look at")
-                                : I18n.format("%1 things to look at", [check.count])
-                            size: 17
-                            font.weight: Font.Bold
-                            elide: Text.ElideRight
-                            Accessible.role: Accessible.Heading
-                        }
-                        KioskText {
-                            width: parent.width
-                            text: check.waiting ? I18n.tr("Drivers, services, sound, storage and firmware.")
-                                : check.failed ? Doctor.error
-                                : check.count === 0 ? I18n.tr("Drivers, services, sound, storage and firmware were checked.")
-                                : I18n.tr("Found by the system check")
-                            size: 14
-                            tone: "fog"
-                            elide: Text.ElideRight
-                        }
-                    }
-                    Item {
-                        id: checkAction
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: childrenRect.width
-                        height: childrenRect.height
-                        KioskButton {
-                            id: askButton
-                            objectName: "readyAskAssistant"
-                            visible: Assistant.agentReady && check.count > 0
-                            small: true
-                            icon: "assistant"
-                            text: I18n.tr("Ask Cybex")
-                            Accessible.description: I18n.tr("Ask Cybex explains what the check found and helps fix it.")
-                            enabled: !Assistant.busy
-                            onClicked: {
-                                Welcome.stepAside(false);
-                                Assistant.checkSystem();
-                            }
-                        }
-                        KioskLink {
-                            objectName: "readyConnectAssistant"
-                            visible: Assistant.available && !Assistant.agentReady && check.count > 0
-                            text: I18n.tr("Connect the assistant")
-                            onClicked: Welcome.leave("connect")
-                        }
-                        KioskLink {
-                            visible: check.failed
-                            text: I18n.tr("Try again")
-                            onClicked: Doctor.refresh()
-                        }
-                    }
-                }
-                Repeater {
-                    model: check.waiting || check.failed ? [] : check.shown
-                    delegate: Item {
-                        id: finding
-                        required property var modelData
-                        readonly property string place: root.placeLabel(modelData.id)
-                        width: checkBody.width
-                        height: Kiosk.px(34)
-                        Rectangle { width: parent.width; height: Math.max(1, Kiosk.px(1)); color: Kiosk.line }
-                        KioskIcon {
-                            id: findingIcon
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "warning"
-                            designSize: 16
-                            color: finding.modelData.state === "problem" ? Kiosk.red : Kiosk.amber
-                        }
-                        KioskText {
-                            anchors.left: findingIcon.right
-                            anchors.leftMargin: Kiosk.px(10)
-                            anchors.right: placeLink.visible ? placeLink.left : parent.right
-                            anchors.rightMargin: placeLink.visible ? Kiosk.px(16) : 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: Doctor.sentence(finding.modelData)
-                            size: 15
-                            elide: Text.ElideRight
-                        }
-                        KioskLink {
-                            id: placeLink
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            // Sized by its text alone: binding width to
-                            // visibility here looped (Binding loop on width).
-                            visible: finding.place !== ""
-                            text: finding.place
-                            onClicked: root.openPlace(finding.modelData.id)
-                        }
-                    }
+                    id: checkIcon
+                    objectName: "readyCheckIcon"
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: check.waiting ? "search" : check.warn ? "alert-triangle" : "circle-check"
+                    designSize: 24
+                    color: check.warn ? Kiosk.amber : check.waiting ? Kiosk.fog : Kiosk.ink
+                    Accessible.ignored: true
                 }
                 KioskText {
-                    visible: !check.waiting && !check.failed && check.count > check.shown.length
-                    topPadding: Kiosk.px(4)
-                    text: I18n.format("And %1 more", [check.count - check.shown.length])
-                    size: 14
-                    tone: "faint"
+                    anchors.left: checkIcon.right
+                    anchors.leftMargin: Kiosk.px(12)
+                    anchors.right: checkAction.left
+                    anchors.rightMargin: Kiosk.px(16)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: check.waiting ? I18n.tr("Checking this computer…")
+                        : check.failed ? I18n.tr("The system check could not run")
+                        : check.count === 0 ? I18n.tr("This computer looks good")
+                        : check.count === 1 ? I18n.tr("1 thing to look at")
+                        : I18n.format("%1 things to look at", [check.count])
+                    size: 20
+                    font.weight: Font.Bold
+                    tone: check.warn ? "amber" : "ink"
+                    elide: Text.ElideRight
+                    Accessible.role: Accessible.Heading
                 }
-            }
-        }
-        Item { width: 1; height: Kiosk.px(26) }
-        KioskKicker {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: I18n.tr("Whenever you like · optional")
-        }
-        Item { width: 1; height: Kiosk.px(14) }
-        // Up to five extras in one centred row, more in two balanced rows.
-        Column {
-            id: extras
-            readonly property var items: Welcome.checklist
-            readonly property int split: items.length <= 5 ? items.length : Math.ceil(items.length / 2)
-            width: parent.width
-            spacing: Kiosk.px(10)
-            Repeater {
-                model: extras.split < extras.items.length ? [extras.items.slice(0, extras.split), extras.items.slice(extras.split)]
-                    : [extras.items]
-                delegate: Row {
-                    id: extraRow
-                    required property var modelData
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: Kiosk.px(10)
-                    Repeater {
-                        model: extraRow.modelData
-                        delegate: KioskChip {
-                            required property var modelData
-                            large: true
-                            icon: root.glyphs[modelData.id] || "circle"
-                            text: root.labels[modelData.id] || modelData.id
-                            done: modelData.done === true
-                            Accessible.name: done ? I18n.format("%1: %2", [text, I18n.tr("Done")]) : text
-                            onClicked: {
-                                Welcome.stepAside(false);
-                                Settings.showPanel(modelData.page);
-                            }
+                Row {
+                    id: checkAction
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    KioskLink {
+                        id: askButton
+                        objectName: "readyAskAssistant"
+                        visible: Assistant.agentReady && check.count > 0
+                        text: I18n.tr("Ask Cybex")
+                        size: 17
+                        Accessible.description: I18n.tr("Ask Cybex explains what the check found and helps fix it.")
+                        enabled: !Assistant.busy
+                        onClicked: {
+                            Welcome.stepAside(false);
+                            Assistant.checkSystem();
                         }
+                    }
+                    KioskLink {
+                        objectName: "readyConnectAssistant"
+                        visible: Assistant.available && !Assistant.agentReady && check.count > 0
+                        text: I18n.tr("Connect the assistant")
+                        size: 17
+                        onClicked: Welcome.leave("connect")
+                    }
+                    KioskLink {
+                        visible: check.failed
+                        text: I18n.tr("Try again")
+                        size: 17
+                        onClicked: Doctor.refresh()
                     }
                 }
             }
+            KioskText {
+                visible: check.shown.length === 0
+                leftPadding: Kiosk.px(36)
+                width: parent.width
+                text: check.waiting ? I18n.tr("Drivers, services, sound, storage and firmware.")
+                    : check.failed ? Doctor.error
+                    : I18n.tr("Drivers, services, sound, storage and firmware were checked.")
+                size: 17
+                tone: "fog"
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+            Repeater {
+                model: check.shown
+                delegate: Item {
+                    id: finding
+                    required property var modelData
+                    readonly property string place: root.placeLabel(modelData.id)
+                    width: check.width
+                    height: Kiosk.px(31)
+                    // What doesn't work before what could be better.
+                    Rectangle {
+                        x: Kiosk.px(9)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Kiosk.px(6)
+                        height: width
+                        radius: width / 2
+                        color: finding.modelData.state === "problem" ? Kiosk.amber : Kiosk.line2
+                    }
+                    KioskText {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Kiosk.px(36)
+                        anchors.right: placeLink.visible ? placeLink.left : parent.right
+                        anchors.rightMargin: placeLink.visible ? Kiosk.px(16) : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Doctor.sentence(finding.modelData)
+                        size: 17
+                        elide: Text.ElideRight
+                    }
+                    KioskLink {
+                        id: placeLink
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        // Sized by its text alone: binding width to
+                        // visibility here looped (Binding loop on width).
+                        visible: finding.place !== ""
+                        text: finding.place
+                        size: 17
+                        onClicked: root.openPlace(finding.modelData.id)
+                    }
+                }
+            }
+            KioskText {
+                visible: check.shown.length > 0 && check.count > check.shown.length
+                leftPadding: Kiosk.px(36)
+                text: I18n.format("And %1 more", [check.count - check.shown.length])
+                size: 17
+                tone: "fog"
+            }
         }
-        Item { width: 1; height: Kiosk.px(10) }
+    }
+    Row {
+        x: Kiosk.px(56)
+        y: Kiosk.px(622)
+        height: Kiosk.px(68)
+        spacing: Kiosk.px(30)
+        KioskButton {
+            kind: "primary"
+            text: I18n.tr("Start using Cybex OS")
+            icon: "chevron_right"
+            iconRight: true
+            onClicked: Welcome.finish()
+        }
+        // Signed in: the guide's last word is a first question.
+        KioskLink {
+            objectName: "readyTryQuestion"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Assistant.agentReady
+            text: I18n.tr("Try a question")
+            size: 19
+            Accessible.description: I18n.tr("Finishes the guide and opens Ask Cybex.")
+            onClicked: Welcome.finish(true)
+        }
+    }
+    // Under the line, where the other steps have the steps' names.
+    Row {
+        x: Kiosk.px(56)
+        y: Kiosk.px(736)
+        height: Kiosk.px(44)
+        spacing: Kiosk.px(26)
         KioskText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: I18n.tr("Each one opens its page in Settings. The guide steps aside while you are there.")
-            size: 14
-            tone: "faint"
-            wrapMode: Text.WordWrap
+            anchors.verticalCenter: parent.verticalCenter
+            text: I18n.tr("Whenever you like, in Settings:")
+            size: 17
+            tone: "fog"
         }
-        Item { width: 1; height: Kiosk.px(22) }
-        Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Kiosk.px(14)
-            KioskButton {
-                text: I18n.tr("Back")
-                onClicked: Welcome.move(-1)
+        Repeater {
+            model: Welcome.checklist
+            delegate: Row {
+                id: extra
+                required property var modelData
+                readonly property string name: root.labels[modelData.id] || modelData.id
+                readonly property bool done: modelData.done === true
+                height: parent.height
+                spacing: Kiosk.px(6)
+                KioskIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: extra.done
+                    name: "check"
+                    color: Kiosk.ink
+                }
+                KioskLink {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: extra.name
+                    size: 17
+                    Accessible.name: extra.done ? I18n.format("%1: %2", [extra.name, I18n.tr("Done")]) : extra.name
+                    Accessible.description: I18n.tr("Each one opens its page in Settings. The guide steps aside while you are there.")
+                    onClicked: {
+                        Welcome.stepAside(false);
+                        Settings.showPanel(extra.modelData.page);
+                    }
+                }
             }
-            // Signed in: the guide's last word is a first question.
-            KioskButton {
-                objectName: "readyTryQuestion"
-                visible: Assistant.agentReady
-                text: I18n.tr("Try a question")
-                icon: "assistant"
-                Accessible.description: I18n.tr("Finishes the guide and opens Ask Cybex.")
-                onClicked: Welcome.finish(true)
-            }
-            KioskButton {
-                kind: "primary"
-                text: I18n.tr("Start using Cybex OS")
-                icon: "chevron_right"
-                iconRight: true
-                onClicked: Welcome.finish()
-            }
-        }
-        Item { width: 1; height: Kiosk.px(14) }
-        KioskText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            visible: text !== ""
-            text: Welcome.error
-            size: 14
-            tone: "red"
-            wrapMode: Text.WordWrap
         }
     }
 }

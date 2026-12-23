@@ -94,7 +94,7 @@ KioskSheet {
         height: Math.min(list.contentHeight + Kiosk.px(12), status.y - Kiosk.px(16))
         radius: Kiosk.px(14)
         color: Kiosk.bgDeep
-        border.width: Math.max(1, Kiosk.px(1))
+        border.width: Kiosk.hair
         border.color: Kiosk.line
         ListView {
             id: list
@@ -116,7 +116,7 @@ KioskSheet {
                 Rectangle {
                     x: Kiosk.px(12)
                     width: parent.width - Kiosk.px(24)
-                    height: Math.max(1, Kiosk.px(1))
+                    height: Kiosk.hair
                     color: Kiosk.line
                     visible: change.index > 0
                 }
@@ -131,7 +131,7 @@ KioskSheet {
                         width: parent.width
                         text: change.modelData.custom ? change.modelData.label : I18n.actionLabel(change.modelData.label)
                         size: 15
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Bold
                         elide: Text.ElideRight
                     }
                     Row {
@@ -160,7 +160,7 @@ KioskSheet {
         visible: text !== ""
         text: root.problem !== "" ? root.problem : root.applying ? I18n.tr("Applying…") : ""
         size: 13.5
-        tone: root.problem !== "" ? "red" : "fog"
+        tone: root.problem !== "" ? "amber" : "fog"
         wrapMode: Text.WordWrap
     }
     Row {

@@ -272,7 +272,7 @@ TEST_IPC = '''
                 themeMode: Settings.themeMode, closed: shell.testClosed,
                 requests: OnlineWallpapers.requestTimes.length, firstName: Welcome.firstName,
                 ask: ask && ask.visible ? ask.plainText : null,
-                checkIcon: checkIcon ? checkIcon.glyph : null,
+                checkIcon: checkIcon ? checkIcon.name : null,
                 tryQuestion: tryQuestion ? tryQuestion.visible : false,
                 // Ask Cybex is open: a new question, or the last reply still unseen.
                 asking: Assistant.composing || Assistant.replyOpen});

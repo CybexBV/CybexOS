@@ -3,20 +3,21 @@ import QtQuick
 import QtQuick.Window
 import "../Common"
 
-// The guide's 1280×800 design canvas, drawn like the installer: the top bar
-// with the wordmark, the Apps · Connect · Wallpaper · Style · Shortcuts steps and the
-// status pills; the step below it, which owns its footer; and the
-// installer-style sheets over everything. Hello and Ready stand outside the
-// numbered steps, as the installer's welcome and done screens stand outside
-// Disk · You · Review. Connect is left out when there is nothing to connect.
+// The guide's 1280×800 design canvas, drawn like the installer: the step,
+// which places its own words on the whole canvas; over it the line of steps
+// (Apps · Connect · Wallpaper · Style · Shortcuts) with Back, and the top bar
+// with the wordmark and what can be changed anywhere; and the installer-style
+// sheets over everything. Hello and Ready stand outside the steps, as the
+// installer's first and last screens do. Connect is left out when there is
+// nothing to connect.
 FocusScope {
     id: root
     property bool peeking: false
     readonly property var names: ({apps: I18n.tr("Apps"), connect: I18n.tr("Connect"), wallpaper: I18n.tr("Wallpaper"),
         style: I18n.tr("Style"), shortcuts: I18n.tr("Shortcuts")})
     readonly property var numbered: Welcome.steps.filter(id => id in root.names)
-    readonly property var stepNames: root.numbered.map(id => root.names[id])
-    readonly property int stepperIndex: root.numbered.indexOf(Welcome.step) + 1
+    readonly property int stepperIndex: Welcome.step === "finish" ? root.numbered.length + 1
+        : root.numbered.indexOf(Welcome.step) + 1
     readonly property bool sheetOpen: Welcome.sheet !== ""
     width: Kiosk.px(1280)
     height: Kiosk.px(800)
@@ -83,22 +84,22 @@ FocusScope {
         enabled: !root.sheetOpen
         opacity: root.peeking ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: Theme.popoutFadeInDuration } }
-        KioskTopBar {
-            id: topBar
-            width: parent.width
-            steps: root.stepNames
-            current: root.stepperIndex
-        }
         Loader {
             id: content
-            y: topBar.height
-            width: parent.width
-            height: parent.height - y
+            anchors.fill: parent
             source: ({hello: "HelloStep.qml", apps: "AppsStep.qml", connect: "ConnectStep.qml", wallpaper: "WallpaperStep.qml",
                 style: "StyleStep.qml", shortcuts: "ShortcutsStep.qml", finish: "FinishStep.qml"})[Welcome.step]
             // A fade only, so it stays (shorter) under reduced motion.
             NumberAnimation { id: fade; target: content; property: "opacity"; from: 0; to: 1; duration: Theme.popoutFadeInDuration }
         }
+        KioskStepper {
+            anchors.fill: parent
+            steps: root.numbered.map(id => ({id: id, label: root.names[id]}))
+            current: root.stepperIndex
+            onChosen: id => Welcome.leave(id)
+            onBack: Welcome.move(-1)
+        }
+        KioskTopBar { width: parent.width }
     }
     Loader {
         id: sheetLoader

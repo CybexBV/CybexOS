@@ -4,6 +4,10 @@ import "../Common"
 import "../Common/SoftwareHelpers.js" as Helpers
 import "../Software" as Store
 
+// Two rows of apps, each standing on its rule: the browser and the password
+// manager. A beam of light stands on the one chosen, as on the installer's
+// Apps screen; the others wait in the dark.
+//
 // Installed choices apply straight away. Let both downloads share a single
 // approval, so choosing the browser cannot lock out the password manager.
 Item {
@@ -28,55 +32,42 @@ Item {
         Welcome.move(1);
     }
 
-    Column {
-        x: Kiosk.px(64)
-        y: Kiosk.px(34)
-        width: parent.width - Kiosk.px(128)
-        spacing: Kiosk.px(8)
-        KioskText {
-            text: I18n.tr("Choose your apps.")
-            size: 40
-            font.weight: Font.Bold
-            font.letterSpacing: -Kiosk.px(1)
-            Accessible.role: Accessible.Heading
-        }
-        KioskText {
-            width: parent.width
-            text: I18n.tr("Your shortcuts follow your choices. You can change them later in Settings.")
-            size: 19
-            tone: "fog"
-            wrapMode: Text.WordWrap
-        }
+    KioskIntro {
+        title: I18n.tr("Choose your apps.")
+        lead: I18n.tr("Your shortcuts follow your choices. You can change them later in Settings.")
     }
 
-    component Choices: KioskCard {
+    component Choices: Item {
         id: group
         required property string job
-        required property int columns
         property string draft: ""
         readonly property var rows: root.ready ? Software.roleChoices(job) : []
         readonly property var roleState: DefaultApplications.roles[job] || ({})
         readonly property var download: rows.find(row => row.option.id === draft && !row.ready) || null
         readonly property string selected: download ? download.desktop : roleState.pending || roleState.effective || ""
-        height: Kiosk.px(446)
+        x: Kiosk.px(56)
+        width: Kiosk.px(1168)
+        height: Kiosk.px(172)
+        Accessible.role: Accessible.Grouping
+        Accessible.name: title.text
         KioskText {
-            x: Kiosk.px(24)
-            y: Kiosk.px(22)
-            size: 22
-            font.weight: Font.Bold
+            id: title
+            size: 17
+            tone: "fog"
             text: Software.roleWord(group.job, "label")
             Accessible.role: Accessible.Heading
         }
-        Grid {
-            id: grid
-            width: parent.width - Kiosk.px(40)
-            x: Kiosk.px(20)
-            y: Kiosk.px(72)
-            columns: group.columns
-            spacing: Kiosk.px(10)
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Kiosk.hair
+            color: Kiosk.line
+        }
+        Row {
+            anchors.bottom: parent.bottom
             Repeater {
                 model: group.rows
-                delegate: Rectangle {
+                delegate: Item {
                     id: tile
                     required property var modelData
                     readonly property var option: modelData.option
@@ -92,12 +83,8 @@ Item {
                         : Helpers.size(option.downloadBytes) || I18n.tr("Open source")
                     signal clicked()
                     objectName: "choose-" + option.id
-                    width: (grid.width - grid.spacing * (grid.columns - 1)) / grid.columns
-                    height: Kiosk.px(group.columns === 2 ? 80 : 62)
-                    radius: Kiosk.px(12)
-                    color: chosen ? Kiosk.accentTint : mouse.containsMouse ? Kiosk.card2 : "transparent"
-                    border.width: Math.max(1, Kiosk.px(1))
-                    border.color: chosen ? Kiosk.accentLine : Kiosk.line2
+                    width: Math.min(Kiosk.px(146), group.width / group.rows.length)
+                    height: Kiosk.px(146)
                     activeFocusOnTab: true
                     Accessible.role: Accessible.RadioButton
                     Accessible.checkable: true
@@ -119,7 +106,8 @@ Item {
                             event.accepted = true;
                         }
                     }
-                    KioskFocusRing { visible: tile.activeFocus; baseRadius: tile.radius }
+                    KioskBeam { anchors.fill: parent; lit: tile.chosen }
+                    KioskFocusRing { visible: tile.activeFocus; gap: -3; baseRadius: Kiosk.px(17) }
                     MouseArea {
                         id: mouse
                         anchors.fill: parent
@@ -127,75 +115,74 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: tile.clicked()
                     }
-                    Store.RoleIcon {
+                    Item {
                         id: icon
-                        x: Kiosk.px(16)
-                        anchors.verticalCenter: parent.verticalCenter
-                        option: tile.option
-                        desktop: tile.modelData.desktop
-                        size: Kiosk.px(34)
-                    }
-                    Column {
-                        anchors.left: icon.right
-                        anchors.leftMargin: Kiosk.px(13)
-                        anchors.right: radio.left
-                        anchors.rightMargin: Kiosk.px(8)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Kiosk.px(2)
-                        KioskText {
-                            width: parent.width
-                            text: tile.option.name
-                            size: 17
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: Kiosk.px(16)
+                        width: Kiosk.px(54)
+                        height: width
+                        opacity: tile.chosen || mouse.containsMouse ? 1 : 0.55
+                        Behavior on opacity { NumberAnimation { duration: Theme.panelFadeDuration } }
+                        Store.RoleIcon {
+                            visible: !tile.option.glyph
+                            option: tile.option
+                            desktop: tile.modelData.desktop
+                            size: parent.width
                         }
-                        KioskText {
-                            width: parent.width
-                            visible: tile.detail !== ""
-                            text: tile.detail
-                            size: 14
-                            tone: tile.chosen ? "accent" : "fog"
-                            elide: Text.ElideRight
+                        KioskIcon {
+                            anchors.centerIn: parent
+                            visible: !!tile.option.glyph
+                            name: tile.option.glyph || ""
+                            designSize: 34
+                            color: Kiosk.ink
                         }
                     }
-                    KioskRadio {
-                        id: radio
-                        anchors.right: parent.right
-                        anchors.rightMargin: Kiosk.px(16)
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: tile.chosen
+                    KioskText {
+                        y: Kiosk.px(82)
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: tile.option.name
+                        size: 17
+                        font.weight: Font.Bold
+                        color: tile.chosen || mouse.containsMouse ? Kiosk.ink : Kiosk.unchosenHover
+                        elide: Text.ElideRight
+                        Accessible.ignored: true
+                    }
+                    KioskText {
+                        y: Kiosk.px(107)
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: tile.detail
+                        size: 15
+                        tone: tile.chosen ? "ink" : "fog"
+                        elide: Text.ElideRight
+                        Accessible.ignored: true
                     }
                 }
             }
         }
     }
 
-    Row {
-        x: Kiosk.px(64)
-        y: Kiosk.px(148)
-        spacing: Kiosk.px(24)
-        visible: root.ready
-        Choices { id: browsers; job: "browser"; columns: 2; width: Kiosk.px(680) }
-        Choices { id: managers; job: "password"; columns: 1; width: Kiosk.px(448) }
-    }
+    Choices { id: browsers; job: "browser"; y: Kiosk.px(248); visible: root.ready }
+    Choices { id: managers; job: "password"; y: Kiosk.px(434); visible: root.ready }
     Column {
         visible: !root.ready
-        anchors.centerIn: parent
-        spacing: Kiosk.px(16)
+        x: Kiosk.px(56)
+        y: Kiosk.px(270)
+        spacing: Kiosk.px(20)
         KioskText {
             text: root.problem || I18n.tr("Checking available apps…")
+            size: 20
             tone: root.problem ? "amber" : "fog"
         }
         KioskButton {
             visible: root.problem !== ""
-            anchors.horizontalCenter: parent.horizontalCenter
+            small: true
             text: I18n.tr("Retry")
             onClicked: Software.refresh()
         }
     }
     KioskFooter {
-        width: parent.width
-        anchors.bottom: parent.bottom
         nextEnabled: root.canContinue
         nextText: root.downloads.length ? I18n.tr("Install and use") : I18n.tr("Continue")
         onNext: root.proceed()
@@ -216,7 +203,7 @@ Item {
                 : root.downloads.length ? I18n.tr("Flathub installs these apps for your account only.")
                 : I18n.tr("Keep your current choices or pick another app.")
             tone: root.problem || root.offline ? "amber" : "fog"
-            size: 15
+            size: 17
             wrapMode: Text.WordWrap
         }
     }

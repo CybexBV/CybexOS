@@ -1,7 +1,7 @@
 import QtQuick
 import "../Common"
 
-// installer/kiosk/ui/widgets.slint, Btn: a 52 px button, or 38 px small.
+// installer/kiosk/ui/widgets.slint, Btn: a 68 px pill, or 40 px small.
 // Return, Enter and Space activate it; a held key does not repeat it. A
 // ghost button's edge lightens on hover and on keyboard focus, not on the
 // focus a click leaves behind.
@@ -10,20 +10,19 @@ Rectangle {
     property string text: ""
     property string icon: ""
     property bool iconRight: false
-    // ghost, primary or danger.
+    // ghost or primary.
     property string kind: "ghost"
     property bool small: false
     signal clicked()
-    readonly property color ink: kind === "ghost" ? Kiosk.ink : Kiosk.accentInk
-    readonly property real pad: Kiosk.px(small ? 14 : 26)
-    implicitHeight: Kiosk.px(small ? 38 : 52)
+    readonly property color ink: !enabled ? Kiosk.faint : kind === "ghost" ? Kiosk.ink : Kiosk.accentInk
+    readonly property bool lit: kind === "primary" && enabled
+    readonly property real pad: Kiosk.px(small ? 18 : 34)
+    implicitHeight: Kiosk.px(small ? 40 : 68)
     implicitWidth: content.implicitWidth + pad * 2
-    radius: Kiosk.px(small ? 10 : 12)
-    color: kind === "primary" ? Kiosk.accent : kind === "danger" ? Kiosk.red : "transparent"
-    border.width: Math.max(1, Kiosk.px(1))
-    border.color: kind === "primary" ? Kiosk.accent : kind === "danger" ? Kiosk.red
-        : (mouse.containsMouse || activeFocus && FocusModality.keyboard) && enabled ? Kiosk.fog : Kiosk.line2
-    opacity: enabled ? 1 : 0.35
+    radius: height / 2
+    color: !lit ? Kiosk.card2 : mouse.containsMouse ? "#ffffff" : Kiosk.accent
+    border.width: kind === "primary" ? 0 : Kiosk.hair
+    border.color: (mouse.containsMouse || activeFocus && FocusModality.keyboard) && enabled ? Kiosk.fog : Kiosk.line
     activeFocusOnTab: enabled && visible
     Accessible.role: Accessible.Button
     Accessible.name: text
@@ -45,13 +44,14 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.icon !== ""
             name: root.icon
+            designSize: root.small ? 18 : 23
             color: root.ink
         }
         KioskText {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.text !== ""
             text: root.text
-            size: root.small ? 14 : 17
+            size: root.small ? 15 : 21
             font.weight: root.small ? Font.Medium : Font.Bold
             color: root.ink
         }

@@ -23,7 +23,6 @@ Column {
     readonly property real gap: Kiosk.px(6)
     readonly property real unit: Math.floor((width - gap * 9) / 10.5)
     readonly property var offsets: [0, 0.5, 0.75, 1.25]
-    readonly property int used: allKeys.filter(key => !key.free).length
     signal activated(var key)
     spacing: gap
 
@@ -36,11 +35,11 @@ Column {
     // without relying on colour.
     component DashedOutline: Shape {
         id: outline
-        property color stroke: Kiosk.faint
+        property color stroke: Kiosk.unchosen
         property real cornerRadius: Kiosk.px(8)
         ShapePath {
             strokeColor: outline.stroke
-            strokeWidth: Math.max(1, Kiosk.px(1))
+            strokeWidth: Kiosk.hair
             strokeStyle: ShapePath.DashLine
             dashPattern: [3, 3]
             fillColor: "transparent"
@@ -70,8 +69,8 @@ Column {
             width: Kiosk.px(18)
             height: width
             radius: Kiosk.px(4)
-            color: legend.kind === "free" ? "transparent" : Kiosk.accentSoft
-            border.width: legend.kind === "free" ? 0 : Math.max(1, Kiosk.px(1))
+            color: legend.kind === "free" ? "transparent" : Kiosk.accentTint
+            border.width: legend.kind === "free" ? 0 : Kiosk.hair
             border.color: legend.kind === "shared" ? Kiosk.amber : Kiosk.accentLine
             DashedOutline {
                 anchors.fill: parent
@@ -97,7 +96,7 @@ Column {
         KioskText {
             anchors.verticalCenter: parent.verticalCenter
             text: legend.text
-            size: 12.5
+            size: 15
             tone: "fog"
         }
     }
@@ -145,12 +144,12 @@ Column {
                     readonly property string group: modelData.owner ? modelData.owner.group
                         : modelData.reservedBy ? modelData.reservedBy.group : ""
                     width: root.unit
-                    height: Kiosk.px(52)
+                    height: Kiosk.px(54)
                     radius: Kiosk.px(8)
-                    color: chosen ? Kiosk.accent : lit ? Kiosk.accentSoft : Kiosk.bgDeep
+                    color: chosen ? Kiosk.accent : lit ? Kiosk.accentTint : "transparent"
                     // A free key's edge is the dashed outline below, until it
                     // is hovered or chosen.
-                    border.width: lit || chosen || keyMouse.containsMouse ? Math.max(1, Kiosk.px(1)) : 0
+                    border.width: lit || chosen || keyMouse.containsMouse ? Kiosk.hair : 0
                     border.color: chosen ? Kiosk.accent : modelData.shared ? Kiosk.amber
                         : lit ? (keyMouse.containsMouse ? Kiosk.accent : Kiosk.accentLine) : Kiosk.line2
                     activeFocusOnTab: current
@@ -180,7 +179,7 @@ Column {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        anchors.margins: Math.max(1, Kiosk.px(1))
+                        anchors.margins: Kiosk.hair
                         height: Kiosk.px(2)
                         radius: Kiosk.px(1)
                         color: cap.chosen ? "transparent" : Qt.rgba(1, 1, 1, 0.04)
@@ -193,7 +192,7 @@ Column {
                         mono: true
                         size: 13
                         font.weight: Font.Bold
-                        tone: cap.chosen ? "onAccent" : cap.lit ? "accent" : "faint"
+                        tone: cap.chosen ? "onAccent" : cap.lit ? "ink" : "faint"
                     }
                     // Protected before held twice: a lock says more about
                     // what you can do with the key.
@@ -224,9 +223,9 @@ Column {
                         // keeps answering.
                         opacity: truncated ? 0 : 1
                         text: cap.modelData.reservedBy ? I18n.actionLabel(cap.modelData.reservedBy.label) : root.label(cap.modelData.owner)
-                        size: 9.5
+                        size: 10
                         font.italic: cap.user
-                        tone: cap.chosen ? "onAccent" : "fog"
+                        tone: cap.chosen ? "onAccent" : "ink"
                         wrapMode: longestWord.advanceWidth <= width ? Text.WordWrap : Text.NoWrap
                         maximumLineCount: wrapMode === Text.NoWrap ? 1 : 2
                         elide: Text.ElideRight
@@ -259,8 +258,8 @@ Column {
     // The legend, in Settings' words: only the states the map shows.
     Flow {
         width: parent.width
-        topPadding: Kiosk.px(6)
-        spacing: Kiosk.px(18)
+        topPadding: Kiosk.px(10)
+        spacing: Kiosk.px(22)
 
         Legend { kind: "used"; text: I18n.tr("In use") }
         Legend { kind: "free"; text: I18n.tr("Free") }

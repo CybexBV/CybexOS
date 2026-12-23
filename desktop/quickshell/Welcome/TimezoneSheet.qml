@@ -42,7 +42,7 @@ KioskSheet {
         visible: text !== ""
         text: root.service.error || root.service.message || (root.service.busy ? I18n.tr("Applying…") : "")
         size: 13.5
-        tone: root.service.error ? "red" : "fog"
+        tone: root.service.error ? "amber" : "fog"
         wrapMode: Text.WordWrap
     }
     Row {

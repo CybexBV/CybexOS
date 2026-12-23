@@ -31,7 +31,7 @@ Item {
                 height: width
                 radius: width / 2
                 color: modelData
-                border.width: Math.max(1, Kiosk.px(1))
+                border.width: Kiosk.hair
                 border.color: "#24ffffff"
             }
         }
@@ -43,7 +43,7 @@ Item {
         text: Settings.paletteMode !== "wallpaper" ? I18n.tr("Your colours are fixed for now.")
             : Welcome.wallpaperSource === "none" ? I18n.tr("Pick a wallpaper to take its colours.")
             : String(Common.Palette.error || "") || I18n.tr("Reading its colours…")
-        size: 13
-        tone: "faint"
+        size: 16
+        tone: "fog"
     }
 }
