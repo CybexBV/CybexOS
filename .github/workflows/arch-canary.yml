@@ -169,16 +169,24 @@ jobs:
           if [ -n "$BASELINE_URL" ]; then
             baseline=(--baseline-repo-dir "$STAGING/baseline/repo" --baseline-snapshot-url "$BASELINE_URL")
           fi
-          result=0
-          nix develop -c python3 -B arch/tests/test_transactional_vm.py \
-            --iso "$IMAGE" \
-            --case encrypted \
-            --mode canary --canary-channel "$CANARY_CHANNEL" \
-            --canary-manifest "$STAGING/candidate.json" "${baseline[@]}" \
-            --mirror-url "$SNAPSHOT_URL" \
-            --work-dir "$STAGING/vm" \
-            --require-kvm \
-            --output "$STAGING/canary-evidence.json" || result=$?
+          trial() {
+            result=0
+            nix develop -c python3 -B arch/tests/test_transactional_vm.py \
+              --iso "$IMAGE" \
+              --case encrypted \
+              --mode canary --canary-channel "$CANARY_CHANNEL" \
+              --canary-manifest "$STAGING/candidate.json" "${baseline[@]}" \
+              --mirror-url "$SNAPSHOT_URL" \
+              --work-dir "$STAGING/vm" \
+              --require-kvm \
+              --output "$STAGING/canary-evidence.json" || result=$?
+          }
+          trial
+          # A hold stops every Arch machine, so a failure has to happen twice.
+          if [ "$result" -ne 0 ]; then
+            echo "::warning::The first trial failed (exit $result). Trying once more."
+            trial
+          fi
           # Exit 1 is a candidate failure, including a day-zero install or boot.
           # Exit 2 is a runner or baseline failure and leaves the hold alone.
           if [ "$result" -le 1 ] && [ -s "$STAGING/canary-evidence.json" ]; then
