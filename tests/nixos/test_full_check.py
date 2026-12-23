@@ -218,6 +218,16 @@ class FollowerTests(unittest.TestCase):
         self.assertNotIn('after', out)
         self.assertIn('the rest of the run goes on', out)
 
+    def test_a_round_that_reused_results_does_not_make_the_next_one_look_stuck(self):
+        def jobs(minutes):
+            step = {'name': 'Build and install', 'started_at': '2026-12-22T10:00:00Z', 'completed_at': f'2026-12-22T10:{minutes:02}:00Z'}
+            return {'jobs': [{'name': 'image', 'steps': [step]}]}
+        answers = {'actions/workflows/nixos.yml/runs?status=success&per_page=5': {'workflow_runs': [{'id': 9}, {'id': 8}, {'id': 7}, {'id': 6}]},
+                   'actions/runs/8/jobs?per_page=100': jobs(0), 'actions/runs/7/jobs?per_page=100': jobs(28),
+                   'actions/runs/6/jobs?per_page=100': jobs(25)}
+        with mock.patch.object(watch, 'api', answers.__getitem__):
+            self.assertEqual(watch.baseline(9), {('image', 'Build and install'): 28 * 60})
+
     def test_steps_that_have_not_started_are_not_listed(self):
         for status in ('queued', 'pending'):
             _, out = self.follow('completed', {'name': 'Later step', 'status': status, 'conclusion': None})
