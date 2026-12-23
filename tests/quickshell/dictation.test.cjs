@@ -203,3 +203,36 @@ test("the orb keeps its shape and size whatever it hears", () => {
     // The voice shows in the light inside.
     assert.match(shader, /glow \*= stepLen \* \([^;]*ubuf\.u_level/);
 });
+
+test("the orb tells a voice from the room it is in", () => {
+    const voiceLevel = load("VoiceLevel.js");
+    // Feeds peaks as PwNodePeakMonitor reports them, 60 a second.
+    const listen = (state, seconds, peak) => {
+        const heard = [];
+        for (let i = 0; i < seconds * 60; ++i) {
+            state = voiceLevel.step(state, peak(i / 60), 1 / 60);
+            heard.push(state.voice);
+        }
+        return { state, heard, most: Math.max(...heard), mean: heard.reduce((a, b) => a + b, 0) / heard.length };
+    };
+    // Measured on a Studio Display: a silent room 0.13-0.20, speech 0.35-0.6.
+    for (const [name, gain] of [["as measured", 1], ["a quieter microphone", 0.55], ["a louder one", 1.5]]) {
+        const room = t => gain * (0.165 + 0.035 * Math.sin(t * 40));
+        const speech = t => gain * (Math.sin(t * 14) > 0 ? 0.52 : 0.20);
+        const quiet = listen(voiceLevel.QUIET, 2, room);
+        assert.ok(quiet.heard.slice(60).every(value => value < 0.25), `${name}: silence is calm (${quiet.most})`);
+        const talk = listen(quiet.state, 4, speech);
+        assert.ok(talk.most > 0.9, `${name}: speech is bright (${talk.most})`);
+        assert.ok(Math.min(...talk.heard.slice(-60)) < 0.35, `${name}: it falls between syllables`);
+        assert.ok(listen(talk.state, 1, room).mean < 0.25, `${name}: calm again after speech`);
+    }
+    // A stream that has not started is silence, and leaves the scale alone.
+    assert.equal(listen(voiceLevel.QUIET, 1, () => 0).most, 0);
+    assert.equal(listen(voiceLevel.QUIET, 1, () => 0).state.floor, voiceLevel.QUIET.floor);
+});
+
+test("the orb's window goes away with it", () => {
+    // Its opacity stays 1 with animations on: it must not keep the window, and
+    // the clock that draws it, going.
+    assert.match(orb, /visible: phase !== "" \|\| dragging \|\| orb\.appear > 0\.004 \|\| caption\.opacity > 0\.001\n/);
+});

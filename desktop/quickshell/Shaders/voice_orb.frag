@@ -115,19 +115,19 @@ void main() {
             float r = length(s);
             s.xz = spin * s.xz;
             s.xy = rot(wind * (1.0 - r) + ubuf.u_think * ubuf.u_time * 1.9) * s.xy;
-            float d = silk(s * (1.55 - 0.50 * ubuf.u_surge), ubuf.u_flow);
+            float d = silk(s * (1.55 - 0.65 * ubuf.u_surge), ubuf.u_flow);
             float sheet = 0.0165 / (0.0150 + d * d * (1.55 - 0.5 * ubuf.u_level));
             float body = smoothstep(1.02, 0.55, r);
             float hue = 0.30 * d + 0.42 * r + 0.26 * s.y + 0.14 * s.x + 0.05 * ubuf.u_time;
             glow += spectrum(hue) * sheet * body;
         }
         // Calm while it waits, brighter once it hears something.
-        glow *= stepLen * (1.30 + 1.70 * ubuf.u_level + 0.55 * ubuf.u_think + 0.45 * ubuf.u_done + 0.45 * ubuf.u_fail);
+        glow *= stepLen * (1.00 + 2.30 * ubuf.u_level + 0.85 * ubuf.u_think + 0.75 * ubuf.u_done + 0.75 * ubuf.u_fail);
 
         // A core that lights up with the voice.
         float core = exp(-rr * 5.5);
         glow += mix(spectrum(0.02 + 0.05 * ubuf.u_time), vec3(1.0), 0.40) * core
-              * (0.05 + 0.85 * ubuf.u_level + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
+              * (0.03 + 1.05 * ubuf.u_level + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
 
         vec3 deep = mix(vec3(0.016, 0.018, 0.060), spectrum(0.35) * 0.10, 0.5);
         vec3 c = deep + glow;
@@ -164,7 +164,7 @@ void main() {
         float away = max(edge, 0.0);
         float room = 1.0 - smoothstep(0.72, 0.99, dist);
         vec3 hue = spectrum(angle / TAU + 0.06 * ubuf.u_time);
-        float strength = 0.24 + 0.70 * ubuf.u_swell + 0.16 * ubuf.u_think + 0.35 * ubuf.u_done;
+        float strength = 0.18 + 0.60 * ubuf.u_swell + 0.45 * ubuf.u_level + 0.16 * ubuf.u_think + 0.35 * ubuf.u_done;
         float halo = (exp(-away * 17.0) * 0.62 + exp(-away * 5.6) * 0.34) * strength;
         halo *= smoothstep(0.0, 0.6, ubuf.u_appear);
         float a = clamp(halo * room, 0.0, 0.85) * outside;
