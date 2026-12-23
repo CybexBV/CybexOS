@@ -161,6 +161,8 @@ def failure_code(error):
         return 'unknown'
     if NO_SPACE.search(error.output):
         return 'space'
+    if error.returncode < 0:  # Ended by a signal, as when memory ran out.
+        return 'interrupted'
     if error.command in DISK_COMMANDS:
         return 'disk'
     if error.command in ('curl', 'gpg') or TRANSIENT.search(error.output):

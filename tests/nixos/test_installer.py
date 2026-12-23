@@ -452,7 +452,7 @@ class FailureCodeTests(unittest.TestCase):
                 (4, 'nixos', failed('nix', 1, 'error: writing to file: No space left on device'), 'space'),
                 (3, 'arch', failed('unshare', 1, 'error: Partition /mnt too full\nerror: not enough free disk space'), 'space'),
                 (3, 'arch', failed('unshare', 1, 'error: failed retrieving file'), 'download'),
-                (2, 'nixos', failed('/run/bin/cryptsetup', 4), 'disk'), (1, 'nixos', coded('disk', 'Disk identity changed'), 'disk'),
+                (4, 'nixos', failed('nix', -9), 'interrupted'), (2, 'nixos', failed('/run/bin/cryptsetup', 4), 'disk'), (1, 'nixos', coded('disk', 'Disk identity changed'), 'disk'),
                 (5, 'nixos', failed('nixos-enter', 1), 'account'), (5, 'arch', failed('unshare', 1), 'account'),
                 (6, 'arch', failed('unshare', 1), 'build'), (6, 'nixos', failed('nix', 1), 'download'),
                 (3, 'arch', coded('arch-hold', 'On hold'), 'arch-hold'), (4, 'nixos', OSError(28, 'No space left on device'), 'space'),

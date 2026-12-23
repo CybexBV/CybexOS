@@ -433,6 +433,11 @@ class Daemon:
         """Start the worker. With `resume`, a failed installation's plan, the password is kept for its review."""
         if self.worker is not None and self.worker.returncode is None:
             return
+        if self.worker_task is not None:
+            # The old worker has exited, but its last lines may still be on
+            # their way: they must not be taken for the new worker's.
+            await asyncio.wait({self.worker_task}, timeout=5)
+            self.worker_task.cancel()
         self.resume = resume
         if resume is None:
             self.password = ''

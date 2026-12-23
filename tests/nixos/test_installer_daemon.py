@@ -432,6 +432,37 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.password, '', 'a completed installation needs no password')
         self.assertNotIn(PASSWORD, ''.join(self.received) + (self.root / 'run/draft.json').read_text())
 
+    async def test_a_finished_worker_never_speaks_for_the_next_one(self):
+        # On a slow computer the old worker's last lines and its exit are read
+        # while the next one is still being started.
+        await self.setup_phase()
+        create = asyncio.create_subprocess_exec
+
+        async def slowly(*args, **options):
+            await asyncio.sleep(1)
+            return await create(*args, **options)
+        starting = patch.object(asyncio, 'create_subprocess_exec', slowly)
+        starting.start()
+        self.addCleanup(starting.stop)
+
+        def slow():
+            stdout = self.service.worker.stdout
+            readline = stdout.readline
+
+            async def late():
+                line = await readline()
+                await asyncio.sleep(0.3)
+                return line
+            stdout.readline = late
+        slow()
+        await self.fail_installing(code='download', message='Stopped.')
+        await self.send(action='try-again')
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
+        slow()
+        self.service.handle_event({'event': 'error', 'message': 'Stopped.'})
+        await self.send(action='start-over')
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
+
     async def test_a_worker_that_just_stops_was_interrupted_and_can_be_tried_again(self):
         await self.setup_phase()
         state = await self.fail_installing()
